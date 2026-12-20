@@ -43,16 +43,13 @@ const handle = (full: string) => (full.startsWith("acceptance/") ? full.slice("a
 const full = t.repository?.full_name;
 const where = full === undefined ? null : handle(full);
 const n = Inbox.numberOf(t);
-const path = Inbox.filePathOf(t.subject);
-const file = path !== null;
-/** Where it is: "githost/program #12", or an issue file with no number by its path. */
+/** Where it is: "githost/program #12". */
 const hidden = t.repository_hidden;
-const place = hidden === "unchecked" ? "a repository we couldn't check just now" : where === null ? null : n !== null ? `${where} #${n}` : path !== null ? `${where}: ${path}` : where;
+const place = hidden === "unchecked" ? "a repository we couldn't check just now" : where === null ? null : n !== null ? `${where} #${n}` : where;
 
 const ICON: Record<string, IconName | undefined> = {
   PullRequest: "git-pull-request",
   Issue: "issue-opened",
-  File: "issue-opened",
   Commit: "git-commit",
   Release: "tag",
   CheckSuite: "play",
@@ -65,7 +62,7 @@ const ICON: Record<string, IconName | undefined> = {
   InstanceNotice: "alert",
   Incident: "alert",
 };
-const icon: IconName = file ? "file" : (ICON[t.subject.type] ?? "bell");
+const icon: IconName = ICON[t.subject.type] ?? "bell";
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked
