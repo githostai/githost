@@ -3,6 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0011 from "../../../migrations/reviews/0011-tables.sql";
 import migration0012 from "../../../migrations/reviews/0012-people-waiting.sql";
 import migration0013 from "../../../migrations/reviews/0013-repo-updated.sql";
+import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
@@ -16,6 +17,7 @@ const reviewsMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "reviews", version: 13, name: "repo-updated", sql: migration0013 },
+  { aspect: "reviews", version: 14, name: "milestones", sql: migration0014 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -102,6 +104,42 @@ function putLabel(sql: SqlStorage, repoId: number, l: Reviews.Label): void {
   );
 }
 
+function putMilestone(
+  sql: SqlStorage,
+  repoId: number,
+  m: Reviews.Milestone,
+): void {
+  sql.exec(
+    "INSERT INTO repo_milestones (repo_id, number, title, title_lc, deleted) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (repo_id, number) DO UPDATE SET title = excluded.title, title_lc = excluded.title_lc, " +
+      "deleted = excluded.deleted",
+    repoId,
+    m.number,
+    m.title,
+    m.title.toLowerCase(),
+    m.deleted ? 1 : 0,
+  );
+}
+
+/** Whether a live milestone has this title, in one repository or in any: one index row. */
+function hasMilestone(
+  sql: SqlStorage,
+  repoId: number | null,
+  title: string,
+): boolean {
+  const titled =
+    "SELECT 1 FROM repo_milestones WHERE title_lc = ? AND deleted = 0";
+  const rows =
+    repoId === null
+      ? sql.exec(titled + " LIMIT 1", title.toLowerCase())
+      : sql.exec(
+          titled + " AND repo_id = ? LIMIT 1",
+          title.toLowerCase(),
+          repoId,
+        );
+  return rows.toArray().length > 0;
+}
+
 /** An entry's columns in `reviews` beside its key, as they're stored. */
 type EntryColumns = Readonly<Record<string, string | number | null>>;
 
@@ -131,6 +169,7 @@ function putEntry(
     merged_at: e.mergedAt,
     parent: e.parent,
     type_id: e.typeId,
+    milestone: e.milestone,
   };
   const names = Object.keys(next);
   const held = sql
@@ -342,6 +381,7 @@ function removeRepoReviews(sql: SqlStorage, repoId: number): void {
     "review_labels",
     "review_queue",
     "repo_labels",
+    "repo_milestones",
   ])
     sql.exec("DELETE FROM " + table + " WHERE repo_id = ?", repoId);
   sql.exec("DELETE FROM review_verdicts WHERE repo_id = ?", repoId);
@@ -439,6 +479,10 @@ const PERSON =
 const LIVE_LABELS =
   "review_labels rl JOIN repo_labels l ON l.repo_id = rl.repo_id AND l.label_id = rl.label_id " +
   "WHERE rl.repo_id = v.repo_id AND rl.number = v.number AND l.deleted = 0";
+
+/** An entry's milestone that isn't deleted, found by its number. */
+const LIVE_MILESTONE =
+  "repo_milestones m WHERE m.repo_id = v.repo_id AND m.number = v.milestone AND m.deleted = 0";
 
 /** An entry's rolled-up checks, by status:'s words for them. */
 const CHECKS = {
@@ -546,6 +590,14 @@ function reviewsWhere(q: ReviewFilters): {
   }
   if (n.noLabel === true)
     where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_LABELS + ")");
+  if (n.milestone !== undefined) {
+    where.push(
+      "EXISTS (SELECT 1 FROM " + LIVE_MILESTONE + " AND m.title_lc = ?)",
+    );
+    args.push(n.milestone.toLowerCase());
+  }
+  if (n.noMilestone === true)
+    where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_MILESTONE + ")");
   if (n.parent !== undefined) {
     where.push("v.parent = ?");
     args.push(n.parent);
@@ -986,17 +1038,27 @@ function matchOf(q: string, prefix = false, inTitle = false): string | null {
 
 const MAX_WORDS = 16;
 
-/** Prune closed and merged entries last updated before `cutoff`, at most `limit`. How many went. */
+/**
+ * Prune closed and merged entries last updated before `cutoff`, at most `limit`. How many went. They're
+ * chosen once, then deleted by key: choosing reads every open entry that old too.
+ */
 function pruneClosed(sql: SqlStorage, cutoff: number, limit: number): number {
-  // The same rows both times (ordered to the rowid), the index entries first: one kind's, then the
-  // other's, as reviews_kind_updated has them.
-  const chosen =
-    "SELECT rowid FROM reviews WHERE kind IN ('issue', 'pull') AND updated_at < ? AND state IN ('closed', 'merged') " +
-    "ORDER BY kind, updated_at, rowid LIMIT ?";
+  // One kind's, then the other's, as reviews_kind_updated has them.
+  const chosen = sql
+    .exec<{ id: number; repoId: number; number: number }>(
+      "SELECT rowid AS id, repo_id AS repoId, number FROM reviews " +
+        "WHERE kind IN ('issue', 'pull') AND updated_at < ? AND state IN ('closed', 'merged') " +
+        "ORDER BY kind, updated_at LIMIT ?",
+      cutoff,
+      limit,
+    )
+    .toArray();
+  if (chosen.length === 0) return 0;
+  const ids = JSON.stringify(chosen.map((r) => r.id));
+  const keys = JSON.stringify(chosen.map((r) => [r.repoId, r.number]));
   sql.exec(
-    "DELETE FROM reviews_fts WHERE rowid IN (" + chosen + ")",
-    cutoff,
-    limit,
+    "DELETE FROM reviews_fts WHERE rowid IN (SELECT value FROM json_each(?))",
+    ids,
   );
   for (const table of [
     "review_verdicts",
@@ -1007,19 +1069,14 @@ function pruneClosed(sql: SqlStorage, cutoff: number, limit: number): number {
     sql.exec(
       "DELETE FROM " +
         table +
-        " WHERE (repo_id, number) IN (SELECT repo_id, number FROM reviews WHERE rowid IN (" +
-        chosen +
-        "))",
-      cutoff,
-      limit,
+        " WHERE (repo_id, number) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))",
+      keys,
     );
-  return sql
-    .exec(
-      "DELETE FROM reviews WHERE rowid IN (" + chosen + ") RETURNING number",
-      cutoff,
-      limit,
-    )
-    .toArray().length;
+  sql.exec(
+    "DELETE FROM reviews WHERE rowid IN (SELECT value FROM json_each(?))",
+    ids,
+  );
+  return chosen.length;
 }
 
 /** Whether any closed or merged entry is held. */
@@ -1042,6 +1099,8 @@ export {
   addedPeople,
   keptPeople,
   putLabel,
+  putMilestone,
+  hasMilestone,
   reviewsMigrations as migrations,
   anyClosed,
   matchOf,

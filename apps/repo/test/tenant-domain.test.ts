@@ -16,7 +16,11 @@ import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectState,
+  SqlStorage,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
@@ -518,7 +522,7 @@ interface Model {
   readonly access: ReadonlyMap<string, Reach.Role>;
 }
 
-/** The rule as its statement reads (design/tenant.md, "The one rule"), written apart from its SQL. */
+/** The rule as its statement reads, written apart from its SQL. */
 function modelRank(
   m: Model,
   repoId: number,
@@ -1893,6 +1897,48 @@ describe("membership", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await leftQueued()).toEqual([]);
+  });
+
+  it("tells auth an owner became a member, by a change of role or a restore, and of no other change", async () => {
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
+    const demoted = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'reach/owner-demoted'",
+            )
+            .toArray()
+            .map((row): unknown => JSON.parse(row.payload)),
+      );
+    const path = "/reach/members/" + String(A.member);
+    const admin: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "admin",
+      for: null,
+    };
+    const put = (role: string) => ok(t(), "PUT", path, as("person"), { role });
+    const sent = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++)
+        await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
+      expect(await demoted()).toEqual([]);
+    };
+    await put("member");
+    await put("owner");
+    await put("owner");
+    expect(await demoted()).toEqual([]);
+    await put("member");
+    expect(await demoted()).toMatchObject([{ memberId: A.member }]);
+    await sent();
+
+    await put("owner");
+    await ok(t(), "PUT", path + "/restore", admin, {
+      role: "member",
+    });
+    expect(await demoted()).toMatchObject([{ memberId: A.member }]);
+    await sent();
   });
 
   it("refuses removing or demoting the last owner, and allows it once another owner exists", async () => {
@@ -7706,6 +7752,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       labelIds: [],
       parent: null,
       typeId: null,
+      milestone: null,
       createdAt: 0,
       closedAt: null,
       mergedAt: null,
@@ -8948,6 +8995,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         labelIds: [],
         parent: null,
         typeId: null,
+        milestone: null,
         createdAt: 0,
         closedAt: null,
         mergedAt: null,
@@ -11247,6 +11295,56 @@ describe("the feed and reviews, as a reader sees them", () => {
       ).toBe(400);
   });
 
+  it("narrows by milestone as it's titled now, and has a deleted one's entries in none until it's restored", async () => {
+    const t = tenantName("org");
+    const milestone = (
+      seq: number,
+      number: number,
+      title: string,
+      deleted = false,
+    ): Ingest.StreamEvent => ({
+      type: "repo/milestone",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      milestone: { number, title, deleted },
+    });
+    const numbers = async (q: string) =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + q, as("person")),
+      ).reviews.map((r) => r.number);
+    await deliver(t, orgStream, [
+      milestone(2, 1, "v1.0"),
+      milestone(3, 2, "Next up"),
+      review(4, 1, { kind: "issue", milestone: 1 }),
+      review(5, 2, { milestone: 2 }),
+      review(6, 3, {}),
+    ]);
+    expect(await numbers("&milestone=V1.0")).toEqual([1]);
+    expect(await numbers("&milestone=next%20up")).toEqual([2]);
+    expect(await numbers("&milestone=v2")).toEqual([]);
+    expect(await numbers("&noMilestone=true")).toEqual([3]);
+    await deliver(t, orgStream, [
+      milestone(7, 1, "v1.1"),
+      milestone(8, 2, "Next up", true),
+    ]);
+    expect(await numbers("&milestone=v1.0")).toEqual([]);
+    expect(await numbers("&milestone=v1.1")).toEqual([1]);
+    expect(await numbers("&milestone=next%20up")).toEqual([]);
+    expect(await numbers("&noMilestone=true")).toEqual([3, 2]);
+    await deliver(t, orgStream, [
+      milestone(9, 2, "Next up"),
+      review(10, 1, { kind: "issue", milestone: null }),
+    ]);
+    expect(await numbers("&milestone=next%20up")).toEqual([2]);
+    expect(await numbers("&noMilestone=true")).toEqual([1, 3]);
+    for (const bad of ["&milestone=", "&noMilestone=1"])
+      expect(
+        (await call(t, "GET", "/reviews?state=all" + bad, as("person"))).status,
+        bad,
+      ).toBe(400);
+  });
+
   it("narrows by label (any of a group, every group, none) and lists labels as they're named now", async () => {
     const t = tenantName("org");
     const label = (
@@ -13365,6 +13463,7 @@ describe("retention", () => {
           labelIds: [],
           parent: null,
           typeId: null,
+          milestone: null,
           createdAt: 0,
           closedAt: null,
           mergedAt: null,
@@ -13393,6 +13492,7 @@ describe("retention", () => {
           labelIds: [],
           parent: null,
           typeId: null,
+          milestone: null,
           createdAt: 0,
           closedAt: null,
           mergedAt: null,
@@ -13444,6 +13544,44 @@ describe("retention", () => {
       (await call(t, "GET", "/feed/events?cursor=3", as("person"))).status,
     ).toBe(200);
   });
+
+  // Each size apart: the prune still reads every open entry as old as its cutoff, once a day (an
+  // index to skip them would cost a write on every close), so its reads grow with them.
+  for (const open of [500, 2000])
+    it(`reads each of ${String(open)} old open reviews once to prune the closed ones beside them`, async () => {
+      const seen = await inOrg((sql) => {
+        sql.exec("DELETE FROM reviews");
+        for (let n = 1; n <= open + 20; n++)
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "VALUES (?, ?, 'issue', ?, 't', ?, '[]', ?)",
+            REPOS.orgRepo,
+            n,
+            n <= open ? "open" : "closed",
+            A.person,
+            n,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = {
+          exec: (query: string, ...args: SqlStorageValue[]) => {
+            const cursor = sql.exec(query, ...args);
+            cursors.push(cursor);
+            return cursor;
+          },
+        } as SqlStorage;
+        const went = ReviewsSql.pruneClosed(counted, open + 1000, 1000);
+        return {
+          went,
+          read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          left: sql
+            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM reviews")
+            .one().n,
+        };
+      });
+      expect(seen).toMatchObject({ went: 20, left: open });
+      // Twice: an entry of the index by age, and its row for its state. Then a few for each that goes.
+      expect(seen.read).toBeLessThan(2 * (open + 20) + 20 * 15);
+    });
 
   it("prunes in bounded steps, each queuing the next, until one comes up short", async () => {
     const t = tenantName("org");
@@ -16014,8 +16152,8 @@ describe("a role change holds on the next read of every repository that held the
   });
 });
 
-// Archived repositories leave the review lists that span repositories (directory 0011). Real Repos
-// here: an archive's facts reach the Tenant, and the backfill asks each repository archived before.
+// Archived repositories leave the review lists that span repositories. Real Repos here: an archive's
+// facts reach the Tenant.
 describe("archived repositories, as the Tenant learns of them", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
@@ -16102,52 +16240,6 @@ describe("archived repositories, as the Tenant learns of them", () => {
     await archive(721, false);
     await drain([721]);
     expect(await archivedIds()).toEqual([]);
-  });
-
-  it("asks every repository once, a page a message, and learns of those archived before facts carried it", async () => {
-    // More than one page (4), the archived one on the last.
-    const ids = [722, 723, 724, 725, 726, 727];
-    for (const id of ids) await repository(id);
-    await archive(727, true);
-    await drain(ids);
-    // As live data stood before directory 0011: the row doesn't know, and the backfill is pending.
-    await tenantSql((sql) => {
-      sql.exec("UPDATE repos SET archived = 0");
-      sql.exec(
-        "INSERT OR REPLACE INTO archived_backfill (id, after) VALUES (1, 0)",
-      );
-    });
-    expect(await archivedIds()).toEqual([]);
-    // A wake queues it (initContext), as a deploy's first request would; a second wake, no second.
-    for (let wake = 0; wake < 2; wake++) {
-      await runInDurableObject(
-        env.TenantDomain.getByName(t()),
-        async (instance: TenantDomain, state: DurableObjectState) => {
-          await state.storage.deleteAlarm();
-          // A wake holds nothing of the queue, nor of the alarm this deleted.
-          QueueSql.forget(state.storage.sql);
-          Reflect.set(instance, "context", undefined);
-          instance.initContext();
-        },
-      );
-    }
-    expect(
-      await tenantSql((sql) =>
-        sql
-          .exec(
-            "SELECT messageId FROM actor_queue WHERE type = 'directory/archived'",
-          )
-          .toArray(),
-      ),
-    ).toHaveLength(1);
-    await ok(t(), "GET", "/reviews", as("person"));
-    await drain(ids);
-    expect(await archivedIds()).toEqual([727]);
-    expect(
-      await tenantSql((sql) =>
-        sql.exec("SELECT * FROM archived_backfill").toArray(),
-      ),
-    ).toEqual([]);
   });
 });
 

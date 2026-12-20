@@ -428,6 +428,13 @@ interface RepoLabelEvent extends StreamEventBase {
   readonly label: Reviews.Label;
 }
 
+/** One of the repository's milestones as it stands after a change, as RepoLabelEvent a label. */
+interface RepoMilestoneEvent extends StreamEventBase {
+  readonly type: "repo/milestone";
+  readonly repoId: number;
+  readonly milestone: Reviews.Milestone;
+}
+
 /** The repository left this Tenant (deleted, or transferred to another owner, whose Tenant gets `repo/created`). */
 interface RepoRemovedEvent extends StreamEventBase {
   readonly type: "repo/removed";
@@ -532,6 +539,7 @@ type RepoEvent =
   | RepoFactsEvent
   | RepoChecksEvent
   | RepoLabelEvent
+  | RepoMilestoneEvent
   | RepoDeletedEvent
   | RepoRemovedEvent
   | RepoTagsReplacedEvent
@@ -605,6 +613,7 @@ export type {
   RepoFactsEvent,
   RepoChecksEvent,
   RepoLabelEvent,
+  RepoMilestoneEvent,
   RepoDeletedEvent,
   RepoRemovedEvent,
   RepoTagsReplacedEvent,
