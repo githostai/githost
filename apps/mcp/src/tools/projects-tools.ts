@@ -1051,12 +1051,165 @@ const projectSaveView: Tool = {
   },
 };
 
+// ---- project_status_updates, project_save_status_update ----
+
+const STATUSES: readonly Projects.StatusUpdateStatus[] = [
+  "ON_TRACK",
+  "AT_RISK",
+  "OFF_TRACK",
+  "INACTIVE",
+  "COMPLETE",
+];
+/** The most status updates one page holds (the Project's MAX_STATUS_UPDATES_PAGE, by type only). */
+const MAX_UPDATES: typeof Projects.MAX_STATUS_UPDATES_PAGE = 50;
+
+const updateBrief = (u: Projects.StatusUpdateVal) => ({
+  update: u.id,
+  status: u.status,
+  start: u.startDate,
+  target: u.targetDate,
+  body: u.body,
+  by: u.creator.login,
+  at: new Date(u.createdAt).toISOString(),
+  ...(u.updatedAt > u.createdAt
+    ? { edited_at: new Date(u.updatedAt).toISOString() }
+    : {}),
+});
+
+const projectStatusUpdates: Tool = {
+  name: "project_status_updates",
+  title: "A Project's status updates",
+  description:
+    "Where a Project stands, as the people and agents working on it have said: its status updates, newest first, each with its `status` (ON_TRACK, AT_RISK, OFF_TRACK, INACTIVE or COMPLETE), `start` and `target` dates, what it says, and who wrote it when. The newest shows beside the Project's title. `after` pages (the `next` of the page before).",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      after: {
+        type: "string",
+        description: "The next page: the `next` of the one before.",
+      },
+      limit: { type: "integer", minimum: 1, maximum: MAX_UPDATES },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "A Project's status updates", ...READ },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the page of updates (1).
+  bound: 2,
+  write: false,
+  async handler(a, ctx) {
+    const limit = int(a, "limit", 1, MAX_UPDATES);
+    if (typeof limit === "string") return badArguments(limit);
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const got = await ctx.call("repo", (token) =>
+      ProjectsClient.statusUpdates(access(ctx, token), found.id, {
+        first: limit ?? 10,
+        after: str(a, "after") ?? null,
+      }),
+    );
+    const p = got.project;
+    return toolResult(
+      false,
+      {
+        project: { owner: p.ownerLogin, number: p.number, title: p.title },
+        updates: got.updates.map(updateBrief),
+        total: got.total,
+        next: got.after,
+        url: projectPage(ctx, p) + "/updates",
+      },
+      p.title +
+        ": " +
+        String(got.total) +
+        (got.total === 1 ? " status update" : " status updates") +
+        (got.after === null ? "." : "; more with after."),
+    );
+  },
+};
+
+const projectSaveStatusUpdate: Tool = {
+  name: "project_save_status_update",
+  title: "Say where a Project stands",
+  description:
+    "Post a status update on a Project (no `update`), or change one you wrote (`update`, from project_status_updates): `status` ON_TRACK, AT_RISK, OFF_TRACK, INACTIVE or COMPLETE; the `start` and `target` dates it's working to (YYYY-MM-DD); and `body`, what you'd tell someone asking how it's going, in Markdown. Give at least one. The newest shows beside the Project's title, for everyone who can see the Project. In a change, what's left out stays and null clears it.",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      update: {
+        type: "integer",
+        minimum: 1,
+        description: "The update to change; absent: a new one.",
+      },
+      status: { type: ["string", "null"], enum: [...STATUSES, null] },
+      start: { type: ["string", "null"], description: "YYYY-MM-DD." },
+      target: { type: ["string", "null"], description: "YYYY-MM-DD." },
+      body: { type: "string" },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "Say where a Project stands", ...EDIT },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the Project's write (1).
+  bound: 2,
+  write: true,
+  async handler(a, ctx) {
+    const update = int(a, "update", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof update === "string") return badArguments(update);
+    const raw = a["status"];
+    const status = raw === null ? null : STATUSES.find((s) => s === raw);
+    if (raw !== undefined && status === undefined)
+      return badArguments("status is " + STATUSES.join(", "));
+    /** A date given: the day, null to clear it, or undefined when left out. */
+    const day = (k: string): string | null | undefined =>
+      a[k] === null ? null : str(a, k);
+    const start = day("start");
+    const target = day("target");
+    const body = typeof a["body"] === "string" ? a["body"] : undefined;
+    if ([status, start, target, body].every((v) => v === undefined))
+      return badArguments("give a status, a date or a body");
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const saved = await ctx.call("repo", (token) =>
+      update === undefined
+        ? ProjectsClient.createStatusUpdate(access(ctx, token), found.id, {
+            status: status ?? null,
+            startDate: start ?? null,
+            targetDate: target ?? null,
+            body: body ?? "",
+          })
+        : ProjectsClient.patchStatusUpdate(
+            access(ctx, token),
+            found.id,
+            update,
+            {
+              ...(status === undefined ? {} : { status }),
+              ...(start === undefined ? {} : { startDate: start }),
+              ...(target === undefined ? {} : { targetDate: target }),
+              ...(body === undefined ? {} : { body }),
+            },
+          ),
+    );
+    return toolResult(
+      false,
+      {
+        update: updateBrief(saved),
+        url: projectPage(ctx, found) + "/updates#update-" + String(saved.id),
+      },
+      (update === undefined ? "Posted on " : "Saved on ") + found.title + ".",
+    );
+  },
+};
+
 export {
   projectAddField,
   projectArchived,
   projectAddItem,
+  projectSaveStatusUpdate,
   projectSaveView,
   projectSetItem,
+  projectStatusUpdates,
   projectView,
   projects,
 };

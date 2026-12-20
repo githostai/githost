@@ -510,7 +510,14 @@ export async function startWorld(): Promise<World> {
       JSON.stringify({ type: "assistant", message: "x".repeat(900) }) + "\n";
 
     const me: Agent = { name: PERSON, token: person };
-    const projects = await projectActions({ me, repo: "shop", rest, tool });
+    const projects = await projectActions({
+      base,
+      session: signedIn.session,
+      me,
+      repo: "shop",
+      rest,
+      tool,
+    });
     const held = await heldActions({
       base,
       keys: join(state, "keys.json"),

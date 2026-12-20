@@ -31,6 +31,7 @@
 // stopped as idle while it works (backup-domain.ts IDLE_MS). A read counts: the run's read-back
 // (backup-upload.ts readBack) is nothing but reads for as long as a whole download takes, longer
 // than IDLE_MS on githost.ai's first run with sha256 keys. A HEAD tells it nothing, so its three are its all.
+import { BodyChanged } from "@githost/lib/body-changed";
 import {
   REPORT_MAX_BYTES,
   parseReport,
@@ -64,7 +65,7 @@ const BUCKET_PATH = "/bucket/";
 /**
  * The header a HEAD answers an object's size in. Not content-length: workerd sets that from the
  * body, and a HEAD's is null, so a stated one may arrive as 0 or not at all, and every stored pack
- * would look missing and be sent again, into the bucket lock's refusal (rev-eng).
+ * would look missing and be sent again, into the bucket lock's refusal.
  */
 const OBJECT_SIZE = "x-object-size";
 /**
@@ -163,14 +164,15 @@ interface BackupBucket {
   ): Promise<void>;
   /** A write in parts begun: its id. */
   begin(key: string): Promise<string>;
-  /** A part sent, with the sha256 (hex) of the bytes that went on to R2. */
+  /** Send a part only if it hashes to `sha256` (hex); else throw BodyChanged, and keep none of it. */
   part(
     key: string,
     uploadId: string,
     partNumber: number,
     body: ReadableStream<Uint8Array>,
     size: number,
-  ): Promise<BucketPart & { readonly sha256: string }>;
+    sha256: string,
+  ): Promise<BucketPart>;
   complete(
     key: string,
     uploadId: string,
@@ -357,15 +359,19 @@ async function bucketCall(
     if (typeof size !== "number") return refuse(req, size.why, 413);
     const sha256 = sha256Of(req);
     if (typeof sha256 !== "string") return refuse(req, sha256.why, 400);
-    const sent = await bucket.part(key, uploadId, partNumber, body, size);
-    // A part that arrived changed is sent again under the same number, which replaces it.
-    if (sent.sha256 !== sha256)
+    try {
+      return json(
+        await bucket.part(key, uploadId, partNumber, body, size, sha256),
+      );
+    } catch (e) {
+      if (!(e instanceof BodyChanged)) throw e;
+      // None of it was kept, and a 502 is sent again by the Container.
       return refuse(
         req,
-        `part ${String(partNumber)} of ${key} arrived changed (sha256 ${sent.sha256}, sent ${sha256})`,
+        `part ${String(partNumber)} of ${key} wasn't stored: ${e.message}`,
         502,
       );
-    return json({ partNumber: sent.partNumber, etag: sent.etag });
+    }
   }
   if (req.method === "POST") {
     let parts: unknown;

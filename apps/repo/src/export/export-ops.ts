@@ -1,5 +1,5 @@
 // The export aspect's ops: a snapshot started, read a page at a time, and dropped (or expired).
-// Every route is the repository's admins' (members:admin, B-1) on api's S(api, export). Each call
+// Every route is the repository's admins' (members:admin) on api's S(api, export). Each call
 // is one SQL transaction and at most one directory read: the owner's login at the start, or a
 // page of `people`'s logins.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
@@ -38,7 +38,7 @@ import {
  */
 const PREFIXES = ["ci/{key}/logs/", "releases/{id}/", SEGMENT_PREFIX];
 
-/** No snapshot by that id: it was dropped, replaced by a newer one, or expired (B-2). */
+/** No snapshot by that id: it was dropped, replaced by a newer one, or expired. */
 const noSuchExport = (): never => {
   throw new HttpError({
     status: 404,
@@ -142,7 +142,7 @@ function hold(context: Repo.Context, id: string): void {
   ExportSql.hold(context.sql, id, Date.now() + HOLD_MS);
 }
 
-/** A page of `table` as it was at the snapshot's moment, after row `after` (B-3). */
+/** A page of `table` as it was at the snapshot's moment, after row `after`. */
 async function page(
   access: Repo.ContextAccess,
   id: string,

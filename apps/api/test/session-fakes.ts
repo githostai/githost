@@ -30,6 +30,7 @@ const VIEW: Session.View = {
   waitsUntil: null,
   remoteControl: false,
   remoteControlUrl: null,
+  remoteControlLink: null,
   model: null,
   effort: null,
   modelFrom: null,

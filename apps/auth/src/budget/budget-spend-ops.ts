@@ -556,10 +556,60 @@ const keptRuns = (
 ): Ledger.Run[] =>
   runs.filter((r, i) => i >= runs.length - KEPT_RUNS || !isTaken(context, r));
 
+/** Whether a container's report is counted: they come in order, so whatever is at or before its mark is. */
+const isMarked = (marks: LedgerSql.Marks, { stream, seq }: Budget.Mark) =>
+  seq <= (marks[stream] ?? 0);
+
+/**
+ * Queue what a call cost until the agent's budget is set up, once: `mark` moves with it, in one
+ * transaction.
+ */
+function spendLater(
+  context: Account.Context,
+  message: Omit<Budget.SpendMessage, "type">,
+  mark: Budget.Mark | undefined,
+): void {
+  const self = context.entity.accountId;
+  context.storage.transactionSync(() => {
+    if (mark !== undefined) {
+      const { marks } = LedgerSql.selectCounting(context.sql, self);
+      if (isMarked(marks, mark)) return;
+      LedgerSql.setMarks(context.sql, self, {
+        ...marks,
+        [mark.stream]: mark.seq,
+      });
+    }
+    queueSpend(context, message);
+  });
+}
+
+/** Whether the report `mark` names is counted here. */
+const isCounted = (context: Account.Context, mark: Budget.Mark): boolean =>
+  isMarked(
+    LedgerSql.selectCounting(context.sql, context.entity.accountId).marks,
+    mark,
+  );
+
+/** A container's reports are over, all of them counted: its mark goes. */
+function forgetStream(context: Account.Context, stream: string): void {
+  const self = context.entity.accountId;
+  context.storage.transactionSync(() => {
+    const { marks } = LedgerSql.selectCounting(context.sql, self);
+    if (marks[stream] === undefined) return;
+    LedgerSql.setMarks(
+      context.sql,
+      self,
+      Object.fromEntries(
+        Object.entries(marks).filter(([name]) => name !== stream),
+      ),
+    );
+  });
+}
+
 /**
  * Count what this agent's calls cost, each once, however often it's told: here, if it's from its own
  * budget, else in the running totals of the budget above. What's counted is safe from then on: a budget
- * that can't be reached gets it later. One transaction.
+ * that can't be reached gets it later. One transaction, `mark` with it, on a row it writes anyway.
  */
 function count(
   context: Account.Context,
@@ -567,10 +617,15 @@ function count(
   to: number,
   letGo: boolean,
   now: number,
+  mark?: Budget.Mark,
 ): void {
   const self = context.entity.accountId;
   context.storage.transactionSync(() => {
-    const { runs, counted } = LedgerSql.selectCounting(context.sql, self);
+    const { runs, counted, marks } = LedgerSql.selectCounting(
+      context.sql,
+      self,
+    );
+    if (mark !== undefined && isMarked(marks, mark)) return;
     const fresh = entries
       .filter(
         (e) =>
@@ -579,13 +634,24 @@ function count(
           LedgerSql.selectEntry(context, e.id) === undefined,
       )
       .map((e) => ({ ...e, at: countsAt(e.at, now) }));
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) {
+      // Counted by its id: the mark moves all the same, so whatever is at or before it is counted.
+      if (mark !== undefined)
+        LedgerSql.setMarks(context.sql, self, {
+          ...marks,
+          [mark.stream]: mark.seq,
+        });
+      return;
+    }
     const change = {
       own: -sumOf(fresh),
       counted: [
         ...(counted ?? []).slice(-KEPT_COUNTED),
         ...fresh.map((e) => e.id),
       ],
+      ...(mark === undefined
+        ? {}
+        : { marks: { ...marks, [mark.stream]: mark.seq } }),
     };
     if (to === self) {
       add(
@@ -775,6 +841,7 @@ async function spend(
   rid: string,
   entries: readonly Ledger.Entry[],
   budgetId: number | null,
+  mark?: Budget.Mark,
 ): Promise<Budget.Standing> {
   const self = context.entity.accountId;
   const { to, letGo } = takerOf(context, budgetId);
@@ -787,7 +854,7 @@ async function spend(
     );
     return await standing(context, rid, 1);
   }
-  count(context, entries, to, letGo, Date.now());
+  count(context, entries, to, letGo, Date.now(), mark);
   if (to === self) return standingHere(context, self);
   try {
     const access = await BudgetOps.budgetAccess(context, self, rid);
@@ -1190,7 +1257,9 @@ export {
   nearer,
   noteRaised,
   passesOn,
-  queueSpend,
+  spendLater,
+  forgetStream,
+  isCounted,
   raised,
   receiveClose,
   receiveSpend,

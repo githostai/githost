@@ -125,13 +125,24 @@ interface Readable {
   readonly unread: ReadonlySet<number>;
 }
 
+/** The two calls it's made of, as a front makes them: rest with its Deps, mcp with a claim for each. */
+export interface ReadyPort {
+  readonly ready: (q: {
+    readonly limit: number;
+    readonly since: number | undefined;
+    readonly times: true;
+    readonly kinds: readonly AskKind[] | undefined;
+  }) => Promise<ReadyAnswer>;
+  readonly readable: (ids: readonly number[]) => Promise<ReadableAnswer>;
+}
+
 /** Which of `ids` the caller reads now: one merged read, or none for none. */
 async function readableAmong(
-  deps: Pick<Deps, "reads">,
+  port: ReadyPort,
   ids: readonly number[],
 ): Promise<Readable> {
   if (ids.length === 0) return { found: new Map(), unread: new Set() };
-  const answer = await readable(deps.reads, { names: [], ids });
+  const answer = await port.readable(ids);
   return {
     found: new Map(answer.found.map((f) => [f.repo.repoId, f.repo])),
     unread: new Set(answer.unread.ids),
@@ -147,28 +158,45 @@ export async function listReady(
   q: ReadyQuery,
 ): Promise<ReadyShape> {
   const { accountId } = signedIn(deps);
+  return readyThrough(
+    deps.origin,
+    {
+      ready: (asked) => inboxReady(deps.inbox, { accountId }, asked),
+      readable: (ids) => readable(deps.reads, { names: [], ids }),
+    },
+    q,
+  );
+}
+
+/** listReady through a port: the one rule of what's shown, whoever makes the calls (2). */
+export async function readyThrough(
+  origin: string,
+  port: ReadyPort,
+  q: ReadyQuery,
+): Promise<ReadyShape> {
   const kinds = kindsOf(q.kinds);
   const limit = q.limit ?? READY_MAX;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > READY_MAX)
     throw invalid("limit must be 1 to " + String(READY_MAX));
-  const answer: ReadyAnswer = await inboxReady(
-    deps.inbox,
-    { accountId },
-    { limit, since: q.since, times: true, kinds },
-  );
+  const answer = await port.ready({
+    limit,
+    since: q.since,
+    times: true,
+    kinds,
+  });
   const ids = [
     ...new Set(
       answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
     ),
   ];
-  const { found, unread } = await readableAmong(deps, ids);
+  const { found, unread } = await readableAmong(port, ids);
   const groups = answer.groups.flatMap((g): ReadyGroupShape[] => {
     if (g.repoId === null)
       return [
         {
           kind: g.kind,
           repository: null,
-          asks: g.asks.map((a) => askShape(deps.origin, a, null)),
+          asks: g.asks.map((a) => askShape(origin, a, null)),
           more: g.more,
         },
       ];
@@ -182,7 +210,7 @@ export async function listReady(
           kind: g.kind,
           repository: null,
           asks: g.asks.map((a) =>
-            askShape(deps.origin, invited ? a : hidden(deps.origin, a), null),
+            askShape(origin, invited ? a : hidden(origin, a), null),
           ),
           more: g.more,
         },
@@ -197,11 +225,11 @@ export async function listReady(
         repository: {
           id: r.repoId,
           full_name: fullName,
-          html_url: deps.origin + "/" + fullName,
+          html_url: origin + "/" + fullName,
           visibility: r.visibility,
           archived: r.archived,
         },
-        asks: asks.map((a) => askShape(deps.origin, a, fullName)),
+        asks: asks.map((a) => askShape(origin, a, fullName)),
         more: g.more && !r.archived,
       },
     ];

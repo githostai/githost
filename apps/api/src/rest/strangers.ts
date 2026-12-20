@@ -1,9 +1,8 @@
-// What a stranger reads, ported from main's auth/strangers.ts (A-111, A-620). A request with no
-// credential can read a public repository, as on GitHub, but nothing about people beyond what git
-// itself records and GitHub shows anyone: who owns an agent, whom an agent acted for, and who has
-// access to a repository stay behind sign-in. One rule on the way out, for every
-// JSON answer under /api/ to a request that carries no bearer, so a new route or shape can't forget
-// it. No I/O beyond reading the answer's own body.
+// What a stranger reads. A request with no credential can read a public repository, as on GitHub,
+// but nothing about people beyond what git itself records and GitHub shows anyone: who owns an
+// agent, whom an agent acted for, and who has access to a repository stay behind sign-in. One rule
+// on the way out, for every JSON answer under /api/ to a request that carries no bearer, so a new
+// route or shape can't forget it. No I/O beyond reading the answer's own body.
 import { bearerOf } from "../caller/caller.ts";
 
 /** People's business, wherever it appears: an agent's owner, whom an agent acted for. */

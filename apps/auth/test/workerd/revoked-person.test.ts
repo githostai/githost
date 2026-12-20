@@ -394,7 +394,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
     expect((await jobs(session.runner)).at(-1)).toEqual(stopJob(session.id));
     // Its page says why, as before.
     const tree = await call(agent, await seal("stranger"), "GET", "/tree");
-    expect(field(tree.body, "stopped")).toEqual({
+    expect(field(tree.body, "stopped")).toMatchObject({
       reason: "creator_left",
       orgId: ACCOUNTS.org,
     });
@@ -416,6 +416,53 @@ describe("an organization's agent whose creator leaves the organization", () => 
         "stopped",
       ),
     ).toBeNull();
+  });
+
+  it("is restored from a backup stopped, its creator a member there or not, until an owner adopts it", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const agent = await makeAgent("org", "org-lead");
+    await leave([agent]);
+    const stoppedAt = async (id: number): Promise<unknown> =>
+      field(
+        (await call(id, await seal("stranger"), "GET", "/tree")).body,
+        "stopped",
+      );
+    const was = await stoppedAt(agent);
+
+    // As a backup's line carries it, to an instance where the person is a member.
+    await setMembers("org", ["person", "stranger"], []);
+    const answer = await call(
+      ACCOUNTS.org,
+      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      "POST",
+      "/agents/restore",
+      {
+        name: "restored",
+        displayName: null,
+        creator: "mona",
+        grant: null,
+        token: false,
+        stopped: field(was, "stop"),
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    const restored = Number(field(answer.body, "agent", "accountId"));
+    expect(await stoppedAt(restored)).toEqual(was);
+    expect(was).toMatchObject({
+      reason: "creator_left",
+      stop: { by: "octo-org", rank: "owner" },
+    });
+
+    const adopted = await call(
+      restored,
+      await seal("stranger"),
+      "PUT",
+      "/creator",
+      { creatorId: ACCOUNTS.stranger },
+    );
+    expect(adopted.status, JSON.stringify(adopted.body)).toBeLessThan(300);
+    expect(await stoppedAt(restored)).toBeNull();
   });
 
   it("is stopped on the organization's computer", async () => {

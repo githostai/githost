@@ -126,7 +126,7 @@ async function resolve(call: SecretsCall): Promise<Resolved> {
   );
   const keys: CodespacesClient.Access = { KeysDomain: env.KeysDomain, token };
   // A goal can name any repository. Its secrets, and its organization's, go only to an agent that may write
-  // it as it stands, as GitHub gives them only to codespaces of those with write access (rev-auth).
+  // it as it stands, as GitHub gives them only to codespaces of those with write access.
   const repo =
     named !== undefined &&
     (

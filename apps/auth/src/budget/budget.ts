@@ -1,6 +1,6 @@
 // The budget aspect's wire types: what an agent may spend, what it spent and what it handed to other
-// agents, in micro-dollars, with the ledger that explains them (the wiki's
-// How-budgets-and-spend-work). Notional USD at list prices: githost bills nobody for it. Money is
+// agents, in micro-dollars, with the ledger that explains them
+// (docs/contributing/agents.md). Notional USD at list prices: githost bills nobody for it. Money is
 // integer micro-dollars throughout (1 USD = 1_000_000), so sums never drift.
 //
 // A budget belongs to one agent and covers the agents under it, unless one is given its own share
@@ -392,6 +392,16 @@ type BudgetAsked =
   | { readonly kind: "beyond"; readonly message: string };
 
 /**
+ * Which of a container's reports one is: the engine numbers each container's (`stream`) from 1 and sends
+ * them in order, trying one again until it's answered. So one at or before the last counted is counted
+ * already, whenever it comes.
+ */
+interface BudgetMark {
+  readonly stream: string;
+  readonly seq: number;
+}
+
+/**
  * POST /budget/ask's body: what a message call asks for, as the engine read it; null in either, it
  * named none. Each is held to the limit its session's starter set.
  */
@@ -543,6 +553,7 @@ export type {
   BudgetStanding as Standing,
   BudgetAsked as Asked,
   BudgetAskBody as AskBody,
+  BudgetMark as Mark,
   BudgetReader as Reader,
   BudgetReaders as Readers,
 };

@@ -9,8 +9,10 @@
 //     (1), and the first SESSION_REPOS of those repositories' keys objects (1 each). At most MAX_HELD keys;
 //     `more` past either bound.
 //   POST /api/runner/keys/use   Keys.UseBody, before any request that would carry a key: those of
-//     a container's that wait together, at most 32 → the keys object of the repository their keys are of (1),
-//     on the same claim: Keys.UseAnswer, one for each. A CI job's container asks on the engine's `job-key`
+//     a container's that wait together, at most 32 → for an agent's, its own account, whether it may use its
+//     keys now (1), then the keys object of the repository their keys are of (1), on the same claim:
+//     Keys.UseAnswer, one for each. A stop is in the agent's account before anyone else hears of it, so it
+//     holds from the agent's next request; an account that can't be asked is a 503, never a yes. A CI job's container asks on the engine's `job-key`
 //     claim instead, with the job's id in the body (Keys.JobUseBody); the keys object judges by the job's row.
 //     A repository's mirror asks on its `mirror-key` claim, with `mirror: <its repository id>` (Keys.MirrorUseBody); the keys
 //     object answers only for its own keys given to the mirror.
@@ -23,6 +25,7 @@ import {
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
+import * as StopClient from "@githost/auth/stop-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "@githost/repo/keys";
@@ -167,7 +170,10 @@ async function getKeys(call: KeyCall): Promise<Response> {
 }
 
 /** The engine, for an agent's container (`key`), a CI job's (`job-key`) or a mirror's (`mirror-key`); the claim's own text. */
-async function useClaim({ env, request }: KeyCall): Promise<string> {
+async function useClaim({ env, request }: KeyCall): Promise<{
+  readonly token: string;
+  readonly agentId: number | undefined;
+}> {
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,
@@ -177,11 +183,53 @@ async function useClaim({ env, request }: KeyCall): Promise<string> {
     opened?.claims.kind === "service" ? opened.claims.purpose : undefined;
   const purpose = asked === "job-key" || asked === "mirror-key" ? asked : "key";
   requireService(opened, { iss: ["engine"], purpose });
-  return (request.headers.get("authorization") ?? "").slice("Bearer ".length);
+  const token = (request.headers.get("authorization") ?? "").slice(
+    "Bearer ".length,
+  );
+  if (purpose !== "key") return { token, agentId: undefined };
+  const acting =
+    opened?.claims.kind === "service" ? opened.claims.acting : undefined;
+  // A `key` claim is always for an agent, whose account is asked: one that names none is refused here.
+  if (acting?.kind !== "for")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "A key claim names the agent it's for",
+    });
+  return { token, agentId: acting.id };
+}
+
+/** What each of an agent's uses is refused with when its own account says it may use none now. */
+const CUT: Readonly<Record<"agent" | "stopped", string>> = {
+  agent: "this agent was cut off, or has been retired",
+  stopped: "this agent is stopped, and can use it again once it's started",
+};
+
+/** Why agent `agentId` may use no key now, as its own account has it; undefined when it may. One call. */
+async function cutOff(
+  { env }: KeyCall,
+  token: string,
+  agentId: number,
+): Promise<string | undefined> {
+  try {
+    const stands = await StopClient.keyStanding(
+      { AccountDomain: env.AccountDomain, token },
+      { accountId: agentId },
+    );
+    return stands.may ? undefined : CUT[stands.why];
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return CUT.agent;
+    console.error("keys/use: agent " + String(agentId) + "'s standing", error);
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "Couldn't check this agent just now. Try again shortly",
+    });
+  }
 }
 
 async function postKeyUse(call: KeyCall): Promise<Response> {
-  const token = await useClaim(call);
+  const { token, agentId } = await useClaim(call);
   const { env, request } = call;
   const question = await questionOf(request);
   const uses: unknown = Reflect.get(Object(question), "uses");
@@ -200,6 +248,15 @@ async function postKeyUse(call: KeyCall): Promise<Response> {
       status: 400,
       type: "contract",
       message: "uses must each name a key, all of one repository's",
+    });
+  const cut =
+    agentId === undefined ? undefined : await cutOff(call, token, agentId);
+  if (cut !== undefined)
+    return answered({
+      answers: (Array.isArray(uses) ? uses : []).map(() => ({
+        may: false,
+        message: cut,
+      })),
     });
   return answered(
     await KeysClient.use(

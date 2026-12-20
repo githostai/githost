@@ -1,6 +1,5 @@
 // A repository's Projects tab, read (docs/contributing/projects.md): its linked Projects as
-// GitHub's tab lists them, each one click away. Nothing else: a folder is a folder, whatever files
-// it holds (githost/githost#417).
+// GitHub's tab lists them, each one click away.
 //
 // Bounds, in subrequests, past the repository's 2: the caller's standing with the repository's
 // owner (1, signed in and not the owner: whether its private Projects show), then the directory's
