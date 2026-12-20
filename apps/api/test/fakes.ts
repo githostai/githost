@@ -2564,12 +2564,9 @@ async function fakeTenant(
           .split(",")
           .map((id) => ({
             agentId: Number(id),
-            events: 3,
             lastAt: Date.UTC(2026, 11, 3),
             lastPushAt: Date.UTC(2026, 11, 2),
             repos: 2,
-            shared: [],
-            sharedMore: false,
             // Asleep after a failed turn, with Claude Code's words.
             now: {
               session: "s-1",
