@@ -36,7 +36,7 @@ void test("a merge that was approved with its checks passing lacked nothing", ()
 void test("a merge says each thing it went in without", () => {
   assert.deepEqual(
     mergedWithout({ ...MERGED, checks: undefined, review: "none" }),
-    ["no checks on record", "no review"],
+    ["no checks", "no review"],
   );
   assert.deepEqual(mergedWithout({ ...MERGED, review: "commented" }), [
     "reviewed, not approved",

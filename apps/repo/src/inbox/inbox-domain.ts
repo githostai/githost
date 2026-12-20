@@ -1036,9 +1036,15 @@ class InboxDomain extends DurableObject<Env> {
       case "GET /watches/waiting": {
         const now = context.ports.now();
         const answer: Inbox.WatchesWaiting = {
-          waiting: WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS).some(
-            (repoId) => reaches(scope, repoId),
-          ),
+          waiting:
+            WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS)
+              .filter((w) => reaches(scope, w.repoId))
+              .map(({ repoId, thing, setAt, expiresAt }) => ({
+                repoId,
+                thing,
+                until: Math.min(setAt + WAITS_MS + 1, expiresAt),
+              }))
+              .toSorted((a, b) => b.until - a.until)[0] ?? null,
         };
         return json(answer);
       }

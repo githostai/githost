@@ -20,7 +20,7 @@ interface PageView {
   /** GET /grant. */
   readonly grant: PagePart<Agents.GrantAnswer>;
   /** GET /goal. */
-  readonly goal: PagePart<Goal.View>;
+  readonly goal: PagePart<Goal.Read>;
   /** GET /session/list, its newest page. */
   readonly sessions: PagePart<Session.List>;
   /** GET /budget, the newest of its ledger. */

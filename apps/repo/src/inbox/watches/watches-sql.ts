@@ -119,26 +119,32 @@ function listWatches(
     .map(watchOf);
 }
 
+type OnceRow = {
+  readonly repoId: number;
+  readonly thing: string;
+  readonly setAt: number;
+  readonly expiresAt: number;
+};
+
 /**
- * The repositories of the newest `limit` watches that answer once, set since `since`, less those run
- * out. The limit comes first, so however many have run out, it reads that many rows.
+ * The newest `limit` watches that answer once, set since `since`, less those run out. The limit comes first, so however many have run out, it reads that many rows.
  */
 function selectOnce(
   sql: SqlStorage,
   since: number,
   now: number,
   limit: number,
-): number[] {
+): OnceRow[] {
   return sql
-    .exec<{ readonly repoId: number }>(
-      "SELECT repoId FROM (SELECT repo_id AS repoId, expires_at FROM watches INDEXED BY watches_once " +
-        "WHERE thing IS NOT NULL AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?) WHERE expires_at > ?",
+    .exec<OnceRow>(
+      "SELECT * FROM (SELECT repo_id AS repoId, thing, updated_at AS setAt, expires_at AS expiresAt " +
+        "FROM watches INDEXED BY watches_once " +
+        "WHERE thing IS NOT NULL AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?) WHERE expiresAt > ?",
       since,
       limit,
       now,
     )
-    .toArray()
-    .map((r) => r.repoId);
+    .toArray();
 }
 
 /** A `<repoId>:<watchId>` cursor as cursorAfter wrote it; undefined when it isn't one. */

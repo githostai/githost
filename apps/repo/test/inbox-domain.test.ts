@@ -1948,9 +1948,17 @@ describe("a Repo's stream of notifications", () => {
       await put("paths", at, null);
       await put("old", at - 25 * HOUR, at + 600 * HOUR);
       await put("over", at - 2 * HOUR, at - HOUR);
-      expect(await waits()).toEqual({ waiting: false });
+      expect(await waits()).toEqual({ waiting: null });
       await put("build", at - HOUR, at + 600 * HOUR);
-      expect(await waits()).toEqual({ waiting: true });
+      const build = { repoId: REPOS.personRepo, thing: "run/41" };
+      expect(await waits()).toEqual({
+        waiting: { ...build, until: at - HOUR + 24 * HOUR + 1 },
+      });
+      // One that ends sooner than a day counts until then.
+      await put("build", at - HOUR, at + HOUR);
+      expect(await waits()).toEqual({
+        waiting: { ...build, until: at + HOUR },
+      });
 
       // However many have run out, it looks at five.
       for (let i = 0; i < 40; i++)
