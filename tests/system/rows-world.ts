@@ -7,7 +7,8 @@
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
 // - a repository with mods (rows-mods.ts), and the rest without any;
-// - an agent in githost's own container and two held-back secrets it may use (rows-held.ts).
+// - an agent in githost's own container and two held-back secrets it may use (rows-held.ts);
+// - an agent with a budget, and those it made that spend from it or have a share (rows-budgets.ts).
 // `actions` lists what an agent and its runner do, by name, each one use. SYSTEM_LOG=1 shows the
 // serve's log.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
@@ -22,6 +23,7 @@ import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field, upkeep } from "./rows.ts";
+import { budgetActions } from "./rows-budgets.ts";
 import { heldActions } from "./rows-held.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
@@ -403,7 +405,7 @@ export async function startWorld(): Promise<World> {
       );
     const box = await rest("POST", "/api/v3/user/runners", person, {
       name: "box",
-      capacity: 4,
+      capacity: 5,
     });
     const runner = String(field(box, "token"));
     const shop = PERSON + "/shop";
@@ -429,6 +431,13 @@ export async function startWorld(): Promise<World> {
       );
       return session;
     };
+    const tokenOf = async (session: string): Promise<string> =>
+      String(
+        field(
+          await rest("POST", `/api/runner/sessions/${session}/token`, runner),
+          "token",
+        ),
+      );
     const started = async (name: string): Promise<Running> => {
       const login = String(
         field(
@@ -456,13 +465,7 @@ export async function startWorld(): Promise<World> {
         message: "work",
       });
       const session = await takenUp(name);
-      const bearer = String(
-        field(
-          await rest("POST", `/api/runner/sessions/${session}/token`, runner),
-          "token",
-        ),
-      );
-      return { name: login, token: bearer, session };
+      return { name: login, token: await tokenOf(session), session };
     };
     const lead = await started("lead");
     const worker = await started("worker");
@@ -490,6 +493,18 @@ export async function startWorld(): Promise<World> {
       tool,
       takenUp,
       log: () => tail,
+    });
+
+    const budgets = await budgetActions({
+      base,
+      keys: join(state, "keys.json"),
+      me,
+      repo: shop,
+      runner: String(field(box, "id")),
+      rest,
+      tool,
+      takenUp,
+      tokenOf,
     });
 
     const mods = await modsActions({
@@ -672,9 +687,9 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
-        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time.
+        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time. MECHANISMS.md's sum
+        // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         name: "a turn's end, the agent resting with its goal unmet",
-        // MECHANISMS.md's sum of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         rows: { read: 60, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
@@ -758,6 +773,7 @@ export async function startWorld(): Promise<World> {
       },
       ...projects.actions,
       ...held,
+      ...budgets,
       ...mods,
     ];
     return {
