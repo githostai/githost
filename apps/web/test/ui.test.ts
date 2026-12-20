@@ -620,7 +620,7 @@ void describe("server rendering", () => {
     // that earlier status under them, in gray; the note box is on the card too.
     assert.match(
       on,
-      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet/,
+      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet\. It reads this after the step it(?:'|&#39;)s on\./,
     );
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
