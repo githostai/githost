@@ -759,7 +759,7 @@ const land = {
   match: ["state", "resumed"],
 } satisfies Fixture<Budget.LandBody, Budget.Landed>;
 
-/** The engine's question before a call to Claude; the world's agent has no limit. */
+/** The engine's question before a call to Claude, naming what it asks for; the world's agent has no limit. */
 const ask = {
   name: "a call to Claude goes while anything is left of the budget",
   method: "POST",
@@ -767,11 +767,11 @@ const ask = {
   path: "/budget/ask",
   account: "agent",
   caller: { kind: "service", iss: "auth", purpose: "budget", for: "person" },
-  body: null,
+  body: { model: "claude-opus-5-5", effort: "high" },
   status: 200,
   answer: { kind: "go", budgetId: ACCOUNTS.agent },
   match: ["kind", "budgetId"],
-} satisfies Fixture<null, Budget.Asked>;
+} satisfies Fixture<Budget.AskBody, Budget.Asked>;
 
 const standing: Budget.Standing = {
   budgetId: ACCOUNTS.agent,

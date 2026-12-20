@@ -17,7 +17,7 @@
 // principal's open WebSockets as one "ready" frame; the agent acks each
 // over HTTP. One that goes unacked is offered again at the next take or channel, with whatever folded in since.
 //
-// Who's asking (design/inbox.md): on an agent's Inbox (one with a chain), each line carries its
+// Who's asking: on an agent's Inbox (one with a chain), each line carries its
 // actor's relation to the agent and role on the repository. Settle reads them, with readability, in
 // one Tenant call a turn (`POST /reach/roles`): the Tenant of the earliest due slot that needs one.
 // Slots that need another Tenant, or don't fit the call's bounds, wait for the successor (due at
@@ -273,7 +273,8 @@ const tokenOf = (now: Held): string =>
 
 /**
  * How a slot's pending change asks to be heard once `next` folds in: `now` wins, then no choice, so
- * it's `send` only when every change since the subject was last heard was only sent.
+ * it's `send` only when every change since the subject was last heard was only sent, and `list` only
+ * when each was only heard of by watching.
  */
 function foldReach(
   pending: Inbox.ReachChoice | null | undefined,
@@ -281,7 +282,8 @@ function foldReach(
 ): Inbox.ReachChoice | null {
   if (pending === undefined) return next;
   if (pending === "now" || next === "now") return "now";
-  return pending === "send" && next === "send" ? "send" : null;
+  if (pending === null || next === null) return null;
+  return pending === "list" ? next : pending;
 }
 
 /** Two matches of one watch as one: the first's start, the latest's end, the paths together. */
@@ -865,7 +867,10 @@ function fireSlot(
     t,
     hashOf(tokenOf(now)),
     JSON.stringify(settled),
+    row.reach === "list",
   );
+  // Only watched: it's in their notifications, and neither a session nor a phone is told.
+  if (row.reach === "list") return undefined;
   return {
     threadId,
     key,

@@ -1,6 +1,6 @@
-// The claims credential: how a callee learns who is asking without a call (program
-// projects/platform/notebooks/system-design.md, "Claims on a call", which wins; design/lib.md;
-// design/secrets.md for the keys). One header carries everything a callee checks:
+// The claims credential: how a callee learns who is asking without a call (ARCHITECTURE.md,
+// "Who's asking, and what they may do", wins; githost's wiki, Secrets-variables-and-the-instance,
+// for the keys). One header carries everything a callee checks:
 //
 //   Authorization: Bearer v2.<b64url(JSON payload)>.<b64url(Ed25519 signature over "v2." + b64url(payload))>
 //   payload = { v: 2, iss, kid, sub, aud, exp, rid }
@@ -16,10 +16,10 @@
 // claims, verbatim, and the verifier opens both, so a seal lifted from one call can't be replayed by
 // another Worker or for another purpose. Or it says `anonymous` (a signed-out caller), or `for` a
 // principal's id (background work, whose authority the callee checks now). A job rides in `on`
-// because a front opens a runner's GITHUB_TOKEN itself (repo mints it addressed to git, api and
+// because a front opens a runner's GITHUB_TOKEN itself (repo mints it addressed to api and
 // repo) and passes it on without a call to auth; the kind table holds it to repo's ring and 24 h.
 //
-// `aud` names Workers by role, never objects (system-design.md): a front can't know an object's id
+// `aud` names Workers by role, never objects: a front can't know an object's id
 // before it resolves a name, and authority comes from the callee's own rows anyway.
 //
 // A seal says who, never what they may do. Authority (site admin, membership, roles, grants,
@@ -30,8 +30,8 @@
 // subpath of its own so each Worker's lint can confine who imports it to its sender modules.
 //
 // One exception, and it's a version, not authority: an agent's seal carries `grantVersion`, the
-// version of the grant its owner set on it. The grant itself lives in the agent's home Tenant
-// (system-design.md); a Domain acting for an agent compares the two (checkGrantVersion) and refuses
+// version of the grant its owner set on it. The grant itself lives in the agent's home Tenant;
+// a Domain acting for an agent compares the two (checkGrantVersion) and refuses
 // a seal older than the Tenant's, so narrowing, revoking or stopping an agent takes effect on the
 // next request instead of within the seal's 60 s.
 //
@@ -40,7 +40,7 @@
 // (any key it doesn't know refuses the seal: nothing that narrows what a seal allows is ever
 // ignored), so a change goes out readers first: a release that adds a field or a version opens both
 // the old shape and the new and still makes the old; the next release makes the new. A key goes the
-// same way: published to every verifier, then signed with, then dropped (design/secrets.md). And a
+// same way: published to every verifier, then signed with, then dropped. And a
 // seal a Worker can't open for want of what the next release brings (another version, a key it
 // doesn't list yet, a key its parser doesn't know under a signature that verifies) is 503 with
 // Retry-After (`changeover`), never 401 nor 500, so the caller tries again once the deploy is over;
@@ -131,7 +131,7 @@ function capPerms(p: unknown): JobPerms {
 // ---- Workers, rings, kinds and lifetimes ----
 
 /**
- * The Workers that hold a key, by role (system-design.md; the router and hooks hold none). An issuer
+ * The Workers that hold a key, by role (the router and hooks hold none). An issuer
  * is a Worker, and so is an audience: `aud` names the Workers a claim may be presented at, and
  * `self` is the callee's own role.
  */
@@ -175,7 +175,7 @@ const CLAIMS_MS = 60_000;
  */
 const MAX_JOB_CLAIMS_MS = 24 * 3600_000;
 /**
- * A pack grant lives for a Container job at most (repo-packs.md); the engine itself refuses a
+ * A pack grant lives for a Container job at most; the engine itself refuses a
  * non-job purpose expiring more than 10 minutes out.
  */
 const MAX_PACKS_CLAIMS_MS = 6 * 3600_000;
@@ -183,10 +183,10 @@ const MAX_PACKS_CLAIMS_MS = 6 * 3600_000;
 const CLAIMS_SKEW_MS = 5_000;
 
 /**
- * Which ring and issuers may state which claims (system-design.md, "Who may issue which kind"): a
+ * Which ring and issuers may state which claims: a
  * principal or a runner only auth's principal ring; a job or a pack grant only repo's service ring;
  * a job's report only the engine's service ring; a service claim any Worker's own service ring. The one table: opening and signing both read it.
- * (The engine's pack-job report goes unsigned by queue, so it has no kind here: repo-packs.md.)
+ * (The engine's pack-job report goes unsigned by queue, so it has no kind here.)
  */
 const KIND_KEYS: Readonly<Record<ClaimsKindRow, ClaimsKindKeys>> = {
   principal: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
@@ -244,7 +244,7 @@ const MAX_PACKS_KEY_BYTES = 1024;
 /** A key's id within its ring, at most, in characters of CLAIMS_KID. */
 const MAX_CLAIMS_KID = 64;
 /**
- * What a kid may be: config names it (secrets.md starts every ring at `k1`), and ASCII without JSON
+ * What a kid may be: config names it (every ring starts at `k1`), and ASCII without JSON
  * escapes keeps its share of MAX_SEAL_BYTES a byte a character. Every import refuses another.
  */
 const CLAIMS_KID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -257,11 +257,11 @@ const CLAIMS_PURPOSE = /^[a-z][a-z0-9/._-]{0,63}$/;
 const MAX_CLAIMS_PURPOSE = 64;
 /** A pack grant's digest: b64url of a SHA-256, 32 bytes, unpadded. */
 const PACKS_DIGEST = /^[A-Za-z0-9_-]{43}$/;
-/** The purposes a pack grant may have (repo-packs.md). */
+/** The purposes a pack grant may have. */
 /**
- * What a pack grant is for. `follow`: one clone's follow of its flight (program cover-flight.md, "A
- * follow past ten minutes"), accepted only by the engine's /flight/follow, for the follow's whole
- * life (FOLLOW_CAP_MS) where a call's other grants last 10 minutes.
+ * What a pack grant is for. `follow`: one clone's follow of its flight, accepted only by the
+ * engine's /flight/follow, for the follow's whole life (FOLLOW_CAP_MS) where a call's other grants
+ * last 10 minutes.
  */
 const PACKS_PURPOSES = [
   "fetch",
@@ -631,7 +631,7 @@ interface ClaimsRunner {
 }
 
 /**
- * A pack grant (repo-packs.md): repo's word that the engine may serve one call or job on one
+ * A pack grant: repo's word that the engine may serve one call or job on one
  * repository's storage. The read, keep and forget lists travel in the body; `digest` binds them.
  */
 interface ClaimsPacks {
@@ -1931,8 +1931,8 @@ function requireReportFor(
 }
 
 /**
- * Compare an agent's seal with `current`, the version the agent's home Tenant answered (system-design.md,
- * "An agent's grant is read from rows"). Both directions refuse:
+ * Compare an agent's seal with `current`, the version the agent's home Tenant answered. Both
+ * directions refuse:
  * - older: 401 `grant-stale`. The seal predates a narrowing the Tenant already holds. A front that gets
  *   it drops its cached seal (claims-cache.ts `forget`) and asks auth for a fresh one, once.
  * - newer: 503 `grant-pending`, with Retry-After. auth has narrowed (or widened) the grant but the Tenant
@@ -2064,7 +2064,7 @@ function parseConfig(name: string, json: string): unknown {
 const imported = new Map<string, Promise<ClaimsIssuerKeys>>();
 
 /**
- * Every public key a verifier holds, from its two vars (secrets.md): `principal`, the
+ * Every public key a verifier holds, from its two vars: `principal`, the
  * PRINCIPAL_PUBLIC_KEYS var, `{kid: publicJwk}`; `service`, the SERVICE_PUBLIC_KEYS var, `{issuer:
  * {kid: publicJwk}}`, keyed by role. publicJwk is `{kty: "OKP", crv: "Ed25519", x}`; a private one
  * (with `d`) is refused, since a var is readable. An issuer not listed verifies nothing. Cached per

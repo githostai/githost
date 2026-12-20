@@ -10,7 +10,7 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { sealExpiry } from "@githost/lib/claims";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   type ConcatRequest,
   type Granted,
@@ -26,6 +26,7 @@ import {
 } from "@githost/lib/claims";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { readPrefixes } from "../src/git/git-fetch.ts";
+import { coverFollowed } from "../src/git/git-service.ts";
 import * as GitSql from "../src/git/git-sql.ts";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -373,7 +374,7 @@ beforeAll(async () => {
     [["refs/heads/main", MAIN, null]],
     [pack(922, 1, { bottom: [], heads: [MAIN] })],
   );
-  // Old history set apart in a hidden pack, reached only by a kept tip (clone-carries.md, step 2).
+  // Old history set apart in a hidden pack, reached only by a kept tip.
   await repository(
     924,
     "rewritten",
@@ -656,8 +657,8 @@ describe("RepoService POST /git/fetch", () => {
     ]);
     expect(calls.uploadPack[0]?.head.follow).toBe(true);
     expect(follows).toEqual([0]);
-    // The follow opens under its own grant, past the call's 10 minutes (cover-flight.md, "A follow
-    // past ten minutes"), not the upload-pack's.
+    // The follow opens under its own grant, past the call's 10 minutes, not the
+    // upload-pack's.
     const [followGrant] = followGrants;
     expect(followGrant).toBeDefined();
     expect(followGrant).not.toBe(calls.uploadPack[0]?.head.grant);
@@ -1060,5 +1061,168 @@ describe("readPrefixes", () => {
       ),
     ).toEqual(["r3", "r5", "r9"]);
     expect(readPrefixes([], "r9")).toEqual(["r9"]);
+  });
+});
+
+describe("whether a followed clone's reader may still read", () => {
+  /** Whom the follow of `claim`'s clone reads for, as RepoDomain plans it; the owner's of `widgets`. */
+  async function plannedReader(
+    repoId = 921,
+    name = "widgets",
+    claim?: string,
+  ): Promise<Acts.Def> {
+    const res = await stub(repoId).fetch("https://repo/git/fetch", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + (claim ?? (await gitClaim(true))),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(fetchHead(name, { deepen: 1 })),
+    });
+    const plan: unknown = await res.json();
+    const reader = Acts.parse(
+      Reflect.get(Object(Reflect.get(Object(plan), "follow")), "reader"),
+    );
+    if (reader === undefined) throw new Error("the plan names no reader");
+    return reader;
+  }
+
+  const ask = async (claim: string, reader: Acts.Def, repoId = 921) => {
+    const res = await stub(repoId).fetch("https://repo/git/still-reads", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + claim,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ reader }),
+    });
+    return { status: res.status, body: await res.json<unknown>() };
+  };
+
+  const ownClaim = (): Promise<string> =>
+    testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "git-follow", anonymous: true },
+    });
+
+  it("lets a visitor's clone of a public repository go on, until it's made private", async () => {
+    await repository(
+      926,
+      "shown",
+      "public",
+      [["refs/heads/main", MAIN, null]],
+      [pack(926, 1, { bottom: [], heads: [MAIN] })],
+    );
+    // The owner's token that names another repository reads this one as a visitor does.
+    const narrow = await testSeal({
+      iss: "git",
+      key: TEST_KEYS.gitPrivate,
+      sub: {
+        kind: "service",
+        purpose: "fetch",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...OWNER,
+            credential: { kind: "token", id: "tok1", expiresAt: null },
+            token: {
+              id: "tok1",
+              scopes: { contents: "read" },
+              repos: [921],
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        }),
+      },
+    });
+    const visitors = [
+      await plannedReader(926, "shown", await gitClaim(false)),
+      await plannedReader(926, "shown", narrow),
+    ];
+    const asked = async (): Promise<unknown[]> => {
+      const own = await ownClaim();
+      const said: unknown[] = [];
+      for (const v of visitors) said.push((await ask(own, v, 926)).body);
+      return said;
+    };
+    expect(await asked()).toEqual([{ reads: true }, { reads: true }]);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: OWNER,
+    });
+    const edited = await stub(926).fetch("https://repo/", {
+      method: "PATCH",
+      headers: {
+        authorization: "Bearer " + seal,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(edited.status).toBe(200);
+    expect(await asked()).toEqual([{ reads: false }, { reads: false }]);
+  });
+
+  it("is asked by RepoService alone, of the account as it stands now", async () => {
+    const owner = await plannedReader();
+    expect(owner.accountId).toBe(OWNER.id);
+    const own = await ownClaim();
+    expect(await ask(own, owner)).toEqual({
+      status: 200,
+      body: { reads: true },
+    });
+    for (const gone of [
+      { ...owner, accountId: 12, login: "gone" },
+      Acts.nobody,
+    ])
+      expect(await ask(own, gone)).toEqual({
+        status: 200,
+        body: { reads: false },
+      });
+    expect((await ask(await gitClaim(true), owner)).status).toBe(403);
+  });
+
+  it("ends a long clone's follow once they may not", async () => {
+    const owner = await plannedReader();
+    const followed = async (reader: Acts.Def): Promise<string> => {
+      // The follow's first look at the clock is its start; every later one is 11 minutes on.
+      const start = Date.now();
+      const clock = vi
+        .spyOn(Date, "now")
+        .mockReturnValueOnce(start)
+        .mockReturnValueOnce(start)
+        .mockReturnValue(start + 11 * 60_000);
+      onTestFinished(() => {
+        clock.mockRestore();
+      });
+      const { engine } = fakeEngine();
+      const out = coverFollowed(env, engine.domain, "r921", {
+        reader,
+        prefix: "r921/cover-1700000000000-00000000-0000-4000-8000-000000000000",
+        plan: { hash: "d".repeat(64), part0: 8, size: 16, count: 2 },
+        head: {
+          grant: "unused",
+          scope: { read: [], keys: [], forget: [] },
+          tags: [],
+          deepenNot: [],
+          protocol: 2,
+        },
+      });
+      const ended = await new Response(out).arrayBuffer().then(
+        () => "whole",
+        (e: unknown) => String(e),
+      );
+      clock.mockRestore();
+      return ended;
+    };
+    expect(await followed({ ...owner, accountId: 12, login: "gone" })).toMatch(
+      /can no longer be read/,
+    );
+    expect(await followed(owner)).toMatch(/never knew/);
   });
 });

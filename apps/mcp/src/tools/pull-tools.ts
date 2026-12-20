@@ -1,4 +1,4 @@
-// The pull request tools (program design/mcp.md, "Pulls"): pull_request, open_pull_request,
+// The pull request tools: pull_request, open_pull_request,
 // update_pull_request and review_pull_request, onto the repository object's pulls routes
 // (repo/pulls-client.ts) with S(mcp, collab) on the caller's seal. A pull's conversation is its
 // issue part: `issue` reads it and `comment` adds to it, with the pull's number.

@@ -1,7 +1,7 @@
 // The ci aspect's routes within the repository's object `r<repoId>`: checks, statuses, and the reads
-// of workflows, runs and jobs, run control (re-run, cancel), and the runner's side (design/repo.md's
-// ci table; logs, artifacts and caches join with their tables).
-// Each: can() once (1), then the aspect's own rows in one transaction.
+// of workflows, runs and jobs, run control (re-run, cancel), and the runner's side (logs, artifacts
+// and caches join with their tables). Each: can() once (1), then the aspect's own rows in one
+// transaction.
 import {
   anonymous,
   FRONTS,
@@ -11,6 +11,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { MAX_SKIP } from "@githost/lib/page-skip";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -19,6 +20,12 @@ const read = [anonymous, principal, job, COLLAB];
 const write = [principal, COLLAB];
 /** The writes a job's token may make too, within its `permissions`: never secrets, variables or settings. */
 const jobWrite = [principal, job, COLLAB];
+
+/**
+ * A page of a run's jobs: the attempt's jobs read once for its counts (at most 256, MAX_JOBS), then at
+ * most 100 shown, each with its plan, its summary and whether its run is held.
+ */
+const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
 
 /** What a run attempt's logs download says it does, latest attempt or a given one. */
 const RUN_LOGS_SUMMARY =
@@ -334,8 +341,15 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary:
-      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. {total, artifacts: Ci.ArtifactVal[]}.",
-    rows: { read: 10, written: 0 },
+      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. The repository's list, its total and ?name= cover its newest 10,000 artifacts, so a name only an older one has answers none. {total, artifacts: Ci.ArtifactVal[]}.",
+    // At most 100 shown, 4 rows each: its id, itself, its run, and its place in the order. And each
+    // artifact looked at for the total, 1 row (one run's, 2: found by index, then sorted): the newest
+    // MAX_SKIP, however many were kept.
+    rows: {
+      read: 10 + 100 * 4,
+      written: 0,
+      each: { read: 2, written: 0, most: MAX_SKIP },
+    },
   },
   {
     aspect: "ci",
@@ -555,7 +569,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at its latest attempt, in the order they were made (actions:read): Ci.CheckVal of kind job, paged by `cursor` (at most 100), with `total` (at most 256).",
-    rows: { read: 10, written: 0 },
+    rows: JOBS_PAGE_ROWS,
   },
   {
     aspect: "ci",
@@ -565,7 +579,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at one attempt, as GET /ci/runs/:id/jobs (actions:read).",
-    rows: { read: 10, written: 0 },
+    rows: JOBS_PAGE_ROWS,
   },
   {
     aspect: "ci",

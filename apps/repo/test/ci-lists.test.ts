@@ -13,11 +13,13 @@ import type {
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type * as Ci from "../src/ci/ci.ts";
+import * as ArtifactsSql from "../src/ci/ci-artifacts-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const HEAD = "a".repeat(40);
@@ -337,6 +339,88 @@ describe("ci workflows, runs and jobs", () => {
     expect(deep.body.next).toBeNull();
   });
 
+  it("reads a run of 256 jobs once, and the page's own jobs, whichever page is asked", async () => {
+    const stub = await fresh("ci-runs-jobs-rows");
+    await seed(stub, (sql) => {
+      const { workflowId } = CiRunsSql.registerWorkflow(
+        sql,
+        1,
+        { path: ".githost/workflows/ci.yml", name: "CI" },
+        AT,
+      );
+      const r = CiRunsSql.insertRun(sql, 1, run(workflowId), AT);
+      for (let i = 1; i <= 256; i++)
+        CiSql.insertCheck(
+          sql,
+          1,
+          {
+            kind: "job",
+            headOid: HEAD,
+            headBranch: "main",
+            name: "job " + String(i),
+            creator: person,
+            status: i > 200 ? "queued" : "completed",
+            conclusion: i > 200 ? null : i > 170 ? "failure" : "success",
+            detailsUrl: null,
+            externalId: null,
+            startedAt: null,
+            completedAt: null,
+            output: null,
+            job: {
+              runId: r.runId,
+              suiteId: r.suiteId,
+              attempt: 1,
+              key: "job" + String(i),
+              needs: [],
+            },
+          },
+          AT,
+        );
+    });
+    const read = (
+      skip: number,
+    ): Promise<{ ids: number[]; failing: number; rows: number }> =>
+      seed(stub, (sql) => {
+        const cursors: { rowsRead: number }[] = [];
+        const counted = new Proxy(sql, {
+          get(target, key, receiver) {
+            if (key !== "exec")
+              return Reflect.get(target, key, receiver) as unknown;
+            return (...args: Parameters<typeof sql.exec>) => {
+              const cursor = target.exec(...args);
+              cursors.push(cursor);
+              return cursor;
+            };
+          },
+        });
+        const page = CiRunsSql.selectJobsPage(counted, 1, 1, 1, {
+          after: 0,
+          skip,
+          limit: 100,
+        });
+        expect(page.total).toBe(256);
+        expect(page.states).toEqual({
+          failed: 30,
+          canceled: 0,
+          running: 0,
+          waiting: 56,
+        });
+        return {
+          ids: page.items.map((j) => j.checkId),
+          failing: page.failing.length,
+          rows: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        };
+      });
+    const pages = [await read(0), await read(100), await read(200)];
+    expect(pages.map((p) => [p.ids[0], p.ids.at(-1), p.failing])).toEqual([
+      [1, 100, 20],
+      [101, 200, 20],
+      [201, 256, 20],
+    ]);
+    // The attempt's 256 once, then three for each job shown, and the run, its workflow and the settings.
+    for (const p of pages) expect(p.rows).toBeLessThanOrEqual(560);
+  });
+
   it("lists a run's jobs by attempt; a job carries its workflow and event; a check run isn't a job", async () => {
     const stub = await fresh("ci-runs-jobs");
     await seed(stub, (sql) => {
@@ -447,5 +531,103 @@ describe("ci workflows, runs and jobs", () => {
     expect(
       (await get<Ci.CheckVal>(stub, "/ci/checks/3")).body.workflowName,
     ).toBe(null);
+  });
+});
+
+describe("the artifacts list", () => {
+  /** Three runs, and `n` artifacts among them: by turns log (ready), dist (expired), log (deleted) and dist (failed). */
+  const many = (sql: SqlStorage, n: number): void => {
+    const { workflowId } = CiRunsSql.registerWorkflow(
+      sql,
+      1,
+      { path: ".githost/workflows/ci.yml", name: "CI" },
+      AT,
+    );
+    for (let i = 0; i < 3; i++)
+      CiRunsSql.insertRun(sql, 1, run(workflowId), AT);
+    const states = ["ready", "expired", "deleted", "failed"] as const;
+    for (let i = 0; i < n; i++) {
+      const id = ArtifactsSql.insertArtifact(sql, {
+        repoId: 1,
+        runId: (i % 3) + 1,
+        attempt: 1,
+        jobId: 1,
+        name: i % 2 === 0 ? "log" : "dist",
+        bytes: 1,
+        digest: null,
+        overwrite: false,
+        reservationId: null,
+        now: AT,
+        expiresAt: AT + 1,
+      });
+      ArtifactsSql.setState(sql, id, states[i % 4] ?? "ready", AT);
+    }
+  };
+  const all = { runId: undefined, name: undefined };
+
+  it("pages the ready and expired, newest first, with the total of each filter", async () => {
+    const stub = await fresh("ci-artifacts-page");
+    const out = await seed(stub, (sql) => {
+      many(sql, 1200);
+      return [all, { ...all, name: "log" }, { ...all, runId: 2 }].map((f) => {
+        const { total, rows } = ArtifactsSql.selectListed(
+          sql,
+          f,
+          100,
+          100,
+          5000,
+        );
+        const first = ArtifactsSql.selectListed(sql, f, 100, 0, 5000).rows;
+        const ids = [...first, ...rows].map((r) => r.artifactId);
+        return {
+          total,
+          shown: rows.length,
+          heads: rows.every((r) => r.headOid === HEAD),
+          ordered: ids.every((id, i) => i === 0 || id < (ids[i - 1] ?? 0)),
+        };
+      });
+    });
+    expect(out).toEqual([
+      { total: 600, shown: 100, heads: true, ordered: true },
+      { total: 300, shown: 100, heads: true, ordered: true },
+      { total: 200, shown: 100, heads: true, ordered: true },
+    ]);
+  });
+
+  it("stops after a fixed number looked at, whatever matches", async () => {
+    const stub = await fresh("ci-artifacts-window");
+    const out = await seed(stub, (sql) => {
+      many(sql, 400);
+      // The newest 40 are all deleted: passed over, they still count as looked at.
+      sql.exec(
+        "UPDATE ci_artifacts SET state = 'deleted' WHERE artifact_id > 360",
+      );
+      return [all, { ...all, name: "none" }].map((f) => {
+        const { total, rows, looked } = ArtifactsSql.selectListed(
+          sql,
+          f,
+          30,
+          0,
+          80,
+        );
+        return { total, shown: rows.length, looked };
+      });
+    });
+    expect(out).toEqual([
+      { total: 20, shown: 20, looked: 80 },
+      { total: 0, shown: 0, looked: 80 },
+    ]);
+  });
+
+  it("reads an ordinary repository's page in a row for each artifact and four for each shown", async () => {
+    const stub = await fresh("ci-artifacts-rows");
+    await seed(stub, (sql) => {
+      many(sql, 200);
+    });
+    const { read, written } = await rowsOf(stub, () =>
+      get(stub, "/ci/artifacts?per_page=30"),
+    );
+    expect(written).toBe(0);
+    expect(read).toBeLessThanOrEqual(200 + 30 * 4 + 10);
   });
 });

@@ -1,4 +1,4 @@
-// A clone's pack, followed from R2 (program clone-via-r2.md). The engine builds the pack into a
+// A clone's pack, followed from R2. The engine builds the pack into a
 // flight and stores it in parts at `flights/<repo>/<hash>/<n>`; this reads them in order and
 // relays their bytes, so nothing a client reads passes through a Durable Object, and a reset of
 // one (a deploy, a stop) cuts nothing.
@@ -10,13 +10,13 @@
 // part, with each part's own GET, and at most PART_LOOKS GETs of a part not there yet.
 //
 // Bounded by construction (tests/api/budget.ts): per clone, 1 + FOLLOW_REOPENS follow calls, one
-// GET per part (at most PARTS_MAX), and at most PART_LOOKS GETs that find nothing, however large the
+// check of its reader at each of READ_CHECKS_MS, one GET per part (at most PARTS_MAX), and at most PART_LOOKS GETs that find nothing, however large the
 // pack or long the build. A part read is streamed, never held: the memory is one part's stream
 // being relayed and the next one's opened.
 //
 // Every fault ends the stream in an error, which git's Worker says on band 3 ("cut short; fetch
 // again"): a part missing, a length other than planned, a total or trailer that doesn't add up, a
-// failed build, the follow lost, or past FOLLOW_CAP_MS waiting on the build. Never a short pack that looks whole.
+// failed build, a reader who may no longer read the repository, the follow lost, or past FOLLOW_CAP_MS waiting on the build. Never a short pack that looks whole.
 import type {
   R2Bucket,
   R2ObjectBody,
@@ -29,6 +29,7 @@ import {
   FOLLOW_STALL_MS,
   PART_LOOKS,
   PARTS_MAX,
+  READ_CHECKS_MS,
 } from "@githost/engine/flights";
 import { Lines } from "./git-lines.ts";
 
@@ -98,7 +99,7 @@ export interface Follow {
   repo: string;
   /**
    * Where the pack's parts are, `<prefix>/<n>`: a clone's flight, `flights/<repo>/<hash>`
-   * (flightPrefix), or a cover built as one, `<repo>/cover-<ms>-<uuid>` (cover-flight.md). Checked
+   * (flightPrefix), or a cover built as one, `<repo>/cover-<ms>-<uuid>`. Checked
    * as the repository's own before any read (ownPrefix): a wait line can't point a follow elsewhere.
    */
   prefix: string;
@@ -106,11 +107,17 @@ export interface Follow {
   /** Open the follow from part `from`: the engine's NDJSON events, or "unknown". */
   open: (from: number) => Promise<CfReadableStream<Uint8Array> | "unknown">;
   /**
-   * A cover's follow (cover-flight.md): an engine that still doesn't know the flight after one open
+   * A cover's follow: an engine that still doesn't know the flight after one open
    * (it waits COVER_FOLLOW_WAIT for it) isn't asked again, and anything that ends the follow before
    * the pack's first byte is NotFollowed (followAnswer), so the clone is planned again.
    */
   once?: true;
+  /**
+   * Whether the reader may still read the repository, asked when the follow is as old as each of
+   * READ_CHECKS_MS: false ends it. A check that throws says nothing, and the follow goes on to the
+   * next, so an object's reset cuts no clone. Absent for a CI job, whose token is its run's.
+   */
+  still?: (() => Promise<boolean>) | undefined;
   now?: (() => number) | undefined;
   sleep?: ((ms: number) => Promise<void>) | undefined;
 }
@@ -300,6 +307,24 @@ async function* follow(
   let waited = 0;
   /** `waited` when the build last moved: FOLLOW_STALL_MS past it with nothing new ends the follow. */
   let movedAt = 0;
+  const began = now();
+  /** How many of READ_CHECKS_MS have passed. */
+  let checks = 0;
+  /** Ends the follow once its reader may no longer read: one call for every check now due. */
+  const allowed = async (): Promise<void> => {
+    if (f.still === undefined) return;
+    const due = READ_CHECKS_MS.filter((ms) => now() - began >= ms).length;
+    if (due <= checks) return;
+    checks = due;
+    const may = await f.still().catch((e: unknown) => {
+      console.log(
+        `follow ${f.prefix}: its reader couldn't be checked: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return true;
+    });
+    if (!may)
+      throw new FollowError("this repository can no longer be read by you");
+  };
   if (!ownPrefix(f.repo, f.prefix))
     throw new FollowError(
       `the pack's parts aren't this repository's (${f.prefix})`,
@@ -368,6 +393,7 @@ async function* follow(
 
   /** One event: from the follow, opened again when it's cut, or from R2 once it's unknown. */
   const take = async (): Promise<Event> => {
+    await allowed();
     const t0 = now();
     let e: Event = { kind: "quiet" };
     try {
@@ -588,9 +614,13 @@ async function* follow(
           // client takes this one. Events are read only as parts are needed, so that's seldom (the
           // end known, a reopen); otherwise the next part costs one round trip, which is all.
           if (got.size - read <= PREFETCH_BYTES) prefetch();
+          await allowed();
           counted(chunk);
           yield chunk;
         }
+      } catch (e) {
+        await reader.cancel().catch(() => undefined);
+        throw e;
       } finally {
         reader.releaseLock();
       }

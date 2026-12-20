@@ -254,7 +254,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     text-decoration-color: var(--border-default);
     line-height: 24px;
   }
-  .ag-last :global(time) {
+  .ag-last :global(time) { /* global: reaches into Time's element; waits for a variant (#392) */
     color: var(--fg-muted);
   }
   .ag-since {

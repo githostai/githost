@@ -50,7 +50,7 @@ WHEN old.state IS NOT new.state BEGIN
     json_object('state', old.state), json_object('state', new.state));
 END;
 
--- The delete saga's job row (program notebooks/repo-domain-sagas.md): its presence is the tombstone's job.
+-- The delete saga's job row: its presence is the tombstone's job.
 -- Its window's parts (marked, drained, uncounted) run at the delete; its purge's (purge_drained,
 -- unlisted, released, then the wipe) only once purged_at is set, by an admin's purge or at
 -- restorable_until. A restore deletes the row.

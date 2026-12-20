@@ -1,4 +1,4 @@
-// The Network Domain's routes (forks.md, "The ledger"). Paths are within the object, `n<rootId>`.
+// The Network Domain's routes. Paths are within the object, `n<rootId>`.
 // Only repo calls them, under S(repo, "network"); each makes no subrequest.
 import { service, type Route } from "@githost/lib/route-table";
 

@@ -1,4 +1,4 @@
-// What a Project view's writes say (the wiki's How-a-Projects-page-works), apart
+// What a Project view's writes say (docs/contributing/projects.md), apart
 // from making them: a heading's key as the value a write sets, a key's name, a posted form read,
 // and the outcome a write's redirect carries back to the page (with Undo's before state in it, not
 // in server memory).
@@ -380,7 +380,13 @@ export interface DeleteForm {
   readonly item: number;
 }
 
+/** Check the next owners of the Project's items' repositories, for the items not checked yet. */
+export interface CheckOwnersForm {
+  readonly op: "check-owners";
+}
+
 export type WriteForm =
+  | CheckOwnersForm
   | MoveForm
   | SetForm
   | AddForm
@@ -580,6 +586,7 @@ export function writeFormOf(
   const all = (k: string): string[] =>
     form.getAll(k).filter((v): v is string => typeof v === "string");
   const op = get("op");
+  if (op === "check-owners") return { op };
   const values = keySetsOf(get, all);
   if (values === undefined)
     return { bad: "the form's values aren't ones this page sets" };
@@ -734,6 +741,7 @@ export type OutcomeKind =
   | "view"
   | "conflict"
   | "stood"
+  | "checked"
   | "refused";
 
 export interface Outcome {
@@ -763,6 +771,7 @@ const KINDS: readonly OutcomeKind[] = [
   "view",
   "conflict",
   "stood",
+  "checked",
   "refused",
 ];
 const MAX_SAID = 400;

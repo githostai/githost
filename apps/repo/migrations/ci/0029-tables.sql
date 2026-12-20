@@ -1,4 +1,4 @@
--- The ci aspect's checks and statuses (design/repo.md, ci): what apps, agents and workflow jobs report
+-- The ci aspect's checks and statuses: what apps, agents and workflow jobs report
 -- at a commit, read by the merge gate (CiSql.checkStates) and the checks pages.
 
 -- A check suite: one per creator at a commit (GitHub's one per app), grouping its check runs.
@@ -45,7 +45,7 @@ CREATE TABLE ci_checks (
   version INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  -- A workflow job's claims permissions (design/repo.md, ci): what its `permissions:` asked, capped to
+  -- A workflow job's claims permissions: what its `permissions:` asked, capped to
   -- what a job's claims carry (lib's capPerms), as JSON. NULL takes the default, contents and metadata
   -- read, as GitHub's restricted default GITHUB_TOKEN.
   perms TEXT,
@@ -235,7 +235,7 @@ CREATE TRIGGER ci_run_counts_conclusion AFTER UPDATE OF conclusion ON ci_runs
   ON CONFLICT (dim, value) DO UPDATE SET n = n + 1;
 END;
 
--- The ci aspect's dispatches (design/repo.md, ci): what an event or a person asked the runner to do,
+-- The ci aspect's dispatches: what an event or a person asked the runner to do,
 -- kept until the runner takes it. `ci/dispatch` sends what's due, a few a step, and backs off while no
 -- runner takes it.
 
@@ -288,7 +288,7 @@ CREATE TABLE ci_dispatch_armed (
   due INTEGER NOT NULL
 );
 
--- The ci aspect's registrations (design/repo.md, ci): a run the runner registered for a dispatch's
+-- The ci aspect's registrations: a run the runner registered for a dispatch's
 -- workflow, once. Registering the same (dispatch, workflow) again answers the same run, so a runner
 -- that retries makes no second one.
 CREATE TABLE ci_registrations (
@@ -560,7 +560,7 @@ CREATE TABLE ci_default_state (
 
 INSERT INTO ci_default_state (id) VALUES (1);
 
--- The ci aspect's workflows and runs (design/repo.md, ci). A run's jobs are ci_checks rows of kind
+-- The ci aspect's workflows and runs. A run's jobs are ci_checks rows of kind
 -- `job`, with its run_id and attempt.
 
 -- A workflow file the repository has run: registered the first time a run is made from it. Beside

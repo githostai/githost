@@ -160,6 +160,88 @@ describe("collect", () => {
     });
   });
 
+  it("deletes every part of a flight from its one row, and never more keys than a delete takes", async () => {
+    const w = world();
+    await repository(9307, w);
+    await inRepo(9307, async (c) => {
+      const now = Date.now();
+      const flights = CollectOps.COLLECT_PAGE / 40 + 1;
+      c.storage.transactionSync(() => {
+        for (let i = 0; i < flights; i++)
+          PacksSql.insertGarbage(
+            c.sql,
+            PacksSql.garbageParts(`r9307/cover-${String(i)}`, 40),
+            "a cover that failed",
+            now - flights + i,
+          );
+      });
+      ripen(c.sql);
+      await CollectOps.collect(c);
+      expect(w.deleted[0]).toHaveLength(CollectOps.COLLECT_PAGE);
+      expect(w.deleted[0]).toContain("r9307/cover-0/0");
+      expect(w.deleted[0]).toContain("r9307/cover-0/39");
+      expect(rows(c.sql)).toEqual([`r9307/cover-${String(flights - 1)}/*40`]);
+      // The rest is due at once.
+      c.sql.exec("UPDATE pack_work SET due_at = 0 WHERE name = 'collect'");
+      await CollectOps.collect(c);
+      expect(w.deleted[1]).toHaveLength(40);
+      expect(rows(c.sql)).toEqual([]);
+    });
+  });
+
+  it("writes only what a scan changed", async () => {
+    const w = world();
+    await repository(9308, w);
+    await inRepo(9308, (c) => {
+      const now = Date.now();
+      const scan = ["a", "b", "c"].map((n) => ({
+        key: `r9308/${n}.pack`,
+        bytes: 10,
+        live: 10,
+        hidden: 0,
+        unreachable: 0,
+        duplicates: 0,
+      }));
+      c.storage.transactionSync(() => {
+        for (const p of scan)
+          listPack(
+            c.sql,
+            {
+              key: p.key,
+              objects: 1,
+              bytes: 10,
+              duplicates: 5,
+              agent: "acme",
+              cut: null,
+              merged: null,
+            },
+            now,
+          );
+      });
+      const changes = (): number =>
+        c.sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+      const writes = (s: typeof scan): number => {
+        const before = changes();
+        c.storage.transactionSync(() => {
+          PacksSql.replaceLive(c.sql, s, now);
+        });
+        return changes() - before;
+      };
+      // Each pack's count, and the exact duplicates on its row.
+      expect(writes(scan)).toBe(6);
+      expect(writes(scan)).toBe(0);
+      const [a, b, gone] = scan;
+      if (a === undefined || b === undefined || gone === undefined)
+        throw new Error("no packs");
+      // One changed, and one no longer listed, whose count left with it.
+      PacksSql.deletePack(c.sql, gone.key);
+      expect(writes([{ ...a, unreachable: 4 }, b])).toBe(1);
+      expect(PacksSql.selectLive(c.sql).map((p) => p.unreachable)).toEqual([
+        4, 0,
+      ]);
+    });
+  });
+
   it("takes other garbage when it's due, though a pack a rewrite replaced waits its week", async () => {
     const w = world();
     await repository(9306, w);

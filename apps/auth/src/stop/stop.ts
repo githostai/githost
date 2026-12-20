@@ -46,7 +46,13 @@ type StopKeyStanding =
       readonly why: "agent" | "stopped";
     };
 
-export { MAX_WHY };
+/**
+ * The why of the stop an organization's agent is given when the person at the top of its chain leaves
+ * the organization: by the organization, as an owner (SessionOps.stopCreatorLeft).
+ */
+const CREATOR_LEFT_WHY = "the person it worked for left the organization";
+
+export { CREATOR_LEFT_WHY, MAX_WHY };
 export type {
   StopFact as Fact,
   StopKeyStanding as KeyStanding,

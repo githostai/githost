@@ -1,4 +1,4 @@
-// The ci aspect's dispatches: what Repo asks the engine's Runner to do (design/repo.md, ci). The
+// The ci aspect's dispatches: what Repo asks the engine's Runner to do. The
 // wire shape is the runner's own (crates/runner reads it unchanged, the gateway's `Dispatch`), so
 // the runner's port to the engine needs no translation.
 import type * as Acts from "../acts/acts.ts";

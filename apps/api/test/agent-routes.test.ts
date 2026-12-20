@@ -64,11 +64,43 @@ describe("REST v3 an agent's budget", () => {
     });
     expect(stale.status).toBe(409);
     expect(stale.body).toMatchObject({ budget_usd: 5 });
+    const none = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
+      auth,
+      body: { budget_usd: null, was_usd: 5 },
+    });
+    expect(none.status).toBe(200);
+    expect(
+      w.sent.findLast((s) => s.path === "/budget" && s.method === "PUT")?.body,
+    ).toEqual({ budget: null, was: 5_000_000 });
+    // Left out, it isn't taken for none.
+    const absent = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
+      auth,
+      body: { was_usd: 5 },
+    });
+    expect(absent.status).toBe(422);
     const bad = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
       auth,
       body: { budget_usd: -1, was_usd: 5 },
     });
     expect(bad.status).toBe(422);
+  });
+});
+
+describe("REST v3 what an agent is for", () => {
+  it("writes its bio, and takes it away; without one, 422 before any call", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const put = async (body: unknown) =>
+      await call(w, "PUT", "/api/v3/users/mona/scout/bio", { auth, body });
+    const r = await put({ bio: "Keeps clones fast." });
+    expect([r.status, r.body]).toEqual([
+      200,
+      { login: "mona/scout", bio: "Keeps clones fast." },
+    ]);
+    expect((await put({ bio: "" })).body).toMatchObject({ bio: null });
+    const before = w.sent.filter((s) => s.method === "PATCH").length;
+    expect((await put({ name: "Scout" })).status).toBe(422);
+    expect(w.sent.filter((s) => s.method === "PATCH")).toHaveLength(before);
   });
 });
 

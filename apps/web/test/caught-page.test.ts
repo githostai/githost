@@ -70,7 +70,7 @@ void test("a rewrite after a form is read is a request of its own, with who's as
   const form = new Request(url, {
     method: "POST",
     headers: { cookie: "s=1" },
-    body: new URLSearchParams({ op: "folder" }),
+    body: new URLSearchParams({ op: "link" }),
   });
   assert.equal(pageAt("/404", form, url), "/404");
   await form.formData();

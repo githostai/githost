@@ -1,7 +1,7 @@
 ---
 /**
- * A repository's agents at work, for anyone who can read it (githost/githost#257; the wiki's
- * A-repositorys-public-Agents-page): each agent's newest words from the last day, newest first, with
+ * A repository's agents at work, for anyone who can read it (githost/githost#257;
+ * docs/contributing/agent-pages.md): each agent's newest words from the last day, newest first, with
  * what they name beside them, then what agents got done, so the proof isn't under fifty agents, then
  * the rest of the agents at a press. The row is /agents' own.
  *
@@ -236,7 +236,7 @@ const none = said.length === 0 && done.length === 0;
   .aw-done li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
   .aw-done li + li { border-top: 1px solid var(--border-muted); }
   .aw-pull { display: flex; align-items: center; gap: 0.625rem; min-width: 0; min-height: 44px; color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
-  .aw-pull :global(svg) { flex: none; color: var(--fg-done); }
+  .aw-pull :global(svg) { flex: none; color: var(--fg-done); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .aw-pull b { font-weight: var(--fw-medium); }
   .aw-pull:is(:hover, :focus-visible) b { text-decoration: underline; }
   .aw-pull small { color: var(--fg-muted); font-size: inherit; }
@@ -251,19 +251,19 @@ const none = said.length === 0 && done.length === 0;
   .aw-yours a { font-weight: var(--fw-semibold); }
   /* At the foot of the screen, so nothing being read moves or has its name covered. */
   .aw-new { position: fixed; inset: auto var(--space-4) var(--space-5); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
-  .aw-new :global(button) { pointer-events: auto; display: block; max-width: 36rem; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-container); background: var(--fg-default); color: var(--bg-canvas); box-shadow: var(--shadow-card); font: inherit; font-size: var(--text-sm); line-height: var(--lh-normal); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
-  .aw-new :global(strong) { display: block; font-weight: var(--fw-semibold); }
-  .aw-new :global(span) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .aw-new :global(small) { font-size: inherit; opacity: 0.8; }
+  .aw-new :global(button) { pointer-events: auto; display: block; max-width: 36rem; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-container); background: var(--fg-default); color: var(--bg-canvas); box-shadow: var(--shadow-card); font: inherit; font-size: var(--text-sm); line-height: var(--lh-normal); text-align: start; cursor: pointer; overflow-wrap: anywhere; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(strong) { display: block; font-weight: var(--fw-semibold); } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(span) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
+  .aw-new :global(small) { font-size: inherit; opacity: 0.8; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
   @media (prefers-reduced-motion: no-preference) {
-    .aw-new :global(button) { animation: aw-in 240ms ease-out; }
+    .aw-new :global(button) { animation: aw-in 240ms ease-out; } /* global: markup this page's own script makes, which carries no scope (the new-work notice) */
     @keyframes aw-in { from { opacity: 0; transform: translateY(0.75rem); } }
   }
   @media (max-width: 40rem) {
     .aw-done { margin-inline: calc(var(--page-pad) * -1); border-radius: 0; border-inline: 0; padding-inline: var(--page-pad); }
     .aw-done li { display: block; padding-block: var(--space-2); }
     .aw-pull { align-items: flex-start; min-height: 0; padding-block: var(--space-1); }
-    .aw-pull :global(svg) { margin-top: 3px; }
+    .aw-pull :global(svg) { margin-top: 3px; } /* global: an icon this page draws (Icon's svg carries no scope) */
     .aw-by { padding: 0 0 var(--space-1) 1.625rem; }
   }
 </style>

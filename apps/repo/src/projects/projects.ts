@@ -1,4 +1,4 @@
-// The Project Domain's contract (the wiki's How-a-Projects-page-works): GitHub's Projects
+// The Project Domain's contract (docs/contributing/projects.md): GitHub's Projects
 // (v2), one object per Project, `p<id>`. A Project is owned by a person or an organization, holds its
 // fields (Title and Status built in; text, number, date, single select and iteration), and its items:
 // issues and pull requests from any repository its owner's people can read, and drafts. Each item keeps
@@ -66,9 +66,25 @@ const MAX_STANDING_REPOS = 1000;
 /**
  * The most owners whose Tenants a standing call asks which of their repositories the caller reads:
  * the Project's owner, and the two others with the most repositories among the items asked about. A
- * Tenant answers only for its own, so an item from a fourth owner's repository is hidden.
+ * Tenant answers only for its own, so an item from a fourth owner's repository is hidden, unless
+ * that owner's answer is remembered (OWNER_ANSWER_MS): POST /owners/check asks the next ones.
  */
 const MAX_OWNERS_ASKED = 3;
+
+/**
+ * How long another owner's answer for one caller's credential is remembered, in the Project object's
+ * memory, from when it answered: a page asks fresh only MAX_OWNERS_ASKED, and checking more owners
+ * (POST /owners/check) lets the next page show their items. The Project's owner is never remembered.
+ */
+const OWNER_ANSWER_MS = 30_000;
+
+/** The most remembered answers one Project object holds, the oldest dropped first. */
+const MAX_OWNER_ANSWERS = 1000;
+
+/** What checking the next owners did: how many owners with items here are still unchecked for the caller. */
+interface OwnersChecked {
+  readonly left: number;
+}
 
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
@@ -1306,6 +1322,8 @@ interface GridRow {
   readonly position: number;
   /** "Redacted": an item in a repository the caller doesn't read, titled to say so, with nothing of its content. */
   readonly type: "Issue" | "PullRequest" | "DraftIssue" | "Redacted";
+  /** A Redacted row's owner wasn't asked (MAX_OWNERS_ASKED): checking more owners may show it. */
+  readonly unasked?: true;
   readonly title: string;
   readonly number: number | null;
   readonly repo: { readonly owner: string; readonly name: string } | null;
@@ -1795,6 +1813,7 @@ export type {
   ItemAdd,
   ItemContent,
   StandingAnswer,
+  OwnersChecked,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -1873,6 +1892,8 @@ export {
   MAX_COLLABORATORS,
   MAX_STANDING_REPOS,
   MAX_OWNERS_ASKED,
+  OWNER_ANSWER_MS,
+  MAX_OWNER_ANSWERS,
   MAX_TEXT_REPOS,
   withinTextRepos,
   contentFacts,

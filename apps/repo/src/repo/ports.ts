@@ -263,7 +263,7 @@ function inboxPort(env: Env): Inbox.Port {
   };
 }
 
-/** directory.repos (design/directory.md): repo is its single writer. Each statement is idempotent. */
+/** directory.repos: repo is its single writer. Each statement is idempotent. */
 function directoryPort(env: Env): Directory.Port {
   const writer = () => ({
     reads: reads(env.directory),
