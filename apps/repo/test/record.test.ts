@@ -852,7 +852,7 @@ describe("a role's guide (GET /record/guide)", () => {
     expect(out.listed.roles).toEqual([
       role("broken", {
         wrong: expect.stringContaining(
-          'roles/broken.md: "very high" isn\'t one',
+          'roles/broken.md asks for "very high" effort, which isn\'t a level',
         ) as string,
       }),
       role("huge", {
