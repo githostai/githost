@@ -40,12 +40,16 @@ const error = Astro.url.searchParams.get("watch_error");
     <input type="hidden" name="back" value={back} />
     <input type="hidden" name="base" value={base} />
     <input type="hidden" name="action" value={watching ? "unwatch" : "watch"} />
-    <Button type="submit" size={size} icon="bell" aria-pressed={watching ? "true" : "false"} title={watching ? `Watching ${what}${on}: you hear when someone else changes it. Unwatch.` : `Hear when someone else changes ${what}${on}`} class="watch-btn">{`${watching ? "Watching" : "Watch"} ${kind}`}</Button>
+    <Button type="submit" size={size} icon="bell" aria-pressed={watching ? "true" : "false"} title={watching ? `Watching ${what}${on}: you hear when someone else changes it. Unwatch.` : `Hear when someone else changes ${what}${on}`} class="watch-btn"><span>{watching ? "Watching" : "Watch"}<span class="watch-kind">{` ${kind}`}</span></span></Button>
   </form>
 )}
 {Astro.locals.me !== null && error !== null && <span class="watch-err small" role="alert">Not watched: {error}</span>}
 <style>
   .watch-form { display: inline; }
   .watch-err { color: var(--fg-danger); }
+  /* A file's bar is full on a phone: the word that says what stays for a screen reader. */
+  @media (max-width: 639px) {
+    :global(.fh) .watch-kind { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .watch-form :global(.watch-btn[aria-pressed="true"]) { background: var(--bg-accent-subtle); border-color: var(--fg-accent); color: var(--fg-accent); }
 </style>
