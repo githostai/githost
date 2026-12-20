@@ -175,7 +175,7 @@ function heard(
     .slice(skip)
     .filter((r) => r.dest.startsWith("inbox:"))
     .flatMap((r) => {
-      const e = JSON.parse(r.event) as Notify.DeliveryItem;
+      const e = JSON.parse(r.event) as Notify.OutboxItem;
       return e.type === "inbox/delivery" && !e.delivery.look
         ? [{ to: Number(r.dest.slice("inbox:".length)), d: e.delivery }]
         : [];
