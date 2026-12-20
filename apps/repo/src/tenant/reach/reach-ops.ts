@@ -2106,7 +2106,8 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
  * cursor for the rest; with it, that group alone, `limit` a page after `after`. Either way one window
  * of ROLE_WINDOW people in that order is read, so a group may come back short with `next` to follow,
  * and a role is each one's as it acts here (withLimits). People come first, so a repository's owners
- * are on the first page however many agents it has. Who may ask, and what they see: peopleReader.
+ * are on the first page however many agents it has. A group's `total` is counted in that window, so
+ * it's null past ROLE_WINDOW people rather than a read that grows with them. Who may ask, and what they see: peopleReader.
  * Calls: at most one, as people().
  */
 async function peopleByRole(
@@ -2150,6 +2151,7 @@ async function peopleByRole(
   const acting = await actingAsHere(context, r, rows);
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
+  const whole = after === null && !cut;
   const roles = q.role === undefined ? GROUP_ROLES : [q.role];
   const shown = q.role === undefined ? GROUP_FIRST : q.limit;
   const groups = roles.flatMap((role) => {
@@ -2163,7 +2165,7 @@ async function peopleByRole(
         : windowEnd;
     return page.length === 0 && next === null
       ? []
-      : [{ role, people: page, next }];
+      : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   return { groups, shutOut, trimmed: r.trimmed };
 }

@@ -895,6 +895,28 @@ async function fakeAuth(
     return await fakeSignInSettings(s);
   if (s.method === "GET" && s.path === "/service/site-admin")
     return await fakeSiteAdmin(s);
+  if (s.method === "POST" && s.path === "/service/restore-seal") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "instance-restore",
+    });
+    if (isAnswer(opened)) return opened;
+    const mona = accounts.find((a) => a.principal.id === 101);
+    if (mona === undefined) return { status: 403, body: {} };
+    const restore = String(field(s.body, "restore"));
+    return {
+      status: 200,
+      body: {
+        seal: await sealFor(
+          {
+            ...mona.principal,
+            credential: { kind: "instance-restore", restore },
+          },
+          ["api", "auth", "repo"],
+        ),
+      },
+    };
+  }
   if (
     s.method === "POST" &&
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
@@ -4457,9 +4479,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {
@@ -4667,6 +4687,7 @@ function fakeIssues(s: Sent): Answer | undefined {
                 number: 4,
                 title: "Fix it",
                 isPull: i === 0,
+                author: null,
                 state: i === 0 ? "closed" : null,
                 draft: null,
                 mergedAt: i === 0 ? 1_700_000_000_000 : null,
@@ -4830,7 +4851,6 @@ const FAKE_PROJECT_ROW = {
   public: 1,
   closed: 0,
   template: 0,
-  folder: null,
   short_description: null,
   readme: null,
   items: 2,

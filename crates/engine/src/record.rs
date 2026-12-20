@@ -629,14 +629,6 @@ impl Rec<'_> {
         Ok(File::Bytes(self.g.find_blob(e.object_id())?.detach().data))
     }
 
-    fn blob(&self, id: ObjectId) -> Res<Option<Vec<u8>>> {
-        let h = self.g.find_header(id)?;
-        if h.size() > BLOB_MAX {
-            return Ok(None);
-        }
-        Ok(Some(self.g.find_blob(id)?.detach().data))
-    }
-
     /// The first of `names` that is a file in `dir` ("" for the root) at a commit: its path.
     fn first_file(&self, commit: ObjectId, dir: &str, names: &[String]) -> Res<Option<String>> {
         for n in names {

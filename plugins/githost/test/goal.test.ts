@@ -406,6 +406,7 @@ async function started(agent: boolean) {
       void hooks.set(event, (b ?? a) as Hook),
   );
   const asked: string[] = [];
+  const ticks: (() => unknown)[] = [];
   const host: Host = {
     mcp: {
       call: async (_server, tool) => {
@@ -418,7 +419,9 @@ async function started(agent: boolean) {
               ? answer()
               : tool === "session"
                 ? { agent, session: null }
-                : {},
+                : tool === "waiting_delivery"
+                  ? { delivery: null, elsewhere: { count: 2, id: "d1" } }
+                  : {},
         };
       },
       connect: async () => ({ isConnected: true }),
@@ -427,10 +430,14 @@ async function started(agent: boolean) {
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
     clock: {
-      every: () => undefined,
+      every: (_ms, fn) => void ticks.push(fn),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms).unref()),
     },
-    ui: { log: () => undefined, status: () => undefined },
+    ui: {
+      log: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
     store: {
       get: async () => undefined,
       set: async () => undefined,
@@ -451,8 +458,32 @@ async function started(agent: boolean) {
   const at = (input: unknown, below: unknown = {}) =>
     stop(host, input, async () => below);
   const asks = () => asked.filter((t) => t === "turn_end").length;
-  return { at, e, asks };
+  /** The row above the prompt, `next`'s own when the plugin has nothing to say there. */
+  const row = async (props: object) =>
+    await hooks.get("ui.render")?.(host, { props }, async () => "none");
+  const tick = async () => {
+    for (const t of ticks) await t();
+    await new Promise((r) => setImmediate(r));
+  };
+  return { at, e, asks, row, tick };
 }
+
+void test("a person's line is a dim row above their prompt, and gives way to a survey", async () => {
+  const { row, tick } = await started(false);
+  assert.equal(await row({}), "none");
+  await tick();
+  Reflect.set(globalThis, "h", (...of: unknown[]) => of);
+  try {
+    assert.deepEqual(await row({ hasSurvey: false }), [
+      "Text",
+      { dimColor: true },
+      "githost: 2 more for you on githost, in your notifications",
+    ]);
+    assert.equal(await row({ hasSurvey: true }), "none");
+  } finally {
+    Reflect.deleteProperty(globalThis, "h");
+  }
+});
 
 void test("a person's stop asks githost nothing", async () => {
   const { at, e, asks } = await started(false);

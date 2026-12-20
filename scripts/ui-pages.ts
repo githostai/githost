@@ -106,9 +106,9 @@ export function shots(s: Seed): Shot[] {
       path: "/pricing",
       auth: false,
     },
-    { id: "needs-you", title: "Home", path: "/" },
+    { id: "home", title: "Home", path: "/" },
     {
-      id: "needs-you-flash",
+      id: "home-flash",
       title: "Home, after an action failed",
       path: "/?failed=%E2%80%9CCache%20lookups%20for%20an%20hour%E2%80%9D%3A%20The%20target%20branch%20moved%20while%20merging.%20Try%20again.",
     },
@@ -685,7 +685,7 @@ export function shots(s: Seed): Shot[] {
       path: `${R("readme")}?done=${encodeURIComponent(banner(s))}`,
     },
     {
-      id: "needs-you-merged",
+      id: "home-merged",
       title: "Home, just merged a pull request from it",
       path: `/?done=${encodeURIComponent(banner(s).replace(/^Merged /, "Merged \u201cTighten README\u201d "))}`,
     },

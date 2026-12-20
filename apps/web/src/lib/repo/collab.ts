@@ -524,6 +524,9 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
     const d = e.data;
     return [
       ...(e.actor === null ? [] : [e.actor.accountId]),
+      ...(e.source == null || e.source.author === null
+        ? []
+        : [e.source.author]),
       ...("assignee" in d ? [d.assignee] : []),
       ...("reviewer" in d && d.reviewer !== null ? [d.reviewer] : []),
       ...("handedFrom" in d ? [d.handedFrom.accountId] : []),
@@ -712,6 +715,7 @@ export interface Places {
 
 function sourceOf(
   src: Issues.Source,
+  who: People,
   places: Places,
 ): IssueEvent["source"] | undefined {
   // Another repository is named only when the page's readable read says the viewer reads it; a
@@ -730,6 +734,7 @@ function sourceOf(
       title: src.title ?? "",
       html_url: places.origin + path,
       repository: { full_name: full },
+      ...(src.author === null ? {} : { user: who(src.author) }),
       ...(pull
         ? { pull_request: { url: path, merged_at: isoOrNull(src.mergedAt) } }
         : {}),
@@ -815,7 +820,6 @@ export function eventOf(
       return {
         ...base,
         commit_id: d.commitOid,
-        ...(d.heldOpen === undefined ? {} : { held_open: d.heldOpen }),
       };
     case "merged":
       return {
@@ -825,7 +829,7 @@ export function eventOf(
       };
     case "cross-referenced": {
       if (e.source === null) return base;
-      const source = sourceOf(e.source, places);
+      const source = sourceOf(e.source, who, places);
       return source === undefined ? undefined : { ...base, source };
     }
     case "head_ref_pushed":
@@ -1155,7 +1159,7 @@ export function pullCommitOf(c: {
 
 /**
  * A pull's viewer as abilities() reads it: the issue part's, and whether they may give a verdict
- * (the Repo's `approve`: pulls:review's write, never on their own pull request). Commenting is the
+ * (the Repo's `approve`: whoever may comment, never on their own pull request). Commenting is the
  * issue part's can_comment.
  */
 export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {

@@ -362,7 +362,6 @@ function comment(
         act: writer.act,
         role: writer.role,
         relation: "none",
-        paths: writer.paths,
       }),
       { number: n, body, mentions, now: wakes },
       now,
