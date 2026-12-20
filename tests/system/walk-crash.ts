@@ -25,6 +25,8 @@ const SHOP = `${PERSON}/shop`;
 const UP_SECS = 240;
 /** The longest a crash may take to be found, and its session woken again: githostd's tick, githost's wake. */
 const BACK_SECS = 90;
+/** How long a press may take to bring it back: longer than the 120 s githostd gives `claude --resume`. */
+const PRESS_SECS = 180;
 /** What its person reads once Claude Code kept crashing (ending.ts). */
 const KEPT = "Claude Code kept crashing in the middle of its turn";
 
@@ -223,6 +225,15 @@ function look(): void {
       "## githostd's record\n" +
         run("sh", "-c", "tail -n 60 ~/.githostd/records.jsonl"),
     );
+    // The newest conversation's last records, by kind: whether the wake's words reached it, and what it did.
+    console.error(
+      "## its conversation, last records\n" +
+        run(
+          "sh",
+          "-c",
+          `f=$(ls -t ~/.claude/projects/*/*.jsonl | head -1); echo "$f"; tail -n 12 "$f" | node -e 'for (const l of require("node:fs").readFileSync(0, "utf8").split("\\n")) { if (l === "") continue; const r = JSON.parse(l); const c = r.message?.content; console.log(r.type, r.subtype ?? "", r.message?.stop_reason ?? "", JSON.stringify(typeof c === "string" ? c : c?.map((b) => b.type + ":" + (b.text ?? b.name ?? "").slice(0, 80))).slice(0, 300)); }'`,
+        ),
+    );
   } catch (d) {
     console.error("no container to look at:", d);
   }
@@ -372,11 +383,11 @@ try {
       );
       const again = await until(
         login,
-        BACK_SECS,
+        PRESS_SECS,
         () => standIn.answers.length > calls,
       );
       check(
-        `pressed, it starts again (after ${String(again?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
+        `pressed, it starts again (after ${String(again?.toFixed(1) ?? "more than " + String(PRESS_SECS))} s)`,
         again !== null,
       );
       const working = await until(

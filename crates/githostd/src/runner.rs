@@ -54,6 +54,10 @@ pub struct Session {
     /// Until a wake tells it.
     #[serde(default)]
     pub crashed: bool,
+    /// githostd stopped its process itself (asleep when idle, a budget without the plugin, a login
+    /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
+    #[serde(default)]
+    pub stopped_here: bool,
     /// What it was launched with, until it answers: kept awake for it, and told again at its next
     /// wake if it never did.
     #[serde(default)]
@@ -2560,6 +2564,12 @@ impl Runner {
     }
 
     fn launch(&self, s: &Session, prompt: String) -> Res<Launch> {
+        // Launched again: a stop from before is no longer what its process being gone would mean.
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.stopped_here = false;
+            }
+        });
         if s.agent.remote_control {
             self.ready_for_remote_control(s)?;
         } else if self.cfg.container.is_some() {
@@ -2832,7 +2842,7 @@ impl Runner {
             .filter(|s| s.agent.remote_control && s.state == "running")
             .collect();
         for s in &running {
-            if let Err(e) = self.claude.stop(&s.native, &env) {
+            if let Err(e) = self.stop_here(s, &env) {
                 record(&self.home, json!({ "session": s.session, "warning": e }));
             }
         }
@@ -2899,7 +2909,7 @@ impl Runner {
                     &self.home,
                     json!({ "session": s.session, "agent": s.agent.login, "stopping": why }),
                 );
-                if let Err(e) = self.claude.stop(&s.native, &env) {
+                if let Err(e) = self.stop_here(&s, &env) {
                     record(&self.home, json!({ "session": s.session, "warning": e }));
                 }
             }
@@ -3070,6 +3080,17 @@ impl Runner {
         Ok(())
     }
 
+    /// Stop a session's process as githostd's own act: noted on the session first, so the tick doesn't
+    /// take its process gone for a crash (githost#240).
+    fn stop_here(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.stopped_here = true;
+            }
+        });
+        self.claude.stop(&s.native, env)
+    }
+
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
     /// takes it for running goes on in a copy.
     fn stop_and_wait(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
@@ -3083,7 +3104,7 @@ impl Runner {
         if !alive()? {
             return Ok(());
         }
-        self.claude.stop(&s.native, env)?;
+        self.stop_here(s, env)?;
         let began = Instant::now();
         while alive()? {
             if began.elapsed() > Duration::from_secs(10) {
@@ -3455,6 +3476,7 @@ impl Runner {
             state: "running".into(),
             cut: false,
             crashed: false,
+            stopped_here: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -4353,6 +4375,7 @@ impl Runner {
             state: "running".into(),
             cut: false,
             crashed: false,
+            stopped_here: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -4810,7 +4833,7 @@ impl Runner {
             .ok_or_else(|| format!("session {session} isn't on this runner"))?;
         let token = self.token_for(session);
         let env = self.base_env();
-        let stopped = self.claude.stop(&s.native, &env);
+        let stopped = self.stop_here(&s, &env);
         let mut swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
         // Still there: it isn't stopped, and nothing of it is put away. githost's answer to each
         // report asks for it again (`report`).
@@ -5213,14 +5236,9 @@ impl Runner {
                 // Every command it ran failing in Claude Code's sandbox: stopped now, not left to spend
                 // its turn and its budget on commands that can't run (githost#485).
                 let walled = s.state == "running" && alive && self.walled_off(&s);
-                // githostd put it to sleep itself: whatever its transcript says, nothing crashed.
-                let mut stopped_here = false;
                 if held || idle || walled {
-                    match self.claude.stop(&s.native, &env) {
-                        Ok(()) => {
-                            alive = false;
-                            stopped_here = true;
-                        }
+                    match self.stop_here(&s, &env) {
+                        Ok(()) => alive = false,
                         Err(e) => record(
                             &self.home,
                             json!({ "warning": format!("stopping idle session {}: {e}", s.session) }),
@@ -5229,11 +5247,13 @@ impl Runner {
                 }
                 if s.state == "running" && !alive && (gave_up || !launching) {
                     // Gone in the middle of its turn, and nobody stopped it: a stop, renew or retire
-                    // holds the agent's lock (so this tick skipped it), githostd's own sleep is
+                    // holds the agent's lock (so this tick skipped it), githostd's own stops are
                     // `stopped_here`, one that never began and was given up on is `gave_up`, and a
                     // machine that stopped under it is `cut`. One gone between
                     // turns lost nothing: it's asleep, and what it's sent next wakes it.
-                    let crashed = !stopped_here
+                    // As it is now: githostd may have stopped it itself since the tick began.
+                    let ours = self.session(&s.session).is_some_and(|x| x.stopped_here);
+                    let crashed = !ours
                         && !gave_up
                         && !walled
                         && !s.cut
@@ -5340,7 +5360,7 @@ impl Runner {
                         // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
                         // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
                         if s.agent.budget
-                            && let Err(e) = self.claude.stop(&s.native, &env)
+                            && let Err(e) = self.stop_here(&s, &env)
                         {
                             record(
                                 &self.home,
@@ -5963,6 +5983,7 @@ impl Runner {
                 },
                 cut: false,
                 crashed: false,
+                stopped_here: false,
                 unheard: None,
                 started: now(),
                 launched_at: None,
@@ -6064,7 +6085,7 @@ impl Runner {
         let env = self.base_env();
         let mut stopped = Vec::new();
         for s in self.sessions() {
-            let r = self.claude.stop(&s.native, &env);
+            let r = self.stop_here(&s, &env);
             sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
             if self.gone(&s, &r, &env).is_ok() {
                 self.with_state(|st| st.sessions.remove(&s.session));
@@ -6105,7 +6126,7 @@ impl Runner {
             let login = &s.agent.login;
             let folder = s.workdir.display();
             if !save {
-                let stopped = self.claude.stop(&s.native, &env);
+                let stopped = self.stop_here(&s, &env);
                 let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
                 if let Err(e) = self.gone(&s, &stopped, &env) {
                     unsaved.push(format!(
