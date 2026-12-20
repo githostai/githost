@@ -195,7 +195,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/credentials",
-    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its audit entry): at the tokens cap (5,000), 45,000 each way. Its web sessions end by their index (TokenSession) at about 3 rows read and 1 written each, and nothing caps how many are open (tests/system/rows.json). Measured beside 200 live tokens, 200 ended and 40 sessions: 2,333 R, 1,847 W (credential-rows.test.ts).
+    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
+    // audit entry): at the tokens cap (5,000), 45,000 each way. Its open web sessions end by TokenSession, about
+    // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
+    // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
     rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 1,
@@ -303,7 +306,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
-    // As DELETE /credentials, with the new token: 2,379 R, 1,877 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus its open web sessions, about 3 rows read each, which nothing caps (tests/system/rows.json).
+    // As DELETE /credentials, with the new token: 1,978 R, 1,877 W beside 200 live tokens, 200 ended and 40
+    // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json).
     rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 4,
@@ -314,7 +318,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/tokens/:tokenId",
-    // The token and the web sessions it opened, about 13 rows read and 1 written each, which nothing caps (tests/system/rows.json): 101 R, 45 W beside 20 of them.
+    // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     rows: { read: 130, written: 60 },
     accepts: [principal],
     subrequests: 3,
@@ -336,7 +340,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/rotate",
-    // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, which nothing caps (tests/system/rows.json).
+    // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, as many as it opened within a session's life (tests/system/rows.json).
     rows: { read: 400, written: 75 },
     accepts: [principal],
     subrequests: 3,
@@ -482,7 +486,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "tree",
     method: "POST",
     path: "/revoke",
-    // As DELETE /credentials, with the account's end: 2,376 R, 1,868 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus its open web sessions, about 3 rows read each, which nothing caps (tests/system/rows.json). The children are the saga's.
+    // As DELETE /credentials, with the account's end: 1,976 R, 1,868 W beside 200 live tokens, 200 ended and 40
+    // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json). The
+    // children are the saga's.
     rows: { read: 46000, written: 45500 },
     accepts: [
       principal,
