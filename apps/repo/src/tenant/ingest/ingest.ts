@@ -223,7 +223,7 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
-  /** What its live session is on (`owner/name#12`, `owner/name:path`), or null. */
+  /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;

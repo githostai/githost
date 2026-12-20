@@ -4,7 +4,6 @@
 // issue_labels, milestones, issue_assignees, issue_mentions, issue_comments, reactions,
 // issue_events, issues_versions (migrations/issues).
 import type * as Acts from "../acts/acts.ts";
-import type { PathGate } from "../repo/path-gate.ts";
 import type { Judged } from "../repo/judged.ts";
 import type * as Repo from "../repo/repo.ts";
 import type { Role } from "../repo/actions.ts";
@@ -114,11 +113,6 @@ interface IssueActingFacts {
    * token, a CI job, a connector, and wherever no can() answered (a ref write's author).
    */
   readonly full?: true | undefined;
-  /**
-   * can()'s `paths`: the caller's path limits, which the path rule holds an issue's writes to
-   * (project-items-gate.ts). Absent where no can() answered: no limit.
-   */
-  readonly paths?: PathGate | undefined;
 }
 
 interface IssueRef extends Repo.Ref {
@@ -642,11 +636,6 @@ type IssueEventData =
   | {
       readonly event: "referenced";
       readonly commitOid: Repo.Oid;
-      /**
-       * The commit closes it by its words, and githost left it open: why (the closer's paths don't
-       * cover a folder whose Project it's an item of, or they couldn't be known). Ours; absent else.
-       */
-      readonly heldOpen?: string;
     }
   | {
       readonly event: "cross-referenced";

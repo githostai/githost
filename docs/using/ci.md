@@ -841,7 +841,8 @@ your writers by keeping it out of this repository.
 As GitHub does by default, **a pull request from a fork whose author can't write here waits for
 approval** before anything runs. githost reads the workflow files and makes the runs, and holds
 them. Each held run is `completed` / `action_required` with one check, "Approval
-required" (`action_required`), so the pull request shows it and required checks stay unmet. No job
+required" (`action_required`). The pull request shows it as waiting for approval, not as a failure, and
+the merge box says its required checks are waiting for it. No job
 starts and no secrets or token go out.
 
 - **Who waits** is decided live, each time a run registers (every push to the pull request), from

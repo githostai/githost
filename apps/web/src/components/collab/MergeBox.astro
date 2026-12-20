@@ -102,11 +102,15 @@ const sourceRow = (): Row => {
       : "A reported result doesn't count for this check. Push, and the workflow runs it.",
   };
 };
+// A fork's run waiting for approval (its stand-in check, action_required): the required checks
+// wait on someone approving it, not on a runner, so they're never said to be running.
+const held = checks.some((c) => c.conclusion === "action_required");
+const pendingWords = held ? "Required checks waiting for approval" : "Required checks running";
 const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : "Required checks running", names: blockerChecks(b), tail: "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : pendingWords, names: blockerChecks(b), tail: "" }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };
@@ -118,7 +122,7 @@ const shortOf = (b: Blocker): string =>
     : b.rule === "required_status_checks"
       ? blockerChecks(b).length > 0
         ? `${b.reason === "checks failing" ? "Failing" : "Waiting on"} ${names(blockerChecks(b))}`
-        : b.reason === "checks failing" ? "Required checks failing" : "Required checks running"
+        : b.reason === "checks failing" ? "Required checks failing" : pendingWords
       : b.rule === "strict"
         ? `Behind ${REF}`
         : `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}`;
@@ -174,7 +178,8 @@ const failing = !conflict && checksFailing(pull);
 // line above says the same).
 // Mergeable, but not all well: a check that didn't succeed, or changes asked for, where no rule here
 // requires otherwise. GitHub says which, rather than "Ready to merge" in green over a red row.
-const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled" || c.conclusion === "action_required") || statuses.some((x) => x.state === "failure" || x.state === "error");
+// A fork's run waiting for approval hasn't run: it isn't a check that failed.
+const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";

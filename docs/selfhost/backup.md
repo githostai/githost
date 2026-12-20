@@ -10,7 +10,7 @@ order: 4
 > new Workers. The new system has the export and restore requests these commands make, but this page
 > hasn't been followed on it from start to finish.
 
-This page is for whoever runs an instance. It covers how to get a repository's data out whole, how to put it back (on the same instance or another one), how to back up every repository, and what to do on a bad day. How githost keeps data through upgrades is in [Upgrading](upgrading.md).
+This page is for whoever runs an instance. It covers how to get a repository's data out whole, how to put it back (on the same instance or another one), how to back up every repository, and what to do on a bad day. Deploying a newer version over an instance is in [Upgrading](upgrading.md).
 
 ## Where the data lives
 
@@ -140,6 +140,8 @@ A backup whose Container never comes up (its image isn't ready yet, or Cloudflar
 A site administrator sees the latest run with `GET /api/admin/backup`: whether one is running, when it started and on which commit, how it ended, and its report. At the end of every run, the Container reports which repositories it backed up and which failed, by name and with their errors, and which were deleted while it ran (listed at its start, gone by the time their export began, and no longer listed when the run looks again: neither saved nor failed, and not counted in the run's total; one whose export answered 404 but that is still listed is a failure), the accounts it exported, the folder it uploaded to or why it uploaded nothing, any copy in the bucket it found damaged and passed over (`damaged`), any git pack githost itself holds damaged (`storeDamaged`, by repository: the pack fails git's own checksum as githost serves it, so the repository needs mending, not only its backup), and what reading the copy back found (`readback`: how many repositories verified from the bucket, of how many, and each problem by name). The Container's own log has counts, sizes and times, never a repository's name, since Cloudflare's logs keep a Container's output whatever its logging is set to. The names are only in the report and in the bucket's copy. `POST /api/admin/backup` starts a run now. It answers `{"started": true, "sha": …}`, or `{"started": false, "why": …}` with the same reasons the cron gives. Add `?force=1` to start one before it's due; nothing starts a second run while one is going, so two never export at once.
 
 `GET /api/admin/instance` is the instance at a glance, in counts only, and it's what Home's line for a site administrator reads. It answers `version` (the commit deployed) and `deployed_at`, and `backup`, the newest run whose copy read back whole from the bucket, as `{at, repositories, of, failed}`, or null if none has. `backup_running` says whether a run is going now. Times are in milliseconds since the epoch.
+
+`GET /api/instance/backup` answers anyone `{at}`, when that newest backup was made or null, and nothing else about it, so that something outside the instance can tell when backups have stopped.
 
 A backup records the commit the instance runs, since a restore deploys that commit first. The engine reads the commit from its version tag, which a deploy sets, and from `GITHOST_COMMIT`, a plain variable the deploy also sets on every Worker. Setting a secret outside a deploy (`wrangler secret put`, the dashboard) makes a new version with no tag but keeps the variable, so the scheduled backup goes on.
 
@@ -275,7 +277,7 @@ In order, from the least to the most drastic:
 
 4. **One repository damaged or deleted by mistake.** Within 30 days, recover it with point-in-time recovery (next). Past that, restoring one repository on its own is missing: see [Restoring](#missing).
 5. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
-   - **SQLite Durable Objects** (repositories and accounts) can each be recovered to any moment in the last 30 days, with an administrator's token:
+   - **SQLite Durable Objects** (repositories and accounts) can each be recovered to a moment in the last 30 days, with an administrator's token:
 
      ```sh
      pnpm backup pitr repo acme/web --at 2026-12-10T09:00:00Z
@@ -286,6 +288,7 @@ In order, from the least to the most drastic:
      - **Git data lives in R2.** A repack deletes old packs 15 minutes after it runs, and clean-up a week after. If one was deleted after the moment you recover to, the recovered refs can point into packs that are gone. The command checks this and reports `missing_packs`. If any are missing, restore that repository from its export instead.
      - **Cross-repository views follow.** A recovered repository tells its owner's tenant (the cross-repository lists) its state afresh. The cross-repository feed may still show events from after the moment. A recovered account's place in those lists catches up with its next change.
      - **Spending stays counted.** What a recovered agent spent from a budget above it stays in that budget, and what it spends next is added to it. If the command prints a warning that this couldn't be set up, run the same recovery again.
+     - **Never to a moment before v0.11.0 was live on your instance.** That release makes each object's tables in one step, and has none of the older steps that would bring earlier storage up to date. A recovery to an earlier moment can look as if it worked while the object is missing tables or columns. If you've done it, recover the object again with `--bookmark <undo>`. For anything older, restore a backup with the version that made it.
      - **Recover related objects to the same moment.** A repository's access rows and the accounts they name are separate objects, and the directory (below) names both, so recover them together.
 
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.

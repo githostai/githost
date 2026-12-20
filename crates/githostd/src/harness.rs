@@ -683,11 +683,16 @@ const BUDGET_SPENT: &str = "This agent's budget is spent";
 /// (platform's agent-life plan, piece 3), in place of the sentence.
 const BUDGET_EXCEEDED: &str = "budget_exceeded_error";
 
+/// What githost's model gateway answers with when there's no Claude secret the agent may use: the
+/// error's type, and how its message begins (the engine's agent-egress.ts).
+const NO_KEY: &str = "no_key_error";
+const NO_KEY_SAYS: &str = "This agent has no Claude secret it can use";
+
 /// How the conversation's last turn ended, when it ended without an answer.
 #[derive(Debug, PartialEq)]
 pub(crate) struct TurnEnd {
-    /// Why, in githost's causes: `budget`, `limit`, `provider-away`, `credential` or
-    /// `turn-refused`.
+    /// Why, in githost's causes: `budget`, `limit`, `provider-away`, `credential`,
+    /// `no-key`, `no-model` or `turn-refused`.
     pub cause: Cause,
     /// What the harness said, for people (at most 200 characters).
     pub text: String,
@@ -701,16 +706,17 @@ impl TurnEnd {
     pub fn passing(&self) -> bool {
         matches!(
             self.cause,
-            Cause::Limit | Cause::ProviderAway | Cause::BudgetSpent
+            Cause::Limit | Cause::ProviderAway | Cause::BudgetSpent | Cause::NoKey
         )
     }
 
-    /// Whether githost brings the session back by itself once it lifts: at `until`, or when its
-    /// budget is raised. Only then is it put to sleep before its idle timeout. Asleep on anything
+    /// Whether githost brings the session back by itself once it lifts, at `until` or when its budget
+    /// is raised, or its person has to be told to put it right (a secret it can use), which its sleep
+    /// does. Only then is it put to sleep before its idle timeout. Asleep on anything
     /// else (the provider away, a rate limit with no time), it would wait for something sent through
     /// githost, which a session with a timeout of 0 may never get.
     pub fn comes_back(&self) -> bool {
-        self.until.is_some() || self.cause == Cause::BudgetSpent
+        self.until.is_some() || matches!(self.cause, Cause::BudgetSpent | Cause::NoKey)
     }
 
     /// Whether githost's gateway refused the call, rather than its plugin, which answers in githost's
@@ -743,6 +749,16 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
     if last["isApiErrorMessage"] != json!(true) {
         return None;
     }
+    // Before the statuses: the gateway's 400 would read as the model's.
+    if last["apiErrorType"] == NO_KEY
+        || text.is_some_and(|t| t.contains(NO_KEY_SAYS) || t.contains(NO_KEY))
+    {
+        return Some(TurnEnd {
+            cause: Cause::NoKey,
+            text: text.unwrap_or(NO_KEY_SAYS).chars().take(200).collect(),
+            until: None,
+        });
+    }
     let text: String = text.unwrap_or("an error").chars().take(200).collect();
     // Claude Code says a usage limit several ways (2.1.3xx: `apiError` "usage_limit_reached",
     // `quotaLimits`, "You've hit your weekly limit · resets 2am (UTC)"): any of them is a limit.
@@ -763,6 +779,10 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         || last["apiErrorType"] == json!("authentication_error")
     {
         Cause::Credential
+    } else if status == Some(404) {
+        // The only thing a turn names that may not be there is its model. The API answers the same
+        // for one that doesn't exist and one this account can't use.
+        Cause::NoModel
     } else {
         Cause::TurnRefused
     };
@@ -1096,7 +1116,8 @@ mod tests {
             told("API Error: 400 away", Cause::TurnRefused)
         );
         assert!(!turn_end(&p).unwrap().passing());
-        // A limit, or the provider away, passes; a sign-in refused is the credential's.
+        // A limit, or the provider away, passes; a sign-in refused is the credential's, and a model
+        // there isn't is its own.
         for (status, text, cause) in [
             (429, "API Error: 429 rate_limit_error", Cause::Limit),
             (529, "API Error: 529 overloaded_error", Cause::ProviderAway),
@@ -1106,6 +1127,7 @@ mod tests {
                 "API Error: 401 authentication_error",
                 Cause::Credential,
             ),
+            (404, "API Error: 404 not_found_error", Cause::NoModel),
         ] {
             let record = json!({"type": "assistant", "isApiErrorMessage": true,
                 "apiErrorStatus": status, "message": {"content": [{"type": "text", "text": text}]}});
@@ -1113,7 +1135,7 @@ mod tests {
             assert_eq!(turn_end(&p), told(text, cause), "{status}");
             assert_eq!(
                 turn_end(&p).unwrap().passing(),
-                cause != Cause::Credential,
+                !matches!(cause, Cause::Credential | Cause::NoModel),
                 "{status}"
             );
         }
@@ -1187,6 +1209,17 @@ mod tests {
         assert!(turn_end(&p).unwrap().refused_at_gateway());
         std::fs::write(&p, [said, spent, said, answered, after].join("\n")).unwrap();
         assert_eq!(budget(&p), None);
+        // No Claude secret it may use: by the gateway's type, or its words alone.
+        for text in [
+            "API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"no_key_error\"}}",
+            "API Error: 400 This agent has no Claude secret it can use. ANTHROPIC_API_KEY isn't for this agent.",
+        ] {
+            let refused = json!({"type": "assistant", "isApiErrorMessage": true, "apiErrorStatus": 400,
+                "message": {"content": [{"type": "text", "text": text}]}});
+            std::fs::write(&p, [said, &refused.to_string(), after].join("\n")).unwrap();
+            assert_eq!(budget(&p), Some(Cause::NoKey), "{text}");
+            assert!(turn_end(&p).unwrap().passing());
+        }
         // An ordinary answer that quotes both isn't one.
         let quotes = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"It says \"This agent's budget is spent\" and answers budget_exceeded_error."}]}}"#;
         std::fs::write(&p, [said, quotes, after].join("\n")).unwrap();
@@ -1199,6 +1232,7 @@ mod tests {
             until,
         };
         assert!(end(Cause::BudgetSpent, None).comes_back());
+        assert!(end(Cause::NoKey, None).comes_back());
         assert!(end(Cause::Limit, Some(1)).comes_back());
         assert!(!end(Cause::Limit, None).comes_back());
         assert!(!end(Cause::ProviderAway, None).comes_back());

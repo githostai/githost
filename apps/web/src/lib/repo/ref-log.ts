@@ -20,8 +20,8 @@ import type { Services } from "../services/request";
  */
 export const LOG_LISTED = 100;
 
-/** A pull request's own ref: repo's refs/reviews/<n>, or the gateway's refs/pull/<n>/head. */
-const PULL_REF = /^refs\/(?:reviews\/(\d+)|pull\/(\d+)\/head)$/;
+/** A pull request's own ref. */
+const PULL_REF = /^refs\/pull\/(\d+)\/head$/;
 
 /** The newest LOG_LISTED ref updates, newest first: one call. */
 export async function readLog(
@@ -76,7 +76,7 @@ const reasonOf = (r: Repo.RefUpdate["reason"]): LogEntry["reason"] =>
 /** One update as the pages draw it, its people named by `who`. */
 export function logEntryOf(u: Repo.RefUpdate, who: People): LogEntry {
   const pull = PULL_REF.exec(u.ref);
-  const number = pull === null ? undefined : Number(pull[1] ?? pull[2]);
+  const number = pull === null ? undefined : Number(pull[1]);
   return {
     seq: u.seq,
     // An update made for no one (a scheduled job's) names no one.

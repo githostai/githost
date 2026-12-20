@@ -97,5 +97,13 @@ export default async function walk(w: Walk): Promise<void> {
   await more.first().click();
   await page.waitForLoadState();
   check("it goes on with that role", page.url().includes("role="), page.url());
+  const own = await page.locator("main h2 .count-quiet").allInnerTexts();
+  check("the role's own list still counts it", Number(own[0]) > 20, own);
+  check(
+    "its way back says where it goes, and a first page is offered",
+    (await page.getByRole("link", { name: "All roles" }).count()) === 1 &&
+      (await page.getByRole("link", { name: "First page" }).count()) === 1,
+    page.url(),
+  );
   await four("members-more");
 }
