@@ -67,6 +67,7 @@ Both spend an agent's budget with nobody watching, so each has a guard for each 
 - Whoever put the file in place could start that agent by hand. Being able to write here doesn't include spending an agent's budget.
 - The agent has a budget with something left. No budget at all is refused, unlike for a start by hand, because it means no limit.
 - Nobody has stopped it, and it isn't running already.
+- The agent wasn't picked by itself, by one above it or by one it made, as when one of them assigns it an issue. Otherwise agents could set each other off in a loop.
 - The hook hasn't asked for too many starts in the past hour.
 
 A start that's refused doesn't fail the run. The reason comes first in the run's message.
