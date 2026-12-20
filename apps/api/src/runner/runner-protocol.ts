@@ -315,6 +315,7 @@ async function claudeLogin(
               ? { box: boxIn(body), expiresAt: expiresAtIn(body) }
               : null,
           read: body["read"] === true,
+          noting: body["noting"] === true,
         });
         if (held.again === true)
           console.log(

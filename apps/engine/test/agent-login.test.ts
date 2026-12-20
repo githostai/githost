@@ -19,7 +19,7 @@ const PAIR = {
   accessToken: "sk-ant-oat01-stand-in-ann-1",
   refreshToken: "sk-ant-ort01-stand-in-refresh",
   expiresAt: Date.now() + 3_600_000,
-  scopes: ["user:inference"],
+  scopes: ["user:inference", "user:profile"],
 };
 const FRESH = {
   ...PAIR,
@@ -290,10 +290,77 @@ void describe("a person's login at login.internal", () => {
       assert.equal(r.kept, undefined);
     }
     // One Claude's API doesn't take is nobody's.
-    for (const status of [401, 403]) {
-      const r = await putOver(KNOWN, FRESH, () => new Response("", { status }));
-      assert.deepEqual([r.body, r.kept], [{ kept: false }, undefined]);
-    }
+    const r = await putOver(
+      KNOWN,
+      FRESH,
+      () => new Response("", { status: 401 }),
+    );
+    assert.deepEqual([r.body, r.kept], [{ kept: false }, undefined]);
+  });
+
+  /** Claude's API answering `fresh` about the new pair and `before` about the kept one. */
+  const statuses =
+    (fresh: number, before: number) =>
+    (request: Request): Response => {
+      const token = request.headers.get("authorization") ?? "";
+      const status = token.includes(FRESH.accessToken) ? fresh : before;
+      return status === 200 ? profileOf(request) : new Response("", { status });
+    };
+
+  void it("takes a 400 for the new pair's own only while the kept pair is still answered", async (t) => {
+    t.mock.method(console, "error", () => undefined);
+    for (const before of [200, 401, 403])
+      assert.equal(
+        (await putOver(KNOWN, FRESH, statuses(400, before))).kept,
+        undefined,
+      );
+    assert.deepEqual((await putOver(KNOWN, FRESH, statuses(400, 400))).kept, {
+      claudeAiOauth: FRESH,
+      account: ANN,
+    });
+    await assert.rejects(
+      putOver(KNOWN, FRESH, statuses(400, 503)),
+      (error: unknown) => field(error, "status") === 502,
+    );
+  });
+
+  void it("tries again, rather than learn from the new pair, while the kept one can't be asked about", async () => {
+    for (const status of [429, 503])
+      await assert.rejects(
+        putOver(SET, FRESH, statuses(200, status)),
+        (error: unknown) => field(error, "status") === 502,
+      );
+  });
+
+  void it("keeps a sign-in that may not be asked about going, unless its account is known, and logs a 403", async (t) => {
+    const logged = t.mock.method(console, "error", () => undefined);
+    const scopes = ["user:inference"];
+    const forbidden = () => new Response("", { status: 403 });
+    const narrow = { ...PAIR, scopes };
+    const { scopes: _, ...silent } = PAIR;
+    for (const pair of [narrow, silent])
+      assert.deepEqual(
+        (
+          await putOver(
+            JSON.stringify({ claudeAiOauth: pair }),
+            FRESH,
+            forbidden,
+          )
+        ).kept,
+        { claudeAiOauth: FRESH },
+      );
+    // What the new pair says of itself doesn't count.
+    for (const text of [
+      SET,
+      KNOWN,
+      JSON.stringify({ claudeAiOauth: narrow, account: ANN }),
+    ])
+      assert.equal(
+        (await putOver(text, { ...FRESH, scopes }, forbidden)).kept,
+        undefined,
+      );
+    assert.equal(logged.mock.callCount(), 5);
+    assert.ok(String(logged.mock.calls[0]?.arguments[0]).includes("403"));
   });
 
   void it("learns the account from the first live pair when the stored one no longer says", async () => {
@@ -382,6 +449,7 @@ void describe("a person's login at login.internal", () => {
       if (put === undefined) return undefined;
       assert.equal(put.method, "PUT");
       assert.equal(field(put.body, "generation"), 3);
+      assert.equal(field(put.body, "noting"), true);
       return JSON.parse(
         (await openBox(
           KEYS_PRIVATE_KEYS,

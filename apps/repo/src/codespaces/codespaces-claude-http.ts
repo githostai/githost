@@ -59,6 +59,7 @@ function holdOf(b: Record<string, unknown>): CodespacesClaude.LoginHold {
             ),
           },
     read: b["read"] === true,
+    noting: b["noting"] === true,
   };
 }
 

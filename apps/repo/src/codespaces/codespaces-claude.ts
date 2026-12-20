@@ -59,6 +59,11 @@ interface LoginHold {
   readonly put: { readonly box: string; readonly expiresAt: number } | null;
   /** Answer the box kept now too: the engine compares a refreshed pair with it before it's put. */
   readonly read: boolean;
+  /**
+   * The put is `generation`'s own pair, with what the engine learned of it since it was given. Kept only while that's
+   * the login's version and nothing was written back; otherwise nothing changes, the lease included.
+   */
+  readonly noting: boolean;
 }
 
 /** POST /codespaces/claude/login/release: the start `boot` lets go, if it holds it. */
