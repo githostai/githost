@@ -62,7 +62,8 @@ export function aboutOf(
 ): HeaderFacts {
   const account = partOrThrow(page.account);
   const tree = partOrThrow(page.tree);
-  const newest = partOrNull(page.sessions)?.sessions ?? null;
+  const list = partOrNull(page.sessions);
+  const newest = list?.sessions ?? null;
   const spend = partOrNull(page.budget);
   const current = newest?.find(isCurrent);
   const shown = newest?.map((x) => sessionFrom(x, agent.login, who)) ?? null;
@@ -80,13 +81,14 @@ export function aboutOf(
     halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
     retired: tree.retired,
     sessions:
-      shown === null
+      list === null || shown === null
         ? null
         : {
             sessions: shown,
             compact: compactOf(current),
             live: shown.find((x) => x.id === current?.id),
             budget: spend === null ? null : budgetFrom(spend.state),
+            yourLogin: list.yourLogin,
           },
   };
 }

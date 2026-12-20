@@ -30,8 +30,11 @@ interface Access {
   readonly tokenOf: (session: string) => Promise<string>;
 }
 
-/** Agents ready to retire before the round: a warm-up and the runs (rows-actions.ts, rows.test.ts). */
-const READY = 4;
+/**
+ * Agents ready to retire before the round, so a retirement measured doesn't include making one: rows.test.ts
+ * retires one in each round and four more held whole, rows-actions.ts four.
+ */
+const READY = 12;
 
 /**
  * An agent with a budget of its own, one it made that spends from it, and one it gave a share; a call by

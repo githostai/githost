@@ -9,17 +9,17 @@
     "height": 900,
     "phone": true
   },
+  "home": {
+    "width": 1440,
+    "height": 900,
+    "phone": true
+  },
   "issue": {
     "width": 1440,
     "height": 900,
     "phone": true
   },
   "issues-filtered": {
-    "width": 1440,
-    "height": 900,
-    "phone": true
-  },
-  "needs-you": {
     "width": 1440,
     "height": 900,
     "phone": true

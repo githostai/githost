@@ -1,7 +1,6 @@
-// The instance's line (index.ts EngineService /instance, backup-domain.ts instance and deployed) in
+// The instance's line (index.ts EngineService /instance, backup-domain.ts instance) in
 // workerd: the engine Worker built as it deploys and run in Miniflare, called as api calls it for a site
-// administrator, on S(api, backup). A deploy the deploying tool records is read back; any other shape,
-// or another caller's seal, is refused.
+// administrator, on S(api, backup). Another caller's seal is refused.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -52,102 +51,35 @@ after(async () => {
 });
 
 async function ask(
-  method: "GET" | "POST",
   path: string,
   bearer: string,
-  body?: string,
 ): Promise<{ status: number; json: unknown }> {
   const res = await mf.dispatchFetch("https://engine.local" + path, {
-    method,
-    headers: {
-      authorization: "Bearer " + bearer,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body }),
+    headers: { authorization: "Bearer " + bearer },
   });
   const text = await res.text();
   return { status: res.status, json: text === "" ? null : JSON.parse(text) };
 }
 
 void describe("the instance's line in workerd", () => {
-  void it("answers no backup and no deploy at first, then the deploy the tool recorded", async () => {
+  void it("answers its version, and no backup at first", async () => {
     const admin = await seal("api", "backup");
-    const first = await ask("GET", "/instance", admin);
+    const first = await ask("/instance", admin);
     assert.equal(first.status, 200);
     const v = first.json;
     assert.ok(typeof v === "object" && v !== null);
     assert.deepEqual(
-      [
-        Reflect.get(v, "backup"),
-        Reflect.get(v, "backup_running"),
-        Reflect.get(v, "deploy"),
-      ],
-      [null, false, null],
+      [Reflect.get(v, "backup"), Reflect.get(v, "backup_running")],
+      [null, false],
     );
     const version: unknown = Reflect.get(v, "version");
     const deployedAt: unknown = Reflect.get(v, "deployed_at");
     assert.ok(typeof version === "string" || version === null);
     assert.ok(typeof deployedAt === "number" || deployedAt === null);
-
-    const t = Date.now();
-    const rolled = await ask(
-      "POST",
-      "/instance/deploy",
-      admin,
-      JSON.stringify({
-        version: "17f0fb9baddb",
-        outcome: "failed",
-        why: "gh-repo didn't answer its health check in 5 minutes",
-      }),
-    );
-    assert.equal(rolled.status, 201);
-    const after = await ask("GET", "/instance", admin);
-    const deploy: unknown = Reflect.get(Object(after.json), "deploy");
-    assert.ok(typeof deploy === "object" && deploy !== null);
-    assert.deepEqual(
-      [
-        Reflect.get(deploy, "version"),
-        Reflect.get(deploy, "outcome"),
-        Reflect.get(deploy, "why"),
-      ],
-      [
-        "17f0fb9baddb",
-        "failed",
-        "gh-repo didn't answer its health check in 5 minutes",
-      ],
-    );
-    const at: unknown = Reflect.get(deploy, "at");
-    assert.ok(typeof at === "number" && at >= t);
-  });
-
-  void it("refuses a deploy of another shape: a rollback says why, a hold says nothing", async () => {
-    const admin = await seal("api", "backup");
-    for (const body of [
-      { version: "17f0fb9baddb", outcome: "failed", why: null },
-      { version: "17f0fb9baddb", outcome: "held", why: 3 },
-      { version: "", outcome: "held", why: null },
-      { version: "ad6", outcome: "kept", why: null },
-    ])
-      assert.equal(
-        (await ask("POST", "/instance/deploy", admin, JSON.stringify(body)))
-          .status,
-        400,
-        JSON.stringify(body),
-      );
-    const held = await ask(
-      "POST",
-      "/instance/deploy",
-      admin,
-      JSON.stringify({ version: "ad6", outcome: "held", why: "fine" }),
-    );
-    assert.equal(held.status, 201);
-    assert.equal(Reflect.get(Object(held.json), "why"), null);
   });
 
   void it("answers only api's seal for a site administrator's backup calls", async () => {
     for (const bearer of [await seal("repo", "backup"), await seal("api", "x")])
-      assert.ok(
-        [401, 403].includes((await ask("GET", "/instance", bearer)).status),
-      );
+      assert.ok([401, 403].includes((await ask("/instance", bearer)).status));
   });
 });

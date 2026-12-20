@@ -44,6 +44,7 @@ const title = o?.kind === "conflict" ? "Someone changed this meanwhile." : o?.ki
           {o.undo.values.map((v) => <input type="hidden" name="v" value={keySetText(v)} />)}
           {o.undo.assign?.add.map((a) => <input type="hidden" name="assign" value={a} />)}
           {o.undo.assign?.remove.map((a) => <input type="hidden" name="unassign" value={a} />)}
+          {o.undo.reopen !== undefined && <input type="hidden" name="reopen" value={o.undo.reopen} />}
           <button type="submit" class="btn btn-sm"><Icon name="undo" />Undo</button>
         </form>
       )}

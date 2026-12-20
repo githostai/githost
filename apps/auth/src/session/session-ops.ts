@@ -441,6 +441,21 @@ function jobAgentOf(
   };
 }
 
+/**
+ * Whether the agent's next start runs on the caller's own Claude login: they're the person it answers to, and they
+ * turned its Remote Control on (claude-login-ops' check on every ask for the login).
+ */
+function nextOnTheirLogin(access: Account.ContextAccess): boolean {
+  const { context } = access;
+  const principal = AccountOps.principalOf(access);
+  return (
+    principal?.kind === "user" &&
+    principal.id === loginPersonOf(context) &&
+    principal.id ===
+      SessionSql.selectRemoteControlBy(context.sql, context.entity.accountId)
+  );
+}
+
 /** The person whose Claude login this agent's Remote Control runs on: the one it answers to. */
 function loginPersonOf(context: Account.Context): number | undefined {
   return context.entity.type === "Bot"
@@ -863,7 +878,7 @@ function refusalOf(error: unknown): unknown {
         type: "no-plugin",
         message:
           "This agent has a budget, and its runner couldn't count what it spends or stop it there. " +
-          "Update githostd on that computer, take `plugin_dir` out of its config.json if it's there, and restart it",
+          "Update githost-runner on that computer, take `plugin_dir` out of its config.json if it's there, and restart it",
       });
     case "jobs-full":
     case "sessions-full":
@@ -2721,7 +2736,7 @@ async function pickRunner(
       status: 422,
       type: "no-runner",
       message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githostd register)",
+        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githost-runner register)",
     });
   const { id, container } = picked;
   if (container !== null) return { id, container };
@@ -4443,6 +4458,7 @@ async function listSessions(
       return detail === undefined ? [] : [withLink(access, detail, row)];
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
+    yourLogin: nextOnTheirLogin(access),
     next: rows.length > limit ? (page.at(-1)?.startedAt ?? null) : null,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)

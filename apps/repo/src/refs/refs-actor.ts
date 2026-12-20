@@ -62,6 +62,7 @@ const refsPolicies: Queue.Policies<RefsMessage> = {
     kind: "must-not-be-lost",
     why: "It is the only pass that forgets kept tips: lost, the kept_expiry mark stays set, nothing arms another, and every tip kept from then on is kept (and its objects held from reclaim) forever.",
     cost: 0,
+    rows: { read: 30, written: 12 },
   },
 };
 

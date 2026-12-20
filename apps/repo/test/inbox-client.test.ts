@@ -91,7 +91,7 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
   },
   theAgentAcksATakenDelivery: {
     f: F.theAgentAcksATakenDelivery,
-    call: (a) => InboxClient.ack(a, agent, "d-1"),
+    call: (a) => InboxClient.ack(a, agent, "0123456789ab"),
   },
   repoStreamsAWatchPutAndRemoved: {
     f: F.repoStreamsAWatchPutAndRemoved,

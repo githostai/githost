@@ -99,6 +99,7 @@ const FORKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The direct forks the caller may see (public, or its own), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
+    rows: { read: 10, written: 0 },
   },
 ];
 

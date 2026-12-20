@@ -29,6 +29,7 @@ import * as CollectOps from "../packs/collect-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
 import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
@@ -68,6 +69,7 @@ const noSuchRestore = (): never => {
 
 /** The repository's admin, or a site administrator through api (export-ops.ts admin). */
 const admin = ExportOps.admin;
+const restorer = ExportOps.restorer;
 
 function open(context: Repo.Context, id: string): RestoreSql.Manifest {
   return (RestoreSql.select(context.sql, id) ?? noSuchRestore()).manifest;
@@ -78,7 +80,7 @@ async function start(
   access: Repo.ContextAccess,
   body: unknown,
 ): Promise<{ id: string }> {
-  await admin(access);
+  restorer(access);
   const { context } = access;
   const m = RestoreSql.restorable(body, EXPORT_FORMAT);
   if (typeof m === "string") return invalid(400, m);
@@ -108,7 +110,7 @@ async function rows(
   columns: readonly string[],
   page: readonly (readonly unknown[])[],
 ): Promise<{ staged: number }> {
-  await admin(access);
+  restorer(access);
   const { context } = access;
   const m = open(context, id);
   const t = m.tables.find((x) => x.name === table);
@@ -164,7 +166,7 @@ async function key(
   id: string,
   path: string,
 ): Promise<{ key: string }> {
-  await admin(access);
+  restorer(access);
   const k = objectKey(
     open(access.context, id),
     path,
@@ -242,7 +244,7 @@ async function part(
   id: string,
   handle: string,
 ): Promise<{ key: string; uploadId: string }> {
-  await admin(access);
+  restorer(access);
   open(access.context, id);
   const u =
     RestoreSql.selectUpload(access.context.sql, handle) ??
@@ -285,7 +287,7 @@ async function commit(
   access: Repo.ContextAccess,
   id: string,
 ): Promise<{ rows: number }> {
-  const subject = await admin(access);
+  const subject = restorer(access);
   const { context } = access;
   const m = open(context, id);
   const refused = RestoreSql.refusal(context.sql, m, MIGRATIONS);
@@ -319,6 +321,7 @@ async function commit(
       storageKey(repo.repoId),
       MIGRATIONS,
     );
+    RefsSql.forget(context.sql);
     rebuildDerived(access, now);
     const dangling = RestoreSql.selectDangling(context.sql);
     if (dangling !== undefined)
@@ -450,7 +453,7 @@ function rebuildDerived(access: Repo.ContextAccess, now: number): void {
  * stay until the repository's own go.
  */
 async function drop(access: Repo.ContextAccess, id: string): Promise<void> {
-  await admin(access);
+  restorer(access);
   const { context } = access;
   const open = context.storage.transactionSync(() => {
     if (RestoreSql.select(context.sql, id) === undefined) return [];
