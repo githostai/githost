@@ -14641,6 +14641,20 @@ jobs:
         commented.html.includes("<strong>milestones</strong>"),
         "the panel shows the comment posted from it",
       );
+      // Past ten, it says how many there are in all and links to the rest.
+      for (let i = 0; i < 9; i += 1)
+        await api(
+          "POST",
+          `/api/v3/repos/pt-tools/work/issues/${String(issue.number)}/comments`,
+          { body: { body: `Note ${String(i)}.` } },
+        );
+      const many = await b.get(issuePaneAt);
+      expect(
+        shows(many.html, "The last 10 of 11 comments") &&
+          shows(many.html, "See all 11 on the issue"),
+        "the panel's count past ten",
+      );
+      inBudget(issuePaneAt, many);
       const itemAt = `${base}/items/${draft}`;
       const edit = await b.post(itemAt, {
         op: "draft",
