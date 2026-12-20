@@ -654,3 +654,6 @@ export async function readSubject(
     subjects: [{ repoId: d.id, type: body.type, number: body.number }],
   });
 }
+
+/** A subject's API and page links from what the Inbox stores (github-shapes), for pages that read the Inbox directly. */
+export { subjectLinks } from "@githost/github-shapes/notifications";

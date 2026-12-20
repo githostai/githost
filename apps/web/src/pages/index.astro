@@ -16,25 +16,21 @@ import Step from "../components/Step.astro";
 import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
 import Time from "../components/Time.astro";
 import StatusText from "../components/StatusText.astro";
-import LineCounts from "../components/LineCounts.astro";
 import { statusWords } from "../lib/status-html";
 import { refKey, statusParts, statusRefs } from "../lib/status-refs";
-import Who from "../components/Who.astro";
 import IdentityMark from "../components/IdentityMark.astro";
 import Layout from "../layouts/Layout.astro";
 import Spend from "../components/home/Spend.astro";
 import Troubles from "../components/home/Troubles.astro";
 import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
-import { firstRunOf, HOME_PULLS, readHome, UNREAD } from "../lib/home/read";
+import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
+import { ASK_ACTS, ASK_WORDS, pageOfAsk } from "../lib/home/ready";
 import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
-import type { HomeRow } from "../lib/home/row";
-import type { Listed as ReadyEntry } from "../lib/reviews/read";
-import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath } from "../lib/format";
+import { accountPath, agentShown, issuePath, ownerObvious, plural, repoPath } from "../lib/format";
 import { projectsPath } from "../lib/record";
 import { flash } from "../lib/page";
-import { leftOut } from "../lib/reviews/read";
 
 const { me, services } = Astro.locals;
 const note = flash(Astro.url);
@@ -44,17 +40,13 @@ const note = flash(Astro.url);
 // spent; the top of the order; and the people and repositories these name.
 const home = await readHome(services);
 
-// Ready for you: lib/ready-list.ts's one list. A short list
-// first; "Show all" (?ready=all) the rest, so a busy person sees what comes first above the fold.
-const READY_SHOWN = 5;
-const showAll = Astro.url.searchParams.get("ready") === "all";
-const ready = home.ready;
-const readyShown = showAll ? ready : ready.slice(0, READY_SHOWN);
-const readyCount = ready.length;
-/** The checks at its head, as /agents says them; nothing where none reported. A failing required one isn't ready. */
-const CHECKS_WORDS = { passing: "checks pass", pending: "checks running", failing: "checks failing" } as const;
-const checksWords = (c: HomeRow["checks"]) => (c?.state == null ? null : CHECKS_WORDS[c.state]);
-const itemHref = (e: ReadyEntry) => (e.pull !== null ? pullPath(home.repoOf(e.repoId) ?? "", e.number) : issuePath(home.repoOf(e.repoId) ?? "", e.number));
+// Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
+// A few; the rest are on Notifications, one press away, never counted.
+const ready = home.ready.flatMap((l) => {
+  const repo = l.repoId === null ? undefined : home.repoOf(l.repoId);
+  const href = pageOfAsk(l, repo);
+  return href === null ? [] : [{ ...l, repo, href }];
+});
 
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
@@ -115,7 +107,7 @@ const newest = Math.max(0, ...agentRows.map((r) => r.said?.at ?? 0));
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
-const quiet = me !== null && !home.pullsUnread && readyCount === 0 && !anyAgents && !home.agentsUnread;
+const quiet = me !== null && !home.readyUnread && ready.length === 0 && !anyAgents && !home.agentsUnread;
 const firstRun = quiet && (await firstRunOf(services)) === true;
 const cloneCommand = `git clone ${Astro.url.protocol}//${Astro.url.host}/${me?.name ?? "<you>"}/<repository>.git`;
 const back = "/";
@@ -151,7 +143,6 @@ const filling = totals?.stops.filling ?? [];
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories’ default branches pass" />}
     {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}’s agents</a></>)}.</p>}
     {filling.length > 0 && <p class="hint">Still adding up {filling.join(", ")}’s agents, so there may be more here soon.</p>}
-    {!firstRun && leftOut(home.omitted) !== null && <p class="hint">{leftOut(home.omitted)}</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
   {firstRun ? (
@@ -216,47 +207,23 @@ const filling = totals?.stops.filling ?? [];
       ))}
 
       <section aria-labelledby="ready-h" class="hm-sec">
-        <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{readyCount > READY_SHOWN && (showAll ? <a class="see-all" href="/">Show the first {READY_SHOWN}</a> : <a class="see-all" href="/?ready=all#ready-h">Show all<span class="sr-only"> that's ready for you</span></a>)}</div>
-        {(home.pullsUnread || home.agentsUnread) && <CouldntRead what="everything that's ready for you" />}
-        {readyCount > 0 ? (
+        <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
+        {home.readyUnread && <CouldntRead what="what's ready for you" />}
+        {ready.length > 0 ? (
           <ul class="sheet hm-ready">
-            {readyShown.map((it) => {
-              const e = it.entry; const r = home.rowOf(e); const repo = home.repoOf(e.repoId);
-              if (it.kind === "mention" || r === undefined) return repo === undefined ? null : (
-                <li class="item-row hm-ask">
-                  <div class="item-main">
-                    <a class="item-title" href={itemHref(e)}>{e.title}</a>
-                    <p class="meta-line hm-segs"><span class="seg">mentions you<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={e.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><a href={repoPath(repo)}>{repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></p>
-                  </div>
-                  <a class="btn btn-sm item-act" href={itemHref(e)}>Open #{e.number}<span class="sr-only"> {e.title}</span></a>
-                </li>
-              );
-              return it.kind === "merge" ? (
-                <li class="item-row hm-ask">
-                  <div class="item-main">
-                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg">{r.myVerdict === "approve" ? "you approved it" : "approved"}<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
-                  </div>
-                  <form method="post" action={pullPath(r.repo, r.id)} class="item-act">
-                    <input type="hidden" name="action" value="merge" /><input type="hidden" name="return" value={back} /><input type="hidden" name="title" value={r.title} />
-                    <button class="btn btn-sm btn-merge merge" type="submit">Merge<span class="sr-only"> {r.title}</span></button>
-                  </form>
-                </li>
-              ) : (
-                <li class="item-row hm-ask">
-                  <div class="item-main">
-                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={r.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}{r.size && <> <span class="seg">{plural(r.size.files, "file")} <LineCounts adds={r.size.adds} dels={r.size.dels} /><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
-                  </div>
-                  <a class="btn btn-sm item-act" href={`${pullPath(r.repo, r.id)}#review`}>Review<span class="sr-only"> {r.title}</span></a>
-                </li>
-              );
-            })}
+            {ready.map((it) => (
+              <li class="item-row hm-ask">
+                <div class="item-main">
+                  <a class="item-title" href={it.href}>{it.title}</a>
+                  <p class="meta-line hm-segs"><span class="seg">{ASK_WORDS[it.kind]}<span class="sep" aria-hidden="true">&nbsp;·</span></span>{it.repo !== undefined && <> <span class="seg"><a href={repoPath(it.repo)}>{it.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
+                </div>
+                <a class="btn btn-sm item-act" href={it.href}>{ASK_ACTS[it.kind]}{it.number !== null && ASK_ACTS[it.kind] === "Open" && ` #${it.number}`}<span class="sr-only"> {it.title}</span></a>
+              </li>
+            ))}
           </ul>
-        ) : !home.pullsUnread && !home.agentsUnread && (
+        ) : !home.readyUnread && (
           <p class="hm-empty">Nothing new to look at.</p>
         )}
-        {home.truncated && <p class="hint ink-links">Home reads the {HOME_PULLS} pull requests waiting longest. <a href={pullsPath()}>All pull requests</a> has every one.</p>}
       </section>
 
       </div>

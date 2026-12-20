@@ -5399,6 +5399,32 @@ export class InboxDomain {
         createdAt: now,
         until: null,
       });
+    // What's ready for ada (GET /ready, lib/home/ready.ts): builder-1's pull request mentions her.
+    if (request.method === "GET" && path === "/ready")
+      return json({
+        groups: [
+          {
+            kind: "mention",
+            repoId: 7,
+            asks: [
+              {
+                kind: "mention",
+                key: "7/PullRequest/4",
+                repo: { repoId: 7, tenantId: 1, visibility: "public" },
+                subject: {
+                  type: "PullRequest",
+                  number: 4,
+                  title: "Stream large files",
+                  url: "/repos/7/pulls/4",
+                },
+                reason: "mention",
+              },
+            ],
+            more: false,
+          },
+        ],
+        more: false,
+      });
     if (path.startsWith("/marks/")) return json({ previous: null });
     // The viewer's watches, by watch id: atlas's src/ on main, its whole on no branch, and one in a
     // repository the directory no longer has (left out of the page).

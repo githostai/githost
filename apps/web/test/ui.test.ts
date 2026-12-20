@@ -445,16 +445,15 @@ async function failRead(
 }
 
 void describe("server rendering", () => {
-  void test("Home: what comes first, then what's ready for you by one rule with /agents, then what each agent said", async () => {
+  void test("Home: what comes first, then what's ready for you from the Inbox, then what each agent said", async () => {
     const res = await fetch(`${base}/`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // identify, the unread count; the review index three ways (open, requesting her review,
-    // mentioning her), when she was last caught up, whose agents she answers for; each owner's words and
-    // totals, and the owners' names (lib/home/read.ts); the people and repositories named. Fixed, however
-    // many agents or pull requests: well inside web's budget.
+    // identify, the unread count; what's ready for her (her Inbox), when she was last caught up, whose
+    // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
+    // the people named. Fixed, however many agents or pull requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
     assert.ok(used > 0 && used <= 16, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
@@ -472,8 +471,8 @@ void describe("server rendering", () => {
       section("order-none"),
       /None of your agents has said which issue it(?:'|&#39;)s on/,
     );
-    // builder-1's pull request mentions her: ready for her, with its one act. It conflicts, so it
-    // isn't offered to review (readyFor), and the one already in the merge queue asks no one to merge.
+    // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
+    // asks her to review or merge it.
     assert.match(
       section("ready-h"),
       /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?mentions you[\s\S]*?>Open #4<span class="sr-only"[^>]*> Stream large files</,
