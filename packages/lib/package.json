@@ -61,6 +61,7 @@
     "./ratelimit": "./src/ratelimit.ts",
     "./inbound": "./src/inbound.ts",
     "./versions": "./src/versions.ts",
+    "./runner-versions": "./src/runner-versions.ts",
     "./backup-run": "./src/backup-run.ts",
     "./restore-run": "./src/restore-run.ts",
     "./code-version": "./src/code-version.ts",

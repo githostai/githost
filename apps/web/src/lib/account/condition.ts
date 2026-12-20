@@ -11,7 +11,7 @@ export interface Condition {
   readonly state: ShownCompact["state"] | "stopped";
   /** The word, where it isn't StateLabel's own. */
   readonly label: string | null;
-  /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong or someone stopped it; null otherwise. */
+  /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong; where someone stopped it, who ("by you", "by ines") and their reason, for a page to put after its own word for stopped. Null otherwise. */
   readonly why: string | null;
   /** Someone stopped it: a state they chose, with who and why, and nothing gone wrong. */
   readonly chosen: boolean;
@@ -42,8 +42,8 @@ export function conditionOf(
       label: "Stopped",
       why:
         a.stop.why === undefined
-          ? `stopped by ${whoDid(a.stop.by, viewer)}`
-          : `stopped by ${whoDid(a.stop.by, viewer)}: ${a.stop.why}`,
+          ? `by ${whoDid(a.stop.by, viewer)}`
+          : `by ${whoDid(a.stop.by, viewer)}: ${a.stop.why}`,
       chosen: true,
       since: a.stop.at,
       session,

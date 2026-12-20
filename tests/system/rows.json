@@ -41,7 +41,8 @@
     "AccountDomain POST /tokens/:tokenId/rotate": "As DELETE /tokens/:tokenId: the web sessions the old token opened end with it, bounded by its sign-ins within one session's life.",
     "AccountDomain GET /tokens/ending": "It reads every agent in the person's list, about 4 rows each, to sort them before it cuts at 200 (ending-sql.ts selectEnding): its order (soonest, then made with a token since gone, then never used) is no index's. The list holds the agents answering to the person whose tokens end within a week or ended in the last 90 days, which nothing caps.",
     "AccountDomain DELETE /connector/grants/:id": "It ends every token the connection issued, about 4 rows read and 1 written each (connector-sql.ts revokeGrant). A standing connection keeps its rotated refresh tokens, a pair for each refresh, so a reused one is caught and ends it; a connection used for a year has thousands. Once it has ended, connector/prune removes them a page at a time.",
-    "AccountDomain POST /connector/revoke": "As DELETE /connector/grants/:id: it ends every token the connection issued, which grows with its refreshes while it stands."
+    "AccountDomain POST /connector/revoke": "As DELETE /connector/grants/:id: it ends every token the connection issued, which grows with its refreshes while it stands.",
+    "RepoDomain POST /forks/merge-upstream": "It reads the fork's own pack list about seven times over (listed twice, the merge planner's size checks, the strays and the hidden): about 7 rows a pack for a fast-forward and 11 for a merge, 1,503 read at 200 packs against 115 at 2 (apps/repo/test/forks-upstream-rows.test.ts). Nothing caps a repository's packs but repacking, which keeps them few. The packs it borrows are capped by MAX_LENT_PACKS, counted as its each."
   },
   "left": {
     "git push, one commit": {

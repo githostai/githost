@@ -197,6 +197,10 @@ async function show(
     online: RunnerQueueClient.isOnline(v, r),
     seen_at: iso(v.runner.seenAt),
     disk_free: v.runner.diskFree,
+    // What it runs, as githost-runner last reported it: null where it hasn't said.
+    runner_version: v.runner.runnerVersion,
+    runner_installed_version: v.runner.runnerInstalledVersion,
+    claude_code_version: v.runner.claudeCodeVersion,
     sessions: v.sessions.map((s) => ({
       id: s.id,
       agent: login(s.agentId),

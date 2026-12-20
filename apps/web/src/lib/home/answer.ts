@@ -136,7 +136,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "disk-full":
       return {
         ...base,
-        title: `${who} stopped on a full disk`,
+        title: `${one !== null ? shortOf(one) : who} stopped on a full disk`,
         detail: `The computer ${n === 1 ? "it's" : "they're"} on has no room left.`,
         act: many,
       };
@@ -282,7 +282,7 @@ export interface Answer {
   readonly bad: boolean;
 }
 
-/** The troubles the opening line names; the rest are one more clause. */
+/** The causes the opening line names; the rest are counted in one more clause. */
 const NAMED = 2;
 
 /**
@@ -320,12 +320,21 @@ export function answerOf(i: {
     // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
     // One clause for them all, so what stopped agents still has its place in the line.
     const branches = failing.length === 0 ? [] : [branchesWords(failing)];
-    const stopped = kindsOf(troubles)
-      .slice(0, NAMED)
-      .map((t) => t.title);
-    const named = [...branches, ...stopped];
-    // What it doesn't name has its card under it, or is counted there with a link to Agents: a
-    // sentence here that names nothing would send the reader looking for it.
+    const kinds = kindsOf(troubles).slice(0, NAMED);
+    const stopped = kinds.map((t) => t.title);
+    // What it doesn't name is counted, exactly, as the page shows it: an entry for each incident of
+    // another cause, and those past the entries, which the page counts with a link to Agents.
+    const causes = new Set(kinds.map((t) => t.incident.cause));
+    const rest =
+      troubles.filter((t) => !causes.has(t.incident.cause)).length +
+      Math.max(0, stops.incidents_count - troubles.length);
+    const others =
+      rest === 0
+        ? []
+        : [
+            `${String(rest)} more ${rest === 1 ? "thing is" : "things are"} wrong`,
+          ];
+    const named = [...branches, ...stopped, ...others];
     const lead = named.some((t) => t.includes(":"))
       ? `${named.join(". ")}.`
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;

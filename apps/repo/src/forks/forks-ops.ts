@@ -154,6 +154,8 @@ async function snapshot(
           refsAfter(context.sql, ""),
           defaultOnly(context.sql, entity.defaultBranch),
         );
+    // Each ref and pack listed is a row read: the route's `each`, ≤ MAX_REFS_PAGE + MAX_LENT_PACKS.
+    countItems(page.refs.length + page.packs.length);
     return {
       ...page,
       networkId,
@@ -214,7 +216,10 @@ function refsPage(
       type: "forbidden",
       message: `this ${own} repository's refs can't be copied to a ${visibility} fork`,
     });
-  return refsAfter(context.sql, after);
+  const page = refsAfter(context.sql, after);
+  // Each ref and pack listed is a row read: the route's `each`, ≤ MAX_REFS_PAGE + MAX_LENT_PACKS.
+  countItems(page.refs.length + page.packs.length);
+  return page;
 }
 
 /**
@@ -274,6 +279,8 @@ async function lend(
       ForksSql.trackOutgoing(context.sql, track, base),
     );
   const packs = lent(context.sql);
+  // Each pack lent is a row read: the route's `each`, ≤ MAX_LENT_PACKS.
+  countItems(packs.length);
   const keys = packs.map((p) => p.key);
   if (ref === null) return { keys };
   return {
@@ -649,6 +656,8 @@ function synchronized(
       body.ref,
       MAX_TRACKING,
     ).length;
+    // Each open pull found is its rows read: the route's `each`, ≤ MAX_TRACKING.
+    countItems(open);
     const { act, ...push } = body;
     if (open > 0)
       QueueSql.enqueue<ForksFollowMessage>(
@@ -847,9 +856,6 @@ interface ForksHeadGoneMessage {
   readonly seq: number;
 }
 
-/** Pulls a base marks in one call: one transaction each, no subrequest. */
-const HEAD_GONE_STEP = 100;
-
 /**
  * This repository is being deleted, or restored (`live`), by event `seq` (RepoOps, in its
  * transaction): when its branches head pulls elsewhere, queue telling those bases.
@@ -991,9 +997,11 @@ function headGone(
     sql,
     head,
     live,
-    HEAD_GONE_STEP + 1,
+    Forks.HEAD_GONE_STEP + 1,
   );
-  const marking = pulls.slice(0, HEAD_GONE_STEP);
+  const marking = pulls.slice(0, Forks.HEAD_GONE_STEP);
+  // Each pull marked or cleared is the route's `each`, ≤ HEAD_GONE_STEP.
+  countItems(marking.length);
   for (const number of marking)
     if (live)
       context.storage.transactionSync(() => {
@@ -1001,7 +1009,7 @@ function headGone(
         ForksCopy.askCopy(context, number, now);
       });
     else PullsOps.markHeadGone(access, number, by, now);
-  const more = pulls.length > HEAD_GONE_STEP;
+  const more = pulls.length > Forks.HEAD_GONE_STEP;
   if (!live && !more)
     context.storage.transactionSync(() =>
       ForksAdopt.enqueueAdopt(
