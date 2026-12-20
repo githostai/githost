@@ -26,7 +26,7 @@ GitHub doesn't publish its list. The nearest one written down is html-pipeline's
 - **Ids get the prefix `user-content-`,** so a document can't take over one of the page's.
 - **Links carry `nofollow ugc noopener`.**
 
-Math becomes MathML on the server, so no script runs to draw it. TeX that doesn't parse is shown as written. Code is highlighted by the file view's own grammars, up to a limit for each document. References such as `#12` and `@login` are links in conversations and plain text in files, as on GitHub.
+Math becomes MathML on the server, so no script runs to draw it. TeX that doesn't parse is shown as written, and an amount in dollars is prose. Code is highlighted by the file view's own grammars, up to a limit for each document. References such as `#12` and `@login` are links in conversations and plain text in files, as on GitHub.
 
 ## Outside images
 
