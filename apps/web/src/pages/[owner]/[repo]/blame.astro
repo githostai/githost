@@ -14,7 +14,7 @@ import RefBar from "../../../components/RefBar.astro";
 import { agentNamed, shortRef, tagsPath } from "../../../lib/format";
 import { indentStyle } from "../../../lib/diff";
 import { blamePath, branchesPath, commitPath, commitsPath, identityHue, plural, rawPath, refName, subject, treePath, repoParam } from "../../../lib/format";
-import { ApiError, overCap, type Blame } from "../../../lib/api";
+import { ApiError, binaryBlame, overCap, type Blame } from "../../../lib/api";
 import { alreadyFound } from "../../../lib/already-found";
 import { load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
@@ -32,14 +32,17 @@ const data = await load(Astro, () =>
   Promise.all([
     alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(Astro.locals.services, found)),
     code.blob(name, { ref: ref || undefined, path }),
-    // Over the engine's caps blame answers 422 with GitHub's "Timeout" and the reason: shown here.
-    code.blame(name, { ref: ref || undefined, path }).catch((e: unknown) => (e instanceof ApiError && overCap(e) ? e : Promise.reject(e))),
+    // Over the engine's caps blame answers 422 with GitHub's "Timeout" and the reason, and a binary
+    // file 422 "Binary: …": each shown here in the page's own words.
+    code.blame(name, { ref: ref || undefined, path }).catch((e: unknown) => (e instanceof ApiError && (overCap(e) || binaryBlame(e)) ? e : Promise.reject(e))),
   ]),
 );
 if (data instanceof Response) return data;
 const [{ refs, capped }, blob, blameOr] = data;
 // Over the engine's caps (a long history): the page's own words and the ways on, not the API's.
 const timedOut = overCap(blameOr);
+// Binary now, or further back in its history (the file reads as text, but an older version doesn't).
+const binary = binaryBlame(blameOr);
 const blame: Blame = blameOr instanceof ApiError ? { ref, commit: "", path, lines: 0, ranges: [], commits: {} } : blameOr;
 // Highlighting is an extra, as on the file page: if it fails or is for another blob, lines show plain.
 const hl = !blob.binary && blob.content !== null
@@ -89,12 +92,12 @@ const seen = new Set<string>();
   <div class="stack">
     <RefBar repo={name} current={refs.find((r) => r.name === shownRef || refName(r.name) === shownRef)?.name ?? shownRef} ref={shownRef} branches={refs.filter((r) => r.name.startsWith("refs/heads/")).map((r) => refName(r.name))} tags={refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shortRef(r.name))} defaultBranch={repo.defaultBranch} href={(r) => blamePath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped} path={path} title />
     <section class="file" aria-label={`Blame of ${path}`}>
-        <FileHead repo={name} ref={shownRef} path={path} view="blame" history meta={timedOut ? undefined : [plural(blame.lines, "line"), `${plural(Object.keys(blame.commits).length, "commit")} by ${plural(authors, "author")}`, hl?.language].filter(Boolean).join(" · ")} />
+        <FileHead repo={name} ref={shownRef} path={path} view="blame" history meta={timedOut || binary ? undefined : [plural(blame.lines, "line"), `${plural(Object.keys(blame.commits).length, "commit")} by ${plural(authors, "author")}`, hl?.language].filter(Boolean).join(" · ")} />
       {timedOut ? (
         <Flash variant="attention" live title="This file's history is too long to blame in one go.">
           Follow its changes in <a href={commitsPath(name, { ref: shownRef, path })}>the history of this file</a>, or read <a href={rawPath(name, shownRef, path)}>the raw file</a>.
         </Flash>
-      ) : !text ? <p class="panel-pad muted">{blob.binary ? "Binary file: no lines to blame." : "File too large to show here."}</p> : (
+      ) : blob.binary ? <p class="panel-pad muted">Binary file: no lines to blame.</p> : binary ? <p class="panel-pad muted">An older version of this file is binary, so its lines can't be blamed. Its <a href={commitsPath(name, { ref: shownRef, path })}>history</a> shows each change.</p> : !text ? <p class="panel-pad muted">File too large to show here.</p> : (
         <>
         <div class="by-strip" aria-label="Who wrote this file">
           <p class="by-k">Written by</p>

@@ -646,6 +646,14 @@ export interface BillingView {
   paymentFailedAt: number | null;
 }
 
+/** The engine refused to blame a binary file, or one that was binary further back: a 422 whose
+ *  error is its "Binary: …". Not a type guard, as overCap. */
+export function binaryBlame(e: unknown): boolean {
+  return (
+    e instanceof ApiError && e.status === 422 && e.message.startsWith("Binary:")
+  );
+}
+
 /** The engine refused a walk over its caps (blame, log, compare): a 422 whose error is its "Timeout: …".
  *  Not a type guard: false says nothing about whether `e` is an ApiError. */
 export function overCap(e: unknown): boolean {

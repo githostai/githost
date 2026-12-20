@@ -326,6 +326,29 @@ fn running_in(st: &State) -> usize {
 
 /// Whether a session may take its token to the MCP address its githost names: never in the clear,
 /// unless githost itself is spoken to that way (a local one).
+/// How long a session's start waits for githost's MCP server to answer (`mcp_answers`), and each
+/// ask's own limit.
+const MCP_WAIT: Duration = Duration::from_secs(60);
+const MCP_ASK: Duration = Duration::from_secs(5);
+
+/// Asks `answers` until it says yes or `within` has passed, waiting half a second after the first
+/// no and twice as long after each one after, up to eight seconds. Whether it said yes.
+fn wait_until(within: Duration, mut answers: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + within;
+    let mut wait = Duration::from_millis(500);
+    loop {
+        if answers() {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= end {
+            return false;
+        }
+        std::thread::sleep(wait.min(end - now));
+        wait = (wait * 2).min(Duration::from_secs(8));
+    }
+}
+
 fn mcp_allowed(host: &str, url: &str) -> Res<()> {
     if url.is_empty() {
         return Err("githost didn't say where it serves MCP (GET /api/runner's mcp_url)".into());
@@ -2517,6 +2540,23 @@ impl Runner {
 
     /// Where githost serves MCP: asked once, when a session first needs it. A session with no
     /// tools of githost's can't work, so it isn't launched without this.
+    /// Waits, up to MCP_WAIT, for githost's MCP server to answer at the session's address, before
+    /// Claude Code dials it. Claude Code dials a session's servers once, as it starts: one it
+    /// can't reach then stays failed for the whole session, and the agent never reads its session
+    /// or what's sent to it (githost#470). A computer waking from sleep, or changing networks, can
+    /// start one before its network is back. Past MCP_WAIT, Claude Code starts anyway, and
+    /// githost's page says what's sent to it isn't getting through.
+    fn mcp_answers(&self, s: &Session) {
+        let Ok(url) = self.mcp_url() else { return };
+        let api = &self.api;
+        if !wait_until(MCP_WAIT, || api.answers(&url, MCP_ASK)) {
+            record(
+                &self.home,
+                json!({ "session": s.session, "warning": format!("githost's MCP server didn't answer at {url} in {} seconds: Claude Code starts without it", MCP_WAIT.as_secs()) }),
+            );
+        }
+    }
+
     fn mcp_url(&self) -> Res<String> {
         let mut known = self.mcp.lock().unwrap();
         if let Some(url) = &*known {
@@ -2603,6 +2643,7 @@ impl Runner {
             }
         }
         let (settings, mcp) = self.files(s)?;
+        self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
@@ -7880,6 +7921,37 @@ mod tests {
         let mut slept = session("asleep");
         lay_down(&mut slept);
         assert!(!slept.cut);
+    }
+
+    /// A start waits for githost's MCP server until it answers, and no longer than it's given.
+    #[test]
+    fn a_start_waits_for_mcp_until_it_answers_or_the_wait_is_over() {
+        let mut asked = 0;
+        let t = Instant::now();
+        assert!(wait_until(Duration::from_secs(10), || {
+            asked += 1;
+            asked == 3
+        }));
+        assert_eq!(asked, 3);
+        // Half a second, then a second.
+        assert!(
+            t.elapsed() >= Duration::from_millis(1500),
+            "{:?}",
+            t.elapsed()
+        );
+        let t = Instant::now();
+        assert!(!wait_until(Duration::from_millis(700), || false));
+        let took = t.elapsed();
+        assert!(
+            took >= Duration::from_millis(700) && took < Duration::from_secs(3),
+            "{took:?}"
+        );
+        let mut once = 0;
+        assert!(wait_until(Duration::ZERO, || {
+            once += 1;
+            true
+        }));
+        assert_eq!(once, 1);
     }
 
     #[test]
