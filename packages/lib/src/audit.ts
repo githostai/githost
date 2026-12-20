@@ -78,6 +78,8 @@ type AuditWhy =
   | "maker-demoted"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
+  /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
+  | "team-deleted"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */

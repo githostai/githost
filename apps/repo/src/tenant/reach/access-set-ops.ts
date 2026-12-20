@@ -292,7 +292,8 @@ const takesOwn = (mark: AccessSetSql.WithdrawalRow): boolean =>
   mark.repoId === 0 && mark.excepts;
 
 /**
- * `reach/withdrawn`: one page of the oldest mark's subtree, after what a person who left held themselves. A row below it given before the mark is
+ * `reach/withdrawn`: one page of the oldest mark's subtree, after what a person who left held themselves
+ * (their places on teams, then their own rows and invitations). A row below it given before the mark is
  * deleted (or lowered to its cap), audited as following from the withdrawal's act, and its holder's
  * home told; then the cursor moves past the page. A short page of collaborator rows moves on to the
  * "all of" rows, where the mark reaches them; a short page there clears the mark. The next step is
@@ -313,9 +314,22 @@ function step(context: Tenant.Context, now: number): StepDone {
         told.add(accountId);
         n++;
       };
-      // A person who left: their own rows and invitations first, gone a page at a time.
+      // A person who left: their places on teams first, which the mark refuses whatever it keeps
+      // (ReachSql.placeKept), a page a step, before anything else; the mark outlives every one.
+      const leaver =
+        mark.repoId === 0 && mark.role === null && mark.cursorRepo === null
+          ? AccessSetSql.personAt(mark.path)
+          : null;
+      const places =
+        leaver === null
+          ? 0
+          : ReachSql.removeLeftPlaces(sql, leaver, mark.at, CASCADE_PAGE);
+      // Then their own rows and invitations, gone a page at a time.
       const person = takesOwn(mark) ? AccessSetSql.personAt(mark.path) : null;
-      if (person !== null && mark.cursorRepo === null) {
+      if (places > 0) {
+        // A step deletes one kind of page: the next looks for more places, and goes on when there are none.
+        n += places;
+      } else if (person !== null && mark.cursorRepo === null) {
         const own = AccessSetSql.accessOf(sql, person, mark.at, CASCADE_PAGE);
         for (const row of own)
           if (takeRow(context, mark, row, now)) took(row.accountId);

@@ -61,8 +61,15 @@ Removing a repository from an agent, or lowering its role there, does the same f
 
 - **A removed agent stays out** (`shut_out`) until someone gives it a role there, so "all of", a grant sent again, or a copy still running give it nothing back.
 - **Someone leaving an organization** takes everything they and the agents below them were given there: a person's own collaborator rows and invitations to repositories too, refused from the act by one mark at their own path. An owner can keep the person's own rows instead (`keep`, GitHub's outside collaborator), and then only their agents' go. The organization's own agents answer to the organization, not to the person who made them, so they keep their rows and are stopped until an owner adopts them.
+- **Their places on teams** go with the same mark, kept or not: every reader of `team_members` reads a place through `placeStands` (reach-sql.ts), which refuses one given (`added_at`, on the same clock as rows) no later than a live mark at the person's own path. The cascade deletes those places first, 50 a step, before the mark goes. A person added back and put on a team before it finishes gets a place stamped after the mark, which stands and which the cascade leaves. An agent's places go in the act, since no mark is at an agent's id; so do a person's own agents that are members, which is the one part of leaving that still grows (tests/system/rows.json says why).
 - **An agent that moves** (its maker retired, and what it made moved up) takes its new path on every row at once. What was already withdrawn above it is done to it first: moving escapes nothing.
 - **Branch and path limits** set on an agent reach the rows below it the same way (`reach/limited`).
+
+## A team deleted
+
+Deleting a team deletes its row and nothing else in the request, and notes it in `teams_gone` (reach 0025). A team's id comes from a counter (`team_ids`) and is never handed out again, so a membership or grant left behind names no team that exists, and `placeStands` refuses it from the act on. The queue deletes them, memberships first, 50 a step (`reach/team-gone`), and clears the note once that team's rows are gone. The note is also what makes the check cheap: a place's team is looked up only while some deleted team's rows are still going.
+
+A team's member count (`teams.members`, kept by triggers on `team_members`) still counts a leaving person's places until the cascade deletes them, so a team's page can show one more member than it lists for a few steps.
 
 ## In a repository
 
@@ -130,6 +137,8 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 | Give or take "all of <owner>'s repositories"                | ≤ 40    | ≤ 16  |
 | One step of taking it from the agents below (50 rows)       | ≤ 1,200 | ≤ 900 |
 | One step of copying a maker's rows to a new agent (25 rows) | ≤ 800   | ≤ 400 |
+| Delete a team, however big                                  | ≤ 30    | ≤ 10  |
+| One step of deleting what a deleted team left (50 rows)     | ≤ 700   | ≤ 400 |
 
 **Checking writes nothing,** except once for a row given before its agent's makers were known, which takes the path the request names. **Depth costs a bounded amount:** the person is one account, and the agents between aren't read. Where a figure is above what the act was meant to cost, `tests/system/rows-over.json` says so and why.
 

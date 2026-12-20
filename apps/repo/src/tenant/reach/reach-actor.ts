@@ -1,7 +1,8 @@
 // The reach aspect's queued work: filling and refreshing members' logins (reach-logins-ops.ts),
 // one bounded step at a time behind member_logins_state's mark; and telling auth a member left, so
 // the credentials they made for the organization's agents end; and an invitation's
-// notice to the Inbox of whoever answers it (reach-invited-ops.ts).
+// notice to the Inbox of whoever answers it (reach-invited-ops.ts); and deleting what a removed team
+// left, a page a step (ReachOps.teamGone).
 import { MAX_LOOKUP } from "@githost/directory/read";
 import type {
   MemberLeftMessage,
@@ -16,6 +17,7 @@ import * as OwnersOps from "./owners-ops.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
+import * as ReachOps from "./reach-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 
 interface ReachLoginsMessage {
@@ -57,6 +59,7 @@ type ReachMessage =
   | AccessSetOps.LimitedMessage
   | AccessSetOps.MovedMessage
   | AccessSetOps.RetiredMessage
+  | ReachOps.TeamGoneMessage
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
   | ReachToldOps.ToldMessage;
@@ -107,8 +110,18 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued with the withdrawal mark, one page of its subtree a message: until the cascade clears the mark, the rows below it stay, refused by the mark but listed at their agents' homes. A step that throws leaves its cursor where it was, and the drain tries it again. Before the first page, it asks the directory for the paths of rows that lack one, at most PATHS_PAGE reads a message.",
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry: 8 written a row, and 9 more
-    // where its agent has "all of" here and takes an exception.
+    // where its agent has "all of" here and takes an exception. A page of a leaving person's places on
+    // teams is a step of its own: measured 596 read and 356 written for a full one (reach-rows.test.ts).
     rows: { read: 1200, written: 900 },
+  },
+  "reach/team-gone": {
+    kind: "must-not-be-lost",
+    why: "Queued with a team's removal, one page of what it left a message: lost, its memberships and grants would stay, refused by every reader (the team is gone) but never deleted, and the team's note with them. The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // TEAM_GONE_PAGE (50) rows a page, each with its indexes and its audit entry: measured 547 read and
+    // 307 written for a full page of a team's 120 members and 120 grants, 228 and 68 for the whole of one
+    // with 5 of each (reach-rows.test.ts), the message's own dispatch included.
+    rows: { read: 700, written: 400 },
   },
   "reach/limited": {
     kind: "must-not-be-lost",
@@ -193,6 +206,9 @@ async function receiveReachMessage(
       return;
     case "reach/retired":
       AccessSetOps.retiredStep(access.context, message);
+      return;
+    case "reach/team-gone":
+      ReachOps.teamGone(access.context, Date.now());
       return;
     case "reach/owners":
       await OwnersOps.tellQueued(access.context, Date.now());

@@ -25,6 +25,7 @@ import * as TenantClient from "../tenant-client.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import {
@@ -1293,12 +1294,19 @@ async function removeMember(
         : null;
     if (current.role === "owner")
       OwnersOps.requireAnother(context, accountId, others);
-    ReachSql.removeMember(context.sql, accountId);
+    // A person's team places stay for the mark of their leaving (AccessSetOps.left, below) to refuse
+    // and its cascade to delete; an agent's, which no such mark reaches, go now.
+    ReachSql.removeMember(
+      context.sql,
+      accountId,
+      isAgentId(accountId) ? "now" : "marked",
+    );
     OwnersOps.queueAt(context, now);
     // Their agents joined as theirs, so they leave with them. Their home is this person's, which the
-    // route delivers to before it answers.
+    // route delivers to before it answers. This grows with the person's own agents that are members,
+    // and their places on teams (tests/system/rows.json says why it isn't paged yet).
     for (const agentId of ReachSql.memberAgentsOf(context.sql, accountId)) {
-      ReachSql.removeMember(context.sql, agentId);
+      ReachSql.removeMember(context.sql, agentId, "now");
       ViewsOps.standingChanged(context, agentId, now);
     }
     // What they were given here goes with them, refused from this act on.
@@ -1426,15 +1434,69 @@ async function putTeam(
   });
 }
 
-/** `DELETE /reach/teams/:teamId`: an owner's alone; a team's maintainer doesn't delete it, as on GitHub. */
+/** The queued step that deletes what removed teams left: one page of rows a message. */
+interface TeamGoneMessage {
+  readonly type: "reach/team-gone";
+}
+
+/** A removed team's memberships and grants one step deletes. */
+const TEAM_GONE_PAGE = 50;
+
+/**
+ * `DELETE /reach/teams/:teamId`: an owner's alone; a team's maintainer doesn't delete it, as on GitHub.
+ * The team's row goes, and nobody holds anything through it from this act on (ReachSql.placeStands);
+ * its memberships and grants go from the queue, a page at a time (reach/team-gone), so the request costs
+ * the same however big the team is.
+ */
 function removeTeam(access: Tenant.ContextAccess, teamId: number): void {
   const context = access.context;
   requireOrg(context);
   TenantAuth.requireOwner(access, "write");
-  AuditActs.byCaller(access, Date.now(), () => {
-    if (ReachSql.removeTeam(context.sql, teamId) !== undefined)
-      ReachAskersOps.changed(context);
+  const now = Date.now();
+  AuditActs.byCaller(access, now, () => {
+    const { sql } = context;
+    if (
+      ReachSql.removeTeam(sql, teamId, AuditSql.currentCause(sql)) === undefined
+    )
+      return;
+    QueueSql.ensure(
+      sql,
+      { type: "reach/team-gone" } satisfies TeamGoneMessage,
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: now,
+      },
+    );
+    ReachAskersOps.changed(context);
   });
+}
+
+/**
+ * `reach/team-gone`: one page of what the removed team with the smallest id left, memberships then
+ * grants, audited as following from the act that removed it; the team's note goes once a page comes up
+ * short. Queued again while any removed team has rows left. Nothing is told: nobody held anything
+ * through these rows since the team went.
+ */
+function teamGone(context: Tenant.Context, now: number): void {
+  const { sql } = context;
+  const gone = ReachSql.oldestTeamGone(sql);
+  if (gone === undefined) return;
+  AuditActs.following(
+    context,
+    now,
+    "team-deleted",
+    () => {
+      const n = ReachSql.removeGoneTeamRows(sql, gone.teamId, TEAM_GONE_PAGE);
+      if (n < TEAM_GONE_PAGE) ReachSql.deleteTeamGone(sql, gone.teamId);
+    },
+    gone.cause,
+  );
+  if (ReachSql.teamsGoing(sql))
+    QueueSql.enqueue(
+      sql,
+      { type: "reach/team-gone" } satisfies TeamGoneMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
 }
 
 /**
@@ -1461,11 +1523,19 @@ function putTeamMember(
       "validation",
       "An agent can't be a team's maintainer: it manages a team as far as the people it answers to do",
     );
-  return AuditActs.byCaller(access, Date.now(), () => {
+  const at = Date.now();
+  return AuditActs.byCaller(access, at, () => {
     if (ReachSql.selectTeam(context.sql, teamId) === undefined)
       refuse(404, "not-found", "No such team");
     const now =
-      ReachSql.putTeamMember(context.sql, teamId, accountId, role) ??
+      ReachSql.putTeamMember(
+        context.sql,
+        teamId,
+        accountId,
+        role,
+        // Past every withdrawal mark so far: a place given just after someone's leaving stands.
+        AccessSetSql.timeAfterMarks(context.sql, at),
+      ) ??
       refuse(
         422,
         "not-a-member",
@@ -3596,5 +3666,7 @@ export {
   removeTeamGrant,
   removeTeamMember,
   role,
+  teamGone,
   which,
 };
+export type { TeamGoneMessage };
