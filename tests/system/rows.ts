@@ -552,6 +552,40 @@ export function wholeShares(
   );
 }
 
+/**
+ * An action's cost over several runs: each use and message at the least it cost in any run, and
+ * nothing for one that some run didn't have. Work on its own timer that lands in a run's window
+ * (another object's alarm, a pass delayed from the run before) is left out that way, where the
+ * cheapest run as a whole would keep whatever landed in it. `sometimes` names what was left out, at
+ * the most it cost, so it's seen: the action's own work that only some runs do (a pass a burst
+ * shares) is among it.
+ */
+export function leastEach(runs: readonly (readonly Share[])[]): {
+  readonly read: number;
+  readonly written: number;
+  readonly shares: Share[];
+  readonly sometimes: Share[];
+} {
+  const keys = new Set(runs.flatMap((r) => r.map((s) => s.key)));
+  const shares: Share[] = [];
+  const sometimes: Share[] = [];
+  const size = (s: Share): number => s.read + s.written;
+  for (const key of keys) {
+    const each = runs.map((r) => r.find((s) => s.key === key));
+    const had = each.filter((s): s is Share => s !== undefined);
+    if (had.length < runs.length)
+      sometimes.push(had.reduce((a, b) => (size(b) > size(a) ? b : a)));
+    else shares.push(had.reduce((a, b) => (size(b) < size(a) ? b : a)));
+  }
+  const most = (a: Share, b: Share): number => size(b) - size(a);
+  return {
+    read: sum(shares.map((s) => s.read)),
+    written: sum(shares.map((s) => s.written)),
+    shares: shares.sort(most),
+    sometimes: sometimes.sort(most),
+  };
+}
+
 /** How many of an action's shares a failure names. */
 const SHARES = 12;
 

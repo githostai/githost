@@ -312,11 +312,15 @@ export function holdCount(invocations: readonly Invocation[]): Count {
  * test that writes just after a push (whose CI dispatch an alarm sends) waits first, so its
  * request's calls are all its own and are held to its bound alone, not shared with the alarm.
  */
-export async function alarmsQuiet(base: string): Promise<void> {
-  const end = Date.now() + 10_000;
+export async function alarmsQuiet(
+  base: string,
+  /** How long no alarm may have run for the serve to count as quiet. */
+  gapMs = 500,
+): Promise<void> {
+  const end = Date.now() + 10_000 + gapMs;
   while (Date.now() < end) {
     const { invocations } = await countSubrequests(base);
-    const since = Date.now() - 500;
+    const since = Date.now() - gapMs;
     if (
       !invocations.some(
         (i) => i.name === "alarm" && (i.end === null || i.end > since),
