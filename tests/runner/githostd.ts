@@ -2,6 +2,7 @@
 // githostd against a served githost: the local runner end to end, through the public API only.
 //   node tests/runner/githostd.ts --serve    (serves its own host on a free port)
 //   … --serve --rows                         (and prints the rows joining, connecting, a drop and a start cost)
+//   … --serve --lost                         (and a computer gone past the grace with an agent on it, and back)
 //
 // The host is serve:system, claimed by ada, who makes the person and hands them a sign-in link.
 // The person isn't an administrator: everything below is what an owner may do. A person makes an agent and a repository, registers this machine as a runner with
@@ -51,6 +52,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fake = join(root, "crates", "githostd", "tests", "fake-claude.ts");
 // What each use costs in rows, printed (`measured`): the serve counts them, and the walk is 20 minutes longer.
 const ROWS = process.argv.includes("--rows");
+// A computer away past the grace with an agent running, and back: what its person hears (githost#229).
+const LOST = process.argv.includes("--lost");
 const PORT = await servePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const R = `gd${Date.now().toString(36)}`;
@@ -313,6 +316,7 @@ interface Repo {
 }
 interface Runner {
   id: string;
+  name: string;
 }
 interface Session {
   id: string;
@@ -844,6 +848,85 @@ async function main(): Promise<void> {
     },
   );
 
+  // Six minutes of waiting, so only with --lost (githost#229).
+  if (LOST)
+    await check(
+      "away past the grace with a session running: one line naming the computer, which says when it's back",
+      async () => {
+        const script = join(folder, ".fake-claude.json");
+        const was = readFileSync(script, "utf8");
+        const busy = JSON.parse(was) as Record<string, unknown>;
+        writeFileSync(script, JSON.stringify({ ...busy, busyMs: 600_000 }));
+        const mine = async () =>
+          (await state()).sessions.find((x) => x.id === session);
+        // Settled from the step before, so "running" below is this wake's, taken by githostd.
+        await until("asleep before the wake", 120, async () =>
+          (await mine())?.state === "asleep" ? true : undefined,
+        );
+        const r = await call(
+          "POST",
+          `${sessionsPath}/${session}/wake`,
+          person.token,
+        );
+        must(r.status >= 200 && r.status < 300, `wake → ${r.status} ${r.text}`);
+        await until("running", 60, async () =>
+          (await mine())?.state === "running" ? true : undefined,
+        );
+        // Its runner's word, not only the wake's: a report of it running.
+        await sleep(5_000);
+        must((await mine())?.state === "running", "not running after the wake");
+        type Notice = {
+          unread: boolean;
+          subject: { title: string; html_url: string };
+        };
+        const notices = async (): Promise<Notice[]> =>
+          ok<Notice[]>("GET", "/api/v3/user/notices?all=true", person.token);
+        const name = runner.name;
+        const line = async (): Promise<Notice | undefined> =>
+          (await notices()).find((n) => n.subject.title.startsWith(name + " "));
+        must((await line()) === undefined, "a line before it went");
+        // As a laptop closed: githostd stops where it is, and its socket goes.
+        const before = net.opened();
+        const pid = must1(current.pid, "githostd has no pid");
+        process.kill(-pid, "SIGSTOP");
+        net.cut();
+        const cutAt = Date.now();
+        const gone = await until("the line", 600, async () => line());
+        const goneIn = Math.round((Date.now() - cutAt) / 1000);
+        must(
+          gone.subject.title ===
+            `${name} went offline: ${agent.login} stopped with it`,
+          `the line says ${JSON.stringify(gone)}`,
+        );
+        must(gone.unread, "the line is read already");
+        console.log(
+          `  said, ${String(goneIn)} s after it went: ${gone.subject.title}`,
+        );
+        writeFileSync(script, was);
+        process.kill(-pid, "SIGCONT");
+        await connected(before);
+        const backAt = Date.now();
+        const back = await until("back online", 300, async () => {
+          const n = await line();
+          return n?.subject.title === `${name} is back online` ? n : undefined;
+        });
+        must(!back.unread, "the line that it's back is unread");
+        must(
+          (await notices()).filter((n) =>
+            n.subject.title.startsWith(name + " "),
+          ).length === 1,
+          "more than one line for the computer",
+        );
+        must(
+          back.subject.html_url.endsWith("/settings/runners/" + runner.id),
+          `the line points at ${back.subject.html_url}, not the computer's page`,
+        );
+        console.log(
+          `  then, ${String(Math.round((Date.now() - backAt) / 1000))} s after it connected: ${back.subject.title} (${back.subject.html_url})`,
+        );
+      },
+    );
+
   await check(
     "stop: ended, by the person, with the unpushed work on ended/<agent>/<time>",
     async () => {
@@ -1221,6 +1304,117 @@ async function main(): Promise<void> {
           : undefined,
       );
       must(wrong.length === 0, wrong.join("; "));
+    },
+  );
+
+  await check(
+    "commands that can't run: every one failing in Claude Code's sandbox, it's stopped, and its page and its person say why",
+    async () => {
+      const { login } = await ok<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        person.token,
+        {
+          name: `walled-${R}`,
+          grant: {
+            permissions: { metadata: "read" },
+            repositories: [repo.full_name],
+          },
+        },
+      );
+      try {
+        const its = join(home, "agents", login);
+        mkdirSync(its, { recursive: true });
+        // What Claude Code's sandbox helper says on Ubuntu 24.04 with its restriction on, before any
+        // command runs (githost#485).
+        writeFileSync(
+          join(its, ".fake-claude.json"),
+          JSON.stringify({
+            failing: {
+              text: "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied",
+              times: 3,
+            },
+          }),
+        );
+        const path = `/api/v3/users/${login}/sessions`;
+        const { id } = await ok<Session>("POST", path, person.token, {
+          runner: runner.id,
+          message: "Water the ferns.",
+        });
+        interface Seen extends Session {
+          readonly ending: { cause: string; why: string; next: string } | null;
+        }
+        const said = await until("it stopped for its commands", 90, async () =>
+          (
+            await ok<{ sessions: Seen[] }>("GET", path, person.token)
+          ).sessions.find((x) => x.id === id && x.ending !== null),
+        );
+        must(
+          said.state === "asleep" && said.ending?.cause === "sandbox-failed",
+          `it's ${said.state}: ${JSON.stringify(said.ending)}`,
+        );
+        const page = await fetch(new URL(`/agents/${login}`, BASE), {
+          headers: { cookie: `githost_session=${webSession}` },
+          redirect: "manual",
+        });
+        const html = (await page.text()).replaceAll("&#39;", "'");
+        must(page.status === 200, `its page → ${page.status}`);
+        const why =
+          "every command failed, since Claude Code's sandbox can't run on its computer";
+        // Both said before either fails the check.
+        const wrong: string[] = [];
+        // As a person reads it: its words, whatever tags and lines they're set in.
+        const text = html
+          .replaceAll(/<[^>]+>/g, " ")
+          .replaceAll(/&#x27;|&apos;|&rsquo;|\u2019/g, "'")
+          .replaceAll(/\s+/g, " ")
+          .toLowerCase();
+        // Letters only: the page sets its words with typography of its own (curly apostrophes).
+        const letters = (t: string): string =>
+          t.toLowerCase().replaceAll(/[^a-z]/g, "");
+        if (!letters(text).includes(letters(why)))
+          wrong.push(
+            `its page doesn't say it; what it says of it: ${JSON.stringify(
+              [
+                ...text.matchAll(
+                  /.{0,100}(?:sandbox|every command|asleep|failed|stopped).{0,100}/gi,
+                ),
+              ]
+                .map((m) => m[0])
+                .slice(0, 8),
+            )}`,
+          );
+        const notice = await until("the notice", 60, async () =>
+          (
+            await ok<{ subject: { title: string } }[]>(
+              "GET",
+              "/api/v3/user/notices?all=true",
+              webSession,
+            )
+          )
+            .map((n) => n.subject.title)
+            .find((t) => t.includes(login) && t.includes(why)),
+        ).catch(async (e: unknown) => {
+          const all = await ok<{ subject: { title: string } }[]>(
+            "GET",
+            "/api/v3/user/notices?all=true",
+            webSession,
+          );
+          wrong.push(
+            `${String(e)}; the person's notices: ${JSON.stringify(all.map((n) => n.subject.title))}`,
+          );
+          return undefined;
+        });
+        console.log(`     notice: ${notice}`);
+        must(wrong.length === 0, wrong.join("; "));
+      } finally {
+        await ok("POST", `/api/v3/users/${login}/retire`, person.token);
+        await until("its folder gone", 90, async () =>
+          existsSync(join(home, "agents", login, ".fake-claude.json"))
+            ? undefined
+            : true,
+        );
+      }
     },
   );
 

@@ -72,7 +72,7 @@ function receiveLostMessage(
         });
     // A shutdown was told as it left.
     if (context.entity.leftHow !== "shutdown")
-      ToldActor.queueTold(context, now);
+      ToldActor.queueToldLost(context, now, message.leftAt);
   });
   return Promise.resolve();
 }

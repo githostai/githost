@@ -79,7 +79,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     <IdentityMark name={a.login} kind="agent" size={32} />
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
-      {!a.withheld && <span class="sr-when"><Time at={said?.at ?? a.madeAt} format="words" /></span>}
+      {!a.withheld && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={said?.at ?? a.madeAt} format="words" /></span>}
       {(whose !== null || a.working || a.retired) && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
@@ -94,9 +94,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     {a.withheld ? (
       <p class="sr-none">You can't see this agent's statuses.</p>
     ) : said === null ? (
-      <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}It hasn't said anything yet.</p>
+      <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? "It never said anything." : "It hasn't said anything yet."}</p>
     ) : (
-      <div class="sr-words">
+      <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
         {rest !== "" && <div class:list={["sr-rest markdown status-md", { "status-fold": long }]} set:html={rest} />}
         {long && <details class="sr-all"><summary><span class="sr-more">Show all</span><span class="sr-less">Show less</span><span class="sr-only"> of what {shown} said</span></summary></details>}
@@ -158,6 +158,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
   .sr-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }
   .sr-rest { font-size: var(--text-body); line-height: 1.55; }
+  /* A retired agent's words are its last, never what it's on: plain and quiet. */
+  .sr-past .sr-lead { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .sr-lead + .sr-rest { margin-top: var(--space-line); }
   .sr-words :global(a) { font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--link-underline); text-underline-offset: 3px; }
   /* Folded, it's one run (content.css, status-fold), so a list or blank lines don't use up the lines it has. Open, all of it as a comment reads. */

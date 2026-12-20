@@ -9,6 +9,8 @@ export interface ImageBuild {
   dockerfile: string;
   /** The stage to build; absent, the last. */
   target?: string | undefined;
+  /** A stage on a moving base: the base's image by digest (the Dockerfile's `BASE`). */
+  base?: string | undefined;
   /** `<registry>/<account>/<repository>:<tag>`. */
   name: string;
   registry: string;
@@ -70,6 +72,7 @@ export function buildAndPush(b: ImageBuild): string | null {
     "-f",
     b.dockerfile,
     ...(b.target === undefined ? [] : ["--target", b.target]),
+    ...(b.base === undefined ? [] : ["--build-arg", `BASE=${b.base}`]),
     "-t",
     b.name,
     ".",

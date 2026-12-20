@@ -98,10 +98,14 @@ jobs:
           npm install -g @anthropic-ai/sandbox-runtime
           echo "restricted: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
           cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          # An agent's commands in Claude Code's own sandbox: they run, and nothing stops it (githost#485).
+          cargo test --locked -p githostd --test e2e a_session_in_claude_codes_own_sandbox -- --ignored --nocapture
           sudo apparmor_parser -R /etc/apparmor.d/bwrap && sudo rm /etc/apparmor.d/bwrap
           sudo cp "$RUNNER_TEMP/bwrap-userns-restrict" /etc/apparmor.d/
           sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
           WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          # Every command fails there in Claude Code's words, and githost-runner stops the session (githost#485).
+          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test e2e a_session_in_claude_codes_own_sandbox -- --ignored --nocapture
           # A copy of bubblewrap first on PATH, which Ubuntu's profile doesn't name, with the restriction off:
           # that one runs, and the system's still can't.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

@@ -818,6 +818,88 @@ pub(crate) fn begun_since(conversation: &Path, at: i64) -> Begun {
     begun
 }
 
+/// How many of a session's newest commands failing in a row, with nothing run since, can say its
+/// sandbox can't run: fewer is any agent's bad minute.
+pub(crate) const WALLED_AFTER: usize = 3;
+
+/// Claude Code's sandbox helper on Linux (@anthropic-ai/sandbox-runtime's apply-seccomp), failing to
+/// set itself up inside bubblewrap: it prints this before any command runs, so it's never the
+/// command's own error. Seen on Ubuntu 24.04 and later with Ubuntu's restriction on user namespaces:
+/// "apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; …)". A bare
+/// `bwrap:` isn't counted alone: an agent working on sandboxes runs bubblewrap itself.
+const SANDBOX_DIDNT_START: &str = "apply-seccomp:";
+
+/// How a session's newest commands went, when the last WALLED_AFTER all failed.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Walled {
+    /// The line of one of them in which Claude Code's sandbox said it couldn't start, if any did.
+    pub said: Option<String>,
+    /// The newest one's error, for this machine's record (at most 200 characters).
+    pub newest: String,
+}
+
+/// Whether the session's newest WALLED_AFTER commands (its Bash tool's results) all failed, with none
+/// run since: a command that was refused or failed for its own reasons counts as failed too, so what
+/// this says is only that they did. Other tools don't count either way: they don't run in its sandbox.
+/// Only what ran since `since` (s) counts: before its last wake is the turn it was stopped in.
+pub(crate) fn walled(conversation: &Path, since: i64) -> Option<Walled> {
+    let records = records_within(conversation, 1 << 20);
+    // A result comes after what asked for it, and these are newest first.
+    let bash: std::collections::HashSet<&str> = records
+        .iter()
+        .filter(|v| v["type"] == "assistant")
+        .filter_map(|v| v["message"]["content"].as_array())
+        .flatten()
+        .filter(|c| c["type"] == "tool_use" && c["name"] == "Bash")
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    let results = records
+        .iter()
+        .filter(|v| v["type"] == "user")
+        .take_while(|v| {
+            v["timestamp"]
+                .as_str()
+                .and_then(crate::util::parse_time)
+                .is_none_or(|t| t >= since)
+        })
+        .filter_map(|v| v["message"]["content"].as_array())
+        .flat_map(|c| c.iter().rev())
+        .filter(|c| {
+            c["type"] == "tool_result"
+                && c["tool_use_id"]
+                    .as_str()
+                    .is_some_and(|id| bash.contains(id))
+        })
+        .take(WALLED_AFTER)
+        .collect::<Vec<_>>();
+    if results.len() < WALLED_AFTER || results.iter().any(|r| r["is_error"] != true) {
+        return None;
+    }
+    let text = |r: &serde_json::Value| -> String {
+        match &r["content"] {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Array(parts) => parts
+                .iter()
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        }
+    };
+    // Near the top: Claude Code puts its own line ("Exit code 1") first, and the command never ran.
+    let said = results.iter().find_map(|r| {
+        text(r)
+            .lines()
+            .take(5)
+            .find(|l| l.trim_start().starts_with(SANDBOX_DIDNT_START))
+            .map(|l| l.trim().chars().take(200).collect())
+    });
+    Some(Walled {
+        said,
+        newest: text(results[0]).chars().take(200).collect(),
+    })
+}
+
 /// How long a session asleep on a usage limit that didn't say when it resets waits before githost
 /// wakes it to try again.
 pub(crate) const LIMIT_WAIT_SECS: i64 = 3600;
@@ -1033,6 +1115,83 @@ pub(crate) fn ran(conversation: &Path) -> Option<Ran> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Three commands that failed in a row, read from the conversation: Claude Code's sandbox that
+    /// couldn't start says so, a write its sandbox refused doesn't, and anything run since starts again.
+    #[test]
+    fn commands_that_all_failed_are_told_apart_from_a_sandbox_that_cant_start() {
+        let p = std::env::temp_dir().join(format!("githostd-walled-{}.jsonl", std::process::id()));
+        let ask = |id: &str, tool: &str| {
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": id, "name": tool, "input": {}}
+            ]}})
+            .to_string()
+        };
+        let got = |id: &str, error: bool, text: &str| {
+            json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": text}
+            ]}})
+            .to_string()
+        };
+        let seccomp = "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied";
+        let denied = "Exit code 1\ntouch: cannot touch '/etc/x': Read-only file system";
+        let lines = |rs: &[(&str, &str, bool, &str)]| -> String {
+            rs.iter()
+                .flat_map(|(id, tool, error, text)| [ask(id, tool), got(id, *error, text)])
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        // The sandbox couldn't start: every command failed before it ran.
+        std::fs::write(
+            &p,
+            lines(&[
+                ("a", "Bash", true, seccomp),
+                ("b", "Bash", true, seccomp),
+                ("c", "Bash", true, seccomp),
+            ]),
+        )
+        .unwrap();
+        let w = walled(&p, 0).unwrap();
+        assert!(
+            w.said
+                .unwrap()
+                .starts_with("apply-seccomp: write /proc/self/setgroups")
+        );
+        // Writes its sandbox refused, as it should: they failed, and nothing says the sandbox can't start.
+        std::fs::write(
+            &p,
+            lines(&[
+                ("a", "Bash", true, denied),
+                ("b", "Bash", true, denied),
+                ("c", "Bash", true, denied),
+            ]),
+        )
+        .unwrap();
+        let w = walled(&p, 0).unwrap();
+        assert_eq!(w.said, None);
+        assert!(w.newest.contains("Read-only file system"));
+        // One run since: not three in a row. A file read between them doesn't count either way.
+        std::fs::write(
+            &p,
+            lines(&[
+                ("a", "Bash", true, seccomp),
+                ("b", "Bash", false, "ok"),
+                ("c", "Bash", true, seccomp),
+                ("r", "Read", false, "text"),
+                ("d", "Bash", true, seccomp),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(walled(&p, 0), None);
+        // Two aren't enough.
+        std::fs::write(
+            &p,
+            lines(&[("a", "Bash", true, seccomp), ("b", "Bash", true, seccomp)]),
+        )
+        .unwrap();
+        assert_eq!(walled(&p, 0), None);
+        let _ = std::fs::remove_file(&p);
+    }
 
     #[test]
     fn what_ran_is_the_newest_main_answers_whose_request_is_there() {
