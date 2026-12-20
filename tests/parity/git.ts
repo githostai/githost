@@ -3127,7 +3127,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/accounts/account.ts:5098",
     check: "a retired agent isn't funded (422)",
-    system: "apps/auth/src/budget/budget-money-ops.ts:372",
+    system: "apps/auth/src/budget/budget-money-ops.ts:379",
     anchor: "if (context.entity.retiredAt !== null) throw retired();",
     status: "same",
     how: "[G-ci-94] ",

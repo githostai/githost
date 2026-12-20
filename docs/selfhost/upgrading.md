@@ -11,7 +11,8 @@ order: 3
 Rerunning [`pnpm selfhost`](deploy.md) from a newer checkout deploys it over your instance, and each
 store takes its new tables and columns as it's next used. That's how githost.ai itself moves to each
 new version, but **no test proves that one release's data works on the next**, and nothing checks
-yours first. So take a backup, with an administrator's token:
+yours first. Read what's changed since your version in the
+[changelog](../../CHANGELOG.md), then take a backup, with an administrator's token:
 
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup backup ./backups
