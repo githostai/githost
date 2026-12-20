@@ -3,6 +3,7 @@
 // answers; in a fork network, released to the ledger first.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as ForksSql from "../src/forks/forks-sql.ts";
@@ -26,7 +27,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -45,7 +46,7 @@ interface World {
 /** A constructed repository whose engine and fork ports are `world`'s. */
 async function repository(repoId: number, world: World): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
-    const ports = instance.portsOf();
+    const ports = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...ports,
       engine: {

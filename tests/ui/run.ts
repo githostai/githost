@@ -16,7 +16,8 @@
 //                                             --debug lists every component measured, passing or not;
 //                                             margins lists outer margins that add to a parent's gap.
 //                                             At 390 the browser is a touch screen, and a control only a
-//                                             hover shows fails (touchRule)
+//                                             hover shows fails (touchRule); so does a page with more
+//                                             than one loud button (loudRule)
 //   [--only ui,home] [--plant shift|baseline|overflow|overlap] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
@@ -65,6 +66,7 @@ import {
   insetRule,
   marginsRule,
   touchRule,
+  loudRule,
   overflowRule,
   squareRule,
   centerRule,
@@ -199,7 +201,10 @@ const wantWebkit =
     : given(process.env.PROGRAM_WEBKIT));
 
 /** The pages, from the seed's ids. `mask`: selectors hidden in the shot (what the seed can't freeze). */
-const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
+const PAGES = (s: {
+  pulls: Record<string, string | number>;
+  issues?: Record<string, string | number> | undefined;
+}): UiPage[] => [
   { id: "ui", path: "/-/ui" },
   { id: "home", path: "/" },
   // The public front page: what a signed-out visitor sees at / (this instance has no PLANS).
@@ -223,6 +228,24 @@ const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
   // A list with a labeled row (target sizes: a label in a title line).
   { id: "pulls", path: "/geo/atlas/pulls" },
   { id: "actions", path: "/geo/atlas/actions" },
+  // A repository's other tabs and pages, each at both widths.
+  { id: "issues", path: "/geo/atlas/issues" },
+  { id: "issue", path: `/geo/atlas/issues/${s.issues?.diacritics ?? 1}` },
+  { id: "commits", path: "/geo/atlas/commits" },
+  { id: "branches", path: "/geo/atlas/branches" },
+  { id: "tags", path: "/geo/atlas/tags" },
+  { id: "releases", path: "/geo/atlas/releases" },
+  {
+    id: "compare",
+    path: `/geo/atlas/compare?base=main&head=${encodeURIComponent("agents/migration/billing-regions")}`,
+  },
+  { id: "files", path: "/geo/atlas/tree?ref=main" },
+  { id: "file", path: "/geo/atlas/blob?ref=main&path=src%2Findex.ts" },
+  { id: "blame", path: "/geo/atlas/blame?ref=main&path=src%2Findex.ts" },
+  { id: "repo-settings", path: "/geo/atlas/settings" },
+  { id: "wiki", path: "/geo/atlas/wiki" },
+  { id: "repo-agents", path: "/geo/atlas/agents" },
+  { id: "repo-projects", path: "/geo/orbit/projects" },
   { id: "notifications", path: "/notifications" },
   { id: "settings", path: "/settings/profile" },
 ];
@@ -513,6 +536,7 @@ try {
     overflows: string[] = [],
     baselines: string[] = [],
     unseen: string[] = [],
+    loud: string[] = [],
     // Content-Security-Policy violations (apps/web/astro.config.ts, the gateway's PAGE_POLICY): a
     // page whose own scripts, islands or images the policy refuses is broken, whatever it looks like.
     refused: string[] = [];
@@ -637,6 +661,14 @@ try {
                       unseen.push(
                         `${p.id} (${p.path}) ${view}: ${v.selector} "${v.text}"`,
                       );
+                  // /-/ui is the specimen page: it shows every button side by side on purpose.
+                  if (RULE !== "overflow" && p.id !== "ui") {
+                    const l = await page.evaluate(loudRule);
+                    if (l.length > 0)
+                      loud.push(
+                        `${p.id} (${p.path}) ${view}: ${l.map((t) => `"${t}"`).join(", ")}`,
+                      );
+                  }
                   await openDetails(page);
                   await page.evaluate(tagHidden);
                   if (RULE !== "overflow")
@@ -918,6 +950,13 @@ try {
     for (const u of unseen) console.log(`  ${u}`);
   } else if (RULE !== "overflow")
     say(`touch: every control at 390 shows without a hover`);
+  if (loud.length > 0) {
+    console.log(
+      `\nFAIL loud: ${loud.length} page views with more than one loud button (one per page; a section's Save is ordinary; docs/contributing/ui.md):`,
+    );
+    for (const l of loud) console.log(`  ${l}`);
+  } else if (RULE !== "overflow")
+    say(`loud: one loud act at most on every page view`);
   if (refused.length > 0) {
     console.log(
       `\nFAIL csp: ${refused.length} things the Content-Security-Policy refused (apps/web/astro.config.ts):`,
@@ -929,6 +968,7 @@ try {
     overflows.length +
     baselines.length +
     unseen.length +
+    loud.length +
     refused.length;
 } catch (e) {
   failures++;

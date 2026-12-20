@@ -182,7 +182,7 @@ void test("a name programs use for something else is refused before anything is 
   strictEqual(nameProblem("NPM_TOKEN"), undefined);
   ok(
     nameProblem("LD_PRELOAD")?.startsWith(
-      "A key’s name can’t start with LD_",
+      "A key's name can't start with LD_",
     ) === true,
   );
   ok(nameProblem("HTTPS_PROXY")?.includes("_PROXY") === true);

@@ -4,7 +4,7 @@
 // which the agent's Account checks on api's S(api, tunnel) claim, acting for nobody: api reads no seal
 // here, so a tunnel token never becomes anyone's principal.
 import * as Tunnels from "@githost/rest/tunnels";
-import { reads } from "@githost/directory/read";
+import type { Reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
@@ -30,6 +30,7 @@ async function portBody(request: Request): Promise<unknown> {
 /** @route /tunnels/:tunnel_id{,/ports{,/:port}} */
 async function routeTunnels(
   env: Bindings,
+  directory: Reads,
   request: Request,
   url: URL,
   segments: readonly string[],
@@ -51,7 +52,7 @@ async function routeTunnels(
           Date.now(),
         ),
       },
-      directory: reads(env.directory),
+      directory,
       origin: url.origin,
     },
     request.method,

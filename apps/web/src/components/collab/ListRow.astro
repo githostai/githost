@@ -29,8 +29,10 @@ interface Props {
   whyMine?: boolean;
   /** A place in line (the merge queue page): the disc carries the number instead of the state. */
   position?: number;
+  /** A checkbox before the state, ticking the row for the list's bar (PickBar): its form's id and the value it sends as `n`. */
+  pick?: { form: string; value: string } | undefined;
 }
-const { kind, look = null, state, reason, merged = false, draft = false, href, title, class: cls, whyTone = null, whyIcon = null, whyMine = false, position } = Astro.props;
+const { kind, look = null, state, reason, merged = false, draft = false, href, title, class: cls, whyTone = null, whyIcon = null, whyMine = false, position, pick } = Astro.props;
 const TONE: Record<string, string> = { success: "open", danger: "closed", done: "done", attention: "attention", accent: "accent", default: "muted" };
 /** The row's tone as the library's Disc tone (styles/components/disc.css); muted is Disc's own default. */
 const DISC: Record<string, string | null> = { open: "tone-success", closed: "tone-danger", done: "tone-done", attention: "tone-attention", accent: "tone-accent", muted: null };
@@ -45,7 +47,8 @@ const s: { icon: IconName; tone: string; word: string } =
       : reason === "not_planned" ? { icon: "skip", tone: "muted", word: "Closed as not planned" }
       : { icon: "issue-closed", tone: "done", word: "Closed" };
 ---
-<li class:list={["lr", cls]}>
+<li class:list={["lr", cls, pick !== undefined && "lr-picks"]}>
+  {pick !== undefined && <input class="lr-pick" type="checkbox" name="n" value={pick.value} form={pick.form} aria-label={`Select: ${title}`} data-pick />}
   {position !== undefined ? (
     <span class="disc lg lr-state lr-pos"><span class="sr-only">Number </span>{position}<span class="sr-only"> in line:</span></span>
   ) : <span class:list={["disc", "lg", "lr-state", DISC[s.tone]]} title={s.word}><Icon name={s.icon} size={16} /><span class="sr-only">{s.word}:</span></span>}
@@ -95,6 +98,11 @@ const s: { icon: IconName; tone: string; word: string } =
   .lr-why-mine { font-weight: var(--fw-medium); }
   .lr-side { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-parts); padding-right: var(--pad-inline); }
   .lr-side > :global(.people) { align-self: center; } /* a box among words: centered on them */
+  /* A row that can be ticked: the checkbox starts at the sheet's inset and the state follows it, in
+     the one first column (ListSheet's `picks` makes it wide enough for both). */
+  .lr-pick { grid-row: 1; grid-column: 1; justify-self: start; align-self: start; margin: 4px 0 0 var(--pad-inline); inline-size: 16px; block-size: 16px; cursor: pointer; } /* spacing: on the title's line by eye */
+  .lr-picks .lr-state { grid-row: 1; grid-column: 1; margin-inline-start: calc(var(--pad-inline) + 28px); } /* spacing: past the checkbox */
+  .lr:has(.lr-pick:checked) { background: var(--bg-accent-subtle); }
   .lr-why { grid-column: 3; }
   .lr-side { grid-column: 4; }
   .lr-why:empty, .lr-side:empty { visibility: hidden; }
@@ -103,6 +111,9 @@ const s: { icon: IconName; tone: string; word: string } =
   @media (max-width: 47.99rem) {
     .lr { grid-template-columns: 2rem minmax(0, 1fr) auto; row-gap: var(--space-pair); padding: var(--pad-row); }
     .lr-state { grid-row: 1; grid-column: 1; justify-self: start; margin-inline-start: 0; }
+    .lr-picks { grid-template-columns: calc(2rem + 28px) minmax(0, 1fr) auto; } /* spacing: the checkbox's room beside the state */
+    .lr-pick { margin-inline-start: 0; }
+    .lr-picks .lr-state { margin-inline-start: 28px; } /* spacing: past the checkbox */
     .lr-main { grid-row: 1; grid-column: 2; }
     .lr-side { grid-row: 1; grid-column: 3; align-self: start; padding-right: 0; }
     .lr-why { grid-column: 2 / -1; justify-content: flex-start; }

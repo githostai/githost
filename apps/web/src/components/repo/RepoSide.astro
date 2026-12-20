@@ -10,6 +10,7 @@
 import Label from "../Label.astro";
 import StateLabel from "../StateLabel.astro";
 import CloneUrl from "../CloneUrl.astro";
+import Topics from "./Topics.astro";
 import Ref from "../Ref.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
@@ -68,10 +69,12 @@ const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "cont
 const ACCESS_SHOWN = 8;
 ---
 <slot />
-{(pushedTo || described || describe) && <section class="panel panel-pad stack" aria-labelledby="about-h">
+{(pushedTo || described || describe || repo.topics.length > 0) && <section class="panel panel-pad stack" aria-labelledby="about-h">
   <h2 id="about-h">About</h2>
   {described && <p class="about-desc">{description}</p>}
   {describe && <p class="about-desc"><a href={`${repoSettingsPath(name)}#about-description`}>Add a description</a></p>}
+  <Topics topics={repo.topics} />
+  {repo.topics.length === 0 && described && viewerCan(repo, "administration:write") && <p class="small"><a href={`${repoSettingsPath(name)}#about-topics`}>Add topics</a></p>}
   {url !== undefined && (
     <div class="about-clone">
       <CloneUrl id="about-clone" url={url} label="Clone" />
@@ -93,7 +96,7 @@ const ACCESS_SHOWN = 8;
     <ul class="activity">
       {pushed.map((l) => (
         <li>
-          <Who name={l.agent} kind={l.kind} saidFor={l.on_behalf_of?.login} /> <span class="muted">{l.pull_request ? (describeUpdate(l.old, l.new) === "created" ? "opened" : "pushed to") : verb[describeUpdate(l.old, l.new)]}</span> {l.pull_request ? <a href={pullPath(name, l.pull_request)}>#{l.pull_request}</a> : <Ref name={l.ref} max={20} />}
+          <Who name={l.agent} kind={l.kind} /> <span class="muted">{l.pull_request ? (describeUpdate(l.old, l.new) === "created" ? "opened" : "pushed to") : verb[describeUpdate(l.old, l.new)]}</span> {l.pull_request ? <a href={pullPath(name, l.pull_request)}>#{l.pull_request}</a> : <Ref name={l.ref} max={20} />}
           <div class="small muted"><Time at={l.at} />{l.reason !== "push" && !l.pull_request && <> · by {l.reason}</>}</div>
         </li>
       ))}
@@ -123,7 +126,7 @@ const ACCESS_SHOWN = 8;
   <section class="panel panel-pad stack" aria-labelledby="pending-h">
     <h2 id="pending-h">Open pull requests</h2>
     <ul class="grants">
-      {reviews.map((r) => <li><a href={pullPath(name, r.number)}>{r.title}</a> <StateLabel state={r.review_state} label={r.review_state === "rejected" ? "changes requested" : undefined} size="sm" /> <div class="small muted">by <Who name={r.user.login} kind={kindOf(r.user)} link={false} saidFor={r.user.agent_owner?.login} /> into <span class="ref"><span class="ref-t">{r.base.ref}</span></span></div></li>)}
+      {reviews.map((r) => <li><a href={pullPath(name, r.number)}>{r.title}</a> <StateLabel state={r.review_state} label={r.review_state === "rejected" ? "changes requested" : undefined} size="sm" /> <div class="small muted">by <Who name={r.user.login} kind={kindOf(r.user)} link={false} /> into <span class="ref"><span class="ref-t">{r.base.ref}</span></span></div></li>)}
     </ul>
     {moreReviews && <a class="small" href={repoPullsPath(name)}>All pull requests</a>}
   </section>

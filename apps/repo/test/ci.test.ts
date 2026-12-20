@@ -3,6 +3,7 @@
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   SqlStorage,
@@ -136,7 +137,7 @@ describe("ci checks and statuses", () => {
     );
     expect(stranger.status).toBe(404);
     await runInDurableObject(stub, (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("no context");
       const otherWriter: Issues.Acting = recorded({
         actor: { accountId: 33, ownerId: null },

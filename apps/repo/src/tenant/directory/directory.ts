@@ -26,6 +26,8 @@ interface RepoEntry {
   readonly createdAt: number;
   /** Repo's own facts (repo/facts); null until the first arrives. */
   readonly description: string | null;
+  /** Its topics, in the order they were given; none until its facts give some. */
+  readonly topics: readonly string[];
   readonly defaultBranch: string | null;
   /** The repository this is a fork of; null when it isn't one. */
   readonly parentId: number | null;
@@ -183,6 +185,8 @@ interface SearchNarrow {
   readonly in?: "name" | "description" | undefined;
   /** org: or user:, the owner's login (any case). */
   readonly owner?: string | undefined;
+  /** topic:, a topic the repository has (lowercase). */
+  readonly topic?: string | undefined;
   readonly pushed?: SearchRange | undefined;
   /** Count the matches (a first page only), up to MAX_SEARCH_COUNT. */
   readonly count?: true | undefined;

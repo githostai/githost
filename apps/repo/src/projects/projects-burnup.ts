@@ -1,7 +1,7 @@
 // GitHub's burn-up (Insights' default chart): how many of a Project's items are open, completed, not
 // planned or closed, at the end of each day (or week) of a range. Pure: it walks back from what each
 // item is now through the changes kept since the range began (projects-sql.ts selectStates).
-import type { StateRow } from "./projects-sql.ts";
+import type { StateCounts, StateRow } from "./projects-sql.ts";
 import * as Projects from "./projects.ts";
 
 const DAY = 86_400_000;
@@ -117,30 +117,103 @@ function burnupPoints(input: BurnupInput): {
     if (now !== null) start[now] += amount;
   }
   deltas.sort((a, b) => a.at - b.at);
-  const step = to - from > Projects.BURNUP_DAILY_DAYS * DAY ? "week" : "day";
-  const every = step === "week" ? WEEK : DAY;
-  const n = Math.max(0, Math.floor((to - from) / every));
+  const { step, times } = pointTimes(from, to);
   const counts = start;
   const points: Projects.BurnupPoint[] = [];
   let d = 0;
-  for (let k = n; k >= 0; k -= 1) {
-    const at = to - k * every;
+  for (const at of times) {
     for (; d < deltas.length && (deltas[d]?.at ?? Infinity) <= at; d += 1) {
       const change = deltas[d];
       if (change === undefined) break;
       if (change.add !== null) counts[change.add] += change.amount;
       if (change.drop !== null) counts[change.drop] -= change.amount;
     }
-    points.push({
-      at,
-      open: even(counts.open),
-      completed: even(counts.completed),
-      notPlanned: even(counts.not_planned),
-      closed: even(counts.closed),
-    });
+    points.push(pointOf(at, counts));
   }
   return { step, points };
 }
 
-export type { BurnupInput };
-export { addsRead, askedSpan, firstAdd, burnupPoints, DAY };
+/** A point a day from `from` to `to` (a week past BURNUP_DAILY_DAYS), oldest first, the last at `to`. */
+function pointTimes(
+  from: number,
+  to: number,
+): { readonly step: "day" | "week"; readonly times: number[] } {
+  const step = to - from > Projects.BURNUP_DAILY_DAYS * DAY ? "week" : "day";
+  const every = step === "week" ? WEEK : DAY;
+  const n = Math.max(0, Math.floor((to - from) / every));
+  const times: number[] = [];
+  for (let k = n; k >= 0; k -= 1) times.push(to - k * every);
+  return { step, times };
+}
+
+function pointOf(at: number, c: Counts): Projects.BurnupPoint {
+  return {
+    at,
+    open: even(c.open),
+    completed: even(c.completed),
+    notPlanned: even(c.not_planned),
+    closed: even(c.closed),
+  };
+}
+
+interface LoggedInput {
+  /** What each state holds now, of every item: the log serves only charts that count them all. */
+  readonly now: Readonly<StateCounts>;
+  /** When the log begins (projects-sql.ts logFrom). */
+  readonly logFrom: number;
+  /**
+   * The changes from before the log after `from`, newest first (selectStatesBefore), of the items
+   * counted: the walk from where the log begins back to the days before it.
+   */
+  readonly states: readonly StateRow[];
+  readonly from: number;
+  readonly to: number;
+  /** For each time, what the changes after it did (projects-sql.ts changesAfter). */
+  readonly changesAfter: (times: readonly number[]) => readonly StateCounts[];
+}
+
+/**
+ * The same points, read from the log: a time from the log's start on is what each state holds now less
+ * what the changes since did; one before it is that at the log's start, less the earlier changes read.
+ */
+function loggedPoints(input: LoggedInput): {
+  readonly step: "day" | "week";
+  readonly points: Projects.BurnupPoint[];
+} {
+  const { step, times } = pointTimes(input.from, input.to);
+  const before = (c: Readonly<StateCounts>, after: StateCounts): Counts => ({
+    open: c.open - after.open,
+    completed: c.completed - after.completed,
+    not_planned: c.not_planned - after.not_planned,
+    closed: c.closed - after.closed,
+  });
+  const logged = times.filter((t) => t >= input.logFrom);
+  const early = times.filter((t) => t < input.logFrom);
+  const asked = early.length > 0 ? [input.logFrom - 1, ...logged] : logged;
+  const after = input.changesAfter(asked);
+  const atLog = before(input.now, after[0] ?? zero());
+  const points: Projects.BurnupPoint[] = [];
+  // Before the log, newest first: undo each earlier change once its time is past.
+  const counts = { ...atLog };
+  const earlyPoints: Projects.BurnupPoint[] = [];
+  let r = 0;
+  for (let k = early.length - 1; k >= 0; k -= 1) {
+    const t = early[k] ?? 0;
+    for (; r < input.states.length; r += 1) {
+      const row = input.states[r];
+      if (row === undefined || row.at <= t) break;
+      counts[row.state] -= 1;
+      if (row.was !== null) counts[row.was] += 1;
+    }
+    earlyPoints.push(pointOf(t, counts));
+  }
+  points.push(...earlyPoints.reverse());
+  const offset = early.length > 0 ? 1 : 0;
+  logged.forEach((t, k) => {
+    points.push(pointOf(t, before(input.now, after[k + offset] ?? zero())));
+  });
+  return { step, points };
+}
+
+export type { BurnupInput, LoggedInput };
+export { addsRead, askedSpan, firstAdd, burnupPoints, loggedPoints, DAY };

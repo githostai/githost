@@ -1,6 +1,7 @@
 // "Agents: write": a person's fine-grained token that manages one organization's agents. Every
 // credential here is made by auth's own routes and goes through the real POST /verify, so what the
 // seal says about it is what's tested. The organization's owners are its fake Tenant's (worker.ts).
+import { reads } from "@githost/directory/d1";
 import {
   env,
   runDurableObjectAlarm,
@@ -675,7 +676,10 @@ describe("the warning before agents' tokens run out", () => {
     use: (context: Account.Context) => T | Promise<T>,
   ): Promise<T> =>
     await runInDurableObject(stubOfId(id), async (instance: AccountDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("no account");
       return await use(context);
     });
@@ -698,7 +702,7 @@ describe("the warning before agents' tokens run out", () => {
   ): Promise<readonly string[]> =>
     await inAccount(ACCOUNTS.person, (context) => {
       const before = NoticeSql.selectNotices(context.sql, null, 50).length;
-      EndingOps.tell(context, at, warning, Date.now());
+      EndingOps.tell(context, at, warning, Date.now(), false);
       const after = NoticeSql.selectNotices(context.sql, null, 50);
       return after.slice(0, after.length - before).map((n) => n.title);
     });
@@ -799,7 +803,10 @@ describe("carrying an agent on", () => {
     await runInDurableObject(
       stubOfId(id),
       async (instance: AccountDomain): Promise<void> => {
-        const context = instance.initContext();
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
         if (context === undefined) throw new Error("no account");
         const held = EndingSql.selectWake(context.sql, id);
         await EndingOps.wake(context, held?.generation ?? 0, now);
@@ -848,7 +855,10 @@ describe("carrying an agent on", () => {
     await runInDurableObject(
       stubOfId(ACCOUNTS.person),
       async (instance: AccountDomain): Promise<void> => {
-        const context = instance.initContext();
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
         if (context === undefined) throw new Error("no account");
         await EndingOps.carryStep(context, 0);
       },

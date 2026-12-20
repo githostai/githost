@@ -25,6 +25,8 @@
  */
 import type { FieldVal, Grid, GridRow, SortDirection } from "@githost/repo/projects";
 import { settable, type KeySet } from "../../lib/projects/moves";
+import { parse } from "@githost/repo/projects-filter";
+import { fillsOf } from "../../lib/projects/filter-fills";
 import { movesOf, steerOf } from "../../lib/projects/steer";
 import type { LayoutProps } from "../../lib/projects/layout";
 import { colorClass, fieldsById, rowRef, spansRepos } from "../../lib/projects/rows";
@@ -95,6 +97,10 @@ const newField = `${projectPath}/settings/fields/new?${new URLSearchParams({ bac
 const span = Math.max(columns.length, 1) + 1 + (moves === undefined ? 0 : 1);
 // A new item takes the slice's value, else it would be out of the view it was added in.
 const sliced: KeySet[] = grid.slice === null || grid.slice.applied === null || grid.slice.applied === "none" || !settable(grid.slice.applied) ? [] : [{ fieldId: grid.slice.field, key: grid.slice.applied }];
+// What the view's filter says a new item is, where its slice and group say nothing of that field.
+const terms = parse(grid.applied.filter ?? "");
+const now = Date.now();
+const withFills = (placed: KeySet[]): KeySet[] => [...placed, ...fillsOf(terms, grid.fields, placed, now)];
 const optionKey = (r: GridRow, f: FieldVal): string => {
   const v = r.values.find((x) => x.fieldId === f.fieldId);
   return v?.kind === "option" ? v.optionId : "none";
@@ -269,7 +275,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
         {moves !== undefined && (
           <tr class="pj-add-tr" data-list-end>
             <td colspan={span}>
-              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.adds !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.adds.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
+              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={withFills([...sliced, ...(moves.adds !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.adds.fieldId, key: g.key }] : [])])} field={moves.field?.fieldId} slot={`all ${g.key}`} />
             </td>
           </tr>
         )}

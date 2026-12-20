@@ -3,6 +3,7 @@
 // and refusals of the search over it.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import type { CodeAction, Granted } from "@githost/engine/contract";
 import { describe, expect, it } from "vitest";
@@ -96,7 +97,7 @@ async function wiki(): Promise<World> {
   const parentId = w.wikiId + 100_000;
   const name = "searched" + String(w.wikiId) + ".wiki";
   await runInDurableObject(domain(w), (instance: RepoDomain) => {
-    const real = instance.portsOf();
+    const real = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...real,
       engine: {
@@ -124,6 +125,7 @@ async function wiki(): Promise<World> {
         state: async () => ({
           parentId,
           version: 1,
+          updatedAt: 0,
           name,
           ownerId: 11,
           tenantId: 11,
@@ -178,7 +180,7 @@ async function commit(
     ),
   );
   await runInDurableObject(domain(w), (instance: RepoDomain) => {
-    const c = instance.initContext();
+    const c = instance.initContext(reads(env.directory));
     if (c === undefined) throw new Error("not constructed");
     c.storage.transactionSync(() => {
       RefsSql.apply(
@@ -219,7 +221,7 @@ const names = async (w: World, q: string): Promise<string[]> =>
 /** One queued step (wiki/index). */
 const queued = (w: World): Promise<void> =>
   runInDurableObject(domain(w), async (instance: RepoDomain) => {
-    const c = instance.initContext();
+    const c = instance.initContext(reads(env.directory));
     if (c === undefined) throw new Error("not constructed");
     await WikiIndexOps.receive(c);
   });
@@ -420,7 +422,7 @@ describe("a wiki's search", () => {
       done: boolean;
     }> =>
       runInDurableObject(domain(w), async (instance: RepoDomain) => {
-        const c = instance.initContext();
+        const c = instance.initContext(reads(env.directory));
         if (c === undefined) throw new Error("not constructed");
         const cursors: { rowsRead: number; rowsWritten: number }[] = [];
         const sql = new Proxy(c.sql, {
@@ -487,7 +489,7 @@ describe("a wiki's search", () => {
     const changed = await runInDurableObject(
       domain(w),
       async (instance: RepoDomain) => {
-        const c = instance.initContext();
+        const c = instance.initContext(reads(env.directory));
         if (c === undefined) throw new Error("not constructed");
         const n = (): number =>
           c.sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
@@ -620,7 +622,7 @@ describe("pages handed to the repository for searches across wikis", () => {
   /** One wiki/share, as the queue runs it, and whether another is queued. */
   async function share(w: World): Promise<boolean> {
     return runInDurableObject(domain(w), async (instance: RepoDomain) => {
-      const c = instance.initContext();
+      const c = instance.initContext(reads(env.directory));
       if (c === undefined) throw new Error("not constructed");
       // As the queue runs it: the message it runs is gone first.
       c.sql.exec("DELETE FROM actor_queue WHERE type = 'wiki/share'");

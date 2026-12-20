@@ -25,7 +25,6 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
-import { reads } from "@githost/directory/d1";
 import {
   AGENT_IDS,
   accountByLoginNow,
@@ -1240,7 +1239,7 @@ async function nextId(context: Account.Context): Promise<number> {
   if (id !== undefined) return id;
   const block = await takeIdBlock(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     context.entity.accountId,
@@ -1392,6 +1391,8 @@ interface Maker extends Lineage {
   readonly restored?: true | undefined;
   /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
   readonly createdAt?: number | undefined;
+  /** A restore's: its ids on the instances the backup came from (githost#197). Absent: none. */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1781,7 +1782,7 @@ async function makeOwned(
   // an upsert, so a retried creation writes it again harmlessly.
   await putAgent(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     {
@@ -1789,6 +1790,7 @@ async function makeOwned(
       ownerId: owner.accountId,
       name: body.name,
       makerId: creatorId,
+      formerIds: lineage.formerIds,
     },
     lineage.createdAt ?? now,
   );
@@ -1866,7 +1868,16 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token, stopped, createdAt } = body;
+  const {
+    name,
+    displayName,
+    creator,
+    grant,
+    token,
+    stopped,
+    createdAt,
+    formerIds,
+  } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1889,8 +1900,18 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     (!isId(createdAt) || createdAt > Date.now())
   )
     throw invalid("createdAt: null or a time in ms, not ahead");
+  if (
+    formerIds !== undefined &&
+    !(
+      Array.isArray(formerIds) &&
+      formerIds.length <= 100 &&
+      formerIds.every((x) => isId(x))
+    )
+  )
+    throw invalid("formerIds: at most 100 agent ids");
   return {
     createdAt: createdAt ?? null,
+    formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
     name,
     displayName,
     creator: creator === "" ? null : creator,
@@ -2005,7 +2026,7 @@ async function restoredLineage(
       ? { creatorId: owner.accountId, chain: [owner.accountId] }
       : undefined;
   // Whether they may make an agent is decided from them as they stand now.
-  const person = await accountByLoginNow(reads(context.env.directory), creator);
+  const person = await accountByLoginNow(context.directory, creator);
   return person !== undefined &&
     person.type === "User" &&
     !person.revoked &&
@@ -2062,6 +2083,9 @@ async function restoreOwned(
       tokenEnd: null,
       restored: true,
       ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
+      ...(body.formerIds === undefined || body.formerIds.length === 0
+        ? {}
+        : { formerIds: body.formerIds }),
       ...(body.stopped === null
         ? {}
         : {
@@ -2270,7 +2294,7 @@ async function makePlaceholder(
     if (!(error instanceof HttpError && error.status === 409)) throw error;
   }
   const writer = {
-    reads: reads(context.env.directory),
+    reads: context.directory,
     expected: DIRECTORY_MIGRATIONS,
   };
   // Named in the directory's index, and retired there: a front resolves its name for history only.
@@ -2626,7 +2650,7 @@ async function markListed(
     throw notFound();
   await markAgent(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     agentId,

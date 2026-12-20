@@ -1,7 +1,6 @@
 // An owner's side of its Projects (docs/contributing/projects.md): who someone is
 // to the owner, which a Project asks to decide its roles, and making a Project, numbered in the
 // directory and then constructed. The Project decides everything after that.
-import { reads } from "@githost/directory/d1";
 import * as DirectoryProjects from "@githost/directory/projects";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
@@ -193,9 +192,9 @@ async function create(
       type: "validation",
       message: "title must be 1 to 256 characters",
     });
-  const { env, entity } = access.context;
+  const { env, entity, directory } = access.context;
   const writer = {
-    reads: reads(env.directory),
+    reads: directory,
     expected: DIRECTORY_MIGRATIONS,
   };
   const claimed = await DirectoryProjects.claimProject(writer, {

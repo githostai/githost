@@ -1,0 +1,77 @@
+---
+/**
+ * A Project item's own fields as one form, each with its value: text, number and date to type, a single
+ * select or an iteration to choose, a multiple select to tick (lib/projects/item-fields.ts). Save sets
+ * those changed, in one write; each field also carries what it showed (`was_<id>`), so one nobody
+ * touched here is left as it is, whoever changed it meanwhile.
+ *
+ * @example <ItemFields at={at} action={here} hidden={[["back", back]]} />
+ */
+import Button from "../Button.astro";
+import type { ItemFields } from "../../lib/projects/item-fields";
+
+interface Props {
+  at: ItemFields;
+  /** Where the form posts. */
+  action: string;
+  /** Pairs the form carries along (`back`, the item). */
+  hidden: readonly (readonly [string, string])[];
+}
+const { at, action, hidden } = Astro.props;
+const id = (fieldId: number) => `if-${String(fieldId)}`;
+const dates = (start: string, days: number) => {
+  const a = new Date(`${start}T00:00:00Z`);
+  const b = new Date(a.getTime() + (days - 1) * 86_400_000);
+  const f = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${f(a)} – ${f(b)}`;
+};
+---
+{at.fields.length === 0 ? (
+  <p class="muted small">This project has no fields of its own yet: only what comes from the issue.</p>
+) : (
+  <form method="post" action={action} class="if">
+    {hidden.map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+    {at.fields.map(({ field: f, value }) => (
+      <div class="if-row">
+        <input type="hidden" name={`was_${String(f.fieldId)}`} value={value} />
+        {f.dataType === "MULTI_SELECT" ? (
+          <fieldset class="if-multi">
+            <legend class="if-name">{f.name}</legend>
+            {f.options.length === 0 ? <p class="muted small">No options yet.</p> : f.options.map((o) => (
+              <label class="choice"><input type="checkbox" name={`f_${String(f.fieldId)}`} value={o.id} checked={value.split(",").includes(o.id)} />{o.name}</label>
+            ))}
+          </fieldset>
+        ) : (
+          <>
+            <label class="if-name" for={id(f.fieldId)}>{f.name}</label>
+            {f.dataType === "SINGLE_SELECT" ? (
+              <select id={id(f.fieldId)} name={`f_${String(f.fieldId)}`}>
+                <option value="" selected={value === ""}>No {f.name}</option>
+                {f.options.map((o) => <option value={o.id} selected={value === o.id}>{o.name}</option>)}
+              </select>
+            ) : f.dataType === "ITERATION" ? (
+              <select id={id(f.fieldId)} name={`f_${String(f.fieldId)}`}>
+                <option value="" selected={value === ""}>No {f.name}</option>
+                {(f.iteration?.iterations ?? []).map((i) => <option value={i.id} selected={value === i.id}>{i.title} · {dates(i.startDate, i.duration)}</option>)}
+              </select>
+            ) : f.dataType === "NUMBER" ? (
+              <input id={id(f.fieldId)} class="input" type="number" step="any" name={`f_${String(f.fieldId)}`} value={value} />
+            ) : f.dataType === "DATE" ? (
+              <input id={id(f.fieldId)} class="input" type="date" name={`f_${String(f.fieldId)}`} value={value} />
+            ) : (
+              <input id={id(f.fieldId)} class="input" type="text" name={`f_${String(f.fieldId)}`} value={value} maxlength="1024" />
+            )}
+          </>
+        )}
+      </div>
+    ))}
+    <div class="if-go"><Button type="submit" variant="primary">Save</Button></div>
+  </form>
+)}
+<style>
+  .if { display: grid; gap: var(--gap-rows); }
+  .if-row { display: grid; gap: var(--space-pair); }
+  .if-name { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .if-multi { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-pair); }
+  .if-go { display: flex; gap: var(--space-inline); }
+</style>

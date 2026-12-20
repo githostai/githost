@@ -1710,6 +1710,7 @@ describe("an account as a backup carries it", () => {
       siteAdmin: true,
       revoked: false,
       createdAt: 1,
+      formerIds: [],
       baseRole: null,
       owner: null,
       rateLimit: {

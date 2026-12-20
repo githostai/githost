@@ -3,7 +3,7 @@
 // (rest/), through @githost/rest's compositions, and GraphQL (graphql/) on the same. routes.ts
 // API_ROUTES lists them, with what each accepts and its bound.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { isWikiNamed, reads } from "@githost/directory/read";
+import { isWikiNamed, reads, type Reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -102,7 +102,8 @@ import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
 import { asRead, conventional, withoutBody } from "./rest/conventions.ts";
 
-type ApiRouting = Routing<Bindings>;
+/** A request on its way to its route, with its one Reads of the directory (answerApiRequest). */
+type ApiRouting = Routing<Bindings> & { readonly directory: Reads };
 
 const notFound = (): never => {
   throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -151,7 +152,7 @@ function acceptanceEndpoint(
  * @route /acceptance
  */
 async function routeAcceptance(routing: ApiRouting): Promise<Response> {
-  const { env, request } = routing;
+  const { env, directory, request } = routing;
   const endpoint = acceptanceEndpoint(request.method, routing.path);
   if (endpoint === undefined) return Acceptance.refuse(404, "not found");
   // An instance that didn't ask for the interface doesn't have it: no door, not a locked one.
@@ -166,6 +167,7 @@ async function routeAcceptance(routing: ApiRouting): Promise<Response> {
     return Acceptance.refuse(401, "unauthorized");
   const call: AcceptanceOps.AcceptanceCall = {
     env,
+    directory,
     url: routing.url,
     request,
     rid: ridOf(request),
@@ -187,6 +189,7 @@ async function routeAcceptance(routing: ApiRouting): Promise<Response> {
 async function routeSignInLinks(routing: ApiRouting): Promise<Response> {
   const call: AdminOps.AdminCall = {
     env: routing.env,
+    directory: routing.directory,
     request: routing.request,
   };
   const method = routing.request.method;
@@ -203,6 +206,7 @@ async function routeSignInLinks(routing: ApiRouting): Promise<Response> {
 
 const adminCall = (routing: ApiRouting): AdminOps.AdminCall => ({
   env: routing.env,
+  directory: routing.directory,
   request: routing.request,
 });
 
@@ -237,6 +241,7 @@ async function routeAdminOrgs(
 ): Promise<Response> {
   const call: RestOps.RestCall = {
     env: routing.env,
+    directory: routing.directory,
     request: routing.request,
     url: routing.url,
   };
@@ -285,6 +290,7 @@ async function routeAdminOrgs(
 async function routeAdmin(routing: ApiRouting): Promise<Response> {
   const call: AdminOps.AdminCall = {
     env: routing.env,
+    directory: routing.directory,
     request: routing.request,
   };
   const s = segmentsOf(routing.path);
@@ -298,6 +304,10 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         ? await postRestoredRepo(call)
         : notAllowed();
   if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
+  if (s.length === 1 && s[0] === "ids-above")
+    return routing.request.method === "POST"
+      ? await AdminRestoredAccounts.postIdsAbove(call)
+      : notAllowed();
   if (
     s.length === 3 &&
     s[0] === "accounts" &&
@@ -626,6 +636,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   if (s === undefined) return notFound();
   const call: RestOps.RestCall = {
     env: routing.env,
+    directory: routing.directory,
     request: routing.request,
     url: routing.url,
   };
@@ -648,7 +659,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     /\.wiki$/i.test(c) &&
     // Not again for the name it goes on under, so a wiki asks the directory as often as any `.wiki` name.
     !c.startsWith("~") &&
-    (await isWikiNamed(reads(routing.env.directory), b, c))
+    (await isWikiNamed(routing.directory, b, c))
   )
     return await routeV3(asNoRepository(routing));
   // GitHub's Projects: /orgs|users/:owner/projectsV2/… and /user/:user_id/projectsV2/:n/drafts.
@@ -1219,6 +1230,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (method === "DELETE") return await ReposOps.deleteRepo(call, b, c);
     return await get(() => RestOps.getRepo(call, b, c));
   }
+  if (
+    s.length === 4 &&
+    a === "repos" &&
+    b !== undefined &&
+    c !== undefined &&
+    s[3] === "topics"
+  )
+    return routing.request.method === "PUT"
+      ? await ReposOps.putTopics(call, b, c)
+      : await get(() => ReposOps.getTopics(call, b, c));
   if (a === "repos" && b !== undefined && c !== undefined) {
     const tail = s.slice(3);
     if (tail[0] === "codespaces") {
@@ -1262,6 +1283,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     if (tail.length === 1 && tail[0] === "merge-upstream")
       return await post(() => ReposOps.postMergeUpstream(call, b, c));
+    if (tail.length === 1 && tail[0] === "transfer")
+      return await post(() => ReposOps.postTransfer(call, b, c));
     if (tail.length === 1 && tail[0] === "forks") {
       if (routing.request.method === "POST")
         return await ReposOps.postFork(call, b, c);
@@ -2441,6 +2464,7 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
   const [owner, name, area] = s;
   const call = {
     env: routing.env,
+    directory: routing.directory,
     request: routing.request,
     url: routing.url,
   };
@@ -2495,7 +2519,12 @@ async function routeRunner(routing: ApiRouting): Promise<Response> {
   // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts).
   if (ci !== "ci")
     return await runnerProtocol(
-      { env: routing.env, request: routing.request, url: routing.url },
+      {
+        env: routing.env,
+        directory: routing.directory,
+        request: routing.request,
+        url: routing.url,
+      },
       s,
     );
   if (whose === "jobs" && id !== undefined && job !== undefined)
@@ -2619,7 +2648,12 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
         rateOf(routing.request) === undefined
       )
         await RestOps.callerOf(
-          { env: routing.env, request: routing.request, url: routing.url },
+          {
+            env: routing.env,
+            directory: routing.directory,
+            request: routing.request,
+            url: routing.url,
+          },
           RestOps.READ_METER,
         );
       throw error;
@@ -2645,6 +2679,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "GET" || routing.request.method === "HEAD"
       ? await RestOps.getMe({
           env: routing.env,
+          directory: routing.directory,
           request: routing.request,
           url: routing.url,
         })
@@ -2654,6 +2689,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "GET" || routing.request.method === "HEAD"
       ? await ReposOps.getFeed({
           env: routing.env,
+          directory: routing.directory,
           request: routing.request,
           url: routing.url,
         })
@@ -2663,6 +2699,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
   if (v3 === "graphql" && isPathEnd(rest))
     return await postGraphql({
       env: routing.env,
+      directory: routing.directory,
       request: routing.request,
       url: routing.url,
     });
@@ -2700,6 +2737,7 @@ async function routeApiService(routing: ApiRouting): Promise<Response> {
       if (segments.length === 0) return notFound();
       return await routeTunnels(
         routing.env,
+        routing.directory,
         routing.request,
         routing.url,
         // Names and port numbers only: nothing here is percent-encoded.
@@ -2746,10 +2784,13 @@ async function answerApiRequest(
   // Every call that leaves the Worker counts, and the one past the most any route declares throws
   // instead of being made, in every mode (@githost/lib/subrequest-budget; main's enforced budget).
   env = budgeted(env, new Budget(apiMaxSubrequests()));
+  // The request's one Reads of the directory, passed down to every route: its reads after it writes
+  // or reads the primary see what it did, and `found` asks the primary once (directory's d1.ts).
+  const directory = reads(env.directory);
   try {
     // The scheduled backup's claim reaches its own reads alone (admin/instance-export.ts): anything
     // else it asks for is refused here, before any route, so no route needs to know of it.
-    await exportReader({ env, request });
+    await exportReader({ env, directory, request });
     // The restore's claim too, to its own requests (admin/instance-restore.ts).
     await restoreWriter({ env, request });
     // A stranger's JSON leaves out what's about people (rest/strangers.ts), for every route.
@@ -2761,7 +2802,13 @@ async function answerApiRequest(
         await answerStranger(
           request,
           url,
-          await routeApiService({ env, url, path: url.pathname, request }),
+          await routeApiService({
+            env,
+            directory,
+            url,
+            path: url.pathname,
+            request,
+          }),
         ),
       ),
       after,

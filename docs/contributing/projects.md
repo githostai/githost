@@ -20,6 +20,7 @@ table, a board or a roadmap. What GitHub's does, ours does too, in GitHub's word
 | Reading and writing for the pages                                                                  | `apps/web/src/lib/projects/`                                                                                    |
 | What's drawn                                                                                       | `apps/web/src/components/projects/`                                                                             |
 | GraphQL, REST and the agents' tools                                                                | `graphql-projects.ts` and `rest/projects-ops.ts` in `apps/api/src`, `projects-tools.ts` in `apps/mcp/src/tools` |
+| Adding to a Project from a repository's lists: the ticks, and which Project                        | `components/collab/PickBar.astro`, `lib/projects/add-to-project.ts` and `picked.ts` in `apps/web/src`           |
 
 Every write is a plain form posting to the view, or to the item's own address from its panel, so all of it works
 without JavaScript. Scripts add drag, folding and keyboard moves. The web, the API and the tools all go through the
@@ -57,6 +58,11 @@ A read takes one of three ways, and which one decides whether it still works in 
 - **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive) works from a copy of the open
   items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
   each write keeps it current (`selectLiveItems`).
+- **A filter is compiled against the fields in hand** (projects-filter.ts), and makes no call. An iteration field keeps
+  only a window (the active one, the next 50 and the last 3 completed) plus the iterations its items name. So before a
+  filter is compiled, `fieldsTitled` reads what it names beyond that: a title by a point read, and an offset that
+  reaches past the window (`@current-5`) as the iterations from today back or ahead that far, one bounded read each way
+  for at most two fields (212 rows). Offsets count among every iteration, not only those in hand.
 
 The copy is why there's a limit of `MAX_COPIED_ITEMS` open items: at 50,000 it took 3.5 s to read and about 60 MB, in an
 object that has 128. Past the limit, a view that needs it says how many items there are and that it can't be filtered,
@@ -123,6 +129,23 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+Add item's presets (the `v` it posts) are its column's, lane's and slice's values and then what the view's
+filter names (lib/projects/filter-fills.ts): the filter is read by the Project's own parser
+(`@githost/repo/projects-filter` `parse`), so a qualifier means the same to the fill as to the view, and the page
+only decides which terms name one value. It costs no read: the view already has its fields and filter.
+
+The item panel (lib/projects/item-pane.ts) reads an issue's or pull request's last `PANE_COMMENTS` comments from its
+repository beside the text, as the caller, names their authors in one call, and renders the text and every comment in
+one `bodies` call. A comment the caller can't read leaves the panel without comments, not without the rest. Its fields
+form is the one an issue's sidebar opens (`ItemFields`, lib/projects/item-fields.ts), posting `op=fields` to the item:
+only the fields whose value changed from the one drawn are written, so a field someone else set meanwhile stays theirs.
+A comment (`op=comment`) and an edit of the title and text (`op=edit`) post to the item too, and go to the issue's
+repository as the viewer, through the same writes its own page makes (lib/repo/collab-writes.ts). An edit sends only
+what was changed, with what the panel showed (lib/edit-conflict.ts), so the repository refuses (409) a text someone
+changed since. The panel's title is the Project's copy, which reaches it by a message from the repository and can lag
+a moment behind an edit; a title edited in that moment is refused, never written over. A refused comment or edit
+draws the panel again with what was typed in its form.
+
 ## Workflows
 
 Workflows hold a Status option by its id, so renaming the option leaves them working. Auto-archive runs from the
@@ -136,6 +159,18 @@ object's alarm.
   themselves. Otherwise the Status still changes and the page says the issue stayed open.
 - **Only a person's write closes an issue,** never another workflow's, so two workflows can't chase each other.
 - **Undo reopens it,** unless the issue's own state has changed since. A rename or a comment doesn't stop it.
+
+**Code review approved**, **Code changes requested** and **Pull request linked to issue** need no call of
+their own. The Repo already tells each Project of a review or a cross-reference (project-items CHANGES_FACTS), and
+`contentChanged` compares the item's reviewers and linked pull requests before and after. A reviewer whose word is new
+runs the review workflows, and when both verdicts are new, changes asked for win. A pull request number not there
+before runs the link workflow.
+
+**Auto-add sub-issues to project** is the Repo's: when an issue gets a parent (`issues.parent_issue_added`), it offers
+the sub-issue, through its own queue, to each Project that holds the parent and doesn't hold it (`markSubOffered`).
+That's one `project-items/offer` call each, as auto-add makes. The Project adds it only while the workflow is on, as
+whoever last changed the workflow (`workflows.by_*`, migration 0027). It doesn't add a Project's existing sub-issues,
+and only sub-issues in the parent's own repository, as an item's facts know its parent only there.
 
 An issue's news can arrive late. `contentChanged` ignores any that's older than what the item has.
 
@@ -155,6 +190,17 @@ are left out of every day, and a filter applies to what items are now.
 Each change of state is a row that also keeps the state it left. So a read starts from what each item is now and undoes
 the changes back to the start of the range, without reading any item's whole history. It reads at most `MAX_STATE_ROWS`
 changes; past that, the chart starts at the oldest one it read and says so.
+
+A chart of every item, counted rather than summed, read by someone who can read them all, is exact on every day without
+that limit (#483). Each change is also logged in `state_log`, a running total of what each state gained and lost, so a day
+is what each state holds now less what the changes since did: the last row at or before it, one seek. Archiving or deleting
+an item takes it out of every day, which would rewrite every later total, so its logged changes go into `removed_tree`
+instead, sums of their logged changes by time at eleven levels (level L by time / 16^L), which the chart subtracts. A day
+reads the log's row and at most 166 of the tree's, whatever the history. Taking an item out or putting it back writes a
+row a level for each of its changes, summed first across everything one request or one auto-archive pass takes, so the
+levels they share are written once. Writes cost far more than reads, so the tree is wide rather than deep. Changes from before the log began
+(migration 0026) aren't in it: those days are walked from where the log begins, with the same limit and note. A filter,
+a sum, or an item the reader can't read takes the walk, since the totals count every item.
 
 A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
 since they start no earlier than the first item's oldest one: a Project restored with its history has changes from

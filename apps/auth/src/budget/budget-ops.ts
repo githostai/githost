@@ -326,7 +326,8 @@ async function getBudget(
   const now = Date.now();
   const state = await askShownState(context, access.rid);
   const books = LedgerSql.booksOf(context);
-  const pace = Ledger.paceOf(books, now);
+  const slots = Ledger.daySlotsOf(books, now);
+  const pace = Ledger.paceOfSlots(slots.map(([, microUsd]) => microUsd));
   const lines =
     page.limit === 0
       ? []
@@ -340,6 +341,7 @@ async function getBudget(
   return {
     state,
     pace,
+    slots,
     lowAt: Budget.lowOf(state, pace).soon ? now : null,
     ledger,
     next: end < lines.length ? (ledger.at(-1)?.at ?? null) : null,

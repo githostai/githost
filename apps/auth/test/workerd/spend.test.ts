@@ -1,6 +1,8 @@
 // Spend (V9) beyond its fixtures: what's spent written once to the one budget an agent spends from, a
 // budget used up once and funded back, handed on down the tree and returned, its ledger paged; and each
 // route's calls counted against its row in routes.ts.
+import { FOUND_RETRIES } from "@githost/directory/d1";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
@@ -165,7 +167,10 @@ function inAgent<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },
@@ -274,7 +279,10 @@ const retires = async (id: number, lands = true): Promise<void> => {
     (instance, state) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       const now = Date.now();
       state.storage.transactionSync(() => {
@@ -1494,12 +1502,13 @@ describe("a budget running low", () => {
 
 describe("an Account's alarm", () => {
   it("has enough calls for its costliest message, which would otherwise never run", () => {
-    expect(maxCost(AccountActor.policies)).toBeLessThanOrEqual(
+    expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBeLessThanOrEqual(
       alarmSubrequests(),
     );
-    // Fixed, and well within Cloudflare's limit: the routes' most, or a whole transcript's step.
+    // Fixed, and well within Cloudflare's limit: the routes' most, or a whole transcript's step and
+    // its message's found() retry.
     expect(alarmSubrequests()).toBe(
-      Math.max(maxSubrequests(), Transcript.WHOLE_COST),
+      Math.max(maxSubrequests(), Transcript.WHOLE_COST + FOUND_RETRIES),
     );
   });
 });

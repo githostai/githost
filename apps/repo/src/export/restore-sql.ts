@@ -19,6 +19,7 @@
 // the restore's (`committing`): RepoDomain answers nothing else and holds its queue. A commit that
 // ends unfinished is undone, a step at a time too.
 import * as EventsSql from "../events/events-sql.ts";
+import * as PacksSql from "../packs/packs-sql.ts";
 import { SLOTS } from "../replication/replication-ops.ts";
 import type {
   DurableObjectStorage,
@@ -728,8 +729,10 @@ function dropAspects(
 ): void {
   const owner = owners(list);
   for (const t of [...owner.keys()].reverse())
-    if (rebuilt.has(owner.get(t) ?? ""))
+    if (rebuilt.has(owner.get(t) ?? "")) {
+      writing(sql, t);
       sql.exec(`DROP TABLE IF EXISTS ${q(t)}`);
+    }
   sql.exec(
     "DELETE FROM _migrations WHERE aspect IN (SELECT value FROM json_each(?))",
     JSON.stringify([...rebuilt]),
@@ -754,6 +757,14 @@ function encodeRow(
 }
 
 /**
+ * A write to `table` by its name, as a restore makes it: the pack list an object keeps in memory
+ * (PacksSql.selectPacks) is read again after a write to packs, as after PacksSql's own writes.
+ */
+function writing(sql: SqlStorage, table: string): void {
+  if (table === "packs") PacksSql.forgetPacks(sql);
+}
+
+/**
  * `row`, as encodeRow keeps it, put in whole as `table`'s one row, by the columns the table has: never
  * by an update, which the audit log (repo/0002) would record as a change.
  */
@@ -764,6 +775,7 @@ function putWhole(
 ): void {
   const cols = new Set(columnsOf(sql, table));
   const use = Object.entries(row).filter(([c]) => cols.has(c));
+  writing(sql, table);
   sql.exec(`DELETE FROM ${q(table)}`);
   sql.exec(
     `INSERT INTO ${q(table)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
@@ -1044,6 +1056,7 @@ function moveSome(
           use.map(([, i]) => decode(vals[i])),
         );
         if (row === undefined) continue;
+        writing(sql, t);
         sql.exec(
           `INSERT OR REPLACE INTO ${q(t)} (${use.map(([c]) => q(c)).join(", ")}) VALUES (${use.map(() => "?").join(", ")})`,
           ...row,
@@ -1187,6 +1200,7 @@ function deleteSome(sql: SqlStorage, t: string, limit: number): number {
         .toArray()
         .map((c) => q(c.name))
         .join(", ")})`;
+  writing(sql, t);
   return sql
     .exec(
       `DELETE FROM ${q(t)} WHERE ${key} IN (SELECT ${key.replace(/^\(|\)$/g, "")} FROM ${q(t)} LIMIT ?) RETURNING 1`,

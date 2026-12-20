@@ -114,7 +114,7 @@ const SEND_RETRY_MS = 60_000;
  * Judge at `at`, or sooner if a judgment already waits (a settle, the last close, the session asleep,
  * a listen owing a took): it's made from what's stored then, and queues the next. In a transaction.
  */
-function armJudge(context: Ctx.Context, at: number): void {
+function armJudge(context: Ctx.Kept, at: number): void {
   QueueSql.ensure(context.sql, JUDGE, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled: at,
@@ -169,6 +169,30 @@ function writtenBy(
     : { by, repoId: r.repoId, number, what: last.what, id: last.id };
 }
 
+/**
+ * What a waiting line names of `by`'s: what they wrote on its issue or pull request (writtenBy), else
+ * the line itself when it's their assigning the agent one, asking it for a review, or messaging it.
+ * Undefined for anything else (a bare approval, a run's end), which the wake counts but can't name.
+ */
+function causeOf(
+  r: SlotsSql.WaitingRow,
+  by: number,
+): Inbound.WakeFrom | undefined {
+  const wrote = writtenBy(r, by);
+  if (wrote !== undefined) return wrote;
+  const subject = subjectOf(parseText(r.subject));
+  if (subject === undefined) return undefined;
+  if (r.reason === "message")
+    return subject.type === "Message" && subject.id !== undefined
+      ? { by, what: "message", id: subject.id }
+      : undefined;
+  if (r.repoId === null || subject.number === undefined) return undefined;
+  const on = { by, repoId: r.repoId, number: subject.number };
+  if (r.reason === "assign") return { ...on, what: "assignment" };
+  if (r.reason === "review_requested") return { ...on, what: "review_request" };
+  return undefined;
+}
+
 const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
   Inbound.isWakeAsked(v) ? v : undefined;
 
@@ -176,10 +200,14 @@ const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>
 function waiting(context: Ctx.Context): {
   readonly authors: number[];
   /**
-   * What set the wake off: on the waiting line whose event is newest, what its first cause but the
-   * agent itself wrote there. That cause leads `authors`, so the session names who wrote it.
+   * What set the wake off: what the waiting line whose event is newest names of its first cause but
+   * the agent itself (causeOf). That cause leads `authors`, so the session names who did it.
    */
   readonly from: Inbound.WakeFrom | undefined;
+  /** What the other lines others caused name, newest first (≤ WAKE_ALSO). */
+  readonly also: Inbound.WakeFrom[];
+  /** How many lines others caused, of the CAUSE_ROWS read. */
+  readonly count: number;
   /** The newest of it that its owner or someone in its chain addressed to it. */
   readonly asked: Inbound.WakeAsked | undefined;
   readonly reasons: string[];
@@ -194,9 +222,10 @@ function waiting(context: Ctx.Context): {
   const authors = new Set<number>();
   const reasons = new Set<string>();
   const self = context.entity.accountId;
-  // The newest line someone other than the agent caused: what set the wake off, not the oldest of
-  // what was still unheard when it did.
-  let latest: { row: SlotsSql.WaitingRow; by: number } | undefined;
+  // The lines someone other than the agent caused, newest first: the first set the wake off, not the
+  // oldest of what was still unheard when it did.
+  const caused: { readonly row: SlotsSql.WaitingRow; readonly by: number }[] =
+    [];
   let asked: Inbound.WakeAsked | undefined;
   let newest = 0;
   for (const r of rows) {
@@ -204,18 +233,22 @@ function waiting(context: Ctx.Context): {
     if (!isNews(r.reason, causes, self)) continue;
     for (const id of causes) authors.add(id);
     const by = causes.find((id) => id !== self);
-    if (
-      by !== undefined &&
-      (latest === undefined || r.newestAt > latest.row.newestAt)
-    )
-      latest = { row: r, by };
+    if (by !== undefined) caused.push({ row: r, by });
     const a = stored(r.asked, askedIn);
     if (a !== undefined && (asked === undefined || a.at > asked.at)) asked = a;
     reasons.add(r.reason);
     newest = Math.max(newest, r.newestAt);
   }
+  caused.sort((a, b) => b.row.newestAt - a.row.newestAt);
+  const latest = caused[0];
   const from =
-    latest === undefined ? undefined : writtenBy(latest.row, latest.by);
+    latest === undefined ? undefined : causeOf(latest.row, latest.by);
+  const also: Inbound.WakeFrom[] = [];
+  for (const c of caused.slice(1)) {
+    if (also.length === Inbound.WAKE_ALSO) break;
+    const named = causeOf(c.row, c.by);
+    if (named !== undefined) also.push(named);
+  }
   const led =
     latest === undefined
       ? [...authors]
@@ -223,11 +256,23 @@ function waiting(context: Ctx.Context): {
   return {
     authors: led.slice(0, WAKE_AUTHORS),
     from,
+    also,
+    count: caused.length,
     asked,
     reasons: [...reasons].toSorted(),
     newest,
   };
 }
+
+/** What a wake names of what woke it, as its message carries it. */
+type Named = Pick<Inbound.WakeMessage, "from" | "also" | "count">;
+
+/** What a wake names of what woke it: `also` and `count` only when there are others. */
+const namedOf = (w: ReturnType<typeof waiting>): Named => ({
+  ...(w.from === undefined ? {} : { from: w.from }),
+  ...(w.also.length === 0 ? {} : { also: w.also }),
+  ...(w.count > 1 ? { count: w.count } : {}),
+});
 
 const NEWEST = "n:";
 
@@ -328,7 +373,7 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
             kind: "wake",
             agentId,
             authors: w.authors,
-            ...(w.from === undefined ? {} : { from: w.from }),
+            ...namedOf(w),
             ...(w.asked === undefined ? {} : { asked: w.asked }),
             reasons: w.reasons,
             at,
@@ -395,7 +440,7 @@ function checkWake(
       kind: "wake",
       agentId,
       authors: w.authors,
-      ...(w.from === undefined ? {} : { from: w.from }),
+      ...namedOf(w),
       ...(w.asked === undefined ? {} : { asked: w.asked }),
       reasons: w.reasons,
       at,
@@ -491,7 +536,7 @@ function listen(context: Ctx.Context, at: number): void {
 }
 
 /** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
-function anyWaiting(context: Ctx.Context): boolean {
+function anyWaiting(context: Ctx.Kept): boolean {
   return (
     SlotsSql.waiting(context.sql, 1, ChainSql.selectScope(context.sql)).length >
     0
@@ -503,7 +548,7 @@ function anyWaiting(context: Ctx.Context): boolean {
  * has had time to open. Whether it's gone is judged GONE_AFTER_MS on, unless a judgment is armed
  * already, which judges that too: a long-poll's closes, one a poll, write nothing. In a transaction.
  */
-function stopListening(context: Ctx.Context, at: number): void {
+function stopListening(context: Ctx.Kept, at: number): void {
   context.channelClosedAt = at;
   const row = WakeSql.select(context.sql);
   if (row === undefined || row.tookAt === null) return;

@@ -120,6 +120,8 @@ export async function projectActions({
   let estimate = 0;
   let flip = false;
   let dateFields = 0;
+  /** The date field project_change_field last renamed to Due, while it is so; 0 when none is. */
+  let renamed = 0;
   // One item stays archived throughout, so project_archived lists it.
   const shelved = Number(
     field(
@@ -243,8 +245,9 @@ export async function projectActions({
     {
       name: "projects: MCP project_set_item, archived, then brought back",
       // The item's place leaves each board's columns and comes back: a row and its count for each
-      // select field, each way (Project migration 0017).
-      rows: { read: 2 * SET_ITEM.read, written: 23 },
+      // select field, each way (Project migration 0017). And its logged changes leave the burn-up's
+      // counts and come back: a row a level of removed_tree each way, 11 levels (migration 0026, #483).
+      rows: { read: 2 * SET_ITEM.read, written: 23 + 2 * 11 },
       design: { read: 2 * SET_ITEM.read, written: 16 },
       act: async () => {
         await tool(me, "project_set_item", { ...at, item, archived: true });
@@ -289,6 +292,25 @@ export async function projectActions({
       },
     },
     {
+      name: "projects: MCP project_change_field, the date just added renamed",
+      // The fields read for the name, and the write, which reads the field and frames the answer.
+      rows: { read: 2 * ADD_FIELD.read, written: ADD_FIELD.written },
+      // The act can run more than once a round, so each run renames it back and forth.
+      act: () => {
+        const names = [
+          `Date ${String(dateFields)}`,
+          `Due ${String(dateFields)}`,
+        ];
+        const [from, to] = renamed === dateFields ? names.reverse() : names;
+        renamed = renamed === dateFields ? 0 : dateFields;
+        return tool(me, "project_change_field", {
+          ...at,
+          field: from,
+          new_name: to,
+        });
+      },
+    },
+    {
       name: "projects: MCP project_save_view (group, sort, sums, moved first)",
       // 38 read alone, and 42 in a run where the Account checks the caller's token again (verify/front, 4 R).
       rows: { read: MCP_WHOLE + 5, written: SAVE_VIEW.written },
@@ -304,8 +326,9 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, a draft",
-      // 42 read measured with its history and open values kept (projects 0017 and 0018).
-      rows: { read: 50, written: ADD_DRAFT.written },
+      // 42 read measured with its history and open values kept (projects 0017 and 0018); and the
+      // burn-up log's last row and the one it writes (migration 0026, #483), 54 measured with them.
+      rows: { read: 56, written: ADD_DRAFT.written },
       design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },
@@ -505,8 +528,9 @@ async function pasteAction({
   return {
     name: `projects: a table's paste of Done over ${String(PASTED)} issues, closing them, then its Undo`,
     // 14,494 read and 3,577 written, plus a fifth: what the issues' Repo writes as each closes and
-    // reopens is most of it.
-    rows: { read: 17_400, written: 4_300 },
+    // reopens is most of it. The watchers' Inboxes hear about 200 events, and each forgets two seen
+    // over a week ago as it remembers its own (threads-sql.ts seenAdd): 400 more read.
+    rows: { read: 17_800, written: 4_300 },
     act: async () => {
       const set = await post([
         ["op", "paste"],

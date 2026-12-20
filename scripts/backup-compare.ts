@@ -3,14 +3,17 @@
 // to rehearse"). Both are read from disk, so it needs no token and asks no instance anything.
 //
 // - Accounts, field by field, agents' grants among them, and who may join.
-// - Each repository: every ref where it was, its git data whole (`git fsck` on the copy's own packs),
-//   who has access, and no table with fewer rows. More is expected: a restore writes events of its own.
-// - Each Project's tables and each owner's statuses, by rows.
+// - Each repository: every ref where it was, its git data whole (`git fsck` on the copy's own packs, where
+//   the folder has them), who has access, and every row of every table with the same values
+//   (backup-rows.ts). More rows are expected: a restore writes events of its own.
+// - Each Project's rows and each owner's statuses, the same way.
 // - Each owner's audit log, entry by entry: when, who by name, what and why (auditKeys).
 //
-// Ids aren't compared, since each instance gives its own. The acceptance interface's accounts and
-// repositories are left out, as a restore leaves them out. What the copy has besides is named apart from
-// what differs: whoever claimed the second instance is there.
+// What it doesn't compare, it says (`notCompared`), so finding nothing is never read as more than it is.
+// Ids aren't compared, since each instance gives its own; nor is an account's `formerIds`, to which a
+// restore adds the backup's id. The acceptance interface's accounts and repositories are left out, as a
+// restore leaves them out. What the copy has besides is named apart from what differs: whoever claimed
+// the second instance is there.
 import { execFile } from "node:child_process";
 import {
   existsSync,
@@ -27,16 +30,21 @@ import {
   INTERFACE_OWN,
   localPath,
   type Contents,
+  type Grants,
   verifyExport,
 } from "./backup.ts";
 import { projectDir } from "./backup-projects.ts";
+import {
+  compareProject,
+  compareRows,
+  compareStatuses,
+  NOT_BY_ROW,
+  type Rows,
+} from "./backup-rows.ts";
 import { auditDir } from "./backup-audit.ts";
-import { statusesDir } from "./backup-statuses.ts";
+import { statusesDir, statusOwners } from "./backup-statuses.ts";
 
 const run = promisify(execFile);
-
-/** Tables whose rows are the export's own account of it: people nobody here is come back as no one. */
-const NOT_COUNTED: ReadonlySet<string> = new Set(["people", "sqlite_sequence"]);
 
 type Line = Readonly<Record<string, unknown>>;
 
@@ -47,6 +55,11 @@ interface Compared {
   readonly refs: number;
   readonly projects: number;
   readonly statuses: number;
+  /** The rows looked for by value, in repositories, Projects and statuses. */
+  readonly rows: number;
+  /** What wasn't compared, each a line that says why. */
+  readonly notCompared: readonly string[];
+  /** The audit log's entries compared, of every owner. */
   readonly audit: number;
   /** What the copy lacks or has otherwise, each a line that says where. */
   readonly differs: readonly string[];
@@ -61,6 +74,9 @@ const ownerOf = (name: string): string =>
 const interfaces = (name: string): boolean =>
   INTERFACE_OWN.has(ownerOf(name).toLowerCase());
 
+/** The keys that hold ids, each instance's own. */
+const IDS: ReadonlySet<string> = new Set(["id", "formerIds"]);
+
 /** A value with its keys in order, a list in its members' order, and no ids: only what it says. */
 function plain(v: unknown): unknown {
   if (Array.isArray(v))
@@ -70,7 +86,7 @@ function plain(v: unknown): unknown {
   if (typeof v !== "object" || v === null) return v;
   return Object.fromEntries(
     Object.entries(v)
-      .filter(([k]) => k !== "id")
+      .filter(([k]) => !IDS.has(k))
       .sort(([x], [y]) => (x < y ? -1 : 1))
       .map(([k, x]) => [k, plain(x)]),
   );
@@ -83,7 +99,7 @@ const same = (a: unknown, b: unknown): boolean =>
 /** The fields `a` and `b` differ in. */
 const fieldsOf = (a: Line, b: Line): string[] =>
   [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
-    (k) => k !== "id" && !same(a[k], b[k]),
+    (k) => !IDS.has(k) && !same(a[k], b[k]),
   );
 
 /** accounts.jsonl: the instance's sign-in, then its accounts by login. */
@@ -124,27 +140,19 @@ function refsOf(repo: string): Map<string, string> {
   );
 }
 
-/** Each table with fewer rows in `there` than in `here`, as contents.json counts them. */
-function fewer(here: string, there: string): string[] {
-  const rows = (dir: string): Contents["tables"] =>
-    (json(join(dir, "contents.json")) as Contents).tables;
-  const got = rows(there);
-  return Object.entries(rows(here)).flatMap(([t, { rows: n }]) => {
-    const m = got[t]?.rows ?? 0;
-    return m < n && !NOT_COUNTED.has(t)
-      ? [`${t} has ${String(m)} rows, not ${String(n)}`]
-      : [];
-  });
-}
-
-/** Git's own check of an export: a repository of its packs and refs alone, and `git fsck` in it. */
+/**
+ * Git's own check of an export: a repository of its packs and refs alone, and `git fsck` in it. Null
+ * where the folder was brought without its packs: then nothing here says the git data is whole.
+ */
 async function fsck(
   repo: string,
   refs: ReadonlyMap<string, string>,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const { objects } = json(join(repo, "contents.json")) as Contents;
   const packs = objects.filter((o) => o.path.endsWith(".pack"));
   if (refs.size === 0 && packs.length === 0) return [];
+  if (!packs.some((o) => existsSync(join(repo, localPath(o.path)))))
+    return null;
   // Beside the export, so its packs are linked and not copied.
   const git = mkdtempSync(join(repo, ".fsck-"));
   try {
@@ -174,30 +182,70 @@ async function fsck(
   }
 }
 
+/** What comparing one thing found, and what it didn't look at. */
+interface Found {
+  readonly differs: readonly string[];
+  readonly rows: Rows | undefined;
+  /** Whether git's check ran, on the copy's own packs. */
+  readonly checked: boolean;
+}
+
+/** The files a repository keeps that aren't git's (CI logs, release assets), by what's in them. */
+const filesOf = (repo: string): string[] =>
+  (json(join(repo, "contents.json")) as Contents).objects
+    .filter((o) => !o.path.startsWith("packs/") && !o.path.includes("/events/"))
+    .map((o) => o.sha256);
+
 /** What differs between one repository's two exports. */
 async function repository(
   here: string,
   there: string,
   want: ReadonlyMap<string, string>,
-): Promise<string[]> {
-  const whole = await verifyExport(there);
-  if (whole.length > 0) return whole;
+): Promise<Found> {
+  const { objects } = json(join(there, "contents.json")) as Contents;
+  const files = objects.map((o) => join(there, localPath(o.path)));
+  // A folder may be brought without its packs and stored files: then they're known by contents.json.
+  const without = files.length > 0 && !files.some((f) => existsSync(f));
+  const gone = new Set(without ? files.map((f) => `missing ${f}`) : []);
+  const whole = (await verifyExport(there)).filter((p) => !gone.has(p));
+  if (whole.length > 0)
+    return { differs: whole, rows: undefined, checked: false };
   const got = refsOf(there);
+  // The acceptance interface's own accounts are left out of a restore, and so out of what it grants.
   const grants = (dir: string): unknown => {
     const file = join(dir, "grants.json");
-    return existsSync(file) ? json(file) : null;
+    if (!existsSync(file)) return null;
+    const g = json(file) as Partial<Grants>;
+    return {
+      ...g,
+      collaborators: (g.collaborators ?? []).filter(
+        (c) => !interfaces(c.login),
+      ),
+      shutOut: (g.shutOut ?? []).filter((login) => !interfaces(login)),
+    };
   };
-  return [
-    ...[...want]
-      .filter(([ref, oid]) => got.get(ref) !== oid)
-      .map(([ref, oid]) => `${ref} is ${got.get(ref) ?? "gone"}, not ${oid}`),
-    ...[...got.keys()]
-      .filter((ref) => !want.has(ref))
-      .map((ref) => `${ref} wasn't in the backup`),
-    ...(same(grants(here), grants(there)) ? [] : ["who has access differs"]),
-    ...fewer(here, there),
-    ...(await fsck(there, got)),
-  ];
+  const held = new Set(filesOf(there));
+  const lost = filesOf(here).filter((sha256) => !held.has(sha256)).length;
+  const rows = compareRows(here, there, interfaces);
+  const git = await fsck(there, got);
+  return {
+    differs: [
+      ...[...want]
+        .filter(([ref, oid]) => got.get(ref) !== oid)
+        .map(([ref, oid]) => `${ref} is ${got.get(ref) ?? "gone"}, not ${oid}`),
+      ...[...got.keys()]
+        .filter((ref) => !want.has(ref))
+        .map((ref) => `${ref} wasn't in the backup`),
+      ...(same(grants(here), grants(there)) ? [] : ["who has access differs"]),
+      ...(lost > 0
+        ? [`${String(lost)} stored files aren't there as they were`]
+        : []),
+      ...rows.differs,
+      ...(git ?? []),
+    ],
+    rows,
+    checked: git !== null,
+  };
 }
 
 /**
@@ -282,20 +330,34 @@ async function compareBackups(
   const repositories = was.done.filter((n) => !interfaces(n));
   const back = new Map(is.done.map((n) => [n.toLowerCase(), n]));
   let refs = 0;
+  let rows = 0;
+  let unchecked = 0;
+  const skipped = new Map<string, number>();
+  const took = (r: Rows | undefined): void => {
+    if (r === undefined) return;
+    rows += r.compared;
+    for (const [t, n] of Object.entries(r.skipped))
+      skipped.set(t, (skipped.get(t) ?? 0) + n);
+  };
   for (const [i, name] of repositories.entries()) {
     say(`${String(i + 1)} of ${String(repositories.length)} repositories`);
     const here = join(dir, ...name.split("/"));
     const want = refsOf(here);
     refs += want.size;
     const there = back.get(name.toLowerCase());
-    const found =
-      there === undefined
-        ? ["not there"]
-        : [
-            ...(await repository(here, join(copy, ...there.split("/")), want)),
-            ...deletion(here, join(copy, ...there.split("/"))),
-          ];
-    differs.push(...found.map((f) => `${name}: ${f}`));
+    if (there === undefined) {
+      differs.push(`${name}: not there`);
+      continue;
+    }
+    const found = await repository(here, join(copy, ...there.split("/")), want);
+    took(found.rows);
+    if (!found.checked) unchecked++;
+    differs.push(
+      ...[
+        ...found.differs,
+        ...deletion(here, join(copy, ...there.split("/"))),
+      ].map((f) => `${name}: ${f}`),
+    );
   }
   const held = new Set(repositories.map((n) => n.toLowerCase()));
   for (const name of is.done)
@@ -304,36 +366,50 @@ async function compareBackups(
   const projects = (was.projects ?? []).filter((n) => !interfaces(n));
   for (const name of projects) {
     const there = projectDir(copy, name);
-    const found = existsSync(there)
-      ? fewer(projectDir(dir, name), there)
-      : ["not there"];
-    differs.push(...found.map((f) => `Project ${name}: ${f}`));
+    if (!existsSync(there)) {
+      differs.push(`Project ${name}: not there`);
+      continue;
+    }
+    const found = compareProject(projectDir(dir, name), there);
+    took(found);
+    differs.push(...found.differs.map((f) => `Project ${name}: ${f}`));
   }
 
-  const statuses = (d: string): Map<string, number> => {
-    const file = join(statusesDir(d), "contents.json");
-    if (!existsSync(file)) return new Map();
-    return new Map(
-      Object.entries((json(file) as Contents).tables)
-        .filter(([owner]) => !interfaces(owner))
-        .map(([owner, t]) => [owner.toLowerCase(), t.rows]),
-    );
-  };
-  const said = statuses(dir);
-  const here = statuses(copy);
-  for (const [owner, n] of said) {
-    const m = here.get(owner) ?? 0;
-    if (m < n)
-      differs.push(`${owner}: ${String(m)} statuses, not ${String(n)}`);
+  const file = (d: string, owner: string): string =>
+    join(statusesDir(d), "tables", `${owner}.jsonl`);
+  // A login may come back in other capitals: each owner's file there, by its login in small ones.
+  const spoke = new Map(statusOwners(copy).map((o) => [o.toLowerCase(), o]));
+  let statuses = 0;
+  for (const owner of statusOwners(dir).filter((o) => !interfaces(o))) {
+    const there = spoke.get(owner.toLowerCase()) ?? owner;
+    const found = compareStatuses(file(dir, owner), file(copy, there));
+    took(found);
+    statuses += found.compared;
+    differs.push(...found.differs.map((f) => `${owner}: ${f}`));
   }
   const audit = compareAudit(dir, copy);
   differs.push(...audit.differs);
+
+  const notCompared = [
+    "the ids each instance gives, the former ids a restore keeps beside an account, and who may see a restored repository or Project: each is private until it's published",
+    ...[...skipped].map(
+      ([t, n]) =>
+        `${t}: ${String(n)} rows (${NOT_BY_ROW[t] ?? "a table githost doesn't know, which a restore leaves in the backup"})`,
+    ),
+    ...(unchecked > 0
+      ? [
+          `the git data of ${String(unchecked)} repositories: the copy's folder has no packs, so clone each and run git fsck`,
+        ]
+      : []),
+  ];
   return {
     accounts: a.accounts.size,
     repositories: repositories.length,
     refs,
     projects: projects.length,
-    statuses: [...said.values()].reduce((x, y) => x + y, 0),
+    statuses,
+    rows,
+    notCompared,
     audit: audit.entries,
     differs,
     extra,

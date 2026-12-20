@@ -944,6 +944,8 @@ const { token: maraToken, session: maraSession } = await claimFirstAdminSession(
   BASE,
   process.env.ADMIN_CLAIM ?? "",
   PERSON,
+  // What a person would name the token a script writes with: pages say "mara via deploy script".
+  "deploy script",
 );
 const mara: Who = { login: PERSON, token: maraToken };
 out.token = maraToken;

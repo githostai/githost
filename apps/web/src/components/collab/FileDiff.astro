@@ -22,6 +22,7 @@ import CheckAnnotationNote from "../CheckAnnotation.astro";
 import type { CheckAnnotation } from "../../lib/api";
 import type { ReachHere } from "../../lib/reach";
 import LineForm from "./LineForm.astro";
+import Path from "../Path.astro";
 interface Props {
   /** The file, its patch left out (`held`) when the page's inline budget doesn't draw it. */
   file: BudgetedFile;
@@ -99,13 +100,12 @@ const rowOf = (left: Code | null, right: Code | null, same: boolean): Row => {
 const rows: Row[] = split
   ? splitRows(lines).map((p) => (p.t === "pair" ? rowOf(codeAt(p.left), codeAt(p.right), p.left === p.right) : { t: "hunk", text: (lines[p.at] as { text: string }).text }))
   : lines.map((l, i) => (l.t === "hunk" || l.t === "meta" ? { t: "hunk", text: l.text } : rowOf(codeAt(i), null, false)));
-const cut = f.filename.lastIndexOf("/");
 // Five blocks, GitHub's diffstat: green for added, red for removed, gray for the rest.
 const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Array(5).fill("n"); const a = Math.round((f.additions / t) * 5); return [...Array(a).fill("a"), ...Array(5 - a).fill("d")]; })();
 ---
 <section class="file" id={`f${index}`} aria-labelledby={`f${index}-h`}>
   <header>
-    <h3 id={`f${index}-h`} class="fd-path">{f.previous_filename && f.previous_filename !== f.filename && <span class="fd-dir">{f.previous_filename} → </span>}{cut > 0 && <span class="fd-dir">{f.filename.slice(0, cut + 1)}</span>}<span class="fd-name">{f.filename.slice(cut + 1)}</span></h3>
+    <h3 id={`f${index}-h`} class="fd-path">{f.previous_filename && f.previous_filename !== f.filename && <><Path path={f.previous_filename} lead="fd-dir" last="fd-dir" /><span class="fd-dir"> → </span></>}<Path path={f.filename} lead="fd-dir" last="fd-name" /></h3>
     <Label size="sm">{status}</Label>
     {/* Never "+0 −0": a file with no lines counted (only whitespace, hidden; a pure rename) says why below, and a zero side isn't shown. */}
     {f.additions + f.deletions > 0 && <span class="fd-stat"><LineCounts adds={f.additions} dels={f.deletions} /><span class="fd-bar" aria-hidden="true">{blocks.map((b) => <span class={`fd-b fd-${b}`} />)}</span></span>}

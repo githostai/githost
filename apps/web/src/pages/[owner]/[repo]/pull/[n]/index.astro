@@ -1,4 +1,7 @@
 ---
+import { deletableIn } from "../../../../../lib/repo/deletable-images";
+import { deletedSaid } from "../../../../../lib/comment-images";
+import { deleteFrom } from "../../../../../lib/repo/images";
 import LineCounts from "../../../../../components/LineCounts.astro";
 import { formLeftOut } from "../../../../../lib/mentions";
 import type { CommitCheckState } from "../../../../../lib/api";
@@ -28,7 +31,7 @@ import Sidebar from "../../../../../components/collab/Sidebar.astro";
 import Locked from "../../../../../components/collab/Locked.astro";
 import SideSubscribe from "../../../../../components/collab/SideSubscribe.astro";
 import SideProjects from "../../../../../components/collab/SideProjects.astro";
-import { addOpened } from "../../../../../lib/projects/repo-projects";
+import { savedProjects } from "../../../../../lib/projects/repo-projects";
 import SideParticipants from "../../../../../components/collab/SideParticipants.astro";
 import Icon from "../../../../../components/Icon.astro";
 import Layout from "../../../../../layouts/Layout.astro";
@@ -71,12 +74,17 @@ if (Astro.request.method === "POST") {
   const label = `“${String(form.get("title") ?? `pull request #${n}`)}”`;
   const named = (x: string) => (back === here ? x : x.startsWith("Merged ") ? x.replace(/^Merged /, `Merged ${label} `) : `${label}: ${x}`);
   const action = String(form.get("action") ?? "");
-  // Add to a project, from the sidebar's Projects (components/collab/SideProjects): the Project's own
-  // write, which says why when it refuses.
-  if (action === "project-add") {
-    const id = Number(form.get("project"));
-    const refused = Number.isSafeInteger(id) && id > 0 ? await addOpened(s, [id], { repoId: found.repoId, full: repo.full_name ?? name, number: num }) : ["Choose a project."];
-    return Astro.redirect(after(here, refused.length === 0 ? { done: "Added to the project." } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
+  // An image a comment shows, deleted for good from the comment's ⋯ menu (components/collab/Comment):
+  // the repository decides who may, and says why not.
+  if (form.get("action") === "delete-image") {
+    const said = await deletedSaid(await deleteFrom(s, name, String(form.get("image") ?? "")));
+    return Astro.redirect(after(here, said), 303);
+  }
+  if (action === "project-save") {
+    // Save in the sidebar's Projects: the Projects checked get it and those unchecked lose it, each
+    // Project's own write, which says why when it refuses (lib/projects/repo-projects.ts).
+    const saved = await savedProjects(s, form, { repoId: found.repoId, full: repo.full_name ?? name, number: num });
+    return Astro.redirect(after(here, saved) + "#side-projects", 303);
   }
   try {
     const r = (await pullAction(repoPullWrites(s, place, num), form)) ?? (await issueAction(repoIssueWrites(s, place, num), form, "pull request"));
@@ -126,7 +134,7 @@ const data = await load(Astro, async () => {
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
     const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-    const [who, html, readable, owners] = await Promise.all([
+    const [who, html, readable, owners, deletable] = await Promise.all([
       nameAll(s, [
         ...pullIds(page.pull),
         ...timelineIds(page.timeline),
@@ -141,6 +149,7 @@ const data = await load(Astro, async () => {
       bodies(s, place, [page.pull.issue.body, ...comments.map((c) => c.body), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
       readableNames(s, sourceRepoIds(page.timeline, found.repoId)),
       headOwners(s, page.pull),
+      deletableIn(s, found.repoId, name, [page.pull.issue.body, ...comments.map((c) => c.body)], me !== null),
     ]);
     return {
       page,
@@ -154,6 +163,7 @@ const data = await load(Astro, async () => {
       who,
       readable,
       owners,
+      deletable,
       labels: byLabel?.labels ?? page.labels,
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
       html: {
@@ -219,6 +229,7 @@ const people = menuList<User>(assignees.items, assignees.items.length + (assigne
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
+const deleteImage = Astro.url.searchParams.get("delete-image");
 // A submitted review's body: its author may edit it (Edit only: GitHub deletes none once submitted).
 const mayReview = (r: { user: { login: string }; state: string; body: string | null }) => me !== null && me.name === r.user.login && r.state !== "PENDING" && (r.body ?? "").trim() !== "";
 const editReview = Astro.url.searchParams.get("edit-review");
@@ -343,13 +354,14 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={pull.user} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
+          <Comment id="issue-body" user={pull.user} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) =>
               it.k === "comment" ? (
                 <li {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
+                  images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
                   editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                   deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined}
@@ -366,7 +378,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} owners={owners} />
+              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} />
             )(x.it, x.chunk))}
           </ol>
         </section>
@@ -403,7 +415,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           <section class="side-sec" aria-labelledby="side-sessions">
             <h2 id="side-sessions" class="side-h">Agent sessions</h2>
             <ul class="side-list sessions">
-              {[...sessions].reverse().map((x) => <li><Session url={x.url} />{x.pushed_by && <span class="session-by">{x.pushed_by.login}{owners.get(x.pushed_by.login) ? ` for ${owners.get(x.pushed_by.login)}` : ""}</span>}</li>)}
+              {[...sessions].reverse().map((x) => <li><Session url={x.url} />{x.pushed_by && <span class="session-by"><Who name={x.pushed_by.login} kind={x.pushed_by.login.includes("/") ? "agent" : "User"} mark={false} forWhom={owners.get(x.pushed_by.login)} /></span>}</li>)}
             </ul>
             {pull.provenance?.truncated && <p class="muted small">The newest {sessions.length} are shown.</p>}
           </section>
@@ -455,7 +467,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           )}
         </section>
         <SideParticipants people={[pull.user, ...comments.map((c) => c.user), ...reviews.items.map((r) => r.user), ...reviewComments.items.map((c) => c.user)]} author={pull.user.login} owners={owners} />
-        {me !== null && <SideProjects slot="end" server:defer repoId={found.repoId} ownerId={found.view.repo.ownerId} number={num} canAdd={can.can_label.ok} action={here} />}
+        {me !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={num} canAdd={can.can_label.ok} action={here} />}
         <SideSubscribe slot="end" subscription={page.viewer.subscription} noun="pull request" action={here} />
       </Sidebar>
     </div>

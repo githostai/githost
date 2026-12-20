@@ -51,6 +51,11 @@ const unansweredPolicies: Queue.Policies<UnansweredMessage> = {
     kind: "must-not-be-lost",
     why: "A stop nobody answers leaves its session `stopping`, and the agent can't start again: nothing else ends it.",
     cost: 0,
+    // Nearly always the job was answered, and it reads 1. One that fails a stop or retire also prunes
+    // as any answer does, at most 20 done jobs and 20 ended sessions: 119 read and 28 written for a
+    // container's retire (measured 2026-12-20), whose session ends and whose folder is queued to be
+    // forgotten, and a fifth more.
+    rows: { read: 143, written: 34 },
   },
 };
 

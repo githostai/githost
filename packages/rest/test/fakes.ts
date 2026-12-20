@@ -495,6 +495,7 @@ const entry = (
   visibility,
   createdAt: Date.UTC(2026, 0, (repoId % 28) + 1),
   description: null,
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: Date.UTC(2026, 0, (repoId % 28) + 1),
@@ -1543,6 +1544,12 @@ function collabHandler(calls: CollabCall[]): Handler {
       return { ...repoFixture, ...asked };
     if (url.pathname === "/" && method === "DELETE") return null;
     if (url.pathname === "/restore" && method === "POST") return repoFixture;
+    if (url.pathname === "/transfer" && method === "POST")
+      return {
+        ...repoFixture,
+        ownerId: asked["to"],
+        tenantId: asked["toTenant"],
+      };
     if (url.pathname === "/purge" && method === "POST") return null;
     // A commit through the API (auto_init's first one): what the Repo answers.
     if (url.pathname === "/commits" && method === "POST")

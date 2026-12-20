@@ -5,7 +5,7 @@
 // person's Account, and holds it sealed in the grant until the client's poll takes it.
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_TOKEN_NAME } from "@githost/lib/claims";
-import { query, reads, write } from "@githost/directory/d1";
+import { query, write } from "@githost/directory/d1";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -63,10 +63,7 @@ async function pending(
 ): Promise<DeviceD1.DeviceGrantRow> {
   const code = normalizeCode(typed);
   if (code.length !== 8) throw noSuchCode();
-  const [row] = await query(
-    reads(context.env.signin),
-    DeviceD1.liveQuery(code, now),
-  );
+  const [row] = await query(context.signin, DeviceD1.liveQuery(code, now));
   if (row?.state !== "pending") throw noSuchCode();
   return row;
 }
@@ -128,7 +125,7 @@ async function approve(
     HELD_MS,
     now,
   );
-  const [approved] = await write(SignInD1.writer(reads(context.env.signin)), [
+  const [approved] = await write(SignInD1.writer(context.signin), [
     DeviceD1.approveQuery(row.user_code, context.entity.accountId, sealed, now),
   ]);
   if (approved.length !== 1) {
@@ -164,7 +161,7 @@ async function deny(
   const { context } = access;
   await charge(context);
   const row = await pending(context, typed, now);
-  const [denied] = await write(SignInD1.writer(reads(context.env.signin)), [
+  const [denied] = await write(SignInD1.writer(context.signin), [
     DeviceD1.denyQuery(row.user_code, context.entity.accountId, now),
   ]);
   if (denied.length !== 1) throw noSuchCode();

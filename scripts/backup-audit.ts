@@ -26,7 +26,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { pages, verifyExport, type Client, type Contents } from "./backup.ts";
+import {
+  log,
+  pages,
+  verifyExport,
+  type Client,
+  type Contents,
+} from "./backup.ts";
 
 type Kind = "account" | "repository" | "team" | "project";
 const KINDS: readonly Kind[] = ["account", "repository", "team", "project"];
@@ -268,6 +274,11 @@ export interface AuditRestored {
   readonly left: number;
 }
 
+/** A page put back, as the instance answers it (repo's audit-backup.ts Restored). */
+interface PageRestored extends AuditRestored {
+  readonly unfound: Readonly<Record<string, readonly string[]>>;
+}
+
 /**
  * Put `owner`'s audit log back, below anything the instance has written. Sent again, a page changes
  * nothing, so one whose answer was lost is asked again.
@@ -286,18 +297,29 @@ export async function restoreAudit(
   const top = entries.reduce((m, e) => Math.max(m, e.seq), 0);
   let restored = 0;
   let left = 0;
+  // What its entries name that nobody here has, by kind, each once however many pages name it.
+  const unfound = new Map<string, Set<string>>();
   const send = async (body: object): Promise<void> => {
-    const answer = await c.json<{ restored: number; left: number }>(
-      "POST",
-      api(owner),
-      { body: { top, entries: [], names: [], ...body }, again: true },
-    );
+    const answer = await c.json<PageRestored>("POST", api(owner), {
+      body: { top, entries: [], names: [], ...body },
+      again: true,
+    });
     restored += answer.restored;
     left += answer.left;
+    for (const [kind, names] of Object.entries(answer.unfound)) {
+      const seen = unfound.get(kind) ?? new Set<string>();
+      for (const n of names) seen.add(n);
+      unfound.set(kind, seen);
+    }
   };
   for (const page of restorePages(names, back))
     await send({ names: page.rows, named: page.named });
   for (const page of restorePages(entries, back))
     await send({ entries: page.rows, named: page.named });
+  const counts = [...unfound].filter(([, s]) => s.size > 0);
+  if (counts.length > 0)
+    log(
+      `${owner}'s audit log names some that aren't here, so they read as absent: ${counts.map(([k, s]) => `${String(s.size)} ${k}`).join(", ")}`,
+    );
   return { restored, left };
 }

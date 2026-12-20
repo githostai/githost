@@ -4,7 +4,6 @@
 // of at most LOGINS_STEP ids (one D1 read each), queued behind member_logins_state's mark. A step
 // fills new members first (refreshed_at 0), then the sweep refreshes each login a day after its
 // last read, which is how a rename reaches the order. Display always reads the directory live.
-import { reads } from "@githost/directory/d1";
 import { accountsByIds } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
@@ -50,7 +49,7 @@ async function step(context: Tenant.Context, now: number): Promise<void> {
   if (ids.length > 0) {
     let found;
     try {
-      found = await accountsByIds(reads(context.env.directory), ids);
+      found = await accountsByIds(context.directory, ids);
     } catch (e) {
       console.error("reach/logins: the directory read failed", e);
       arm(context, now + RETRY_MS, now);

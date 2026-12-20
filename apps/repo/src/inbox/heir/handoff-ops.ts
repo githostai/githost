@@ -43,7 +43,9 @@ const handoffPolicy: Queue.TypePolicy = {
     "heir ignores what it already has.",
   // Who stands in, who sent a message, and the heir's Inbox.
   cost: 3,
-  rows: { read: 30, written: 7 },
+  // A page of HANDOFF_PAGE lines, each its slot and thread read and marked heard (about 15 read and
+  // 7 written: measured with one, 33 and 10), and the next turn queued.
+  rows: { read: 330, written: 150 },
 };
 
 /** Hand on what's unheard, soon. Call inside the transaction that retires the agent. */
@@ -137,7 +139,10 @@ async function passMessage(
   const text = d.state?.now.message;
   const id = d.subject.id;
   if (d.actor === null || text === undefined || id === undefined) return;
-  const sender = await context.ports.heir.sender(d.actor.accountId);
+  const sender = await context.ports.heir.sender(
+    context.directory,
+    d.actor.accountId,
+  );
   if (sender === null) return;
   await context.ports.heir.message(heirId, {
     sender,
@@ -161,7 +166,10 @@ async function handoff(
   const done: string[] = [];
   let after = message.after;
   try {
-    const heir = await context.ports.heir.of(entity.accountId);
+    const heir = await context.ports.heir.of(
+      context.directory,
+      entity.accountId,
+    );
     // No one does: as with what's sent to it later, no one hears it.
     if (heir === null) return;
     const lines: Inbox.Delivery[] = [];
