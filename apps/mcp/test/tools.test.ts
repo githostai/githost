@@ -4558,7 +4558,7 @@ describe("the merge tools", () => {
     });
     expect(at(top, "branches")).toBeUndefined();
     expect(at(top, "activity")).toBeUndefined();
-    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/projects\/web$/);
+    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/tree\?path=web$/);
     expect(w.repoCalls().map((c) => c.path)).toContain("/record?project=web");
   });
 
@@ -7716,8 +7716,8 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         role: "write",
-        page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
         unasked: false,
+        page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };
   if (s.path.startsWith("/status-updates")) {
