@@ -11,6 +11,7 @@ import {
   newToken,
   RECLAIM_STATE,
 } from "./fakes.ts";
+import { API_ROUTES } from "../src/routes.ts";
 import { call } from "./http.ts";
 
 const LINKS = "/api/admin/signin/links";
@@ -1823,6 +1824,38 @@ describe("an account as a backup carries it", () => {
       ).status,
     ).toBe(403);
     expect(w.sent.map((x) => x.path)).not.toContain("/rate");
+  });
+
+  it("answers githost's own administrator routes under /api/admin, and only GitHub's under /api/v3/admin", async () => {
+    // GitHub Enterprise's own, which gh and octokit call by these names.
+    expect(
+      API_ROUTES.filter((r) => r.path.startsWith("/api/v3/admin/"))
+        .map((r) => r.method + " " + r.path)
+        .sort(),
+    ).toEqual([
+      "POST /api/v3/admin/organizations",
+      "POST /api/v3/admin/users",
+      "POST /api/v3/admin/users/:username/authorizations",
+    ]);
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const path of [
+      "/accounts/mona/caps",
+      "/accounts/mona/plan",
+      "/accounts/mona/places",
+      "/accounts/mona/machines",
+      "/accounts/mona/refused",
+      "/users/mona/notification-stats",
+    ]) {
+      expect(
+        (await call(w, "GET", "/api/admin" + path, { auth })).status,
+        path,
+      ).not.toBe(404);
+      expect(
+        (await call(w, "GET", "/api/v3/admin" + path, { auth })).status,
+        "v3 " + path,
+      ).toBe(404);
+    }
   });
 
   it("is 404 for no such account", async () => {
