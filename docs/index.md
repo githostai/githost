@@ -79,7 +79,7 @@ works as it did, and what's missing.
   GitHub's shapes where GitHub has one. A page there named "… API" is the reference for a subject
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
-  [building locally](contributing/building.md), [how storage changes](contributing/storage.md),
+  [building locally](contributing/building.md), [how a change is checked](contributing/checks.md), [how storage changes](contributing/storage.md),
   [work that happens later](contributing/queues.md),
   [when something happens](contributing/events.md),
   [how mods work inside](contributing/mods.md),
