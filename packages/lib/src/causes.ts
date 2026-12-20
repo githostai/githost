@@ -91,6 +91,8 @@ const CAUSE_TABLE = {
   "turn-refused": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
+  /** There's no Claude secret it can use, removed or not chosen for it: a message or a start wakes it once there is. */
+  "no-key": waits,
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": waits,
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
