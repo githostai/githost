@@ -68,7 +68,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
   .sp { display: flex; flex-direction: column; gap: var(--space-3); }
   .sp-card { display: flex; flex-direction: column; gap: var(--space-2); }
   .sp-card p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .sp-top { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); }
+  .sp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
   .sp-card .sp-big { font-size: var(--text-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; color: var(--fg-default); }
   .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); white-space: nowrap; }
   .sp-card .sp-high { color: var(--fg-attention); font-weight: var(--fw-medium); }

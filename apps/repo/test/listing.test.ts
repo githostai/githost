@@ -32,6 +32,7 @@ import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
 import * as RetiredSql from "../src/tenant/listing/retired-sql.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
 import * as SpendSql from "../src/tenant/listing/spend-sql.ts";
+import * as TimelineSql from "../src/tenant/timeline/timeline-sql.ts";
 import { applyDirectory } from "./directory.ts";
 import { ACCOUNTS } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -701,6 +702,8 @@ describe("the owner's listing row", () => {
           until: null,
           agents: 3,
           login: "mona/bot-0",
+          // Named only where it stopped one.
+          agent: null,
         },
         {
           cause: "limit",
@@ -709,6 +712,7 @@ describe("the owner's listing row", () => {
           until: 2_000,
           agents: 1,
           login: null,
+          agent: "bot-3",
         },
       ],
       total: { incidents: 2, agents: 4 },
@@ -775,14 +779,15 @@ describe("the owner's listing row", () => {
       incidents: [{ cause: "budget", agents: 1, since: 100 }],
       total: { incidents: 1, agents: 1 },
     });
-    // The answer reads the same rows however many agents are stopped.
+    // The answer reads the same rows however many agents are stopped: the incident and the total,
+    // and its one agent's listing row, which names it.
     const rows = await within((raw) => {
       const m = metered(raw);
       IncidentSql.most(m.sql, 20);
       IncidentSql.total(m.sql);
       return m.rows().read;
     });
-    expect(rows).toBeLessThanOrEqual(2);
+    expect(rows).toBeLessThanOrEqual(3);
   });
 
   it("adds what each agent spent itself to it, those above it and the team, its first spend included", async () => {
@@ -2464,5 +2469,186 @@ describe("the owner's listing row", () => {
     expect(await listed("sort=status")).toBe(404);
     expect(await listed("sort=status&creator=" + String(CHILD + 1))).toBe(404);
     expect(await listed("sort=tree&below=" + String(CHILD))).toBe(404);
+  });
+
+  it("has the reader's own conversation with each agent when asked, and nobody else's", async () => {
+    await deliver(CHILD, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: CHILD,
+        login: "mona/child",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "child",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 2,
+        accountId: CHILD,
+        chain: [AGENT, A.person],
+      },
+    ]);
+    let n = 0;
+    const said = (
+      sql: SqlStorage,
+      way: "sent" | "received",
+      other: number,
+      at: number,
+      text: string,
+    ) => {
+      const id = "m" + String(++n);
+      TimelineSql.insertMessage(sql, {
+        id,
+        at,
+        accountId: CHILD,
+        direction: way,
+        fromId: way === "sent" ? CHILD : other,
+        fromKind: way === "sent" || other === AGENT ? "agent" : "user",
+        toId: way === "sent" ? other : CHILD,
+        toKind: way === "sent" && other !== AGENT ? "user" : "agent",
+        text,
+        session: null,
+        via: null,
+        steering: way === "received",
+      });
+      return id;
+    };
+    const seal = (sub: Partial<Principal>) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          kind: "user",
+          id: A.person,
+          login: "mona",
+          owner: null,
+          chain: [],
+          token: null,
+          credential: { kind: "signed-in" },
+          session: null,
+          grantVersion: null,
+          ...sub,
+        },
+      });
+    const child = async (by: Promise<string>, more = "&with_me=1") =>
+      (
+        (await ok(
+          "GET",
+          "/agents/listing?sort=status" + more,
+          await by,
+        )) as Listing.Page
+      ).agents.find((a) => a.accountId === CHILD);
+
+    expect((await child(seal({}), ""))?.withMe).toBeUndefined();
+    expect((await child(seal({})))?.withMe).toEqual({
+      chain: [AGENT, A.person],
+      last: null,
+      next: null,
+    });
+    await within((sql) => {
+      said(
+        sql,
+        "sent",
+        A.person,
+        20,
+        "Written just before, in the same millisecond",
+      );
+      said(sql, "received", A.person, 10, "The first thing");
+      said(sql, "sent", A.person, 11, "An answer to the first");
+      const id = said(sql, "received", A.person, 20, "x".repeat(5_000));
+      TimelineSql.hear(sql, { id, accountId: CHILD, at: 25, session: "s1" });
+      // The lead's and another member's words, newer than the person's: never the person's to be shown.
+      said(sql, "received", AGENT, 30, "From the lead");
+      said(sql, "received", A.member, 31, "From a member");
+      said(sql, "sent", A.member, 32, "To a member");
+      for (let i = 0; i < 300; i++)
+        said(sql, "sent", A.person, 40 + i, "Since then, " + String(i));
+    });
+    const mine = (await child(seal({})))?.withMe;
+    expect(mine?.last).toMatchObject({ at: 20, cut: true, heardAt: 25 });
+    expect(mine?.last?.text).toHaveLength(1_200);
+    expect(mine?.next).toEqual({ at: 40, text: "Since then, 0", cut: false });
+    // Its lead has its own words with it, not the person's.
+    await deliver(AGENT, [
+      {
+        type: "account/grant",
+        seq: 3,
+        at: 3,
+        accountId: AGENT,
+        version: 3,
+        grant: null,
+        stopped: null,
+      },
+    ]);
+    const lead = await child(
+      seal({
+        kind: "agent",
+        id: AGENT,
+        login: "mona/mona-bot",
+        owner: A.person,
+        chain: [A.person],
+        credential: { kind: "token", id: "t-agent", expiresAt: null },
+        grantVersion: 3,
+      }),
+    );
+    expect(lead?.withMe).toMatchObject({
+      last: { text: "From the lead", heardAt: null },
+      next: null,
+    });
+
+    // Two seeks, whatever was sent since: one row for each of the two.
+    const rows = await within((raw) => {
+      const m = metered(raw);
+      TimelineSql.selectLastFrom(m.sql, CHILD, A.person, 1_200);
+      TimelineSql.selectFirstTo(m.sql, CHILD, A.person, [20, 0], 1_200);
+      return m.rows().read;
+    });
+    expect(rows).toBeLessThanOrEqual(4);
+  });
+
+  it("reads the same rows for a page with conversations, however much was said since", async () => {
+    const pageAt = async (since: number) => {
+      return await within((sql) => {
+        sql.exec("DELETE FROM timeline_message");
+        for (let i = 0; i < 100; i++) {
+          const id = 2 ** 40 + 30_000 + i;
+          if (ListingSql.select(sql, id) === undefined) {
+            ListingSql.insert(sql, A.person, {
+              accountId: id,
+              login: "mona/w" + String(i),
+              name: "",
+              at: 1,
+            });
+            ListingSql.setChain(sql, A.person, id, [A.person]);
+          }
+          for (let k = 0; k <= since; k++)
+            sql.exec(
+              "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text) VALUES (?, ?, ?, ?, ?, 1, 'user', 2, 'agent', 'words')",
+              String(id) + "." + String(k),
+              id,
+              k === 0 ? "received" : "sent",
+              A.person,
+              10 + k,
+            );
+        }
+        const m = metered(sql);
+        for (let i = 0; i < 100; i++) {
+          const id = 2 ** 40 + 30_000 + i;
+          expect(
+            TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
+          ).toBe(10);
+          TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
+        }
+        return m.rows().read;
+      });
+    };
+    const few = await pageAt(1);
+    const many = await pageAt(100);
+    console.info("with_me rows, 100 agents", { few, many });
+    expect(many).toBeLessThanOrEqual(few + 100);
+    expect(many).toBeLessThanOrEqual(400);
   });
 });

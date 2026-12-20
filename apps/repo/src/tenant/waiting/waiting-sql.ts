@@ -55,6 +55,8 @@ function drop(sql: SqlStorage, repoId: number, number: number | null): void {
 }
 
 type AskedRow = {
+  readonly repoId: number;
+  readonly number: number;
   readonly accountId: number;
   readonly at: number;
 };
@@ -68,7 +70,7 @@ function selectAsked(
 ): AskedRow[] {
   return sql
     .exec<AskedRow>(
-      "SELECT account_id AS accountId, at FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
+      "SELECT repo_id AS repoId, number, account_id AS accountId, at FROM mention_asked WHERE asker_id = ? AND at >= ? LIMIT ?",
       askerId,
       since,
       limit,
@@ -90,6 +92,8 @@ function prune(sql: SqlStorage, cutoff: number, limit: number): number {
 }
 
 type PullRow = {
+  readonly repoId: number;
+  readonly number: number;
   /** The review index's waitingOn, as JSON. */
   readonly waitingOn: string;
   readonly checks: string | null;
@@ -105,7 +109,7 @@ function selectOpenPulls(
 ): PullRow[] {
   return sql
     .exec<PullRow>(
-      "SELECT json_extract(v.pull, '$.waitingOn') AS waitingOn, json_extract(v.pull, '$.checks') AS checks, " +
+      "SELECT v.repo_id AS repoId, v.number, json_extract(v.pull, '$.waitingOn') AS waitingOn, json_extract(v.pull, '$.checks') AS checks, " +
         "q.state AS queue FROM reviews v INDEXED BY reviews_author_open " +
         "LEFT JOIN review_queue q ON q.repo_id = v.repo_id AND q.number = v.number " +
         "WHERE v.author_id = ? AND v.kind = 'pull' AND v.state = 'open' AND v.pull IS NOT NULL " +

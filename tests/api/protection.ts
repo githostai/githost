@@ -1386,7 +1386,9 @@ export async function protection(t: Helpers, c: CollabRepo) {
       const base = await git(work, "rev-parse", "FETCH_HEAD");
       const refused = await push(alice, `${base}:refs/heads/cut/1`);
       expect(
-        refused.includes("protected: creating it is not allowed"),
+        refused.includes(
+          "protected: new branches named cut/* aren't allowed here (use another name, or ask an administrator)",
+        ),
         `push: ${refused}`,
       );
       const made = await call("POST", `${V3}/git/refs`, {

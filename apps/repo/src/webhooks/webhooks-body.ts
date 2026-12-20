@@ -1162,7 +1162,6 @@ function protection(
 ): Shaped {
   const id = num(ev.payload, "id");
   const rule = eventRule(ev.payload["rule"]);
-  // Recorded before events kept the rule.
   if (id === undefined || rule === undefined) return () => null;
   const facts = {
     id,

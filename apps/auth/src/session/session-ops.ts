@@ -5434,7 +5434,14 @@ function keepRest(
   const { sql } = context;
   const before = GoalSql.selectRest(sql, live);
   const same = (of: Session.Rest): string =>
-    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt, of.lookAt]);
+    JSON.stringify([
+      of.as,
+      of.on,
+      of.what.map((w) => [w.on, w.account, w.repoId, w.thing]),
+      of.personOnly,
+      of.wakeAt,
+      of.lookAt,
+    ]);
   if (before !== null && same(before) === same(rest)) return;
   const wake = (wakeAt: number) =>
     ({ type: "session/rested", session: live.id, wakeAt }) as const;

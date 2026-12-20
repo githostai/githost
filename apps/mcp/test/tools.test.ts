@@ -1712,7 +1712,7 @@ function answerFor(s: Sent): Answer {
   if (s.path === "/watches/waiting")
     return {
       status: 200,
-      body: { waiting: false } satisfies Inbox.WatchesWaiting,
+      body: { waiting: null } satisfies Inbox.WatchesWaiting,
     };
   if (s.path.startsWith("/watches"))
     return {
@@ -6193,12 +6193,23 @@ describe("turn_end and turn_rest", () => {
   };
   const until = Date.UTC(2026, 11, 18, 9);
   const facts = [
-    { on: "review", person: true, until: null },
-    { on: "message", person: false, until },
+    {
+      on: "review",
+      person: true,
+      until: null,
+      what: { account: 7, repoId: 8, thing: "pull/9" },
+    },
+    {
+      on: "message",
+      person: false,
+      until,
+      what: { account: 10, repoId: null, thing: null },
+    },
   ];
   const answers = (
     turn: object | null,
     waiting: { status: number; body: unknown },
+    watch: object | null = { repoId: 8, thing: "run/41", until },
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
@@ -6208,13 +6219,13 @@ describe("turn_end and turn_rest", () => {
       s.path === "/waiting" ? waiting : NO_CONTENT,
     inbox: (s: { path: string }) =>
       s.path === "/watches/waiting"
-        ? { status: 200, body: { waiting: true } }
+        ? { status: 200, body: { waiting: watch } }
         : NO_CONTENT,
   });
 
   it("gives the goal with its page and what the agent waits on, and counts a nudge", async () => {
     const w = fakeWorld(
-      answers(goal, { status: 200, body: { waiting: facts } }),
+      answers(goal, { status: 200, body: { waiting: facts, lapsed: null } }),
     );
     const r = await callTool(w, w.accounts.agent.token, "turn_end", {
       nudged: { used_tool: true },
@@ -6229,9 +6240,26 @@ describe("turn_end and turn_rest", () => {
         state: "working",
       },
       waiting: [
-        { on: "review", person: true },
-        { on: "message", person: false, until: "2026-12-18T09:00:00.000Z" },
-        { on: "watch", person: false },
+        {
+          on: "review",
+          person: true,
+          account: 7,
+          repo_id: 8,
+          thing: "pull/9",
+        },
+        {
+          on: "message",
+          person: false,
+          until: "2026-12-18T09:00:00.000Z",
+          account: 10,
+        },
+        {
+          on: "watch",
+          person: false,
+          until: "2026-12-18T09:00:00.000Z",
+          repo_id: 8,
+          thing: "run/41",
+        },
       ],
     });
     const sent = w.repoCalls().filter((s) => s.to !== "directory");
@@ -6243,9 +6271,32 @@ describe("turn_end and turn_rest", () => {
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
   });
 
+  it("with nothing pending, says whose answer never came, by name", async () => {
+    const person = { id: 101, login: "mona" };
+    const world = (waiting: readonly object[]) => {
+      const lapsed = { on: "mention", account: person.id, at: until };
+      const w = fakeWorld(
+        answers(goal, { status: 200, body: { waiting, lapsed } }, null),
+      );
+      return callTool(w, w.accounts.agent.token, "turn_end", {});
+    };
+    const alone = await world([]);
+    expect(at(alone.body, "result", "structuredContent")).toMatchObject({
+      waiting: [],
+      unanswered: {
+        to: person.login,
+        at: "2026-12-18T09:00:00.000Z",
+      },
+    });
+    const beside = await world(facts);
+    expect(
+      at(beside.body, "result", "structuredContent", "unanswered"),
+    ).toBeUndefined();
+  });
+
   it("with no goal, asks the home nothing; with the home failing, fails rather than say nothing is pending", async () => {
     const none = fakeWorld(
-      answers(null, { status: 200, body: { waiting: [] } }),
+      answers(null, { status: 200, body: { waiting: [], lapsed: null } }),
     );
     const r = await callTool(none, none.accounts.agent.token, "turn_end", {});
     expect(at(r.body, "result", "structuredContent")).toEqual({
@@ -6274,6 +6325,7 @@ describe("turn_end and turn_rest", () => {
       version: 3,
       as: "waiting",
       on: ["review", "wake"],
+      what: [{ on: "review", account: 7, repo_id: 8, thing: "pull/9" }],
       person_only: false,
       wake_at: "2026-12-18T09:00:00Z",
       look_at: "2026-12-18T10:00:00Z",
@@ -6289,6 +6341,7 @@ describe("turn_end and turn_rest", () => {
       version: 3,
       as: "waiting",
       on: ["review", "wake"],
+      what: [{ on: "review", account: 7, repoId: 8, thing: "pull/9" }],
       personOnly: false,
       wakeAt: until,
       lookAt: until + 3_600_000,
@@ -6298,6 +6351,7 @@ describe("turn_end and turn_rest", () => {
       { version: 3, as: "idle", on: ["Not a kind!"] },
       { version: 3, as: "idle", wake_at: "soon" },
       { version: 3, as: "waiting", look_at: "in an hour" },
+      { version: 3, as: "waiting", what: [{ account: 7 }] },
     ]) {
       const refused = await callTool(
         w,

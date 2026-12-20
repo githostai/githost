@@ -121,12 +121,18 @@ async function routeSaid(
       // The agent's home, which judged the removal and empties its own after this.
       if (opened?.iss === "repo") {
         const q = url.searchParams;
-        SaidSql.remove(
-          access.context.sql,
-          ref,
-          Parse.id(Number(q.get("agentId")), "agentId"),
-          { by: Parse.id(Number(q.get("by")), "by"), at: now },
-        );
+        const agentId = Parse.id(Number(q.get("agentId")), "agentId");
+        const at = Parse.id(Number(q.get("saidAt")), "saidAt");
+        const removed = { by: Parse.id(Number(q.get("by")), "by"), at: now };
+        const { sql, storage } = access.context;
+        storage.transactionSync(() => {
+          SaidSql.remove(sql, ref, agentId, removed);
+          SaidSql.removeRestored(
+            sql,
+            { homeId: ref.homeId, agentId, at },
+            removed,
+          );
+        });
       } else await SaidOps.remove(access, ref, now);
       return noContent();
     }

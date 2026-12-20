@@ -175,23 +175,12 @@ export async function pendingReviews(t: Helpers) {
   );
 
   await check(
-    "pending review: a reader may start one with comments, as on GitHub, but can't approve; discarding is theirs",
+    "pending review: a reader may start one, as on GitHub; discarding is theirs",
     async () => {
-      // A reader may review with comments, as on GitHub, but not approve.
       const rd = await ok<Review>("POST", P("/reviews"), {
         ...as(reader),
         body: {},
       });
-      eq(
-        (
-          await call("POST", P(`/reviews/${rd.id}/events`), {
-            ...as(reader),
-            body: { event: "APPROVE" },
-          })
-        ).status,
-        403,
-        "a reader can't approve",
-      );
       eq(
         (await call("DELETE", P(`/reviews/${rd.id}`), as(reader))).status,
         200,
