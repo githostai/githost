@@ -46,7 +46,10 @@ const label = `${f.name} of “${r.title}”`;
   document.addEventListener("toggle", (e) => {
     const list = listOf(e.target);
     if (list === null || !(e instanceof ToggleEvent)) return;
-    if (e.newState === "open") boxes(list)[0]?.focus();
+    if (e.newState === "open") {
+      // By the table's keys it's focused already, and may have moved on: `toggle` comes a moment later.
+      if (!list.contains(document.activeElement)) boxes(list)[0]?.focus();
+    }
     else if (boxes(list).some((b) => b.checked !== b.defaultChecked)) list.closest("form")?.requestSubmit();
   }, true);
   document.addEventListener("keydown", (e) => {

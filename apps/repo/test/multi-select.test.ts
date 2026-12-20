@@ -186,6 +186,7 @@ describe("a multi-select field", () => {
       ["No Areas", 1],
       ["Web", 2],
       ["API", 2],
+      ["Docs", 0],
     ]);
     const found = async (filter: string): Promise<number> =>
       (await grid("?filter=" + encodeURIComponent(filter))).total;
@@ -266,8 +267,8 @@ describe("the migration that makes room for it", () => {
           ProjectsSql.migrations.filter((m) => m.version < 22),
         );
         sql.exec(
-          "INSERT INTO items (item_id, content_type, facts, position, creator, created_at, updated_at) " +
-            "VALUES (1, 'DraftIssue', '{}', 1, '{}', 1, 1), (2, 'DraftIssue', '{}', 2, '{}', 1, 1)",
+          "INSERT INTO items (item_id, content_type, facts, title, position, creator, created_at, updated_at) " +
+            "VALUES (1, 'DraftIssue', '{}', 'One', 1, '{}', 1, 1), (2, 'DraftIssue', '{}', 'Two', 2, '{}', 1, 1)",
         );
         sql.exec(
           "INSERT INTO fields (field_id, name, name_lc, data_type, position, created_at, updated_at) " +

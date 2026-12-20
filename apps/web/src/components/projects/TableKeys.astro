@@ -263,6 +263,8 @@
       const list = cell.querySelector<HTMLElement>("[data-pj-multi] [popover]");
       if (list !== null) {
         list.showPopover();
+        // At once, so the next key pressed is the list's.
+        list.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus();
         return true;
       }
       const other = cell.querySelector<HTMLElement>("a, button, input[type=checkbox]");
