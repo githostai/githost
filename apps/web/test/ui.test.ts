@@ -641,20 +641,15 @@ void describe("server rendering", () => {
     assert.match(may, /and can change code there/);
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
-    // With the form open, its Save is the page's one primary button: the message box's Send goes quiet.
+    // With the form open, its Save is the page's one loud button: the form awaits an answer, so
+    // button.css draws the message box's Send as an ordinary one (docs/contributing/ui.md).
     const open = await (await get("/agents/ada/builder-1?starts=1")).text();
     assert.match(
       open,
       /class="btn btn-primary"[^>]*name="action" value="starts"|name="action" value="starts"[^>]*class="btn btn-primary"/,
     );
-    assert.doesNotMatch(
-      open,
-      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
-    );
-    assert.match(
-      page,
-      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
-    );
+    assert.match(open, /<form id="starts"[^>]*data-awaits/);
+    assert.doesNotMatch(page, /<form id="starts"/);
     assert.match(may, /Can read and change contents\./);
     assert.match(
       may,

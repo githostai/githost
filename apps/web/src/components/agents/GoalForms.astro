@@ -75,7 +75,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       return (
         <details class="gf-open" open={missing}>
           <summary class="btn btn-sm">{verdict === "done" ? "Done…" : "Not yet…"}<span class="sr-only">: {shown}'s goal</span></summary>
-          <form class="gf-form" method="post" action={action}>
+          <form class="gf-form" method="post" action={action} data-awaits>
             <input type="hidden" name="action" value="goal-call" />
             <input type="hidden" name="agent" value={agentId} />
             <input type="hidden" name="login" value={login} />
@@ -93,7 +93,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
 ) : mayChange && (
   <details class:list={["gf-open gf-set", { "gf-cancels": cancel !== undefined }]} open={changing}>
     <summary class="btn btn-sm">{next ? "Set its next goal…" : "Change goal…"}</summary>
-    <form class="gf-form" method="post" action={action}>
+    <form class="gf-form" method="post" action={action} data-awaits>
       <input type="hidden" name="action" value="goal-set" />
       <input type="hidden" name="agent" value={agentId} />
       <input type="hidden" name="login" value={login} />

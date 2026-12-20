@@ -58,7 +58,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
   )}
   {starts !== null && form && (
     <li>
-      <form id="starts" method="post" action={change.page} aria-labelledby="starts-h">
+      <form id="starts" method="post" action={change.page} aria-labelledby="starts-h" data-awaits>
         <input type="hidden" name="version" value={String(may?.version)} />
         {change.running && <input type="hidden" name="running" value="1" />}
         <div class="set-body">
