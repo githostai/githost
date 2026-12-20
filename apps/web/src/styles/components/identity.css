@@ -144,9 +144,7 @@
   color: transparent;
 }
 .mark.critter.square {
-  border-radius: calc(
-    var(--size) * 0.24
-  ); /* spacing: a corner on one line of text or a mark, too small for a control's */
+  border-radius: calc(var(--size) * 0.24); /* spacing: a corner on one line of text or a mark, too small for a control's */
 } /* spacing: the kit's slab (rx 24 of 100) */
 .mark.critter svg {
   position: absolute;

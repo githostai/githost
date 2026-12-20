@@ -3,70 +3,21 @@
 /* Where nothing hovers (a touch screen) or the window is narrow, it's a quiet icon at the end of its
    line, always shown, its words in its label and title: four tasks don't carry four rows of
    "Convert to sub-issue" (githost#388). Its target stays 24px, WCAG's minimum. */
-form.convert {
-  display: inline-block;
-  vertical-align: middle;
-  margin-inline-start: var(--space-pair);
-}
-form.convert .convert-b {
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  padding: 0;
-  min-width: 24px;
-  min-height: 24px;
-  justify-content: center;
-} /* spacing: WCAG 2.2's 24px target */
-form.convert .convert-t {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-/* With a fine pointer in a window of 40rem and more, it follows its line's text, out of the flow,
+form.convert { display: inline-block; vertical-align: middle; margin-inline-start: var(--space-pair); }
+form.convert .convert-b { font-size: var(--text-sm); color: var(--fg-muted); padding: 0; min-width: 24px; min-height: 24px; justify-content: center; } /* spacing: WCAG 2.2's 24px target */
+form.convert .convert-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* With a fine pointer in a window of 40rem and more, it follows its line's text, out of the flow,
      so showing it moves nothing: the form is a zero-width box right after the text, and the button
      hangs from it over padding the line keeps for it, and says its words. In a narrower window that
      room would cost the text too much, so it's the icon there, always shown, as on touch. */
-@media (hover: hover) and (pointer: fine) and (width >= 40rem) {
-  li:has(> form.convert) {
-    padding-inline-end: 11rem;
-  } /* spacing: room for the control set over it */
-  li > form.convert {
-    display: inline-block;
-    position: relative;
-    inline-size: 0;
-    block-size: 1lh;
-    vertical-align: top;
-    margin-inline-start: 0;
-  }
-  li > form.convert .convert-i {
-    display: none;
-  }
-  li > form.convert .convert-t {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-  }
-  /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
+  @media (hover: hover) and (pointer: fine) and (width >= 40rem) {
+    li:has(> form.convert) { padding-inline-end: 11rem; } /* spacing: room for the control set over it */
+    li > form.convert { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; margin-inline-start: 0; }
+    li > form.convert .convert-i { display: none; }
+    li > form.convert .convert-t { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+    /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
        one line tall with its ring inside it, so the ring keeps clear of the line above too. */
-  li > form.convert .convert-b {
-    position: absolute;
-    inset-inline-start: 0;
-    margin-inline-start: var(--space-inline);
-    top: 50%;
-    translate: 0 -50%;
-    white-space: nowrap;
-    padding-inline: var(--space-pair);
-    min-height: 1lh;
-    --focus-offset: -2px;
+    li > form.convert .convert-b { position: absolute; inset-inline-start: 0; margin-inline-start: var(--space-inline); top: 50%; translate: 0 -50%; white-space: nowrap; padding-inline: var(--space-pair); min-height: 1lh; --focus-offset: -2px; }
+    li:not(:hover):not(:focus-within) > form.convert { opacity: 0; }
+    li:not(:hover):not(:focus-within) > form.convert .convert-b { pointer-events: none; }
   }
-  li:not(:hover):not(:focus-within) > form.convert {
-    opacity: 0;
-  }
-  li:not(:hover):not(:focus-within) > form.convert .convert-b {
-    pointer-events: none;
-  }
-}
