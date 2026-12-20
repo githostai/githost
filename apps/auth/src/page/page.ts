@@ -39,6 +39,8 @@ interface PageView {
 interface PageMay {
   /** PUT /goal. */
   readonly goal: boolean;
+  /** PATCH / with a bio, what it's for: the agent itself and its organization's owners too. */
+  readonly bio: boolean;
   /** POST /session: for an agent, with agents: write on its grant too. */
   readonly start: boolean;
   /** POST /session/wake. */

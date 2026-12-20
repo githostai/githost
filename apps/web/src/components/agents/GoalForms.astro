@@ -74,7 +74,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       const missing = called === "no-reason" && acted?.verdict === verdict;
       return (
         <details class="gf-open" open={missing}>
-          <summary class:list={["btn btn-sm", { "btn-primary": mine && verdict === "done" }]}>{verdict === "done" ? "Done…" : "Not yet…"}<span class="sr-only">: {shown}'s goal</span></summary>
+          <summary class="btn btn-sm">{verdict === "done" ? "Done…" : "Not yet…"}<span class="sr-only">: {shown}'s goal</span></summary>
           <form class="gf-form" method="post" action={action}>
             <input type="hidden" name="action" value="goal-call" />
             <input type="hidden" name="agent" value={agentId} />
