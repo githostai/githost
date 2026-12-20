@@ -110,6 +110,7 @@ const WHY: Readonly<Record<string, string>> = {
   "start-undone": "as its start was undone",
   "project-made": "as its creator made the Project",
   "project-creator": "as the Project's creator",
+  "withdrawn-above": "as access above it was taken back",
 };
 
 /** A role as people say it: "write" is Write. */
@@ -294,6 +295,8 @@ function changesOf(
       .filter((k) => !whole || (k !== "role" && k !== "base"))
       // Its sentence says an agent retired or was revoked, and the entry when.
       .filter((k) => what !== "agent" || !ENDINGS.some((e) => e.field === k))
+      // A team membership's sentence says it was given or taken: "member" adds nothing.
+      .filter((k) => what !== "team-member" || k !== "member")
       // A rule's branches are in its sentence.
       .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
       .map((k) => ({
