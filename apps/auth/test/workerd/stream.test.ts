@@ -8,6 +8,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { GRANT_RETRY_CAP_MS } from "../../src/stream/stream-ops.ts";
+import * as StreamSql from "../../src/stream/stream-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -194,6 +195,56 @@ describe("the Account stream", () => {
     await onTenant("deliverFails", 0);
     await runQueuedDelivery();
     expect(await heldEvents()).toBe(0);
+  });
+
+  it("backs off from a home stuck at an event, and carries the newest grant past a backlog", async () => {
+    const f = AGENTS_FIXTURES.narrowGrant;
+    await makeWorld(f);
+    await onTenant("stuckAt", 4);
+    // It answers, and takes nothing: the narrowing didn't reach it, so it isn't said to have.
+    expect((await send(f)).status).toBe(503);
+    expect(await heldEvents()).toBe(1);
+    const before = Date.now();
+    await runQueuedDelivery();
+    expect((await queuedDue()) - before).toBeGreaterThan(1_000);
+    // The grant is in the delivery itself, so nothing goes besides.
+    const last = async (): Promise<unknown> =>
+      (await sentTo(env.TenantDomain, "t" + ACCOUNTS.person))
+        .filter((s) => s.path === "/replication/deliver")
+        .at(-1)?.body;
+    expect(await last()).not.toHaveProperty("ahead");
+    // 120 events on, with the newest grant the last of them: one delivery takes 100.
+    await runInDurableObject(stubOf("agent"), (_instance, state) => {
+      const { sql } = state.storage;
+      for (let i = 0; i < 119; i++)
+        StreamSql.appendEvent(
+          sql,
+          { type: "account/profile", accountId: ACCOUNTS.agent, name: "K" },
+          0,
+        );
+      StreamSql.appendEvent(
+        sql,
+        {
+          type: "account/grant",
+          accountId: ACCOUNTS.agent,
+          version: 2,
+          grant: null,
+          stopped: { at: 1, by: "mona" },
+        },
+        0,
+      );
+    });
+    await runQueuedDelivery();
+    expect(await last()).toMatchObject({
+      events: { length: 100 },
+      ahead: { seq: 124, version: 2, stopped: { by: "mona" } },
+    });
+    // Unstuck, all of it goes, in order.
+    await onTenant("stuckAt", 1_000);
+    await runQueuedDelivery();
+    await runQueuedDelivery();
+    expect(await heldEvents()).toBe(0);
+    expect(await last()).not.toHaveProperty("ahead");
   });
 
   it("catches up when the home asks to resend from past what it holds", async () => {

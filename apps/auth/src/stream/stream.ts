@@ -19,9 +19,14 @@ interface StreamCursor {
   readonly lastSeq: number;
   readonly acked: number;
   readonly dueAt: number | null;
+  /** The newest grant recorded, whether or not it was acked; null when none has been since it was kept. */
+  readonly grantSeq: number | null;
 }
 
-/** How one delivery went: all acked, more to send, or the call failed (it stays queued). */
+/**
+ * How one delivery went: all acked, more to send, or the call failed or the home took none of it (it
+ * stays queued, and is tried again later).
+ */
 type StreamDelivered = "done" | "more" | "failed";
 
 export type {

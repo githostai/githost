@@ -18,7 +18,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
-import { isNoGrant, storedGrant } from "./reach-grant.ts";
+import { isNoGrant, lastInTurn, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
 
 /** Rows one cascade step looks at: each agent below has a row or two here, so about a page of agents. */
@@ -1313,7 +1313,10 @@ async function copyStep(
       );
     return;
   }
-  const limits = storedGrant(grant.limits);
+  // What it's given follows its grants in turn: one heard early is only a cap (ReachOps.narrowTo).
+  const inTurn = ReachSql.selectInTurn(sql, m.agentId);
+  const limits =
+    inTurn === undefined ? storedGrant(grant.limits) : lastInTurn(inTurn);
   // No grant, or one that names no repositories, copies nothing; a readable one narrows it.
   if (limits === undefined) return;
   const repos: CopyRepos =

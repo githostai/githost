@@ -74,7 +74,8 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // A delivery (repo's ingest), answered as the Tenant does: a batch that follows on the stream's
     // last ack is applied whole; one that doesn't is answered with where to resend from. A test may
     // make the next delivery fail (deliverFails: true, or how many), with a Retry-After
-    // (deliverRetryAfter, seconds), or move the stream's ack (ackOf).
+    // (deliverRetryAfter, seconds), move the stream's ack (ackOf), or have it stuck at a seq
+    // (stuckAt): what's before it is acked, and nothing from it on.
     if (request.method === "POST" && url.pathname === "/replication/deliver") {
       const fails = await this.ctx.storage.get<boolean | number>(
         "deliverFails",
@@ -108,7 +109,10 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const acked = (await this.ctx.storage.get<number>(key)) ?? 0;
       if (seqs[0] !== acked + 1)
         return Response.json({ resendFrom: acked + 1 });
-      const last = seqs.at(-1) ?? acked;
+      const stuckAt =
+        (await this.ctx.storage.get<number>("stuckAt")) ??
+        Number.POSITIVE_INFINITY;
+      const last = seqs.filter((s) => s < stuckAt).at(-1) ?? acked;
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }

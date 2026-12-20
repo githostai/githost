@@ -565,6 +565,11 @@ interface DeliverBody {
   readonly stream: StreamRef;
   /** In seq order, not necessarily contiguous: each past the Tenant's last ack is applied, the rest skipped. */
   readonly events: readonly StreamEvent[];
+  /**
+   * An agent's newest grant, where a backlog keeps it out of `events`: what it takes away applies now,
+   * and the rest in its turn (ingest-ops.ts narrowAhead).
+   */
+  readonly ahead?: StreamEvent | undefined;
 }
 
 /**

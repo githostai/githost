@@ -2497,6 +2497,243 @@ describe("agents' grants", () => {
     });
   });
 
+  describe("a stream stuck before an agent's grant", () => {
+    const stream = { kind: "account" as const, id: A.agent };
+    const two = [REPOS.personRepo, 999_001];
+    const stop: Reach.AgentStop = { at: 5, by: "mona" };
+    const unknown = (seq: number): Unreadable => ({
+      type: "repo/from-a-newer-deploy",
+      seq,
+      at: 0,
+    });
+    const chain: Ingest.StreamEvent = {
+      type: "account/chain",
+      seq: 3,
+      at: 0,
+      accountId: A.agent,
+      chain: [A.person],
+    };
+    const post = async (body: object): Promise<number> => {
+      const res = await call(
+        tenantName("person"),
+        "POST",
+        "/replication/deliver",
+        auth("replication"),
+        { stream, ...body },
+      );
+      await res.text();
+      return res.status;
+    };
+
+    it("takes away what a later grant takes, and gives what it adds only in its turn", async () => {
+      const t = tenantName("person");
+      // Held: contents write and issues read, on every repository's agent/*. Next: contents read, pull
+      // requests besides, on two, and on bot/** in place of agent/*: no branch both allow.
+      const next: Reach.AgentGrant = {
+        ...AGENT_GRANT,
+        scopes: { contents: "read", pull_requests: "write" },
+        repos: two,
+        refs: ["refs/heads/bot/**"],
+      };
+      expect(
+        await deliver(t, stream, [
+          unknown(3),
+          grantEvent(4, A.agent, 4, next, stop),
+        ]),
+      ).toEqual({ acked: 2, refused: [] });
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 4,
+        grant: { ...next, scopes: { contents: "read" }, refs: [] },
+        stopped: stop,
+      });
+      // Lifted and given everything, still behind it: nothing is given back.
+      await deliver(t, stream, [
+        unknown(3),
+        grantEvent(4, A.agent, 4, next, stop),
+        grantEvent(5, A.agent, 5, null),
+      ]);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: { scopes: { contents: "read" }, repos: two },
+        stopped: stop,
+      });
+      // Its turn comes: each applies in order, and the newest stands whole.
+      expect(
+        await deliver(t, stream, [
+          { ...chain, seq: 3 },
+          grantEvent(4, A.agent, 4, next, stop),
+          grantEvent(5, A.agent, 5, null),
+        ]),
+      ).toEqual({ acked: 5, refused: [] });
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: null,
+        stopped: null,
+      });
+    });
+
+    it("hears one carried past the batch's end, and one behind an event that throws", async () => {
+      const t = tenantName("person");
+      const none: Reach.AgentGrant = {
+        scopes: {},
+        repos: [],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      const sql = (q: string) =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(q);
+          },
+        );
+      await sql(
+        "CREATE TRIGGER refuse_chain BEFORE UPDATE OF chain ON accounts " +
+          "BEGIN SELECT RAISE(ABORT, 'no chains'); END",
+      );
+      expect(
+        await post({
+          events: [chain, grantEvent(4, A.agent, 4, null, stop)],
+        }),
+      ).toBeGreaterThanOrEqual(500);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 4,
+        stopped: stop,
+      });
+      // Revoked since, past what one batch takes.
+      expect(
+        await post({
+          events: [chain],
+          ahead: grantEvent(150, A.agent, 9, none),
+        }),
+      ).toBeGreaterThanOrEqual(500);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 9,
+        grant: none,
+      });
+      await sql("DROP TRIGGER refuse_chain");
+    });
+
+    it("ends and stops for good what an end or a stop did, though a newer grant was heard before its turn", async () => {
+      const t = tenantName("person");
+      const repoId = REPOS.personRepo + 900;
+      const makes: Reach.AgentGrant = {
+        ...AGENT_GRANT,
+        repos: [REPOS.personRepo],
+        makesRepos: true,
+      };
+      const none: Reach.AgentGrant = {
+        ...makes,
+        scopes: {},
+        repos: [],
+        makesRepos: false,
+      };
+      const row = () =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, state: DurableObjectState) => ({
+            held: ReachSql.selectGrant(state.storage.sql, A.agent),
+            made: ReachSql.selectMadeRepos(state.storage.sql, A.agent),
+          }),
+        );
+      await deliver(t, stream, [grantEvent(3, A.agent, 3, makes)]);
+      await deliver(t, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "made",
+          ownerId: A.person,
+          visibility: "private",
+        },
+        {
+          type: "repo/made",
+          seq: 2,
+          at: 0,
+          repoId,
+          makers: [A.agent, A.person],
+          cause: null,
+        },
+      ]);
+      expect((await row()).made).toEqual([repoId]);
+      // Revoked, then restored: a home stuck before both hears them together.
+      const revoked = { ...grantEvent(5, A.agent, 4, none), at: 4_000 };
+      const restored = { ...grantEvent(6, A.agent, 5, makes), at: 5_000 };
+      await deliver(t, stream, [unknown(4), revoked, restored]);
+      expect((await row()).held).toMatchObject({ version: 5, endedAt: null });
+      // The end's turn, with its restore still to come: what it made is gone from what it may reach.
+      await deliver(t, stream, [{ ...chain, seq: 4 }, revoked]);
+      expect(await row()).toMatchObject({
+        held: { version: 5, endedAt: 4_000, resumedAt: 4_000 },
+        made: [],
+      });
+      expect(await grants(t, A.agent)).toMatchObject({
+        grant: { repos: [REPOS.personRepo] },
+      });
+      await deliver(t, stream, [restored]);
+      expect(await row()).toMatchObject({
+        held: { version: 5, endedAt: 4_000, resumedAt: 4_000 },
+        made: [],
+      });
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: makes,
+        stopped: null,
+      });
+      // Stopped, then lifted, the same way: what it had going stays off, and what it has stays its own.
+      const stopped = { ...grantEvent(8, A.agent, 6, makes, stop), at: 6_000 };
+      const lifted = { ...grantEvent(9, A.agent, 7, makes), at: 7_000 };
+      await deliver(t, stream, [unknown(7), stopped, lifted]);
+      await deliver(t, stream, [{ ...chain, seq: 7 }, stopped, lifted]);
+      expect((await row()).held).toMatchObject({
+        version: 7,
+        stopped: null,
+        stoppedBy: stop.by,
+        endedAt: 4_000,
+        resumedAt: 6_000,
+      });
+    });
+
+    it("denies one whose later grant can't be read or shares no repository with the one held", async () => {
+      const t = tenantName("person");
+      const only = (id: number): Reach.AgentGrant => ({
+        ...AGENT_GRANT,
+        repos: [id],
+      });
+      const refused = async () =>
+        (
+          await call(
+            t,
+            "GET",
+            "/reach/grants/" + String(A.agent),
+            repoSvc("authorize"),
+          )
+        ).json();
+      await deliver(t, stream, [grantEvent(3, A.agent, 4, only(999_001))]);
+      await deliver(t, stream, [
+        unknown(4),
+        grantEvent(5, A.agent, 5, only(999_002)),
+      ]);
+      const denied = await refused();
+      await deliver(t, stream, [
+        { ...chain, seq: 4 },
+        grantEvent(5, A.agent, 5, only(999_002)),
+      ]);
+      expect(await grants(t, A.agent)).toMatchObject({
+        version: 5,
+        grant: only(999_002),
+      });
+      await deliver(t, stream, [
+        unknown(6),
+        { type: "account/grant", seq: 7, at: 0 },
+      ]);
+      expect(await refused()).toEqual(denied);
+    });
+  });
+
   it("keeps the newest grant an agent's home was told, never an older one", async () => {
     const t = tenantName("person");
     const narrower: Reach.AgentGrant = {
@@ -16413,6 +16650,7 @@ describe("the record of who was given access", () => {
             stoppedBy: null,
             resumedAt: null,
             endedAt: null,
+            inTurn: null,
           });
         }
       },

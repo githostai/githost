@@ -27,7 +27,13 @@ import type * as Tenant from "../tenant.ts";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../audit-acts.ts";
 import * as ViewsOps from "../views/views-ops.ts";
-import { isCutOff, isNoGrant, storedGrant } from "./reach-grant.ts";
+import {
+  isCutOff,
+  isNoGrant,
+  lastInTurn,
+  narrowerOf,
+  storedGrant,
+} from "./reach-grant.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as MadeOps from "./made-ops.ts";
@@ -316,7 +322,7 @@ function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
 
 /**
  * An agent's grant, as its Account's stream delivered it: kept, with when the agent began again if
- * this ends a stop or a revocation. An older version than the one held changes nothing.
+ * this ends a stop or a revocation. An older version than the one held changes nothing: false.
  */
 function putGrant(
   context: Tenant.Context,
@@ -325,14 +331,20 @@ function putGrant(
     readonly version: number;
     readonly grant: AgentGrant | null | "unreadable";
     readonly stopped: AgentStop | null;
+    /** Heard before its turn: the last one that came in turn, as ReachSql.selectInTurn has it. */
+    readonly inTurn?: string | undefined;
   },
   now: number,
-): void {
+): boolean {
   const { sql } = context;
   const { version, stopped } = next;
   const old = ReachSql.selectGrant(sql, accountId);
-  // A grant that replaces one: the repositories here that hold the old one forget it.
-  if (old !== undefined && version > old.version)
+  const inTurn = ReachSql.selectInTurn(sql, accountId);
+  // A grant that replaces one, or a cap whose turn has come: the repositories here forget what they hold.
+  if (
+    old !== undefined &&
+    (version > old.version || (version === old.version && inTurn !== undefined))
+  )
     ReachAskersOps.changed(context);
   const wasCutOff =
     old !== undefined &&
@@ -370,18 +382,158 @@ function putGrant(
     resumedAt: began ? now : (old?.resumedAt ?? null),
     // Revoked or retired: what it was given until now isn't its again if it's restored.
     endedAt: ended ? now : null,
+    inTurn: next.inTurn ?? null,
   });
-  // An organization's agent's rows follow its grant until grants go (MECHANISMS.md §2).
-  const was = old === undefined ? undefined : storedGrant(old.limits);
-  // With what it made (withMade), as its stored limits count it.
-  const is = storedGrant(limits);
+  // An organization's agent's rows follow its grants in turn, until grants go (MECHANISMS.md §2). One
+  // heard early is only a cap, so what it adds is given in its turn, at the same version.
   if (
+    next.inTurn === undefined &&
     old !== undefined &&
-    version > old.version &&
-    next.grant !== "unreadable" &&
-    is !== undefined
+    !stale &&
+    (version > old.version || inTurn !== undefined)
   )
-    AccessSetOps.regranted(context, accountId, was, is, now);
+    followed(
+      context,
+      accountId,
+      inTurn === undefined ? storedGrant(old.limits) : lastInTurn(inTurn),
+      next.grant,
+      now,
+    );
+  return !stale;
+}
+
+/**
+ * In its turn, what an organization's agent is given here follows its grant `is` from `was`, the one
+ * before it, each with what the agent made (withMade), which its rows have already.
+ */
+function followed(
+  context: Tenant.Context,
+  accountId: number,
+  was: AgentGrant | null | undefined,
+  is: AgentGrant | null | "unreadable",
+  now: number,
+): void {
+  if (is === "unreadable") return;
+  const made = (grant: AgentGrant): AgentGrant =>
+    MadeRepos.withMade(context.sql, accountId, grant);
+  AccessSetOps.regranted(
+    context,
+    accountId,
+    was === undefined || was === null ? was : made(was),
+    is === null ? null : made(is),
+    now,
+  );
+}
+
+/**
+ * A grant whose turn came after a newer one was heard early (narrowTo). The newer one stands. What the
+ * agent is given follows this one all the same, as the stream's order has it, under the newer one's cap.
+ * And it still does what can't be undone: an end forgets what the agent made and was given until then, and
+ * a stop or an end keeps off what it had set going. As of the event, not now, so what it's given or
+ * does since it was restored stays. Only for an event in its turn: a replay would undo what came after.
+ *
+ * Two edges, both only while the home was behind. A repository the agent made once restored is forgotten
+ * too, since nothing kept says when it was made; its grant or a person can give it back. A role given
+ * between the end and the home hearing of it stays: it was given to an agent already ended, on purpose.
+ */
+function overtaken(
+  context: Tenant.Context,
+  accountId: number,
+  was: {
+    readonly at: number;
+    readonly grant: AgentGrant | null | "unreadable";
+    readonly stopped: AgentStop | null;
+  },
+  now: number,
+): void {
+  const { grant, stopped } = was;
+  const { sql } = context;
+  const inTurn = ReachSql.selectInTurn(sql, accountId);
+  if (inTurn !== undefined) {
+    followed(context, accountId, lastInTurn(inTurn), grant, now);
+    ReachSql.setInTurn(sql, accountId, JSON.stringify(grant));
+  }
+  if (!isCutOff({ grant: grant === "unreadable" ? undefined : grant, stopped }))
+    return;
+  const ended = grant !== null && grant !== "unreadable" && isNoGrant(grant);
+  if (ended) {
+    AuditActs.following(context, now, "agent-ended", () =>
+      ReachSql.deleteMadeRepos(sql, accountId),
+    );
+    MadeRepos.joined(sql, accountId);
+  }
+  ReachSql.putOvertaken(sql, accountId, {
+    at: was.at,
+    ended,
+    stoppedBy: stopped?.by ?? null,
+  });
+  // Held by the repositories too: what's going there is judged by when it began again.
+  ReachAskersOps.changed(context);
+}
+
+/**
+ * What both grants allow here (narrowerOf). An organization's agent with no grant has the least of any,
+ * what members read (AccessSetOps.grantCap), so beside one that has a grant it's that grant, to read.
+ */
+function narrower(
+  context: Tenant.Context,
+  a: AgentGrant | null,
+  b: AgentGrant | null,
+): AgentGrant | null | "unreadable" {
+  const both = narrowerOf(a, b);
+  if (
+    context.entity.kind !== "Organization" ||
+    (a === null) === (b === null) ||
+    both === null ||
+    both === "unreadable" ||
+    isNoGrant(both)
+  )
+    return both;
+  if (AccessSetOps.grantCap(context, null) === 0) return "unreadable";
+  return {
+    ...both,
+    scopes: Object.fromEntries(
+      Object.keys(both.scopes).map((name) => [name, "read"] as const),
+    ),
+    makesRepos: false,
+  };
+}
+
+/**
+ * A grant heard before its turn (ingest's narrowAhead): what it takes away, at its version, and
+ * nothing it adds. No more than the one held, whoever lifts a stop included, until its turn comes and
+ * puts it whole at the same version. Nothing for an agent with none here, which is refused already,
+ * or for a version held.
+ */
+function narrowTo(
+  context: Tenant.Context,
+  accountId: number,
+  next: {
+    readonly version: number;
+    readonly grant: AgentGrant | null | "unreadable";
+    readonly stopped: AgentStop | null;
+  },
+  now: number,
+): void {
+  const held = ReachSql.selectGrant(context.sql, accountId);
+  if (held === undefined || next.version <= held.version) return;
+  // As auth gave it, so what the agent made stays apart (made-repos.ts) and an end can take it back.
+  const given = ReachSql.selectGiven(context.sql, accountId) ?? null;
+  const had = storedGrant(given);
+  putGrant(
+    context,
+    accountId,
+    {
+      version: next.version,
+      grant:
+        had === undefined || next.grant === "unreadable"
+          ? "unreadable"
+          : narrower(context, had, next.grant),
+      stopped: next.stopped ?? held.stopped,
+      inTurn: ReachSql.selectInTurn(context.sql, accountId) ?? given ?? "null",
+    },
+    now,
+  );
 }
 
 /**
@@ -3355,6 +3507,8 @@ async function accept(
 export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
 export {
   judgedRank,
+  narrowTo,
+  overtaken,
   putGrant,
   retired,
   revoked,

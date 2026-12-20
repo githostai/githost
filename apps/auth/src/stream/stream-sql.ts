@@ -4,11 +4,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type { Ingest } from "@githost/repo/tenant";
 import migration0001 from "../../migrations/stream/0001-initial.sql";
+import migration0002 from "../../migrations/stream/0002-grant-seq.sql";
 import * as Stream from "./stream.ts";
 
 /** The stream aspect's migrations, spread into the Domain's list. Append only. */
 const streamMigrations: readonly Migration[] = [
   { aspect: "stream", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "stream", version: 2, name: "grant-seq", sql: migration0002 },
 ];
 
 function selectCursor(sql: SqlStorage): Stream.Cursor {
@@ -17,16 +19,24 @@ function selectCursor(sql: SqlStorage): Stream.Cursor {
       lastSeq: number;
       acked: number;
       dueAt: number | null;
-    }>("SELECT lastSeq, acked, dueAt FROM StreamCursor WHERE id = 1")
+      grantSeq: number | null;
+    }>("SELECT lastSeq, acked, dueAt, grantSeq FROM StreamCursor WHERE id = 1")
     .one();
-  return { lastSeq: row.lastSeq, acked: row.acked, dueAt: row.dueAt };
+  return {
+    lastSeq: row.lastSeq,
+    acked: row.acked,
+    dueAt: row.dueAt,
+    grantSeq: row.grantSeq,
+  };
 }
 
 /** Number `fact` and keep it: its seq. */
 function appendEvent(sql: SqlStorage, fact: Stream.Fact, at: number): number {
   const { lastSeq } = sql
     .exec<{ lastSeq: number }>(
-      "UPDATE StreamCursor SET lastSeq = lastSeq + 1 WHERE id = 1 RETURNING lastSeq",
+      "UPDATE StreamCursor SET lastSeq = lastSeq + 1" +
+        (fact.type === "account/grant" ? ", grantSeq = lastSeq + 1" : "") +
+        " WHERE id = 1 RETURNING lastSeq",
     )
     .one();
   sql
@@ -49,6 +59,17 @@ function selectPending(sql: SqlStorage, acked: number): Ingest.AccountEvent[] {
     )
     .toArray()
     .map((row) => parseEvent(row.event));
+}
+
+/** One event still held, by its seq; undefined once it's acked. */
+function selectEvent(
+  sql: SqlStorage,
+  seq: number,
+): Ingest.AccountEvent | undefined {
+  const row = sql
+    .exec<{ event: string }>("SELECT event FROM StreamEvent WHERE seq = ?", seq)
+    .toArray()[0];
+  return row === undefined ? undefined : parseEvent(row.event);
 }
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<Ingest.AccountEvent["type"]>([
@@ -126,6 +147,7 @@ export {
   ackThrough,
   appendEvent,
   selectCursor,
+  selectEvent,
   selectOldestSeq,
   selectPending,
   setDue,

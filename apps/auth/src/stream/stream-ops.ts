@@ -8,6 +8,10 @@
 // Interleaving: delivery awaits the Tenant. Another request may record meanwhile, or deliver the
 // same events; the cursor only moves forward (ackThrough), and the Tenant answers a batch that
 // doesn't follow on with where to resend from, so overlap costs a call and nothing else.
+//
+// An event the home can't apply holds up what's behind it, and a grant that takes access away mustn't
+// wait for that. So every delivery has the newest grant: in its place, or besides (`ahead`) where a
+// backlog keeps it out. The home applies only what it takes away until its turn comes.
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -70,7 +74,13 @@ async function tryDelivery(
   });
   if (before.acked >= before.lastSeq) return done("done");
   const events = StreamSql.selectPending(sql, before.acked);
-  const carriesGrant = events.some((e) => e.type === "account/grant");
+  const last = events.at(-1)?.seq ?? before.acked;
+  const ahead =
+    before.grantSeq !== null && before.grantSeq > last
+      ? StreamSql.selectEvent(sql, before.grantSeq)
+      : undefined;
+  const carriesGrant =
+    ahead !== undefined || events.some((e) => e.type === "account/grant");
   let answer: TenantClient.Ingest.DeliverAnswer;
   try {
     const token = await signService({
@@ -83,7 +93,11 @@ async function tryDelivery(
     answer = await TenantClient.deliver(
       { TenantDomain: env.TenantDomain, token },
       { tenantId: homeOf(entity) },
-      { stream: { kind: "account", id: entity.accountId }, events },
+      {
+        stream: { kind: "account", id: entity.accountId },
+        events,
+        ...(ahead?.type === "account/grant" ? { ahead } : {}),
+      },
     );
   } catch (error) {
     // Its status, type and message in the line itself (errorText): a log that keeps an Error beside
@@ -125,6 +139,21 @@ async function tryDelivery(
   if (answer.refused.length > 0)
     console.error("stream: the Tenant refused events", answer.refused);
   const acked = StreamSql.ackThrough(sql, answer.acked);
+  // It took nothing: its home is stuck at this one (it can't read it, or can't apply it). Tried again
+  // later, as a failure is, and said, since only a deploy or a person moves it.
+  if (acked <= before.acked && acked < StreamSql.selectCursor(sql).lastSeq) {
+    console.error(
+      "stream: account " +
+        String(entity.accountId) +
+        " is stuck at seq " +
+        String(acked + 1) +
+        " (" +
+        (events[0]?.type ?? "no event") +
+        ") at tenant t" +
+        String(homeOf(entity)),
+    );
+    return { result: "failed", carriesGrant, retryAfterMs: undefined };
+  }
   return done(acked < StreamSql.selectCursor(sql).lastSeq ? "more" : "done");
 }
 
