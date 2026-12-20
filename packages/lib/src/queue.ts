@@ -1,5 +1,5 @@
-// A Domain's actor queue: types (the owner's backend-actor; githost's wiki,
-// How-an-objects-queue-works).
+// A Domain's actor queue: types (the owner's backend-actor;
+// docs/contributing/queues.md).
 //
 // Only work that must be ordered or scheduled goes on the queue; requests stay off it. Producers
 // enqueue synchronously, in the transaction of the change that causes the work; the alarm is the
@@ -41,7 +41,7 @@
 // it returns, so an invocation that dies in between runs the message again. Every receiver reaches
 // the same end when run twice, and each Domain's tests show it.
 //
-// Versions (do-convention.md §2): a gradual deploy or a rollback runs old code on messages new code
+// Versions: a gradual deploy or a rollback runs old code on messages new code
 // enqueued. So a new type's receiver ships one deploy before anything produces it, and a type is
 // retired only after its producers have been gone a deploy.
 //

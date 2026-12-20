@@ -172,7 +172,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
               {took === DIDNT_START ? <Fragment slot="side"><span class="took">Canceled · {took}</span></Fragment>
                 : took && st === "cancelled" ? <Fragment slot="side"><span class="took">Canceled after {took}</span></Fragment>
                 : took && (st === "queued" || st === "waiting") ? <Fragment slot="side"><span class="took" title="Waiting">Queued {took}</span></Fragment>
-                : took && <Fragment slot="side"><span class="took" title={r.status === "completed" ? "Took" : "Running for"}><Icon name="clock" /><span class="sr-only">{r.status === "completed" ? "Took " : "Running for "}</span>{took}</span></Fragment>}
+                : took && <Fragment slot="side"><span class="took" title={r.status === "completed" ? "Took" : "Running for"}><Icon name="clock" inline /><span class="sr-only">{r.status === "completed" ? "Took " : "Running for "}</span>{took}</span></Fragment>}
             </ListRow>
           );
         })}
@@ -196,7 +196,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
   .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); }
   /* The notice's own amber, over the list's muted icons (shell.css .nav-list a .octicon). */
   .wf-idle { align-self: center; display: inline-flex; }
-  .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); }
+  .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .wf-file { margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
   .run-search { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--space-2); }
   /* The fields as tall as the Filter button beside them (a small button: 28px). */
@@ -209,6 +209,5 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
     .run-search #f-branch { flex-basis: 100%; }
   }
   .took { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .took > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
-  .took :global(svg) { color: var(--fg-subtle); }
+  .took :global(svg) { color: var(--fg-subtle); } /* global: an icon this page draws (Icon's svg carries no scope) */
 </style>

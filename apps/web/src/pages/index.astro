@@ -55,7 +55,7 @@ const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
 const views = [
-  { label: lastVisit === undefined ? "Latest" : "Since last visit", href: "/", current: far === null },
+  { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
   { label: "Last 7 days", href: "/?since=week", current: far === "week" },
 ];
@@ -216,7 +216,7 @@ const filling = totals?.stops.filling ?? [];
               <li class="item-row hm-ask">
                 <div class="item-main">
                   <a class="item-title" href={it.href}>{it.title}</a>
-                  <p class="meta-line hm-segs"><span class="seg">{it.words}<span class="sep" aria-hidden="true">&nbsp;·</span></span>{it.repo !== null && <> <span class="seg"><a href={repoPath(it.repo)}>{it.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
+                  <p class="meta-line hm-segs"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
                 </div>
                 <a class="btn btn-sm item-act" href={it.href}>{it.act}<span class="sr-only"> {it.title}</span></a>
               </li>
@@ -232,7 +232,7 @@ const filling = totals?.stops.filling ?? [];
       {totals !== null && <Spend spend={totals.spend} />}
 
       <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{far === "today" ? "What your agents said today" : far === "week" ? "What your agents said in the last 7 days" : seen !== undefined ? "What your agents said since" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
+        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
         {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
         {shown.length > 0 ? (
           <ul class="sheet">
@@ -302,15 +302,11 @@ const filling = totals?.stops.filling ?? [];
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
-  /* A row's line breaks after a separator, never before one, and a login stays whole: one wider
-     than the line ends in an ellipsis. */
-  /* Each piece keeps the separator after it, so a line never starts with one; the last has none. */
-  .hm-segs .seg { white-space: nowrap; }
-  .hm-segs .seg:last-child .sep { display: none; }
-  /* Where it goes can be long (a repository's name): it may wrap, and its separator stays on its last line. */
-  .hm-segs .seg.wrap { white-space: normal; }
-  .hm-segs .seg.wrap :global(a) { white-space: nowrap; }
-  .hm-ask .meta-line :global(.who > span:not(.mark)) { overflow: clip; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; min-width: 0; }
+  /* Each separator belongs to the piece after it and sits in the gap before it, clipped where that piece
+     starts a line, so no line starts or ends with one (CommitWho.astro). */
+  .hm-segs { --seg-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--seg-gap); clip-path: inset(-3px); }
+  .hm-segs > * { position: relative; min-width: 0; overflow-wrap: anywhere; }
+  .hm-segs > *::before { content: "·"; position: absolute; right: 100%; width: var(--seg-gap); text-align: center; color: var(--fg-subtle); }
   .hm-agent .meta-line { margin-top: var(--space-1); }
   .hm-agent .meta-line + .meta-line { margin-top: 0; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
@@ -321,6 +317,4 @@ const filling = totals?.stops.filling ?? [];
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
   .flash { margin: 0; }
-  .hm :global(.adds) { color: var(--fg-success); }
-  .hm :global(.dels) { color: var(--fg-danger); }
 </style>

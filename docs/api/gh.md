@@ -154,6 +154,21 @@ and the resulting state over REST:
   `field-create`, `item-add`, `item-create`, `item-edit` and `item-list`, for a person's or an
   organization's [Projects](../using/projects.md).
 
+These work too, though `tests/gh` doesn't run them yet. They were run with the pinned gh against a local githost on
+December 19, 2026, with it as an Enterprise host, and most of their changes were read back over REST:
+
+- `gh repo fork --clone=false`, `gh repo sync <fork>` and `gh repo delete --yes`;
+- `gh secret set`, `list` and `delete`, for a repository or, with `--org`, an organization;
+- `gh variable set`, `get`, `list` and `delete`, for a repository;
+- `gh workflow list`, `view` (also `--yaml`), `run` (also `--ref` and `-f`), `disable` and `enable`;
+- `gh run download` (also `--name`) and `gh run cancel`; `gh cache list` and `gh cache delete <key>`;
+- `gh label create`, `edit` and `delete`; `gh release create` with a file, `download`, `edit` and `delete`;
+- `gh ruleset view <id>` and `gh ruleset check <branch>`. A ruleset's name reads back as its branch pattern
+  ([Repositories](repositories.md)).
+
+`gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine. `tests/gh` doesn't run it,
+because it needs a real container, and it takes two more variables: see [Codespaces](codespaces.md).
+
 `gh pr update-branch` (also `--rebase`) updates a head branch in the same repository; one in a fork
 isn't served yet.
 
@@ -165,25 +180,24 @@ that changes a query shows up as a failing test, not as a surprise in use. To mo
 
 ### Not supported
 
-Only the commands under "What works" are tested. Everything below is known not to work, or
-depends on something githost doesn't have.
+Everything below is known not to work, isn't tested, or depends on something githost doesn't have.
 
 **Known not to work:**
 
-- `gh codespace`, `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`,
-  `gh org`: githost has no Codespaces, gists, Copilot, attestations or SSH access.
+- `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`, `gh org`: githost has no
+  gists, Copilot, attestations or git over SSH.
 - `gh status`, and `sort:` or any other qualifier githost can't apply in a `--search`: refused by name.
   GraphQL's `search` takes one `repo:`, which `gh issue list` and `gh pr list` always send. Their
   `--label`, `--author`, `--assignee`, `--mention` and `--milestone` go through the same search, and
   only `--search` is tested.
 - `gh pr list --json statusCheckRollup`: a list gives each pull request's check counts, not every check.
 - `--project` on issue and pull request commands. Use `gh project item-add`.
-- `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`; `gh repo fork`,
-  `gh repo delete`, `gh repo sync`.
+- `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`.
 - PR and issue templates (`Repository_fields`).
-- `gh run download` (artifacts), `gh run cancel`, `gh run delete`, `gh workflow …`, `gh cache …`,
-  `gh secret …`, `gh variable …`, `gh ruleset …`, and `gh release` and `gh label` beyond what's above.
-  Several of these have REST endpoints here, but gh's use of them isn't tested.
+- `gh run delete`: a run can't be deleted (405).
+- `gh secret` and `gh variable` with `--env`: an environment holds no secrets or variables.
+- `gh variable` with `--org`: an organization has no variables, only secrets.
+- `gh ruleset list`: GraphQL has no `Repository.rulesets`. `gh api repos/<owner>/<name>/rulesets` lists them.
 - Any `--json` field outside the catalog's queries: gh builds those queries from the fields
   asked for, so an unknown field set is a new operation, and may ask for fields githost lacks.
 - Interactive flows (prompts, `--web`, editors): the suite runs with `GH_PROMPT_DISABLED=1`.

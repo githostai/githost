@@ -1,7 +1,7 @@
 // Forks (docs/api/repositories.md "Forks"): `POST /repos/:owner/:repo/forks` and its list. The
 // parent's Repo decides who may read it and which forks a caller sees; repo's service makes the
 // fork on the front's S(create) claim, as a repository's create. Objects aren't copied: the fork
-// borrows its parent's packs (repo's forks.md), so a fork answers at once, 202, its refs past the
+// borrows its parent's packs, so a fork answers at once, 202, its refs past the
 // first page still copying.
 
 import { repoByName, reposByIds } from "@githost/directory/read";

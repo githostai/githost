@@ -1,4 +1,4 @@
-// The engine Worker's resources (config/resources.ts; system-design.md): the Containers, their
+// The engine Worker's resources (config/resources.ts): the Containers, their
 // egress, and R2, which it declares (packs, archives, CI logs and artifacts). It holds nothing
 // else, and calls nothing in the platform: its pack-job reports go to repo by queue.
 import {

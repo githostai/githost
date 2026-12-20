@@ -1,4 +1,4 @@
-// A fork's merge-upstream (GitHub's sync fork, forks.md "merge-upstream"): bring one branch up to
+// A fork's merge-upstream (GitHub's sync fork): bring one branch up to
 // its parent's. The parent lends its keys and the branch's tip. A public fork lists the packs it
 // doesn't list yet for good, borrowed through the ledger; any other fork borrows them for this
 // call only, and the merge carries into its own pack what the branch reaches (below). The engine then merges the parent's tip in, fast-forwarding when it can, so a branch

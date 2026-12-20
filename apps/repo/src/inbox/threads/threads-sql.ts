@@ -81,6 +81,12 @@ const relationOf = (v: string | null): Inbox.Relation | null =>
 const roleOf = (v: string | null): Role | null =>
   ROLES.find((r) => r === v) ?? null;
 
+/** How a line asked to be heard, as a thread says it: only watched (`list`) is no choice of anyone's. */
+function choiceOf(stored: string | null): Inbox.Thread["reach"] {
+  const reach = reachOf(stored);
+  return reach === undefined || reach === "list" ? null : reach;
+}
+
 /** A row as the contract answers it; undefined when its stored JSON doesn't read. */
 function threadOf(r: ThreadRow): Inbox.Thread | undefined {
   const subject = subjectOf(parseText(r.subject));
@@ -99,7 +105,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     role: roleOf(r.role),
     retiredMentionId: r.retiredMentionId,
     watch: stored(r.watch, watchMatchOf) ?? null,
-    reach: unread ? (reachOf(r.reach) ?? null) : null,
+    reach: unread ? choiceOf(r.reach) : null,
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
   };
@@ -561,14 +567,12 @@ const VISIT_TICK_MS = 60_000;
  * A look at Home at `now`: where "since" counts from, the start of the visit before this one, or null
  * on a first visit. A visit starts after VISIT_GAP_MS away and holds still while it lasts, on every
  * device, with nothing to press. Three markers (visit:start, visit:last, visit:since), read together.
- * A person's first visit counts from where they last pressed "I'm caught up" (caught-up), which
- * visits replaced, so nobody who had a place loses it.
  */
 function visit(sql: SqlStorage, now: number): number | null {
   const held = new Map(
     sql
       .exec<{ thing: string; at: number }>(
-        "SELECT thing, at FROM marks WHERE thing IN ('visit:start', 'visit:last', 'visit:since', 'caught-up')",
+        "SELECT thing, at FROM marks WHERE thing IN ('visit:start', 'visit:last', 'visit:since')",
       )
       .toArray()
       .map((r) => [r.thing, r.at] as const),
@@ -587,10 +591,7 @@ function visit(sql: SqlStorage, now: number): number | null {
   if (start === undefined || last === undefined) {
     put("visit:start", now);
     put("visit:last", now);
-    const caughtUp = held.get("caught-up");
-    if (caughtUp === undefined) return null;
-    put("visit:since", caughtUp);
-    return caughtUp;
+    return null;
   }
   if (now - last > VISIT_GAP_MS) {
     put("visit:since", start);

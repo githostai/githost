@@ -263,7 +263,7 @@ async function editRepo(
       `${edit.defaultBranch} is not a branch of this repository`,
     );
   // A fork reads its parent's packs, so it shows them to whoever can read it: it keeps the
-  // visibility it was made with, its parent's, as on GitHub (forks.md, "Visibility").
+  // visibility it was made with, its parent's, as on GitHub.
   if (
     edit.visibility !== undefined &&
     edit.visibility !== context.entity.visibility &&
@@ -351,7 +351,7 @@ async function editRepo(
 }
 
 /**
- * DELETE /: part 1 of the delete saga (program notebooks/repo-domain-sagas.md; the window, undo.md).
+ * DELETE /: part 1 of the delete saga.
  * In one transaction: the tombstone (`deleted`, restorable for RESTORE_WINDOW_DAYS), the job row,
  * the `deleted` event, `repo/delete` for the window's parts now, and `repo/purge` at the window's end.
  * Then the request answers 204, and the rest drains from the queue.

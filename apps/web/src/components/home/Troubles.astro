@@ -60,7 +60,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "Nothing open names it yet."}</p>
+              : "No open issue or pull request mentions it yet."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class="btn btn-sm" href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <a class="btn btn-sm" href={checkHref(f)}>See why</a>}</p>

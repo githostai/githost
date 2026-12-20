@@ -1,5 +1,5 @@
 // A contract fixture: one request to an auth route and the answer it gets. The callee's tests replay
-// each one against a fresh Account (carrier.md, "How a route changes shape across deploys"), and
+// each one against a fresh Account, and
 // every caller's client test decodes the same answers. A later release replays this release's
 // fixtures, so a change that would break a caller one deploy behind fails at test time.
 //

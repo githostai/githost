@@ -1,7 +1,7 @@
 // Every route the repo Worker serves, by Domain: each Domain's table lives in its own
 // `<domain>-routes.ts`, owned by its owner, and this file only gathers them. The most subrequests
 // any one invocation makes, a route's, a consumer's batch or a Domain's alarm (ALARM_BUDGETS), is
-// what worker-config.md's `limits.subrequests` is set from, and the contract test holds it under
+// what `limits.subrequests` is set from, and the contract test holds it under
 // the production limit.
 
 import type { Consumer, ObjectRows, Route } from "@githost/lib/route-table";

@@ -1,4 +1,4 @@
-// The stream aspect's contract (program notebooks/notify-at-ingest.md): a Repo's notifications for
+// The stream aspect's contract: a Repo's notifications for
 // this principal, delivered in seq order by the Repo's fan-out from its log (replication-ops.ts)
 // with `POST /replication/deliver`. The wire is the Tenant's (tenant/ingest/ingest.ts): a batch in
 // increasing seq order (with gaps: the Repo numbers items by its log) is applied in one transaction
