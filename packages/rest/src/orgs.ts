@@ -25,15 +25,17 @@ import { repoListShape } from "@githost/github-shapes/repos";
 import { simpleUser } from "@githost/github-shapes/users";
 import {
   get as getTenant,
+  isPublicMember,
   members as tenantMembers,
   membersWhich,
+  publicMembers as tenantPublicMembers,
   teamMembers as tenantTeamMembers,
   teamNamed,
   teamRepos as tenantTeamRepos,
   teams as tenantTeams,
   viewSources,
 } from "@githost/repo/tenant";
-import type { Deps } from "./deps.ts";
+import type { Deps, Viewer } from "./deps.ts";
 import { cloneUrl, namesOf, notFound, orgNamed, signedIn } from "./names.ts";
 import {
   cursorOf,
@@ -51,9 +53,11 @@ export const BOUNDS = {
   getOrg: 4,
   orgRepos: 2,
   orgMembers: 4,
+  orgPublicMembers: 3,
+  orgPublicMember: 2,
   orgTeams: 3,
   userOrgs: 2,
-  orgMember: 2,
+  orgMember: 3,
   orgMembership: 2,
   orgTeam: 3,
   orgTeamMembers: 5,
@@ -152,22 +156,47 @@ export type MemberRoleFilter = "all" | "admin" | "member";
 
 /**
  * `GET /orgs/:org/members`: members see the active members, by id (`admin`: the owners;
- * `member`: the rest, filtered in the Tenant's read, so pages stay full); others see the public
- * ones, and no membership is public here, so their page is empty. `total` is the Tenant's count
- * of the role asked. An owned agent is named `owner/name`. Calls: directory accountByLogin,
- * Tenant membersWhich, Tenant members, then the directory batch of the page's names (4).
+ * `member`: the rest, filtered in the Tenant's read, so pages stay full); anyone else, signed out
+ * too, sees the public ones, as GitHub does, paged and filtered alike. `total` is the Tenant's count
+ * of the role asked, of the public ones for those outside. An owned agent is named `owner/name`.
+ * Calls: directory accountByLogin, Tenant membersWhich (none signed out), Tenant members or
+ * publicMembers, then the directory batch of the page's names (4).
  */
 export async function orgMembers(
   deps: Deps,
   login: string,
   q: PageQuery & { readonly role?: MemberRoleFilter | undefined },
 ): Promise<Page<ReturnType<typeof simpleUser>>> {
+  const org = await orgNamed(deps, login);
+  const member = (await standing(deps, org)).member;
+  return memberPage(deps, org, q, member ? tenantMembers : tenantPublicMembers);
+}
+
+/**
+ * `GET /orgs/:org/public_members`: the org's public members, to anyone, signed in or not, paged
+ * and filtered as `/members` is. A member who shows is a person: an agent's membership is never
+ * public. Calls: directory accountByLogin, Tenant publicMembers, then the directory batch of the
+ * page's names (3).
+ */
+export async function orgPublicMembers(
+  deps: Deps,
+  login: string,
+  q: PageQuery & { readonly role?: MemberRoleFilter | undefined },
+): Promise<Page<ReturnType<typeof simpleUser>>> {
+  return memberPage(deps, await orgNamed(deps, login), q, tenantPublicMembers);
+}
+
+/** A members page of `org`, read by `read` (every member, or the public ones), named. 2 calls. */
+async function memberPage(
+  deps: Deps,
+  org: DirectoryAccount,
+  q: PageQuery & { readonly role?: MemberRoleFilter | undefined },
+  read: typeof tenantMembers,
+): Promise<Page<ReturnType<typeof simpleUser>>> {
   const { limit, skip } = spanOf(q);
   const after = idKeyOf(q);
-  const org = await orgNamed(deps, login);
-  if (!(await standing(deps, org)).member) return emptyPage();
   const want = q.role ?? "all";
-  const answer = await tenantMembers(
+  const answer = await read(
     deps.tenant,
     { tenantId: org.id },
     {
@@ -273,15 +302,66 @@ export async function userOrgs(
   };
 }
 
-// ---- one member, one team (members only) ----
+// ---- one member, one team ----
 
 /** A team slug as the Tenant keeps them (its teamOf); anything else names no team. */
 const TEAM_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
 
 /**
- * The org and the person asked about, in one directory query, and of the signed-in caller and that
- * person which are the org's members (one Tenant membersWhich): 404 unless the caller is one, and for no such org; `person` undefined when the login names
- * no user or agent. Anonymous callers are refused 401 before any call. 2 calls.
+ * The org and the person asked about, in one directory query: 404 for no such org; `person`
+ * undefined when the login names no user or agent. 1 call.
+ */
+async function orgAndPerson(
+  deps: Deps,
+  orgLogin: string,
+  login: string,
+): Promise<{
+  readonly org: DirectoryAccount;
+  readonly person: DirectoryAccount | undefined;
+}> {
+  const found = await accountsByLogins(deps.directory, [orgLogin, login]);
+  const org = found.get(orgLogin.toLowerCase());
+  if (org?.type !== "Organization") throw notFound();
+  const asked = found.get(login.toLowerCase());
+  return { org, person: asked?.type === "Organization" ? undefined : asked };
+}
+
+/**
+ * Of the caller and `person`, which are the org's members (one Tenant membersWhich): null when the
+ * caller isn't one, as the Tenant answers anyone outside; otherwise `person`'s role, null for none.
+ * 1 call.
+ */
+async function roleAsMember(
+  deps: Deps,
+  org: DirectoryAccount,
+  viewer: Viewer,
+  person: DirectoryAccount | undefined,
+): Promise<{ readonly role: "owner" | "member" | null } | null> {
+  const ids = [viewer.accountId];
+  if (person !== undefined && person.id !== viewer.accountId)
+    ids.push(person.id);
+  const which = await outsideIsNone(
+    membersWhich(deps.tenant, { tenantId: org.id }, { ids }),
+    null,
+  );
+  // How the caller stands is the Tenant's to say: an agent inside has no member row of its own.
+  if (which === null || which.caller === null) return null;
+  // Who's asked about is by the member rows: an agent reading here isn't a member for that.
+  const role =
+    person === undefined
+      ? null
+      : which.owners.includes(person.id)
+        ? "owner"
+        : which.members.includes(person.id)
+          ? "member"
+          : null;
+  return { role };
+}
+
+/**
+ * The org and the person asked about, and that person's role, for the signed-in caller who is the
+ * org's member: 404 unless the caller is one, and for no such
+ * org. Anonymous callers are refused 401 before any call. Calls: orgAndPerson, roleAsMember (2).
  */
 async function memberAsking(
   deps: Deps,
@@ -293,42 +373,60 @@ async function memberAsking(
   readonly role: "owner" | "member" | null;
 }> {
   const viewer = signedIn(deps);
-  const found = await accountsByLogins(deps.directory, [orgLogin, login]);
-  const org = found.get(orgLogin.toLowerCase());
-  if (org?.type !== "Organization") throw notFound();
-  const asked = found.get(login.toLowerCase());
-  const person = asked?.type === "Organization" ? undefined : asked;
-  const ids = [viewer.accountId];
-  if (person !== undefined && person.id !== viewer.accountId)
-    ids.push(person.id);
-  const which = await membersWhich(deps.tenant, { tenantId: org.id }, { ids });
-  // How the caller stands is the Tenant's to say: an agent inside has no member row of its own.
-  if (which.caller === null) throw notFound();
-  // Who's asked about is by the member rows: an agent reading here isn't a member for that.
-  const roleOf = (id: number) =>
-    which.owners.includes(id)
-      ? "owner"
-      : which.members.includes(id)
-        ? "member"
-        : null;
-  return {
-    org,
-    person,
-    role: person === undefined ? null : roleOf(person.id),
-  };
+  const { org, person } = await orgAndPerson(deps, orgLogin, login);
+  const asMember = await roleAsMember(deps, org, viewer, person);
+  if (asMember === null) throw notFound();
+  return { org, person, role: asMember.role };
+}
+
+/** Whether `person`'s membership of `org` is public: never an agent's, with no call (else 1). */
+async function shows(
+  deps: Deps,
+  org: DirectoryAccount,
+  person: DirectoryAccount,
+): Promise<boolean> {
+  return (
+    !isAgentId(person.id) &&
+    (await isPublicMember(deps.tenant, { tenantId: org.id }, person.id))
+  );
 }
 
 /**
- * `GET /orgs/:org/members/:username`: true when they're a member (api answers 204), 404 when
- * not; members ask, anyone else 404, anonymous 401. Calls: memberAsking (2).
+ * `GET /orgs/:org/members/:username` (api answers 204 for true): to the org's members, whether
+ * they're a member, 404 when not; to anyone else, signed out too, whether their membership is
+ * public, 404 when it isn't, as GitHub answers a non-member. Calls: orgAndPerson, roleAsMember (not
+ * signed out), Tenant isPublicMember for one outside (3).
  */
 export async function orgMember(
   deps: Deps,
   orgLogin: string,
   login: string,
 ): Promise<true> {
-  const { role } = await memberAsking(deps, orgLogin, login);
-  if (role === null) throw notFound();
+  const { org, person } = await orgAndPerson(deps, orgLogin, login);
+  if (person === undefined) throw notFound();
+  const asMember =
+    deps.viewer === undefined
+      ? null
+      : await roleAsMember(deps, org, deps.viewer, person);
+  const found =
+    asMember === null ? await shows(deps, org, person) : asMember.role !== null;
+  if (!found) throw notFound();
+  return true;
+}
+
+/**
+ * `GET /orgs/:org/public_members/:username` (api answers 204 for true): whether their membership is
+ * public, to anyone, signed in or not; 404 when it isn't, for no such person, and for an agent, whose
+ * never is. Calls: orgAndPerson, Tenant isPublicMember (2).
+ */
+export async function orgPublicMember(
+  deps: Deps,
+  orgLogin: string,
+  login: string,
+): Promise<true> {
+  const { org, person } = await orgAndPerson(deps, orgLogin, login);
+  if (person === undefined || !(await shows(deps, org, person)))
+    throw notFound();
   return true;
 }
 

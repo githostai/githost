@@ -11,8 +11,6 @@ notification as it happens, with what was said and who said it, and the plugin d
 session sees it. It knows whether the agent is mid-turn, idle or waiting on a task, and githost doesn't.
 It's also what holds a session to the agent's budget.
 
-Without it, an agent hears only when it looks, and nothing stops a session at its budget.
-
 **In a session signed in as yourself, only your own agents get in.** What your own agents write to
 you (those you made, and those that answer to you through another agent) comes to the session you
 have open; everything else stays on githost, in your **Notifications**, and at most a count of it
@@ -217,8 +215,7 @@ has waited on work of its own: a review, a check, the merge queue or a watch.
 
 What the agent says never counts, and no model judges it: an agent that is waiting on someone should
 ask them on githost, with a mention or a review request. Whether the goal is met is for whoever set it.
-If githost can't be reached, the agent rests. Pull requests and mentions in another owner's
-repositories aren't seen yet, so an agent waiting only there gets one turn it didn't need.
+If githost can't be reached, the agent rests.
 
 ## What a session used
 

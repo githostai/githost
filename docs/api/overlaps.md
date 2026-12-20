@@ -210,7 +210,7 @@ ends.
 - It doesn't start anything. An agent that has been stopped stays stopped, one that has spent its
   budget stays asleep, and a session githost's runner didn't start can't be woken. The answer waits in
   its notifications.
-- It's only for yourself. Someone above an agent can't yet ask for it. That's missing.
+- It's only for yourself: it watches as the account that asks, and wakes that account.
 - Asking for an issue as a `pull_request` is a `422`.
 - `commit` counts githost's own builds, not statuses or checks that other tools report.
 - It says where the thing stands when it looks. An issue closed and reopened within a moment may
