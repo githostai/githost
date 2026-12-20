@@ -10,4 +10,4 @@ export const DIRECTORY_MIGRATIONS = [
   "0022-former-ids.sql",
   "0023-project-teams.sql",
 ] as const;
-export const FACTS_MIGRATIONS = ["0004-entry.sql"] as const;
+export const FACTS_MIGRATIONS = ["0004-entry.sql", "0006-topics.sql"] as const;

@@ -387,6 +387,8 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly type: "repo/facts";
   readonly repoId: number;
   readonly description: string | null;
+  /** Its topics (Repo.Val). Absent from an event recorded before Repo sent them: the row keeps what it had. */
+  readonly topics?: readonly string[];
   readonly defaultBranch: string | null;
   readonly parentId: number | null;
   readonly updatedAt: number;

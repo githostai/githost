@@ -597,6 +597,8 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "repo/facts":
       return isInt(v.repoId) &&
         (v.description === null || isStr(v.description)) &&
+        (v.topics === undefined ||
+          (Array.isArray(v.topics) && v.topics.every(isStr))) &&
         (v.defaultBranch === null || isStr(v.defaultBranch)) &&
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
@@ -624,6 +626,7 @@ function parseEvent(v: unknown): StreamEvent | null {
               ? {}
               : { pushedBytes: v.pushedBytes }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
+            ...(v.topics === undefined ? {} : { topics: v.topics }),
             ...(v.publicStatuses === undefined
               ? {}
               : { publicStatuses: v.publicStatuses }),
@@ -1090,6 +1093,7 @@ function applyEvent(
         DirectorySql.setFacts(sql, {
           repoId: e.repoId,
           description: e.description,
+          topics: e.topics === undefined ? null : JSON.stringify(e.topics),
           defaultBranch: e.defaultBranch,
           parentId: e.parentId,
           updatedAt: e.updatedAt,

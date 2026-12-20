@@ -79,6 +79,10 @@ what carries on, and its button repeats the act ("Delete geo/orbit"), never a ba
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
+Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
+button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
+sessions first", which pushes their work, with Remove still there. The red button stays the act that can't be undone.
+
 Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
 agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
 an agent with the agents it made, and deleting a repository stay red. A deleted repository can be restored for 90 days,

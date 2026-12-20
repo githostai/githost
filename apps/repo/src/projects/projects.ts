@@ -1918,6 +1918,12 @@ interface Page<T> {
 const MAX_PAGE = 100;
 /** The most fields a Project has (GitHub's 50). */
 const MAX_FIELDS = 50;
+/**
+ * The most iterations one save of an iteration field gives: the window a writer sees (the active
+ * one, KEPT_UPCOMING upcoming and the last completed) with room to add, so a save writes a bounded
+ * number of rows. Older ones aren't given and stay.
+ */
+const MAX_ITERATIONS_SAVED = 100;
 /** The most options a single select has. */
 const MAX_OPTIONS = 50;
 /**
@@ -2165,6 +2171,7 @@ export {
   CUSTOM_TYPES,
   MAX_BODY,
   MAX_FIELDS,
+  MAX_ITERATIONS_SAVED,
   MAX_ITEM_LINKED,
   MAX_ITEM_REVIEWERS,
   MAX_ITEMS,

@@ -181,6 +181,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Projects.FieldPatch (a writer's): renamed, options replaced, or the iterations it showed (the active one, 50 upcoming, the last 3 completed) replaced, older ones kept; values naming one gone are cleared. 409 when expectUpdatedAt is given and the field has changed since. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+    // A rename measured 14 read and 3 written. Options are the field's row rewritten whole (≤ 50), and the
+    // values naming one gone are cleared later, a step at a time (stale_options). Iterations are the
+    // costliest: the window read (≤ 54), each given id looked up and inserted, the window's deleted,
+    // at most MAX_ITERATIONS_SAVED (100) given.
+    rows: { read: 200, written: 160 },
   },
   {
     aspect: "projects",
