@@ -7013,18 +7013,25 @@ jobs:
       // atlas is private: someone signed out gets what a missing image gets.
       const stranger = await browser().get(path);
       const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      // Both drawn as the outside image proxy's "Image unavailable" box, so a comment shows that
+      // in the image's place.
       expect(
         stranger.status === 404 &&
           missing.status === 404 &&
-          stranger.html === missing.html,
-        `signed out: ${stranger.status}, missing: ${missing.status}`,
+          stranger.html === missing.html &&
+          stranger.html.startsWith("<svg") &&
+          stranger.html.includes("Image unavailable"),
+        `signed out: ${stranger.status}, missing: ${missing.status} ${missing.html.slice(0, 80)}`,
       );
       const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
       expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
       const off = await b.send(path, undefined, "DELETE");
       expect(off.status === 204, `delete: ${off.status} ${off.html}`);
       const gone = await b.get(path);
-      expect(gone.status === 404, `deleted: ${gone.status}`);
+      expect(
+        gone.status === 404 && gone.html === missing.html,
+        `deleted: ${gone.status}`,
+      );
     },
   );
 
