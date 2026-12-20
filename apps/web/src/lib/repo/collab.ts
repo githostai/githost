@@ -16,6 +16,7 @@ import {
   batch,
   builtinBot,
   isAgentId,
+  reposByIds,
 } from "@githost/directory/read";
 import { bodiesHtml, candidates } from "@githost/rest/bodies";
 import { NOBODY } from "@githost/repo/issues";
@@ -1107,15 +1108,30 @@ export function pullQueueEntry(p: Pulls.Val, who: People): QueueEntry | null {
 export const headRepoIds = (p: Pulls.Val): number[] =>
   p.head.repoId === p.repoId || p.head.goneAt !== null ? [] : [p.head.repoId];
 
-/** The pull with its fork's owner, from the names `readable` found (readableNames): none where the reader can't read it. */
+/**
+ * Who owns the fork a pull's head is in, by repository id, from its directory row (1, none for a
+ * pull from this repository). Every reader of the pull is told the owner's login, as GitHub's
+ * head label (`owner:branch`) tells them, whether or not they may read the fork: never its name.
+ */
+export async function headOwners(
+  s: Services,
+  p: Pulls.Val,
+): Promise<ReadonlyMap<number, string>> {
+  const ids = headRepoIds(p);
+  if (ids.length === 0) return new Map();
+  s.budget.spend("directory the fork's owner");
+  const rows = await reposByIds(await s.directory(), ids);
+  return new Map([...rows].map(([id, r]) => [id, r.owner]));
+}
+
+/** The pull with its fork's owner (headOwners), where its row was found. */
 export function withHeadOwner(
   pull: Pull,
   p: Pulls.Val,
-  readable: ReadonlyMap<number, string>,
+  owners: ReadonlyMap<number, string>,
 ): Pull {
-  const full = headRepoIds(p).map((id) => readable.get(id))[0];
-  const owner = full?.slice(0, full.indexOf("/"));
-  return owner === undefined || owner === ""
+  const owner = headRepoIds(p).map((id) => owners.get(id))[0];
+  return owner === undefined
     ? pull
     : { ...pull, head: { ...pull.head, owner } };
 }
@@ -1129,12 +1145,12 @@ export async function readPull(
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const [who, readable] = await Promise.all([
+  const [who, owners] = await Promise.all([
     people(s, [
       ...pullIds(stored),
       ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
     ]),
-    readableNames(s, headRepoIds(stored)),
+    headOwners(s, stored),
   ]);
   return {
     stored,
@@ -1144,7 +1160,7 @@ export async function readPull(
         merge_queue_entry: pullQueueEntry(stored, who),
       },
       stored,
-      readable,
+      owners,
     ),
     who,
   };
