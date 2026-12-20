@@ -4,6 +4,7 @@ import { agentPath } from "../format";
 import type { AgentSession, Budget } from "../sessions";
 import { agentState, type AgentState } from "./agent-state";
 import type { AgentKeys } from "./agent-keys";
+import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
 import { wokenWhen } from "./woken-from";
 
@@ -23,6 +24,8 @@ export interface HeaderFacts extends Pick<
   readonly goal: object | null;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   readonly retired: object | null;
+  /** Why it rests with its goal unmet, for whoever reads its sessions; null for none known. */
+  readonly resting: RestShown | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"
@@ -31,6 +34,8 @@ export interface HeaderFacts extends Pick<
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
+  /** Why it's resting, said beside "Asleep" only: a turn under way has moved past it. */
+  readonly resting: RestShown | null;
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -113,7 +118,7 @@ export function headerOf(
   const newest = sessions?.sessions[0];
   const state = !gone && halt === null ? waking(live, budget, at.now) : null;
   const acts = sessions !== null && !isSelf && !retired;
-  return {
+  const head = {
     login,
     short,
     name:
@@ -176,4 +181,6 @@ export function headerOf(
         ? `${agentPath(login)}?goal=1#goal`
         : null,
   };
+  // Said only between turns: a turn under way has moved past the rest it last said.
+  return { ...head, resting: head.state.state === "asleep" ? a.resting : null };
 }

@@ -74,6 +74,7 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
+import { restIds, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
@@ -480,6 +481,8 @@ export interface AgentProfile {
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
+  /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
+  readonly resting: RestShown | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1058,6 +1061,7 @@ export async function agentProfile(
     ),
     ...chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
+    ...restIds(goalView?.rest ?? null),
     ...(creatorLeft === null ? [] : [creatorLeft.orgId]),
     ...narrowed.map((n) => n.byId),
     ...sessions.flatMap(sessionIds),
@@ -1259,6 +1263,7 @@ export async function agentProfile(
                 ? null
                 : loginOf(tree.creatorId),
           },
+    resting: restShown(goalView?.rest ?? null, loginOf),
     halt:
       halted === null
         ? null

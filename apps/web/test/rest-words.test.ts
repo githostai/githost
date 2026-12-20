@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { restWords, type RestRead } from "../src/lib/account/rest-words.ts";
+import {
+  restIds,
+  restShown,
+  restWords,
+  type RestRead,
+} from "../src/lib/account/rest-words.ts";
 
 const who = (id: number) =>
   id === 7
@@ -97,4 +102,34 @@ void test("what it watches: a run to finish, an issue to close", () => {
     ),
     "for harbor/host#12 to close",
   );
+});
+
+void test("on a page: whom it names join the page's names, links go to each, and what's in a repository waits", () => {
+  const r = rest({
+    on: ["review", "message"],
+    what: [
+      { on: "review", account: 7, repoId: 1, thing: "pull/142" },
+      { on: "message", account: 9, repoId: null, thing: null },
+    ],
+  });
+  assert.deepEqual(restIds(r), [7, 9]);
+  assert.deepEqual(restIds(null), []);
+  const names = (id: number) =>
+    id === 7 ? "harbor/hooks-lead" : id === 9 ? "mara" : String(id);
+  const shown = restShown(r, names);
+  assert.equal(
+    said(shown),
+    "for a review from harbor/hooks-lead | for an answer from mara",
+  );
+  assert.ok(shown !== null && shown.kind === "waiting");
+  assert.deepEqual(
+    shown.clauses.map((c) => c.from?.href),
+    ["/agents/harbor/hooks-lead", "/mara"],
+  );
+  // A name the page couldn't read is said as no one in particular.
+  assert.equal(
+    said(restShown(r, (id) => (id === 7 ? "someone" : String(id)))),
+    "for a review | for an answer to a message",
+  );
+  assert.equal(restShown(null, names), null);
 });

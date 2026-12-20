@@ -2,7 +2,14 @@
 // said it waits on as its turn ended (auth's GoalRest, on GET /goal as `rest`), with who and what each is
 // for where its rest says, linked where there's something to open. A kind this doesn't know says
 // nothing, and nor does a rest with none it knows: nothing beside "Asleep" beats a general guess.
-import { commitPath, issuePath, pullPath, repoPath, runPath } from "../format.ts";
+import {
+  commitPath,
+  issuePath,
+  profilePath,
+  pullPath,
+  repoPath,
+  runPath,
+} from "../format.ts";
 
 /** One thing it waits on, by id, as auth keeps it (hooks-goal, githost/githost#155). */
 export interface RestWhat {
@@ -180,4 +187,30 @@ function clauseOf(
         at: wakeAt,
       };
   }
+}
+
+/** The accounts a rest names, for the page's one read of names. */
+export const restIds = (rest: RestRead | null): number[] =>
+  (rest?.what ?? []).flatMap((w) => (w.account === null ? [] : [w.account]));
+
+/**
+ * A rest as its page shows it, with `who` the page's names. Repositories
+ * aren't named yet: that needs the reader's read of each, so what's in one is left out, as for a reader
+ * who can't read it.
+ */
+export function restShown(
+  rest: RestRead | null,
+  who: (id: number) => string,
+): RestShown | null {
+  if (rest === null) return null;
+  return restWords(
+    rest,
+    (id) => {
+      const login = who(id);
+      // Not in the page's names: "someone", or the bare id where the names read had none.
+      if (login === "someone" || /^\d+$/.test(login)) return undefined;
+      return { login, href: profilePath(login) };
+    },
+    () => undefined,
+  );
 }
