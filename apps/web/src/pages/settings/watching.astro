@@ -1,7 +1,6 @@
 ---
-import Count from "../../components/Count.astro";
 import Pagination from "../../components/Pagination.astro";
-import { atLeast, exactly, keyAt, keyLinks } from "../../lib/paging";
+import { keyAt, keyLinks } from "../../lib/paging";
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
@@ -65,11 +64,6 @@ const ended = Date.now() - Number(Astro.url.searchParams.get("at") ?? 0);
 const gone = ended >= 0 && ended < 60_000 ? Astro.url.searchParams.get("gone") : null;
 const list = watchPage.items.filter((w) => `${w.repoId}:${w.id}` !== gone);
 const whole = watchPage.repos.filter((r) => `repo:${r.repoId}` !== gone);
-// The Inbox gives no total: the first page counts exactly when it's the only one, else at least
-// what it holds and one more; a later page counts only its own (the trail is the browser's to send).
-const n = list.length;
-const total = at.after === null ? (watchPage.next === null ? exactly(n) : atLeast(n + 1)) : atLeast(n);
-const why = at.after === null ? "Counted to this page: the rest are on the pages after it" : "Counted on this page: the ones before it aren't counted again";
 const note = flash(Astro.url);
 // By repository, as the Inbox lists them; watches whose repository is gone last, unlinked, so
 // they can still be ended.
@@ -147,7 +141,7 @@ const endable = (repo: string | null): boolean => repo !== null;
       </section>
     ) : (
       <section class="watch-kind" aria-label="Files and folders">
-        <div class="set-head watch-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>
+        {whole.length > 0 && <div class="set-head watch-head"><h2>Files and folders</h2></div>}
         {repos.map((repo, i) => (
       <section aria-labelledby={`w-${i}`} class="set-sec">
         <div class="set-head">

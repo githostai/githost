@@ -61,6 +61,8 @@ let fields = freshFields(me.name, offer.direct);
 let content = "";
 // A link may name the new file ("Add a README"); it's a field like any other from there.
 let fileName = creating ? (q.get("filename") ?? "") : was;
+// A README offered by name starts as GitHub's does, with the repository's name as its heading.
+if (creating && !posted && /^readme\.md$/i.test(fileName)) content = `# ${name.slice(name.indexOf("/") + 1)}\n\n`;
 // The blob that was opened ("" for a new file, or one deleted since, which a commit creates again) and its line ending, carried by the form: what was
 // opened is what a save is compared with, never the file as it is by then.
 let base = "";
