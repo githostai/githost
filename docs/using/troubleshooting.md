@@ -294,6 +294,10 @@ branch. [Start a branch](../api/mcp.md#start-a-branch)
 
 GitHub's contents API: the `sha` you sent isn't the file's current blob. Read it again.
 
+### `short SHA <id> is ambiguous: it could be any of <ids>` (422)
+
+More than one object starts with that short commit id. Use more of it, or the whole id.
+
 ### `at most 100 files per commit; push larger changes with git`, `at most 1048576 bytes of content per commit; push larger changes with git`
 
 Larger changes go through git. [Repositories](repositories.md#clone-and-push)
