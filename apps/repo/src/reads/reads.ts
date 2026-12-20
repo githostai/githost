@@ -85,6 +85,11 @@ interface ReviewsAnswer {
    * Absent when every source was read.
    */
   readonly omitted?: number;
+  /**
+   * A source's list of one person's open pull requests, newest first, stopped at its MAX_COUNT:
+   * the order covers what was read. Absent otherwise.
+   */
+  readonly incomplete?: true;
 }
 
 /**

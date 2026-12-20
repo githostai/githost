@@ -92,6 +92,8 @@ interface PullAnswer {
    * a visitor reads whole.
    */
   readonly withheld?: readonly string[] | undefined;
+  /** Reviews: one person's newest first stopped at MAX_COUNT of theirs (Reviews.ReviewsAnswer's). */
+  readonly incomplete?: true | undefined;
   /** The reader's role signature in this Tenant, as the rule computed it now; NO_SIG: never cache. */
   readonly sig: string;
   readonly epoch: number;
