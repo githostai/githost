@@ -208,6 +208,13 @@ function recordedAny(sql: SqlStorage, aspects: readonly string[]): boolean {
 export interface SchemaOptions {
   readonly name?: string;
   readonly apply?: Apply;
+  /**
+   * Whether something is building this object a step at a time, at another list than this one (a
+   * restore's commit, at its export's migrations). Then it isn't built, and nothing brings it forward
+   * until `build()`. Asked only when the version row isn't this build's, so a built object never pays
+   * for it.
+   */
+  readonly held?: () => boolean;
 }
 
 /** What brings storage up to a list (applyAspectMigrations, or a Domain's wrapper of it). */
@@ -245,6 +252,7 @@ export class Schema {
   readonly #apply: Apply;
   /** True once this wake has seen the schema current; never caches false (construction flips it). */
   #current = false;
+  readonly #held: (() => boolean) | undefined;
 
   /**
    * `name` keys the version row (one per schema an object holds; "domain" for a Domain's own).
@@ -254,12 +262,17 @@ export class Schema {
   constructor(
     storage: DurableObjectStorage,
     list: readonly Migration[],
-    { name = "domain", apply = applyAspectMigrations }: SchemaOptions = {},
+    {
+      name = "domain",
+      apply = applyAspectMigrations,
+      held,
+    }: SchemaOptions = {},
   ) {
     this.#storage = storage;
     this.#list = list;
     this.#name = name;
     this.#apply = apply;
+    this.#held = held;
   }
 
   /**
@@ -280,6 +293,7 @@ export class Schema {
       !recordedAny(sql, [...new Set(this.#list.map((m) => m.aspect))])
     )
       return false;
+    if (this.#held?.() === true) return false;
     this.build();
     return true;
   }

@@ -2,7 +2,7 @@
 // program reads for something else would let whoever saved the key choose what the agent's programs load,
 // run or send: LD_PRELOAD a library, NODE_OPTIONS a script, HTTPS_PROXY where every request goes,
 // BASH_FUNC_… a shell function. Repo refuses them when a key is saved, and the engine again when it starts
-// a container, from this one list (rev-authority, 2026-12-15).
+// a container, from this one list.
 //
 // It's a start, and an incomplete one by nature: programs read variables nobody has listed. What it
 // covers are the ways to make a program load code, change where it connects or whom it trusts, and

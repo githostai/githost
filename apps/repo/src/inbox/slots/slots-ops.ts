@@ -273,7 +273,8 @@ const tokenOf = (now: Held): string =>
 
 /**
  * How a slot's pending change asks to be heard once `next` folds in: `now` wins, then no choice, so
- * it's `send` only when every change since the subject was last heard was only sent.
+ * it's `send` only when every change since the subject was last heard was only sent, and `list` only
+ * when each was only heard of by watching.
  */
 function foldReach(
   pending: Inbox.ReachChoice | null | undefined,
@@ -281,7 +282,8 @@ function foldReach(
 ): Inbox.ReachChoice | null {
   if (pending === undefined) return next;
   if (pending === "now" || next === "now") return "now";
-  return pending === "send" && next === "send" ? "send" : null;
+  if (pending === null || next === null) return null;
+  return pending === "list" ? next : pending;
 }
 
 /** Two matches of one watch as one: the first's start, the latest's end, the paths together. */
@@ -865,7 +867,10 @@ function fireSlot(
     t,
     hashOf(tokenOf(now)),
     JSON.stringify(settled),
+    row.reach === "list",
   );
+  // Only watched: it's in their notifications, and neither a session nor a phone is told.
+  if (row.reach === "list") return undefined;
   return {
     threadId,
     key,
@@ -2017,7 +2022,7 @@ function messageState(
       (above.chain.includes(askerId) || above.owner === askerId));
   if (!may) return undefined;
   // When a person reads is theirs: anyone may message a person, and a read time told to anyone
-  // would say when they're online (rev-authority). Told to them, and to their own agents.
+  // would say when they're online. Told to them, and to their own agents.
   if (!isAgentId(own) && askerId !== own && !ownAgent)
     return { messageId, sentAt: slot.firstAt ?? slot.at };
   const thread = ThreadsSql.selectRead(context.sql, key);

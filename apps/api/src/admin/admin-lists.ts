@@ -1,13 +1,12 @@
 // An administrator's instance-wide lists, from the directory D1's primary (scripts/backup.ts pages
-// both; program tests/parity/engine.ts E-6..E-8, E-27):
+// both):
 // - `GET /api/admin/repos?limit=&after=`: every ready repository, `[{name, full_name, id,
 //   createdAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
 //   owned agent as "owner/name" with type "Bot", `[{name, id, type, revoked, createdAt}]`, by login.
 // A full page links the next (`Link: <…>; rel="next"`), as main's did. Administrators only: a person
 // on their own full credential (adminCaller) whom auth says is one (siteAdmin), so no token is ever
-// an administrator here and main's narrowing of the list to a token's repositories (E-8) has
-// nothing to narrow.
+// an administrator here.
 //
 // Subrequests: the caller's (the limiter, auth's verify on a miss: ≤ 2), auth's site-admin (1),
 // the page's D1 read (1).

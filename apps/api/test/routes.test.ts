@@ -3659,6 +3659,10 @@ const CASES: readonly Case[] = [
     exact: true,
     async run() {
       const w = fakeWorld({
+        account: (s) =>
+          s.path === "/stop/standing"
+            ? { status: 200, body: { may: true } }
+            : undefined,
         keys: () => ({
           status: 200,
           body: { answers: [{ may: false, message: "no" }] },
@@ -5666,7 +5670,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
       "GET /api/runner/keys": 10,
-      "POST /api/runner/keys/use": 1,
+      "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
       ...Object.fromEntries(
