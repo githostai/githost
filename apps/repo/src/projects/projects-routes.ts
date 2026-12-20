@@ -349,9 +349,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`, counted or `sumField` summed; or a saved `chart` over time with those changes; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
     // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
-    // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
-    // Project page's is (its first read after a wake reads them whole). Estimated from the query.
-    rows: { read: 5_200, written: 0 },
+    // the Project, its fields and the caller's role. A chart the log serves (#483) reads about 22 rows
+    // a point beside the changes from before it: 1,200 is a year by week, or the 121 days drawn daily
+    // twice over. The open items' copy is kept warm, as the Project page's is (its first read after a
+    // wake reads them whole). Estimated from the queries, and measured on #483.
+    rows: { read: 6_400, written: 0 },
   },
   {
     aspect: "projects",
@@ -455,7 +457,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
     // 2 for each value set, up to all 50 in one call (docs/contributing/issues.md). A Status that changes reads what
     // it was (1) and writes the item's row once more (movedAt). Closing or reopening its issue
-    // adds its row read and written again, and its change of state for the burn-up (2).
+    // adds its row read and written again, and its change of state for the burn-up (2), with its
+    // place in the burn-up's log (3). Archiving or restoring reads the item's changes and writes
+    // about 22 of the log's tree for each (#483): within this for an item changed twice.
     rows: { read: 80, written: 110 },
   },
   {

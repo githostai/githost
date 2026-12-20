@@ -11,6 +11,7 @@ import migration0022 from "../../migrations/projects/0022-moved-at.sql";
 import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
 import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
 import migration0025 from "../../migrations/projects/0025-multi-select.sql";
+import migration0026 from "../../migrations/projects/0026-state-log.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -32,6 +33,7 @@ const projectsMigrations: readonly Migration[] = [
     sql: migration0024,
   },
   { aspect: "projects", version: 25, name: "multi-select", sql: migration0025 },
+  { aspect: "projects", version: 26, name: "state-log", sql: migration0026 },
 ];
 
 // ---- the Project ----
@@ -1593,11 +1595,13 @@ function insertItem(
     )
     .toArray();
   if (row === undefined) throw new Error("item insert returned no row");
+  const state = Projects.itemStateOf(c);
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, ?, NULL)",
+    "INSERT INTO item_states (item_id, at, state, was, logged_at) VALUES (?, ?, ?, NULL, ?)",
     row.item_id,
     at,
-    Projects.itemStateOf(c),
+    state,
+    logChange(sql, at, state, null, false),
   );
   const stored: ItemRow = {
     item_id: row.item_id,
@@ -1632,13 +1636,23 @@ function recordState(
     )
     .toArray()[0]?.state;
   if (was === state) return;
+  const [item] = sql
+    .exec<{ archived_at: number | null }>(
+      "SELECT archived_at FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray();
+  const removed = item !== undefined && item.archived_at !== null;
+  // A second change in the same millisecond keeps the row's `was` and its place in the log, so the
+  // row still reads as the two changes together.
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, ?, ?) " +
+    "INSERT INTO item_states (item_id, at, state, was, logged_at) VALUES (?, ?, ?, ?, ?) " +
       "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
     itemId,
     at,
     state,
     was ?? null,
+    logChange(sql, at, state, was ?? null, removed),
   );
   if (was !== undefined && (was === "open") !== (state === "open"))
     itemMoved(sql, itemId, at);
@@ -1704,6 +1718,229 @@ function selectStates(
       limit,
     )
     .toArray();
+}
+
+/**
+ * The changes from before the log (logFrom) after `since`, newest first, `limit` at most: the
+ * burn-up's walk from where the log begins back to the days before it, down item_states_at.
+ */
+function selectStatesBefore(
+  sql: SqlStorage,
+  since: number,
+  before: number,
+  limit: number,
+): StateRow[] {
+  return sql
+    .exec<StateRow>(
+      "SELECT item_id, at, state, was FROM item_states WHERE at > ? AND at < ? ORDER BY at DESC LIMIT ?",
+      since,
+      before,
+      limit,
+    )
+    .toArray();
+}
+
+/** How much each state gained, or lost where it's less than 0. */
+type StateCounts = Record<Projects.ItemState, number>;
+
+const noCounts = (): StateCounts => ({
+  open: 0,
+  completed: 0,
+  not_planned: 0,
+  closed: 0,
+});
+
+/** A change from `was` (null: an add) to `state`, `sign` times over. */
+function changeOf(
+  state: Projects.ItemState,
+  was: Projects.ItemState | null,
+  sign: number,
+): StateCounts {
+  const c = noCounts();
+  c[state] += sign;
+  if (was !== null) c[was] -= sign;
+  return c;
+}
+
+/** The span of removed_tree's nodes: a logged time, in milliseconds, is below 2^42 until 2109. */
+const TREE_SPAN = 2 ** 42;
+const WORD = 2 ** 32;
+
+/** The lowest bit set in `i`, above 32 bits too, which JavaScript's bitwise operators can't reach. */
+function lowBit(i: number): number {
+  const lo = i % WORD;
+  if (lo !== 0) return (lo & -lo) >>> 0;
+  const hi = Math.floor(i / WORD);
+  return ((hi & -hi) >>> 0) * WORD;
+}
+
+/** The most nodes a statement upserts: five values each, within a statement's 100. */
+const TREE_CHUNK = 20;
+
+/** Adds each change at its logged time to removed_tree: the nodes covering it, summed before writing. */
+function addToTree(
+  sql: SqlStorage,
+  changes: readonly { readonly at: number; readonly change: StateCounts }[],
+): void {
+  const nodes = new Map<number, StateCounts>();
+  for (const { at, change } of changes)
+    for (let i = at; i <= TREE_SPAN; i += lowBit(i)) {
+      const n = nodes.get(i) ?? noCounts();
+      n.open += change.open;
+      n.completed += change.completed;
+      n.not_planned += change.not_planned;
+      n.closed += change.closed;
+      nodes.set(i, n);
+    }
+  const all = [...nodes];
+  for (let k = 0; k < all.length; k += TREE_CHUNK) {
+    const chunk = all.slice(k, k + TREE_CHUNK);
+    sql.exec(
+      "INSERT INTO removed_tree (node, open, completed, not_planned, closed) VALUES " +
+        chunk.map(() => "(?, ?, ?, ?, ?)").join(", ") +
+        " ON CONFLICT (node) DO UPDATE SET open = open + excluded.open, completed = completed + excluded.completed, " +
+        "not_planned = not_planned + excluded.not_planned, closed = closed + excluded.closed",
+      ...chunk.flatMap(([node, n]) => [
+        node,
+        n.open,
+        n.completed,
+        n.not_planned,
+        n.closed,
+      ]),
+    );
+  }
+}
+
+/**
+ * Logs a change of an item's state at `at`: state_log's row for its time, which is the last, gains it.
+ * One of an item not counted (`removed`) goes into removed_tree too. Returns the time it's logged at:
+ * `at`, or the last logged time where the clock reads earlier, so the log's times only grow.
+ */
+function logChange(
+  sql: SqlStorage,
+  at: number,
+  state: Projects.ItemState,
+  was: Projects.ItemState | null,
+  removed: boolean,
+): number {
+  const [last] = sql
+    .exec<{ at: number }>("SELECT at FROM state_log ORDER BY at DESC LIMIT 1")
+    .toArray();
+  const loggedAt = last === undefined ? at : Math.max(at, last.at);
+  const change = changeOf(state, was, 1);
+  // On conflict the row there is the last, so what the insert would have written is the sum.
+  sql.exec(
+    "INSERT INTO state_log (at, open, completed, not_planned, closed) " +
+      "SELECT ?, coalesce(sum(open), 0) + ?, coalesce(sum(completed), 0) + ?, coalesce(sum(not_planned), 0) + ?, " +
+      "coalesce(sum(closed), 0) + ? FROM (SELECT open, completed, not_planned, closed FROM state_log ORDER BY at DESC LIMIT 1) " +
+      "WHERE true ON CONFLICT (at) DO UPDATE SET open = excluded.open, completed = excluded.completed, " +
+      "not_planned = excluded.not_planned, closed = excluded.closed",
+    loggedAt,
+    change.open,
+    change.completed,
+    change.not_planned,
+    change.closed,
+  );
+  if (removed) addToTree(sql, [{ at: loggedAt, change }]);
+  return loggedAt;
+}
+
+/**
+ * An item no longer counted (`sign` 1: archived or deleted) or counted again (-1: restored): its logged
+ * changes go into removed_tree, or come out. Rows read and written: its changes, about 21 nodes each.
+ */
+function uncount(sql: SqlStorage, itemId: number, sign: 1 | -1): void {
+  const rows = sql
+    .exec<{
+      state: Projects.ItemState;
+      was: Projects.ItemState | null;
+      logged_at: number;
+    }>(
+      "SELECT state, was, logged_at FROM item_states WHERE item_id = ? AND logged_at IS NOT NULL",
+      itemId,
+    )
+    .toArray();
+  addToTree(
+    sql,
+    rows.map((r) => ({
+      at: r.logged_at,
+      change: changeOf(r.state, r.was, sign),
+    })),
+  );
+}
+
+/** When the log begins: its first change's time; undefined before any change is logged. */
+function logFrom(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{ at: number }>("SELECT at FROM state_log ORDER BY at LIMIT 1")
+    .toArray()[0]?.at;
+}
+
+/** The log's row for a time: the last at or before it; none before the log. */
+function loggedBy(sql: SqlStorage, t: number): StateCounts {
+  const [row] = sql
+    .exec<StateCounts>(
+      "SELECT open, completed, not_planned, closed FROM state_log WHERE at <= ? ORDER BY at DESC LIMIT 1",
+      t,
+    )
+    .toArray();
+  return row === undefined ? noCounts() : { ...row };
+}
+
+/** removed_tree's sum of the changes logged at or before `t`: the nodes its prefix names. */
+function removedBy(sql: SqlStorage, t: number): StateCounts {
+  const nodes: number[] = [];
+  for (let i = Math.min(Math.floor(t), TREE_SPAN); i > 0; i -= lowBit(i))
+    nodes.push(i);
+  if (nodes.length === 0) return noCounts();
+  const [row] = sql
+    .exec<{
+      open: number | null;
+      completed: number | null;
+      not_planned: number | null;
+      closed: number | null;
+    }>(
+      "SELECT sum(open) AS open, sum(completed) AS completed, sum(not_planned) AS not_planned, sum(closed) AS closed " +
+        "FROM removed_tree WHERE node IN (" +
+        nodes.map(() => "?").join(", ") +
+        ")",
+      ...nodes,
+    )
+    .toArray();
+  return {
+    open: row?.open ?? 0,
+    completed: row?.completed ?? 0,
+    not_planned: row?.not_planned ?? 0,
+    closed: row?.closed ?? 0,
+  };
+}
+
+/**
+ * For each time, what the changes after it did to the items counted now: every change logged since,
+ * less those of the items not counted. What a state held then is what it holds now less this. Exact
+ * for any time; before the log (logFrom) it's every logged change, and the walk reads the rest. Rows
+ * read: about 22 a time, and 22 once.
+ */
+function changesAfter(
+  sql: SqlStorage,
+  times: readonly number[],
+): StateCounts[] {
+  const logged = loggedBy(sql, Number.MAX_SAFE_INTEGER);
+  const removed = removedBy(sql, TREE_SPAN);
+  return times.map((t) => {
+    const l = loggedBy(sql, t);
+    const r = removedBy(sql, t);
+    return {
+      open: logged.open - l.open - (removed.open - r.open),
+      completed:
+        logged.completed - l.completed - (removed.completed - r.completed),
+      not_planned:
+        logged.not_planned -
+        l.not_planned -
+        (removed.not_planned - r.not_planned),
+      closed: logged.closed - l.closed - (removed.closed - r.closed),
+    };
+  });
 }
 
 /** When the Project began keeping its items' changes (migration 0018); null: from its start. */
@@ -1822,12 +2059,20 @@ function setArchived(
   archivedAt: number | null,
   at: number,
 ): void {
+  const [had] = sql
+    .exec<{ archived_at: number | null }>(
+      "SELECT archived_at FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray();
   sql.exec(
     "UPDATE items SET archived_at = ?, updated_at = ? WHERE item_id = ?",
     archivedAt,
     at,
     itemId,
   );
+  if (had !== undefined && (had.archived_at !== null) !== (archivedAt !== null))
+    uncount(sql, itemId, archivedAt !== null ? 1 : -1);
   liveChanged(sql, itemId, (was) => {
     if (archivedAt !== null) return undefined;
     if (was !== undefined) return { ...was, updatedAt: at };
@@ -2168,17 +2413,18 @@ function itemBefore(
 }
 
 function deleteItem(sql: SqlStorage, itemId: number): boolean {
-  const gone =
-    sql
-      .exec<{ item_id: number }>(
-        "DELETE FROM items WHERE item_id = ? RETURNING item_id",
-        itemId,
-      )
-      .toArray().length > 0;
+  const [gone] = sql
+    .exec<{ archived_at: number | null }>(
+      "DELETE FROM items WHERE item_id = ? RETURNING archived_at",
+      itemId,
+    )
+    .toArray();
+  // Its changes stay in the log, so it leaves the counts as an archived item does: for good.
+  if (gone !== undefined && gone.archived_at === null) uncount(sql, itemId, 1);
   sql.exec("DELETE FROM item_values WHERE item_id = ?", itemId);
   sql.exec("DELETE FROM item_states WHERE item_id = ?", itemId);
   liveChanged(sql, itemId, () => undefined);
-  return gone;
+  return gone !== undefined;
 }
 
 /** One value set, or cleared (`value` undefined). */
@@ -2952,7 +3198,7 @@ function setCollaborators(
       );
 }
 
-export type { StateRow };
+export type { StateCounts, StateRow };
 export {
   selectCollaboratorRole,
   setBaseRole,
@@ -2983,6 +3229,9 @@ export {
   deleteField,
   deleteItem,
   selectStates,
+  selectStatesBefore,
+  changesAfter,
+  logFrom,
   statesFrom,
   fieldNamed,
   insertField,

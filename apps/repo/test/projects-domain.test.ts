@@ -5069,8 +5069,11 @@ describe("its items follow their issues", () => {
 
     // Spread over days: all added ten days ago, A completed five days ago, B not planned two.
     const DAY = 86_400_000;
+    // Seeded, the past is from before the log (migration 0026): the walk reads it.
     await runInDurableObject(P, (_o, state: DurableObjectState) => {
       const sql = state.storage.sql;
+      sql.exec("DELETE FROM state_log");
+      sql.exec("UPDATE item_states SET logged_at = NULL");
       sql.exec(
         "UPDATE item_states SET at = at - ? WHERE was IS NULL",
         10 * DAY,
@@ -5203,7 +5206,9 @@ describe("its items follow their issues", () => {
     const history = (times: number) =>
       runInDurableObject(P, (_o, state: DurableObjectState) => {
         const sql = state.storage.sql;
+        // All from before the log (migration 0026), as a Project's history from before it is.
         sql.exec("DELETE FROM item_states");
+        sql.exec("DELETE FROM state_log");
         for (const id of [busy, quiet])
           sql.exec(
             "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, 'open', NULL)",
@@ -5261,6 +5266,160 @@ describe("its items follow their issues", () => {
     });
     const bare = await read("range=max");
     expect([bare.cut, bare.from]).toEqual([null, added]);
+  });
+
+  it("draws every day of a burn-up from the log, past the changes the walk reads, with archived and deleted items out of every day", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Logged");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const { number } = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "First",
+        body: "",
+      }),
+    );
+    await ok(
+      call(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const start = now - 150 * DAY;
+    // A history of adds, closes, reopens, archives, restores and deletes, some in the same millisecond:
+    // the first 400 changes from before the log, then more than the walk reads, logged.
+    const truth = await runInDurableObject(
+      P,
+      (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const [first] = ProjectsSql.selectLiveItems(sql);
+        if (first === undefined || first.content.type !== "Issue")
+          throw new Error("no issue");
+        const facts = first.content.facts;
+        let seed = 483;
+        const rnd = (n: number) => {
+          seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+          return Math.floor((seed / 2_147_483_648) * n);
+        };
+        // The issue added through the API is only a template: its add is today, after the history.
+        ProjectsSql.deleteItem(sql, first.itemId);
+        const items = new Map<
+          number,
+          { facts: Projects.ContentFacts; archived: boolean }
+        >();
+        let at = start;
+        let k = 0;
+        const add = () => {
+          k += 1;
+          const f = {
+            ...facts,
+            number: 10_000 + k,
+            title: "Item " + String(k),
+          };
+          const id = ProjectsSql.insertItem(
+            sql,
+            ProjectsSql.takeItemId(sql),
+            { type: "Issue", facts: f },
+            first.creator,
+            at,
+          );
+          items.set(id, { facts: f, archived: false });
+        };
+        for (let i = 0; i < 30; i += 1) add();
+        const changes = (n: number) => {
+          for (let c = 0; c < n; c += 1) {
+            at += rnd(4) === 0 ? 0 : 1 + rnd(30 * 60_000);
+            const ids = [...items.keys()];
+            const id = ids[rnd(ids.length)] ?? 0;
+            const item = items.get(id);
+            if (item === undefined) continue;
+            const roll = rnd(100);
+            if (roll < 4) add();
+            else if (roll < 9) {
+              ProjectsSql.setArchived(sql, id, item.archived ? null : at, at);
+              item.archived = !item.archived;
+            } else if (roll < 10 && ids.length > 5) {
+              ProjectsSql.deleteItem(sql, id);
+              items.delete(id);
+            } else {
+              const reason = ["completed", "not_planned"][rnd(2)] ?? null;
+              const f: Projects.ContentFacts =
+                item.facts.state === "open"
+                  ? { ...item.facts, state: "closed", stateReason: reason }
+                  : { ...item.facts, state: "open", stateReason: null };
+              ProjectsSql.setFacts(sql, id, f, at);
+              item.facts = f;
+            }
+          }
+        };
+        changes(400);
+        sql.exec("DELETE FROM state_log");
+        sql.exec("DELETE FROM removed_tree");
+        sql.exec("UPDATE item_states SET logged_at = NULL");
+        at += DAY;
+        changes(Projects.MAX_STATE_ROWS + 2_000);
+        expect(at).toBeLessThan(now);
+        // What each state held at a time, from every change kept of the items counted now.
+        const live = new Set(
+          sql
+            .exec<{ item_id: number }>(
+              "SELECT item_id FROM items WHERE archived_at IS NULL",
+            )
+            .toArray()
+            .map((r) => r.item_id),
+        );
+        const rows = sql
+          .exec<{ item_id: number; at: number; state: Projects.ItemState }>(
+            "SELECT item_id, at, state FROM item_states ORDER BY at",
+          )
+          .toArray()
+          .filter((r) => live.has(r.item_id));
+        return {
+          logged: sql
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM item_states WHERE logged_at IS NOT NULL",
+            )
+            .one().n,
+          rows,
+        };
+      },
+    );
+    expect(truth.logged).toBeGreaterThan(Projects.MAX_STATE_ROWS);
+    const expected = (t: number) => {
+      const held = new Map<number, Projects.ItemState>();
+      for (const r of truth.rows) if (r.at <= t) held.set(r.item_id, r.state);
+      const c = { open: 0, completed: 0, notPlanned: 0, closed: 0 };
+      for (const s of held.values())
+        c[s === "not_planned" ? "notPlanned" : s] += 1;
+      return { at: t, ...c };
+    };
+    const read = (query: string) =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup?" + query));
+    for (const query of [
+      "range=max",
+      "range=custom&from=" + String(start - DAY) + "&to=" + String(now),
+      "range=1m",
+      "range=3m",
+    ]) {
+      const chart = await read(query);
+      expect([query, chart.cut]).toEqual([query, null]);
+      expect(chart.points.length).toBeGreaterThan(20);
+      expect(chart.points).toEqual(chart.points.map((pt) => expected(pt.at)));
+    }
+    // A filter takes the walk, which reads too few of the changes: cut short, and said so.
+    expect((await read("range=max&filter=is%3Aissue")).cut).not.toBeNull();
+
+    // A day reads about 22 rows, within what the route declares.
+    const used = await rowsOf(P, () => read("range=max"));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/insights/burnup").read,
+    );
+    expect(used.written).toBe(0);
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {

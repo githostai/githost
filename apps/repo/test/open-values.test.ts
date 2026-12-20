@@ -319,12 +319,16 @@ describe("open_values: each open item's column in each field", () => {
     const restore = await cost((sql) =>
       ProjectsSql.setArchived(sql, id, null, 4),
     );
-    // The value's row, its place in the index, and the two columns' counts.
+    // The value's row, its place in the index, and the two columns' counts. Archiving or restoring
+    // also moves the item's one logged change in or out of the burn-up's tree: at most 43 nodes,
+    // which a change at the 1 ms these are stamped with takes (one now takes about 21; #483).
+    const TREE = 43;
     expect(set.written).toBeLessThanOrEqual(4);
     expect(move.written).toBeLessThanOrEqual(4);
-    expect(archive.written).toBeLessThanOrEqual(6);
-    expect(restore.written).toBeLessThanOrEqual(5);
-    expect(Math.max(set.read, move.read, archive.read)).toBeLessThanOrEqual(10);
+    expect(archive.written).toBeLessThanOrEqual(6 + TREE);
+    expect(restore.written).toBeLessThanOrEqual(5 + TREE);
+    expect(Math.max(set.read, move.read)).toBeLessThanOrEqual(10);
+    expect(archive.read).toBeLessThanOrEqual(10 + TREE);
   });
 
   // ---- a board read from them (projects-ops.ts boardInOrder) ----

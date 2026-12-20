@@ -156,6 +156,15 @@ Each change of state is a row that also keeps the state it left. So a read start
 the changes back to the start of the range, without reading any item's whole history. It reads at most `MAX_STATE_ROWS`
 changes; past that, the chart starts at the oldest one it read and says so.
 
+A chart of every item, counted rather than summed, read by someone who can read them all, is exact on every day without
+that limit (#483). Each change is also logged in `state_log`, a running total of what each state gained and lost, so a day
+is what each state holds now less what the changes since did: the last row at or before it, one seek. Archiving or deleting
+an item takes it out of every day, which would rewrite every later total, so its logged changes go into `removed_tree`
+instead, a Fenwick tree over their logged times that the chart subtracts. A day reads about 22 rows whatever the history,
+and taking an item out or putting it back writes about 22 for each of its changes. Changes from before the log began
+(migration 0026) aren't in it: those days are walked from where the log begins, with the same limit and note. A filter,
+a sum, or an item the reader can't read takes the walk, since the totals count every item.
+
 A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
 since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
 before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.

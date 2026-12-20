@@ -4154,11 +4154,24 @@ async function burnup(
   });
   const items = readableItems.filter(match);
   const { since, from: asked, to } = ProjectsBurnup.askedSpan(chart, ctx.now);
-  const states = ProjectsSql.selectStates(
-    ctx.sql,
-    since,
-    Projects.MAX_STATE_ROWS,
-  );
+  // A chart of every item, counted, read by someone who reads them all, is what the log keeps: from
+  // where it begins, every day is exact, and the walk reads only the changes from before it.
+  const countedFrom = ProjectsSql.logFrom(ctx.sql);
+  const logFrom =
+    (chart.filter ?? "").trim() === "" &&
+    chart.sumField === null &&
+    readableItems.length === live.length
+      ? countedFrom
+      : undefined;
+  const states =
+    logFrom === undefined
+      ? ProjectsSql.selectStates(ctx.sql, since, Projects.MAX_STATE_ROWS)
+      : ProjectsSql.selectStatesBefore(
+          ctx.sql,
+          since,
+          logFrom,
+          Projects.MAX_STATE_ROWS,
+        );
   const full = states.length >= Projects.MAX_STATE_ROWS;
   // Days before the first item have nothing to draw, so a range that reads every change starts there.
   // With more changes than it reads, that day is known only if each item's add was among them.
@@ -4175,13 +4188,23 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
-  const drawn = ProjectsBurnup.burnupPoints({
-    items,
-    amountOf: ProjectsGrid.amounts(chart.sumField),
-    states,
-    from,
-    to,
-  });
+  const drawn =
+    logFrom === undefined
+      ? ProjectsBurnup.burnupPoints({
+          items,
+          amountOf: ProjectsGrid.amounts(chart.sumField),
+          states,
+          from,
+          to,
+        })
+      : ProjectsBurnup.loggedPoints({
+          now: countsNow(items),
+          logFrom,
+          states: counted(items, states),
+          from,
+          to,
+          changesAfter: (times) => ProjectsSql.changesAfter(ctx.sql, times),
+        });
   return {
     project,
     fields,
@@ -4194,10 +4217,35 @@ async function burnup(
     to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
+    countedFrom: countedFrom ?? null,
     total: items.length,
     unread: live.length - readableItems.length,
     filterErrors: errors,
   };
+}
+
+/** What each state holds now, of `items`. */
+function countsNow(
+  items: readonly Projects.ItemVal[],
+): ProjectsSql.StateCounts {
+  const c: ProjectsSql.StateCounts = {
+    open: 0,
+    completed: 0,
+    not_planned: 0,
+    closed: 0,
+  };
+  for (const i of items)
+    if (i.content.type !== "Redacted") c[Projects.itemStateOf(i.content)] += 1;
+  return c;
+}
+
+/** The changes of `items` alone: an archived item's rows stay, and aren't counted. */
+function counted(
+  items: readonly Projects.ItemVal[],
+  states: readonly ProjectsSql.StateRow[],
+): ProjectsSql.StateRow[] {
+  const ids = new Set(items.map((i) => i.itemId));
+  return states.filter((r) => ids.has(r.item_id));
 }
 
 /** POST /charts: a writer's, as GitHub's charts are (MAX_CHARTS at most). Returns its number. */

@@ -169,6 +169,9 @@ ready for review, or a draft. Closed and merged work is never late, nor a draft 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
 how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
+Counting all of a Project's items, it shows each day exactly, back to when githost began counting them. With a
+filter, a sum, or items you can't read, a busy Project's earliest days may be more changes back than one chart
+reads: the chart then starts later and says why.
 
 For a chart of your own, choose what goes along the bottom. With a field, such as Status or a person, it
 shows the items as they are now: choose how they're grouped, and a column, bar or line chart. With **Time**,
