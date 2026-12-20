@@ -17,11 +17,8 @@ export const TEAM_READ = 100;
 export interface Said {
   readonly text: string;
   readonly at: number;
-  /** `owner/name#12`, or an issue file's repository and name. */
-  readonly issue:
-    | { readonly repo: string; readonly number: number }
-    | { readonly repo: string; readonly path: string }
-    | null;
+  /** `owner/name#12`. */
+  readonly issue: { readonly repo: string; readonly number: number } | null;
 }
 
 /** How an agent stands, in one word, and whether that's something to look at. */
@@ -257,9 +254,7 @@ export async function readMembers(
                 issue:
                   st.issue === null || !reads.has(st.issue.repo.toLowerCase())
                     ? null
-                    : "number" in st.issue
-                      ? { repo: st.issue.repo, number: st.issue.number }
-                      : { repo: st.issue.repo, path: st.issue.path },
+                    : { repo: st.issue.repo, number: st.issue.number },
               },
         withheld: a.statusWithheld,
         spent: a.spend === null ? null : micro(a.spend.spent),

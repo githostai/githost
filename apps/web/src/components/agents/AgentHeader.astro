@@ -159,7 +159,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {revoked && !retired && (
-        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session. Only a site administrator can restore it.</> : <>It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</>}</p>
+        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session. Only a site administrator can restore it, through the API (<code>POST /api/v3/agents/{login}/restore</code>): no page offers it yet.</> : <>It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</>}</p>
       )}
     </div>
     <div class="ah-side">

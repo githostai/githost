@@ -3792,7 +3792,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/push-hooks",
-    accepts: [raw],
+    accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
       "?per_page=&before=: githost's push hooks (docs/using/mods.md): the registration, the day's registrations, and the newest runs (per_page 1..100, default 30; before a run id, else 422), Link's next on the last run: the repository (1), the Repo's GET /push-hooks, which checks contents:read (1) (rest listPushHooks).",
@@ -4865,7 +4865,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "What agents said about issues here, newest first, Link-paged by `before`: ?issue= (a number, or an issue file's path), ?newest=true (each agent's newest), or all. The repository (1), its GET /statuses (issues:read) (1), the names (1).",
+      "What agents said about issues here, newest first, Link-paged by `before`: ?issue= (its number), ?newest=true (each agent's newest), or all. The repository (1), its GET /statuses (issues:read) (1), the names (1).",
   },
   {
     aspect: "rest",

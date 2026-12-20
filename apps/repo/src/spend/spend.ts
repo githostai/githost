@@ -1,8 +1,10 @@
 // The spend aspect's wire types (program #389): what an agent spent here, on an issue or in the sessions
 // a rule here started, as auth tells it, by the budget it was spent from.
 
-/** The issue a goal names: by its number, or an issue file by its path. */
-type SpendIssue = { readonly number: number } | { readonly path: string };
+/** The issue a goal names. */
+interface SpendIssue {
+  readonly number: number;
+}
 
 /** What every telling carries; the agent is the claim's, never the body's. */
 interface SpendTold {
@@ -41,10 +43,7 @@ interface SpendSpentBody {
   readonly funded: number;
 }
 
-/**
- * One agent's spend on one issue here from one budget, as GET /spend answers them: an issue file by its
- * path now (even one kept by the number it holds), a numbered issue by its number.
- */
+/** One agent's spend on one issue here from one budget, as GET /spend answers them. */
 interface SpendRow extends SpendTold {
   readonly issue: SpendIssue;
   /** The issue's title now; null where it has none. */
