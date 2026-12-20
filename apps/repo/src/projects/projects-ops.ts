@@ -1288,6 +1288,89 @@ async function setArchived(
   return { ...framed(ctx, items), items };
 }
 
+/**
+ * POST /items/values: one field's value on many items, each its own, in one write (a table's paste,
+ * its clear, and their Undo). A value that doesn't fit the field refuses the whole write before
+ * anything is written. An item that's gone, or whose repository the caller doesn't read, is left
+ * out. Setting Status tells each issue's Repo, as setting one item's does, and closes an issue
+ * when "Auto-close issue" says to. Subrequests: the Tenant (1), the directory and two owners'
+ * Tenants for items from other owners (3), and with Status each item's Repo (MAX_PASTE).
+ */
+async function setValues(
+  ctx: ProjectContext,
+  p: Projects.ValuesSet,
+): Promise<Projects.FramedValuesSet> {
+  const ids = p.sets.map((x) => x.itemId);
+  const { readable } = await allowed(
+    ctx,
+    "write",
+    reposOf(ProjectsSql.selectItemsById(ctx.sql, ids)),
+  );
+  const field =
+    ProjectsSql.selectField(ctx.sql, p.fieldId) ??
+    invalid(`no field ${String(p.fieldId)} here`);
+  if (!CUSTOM.has(field.dataType))
+    invalid(`${field.name} comes from the issue itself: change it there`);
+  const sets = p.sets.map((x) => ({
+    itemId: x.itemId,
+    stored: x.value === null ? undefined : storedOf(ctx.sql, field, x.value),
+  }));
+  // Read again after the wait: another write may have come between.
+  const byId = new Map(
+    ProjectsSql.selectItemsById(ctx.sql, ids).map((i) => [i.itemId, i]),
+  );
+  const done: {
+    readonly had: Projects.ItemVal;
+    readonly stored: Stored | undefined;
+  }[] = [];
+  for (const s of sets) {
+    const had = byId.get(s.itemId);
+    if (had === undefined || seen(readable, had).content.type === "Redacted")
+      continue;
+    ProjectsSql.setValue(ctx.sql, had.itemId, p.fieldId, s.stored, ctx.now);
+    ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
+    done.push({ had, stored: s.stored });
+  }
+  if (done.length > 0) ProjectsSql.touchProject(ctx.sql, ctx.now);
+  const before = done.map(({ had }) => {
+    const v = had.values.find((x) => x.fieldId === p.fieldId);
+    return {
+      itemId: had.itemId,
+      value: v === undefined ? null : valueSetOf(v),
+    };
+  });
+  let items = done.map(({ had, stored }) =>
+    itemAfter(ctx, had, [{ fieldId: p.fieldId, stored }]),
+  );
+  // Written first, then told: a Repo's answer may come after another write here.
+  let closed = 0;
+  if (ProjectsSql.fieldNamed(ctx.sql, "Status") === p.fieldId) {
+    const closeAt = autoCloseAt(ctx);
+    items = [];
+    for (const { had, stored } of done) {
+      let now = itemAfter(ctx, had, [{ fieldId: p.fieldId, stored }]);
+      const facts = Projects.contentFacts(had.content);
+      if (facts !== undefined) {
+        const status = statusIn(ctx, now.values);
+        const told = await tellStatus(ctx, facts, had.itemId, status, {
+          reopen: null,
+          close:
+            status !== null &&
+            status.optionId !== statusIn(ctx, had.values)?.optionId &&
+            !facts.isPull &&
+            facts.state === "open" &&
+            status.optionId === closeAt,
+        });
+        if (told.autoClose === "closed") closed++;
+        if (told.issue !== null) now = restated(ctx, now, told.issue);
+      }
+      items.push(now);
+    }
+  }
+  const shown = items.map((i) => seen(readable, i));
+  return { ...framed(ctx, shown), items: shown, before, closed };
+}
+
 async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
   const { readable } = await allowed(ctx, "read", reposOfItem(ctx, itemId));
   return withItem(ctx, itemId, readable);
@@ -3975,6 +4058,7 @@ export {
   fieldUse,
   patchOption,
   patchItem,
+  setValues,
   remove,
   setArchived,
   roleOf,

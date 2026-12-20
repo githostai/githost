@@ -303,6 +303,17 @@ async function setArchived(
   ).json<Projects.FramedArchived>();
 }
 
+/** POST /items/values: one field's value on many items in one write; the answer holds the ones it set. */
+async function setValues(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  p: Projects.ValuesSet,
+): Promise<Projects.FramedValuesSet> {
+  return (
+    await callProject(access, projectId, "POST", "/items/values", p)
+  ).json<Projects.FramedValuesSet>();
+}
+
 async function getItem(
   access: Projects.ProjectAccess,
   projectId: number,
@@ -914,4 +925,5 @@ export {
   patchItem,
   patchProject as patch,
   setArchived,
+  setValues,
 };

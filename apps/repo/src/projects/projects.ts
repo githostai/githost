@@ -403,6 +403,18 @@ interface ArchiveSet {
   readonly archived: boolean;
 }
 
+/**
+ * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
+ * its clear, its Undo). At most MAX_PASTE; null clears a value.
+ */
+interface ValuesSet {
+  readonly fieldId: number;
+  readonly sets: readonly {
+    readonly itemId: number;
+    readonly value: ValueSet["value"];
+  }[];
+}
+
 /** GET /archive: a page of the archived items, the latest archived first, and the words they match. */
 interface ArchiveQuery {
   /** Words a title holds, every one of them, in any case; empty for all. */
@@ -1627,6 +1639,19 @@ type FramedViewItems = FramedItems & {
 type FramedArchive = FramedItems & { readonly role: ProjectRole };
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
+/**
+ * The items a POST /items/values set, as they are now, and the value each held before (its Undo).
+ * One gone, or in a repository the caller doesn't read, isn't among them. `closed`: the issues
+ * "Auto-close issue" closed.
+ */
+type FramedValuesSet = Framed & {
+  readonly items: readonly ItemVal[];
+  readonly before: readonly {
+    readonly itemId: number;
+    readonly value: ValueSet["value"];
+  }[];
+  readonly closed: number;
+};
 
 /** A page of a list: `after` the cursor of the last row shown; null at the end. */
 interface Page<T> {
@@ -1667,6 +1692,11 @@ const tooLarge = (open: number): string =>
   " for now. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
+/**
+ * The most items one POST /items/values sets. Setting Status tells each issue's Repo (1 each), so
+ * this bounds the route's subrequests.
+ */
+const MAX_PASTE = 50;
 /** The longest title and body, GitHub's: an issue's. */
 const MAX_TITLE = 256;
 const MAX_BODY = 65_536;
@@ -1788,6 +1818,8 @@ export type {
   FramedItem,
   ArchiveQuery,
   ArchiveSet,
+  ValuesSet,
+  FramedValuesSet,
   FramedArchive,
   FramedArchived,
   FramedItems,
@@ -1865,6 +1897,7 @@ export {
   MAX_ITEMS,
   FIELD_USE_COUNTED,
   MAX_BATCH_ADD,
+  MAX_PASTE,
   MAX_OPTIONS,
   MAX_PAGE,
   MAX_TITLE,

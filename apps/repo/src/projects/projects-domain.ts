@@ -688,6 +688,13 @@ class ProjectDomain extends DurableObject<Env> {
           ),
           201,
         );
+      case "POST /items/values":
+        return json(
+          await ProjectsOps.setValues(
+            ctx,
+            ProjectsParse.parseValuesSet(await readObject(request)),
+          ),
+        );
       case "POST /items/batch":
         return json(
           await ProjectsOps.addItems(

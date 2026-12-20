@@ -336,6 +336,25 @@ function parseArchiveSet(b: Json): Projects.ArchiveSet {
   };
 }
 
+function parseValuesSet(b: Json): Projects.ValuesSet {
+  const sets = b["sets"];
+  if (
+    !Array.isArray(sets) ||
+    sets.length === 0 ||
+    sets.length > Projects.MAX_PASTE
+  )
+    return contract(
+      "sets must be a list of 1 to " + String(Projects.MAX_PASTE),
+    );
+  const parsed = sets.map((v: unknown) => {
+    if (!isObject(v)) return contract("each set must be an object");
+    return { itemId: id(v["itemId"], "itemId"), value: value(v["value"]) };
+  });
+  if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
+    return contract("each item at most once");
+  return { fieldId: id(b["fieldId"], "fieldId"), sets: parsed };
+}
+
 function parseItemsAdd(b: Json): Projects.ItemsAdd {
   const ns = b["numbers"];
   if (
@@ -1153,6 +1172,7 @@ export {
   parseOptionPatch,
   parseArchiveQuery,
   parseArchiveSet,
+  parseValuesSet,
   parseFactsTold,
   parseItemAdd,
   parseItemsAdd,

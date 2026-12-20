@@ -2074,6 +2074,160 @@ describe("its fields and items", () => {
     expect((await option({ ...shipped, id: "gone" })).status).toBe(404);
   });
 
+  it("sets one field on many items in one write, refuses the lot for a value that doesn't fit, and closes by Status as one item's set does", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Paste");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const opened = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", { title: "Ship" }),
+    );
+    const { item: issue } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number: opened.number,
+      }),
+    );
+    const drafts: number[] = [];
+    for (const title of ["One", "Two"])
+      drafts.push(
+        (
+          await ok(
+            call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
+          )
+        ).item.itemId,
+      );
+    const { fields, workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const done = status?.options.find((o) => o.name === "Done")?.id ?? "";
+    const todo = status?.options.find((o) => o.name === "Todo")?.id ?? "";
+    const { field: hours } = await ok(
+      call<Projects.FramedField>(P, owner, "POST", "/fields", {
+        name: "Hours",
+        dataType: "NUMBER",
+      }),
+    );
+    const paste = (fieldId: number, sets: object[], token = owner) =>
+      call<Projects.FramedValuesSet>(P, token, "POST", "/items/values", {
+        fieldId,
+        sets,
+      });
+    const held = async (fieldId: number) =>
+      (
+        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
+      ).page.rows.map((r) => {
+        const v = r.values.find((x) => x.fieldId === fieldId);
+        return v === undefined
+          ? null
+          : v.kind === "number"
+            ? v.number
+            : v.kind === "option"
+              ? v.optionId
+              : "?";
+      });
+    const all = [issue.itemId, ...drafts];
+
+    // A number on every item, each its own; one gone is left out.
+    const first = await ok(
+      paste(hours.fieldId, [
+        ...all.map((itemId, i) => ({ itemId, value: { number: i + 1 } })),
+        { itemId: 9999, value: { number: 9 } },
+      ]),
+    );
+    expect(first.items.map((i) => i.itemId)).toEqual(all);
+    expect(first.before).toEqual(
+      all.map((itemId) => ({ itemId, value: null })),
+    );
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
+
+    // A value that isn't the field's refuses them all, before any is written.
+    expect(
+      (
+        await paste(hours.fieldId, [
+          { itemId: all[0], value: { number: 7 } },
+          { itemId: all[1], value: { optionId: done } },
+        ])
+      ).status,
+    ).toBe(422);
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
+    // A field from the issue itself isn't the Project's to set.
+    const title = fields.find((f) => f.dataType === "TITLE")?.fieldId ?? 0;
+    expect(
+      (await paste(title, [{ itemId: all[0], value: { text: "x" } }])).status,
+    ).toBe(422);
+    // Who only reads the Project sets nothing.
+    expect(
+      (
+        await paste(
+          hours.fieldId,
+          [{ itemId: all[0], value: null }],
+          await sealOf(STRANGER),
+        )
+      ).status,
+    ).toBe(404);
+
+    // Cleared together, and Undo is the same write with what each held.
+    const cleared = await ok(
+      paste(
+        hours.fieldId,
+        all.map((itemId) => ({ itemId, value: null })),
+      ),
+    );
+    expect(await held(hours.fieldId)).toEqual([null, null, null]);
+    await ok(paste(hours.fieldId, cleared.before));
+    expect(await held(hours.fieldId)).toEqual([1, 2, 3]);
+
+    // Status, with Auto-close issue on: the issue closes, as one item's Done closes it.
+    const auto = workflows.find((w) => w.kind === "issue_auto_close");
+    await ok(
+      call(P, owner, "PATCH", "/workflows/" + String(auto?.number), {
+        enabled: true,
+      }),
+    );
+    const sid = status?.fieldId ?? 0;
+    const closed = await ok(
+      paste(
+        sid,
+        all.map((itemId) => ({ itemId, value: { raw: done } })),
+      ),
+    );
+    expect(closed.closed).toBe(1);
+    expect(await held(sid)).toEqual([done, done, done]);
+    const read = await ok(
+      call<{ state: string }>(
+        R,
+        owner,
+        "GET",
+        "/issues/" + String(opened.number),
+      ),
+    );
+    expect(read.state).toBe("closed");
+    // Set to Done again, nothing more closes.
+    expect(
+      (await ok(paste(sid, [{ itemId: all[0], value: { raw: done } }]))).closed,
+    ).toBe(0);
+    expect(
+      (await ok(paste(sid, [{ itemId: all[1], value: { raw: todo } }]))).closed,
+    ).toBe(0);
+    // More than MAX_PASTE at once is refused.
+    expect(
+      (
+        await paste(
+          sid,
+          Array.from({ length: Projects.MAX_PASTE + 1 }, (_, i) => ({
+            itemId: i + 1,
+            value: null,
+          })),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
   it("archives several items in one write, lists the latest archived first, and brings them back in place", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Archive");
