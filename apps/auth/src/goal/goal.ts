@@ -172,6 +172,7 @@ interface GoalView {
         readonly claim: GoalClaim | null;
       })
     | null;
+  /** The last call; with no goal now, only one that judged the goal it last had. */
   readonly lastCall: GoalLastCall | null;
   /** Whether the reader may call it done or not yet now. */
   readonly mayCall: boolean;

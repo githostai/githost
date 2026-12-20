@@ -405,7 +405,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
 
 /**
  * A person left an organization (removed, or left themselves): the credentials they made for its
- * agents end (rev-authority A2b). `at` is the Tenant's clock at the removal; a rejoin after it
+ * agents end. `at` is the Tenant's clock at the removal; a rejoin after it
  * doesn't bring them back.
  */
 interface InboundMemberLeftMessage {

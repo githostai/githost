@@ -190,7 +190,7 @@ impl Seen {
 
 /// Most distinct trees one trace reads: past them, what wasn't met yet is answered without a commit or path.
 /// A refusal doesn't need a path to be right, and the walk's memory and time stay bounded however large the
-/// write (rev-eng: an llvm-sized import holds millions of trees).
+/// write (an llvm-sized import holds millions of trees).
 const MAX_TRACE_TREES: usize = 100_000;
 
 /// For each of `targets`, the first of `commits` whose tree holds it, and its path there (empty for the root

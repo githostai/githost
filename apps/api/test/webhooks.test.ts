@@ -1,7 +1,7 @@
 // REST v3's repository webhooks through api: GitHub's body read into Repo's write (a hook's name
 // must be "web", config and its url required to create one, a secret as GitHub takes it), the
 // caller's seal on the Repo call, GitHub's shapes (the secret masked, Location, Link), and the
-// Repo's Not Found passed through, to a signed-out caller too (G-497). Each route's subrequests
+// Repo's Not Found passed through, to a signed-out caller too. Each route's subrequests
 // are routes.test.ts's; what the Repo decides is apps/repo/test/webhooks.test.ts's.
 import { describe, expect, it } from "vitest";
 import { fakeWorld } from "./fakes.ts";
@@ -63,7 +63,7 @@ describe("REST v3 webhooks", () => {
     });
   });
 
-  it("refuses a hook that isn't web, or without config or its url, once the Repo says the caller may (G-499, G-500, G-504)", async () => {
+  it("refuses a hook that isn't web, or without config or its url, once the Repo says the caller may", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;
     const refused: [unknown, string][] = [
@@ -178,7 +178,7 @@ describe("REST v3 webhooks", () => {
     });
   });
 
-  it("answers Not Found for an id that isn't a positive integer before any Domain (G-509), and passes the Repo's Not Found through, signed out too (G-497)", async () => {
+  it("answers Not Found for an id that isn't a positive integer before any Domain, and passes the Repo's Not Found through, signed out too", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;
     for (const id of ["0", "x", "-1", "1e3"])

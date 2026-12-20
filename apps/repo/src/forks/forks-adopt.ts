@@ -1,4 +1,4 @@
-// A base's adoption of a deleted fork's pulls (rev-git F2), public or private: for each pull whose head
+// A base's adoption of a deleted fork's pulls, public or private: for each pull whose head
 // repository was deleted, the engine stores here only what the pull's head reaches beyond the base, so
 // the pull keeps its head past the fork's purge and the base's readers see none of the fork's other
 // objects. It stores no more than a copy of the head would while the fork is there (ForksCopy.roomOf):

@@ -1,4 +1,4 @@
-// A Container job's polls (job-poll.ts, rev-engine's E2): soon at first, then further apart, never
+// A Container job's polls (job-poll.ts): soon at first, then further apart, never
 // past 30 s, and never so far apart that the Container's idle timeout stops it between two.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

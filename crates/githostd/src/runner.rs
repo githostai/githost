@@ -563,6 +563,11 @@ const UNCOUNTED: &str = "uncounted.json";
 /// long after it has no work (apps/engine container-life.ts).
 const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 
+/// How long an ended session's pushes to `ended/` are tried again while githost says to wait. What
+/// still isn't pushed is then kept in the agent's folder, and it's inside [`LAST_SAVE`], so a
+/// container has time left to save that folder.
+const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
+
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
@@ -769,7 +774,7 @@ struct Login {
     spent: bool,
     /// A session not under Remote Control was launched in this container start: unsandboxed, it
     /// could leave something asking the login door before githostd does, so the login isn't asked
-    /// for here (rev-auth's condition on #56) and a launch under Remote Control needs a new
+    /// for here (#56) and a launch under Remote Control needs a new
     /// container, as when spent.
     others: bool,
 }
@@ -1270,7 +1275,7 @@ fn shm_root(home: &Path) -> PathBuf {
 
 /// A fresh folder `name`, mode 0700, in `root`: `root` made 0700 if it isn't there, and trusted
 /// only if it's a real folder (never a link), ours, and 0700, since /dev/shm is anyone's to write
-/// and `root`'s name can be guessed (rev-auth on #138). `name` is made new: anything there is
+/// and `root`'s name can be guessed (#138). `name` is made new: anything there is
 /// removed first. None when any of that doesn't hold; the caller falls back to its own folder.
 fn private_dir_in(root: &Path, name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -2469,7 +2474,7 @@ impl Runner {
         } else if self.cfg.container.is_some() {
             // The owner's login here, from a session under Remote Control: an unsandboxed session
             // could read it. It's given back first (the file gone, the lease let go, spent), and
-            // this launch goes to a new container (rev-auth's reverse case on #56).
+            // this launch goes to a new container (#56).
             if self.holds_login() {
                 self.give_back_login();
                 return Err(SPENT.into());
@@ -4656,6 +4661,7 @@ impl Runner {
                     why: &format!("Session {} {why}.", s.session),
                     now: now(),
                     limits: ended::Limits::default(),
+                    until: Instant::now() + ENDED_PUSHES,
                 };
                 // A clone still without its objects (the container came up for this stop, with no
                 // session to wake them) has nothing to push until they're back.

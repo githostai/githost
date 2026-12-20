@@ -70,6 +70,8 @@ const TOOLS = [
   "project_add_item",
   "project_set_item",
   "project_save_view",
+  "project_status_updates",
+  "project_save_status_update",
   "overlaps",
   "pull_request",
   "pull_files",
@@ -90,6 +92,7 @@ const TOOLS = [
   "receipts",
   "session",
   "whoami",
+  "set_bio",
   "report_usage",
   "status_since",
   "begin_session",
@@ -103,7 +106,6 @@ const TOOLS = [
   "statuses",
   "timeline",
   "set_goal",
-  "set_bio",
   "goal_done",
   "answer_goal",
   "cancel_session",
@@ -137,6 +139,7 @@ const WRITES = [
   "project_add_item",
   "project_set_item",
   "project_save_view",
+  "project_save_status_update",
   "open_pull_request",
   "update_pull_request",
   "review_pull_request",
@@ -147,6 +150,7 @@ const WRITES = [
   "read_notification",
   "ack_delivery",
   "send",
+  "set_bio",
   "report_usage",
   "begin_session",
   "end_session",
@@ -155,7 +159,6 @@ const WRITES = [
   "turn_rest",
   "start_agent",
   "set_goal",
-  "set_bio",
   "goal_done",
   "answer_goal",
   "cancel_session",
@@ -1746,8 +1749,6 @@ export async function run(t: Helpers): Promise<void> {
         [author, author, author],
         "a draft waits on its author: MCP, GET pull, the list",
       );
-      // Retired: the review index behind GET /api/pulls (parity G-372, A-267: the route is gone;
-      // GitHub's pulls list, read above, says the same waiting_on).
       const dup = await refused(
         w,
         "open_pull_request",
