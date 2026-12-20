@@ -3,7 +3,7 @@
 //
 //   node scripts/check.ts [--list] [--no-tests | --types]      against $GATE_BASE, else origin/main
 //
-// The source scans, the format and lint of its files, the types of the packages it touches and of those that import what it changed,
+// The source scans, the format of its files, lint over the whole tree, the types of the packages it touches and of those that import what it changed,
 // and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Three kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
@@ -87,9 +87,9 @@ step("scans", "node", "scripts/gate.ts", "--preflight");
 if (ts.length > 0) step("format", "pnpm", "exec", "oxfmt", "--check", ...ts);
 if (code.length > 0 || everyones)
   step("astro-types", "node", "scripts/astro-types.ts");
-if (changed.includes(".oxlintrc.json") || everyones)
+// The whole tree, since a changed type can put an error in a file that didn't change. About 25 s of CPU.
+if (code.length > 0 || everyones || changed.includes(".oxlintrc.json"))
   step("lint", "pnpm", "exec", "oxlint");
-else if (code.length > 0) step("lint", "pnpm", "exec", "oxlint", ...code);
 
 if (everyones) step("types", "pnpm", "typecheck");
 else {
