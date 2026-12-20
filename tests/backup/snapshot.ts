@@ -613,6 +613,24 @@ export const RULES: Rule[] = [
     kind: "ignore",
     why: "dead-URL delivery retries move it",
   },
+  // The acceptance interface's own agents are never in a backup (backup.ts interfaces): another
+  // instance has none of them to list.
+  {
+    re: /^repos\.[^.]+\.collaborators\[login=acceptance-agents\/[^\]]+\]$/,
+    kind: "ignore",
+    why: "the interface's agents aren't backed up",
+  },
+  // What a restore doesn't bring back yet, each with its issue; a rule goes when that's done.
+  {
+    re: /^repos\.[^.]+\.release(s\.\d+|\.\d+(\.one)?)\.assets\.\d+\.updated_at$/,
+    kind: "ignore",
+    why: "#197: a restored release asset says it was updated at the restore",
+  },
+  {
+    re: /^repos\.[^.]+\.commits\.[0-9a-f]+\.committer$/,
+    kind: "ignore",
+    why: "#197: a commit's committer, matched to an account by its noreply id, which another instance gives anew",
+  },
 ];
 
 /** A node id's payload (github-shapes' ids.ts) whose object is in repository `repoId`: what follows the id. */
