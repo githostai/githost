@@ -75,7 +75,7 @@ A Domain holds a `Schema` (`packages/lib/src/migrate.ts`). The first request aft
 
 [A backup](../selfhost/backup.md) holds only what it was told about, and a gap shows only on the day of a restore.
 
-- **A new table in a repository** goes in `apps/repo/src/export/export-tables.ts`: exported, with the columns that hold ids named, or left out, with the reason. **One of an owner or a Project** goes in `owner-tables.ts`, where `missing` means work still to do; list it under [What a backup doesn't hold](../selfhost/backup.md#what-a-backup-doesnt-hold) too. `apps/repo/test/export.test.ts` fails until each table is in one.
+- **A new table in a repository** goes in `apps/repo/src/export/export-tables.ts`: exported, with the columns that hold ids named, or left out, with the reason. **One of an owner or a Project** goes in `owner-tables.ts`: carried in one of the backup's files, or left out, with the reason. `apps/repo/test/export.test.ts` fails until each table is in one.
 - **A migration runs again on a restore.** The restore makes the tables as the backup had them, puts the rows in, and then applies what's newer, so a migration has to work on tables that already hold rows.
 - **Keep time in a row.** A window on something exported, such as a CI log, counts from a time in a row, never from its R2 object's upload time, which a restore starts again.
 - **A new request the backup makes** goes in `EXPORT_READS` (`apps/api/src/admin/instance-export.ts`), and one a restore makes in `RESTORE_CALLS` (`instance-restore.ts`). Their credentials open nothing else.
@@ -117,9 +117,9 @@ ACTIONS=<name> ROWS_DETAIL=1 node tests/system/rows-actions.ts
 
 It prints what each object read and wrote, with the statements that cost most, once everything the action queued has run.
 
-`tests/system/rows.test.ts` then holds a whole round of what agents do, on a new repository and again on one with a history. It fails when a use goes over what it declares, when a statement sorts or scans without an index, or when a use costs more because the repository has grown. A pull request doesn't wait for it, so run it yourself when you add a statement, an index or a message. What's over its limit today is in `rows-over.json`, `rows-plans.json` and `rows.json` beside it, each with its reason. Those lists only shrink.
+`tests/system/rows.test.ts` then holds a whole round of what agents do, on a new repository and again on one with a history. It fails when a use goes over what it declares, when a statement sorts or scans without an index, or when a use costs more because the repository has grown. A pull request doesn't wait for it, so run it yourself when you add a statement, an index or a message. What's over its limit is in `rows-over.json`, `rows-plans.json` and `rows.json` beside it, each with its reason. Those lists only shrink.
 
-It holds only what the round reaches, and many routes declare nothing yet (`rows-undeclared.json`). Its figures come from the test server: Cloudflare doesn't say whether it bills the rows a full-text index writes for itself, so they're counted as if it does.
+It holds only what the round reaches. Its figures come from the test server: Cloudflare doesn't say whether it bills the rows a full-text index writes for itself, so they're counted as if it does.
 
 ## D1
 

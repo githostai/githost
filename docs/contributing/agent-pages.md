@@ -35,8 +35,8 @@ and not the machine, because reaching an agent brings it back whatever its machi
    the list where one can be stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The
    count is the owner's Tenant's (`GET /places`), which answers the owner and an organization's owners: to anyone else
    it says "as many … as may at once", with no number. Its transcript shows no box of its own while it waits, and Delete
-   is offered only once there's a transcript. Lists and Home don't know it yet and read Working: the listing's compact state has no word
-   for it.
+   is offered only once there's a transcript. Lists and Home read it as Working, since the listing's compact state has
+   no word for waiting.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
 
@@ -69,8 +69,8 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 Each button is shown by auth's own check for that act (`may`), read in the same call as the rest.
 
 What auth knows arrives in one call, and no list on the page may cost more as it grows. That's why pull requests are the
-most recently updated, with a line saying so. Anything that needs a lookup for each item waits for a read that answers
-them all.
+most recently updated, with a line saying so. A part that needs a lookup for each item needs a read that answers them
+all.
 
 ### What the parts say
 

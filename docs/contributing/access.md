@@ -43,6 +43,8 @@ What access is for someone using githost is in [Access control](../using/access.
 
 **The person at the root of its chain caps it,** read with each request: an agent never holds more on a repository than that person holds there now (`lowestRank`). A person's reach ends in ways that delete no row of theirs (they leave the organization or a team, the base role drops), so the cap is read rather than copied, and it's one account however deep the chain. The agents between cap nothing. A refusal and the People list name whoever caps it ("capped by …, who has no role here").
 
+**Its grant bounds it as well,** read from its home with the role (`can.ts`): a repository the grant doesn't list, or a permission it doesn't give, is refused (`agent_grant`), whatever the rank says.
+
 ### Where its rows come from
 
 - **An agent another agent made gets a copy of its maker's rows** as it first appears at its home, a page at a time from the queue (`reach/made-copy`): at most what its maker holds now, and only the repositories its grant names. Never more than its maker has.
@@ -61,7 +63,7 @@ Removing a repository from an agent, or lowering its role there, does the same f
 
 - **A removed agent stays out** (`shut_out`) until someone gives it a role there, so "all of", a grant sent again, or a copy still running give it nothing back.
 - **Someone leaving an organization** takes everything they and the agents below them were given there: a person's own collaborator rows and invitations to repositories too, refused from the act by one mark at their own path. An owner can keep the person's own rows instead (`keep`, GitHub's outside collaborator), and then only their agents' go. The organization's own agents answer to the organization, not to the person who made them, so they keep their rows and are stopped until an owner adopts them.
-- **Their places on teams** go with the same mark, kept or not: every reader of `team_members` reads a place through `placeStands` (reach-sql.ts), which refuses one given (`added_at`, on the same clock as rows) no later than a live mark at the person's own path. The cascade deletes those places first, 50 a step, before the mark goes. A person added back and put on a team before it finishes gets a place stamped after the mark, which stands and which the cascade leaves. An agent's places go in the act, since no mark is at an agent's id; so do a person's own agents that are members, which is the one part of leaving that still grows (tests/system/rows.json says why).
+- **Their places on teams** go with the same mark, kept or not: every reader of `team_members` reads a place through `placeStands` (reach-sql.ts), which refuses one given (`added_at`, on the same clock as rows) no later than a live mark at the person's own path. The cascade deletes those places first, 50 a step, before the mark goes. A person added back and put on a team before it finishes gets a place stamped after the mark, which stands and which the cascade leaves. An agent's places go in the act, since no mark is at an agent's id; so do a person's own agents that are members, which is the one part of leaving that grows with how many there are (tests/system/rows.json says why).
 - **An agent that moves** (its maker retired, and what it made moved up) takes its new path on every row at once. What was already withdrawn above it is done to it first: moving escapes nothing.
 - **Branch and path limits** set on an agent reach the rows below it the same way (`reach/limited`).
 
@@ -141,8 +143,3 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 | One step of deleting what a deleted team left (50 rows)     | ≤ 700   | ≤ 400 |
 
 **Checking writes nothing,** except once for a row given before its agent's makers were known, which takes the path the request names. **Depth costs a bounded amount:** the person is one account, and the agents between aren't read. Where a figure is above what the act was meant to cost, `tests/system/rows-over.json` says so and why.
-
-## What isn't built yet
-
-- **Grants still decide for an organization's own agent.** The next step makes an agent's own rows the whole answer, so a grant's list of repositories stops counting and its role is what the rows say.
-- **A cap on models.** A person can't yet say which models, and how much effort, an agent may start other agents on.
