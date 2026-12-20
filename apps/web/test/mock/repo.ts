@@ -2515,6 +2515,7 @@ export class RepoDomain {
           createdAt: now - 72 * H,
           updatedAt: now - 2 * H,
           pushedAt: now - 2 * H,
+          archivedAt: null,
         },
         // ada administers atlas; her agent builder-1 (its own seal) only reads it.
         permission:
@@ -3379,6 +3380,14 @@ export class RepoDomain {
         next: all.length > limit ? (items.at(-1)?.name ?? null) : null,
       });
     }
+    // A read that fails after the page has found atlas (githost#393): asked for releases before
+    // 404, it answers 404, as a read of something there can when it goes wrong.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/releases" &&
+      url.searchParams.get("before") === "404"
+    )
+      return json({ type: "not-found", message: "Not Found" }, 404);
     // Its releases: v0.1 published by ada with notes and one asset, and a draft v0.2 (ada may write).
     if (request.method === "GET" && url.pathname === "/releases")
       // The latest is repo's to say (make_latest): v0.1, the newest published one.
@@ -5601,6 +5610,7 @@ function auditPage(now: number): Audit.Page {
       { id: SCOUT, name: "acceptance/scout" },
     ],
     teams: [{ id: 1, name: "core" }],
+    projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",
     entry: {
       v: 1,
@@ -5621,6 +5631,13 @@ function auditPage(now: number): Audit.Page {
   const hopper = { kind: "account", id: 103 } as const;
   return {
     entries: [
+      entry(5, "admin", {
+        what: "role",
+        who: hopper,
+        on: { kind: "project", id: 5 },
+        before: null,
+        after: { role: "admin" },
+      }),
       entry(4, "take", {
         what: "role",
         who: { kind: "team", id: 1 },

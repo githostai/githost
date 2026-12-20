@@ -15,6 +15,7 @@ import type {
   Tree,
   TreeCommits,
 } from "./api";
+import { alreadyFound } from "./already-found";
 import { ApiError } from "./api-error";
 import type { ListPage, Pull } from "./collab";
 import { refName } from "./format";
@@ -228,14 +229,19 @@ export async function codeHomeData(
     });
   const data = await load(Astro, () =>
     Promise.all([
-      sideReads(s, found),
+      // The repository is found: its side column failing is an error to try again, never "Not found".
+      alreadyFound(Astro.locals.me !== null, "This repository's branches", () =>
+        sideReads(s, found),
+      ),
       empty ? null : orEmpty(code.tree(name, { ref: asked })),
       empty ? null : orEmpty(code.commits(name, { ref: asked, limit: 1 })),
       // A ref without a README has none to show: null (code.readme says so).
       empty ? null : code.readme(name, { ref: asked }),
       // Each entry's last commit, one bounded engine walk; the list does without it if it fails.
       empty ? null : code.treeCommits(name, { ref: asked }).catch(() => null),
-      forkOf(s, found, branch === "" ? null : refName(branch)),
+      alreadyFound(Astro.locals.me !== null, "Where this fork stands", () =>
+        forkOf(s, found, branch === "" ? null : refName(branch)),
+      ),
     ]),
   );
   if (data instanceof Response) return data;

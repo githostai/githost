@@ -371,7 +371,7 @@ fn main() {
         "join" => {
             let Some(code) = args.get(1) else {
                 die(
-                    "join needs the code from githost: choose Add a computer under Settings, Where agents run",
+                    "join needs the code from githost: choose Add a computer under Settings, Runners",
                 )
             };
             let host = host.unwrap_or_else(|| "https://githost.ai".into());

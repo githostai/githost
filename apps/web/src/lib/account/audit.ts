@@ -3,8 +3,8 @@
 // owner, so a page never shows it to a member.
 //
 // The Tenant names everyone and every team an entry names: as they were called then, or as now where
-// the log kept no name. Where neither is there (a team since deleted, a directory that didn't answer),
-// the sentence says the number.
+// the log kept no name, and a Project by its title as now. Where neither is there (a team or a Project
+// since deleted, a directory that didn't answer), the sentence says the number.
 //
 // Bounds, in subrequests: auditOf 1 (the Tenant).
 
@@ -416,6 +416,14 @@ function sentenceOf(
   }
 }
 
+/** A Project by its title, quoted since a title has spaces; by its number only when it's gone. */
+function projectNamed(l: Audit.Listed, id: number | string): string {
+  const title = l.projects.find((n) => n.id === Number(id))?.name;
+  return title === undefined
+    ? `project ${String(id)}`
+    : `the Project “${title}”`;
+}
+
 /**
  * One entry in words. `accepted`: its act is someone taking up an invitation, which ends the
  * invitation and gives the role or the membership at once (acceptedActs).
@@ -451,7 +459,9 @@ export function rowOf(
             ? named(e.on.id)
             : e.on.kind === "team"
               ? team(e.on.id)
-              : `${e.on.kind} ${String(e.on.id)}`,
+              : e.on.kind === "project"
+                ? projectNamed(l, e.on.id)
+                : `${e.on.kind} ${String(e.on.id)}`,
     who:
       e.who === null
         ? null

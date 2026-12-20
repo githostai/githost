@@ -67,6 +67,7 @@ const REPO_FIXTURES = {
       createdAt: 0,
       updatedAt: 0,
       pushedAt: null,
+      archivedAt: null,
       wikiOf: null,
       wikiId: null,
     },
