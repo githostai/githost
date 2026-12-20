@@ -200,8 +200,9 @@ export function shots(s: Seed): Shot[] {
     },
     {
       id: "notifications-new",
-      title: "A new message to an agent, from the Inbox",
-      path: "/notifications/new?to=ines/builder-7",
+      title:
+        "A new message, from the Inbox (one to an agent is written on its page)",
+      path: "/notifications/new",
     },
     {
       id: "agents-stopped",
