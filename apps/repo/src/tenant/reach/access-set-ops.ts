@@ -369,7 +369,7 @@ function step(context: Tenant.Context, now: number): StepDone {
  * In an act in force: everything an agent or a person was given here goes, with everything below it, as
  * `accountId` leaves the organization. A person's rows aren't an agent's, and stay: whom they gave a
  * repository to by hand. An agent of the organization's own answers to it, so its path isn't below the
- * person who made it, and it keeps its rows. `path`: an agent's, found before the act (pathOf).
+ * person who made it, and it keeps its rows when they leave. It loses them when it's the one leaving. `path`: an agent's, found before the act (pathOf).
  */
 function left(
   context: Tenant.Context,
@@ -400,6 +400,30 @@ function left(
     ReachSql.removeAccess(sql, repoId, accountId);
     ViewsOps.grantChanged(context, repoId, accountId, null, now);
   }
+}
+
+/** Most agents a count of those below one goes to. */
+const BELOW_COUNTED = 100;
+
+/**
+ * Who loses what they were given here with `accountId`, if it leaves (left): how many agents below it
+ * hold anything here, whoever in its line made them. 0 for an agent whose makers nobody knows, which
+ * leaves alone.
+ */
+async function holdersBelow(
+  context: Tenant.Context,
+  accountId: number,
+): Promise<Reach.HoldersBelow> {
+  const path = isAgentId(accountId)
+    ? await pathOf(context, accountId)
+    : AccessSetSql.ownerPath(accountId);
+  if (path === null) return { agents: 0, more: false };
+  const n = AccessSetSql.countHoldersBelow(
+    context.sql,
+    path,
+    BELOW_COUNTED + 1,
+  );
+  return { agents: Math.min(n, BELOW_COUNTED), more: n > BELOW_COUNTED };
 }
 
 /**
@@ -1437,6 +1461,7 @@ export {
   fillPathOnUse,
   grantCap,
   grantRank,
+  holdersBelow,
   left,
   makerOf,
   limitBelow,

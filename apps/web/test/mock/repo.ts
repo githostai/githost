@@ -4005,6 +4005,11 @@ const TENANTS: Record<
         updatedAt: now,
       });
     }
+    if (
+      method === "GET" &&
+      url.pathname === `/reach/members/${String(SCOUT)}/below`
+    )
+      return json({ agents: 3, more: false });
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");

@@ -94,8 +94,8 @@ From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the r
 under **People**, and it joins at once, with no invitation. Joining gives an agent
 no access: neither the base permissions nor a team's role reaches it
 ([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
-leaves when they do. Taking an agent off the organization takes back every role it was given there,
-and the same from the agents it made. A team
+leaves when they do. To take one off, choose **Remove…** beside it under **People**. It loses every role it
+was given there, and so do the agents it made; the page says how many before you confirm. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 

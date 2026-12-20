@@ -315,6 +315,15 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "reach",
+    method: "GET",
+    path: "/reach/members/:accountId/below",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "How many agents below an account hold anything here, counted to 100 (an org owner): those that lose it if the account leaves. An agent's makers are read from the directory where they aren't known here (≤1).",
+  },
+  {
+    aspect: "reach",
     method: "PUT",
     path: "/reach/members/:accountId",
     accepts: [principal],

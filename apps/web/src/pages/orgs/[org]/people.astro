@@ -24,7 +24,7 @@ import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, readOrg } from "../../../lib/account/orgs";
-import { cancelInvite, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { cancelInvite, holdersBelow, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -34,9 +34,6 @@ const owner = o.viewerRole === "owner";
 const at = keyAt(Astro.url, loginKey);
 const here = orgPeoplePath(o.login);
 const back = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keyQuery(at), ...q })}`;
-
-/** One the organization owns: leaving the members takes nothing it was given. */
-const ownAgent = (login: string) => login.toLowerCase().startsWith(`${o.login.toLowerCase()}/`);
 
 if (Astro.request.method === "POST") {
   if (!owner) return Astro.rewrite("/404");
@@ -60,7 +57,7 @@ if (Astro.request.method === "POST") {
         return go(`${login}'s invitation is canceled.`);
       case "remove-member":
         await removeMember(services, o, login);
-        return go(`${login} is no longer a member, and has left its teams. ${ownAgent(login) ? "It keeps what it was given." : login.includes("/") ? `It and the agents it made lost everything they were given in ${o.login}.` : `Any agents of theirs lost everything they were given in ${o.login}, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `Any agents of theirs lost everything they were given in ${o.login}, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -79,6 +76,16 @@ const total = list !== null ? exactly(list.total) : null;
 const links = keyLinks(Astro.url, at, list === null ? null : list.next);
 const q = Astro.url.searchParams;
 const removing = owner && q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login")) : undefined;
+// Taking an agent off takes the roles of those below it too, so the question says how many.
+const below = removing?.type === "Bot" ? await holdersBelow(services, o, removing.login) : undefined;
+const alsoLose =
+  below === undefined || below.agents === 0
+    ? ""
+    : below.more
+      ? `, and so do more than ${below.agents} agents it made`
+      : below.agents === 1
+        ? ", and so does the agent it made"
+        : `, and so do the ${below.agents} agents it made`;
 // Giving up your own ownership asks first: only another owner can give it back.
 const steppingDown = owner && q.get("confirm") === "step-down" ? members?.find((m) => m.login === me?.name && m.role === "owner") : undefined;
 const canceling = owner && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
@@ -133,12 +140,10 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </Confirm>
           )}
           {removing === m && (
-            <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? "Yes, remove it" : "Yes, remove them"} cancel={back({})}>
+            <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? "Yes, take it off" : "Yes, remove them"} cancel={back({})}>
               {m.type !== "Bot"
                 ? `They lose what membership gave them at once: the base permissions and their teams. Their direct access to repositories stays. Any agents of theirs, and the agents those made, lose everything they were given in ${o.login}, repositories they were added to included. Agents of ${o.login}’s that they made stop until an owner adopts them.`
-                : ownAgent(m.login)
-                  ? `It leaves the members and its teams. It’s ${o.login}’s own agent, so it keeps what it was given.`
-                  : `It leaves the members and its teams. It and the agents it made lose everything they were given in ${o.login}, repositories they were added to included.`}
+                : `It loses every role it has here${alsoLose}. You can give roles back by hand.`}
               <input slot="fields" type="hidden" name="login" value={m.login} />
             </Confirm>
           )}

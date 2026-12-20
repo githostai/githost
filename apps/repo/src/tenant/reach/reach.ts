@@ -414,6 +414,12 @@ interface WhichAnswer {
   readonly caller: "owner" | "member" | null;
 }
 
+/** The agents below an account that hold anything here: up to 100 counted, and whether there are more. */
+interface HoldersBelow {
+  readonly agents: number;
+  readonly more: boolean;
+}
+
 interface MemberPut {
   readonly role: MemberRole;
 }
@@ -947,6 +953,7 @@ export type {
   GrantAnswer,
   RoleGrant,
   WhichBody,
+  HoldersBelow,
   WhichAnswer,
   TeamsWhichBody,
   TeamsWhichAnswer,

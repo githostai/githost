@@ -1281,6 +1281,11 @@ class TenantDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
+      case "GET /reach/members/:accountId/below":
+        TenantAuth.requireOwner(access, "read");
+        return json(
+          await AccessSetOps.holdersBelow(context, param(params, "accountId")),
+        );
       case "PUT /reach/members/:accountId": {
         const body = await readObject(request);
         if (!isMemberRole(body.role))

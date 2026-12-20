@@ -652,6 +652,22 @@ async function tellTenantOwners(
   await callTenant(access, ref, "POST", "/reach/owners/tell", null);
 }
 
+/** `GET /reach/members/:accountId/below` (an org owner): the agents that lose what they hold here with it. */
+async function getTenantHoldersBelow(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<Reach.HoldersBelow> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/members/" + seg(accountId) + "/below",
+    )
+  ).json<Reach.HoldersBelow>();
+}
+
 /** `DELETE /reach/members/:accountId` (an org owner, or the member leaving). 409 `last-owner`. */
 async function deleteTenantMember(
   access: Tenant.DomainAccess,
@@ -2065,6 +2081,7 @@ export {
   deleteTenantTeamMember as deleteTeamMember,
   deliverToTenant as deliver,
   getTenant as get,
+  getTenantHoldersBelow as holdersBelow,
   getTenantUsage as usage,
   hideTenantView as hideView,
   listTenantInvitations as invitations,

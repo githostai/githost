@@ -761,6 +761,46 @@ describe("leaving the organization", () => {
     ]);
     expect(await rows("SELECT 1 FROM withdrawals")).toEqual([]);
   });
+
+  it("takes the organization's own agent's, and what's below it, where an owner takes it off", async () => {
+    const [OWN, FIRST, SECOND] = [
+      2 ** 40 + 7021,
+      2 ** 40 + 7022,
+      2 ** 40 + 7023,
+    ];
+    const at = [path(ORG, OWN), path(ORG, OWN, FIRST)];
+    const line = new Map([
+      [OWN, at[0]],
+      [FIRST, at[1]],
+      [SECOND, (at[1] ?? "") + segment(SECOND)],
+    ]);
+    await put(
+      `INSERT INTO members (account_id, role) VALUES (${String(OWN)}, 'member')`,
+    );
+    for (const [id, p] of line)
+      for (const repoId of [R1, R2])
+        await put(
+          `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (${String(repoId)}, ${String(id)}, 'write', '${String(p)}', 1)`,
+        );
+    // One below holds an "all of" row too: it's still one agent.
+    await put(
+      `INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (${String(SECOND)}, 'write', '${String(line.get(SECOND))}', 1)`,
+    );
+    const below = async (id: number): Promise<unknown> =>
+      ok(await owner(), "GET", `/reach/members/${String(id)}/below`);
+    expect(await below(OWN)).toEqual({ agents: 2, more: false });
+    expect(await below(MEMBER)).toEqual({ agents: 3, more: false });
+    await leaves(OWN);
+    await drain();
+    for (const id of line.keys())
+      expect(
+        await rows(`SELECT 1 FROM access WHERE account_id = ${String(id)}`),
+      ).toEqual([]);
+    expect(await below(OWN)).toEqual({ agents: 0, more: false });
+    // Nobody else's went.
+    expect(await held(THEIRS, R1)).toBe("write");
+    expect(await role(MAKER, R1)).toBe("write");
+  });
 });
 
 describe("an agent that answers to another now", () => {

@@ -598,9 +598,47 @@ function setPaths(sql: SqlStorage, accountId: number, path: string): void {
 /** The path everything a person's agents hold is below: the person alone. */
 const ownerPath = (personId: number): string => segment(personId);
 
+/**
+ * How many agents below `path` hold anything here, a collaborator row or an "all of" row, counting at
+ * most `limit`. Each path names one agent, so each step seeks the next path in both indexes: what it
+ * reads grows with the agents counted, never with how many repositories each has.
+ */
+function countHoldersBelow(
+  sql: SqlStorage,
+  path: string,
+  limit: number,
+): number {
+  const next = (table: string, after: string): string =>
+    "SELECT min(creator_path) AS p FROM " +
+    table +
+    " WHERE creator_path IS NOT NULL AND creator_path > " +
+    after +
+    " AND creator_path < ?2";
+  const step = (after: string): string =>
+    "(SELECT min(p) FROM (" +
+    next("access", after) +
+    " UNION ALL " +
+    next("agent_all", after) +
+    "))";
+  return sql
+    .exec<{ readonly n: number }>(
+      "WITH RECURSIVE below(p) AS (SELECT " +
+        step("?1") +
+        " UNION ALL SELECT " +
+        step("below.p") +
+        " FROM below WHERE below.p IS NOT NULL LIMIT ?3) " +
+        "SELECT count(p) AS n FROM below",
+      path,
+      path + RANGE_END,
+      limit,
+    )
+    .one().n;
+}
+
 export {
   accessUnder,
   allUnder,
+  countHoldersBelow,
   fillPaths,
   hasOtherPath,
   ownerPath,

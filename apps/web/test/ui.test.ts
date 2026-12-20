@@ -4635,7 +4635,7 @@ void describe("server rendering", () => {
       /Make owner<span class="sr-only"[^>]*>: acceptance\/scout</,
     );
     const P = "/orgs/acceptance/people";
-    // Removing someone says what their agents lose; the organization's own agent loses nothing given to it.
+    // Removing someone says what their agents lose; an agent's says how many below it lose theirs too.
     const removing = async (login: string) =>
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
@@ -4644,7 +4644,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       await removing("acceptance/scout"),
-      /It’s acceptance’s own agent, so it keeps what it was given/,
+      /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
     );
     await done(
       await post(P, { action: "member", login: "grace", role: "owner" }),
