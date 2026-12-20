@@ -751,7 +751,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The account's repositories the caller reaches, by name, Link-paged: rest userRepos (≤2).",
+      "The account's repositories the caller reaches, in GitHub's sort and direction, Link-paged: rest userRepos (≤2).",
   },
   {
     aspect: "rest",

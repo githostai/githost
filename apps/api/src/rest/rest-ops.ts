@@ -20,6 +20,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as Pulls from "@githost/rest/pulls";
 import type { MemberRoleFilter, TeamRoleFilter } from "@githost/rest/orgs";
+import type { RepoOrder } from "@githost/rest/listing";
 import * as Repos from "@githost/rest/repos";
 import * as Users from "@githost/rest/users";
 import { authenticate, chargeAfter } from "../caller/caller-ops.ts";
@@ -437,6 +438,35 @@ function roleOf(url: URL): MemberRoleFilter | undefined {
   });
 }
 
+/**
+ * `?sort=` and `?direction=` of an account's repositories, as GitHub names them: `full_name`
+ * (the default), `created`, `updated` or `pushed`, and `asc` or `desc` (absent: the sort's own
+ * default). The Link header's next keeps them, and the cursor it carries is good only for them.
+ */
+function repoOrderOf(url: URL): RepoOrder {
+  const s = url.searchParams.get("sort");
+  const d = url.searchParams.get("direction");
+  const sort =
+    s === null || s === "full_name"
+      ? "name"
+      : s === "created" || s === "updated" || s === "pushed"
+        ? s
+        : undefined;
+  if (sort === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "sort must be full_name, created, updated or pushed",
+    });
+  if (d !== null && d !== "asc" && d !== "desc")
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "direction must be asc or desc",
+    });
+  return { sort, direction: d };
+}
+
 /** `?role=` of a team's members: all, member or maintainer. */
 function teamRoleOf(url: URL): TeamRoleFilter | undefined {
   const r = url.searchParams.get("role");
@@ -472,7 +502,12 @@ async function getViewerPlan(call: RestCall): Promise<Response> {
 /** @route GET /api/v3/users/:username/repos */
 async function getUserRepos(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Users.userRepos(deps, login, pageQueryOf(call.url));
+  const page = await Users.userRepos(
+    deps,
+    login,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
@@ -498,7 +533,12 @@ async function getOrg(call: RestCall, login: string): Promise<Response> {
 /** @route GET /api/v3/orgs/:org/repos */
 async function getOrgRepos(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Orgs.orgRepos(deps, login, pageQueryOf(call.url));
+  const page = await Orgs.orgRepos(
+    deps,
+    login,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
