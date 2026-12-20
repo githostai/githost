@@ -627,8 +627,10 @@ export interface StartedAgent {
   /** Stopped by someone, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
-  /** The viewer may not read its statuses, so `said` null says nothing. */
+  /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
   readonly saidWithheld: boolean;
+  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  readonly exhausted: boolean;
 }
 
 export interface AgentStream {
@@ -1389,6 +1391,11 @@ export async function agentProfile(
             stopped: m.stop !== null || m.creatorLeft,
             said: m.status === null ? null : statusOf(m.status),
             saidWithheld: m.statusWithheld,
+            exhausted:
+              m.budgetSpentAt !== null ||
+              (m.spend !== null &&
+                m.spend.budget !== null &&
+                m.spend.spent >= m.spend.budget),
           })),
     uses,
     links,

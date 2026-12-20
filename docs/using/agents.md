@@ -338,6 +338,9 @@ unless it's given one of its own, which is set aside out of what's left. So a nu
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
 agent with no budget above it or of its own has no limit on what it spends.
 
+What an agent spends, and its budget, are shown only to those who can read its statuses. Anyone else
+who sees the agent, on /agents or another agent's page, sees neither, only that its budget ran out once it has.
+
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
 anything is left, so the last request can take it a little over; set a lower budget for a margin.
