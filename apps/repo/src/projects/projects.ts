@@ -910,13 +910,16 @@ function itemStateOf(c: StoredContent): ItemState {
     : "completed";
 }
 
-/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
-const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, everything, and a custom one). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max", "custom"] as const;
 type BurnupRange = (typeof BURNUP_RANGES)[number];
 
 /** GET /insights/burnup. */
 interface BurnupQuery {
   readonly range: BurnupRange;
+  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly from: number | null;
+  readonly to: number | null;
   /** A view's filter; null: none. */
   readonly filter: string | null;
 }

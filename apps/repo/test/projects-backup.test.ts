@@ -671,6 +671,30 @@ describe("a Project's backup", () => {
     ).toBe(project.id);
   });
 
+  it("takes no page once its commit has begun", async () => {
+    const { project } = await makeFull("Begun");
+    const copy = await copyOf(project.id);
+    await ok(projectOf(project.id), await sealOf(OWNER), "DELETE", "/");
+    const token = await restorer();
+    const { id, restore } = await ok<{ id: number; restore: string }>(
+      service,
+      token,
+      "POST",
+      "/projects/restore",
+      { manifest: copy.manifest },
+    );
+    const P = projectOf(id);
+    const page = { columns: ["id", "login"], rows: [[OWNER, "b5801"]] };
+    const people = `/restore/${restore}/tables/people`;
+    await ok(P, token, "POST", people, page);
+    // Its first call makes the tables, and puts no row in yet.
+    expect(
+      await ok(P, token, "POST", `/restore/${restore}/commit`),
+    ).toMatchObject({ done: false, rows: 0 });
+    expect(await statusOf(P, token, "POST", people, page)).toBe(409);
+    await ok(P, token, "DELETE", `/restore/${restore}`);
+  });
+
   it("gives up what's left open: an export unread for its hold, and a restore never committed", async () => {
     const { project } = await makeFull("Left open");
     const token = await administrator();

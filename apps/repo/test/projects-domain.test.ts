@@ -4825,6 +4825,39 @@ describe("its items follow their issues", () => {
     expect(day(2)).toEqual([2, 1, 1, 0]);
     expect(day(0)).toEqual([2, 1, 1, 0]);
 
+    // Everything starts where the kept history does, though each item's own add reads as today.
+    const max = await read("?range=max");
+    expect([max.points.length, Math.round((max.to - max.from) / DAY)]).toEqual([
+      11, 10,
+    ]);
+    expect(max.points[0]).toMatchObject({ open: 4, completed: 0 });
+    // A custom range ends on its own last day, as the items stood then: A was done, B still open.
+    const custom = (from: number | null, to: number | null) =>
+      read(
+        "?range=custom" +
+          (from === null ? "" : "&from=" + String(spread.to - from * DAY)) +
+          (to === null ? "" : "&to=" + String(spread.to - to * DAY)),
+      );
+    const past = await custom(7, 3);
+    expect([past.points.length, past.to]).toEqual([5, spread.to - 3 * DAY]);
+    expect(past.points[0]).toMatchObject({ open: 4, completed: 0 });
+    expect(past.points.at(-1)).toMatchObject({
+      open: 3,
+      completed: 1,
+      notPlanned: 0,
+    });
+    // One begun before the first item starts with it; one over before then has nothing in it.
+    expect((await custom(4_000, null)).points.length).toBe(11);
+    expect((await custom(30, 20)).points).toEqual([
+      {
+        at: spread.to - 20 * DAY,
+        open: 0,
+        completed: 0,
+        notPlanned: 0,
+        closed: 0,
+      },
+    ]);
+
     // A filter like a view's, on what the items are now: the draft left out.
     const issues = await read("?filter=is%3Aissue");
     expect(issues.total).toBe(3);
@@ -4850,9 +4883,15 @@ describe("its items follow their issues", () => {
 
     // Everything: from the oldest item's add. A range it doesn't know is refused.
     expect((await read("?range=max")).points.at(-1)).toMatchObject({ open: 2 });
-    expect(
-      (await call(P, owner, "GET", "/insights/burnup?range=1y")).status,
-    ).toBe(400);
+    for (const no of [
+      "range=1y",
+      "range=custom&from=x",
+      "range=custom&from=2&to=1",
+      "range=2w&from=1",
+    ])
+      expect(
+        (await call(P, owner, "GET", "/insights/burnup?" + no)).status,
+      ).toBe(400);
 
     // Its rows stay within what the route declares, warm.
     const used = await rowsOf(P, () => read("?range=3m"));

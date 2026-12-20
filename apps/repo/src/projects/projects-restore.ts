@@ -312,8 +312,9 @@ async function rows(
   const to = restoringOf(sql, id);
   if (!to.tables.includes(table))
     return invalid(404, "no such table in this restore's manifest");
-  if (!ProjectsRestoreSql.staging(sql))
-    return invalid(409, "this restore is committed already");
+  // Once its commit begins, a page could be for a table whose turn is past, and never go in.
+  if (ProjectsRestoreSql.phaseOf(sql) !== "staged")
+    return invalid(409, "this restore's commit has begun");
   const most = table === REPOSITORIES ? MAX_LOOKUP : PAGE_ROWS * 2;
   if (page.length > most)
     return invalid(400, `a page of ${table} is at most ${String(most)} rows`);
