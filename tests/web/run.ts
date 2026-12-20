@@ -14218,10 +14218,10 @@ jobs:
         status: "AT_RISK",
         startDate: "2027-01-04",
         targetDate: "2027-02-01",
-        body: "The ferry line hasn't answered",
+        body: "Waiting on the ferry line",
       });
       expect(
-        shows(told.html, "The ferry line hasn't answered"),
+        shows(told.html, "Waiting on the ferry line"),
         "the status update posted isn't shown",
       );
       v = await audit(updates, told.html);
@@ -14240,7 +14240,7 @@ jobs:
       });
       expect(
         shows(told.html, "The ferry line said yes") &&
-          !shows(told.html, "The ferry line hasn't answered"),
+          !shows(told.html, "Waiting on the ferry line"),
         "the status update wasn't edited",
       );
       told = await statusPost({ op: "status-delete", id: updateId });
