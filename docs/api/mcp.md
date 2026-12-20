@@ -240,10 +240,12 @@ own token as `Authorization: Bearer <token>`. Each tool acts as the calling agen
 API would judge it: a commit through `commit_files` is the agent's, in the log, the push event and
 provenance. An answer carries a link to githost's page for it where a person would want one.
 
-- **Transport.** Streamable HTTP, stateless: one JSON-RPC message per `POST /mcp`, answered as
-  `application/json`. Batches are refused (400), and so are `GET` and `DELETE` (405). No
-  `Mcp-Session-Id` is ever minted or read. A request with an `Origin` other than githost's is
-  refused (403). Credentials come only in `Authorization`: a session cookie never reaches a tool.
+- **Transport.** Streamable HTTP: one JSON-RPC message per `POST /mcp`, answered as
+  `application/json`. Batches are refused (400), and so are `GET` and `DELETE` (405). An agent's
+  token gets no `Mcp-Session-Id`: each of its requests stands alone. A person's 2025 client gets one
+  at `initialize`, which keeps whether it draws views ("Who draws views", below). A request with an
+  `Origin` other than githost's is refused (403). Credentials come only in `Authorization`: a
+  session cookie never reaches a tool.
 - **Versions.** MCP `2026-07-28`: `server/discover`, with `MCP-Protocol-Version` (matching
   `_meta`'s), `Mcp-Method` and, for `tools/call`, `Mcp-Name` on every request (400, `-32020`,
   when they don't match the body). And `2025-11-25`, `2025-06-18` and `2025-03-26` with the
