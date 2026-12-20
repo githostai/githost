@@ -2,7 +2,7 @@
 // kept tips, pulls) and a push every 25 s all day, a third of them forced. A fake engine finishes
 // each job 20 s after it starts. A simulated hour of pack maintenance is driven step by step, and
 // every SQL statement reclaim's start and swap run is counted (cursor rowsRead and rowsWritten), so
-// the rows per job and per hour are measured, not estimated (githost's wiki, How-storage-clean-up-works).
+// the rows per job and per hour are measured, not estimated (docs/contributing/git.md, Reclaiming what nothing reaches).
 //
 // What has to hold: a job's rows written don't grow with the roots (no copy from scratch), a rewrite
 // refused because a root moved isn't started again at once, and an hour of it stays within a fixed

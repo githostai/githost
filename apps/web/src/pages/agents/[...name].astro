@@ -566,7 +566,7 @@ const haltRunner = live === undefined ? null : (() => {
   {tab === "overview" && a !== null && (
     <div class="pf">
       <SinceLooked agent={login} />
-      {a.goal !== null && <GoalLine goal={a.goal} viewer={me.name} links={a.links} short={short} />}
+      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
       {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
         <div id="goal" class="pf-goal-acts">
           <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />

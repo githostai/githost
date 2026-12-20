@@ -3855,6 +3855,8 @@ function fakeCi(s: Sent): Answer | undefined {
       status: 200,
       body: { runId: 8, attempt: 2, dispatchId: "d-8" } satisfies Ci.Rerun,
     };
+  if (s.method === "DELETE" && s.path === "/ci/runs/8")
+    return { status: 204, body: null };
   if (s.method === "POST" && s.path === "/ci/runs/8/cancel")
     return { status: 202, body: run };
   // Job 7, running, its log live in three parts; any other id is a check run, not a job.

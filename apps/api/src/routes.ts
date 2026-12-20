@@ -2544,6 +2544,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete a finished run, its logs and its artifacts (actions:write; 403 while it's still going): the repository (1), the Repo's (1) (rest deleteRun), what it stored deleted in the Repo's queue. 204.",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/jobs",
     accepts: [raw, anonymous],

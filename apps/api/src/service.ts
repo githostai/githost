@@ -1546,7 +1546,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       if (area === "runs" && tail.length === 2)
         return await get(() => CiOps.listRuns(call, b, c, undefined));
       if (area === "runs" && tail.length === 3 && id !== undefined)
-        return await get(() => CiOps.getRun(call, b, c, id));
+        return method === "DELETE"
+          ? await CiOps.deleteRun(call, b, c, id)
+          : await get(() => CiOps.getRun(call, b, c, id));
       if (
         area === "runs" &&
         tail.length === 4 &&
