@@ -796,6 +796,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}, with what each part of it hashes to.",
+    // A restore key's prefix sorts what matches by age, two rows each: at most MAX_CACHE_ENTRIES
+    // (10,000). 20,022 R measured at the cap.
+    rows: { read: 50 + 2 * 10_000, written: 4 },
   },
   {
     aspect: "ci",
@@ -805,6 +808,10 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Reserve an entry in the job's own ref: {key, version, size}. The Tenant's cache-entry reserve (1, 403 past the plan), then the repository's cap: the least recently used evicted (their R2 delete queued), or 413. 409 for a key and version the ref has. Ci.CacheReserved {cacheId, key, scope, maxParts, partSize}.",
+    // The bytes and entries held, a row each, at most MAX_CACHE_ENTRIES (10,000); and the least
+    // recently used it evicts to make room, at most EVICT_BATCH (1,000), three rows read and five
+    // written each. 10,046 R / 7 W measured at the cap, and 5,049 R / 5,011 W evicting a batch.
+    rows: { read: 50 + 10_000 + 3 * 1000, written: 20 + 5 * 1000 },
   },
   {
     aspect: "ci",
@@ -864,7 +871,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "GitHub's actions/caches (actions:read): ?ref, ?key (a prefix), ?sort (created_at, last_accessed_at, size_in_bytes), ?direction, ?limit (at most MAX_PAGE), ?offset. Ci.Caches.",
-    rows: { read: 10, written: 0 },
+    // Every entry counted for total_count, a row each, at most MAX_CACHE_ENTRIES (10,000); and a
+    // page of at most 100. 10,101 R measured at the cap.
+    rows: { read: 10 + 10_000 + 2 * 100, written: 0 },
   },
   {
     aspect: "ci",
@@ -874,6 +883,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete the ready entries with ?key (and ?ref) (actions:write): at most 1000 a call, their R2 delete and their bytes' release queued. Ci.CachesDeleted {deleted, remaining}; 404 when none matches.",
+    // The entries of the key found and counted, two rows each, at most MAX_CACHE_ENTRIES (10,000);
+    // and those deleted, at most EVICT_BATCH (1,000). 20,003 R measured at the cap.
+    rows: { read: 20 + 2 * 10_000 + 3 * 1000, written: 20 + 5 * 1000 },
   },
   {
     aspect: "ci",
@@ -893,7 +905,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The bytes and count the cache holds (actions:read). Ci.CacheUsage.",
-    rows: { read: 10, written: 0 },
+    // Every entry held, a row each: at most MAX_CACHE_ENTRIES (10,000). 10,001 R measured at the
+    // cap.
+    rows: { read: 10 + 10_000, written: 0 },
   },
   {
     aspect: "ci",

@@ -14,9 +14,9 @@
 //
 // Size: a reservation says its size before any byte is sent. It's held against the owner's storage
 // plan (the Tenant's `cache-entry` reserve, settled as the entry lands or released when it doesn't),
-// and against the repository's cap (its usage policy, else MAX_CACHE_BYTES): the least recently
-// used ready entries are evicted to make room (their R2 delete queued), or the reservation is
-// refused. The parts an upload may send are the reservation's size in CACHE_PART parts; complete
+// and against the repository's cap (its usage policy, else MAX_CACHE_BYTES) and MAX_CACHE_ENTRIES:
+// the least recently used ready entries are evicted to make room (their R2 delete queued), or the
+// reservation is refused. The parts an upload may send are the reservation's size in CACHE_PART parts; complete
 // checks the size that arrived.
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -34,6 +34,12 @@ import { overLimit } from "../repo/over-limit.ts";
 const CACHE_PART = 64 * 2 ** 20;
 /** A repository's cache, in all (GitHub's default 10 GB). One entry may use all of it. */
 const MAX_CACHE_BYTES = 10 * 2 ** 30;
+/**
+ * The most entries a repository's cache holds, uploads in progress included. What reads them all
+ * (the room a save needs, the usage, the list's total, a delete by key) is bounded by it, at a row or
+ * two each. It's reached only by entries averaging under about 1 MB in a full cache.
+ */
+const MAX_CACHE_ENTRIES = 10_000;
 /** Entries evicted at most per reservation, or deleted per call: one R2 batch. */
 const EVICT_BATCH = 1000;
 /** An upload not completed in this long no longer holds its space. */
@@ -266,21 +272,26 @@ async function reserve(
             sc.write +
             "; entries can't be overwritten: change the key",
         };
-      let free = cap - CiCachesSql.used(sql, now - STALE_UPLOAD_MS);
+      const holding = CiCachesSql.held(sql, now - STALE_UPLOAD_MS);
+      let free = cap - holding.bytes;
+      let entries = holding.entries;
       const evicted: CiCachesSql.Row[] = [];
-      if (free < size) {
+      if (free < size || entries >= MAX_CACHE_ENTRIES) {
         for (const c of CiCachesSql.selectLru(sql, EVICT_BATCH)) {
-          if (free >= size) break;
+          if (free >= size && entries < MAX_CACHE_ENTRIES) break;
           evicted.push(c);
           free += c.size;
+          entries -= 1;
         }
-        if (free < size)
+        if (free < size || entries >= MAX_CACHE_ENTRIES)
           return {
             refused: 413,
             message:
               "the cache is full (" +
               String(cap) +
-              " bytes, uploads in progress included); try again later",
+              " bytes or " +
+              MAX_CACHE_ENTRIES.toLocaleString("en-US") +
+              " entries, uploads in progress included); try again later",
           };
         gone(context, evicted, now);
       }
@@ -563,13 +574,8 @@ function remove(
 
 /** GET /ci/caches/usage: the bytes and count held now. */
 function usage(context: Repo.Context, now: number): Ci.CacheUsage {
-  return {
-    activeCachesSizeInBytes: CiCachesSql.used(
-      context.sql,
-      now - STALE_UPLOAD_MS,
-    ),
-    activeCachesCount: CiCachesSql.countReady(context.sql),
-  };
+  const held = CiCachesSql.held(context.sql, now - STALE_UPLOAD_MS);
+  return { activeCachesSizeInBytes: held.bytes, activeCachesCount: held.ready };
 }
 
 /** GET /ci/caches/policy, or PUT {bytes} (1 to MAX_CACHE_BYTES, else 422): the cap, in bytes. */
@@ -592,6 +598,7 @@ export type { AbandonCacheMessage };
 export {
   CACHE_PART,
   MAX_CACHE_BYTES,
+  MAX_CACHE_ENTRIES,
   STALE_UPLOAD_MS,
   receiveAbandon,
   abort,

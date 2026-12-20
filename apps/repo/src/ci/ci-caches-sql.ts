@@ -95,24 +95,22 @@ function taken(
   );
 }
 
-/** Bytes held: ready entries, and uploads begun since `since`. */
-function used(sql: SqlStorage, since: number): number {
-  return (
-    sql
-      .exec<{ n: number | null }>(
-        "SELECT SUM(size) AS n FROM ci_caches WHERE status = 'ready' OR (status = 'uploading' AND created_at > ?)",
-        since,
-      )
-      .one().n ?? 0
-  );
-}
-
-function countReady(sql: SqlStorage): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM ci_caches WHERE status = 'ready'",
+/** Bytes and entries held (ready entries, and uploads begun since `since`), and how many are ready. */
+function held(
+  sql: SqlStorage,
+  since: number,
+): {
+  readonly bytes: number;
+  readonly entries: number;
+  readonly ready: number;
+} {
+  const r = sql
+    .exec<{ bytes: number | null; entries: number; ready: number | null }>(
+      "SELECT SUM(size) AS bytes, COUNT(*) AS entries, SUM(status = 'ready') AS ready FROM ci_caches WHERE status = 'ready' OR (status = 'uploading' AND created_at > ?)",
+      since,
     )
-    .one().n;
+    .one();
+  return { bytes: r.bytes ?? 0, entries: r.entries, ready: r.ready ?? 0 };
 }
 
 /** The least recently used ready entries, at most `limit`. */
@@ -272,7 +270,6 @@ export type { CacheRow as Row, Filter, Sort, Status };
 export {
   count,
   countByKey,
-  countReady,
   insert,
   select,
   selectByKey,
@@ -286,5 +283,5 @@ export {
   setUpload,
   taken,
   touch,
-  used,
+  held,
 };
