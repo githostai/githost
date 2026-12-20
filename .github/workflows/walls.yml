@@ -63,6 +63,8 @@ jobs:
           # Ubuntu's own profile lets bubblewrap start, but not the step Claude Code takes inside it. This
           # is the one Claude Code's documentation gives, in its place.
           ls /etc/apparmor.d | grep -i -e bwrap -e userns || true
+          # Ubuntu's own, kept for the sandbox check below, which puts it back.
+          [ -e /etc/apparmor.d/bwrap-userns-restrict ] && cp /etc/apparmor.d/bwrap-userns-restrict "$RUNNER_TEMP/"
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
           sudo systemctl reload apparmor
@@ -78,10 +80,30 @@ jobs:
           echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
       - name: Walls
         if: "!cancelled()"
-        run: cargo test --locked -p githostd --test walls -- --ignored --nocapture
+        run: cargo test --locked -p githostd --test walls -- --ignored --nocapture --test-threads=1
       - name: Tests
         if: "!cancelled()"
         run: cargo test --locked -p githostd
       - name: Clippy
         if: "!cancelled()"
         run: cargo clippy --locked -p githostd --all-targets -- -D warnings
+      # githost-runner's own check of the sandbox against the sandbox itself (srt), each having to say what
+      # the other does: with the profile above, where it runs, and then with Ubuntu's own profile back in
+      # its place, as a person's Ubuntu has it. That one lets bubblewrap start but takes the capabilities
+      # Claude Code's helper needs inside it, so every command fails.
+      - name: Sandbox check
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: |
+          sudo apt-get install -y --no-install-recommends ripgrep
+          npm install -g @anthropic-ai/sandbox-runtime
+          echo "restricted: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
+          cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          sudo apparmor_parser -R /etc/apparmor.d/bwrap && sudo rm /etc/apparmor.d/bwrap
+          sudo cp "$RUNNER_TEMP/bwrap-userns-restrict" /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          # A copy of bubblewrap first on PATH, which Ubuntu's profile doesn't name, with the restriction off:
+          # that one runs, and the system's still can't.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p "$RUNNER_TEMP/first" && cp /usr/bin/bwrap "$RUNNER_TEMP/first/"
+          PATH="$RUNNER_TEMP/first:$PATH" WALLS_SANDBOX=shadowed cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture

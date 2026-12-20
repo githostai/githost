@@ -1,4 +1,4 @@
-// The agent's spend as its home Tenant hears it (account/spend, MECHANISMS.md §1's listing row): its
+// The agent's spend as its home Tenant hears it (account/spend, docs/contributing/agents.md#the-row-every-list-reads listing row): its
 // budget as its own pages say it, or, for one that spends from a budget above, what it has spent. Money
 // moving, a budget used up, the first it spends and its session's end are told at once; any other spend at
 // most every five minutes, the last of a burst included. So its owner's list never says it spent nothing

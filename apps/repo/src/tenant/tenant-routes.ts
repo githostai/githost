@@ -1,4 +1,4 @@
-// Every route the Tenant Domain serves (program design/tenant.md, "Routes"). Paths are within the
+// Every route the Tenant Domain serves. Paths are within the
 // Tenant's object, `t<accountId>`. The edge reads the claims once, before the gate, and checks
 // `aud`; then a Tenant not constructed answers 404 to everything but `POST /`.
 //
@@ -7,7 +7,7 @@
 
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`, system-design.md's claims; 401
+// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
@@ -167,6 +167,37 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "audit",
     method: "GET",
+    path: "/audit/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the audit log's entries whole, oldest first, at most 100 (?after= the last page's next, absent from the oldest; ?through= the first page's, absent to the newest now), with what each id they hold is called now (the directory, ≤3: accounts, repositories, Projects; teams from here). {entries: [{seq, entry}], named: {account, repository, team, project}, next, through}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
+    path: "/audit/backup/names",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the names the audit log kept, as audit_names has them, at most 100 (?after= the last page's next), with what each id is called now (the directory, ≤3). {names: [{kind, id, since, until, name, goneAt, goneWhy}], named, next}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's, put back by the instance's restore alone: each id turned into this instance's by the name `named` gives it (the directory, ≤3; teams from here), or a number nothing here has; each entry below every one of this instance's own (seq - (top + 1)), kept as `restored` with its old seq. {restored, left}: `left` counts entries with an id too large to carry. The same page again restores 0. 409 for entries from another backup than those already restored here (one row read). 422 malformed.",
+    // Each entry: its conflict check and the row with its indexes; each name: its check and the row.
+    rows: { read: 330, written: 900 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
     path: "/audit",
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
@@ -316,13 +347,13 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
-    path: "/reach/members/:accountId/below",
+    path: "/reach/members/:accountId/leaving",
     accepts: [principal],
     subrequests: 1,
     summary:
-      "How many agents below an account hold anything here, counted to 100 (an org owner): those that lose it if the account leaves. An agent's makers are read from the directory where they aren't known here (≤1).",
-    // The caller's standing, then two index seeks for each agent counted (101 at most).
-    rows: { read: 240, written: 0 },
+      "What goes with an account if it leaves (an org owner): how many agents below it hold anything here, and the repositories a person was given by name, each counted to 100. An agent's makers are read from the directory where they aren't known here (≤1).",
+    // The caller's standing, two index seeks for each agent counted (101 at most), and the same for each repository.
+    rows: { read: 440, written: 0 },
   },
   {
     aspect: "reach",
@@ -350,7 +381,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, or the member leaving), and their team memberships, in one transaction; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, or the member leaving), their team memberships and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     rows: { read: 33, written: 18 },
   },
   {
@@ -563,7 +594,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of the teams granted a repository, by team id (?after, ?limit ≤100), with their roles and next (a repository maintainer, or a site administrator's backup through api).",
+      "A page of the teams granted a repository, by team id (?after, ?limit ≤100), with their roles and next (a repository maintainer, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
   },
   {
     aspect: "reach",
@@ -573,7 +604,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of a repository's direct grants as they hold now, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths, giverRoot}], next}, a row a live withdrawal takes left out and one it caps at its cap, for its export (a repository admin, or a site administrator's backup through api).",
+      "A page of a repository's direct grants as they hold now, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths, giverRoot}], next}, a row a live withdrawal takes left out and one it caps at its cap, for its export (a repository admin, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
   },
   {
     aspect: "reach",
@@ -583,7 +614,49 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of the agents shut out of a repository, by account id (?after, ?limit ≤100): {accountIds, next}, for its export (a repository admin, or a site administrator's backup through api).",
+      "A page of the agents shut out of a repository, by account id (?after, ?limit ≤100): {accountIds, next}, for its export (a repository admin, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/waiting",
+    // As a repository's grants are read; the organization's own, by a site administrator's backup alone.
+    accepts: [service(["api"], "reach"), service(["api"], "admin")],
+    subrequests: 1,
+    summary:
+      "The instance's backup: a page of the invitations nobody has answered and that haven't lapsed, oldest first (?after, ?limit ≤100): {invitations: [{inviteeId, role, refs, paths, invitedBy, createdAt, expiresAt}], next}. ?repoId= a repository's (its admin, or a site administrator's backup, which says ?deleted=true of one the directory has as deleted); without it the organization's (a site administrator's backup alone).",
+    // Walked by id past the lapsed ones and other places' until the page is full: 1,000 can wait here.
+    rows: { read: 2500, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/waiting",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 1,
+    summary:
+      "{repoId or null, invitations} (≤100), put back by the instance's restore alone, in one transaction: each as it stood, lapsing when it would have. The invitee's home is told (from the queue); nobody is notified, and no day's limit counts it. One that has lapsed, is here already, or whose invitee is a member or has a grant is passed over. Other owners' agents' homes it doesn't know are read from the directory first (1). {restored}; the same again changes nothing. 404 no such repository; 422 malformed, or past the 1,000 that can wait here.",
+    rows: { read: 2500, written: 1800 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/repos/:repoId/makers",
+    accepts: [service(["api"], "reach"), service(["api"], "admin")],
+    subrequests: 1,
+    summary:
+      "The instance's backup: {agentIds}, the owner's agents that made the repository (≤100), which reach it besides what their grants name (a repository admin, or a site administrator's backup, which says ?deleted=true of one the directory has as deleted).",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "POST",
+    path: "/reach/repos/:repoId/makers",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 0,
+    summary:
+      "{agentIds} (≤100) put back by the instance's restore alone, before the agents' grants, which take the repository in as they arrive. api has checked each is the owner's own. 204; the same again changes nothing. 404 no such repository; 422 malformed.",
+    rows: { read: 1000, written: 400 },
   },
   {
     aspect: "reach",
@@ -644,7 +717,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (MECHANISMS.md §2).",
+      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
     rows: { read: 18, written: 10 },
   },
   {
@@ -654,9 +727,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "made-copy")],
     subrequests: 0,
     summary:
-      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
-    // About 28 read and 13 written a repository, and the last page reads each row its maker has.
-    rows: { read: 800, written: 400 },
+      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (docs/contributing/access.md).",
+    // About 29 read and 13 written a repository (one of them the mark clock, for each row's time),
+    // and the last page reads each row its maker has. Measured 807 for a page of 25.
+    rows: { read: 850, written: 400 },
   },
   {
     aspect: "reach",
@@ -698,7 +772,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
-    rows: { read: 40, written: 16 },
+    // A mark writes the mark clock too (mark_clock).
+    rows: { read: 40, written: 17 },
   },
   {
     aspect: "reach",
@@ -708,7 +783,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: TOLD_AT_ONCE,
     summary:
       'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
-    rows: { read: 40, written: 16 },
+    // A mark writes the mark clock too (mark_clock).
+    rows: { read: 40, written: 17 },
   },
   {
     aspect: "reach",
@@ -962,6 +1038,27 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The issue type deleted (an owner of the organization): an issue that carried it carries none. 204.",
   },
+  // settings: what someone set here, for the instance's backup
+  {
+    aspect: "settings",
+    method: "GET",
+    path: "/settings/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "The instance's backup: {issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+    rows: { read: 40, written: 0 },
+  },
+  {
+    aspect: "settings",
+    method: "POST",
+    path: "/settings/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 0,
+    summary:
+      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, and each limit. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
+    rows: { read: 150, written: 150 },
+  },
   // places
   {
     aspect: "places",
@@ -1026,7 +1123,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "The owner's listing rows (MECHANISMS.md §1), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, MECHANISMS.md §8). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
   },
   {
     aspect: "listing",
@@ -1051,7 +1148,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "listing",
@@ -1066,6 +1163,18 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "listing",
+    method: "POST",
+    path: "/agents/startable",
+    // A repository's mods: whether a register.ts's starts of these agents would stand, for one reader.
+    accepts: [service(["repo"], "startable")],
+    subrequests: 0,
+    // For each of ≤64 agents: its account and chain, its row and up to 8 above it; the members asked once each.
+    rows: { read: 1400, written: 0 },
+    summary:
+      "{lander, reader, agents ≤64}: whether a mod that lander put in place could start each agent now (docs/contributing/mods.md), as {states}: could, lander (who put it in place couldn't start it by hand), retired, stopped, unbudgeted, spent, or unseen, where the reader (null: no one) couldn't start it by hand and is told nothing, the same as for an agent this home doesn't keep. Local SQL only; auth asks again when a hook starts it.",
+  },
+  {
+    aspect: "listing",
     method: "GET",
     path: "/agents/listing/rows",
     // auth's agent lists: their order and tree are auth's, each one's state is here.
@@ -1073,7 +1182,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "feed",
@@ -1104,7 +1213,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
+      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
   },
   // views
   {
@@ -1242,7 +1351,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "POST",
     path: "/statuses/backup",
-    accepts: [service(["api"], "admin")],
+    accepts: [service(["api"], "instance-restore")],
     subrequests: 3,
     summary:
       "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 3): one that isn't here is the ghost, or no repository here, and so is a speaker that isn't this owner or one of its agents; who made an agent is its chain's here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",

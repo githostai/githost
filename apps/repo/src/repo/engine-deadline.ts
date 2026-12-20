@@ -1,6 +1,6 @@
 // How long RepoDomain waits for the engine's container to answer a call, before answering an error.
 //
-// A code action (a commit's `dirs`, settle's `record`, a read the cache misses, a search) opens the
+// A code action (a commit's `dirs`, a read the cache misses, a search) opens the
 // repository's packs in the container, and a container that is filling them or stuck answers late
 // or never. Nothing else on that path has a deadline: not the Durable Object stub's fetch, not
 // EngineDomain, not the container's own waits. githost.ai, 2026-12-16, from 19:45: comments,

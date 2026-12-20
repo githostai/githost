@@ -45,6 +45,14 @@ interface RestoreManifest {
   }[];
   readonly packs: readonly { readonly key: string; readonly bytes: number }[];
   readonly prefixes: readonly string[];
+  /**
+   * It was deleted and could still be undeleted: by whom, by the source's id (null for nobody), and
+   * for how long yet.
+   */
+  readonly deleted: {
+    readonly by_id: number | null;
+    readonly left_ms: number;
+  } | null;
 }
 
 const q = (name: string): string => `"${name.replaceAll('"', '""')}"`;
@@ -119,6 +127,21 @@ function isIds(v: unknown): v is Record<string, IdKind> {
   );
 }
 
+/** A manifest's `deleted`: null in one of a repository that was there; undefined when it's malformed. */
+function deletionOf(v: unknown): RestoreManifest["deleted"] | undefined {
+  // Absent from a backup made before it held deleted ones.
+  if (v === null || v === undefined) return null;
+  if (!isObject(v)) return undefined;
+  const { by_id, left_ms } = v;
+  // Absent: nobody, as a backup made before it was kept has it.
+  const by = by_id === undefined ? null : by_id;
+  if (by !== null && !(typeof by === "number" && Number.isSafeInteger(by)))
+    return undefined;
+  return typeof left_ms === "number" && left_ms >= 0
+    ? { by_id: by, left_ms }
+    : undefined;
+}
+
 /**
  * `v` as a manifest a restore reads, or a reason it isn't one: the format first, then the shape.
  * Only what a restore reads is kept.
@@ -158,8 +181,12 @@ function restorable(v: unknown, format: number): RestoreManifest | string {
       return "the manifest's packs are each {key, r2, bytes, objects}";
     keptPacks.push({ key: p.key, bytes: p.bytes });
   }
+  const deleted = deletionOf(v.deleted);
+  if (deleted === undefined)
+    return "the manifest's deleted is {at, by, by_id, left_ms}, or null";
   return {
     format,
+    deleted,
     repo: {
       id: repo.id,
       full_name: repo.full_name,
@@ -272,6 +299,11 @@ type Phase =
   | "forward"
   /** What an export leaves out as derived, built again from the rows a page at a time (`step`, `after`). */
   | "derive"
+  /**
+   * Whole, of one the backup has as deleted: it waits for what's put back around it, and answers
+   * nobody meanwhile, until it's marked deleted (restore-ops.ts markDeleted) or undone.
+   */
+  | "held"
   /** Ended unfinished (dropped, or its time up): the rows it moved taken out a step at a time. */
   | "undo"
   /** Committed: what's left is only this, so the commit asked again answers as it did. */
@@ -282,6 +314,7 @@ const PHASES: readonly Phase[] = [
   "rows",
   "forward",
   "derive",
+  "held",
   "undo",
   "done",
 ];
@@ -391,7 +424,7 @@ function readHeld(sql: SqlStorage): Held | undefined {
   if (!stateHere(sql)) return undefined;
   const [r] = sql
     .exec<{ id: string; phase: string; until: number }>(
-      "SELECT restore_id AS id, phase, until FROM _r_state WHERE phase IN ('rows', 'forward', 'derive', 'undo')",
+      "SELECT restore_id AS id, phase, until FROM _r_state WHERE phase IN ('rows', 'forward', 'derive', 'held', 'undo')",
     )
     .toArray();
   return r === undefined
@@ -415,6 +448,12 @@ function setPhase(
     after,
     id,
   );
+}
+
+/** Restore `id` is whole and held, until `until` at the latest. */
+function hold(sql: SqlStorage, id: string, until: number): void {
+  setPhase(sql, id, "held");
+  sql.exec("UPDATE _r_state SET until = ? WHERE restore_id = ?", until, id);
 }
 
 /** The people map: source ids to this instance's. */
@@ -559,6 +598,7 @@ const REPO_SETTINGS = [
   "homepage",
   "default_branch",
   "settings",
+  "archived_at",
   "created_at",
   "updated_at",
   "pushed_at",
@@ -872,6 +912,7 @@ function adjust(
     case "auto_merge":
       return undefined;
     case "release_assets":
+    case "images":
       return get("state") === "uploading" ? undefined : out;
     case "ci_checks":
       if (get("kind") === "job" && unfinished()) {
@@ -1254,6 +1295,7 @@ export {
   insertRows,
   insertUpload,
   finish,
+  hold,
   forward,
   madeByRestore,
   moveRows,

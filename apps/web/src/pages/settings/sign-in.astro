@@ -5,6 +5,10 @@
 // or unlink one (DELETE /service/signin/identities/…; never the last: auth refuses with 409, so
 // nobody locks themselves out). Someone who signed in with a token can't link or unlink one (auth refuses:
 // the link would outlive the token), so the page says why and what to do instead.
+//
+// Below them, signing out everywhere: the press for someone who thinks another person got into their
+// account. It ends this session too, so it answers with the sign-in page, which says what ended and
+// goes on to their agents, which keep working.
 import * as ServiceClient from "@githost/auth/service-client";
 import type * as Service from "@githost/auth/service";
 import { HttpError } from "@githost/lib/http-error";
@@ -18,8 +22,11 @@ import PageHeader from "../../components/PageHeader.astro";
 import Time from "../../components/Time.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { settingsPath } from "../../lib/format";
+import { signOutEverywhere } from "../../lib/account/profile";
+import { viewerRef } from "../../lib/account/read";
 import { flash } from "../../lib/page";
-import { errorText, noSignInInfo } from "../../lib/signin";
+import { deleteSessionCookie } from "../../lib/session-cookie";
+import { CHECK_AGENTS, SIGNED_OUT, errorText, noSignInInfo } from "../../lib/signin";
 
 const { services, me } = Astro.locals;
 if (me?.kind !== "user") return Astro.rewrite("/404");
@@ -33,6 +40,16 @@ const access = async () => ({
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (form.get("action") === "sign-out-everywhere") {
+    try {
+      await signOutEverywhere(services, viewerRef(services).accountId);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `You're still signed in. That didn't work: ${e.message}.` })}`, 303);
+    }
+    deleteSessionCookie(Astro.cookies, Astro.url.protocol === "https:");
+    return Astro.redirect(`/signin?${new URLSearchParams({ next: CHECK_AGENTS, done: SIGNED_OUT })}`, 303);
+  }
   const provider = String(form.get("provider") ?? "");
   const subject = String(form.get("subject") ?? "");
   try {
@@ -67,6 +84,9 @@ const linked = q.get("linked");
 const linkedName = info.providers.find((p) => p.id === linked)?.name ?? linked;
 const err = errorText(q.get("error"));
 const confirm = mayLink && q.get("confirm") === "unlink" ? identities.find((i) => i.provider === q.get("provider") && i.subject === q.get("subject")) : undefined;
+const leaving = q.get("confirm") === "sign-out-everywhere";
+/** Whether a linked account here can sign them in again once their tokens have ended. */
+const wayBack = identities.some((i) => i.enabled);
 const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subject}`;
 ---
 <SettingsLayout title="Sign-in methods" current="sign-in">
@@ -113,7 +133,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                   )}
                 </div>
                 {confirm === i && (
-                  <Confirm id="unlink" title={`Unlink ${i.providerName}?`} action={here} value="unlink" confirm="Yes, unlink it" cancel={here}>
+                  <Confirm id="unlink" title={`Unlink ${i.providerName}?`} action={here} value="unlink" confirm={`Unlink ${i.providerName}`} cancel={here}>
                     You won't be able to sign in with {describe(i)} until you link it again.
                     <Fragment slot="fields">
                       <input type="hidden" name="provider" value={i.provider} />
@@ -147,6 +167,28 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
         )}
       </div>
       {mayLink && identities.length === 1 && <p class="si-note">It can't be unlinked while it's the only one: link another first.</p>}
+    </section>
+
+    <section id="everywhere" aria-labelledby="everywhere-h" class="set-sec">
+      <h2 id="everywhere-h">Sign out everywhere</h2>
+      <div class="set-sheet">
+        {leaving ? (
+          <Confirm id="sign-out-everywhere" title="Sign out everywhere?" action={here} value="sign-out-everywhere" confirm="Sign out everywhere" cancel={`${here}#everywhere`}>
+            <p>You're signed out of every browser, this one too, and every token and connected app of yours ends, within a minute. They can't be brought back: you'd make new tokens and connect the apps again.</p>
+            {identities.length > 1 && <p>{mayLink ? "Unlink any account above that isn't yours first, or whoever has it can sign in again." : "If an account above isn't yours, whoever has it can sign in again: sign in with your own and unlink it first."}</p>}
+            {!wayBack && <p><strong>You have no linked account to sign in with, so you can't get back in by yourself.</strong> Ask an administrator for a sign-in link first.</p>}
+            <p>Your agents keep working. Once you sign in again you'll see them, to revoke any you didn't make and check the tokens of those you keep.</p>
+          </Confirm>
+        ) : (
+          <div class="set-row">
+            <div class="set-row-main">
+              <p class="set-row-h">If you think someone else got into your account</p>
+              <p class="set-row-d">Ends every token, web session and connected app of yours, this browser's too. Your agents keep working.</p>
+            </div>
+            <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=sign-out-everywhere#everywhere`}>Sign out everywhere…</Button></div>
+          </div>
+        )}
+      </div>
     </section>
   </div>
 </SettingsLayout>

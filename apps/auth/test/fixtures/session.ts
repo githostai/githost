@@ -19,7 +19,6 @@ const start = {
     runner: null,
     goal: { repo: "mona/site", number: 7 },
     message: null,
-    role: null,
     fresh: false,
     resume: false,
   },
@@ -183,7 +182,6 @@ const startStranger = {
     runner: null,
     goal: null,
     message: null,
-    role: null,
     fresh: false,
     resume: false,
   },
@@ -671,9 +669,27 @@ const budgetSpare = {
   caller: { kind: "service", iss: "auth", purpose: "budget", for: "stranger" },
   body: null,
   status: 200,
-  answer: { login: "mona/scout", able: true, spare: null },
-  match: ["login", "able", "spare"],
+  answer: {
+    login: "mona/scout",
+    able: true,
+    budgetId: ACCOUNTS.agent,
+    spare: null,
+  },
+  match: ["login", "able", "budgetId", "spare"],
 } satisfies Fixture<null, Budget.Spare>;
+
+const budgetAbove = {
+  name: "its owner asks what an agent a person made spends from with no budget: nothing limits it",
+  method: "GET",
+  route: "/budget/above",
+  path: "/budget/above",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 200,
+  answer: { next: null },
+  match: ["next"],
+} satisfies Fixture<null, Budget.NextAnswer>;
 
 /** The agent has 1 USD left (fixtures.test.ts funds it first). */
 const allotShort = {
@@ -1094,6 +1110,7 @@ const SESSION_FIXTURES = {
   above,
   setBudget,
   budgetSpare,
+  budgetAbove,
   setPlan,
   sessionById,
   setPlanRefused,

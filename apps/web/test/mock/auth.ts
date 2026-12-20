@@ -269,6 +269,7 @@ export class AccountDomain {
             give: false,
             revoke: true,
             restore: true,
+            grant: true,
           },
         }),
       );
@@ -462,7 +463,18 @@ async function runnerRoutes(
     );
   const mine = {
     ...record(JSON.parse(at.env.RUNNER)),
-    ...(at.name === "a1" ? { id: "r2", name: "rack" } : {}),
+    ...(at.name === "a1"
+      ? {
+          id: "r2",
+          name: "rack",
+          // Its key turned up in a push: the page says so, and how to end it.
+          keyFound: {
+            at: Date.now() - 3_600_000,
+            where: "in a push by scout to acme/atlas",
+            kept: false,
+          },
+        }
+      : {}),
   };
   // ada's claude.ai sign-in, held by builder-1 for Remote Control: its page says so, with Revoke.
   if (method === "GET" && path === "/claude-login" && at.name === "a101")
@@ -472,7 +484,7 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // Where agents run asks whether this instance runs containers, and the start form whether the agent could run in
+  // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
     return json(
@@ -494,7 +506,7 @@ async function runnerRoutes(
       JSON.stringify({ chosen: choice, holds: choice, next: choice }),
     );
   }
-  // ada's old laptop took itself off two hours ago (githostd leave).
+  // ada's old laptop took itself off two hours ago (githost-runner leave).
   if (method === "GET" && path === "/runners")
     return json(
       JSON.stringify({

@@ -168,7 +168,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "its session says it's kept on the computer",
     said.includes(
-      "Its conversation is kept on the computer it ran on, and none of it has been sent.",
+      `Its conversation is kept on ${COMPUTER}, and none of it has been sent.`,
     ),
     said.slice(0, 1500),
   );
@@ -202,6 +202,33 @@ export default async function walk(w: Walk): Promise<void> {
   await four("computer-unasked");
   const computerPage = page.url();
 
+  // Where agents run lists it, with its answer, and links back to it.
+  await page.goto(`${base}/settings/runners`);
+  const listed = await main();
+  check(
+    "Where agents run lists the computer, not chosen yet",
+    listed.includes(COMPUTER) &&
+      listed.includes("Not chosen yet: kept on the computer"),
+    listed.slice(0, 1500),
+  );
+  await four("runners-computers");
+  check(
+    "its row links to the computer's page",
+    (await page.getByRole("link", { name: COMPUTER }).getAttribute("href")) ===
+      new URL(computerPage).pathname,
+  );
+
+  // An answer for a computer that isn't yours is the same 404 as reading it.
+  const elsewhere = await page.request.post(
+    `${base}/settings/runners/computers/not-yours`,
+    { form: { answer: "githost" }, headers: { origin: base }, maxRedirects: 0 },
+  );
+  check(
+    "answering for a computer that isn't yours is a 404",
+    elsewhere.status() === 404,
+    elsewhere.status(),
+  );
+
   // 2. No: still nothing, from this session or the next.
   await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
   await page.waitForLoadState();
@@ -224,7 +251,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a yes is saved",
     (await main()).includes(
-      `Transcripts from ${COMPUTER} go to githost, with the earlier conversations kept on it.`,
+      `Transcripts from ${COMPUTER} go to githost, including the earlier ones kept on it.`,
     ),
   );
   check(

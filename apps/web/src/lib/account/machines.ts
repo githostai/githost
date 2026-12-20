@@ -2,8 +2,9 @@
 // answer for whether those agents' transcripts come to githost (auth's machine aspect, on the
 // viewer's own Account with their seal: nobody else is answered).
 //
-// Bounds, in subrequests: readMachine 1 (the Account's list); machinesWaiting 1; answerMachine 1.
+// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; machinesWaiting 1; answerMachine 1.
 import * as MachineClient from "@githost/auth/machine-client";
+import { HttpError } from "@githost/lib/http-error";
 import type * as Machine from "@githost/auth/machine";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
@@ -27,6 +28,15 @@ export async function readMachine(
 export async function machinesWaiting(
   s: Services,
 ): Promise<readonly Machine.Val[]> {
+  return (await listMachines(s))
+    .filter((m) => m.answer === "unasked")
+    .toSorted((a, b) => a.askedAt - b.askedAt);
+}
+
+/** Every computer of the viewer's, in auth's order; none for a stranger. */
+export async function listMachines(
+  s: Services,
+): Promise<readonly Machine.Val[]> {
   if (s.viewerId === null) return [];
   const list = await s.withSeal(async (on) => {
     s.budget.spend("auth machines");
@@ -35,24 +45,30 @@ export async function machinesWaiting(
       viewerRef(s),
     );
   });
-  return list.machines
-    .filter((m) => m.answer === "unasked")
-    .toSorted((a, b) => a.askedAt - b.askedAt);
+  return list.machines;
 }
 
-/** The viewer's answer for a computer's transcripts. */
+/** The viewer's answer for a computer's transcripts, or null when it isn't one of theirs (auth's 404). */
 export async function answerMachine(
   s: Services,
   id: string,
   answer: "githost" | "machine",
-): Promise<Machine.Val> {
-  return await s.withSeal(async (on) => {
-    s.budget.spend("auth machine answer");
-    return MachineClient.answerMachine(
-      { AccountDomain: (await s.env()).AccountDomain, token: on ?? undefined },
-      viewerRef(s),
-      id,
-      { answer },
-    );
-  });
+): Promise<Machine.Val | null> {
+  try {
+    return await s.withSeal(async (on) => {
+      s.budget.spend("auth machine answer");
+      return MachineClient.answerMachine(
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
+        viewerRef(s),
+        id,
+        { answer },
+      );
+    });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return null;
+    throw e;
+  }
 }

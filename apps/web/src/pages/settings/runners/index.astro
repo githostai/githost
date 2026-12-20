@@ -13,6 +13,8 @@ import { flash } from "../../../lib/page";
 import { runnersAndRemoved, runnersPost } from "../../../lib/account/runners";
 import { claudeHere, claudeKeyPath } from "../../../lib/account/start";
 import { viewerRef } from "../../../lib/account/read";
+import { listMachines } from "../../../lib/account/machines";
+import Icon from "../../../components/Icon.astro";
 import type { JoinMade } from "../../../lib/account/join";
 
 const { services, me } = Astro.locals;
@@ -31,17 +33,45 @@ if (!ownersOnly && Astro.request.method === "POST") {
   if ("formError" in r) formError = r.formError;
   else made = r.made;
 }
-const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id)]);
+const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id), listMachines(services)]);
+// What each answer means, said as the row's fact; the computer's page says the rest.
+const kept = { unasked: "Not chosen yet: kept on the computer", githost: "Kept on githost", machine: "Kept on the computer" } as const;
 const note = flash(Astro.url);
 ---
 {read === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
-<SettingsLayout title="Where agents run" current="runners">
-  <PageHeader title="Where agents run">
-    <Fragment slot="description">{read[1]?.containers === true ? <>On githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on computers of yours.</> : "Computers of yours that run your agents’ sessions. One takes work from githost when it’s on; nothing listens on a port."}</Fragment>
+<SettingsLayout title="Runners" current="runners">
+  <PageHeader title="Runners">
+    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers.</> : "Computers of yours that run your agents’ sessions. One takes work from githost when it’s on; nothing listens on a port."}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <RunnerList runners={read[0].runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
+    {read[2].length > 0 && (
+      <section aria-labelledby="transcripts-h" class="set-sec">
+        <div class="set-head">
+          <h2 id="transcripts-h">Transcripts from your Claude Code</h2>
+        </div>
+        <p class="tr-intro">Computers where your agents worked in your own Claude Code window, through githost’s plugin. Choose on each whether its transcripts come to githost.</p>
+        <ul class="set-sheet set-rows" aria-labelledby="transcripts-h">
+          {read[2].map((m) => (
+            <li class="set-row">
+              <div class="set-who">
+                <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
+                <div class="set-row-main">
+                  <p class="set-row-h"><a href={`${here}/computers/${encodeURIComponent(m.machineId)}`} class="tr-name">{m.name}</a></p>
+                  <p class="tr-kept">{kept[m.answer]}</p>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
   </div>
 </SettingsLayout>
 )}
+<style>
+  .tr-intro { margin: 0 0 var(--gap-rows); color: var(--fg-muted); }
+  .tr-name { overflow-wrap: anywhere; }
+  .tr-kept { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

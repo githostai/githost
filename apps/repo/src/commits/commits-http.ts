@@ -10,7 +10,7 @@ import { can } from "../repo/can.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import * as RecordOps from "../record/record-ops.ts";
+import * as PacksSql from "../packs/packs-sql.ts";
 import * as CommitsOps from "./commits-ops.ts";
 import * as CommitsSave from "./commits-save.ts";
 import * as CommitsStage from "./commits-stage.ts";
@@ -68,7 +68,7 @@ function parseEdit(v: unknown, i: number): Commits.Edit {
   const staged = o["staged"];
   if (
     staged !== undefined &&
-    (typeof staged !== "string" || !/^[0-9a-f-]{36}$/.test(staged))
+    (typeof staged !== "string" || !PacksSql.RECEIVE_ID.test(staged))
   )
     invalid(at + ".staged must be an uploaded file's id");
   const text = o["content"];
@@ -162,14 +162,11 @@ async function routeSave(
   access: Repo.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const { context } = access;
   const req = parseSave(await readBody(request));
   const answer = await can(access, "contents:write", {
     ref: "refs/heads/" + req.branch,
   });
   const saved = await CommitsSave.saveFile(access, answer, req);
-  if (saved.saved && req.branch === context.entity.defaultBranch)
-    await RecordOps.settle(access, Date.now());
   return json(saved);
 }
 
@@ -222,9 +219,6 @@ async function routeCommits(
     ref: "refs/heads/" + req.branch,
   });
   const committed = await CommitsOps.commitFiles(access, answer, req);
-  // On the default branch, where the record reads: into it before this answers (RecordOps.settle).
-  if (req.branch === context.entity.defaultBranch)
-    await RecordOps.settle(access, Date.now());
   return json(committed, 201);
 }
 
@@ -235,7 +229,8 @@ function ownsCommitsPath(method: string, path: string): boolean {
     (path === "/commits" ||
       path === "/commits/file" ||
       path === "/commits/staged" ||
-      /^\/commits\/staged\/[0-9a-f-]{36}$/.test(path))
+      (path.startsWith("/commits/staged/") &&
+        PacksSql.RECEIVE_ID.test(path.slice("/commits/staged/".length))))
   );
 }
 

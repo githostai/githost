@@ -35,11 +35,21 @@ const exportPolicies: Queue.Policies<ExportMessage> = {
     kind: "must-not-be-lost",
     why: "Scheduled: a snapshot left open keeps its triggers on every exported table and its packs from collection, and only this drops one nobody ended. Its receiver is one SQL transaction and never throws.",
     cost: 0,
+    // The reads are the schema's, whatever the repository holds: SQLite reads all of it for each
+    // trigger and table dropped, some hundreds of them, 146,000 in all. The writes are 3 for each pack
+    // pinned that's garbage by now and 1 for each other and each person named, rows its start wrote.
+    // It runs only for an export its client left: one that ends says so, and this finds it gone.
+    rows: { read: 200_000, written: 5_000 },
   },
   "export/restore-expire": {
     kind: "must-not-be-lost",
     why: "Scheduled: a restore left open keeps its staged rows and its multipart uploads open, and only this drops one nobody committed or ended and aborts its uploads. Its receiver is one SQL transaction and an abort per open upload, and never throws.",
     cost: RestoreOps.MAX_OPEN_UPLOADS,
+    // A staging nobody committed is dropped by its tables: 2,800 read, none written, however much it
+    // held. A commit left partway is undone a step here, of at most 2,000 rows and what their deletion
+    // writes besides, and the rest by the alarm. The step that ends it also makes the tables again: 194,000
+    // read, the schema's.
+    rows: { read: 250_000, written: 6_000 },
   },
 };
 

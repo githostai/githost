@@ -213,17 +213,14 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
 /* The path in mono beside "Suggest a change": one baseline (centered boxes of two fonts met only
    by chance, 0.67px apart in Safari). */
 .docs-source {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-inline);
   margin: var(--gap-rows) 0 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
-.docs-source > :where(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's */ /* spacing: centers on its line, whatever the type's size */
-.docs-source a { color: var(--fg-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
-.docs-source a + span + a { font-family: inherit; font-size: inherit; }
+.docs-file { display: inline-flex; align-items: baseline; gap: var(--space-inline); overflow-wrap: anywhere; }
+.docs-file > :where(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's */ /* spacing: centers on its line, whatever the type's size */
+.docs-source a { color: var(--fg-muted); }
+.docs-file a { font-family: var(--font-mono); font-size: var(--text-xs); }
 
 /* ---- The search page */
 .docs-searchpage { max-width: 46rem; }

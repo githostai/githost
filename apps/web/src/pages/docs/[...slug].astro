@@ -74,10 +74,8 @@ const outlined = heads.length >= 3;
             {next !== undefined && <a class="next" href={next.href} rel="next"><span>Next</span>{next.title}</a>}
           </nav>
         )}
-        <p class="docs-source">
-          <Icon name="file" size={16} />
-          <a href={`${SOURCE_REPO}/blob/main/${page.source}`}>{page.source}</a>
-          <span aria-hidden="true">·</span>
+        <p class="docs-source facts-line">
+          <span class="docs-file"><Icon name="file" size={16} /><a href={`${SOURCE_REPO}/blob/main/${page.source}`}>{page.source}</a></span>
           <a href={`${SOURCE_REPO}/edit/main/${page.source}`}>Suggest a change</a>
         </p>
       </footer>

@@ -43,8 +43,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # At night, the whole system's tests. The Rust workspace's are in the nightly gate.
-        command: ${{ fromJSON(inputs.commands || '["pnpm test:system"]') }}
+        # At night, the whole system's tests (pnpm test:system), in four parts: one after another on one of
+        # githost's machines, they take about as long as a job may. Node deals the files out by name, so a
+        # new one is in a part by itself. The Rust workspace's are in the nightly gate.
+        command: ${{ fromJSON(inputs.commands || '["node --test --test-concurrency=1 --test-shard=1/4 tests/system/*.test.ts", "node --test --test-concurrency=1 --test-shard=2/4 tests/system/*.test.ts", "node --test --test-concurrency=1 --test-shard=3/4 tests/system/*.test.ts", "node --test --test-concurrency=1 --test-shard=4/4 tests/system/*.test.ts"]') }}
     env:
       COMMAND: ${{ matrix.command }}
       GITHOST_SKIP_PREBUILD: "1"

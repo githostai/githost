@@ -10,10 +10,11 @@ import { test } from "node:test";
 import provider, { type Env } from "./signin/index.ts";
 
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const CALLBACK = "https://trial.test/signin/oidc/callback";
 const env: Env = {
   ISSUER: "https://signin.trial.test",
   CLIENT_ID: "githost",
-  REDIRECT: "https://trial.test/signin/oidc/callback",
+  REDIRECTS: `${CALLBACK} https://moved.test/signin/oidc/callback`,
   CLIENT_SECRET: "a client secret",
   PASSPHRASE: "a passphrase",
   SIGNING_JWK: JSON.stringify(privateKey.export({ format: "jwk" })),
@@ -21,7 +22,7 @@ const env: Env = {
 const VERIFIER = "a verifier only the client that began this has";
 const ASKED = {
   client_id: "githost",
-  redirect_uri: env.REDIRECT,
+  redirect_uri: CALLBACK,
   response_type: "code",
   code_challenge_method: "S256",
   code_challenge: createHash("sha256").update(VERIFIER).digest("base64url"),
@@ -46,7 +47,7 @@ const authorize = (form: Record<string, string> = {}): Promise<Response> =>
 /** A code as the callback gets it. */
 async function code(): Promise<string> {
   const to = new URL((await authorize()).headers.get("location") ?? "");
-  assert.equal(to.origin + to.pathname, env.REDIRECT);
+  assert.equal(to.origin + to.pathname, CALLBACK);
   assert.equal(to.searchParams.get("state"), "the state");
   return to.searchParams.get("code") ?? "";
 }
@@ -54,7 +55,7 @@ const redeem = async (form: Record<string, string> = {}): Promise<Response> =>
   post("/token", {
     client_id: "githost",
     client_secret: env.CLIENT_SECRET,
-    redirect_uri: env.REDIRECT,
+    redirect_uri: CALLBACK,
     code_verifier: VERIFIER,
     code: form["code"] ?? (await code()),
     ...form,
@@ -112,4 +113,20 @@ void test("a code is worth nothing without its secret and verifier, altered, or 
   assert.equal((await redeem({ code: `x${good}` })).status, 400);
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
   assert.equal((await redeem({ code: good })).status, 400);
+});
+
+void test("it signs people in at either address, and a code is good only at the one it was given to", async () => {
+  const at = "https://moved.test/signin/oidc/callback";
+  const moved = async (): Promise<string> => {
+    const to = new URL(
+      (await authorize({ redirect_uri: at })).headers.get("location") ?? "",
+    );
+    assert.equal(to.origin + to.pathname, at);
+    return to.searchParams.get("code") ?? "";
+  };
+  assert.equal(
+    (await redeem({ code: await moved(), redirect_uri: at })).status,
+    200,
+  );
+  assert.equal((await redeem({ code: await moved() })).status, 400);
 });

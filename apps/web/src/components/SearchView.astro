@@ -136,9 +136,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
       {result && (
         <div class="sr-count">
           {cursor !== undefined ? (
-            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length > 0 && cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1) }}>{result.items.length === 0 ? "No results" : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
+            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? (cursor.older !== undefined ? "None found yet" : "No results") : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
           ) : (
-            <h2 id="results-h" aria-live="polite">{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
+            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": total === 0 }}>{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
           )}
           {cursor === undefined && lastPage > 1 && <span class="sr-page">page {pageNo} of {lastPage}</span>}
         </div>
@@ -156,7 +156,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
           </Flash>
         )}
         {result?.incomplete_results && waiting.length === 0 && (
-          <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
+          <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
         )}
       </div>
     )}
@@ -227,9 +227,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
             <div class="sr-body">
               <h3 class="sr-title"><a href={repoPath(repoOf(r))}>{r.full_name}</a>{r.private && <> <Label size="sm">Private</Label></>}</h3>
               {r.description && <p class="sr-desc">{r.description}</p>}
-              <p class="sr-meta">
+              <p class="facts-line sr-meta">
                 {r.default_branch ? <span>default <Ref name={r.default_branch} /></span> : <span>Nothing pushed yet</span>}
-                {ms(r.pushed_at) !== null && <span class="sr-dot">pushed <Time at={ms(r.pushed_at)!} /></span>}
+                {ms(r.pushed_at) !== null && <span>pushed <Time at={ms(r.pushed_at)!} /></span>}
               </p>
             </div>
           </li>
@@ -248,9 +248,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
               <div class="sr-body">
                 <h3 class="sr-title"><a href={commitPath(repoOf(c.repository), c.sha)}>{subject}</a>{c.parents.length > 1 && <> <Label size="sm">merge</Label></>}</h3>
                 {body && <p class="sr-desc sr-clamp">{body}</p>}
-                <p class="sr-meta">
+                <p class="facts-line sr-meta">
                   {showRepo(c.repository) && <a href={repoPath(repoOf(c.repository))}>{c.repository.full_name}</a>}
-                  <span class:list={[{ "sr-dot": showRepo(c.repository) }]}>{c.commit.author.name} committed <Time at={Date.parse(c.commit.committer.date)} /></span>
+                  <span>{c.commit.author.name} committed <Time at={Date.parse(c.commit.committer.date)} /></span>
                 </p>
               </div>
               <span class="sr-side"><Oid oid={c.sha} href={commitPath(repoOf(c.repository), c.sha)} /></span>
@@ -282,7 +282,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
           return (
             <ListRow kind={pr ? "pull" : "issue"} state={i.state === "open" ? "open" : "closed"} reason={i.state_reason} merged={!!i.pull_request?.merged_at} draft={!!i.draft} href={href} title={i.title}>
               <Fragment slot="labels">{i.labels.map((l) => <Label size="sm">{l.name}</Label>)}</Fragment>
-              <Fragment slot="meta">{showRepo(i.repository) && <><a href={repoPath(repoOf(i.repository))}>{i.repository.full_name}</a><span class="sep" aria-hidden="true">·</span></>}<span>#{i.number}</span><span class="sep" aria-hidden="true">·</span><span>{pr ? "pull request" : "issue"}</span>{i.user && <><span class="sep" aria-hidden="true">·</span><Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} /></>}<span class="sep" aria-hidden="true">·</span><span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
+              <Fragment slot="meta">{showRepo(i.repository) && <a href={repoPath(repoOf(i.repository))}>{i.repository.full_name}</a>}<span>#{i.number}</span><span>{pr ? "pull request" : "issue"}</span>{i.user && <Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} />}<span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
               {i.comments > 0 && <span slot="side" class="sr-comments"><Icon name="comment" size={16} />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></span>}
             </ListRow>
           );
@@ -324,9 +324,12 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   .sr-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); min-width: 0; }
   .sr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   /* The kinds are ListState, which wraps on a phone rather than hiding a kind off the edge. On a
-     phone a kind is its word alone: with icons a repository's four kinds took 386px of 324 and
-     left "Pull requests" on a line of its own; without them, 290. */
-  @media (max-width: 40rem) { .sr-head :global(.lstate svg) { display: none; } }
+     phone a kind is its word alone, with no gap but its own padding: a repository's five kinds then
+     take 321px of the 324 a 390px phone has, where a gap left "Wiki" on a line of its own. */
+  @media (max-width: 40rem) {
+    .sr-head :global(.lstate svg) { display: none; }
+    .sr-head :global(.lstate ul) { column-gap: 0; }
+  }
   .sr-count { display: flex; align-items: baseline; gap: var(--space-inline); }
   .sr-count h2 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .sr-page { font-size: var(--text-sm); color: var(--fg-muted); }
@@ -364,12 +367,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   .sr-folder { font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-desc { font-size: var(--text-sm); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
   .sr-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-  /* Each "·" sits in the gap before its item (CommitWho's way), clipped where the item starts a line. */
-  .sr-meta { --dot-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dot-gap); clip-path: inset(-3px); min-height: 24px; font-size: var(--text-meta); color: var(--fg-muted); } /* spacing: the separator's own measure, shared with its dot */
+  .sr-meta { min-height: 24px; font-size: var(--text-meta); color: var(--fg-muted); }
   .sr-meta a { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); line-height: 24px; }
   .sr-meta a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
-  .sr-dot { position: relative; }
-  .sr-dot::before { content: "·"; position: absolute; right: 100%; width: var(--dot-gap); text-align: center; color: var(--fg-subtle); }
   .sr-side { padding-top: 3px; } /* spacing: sets it on the line beside it by eye */
   /* Issues and pull requests: the lists' own rows (ListRow), state disc, title, meta. */
   .sr-list { display: grid; grid-template-columns: calc(2rem + var(--card-pad)) minmax(0, 1fr) minmax(0, max-content) max-content; padding-right: var(--pad-inline); }

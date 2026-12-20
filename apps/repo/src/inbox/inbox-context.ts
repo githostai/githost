@@ -129,7 +129,7 @@ interface InboxContext {
   /** Set while a queue message runs (lib/queue.ts). */
   activeStream: AbortController | undefined;
   /**
-   * When this object's last open channel last closed, in memory only (MECHANISMS.md §6: presence is
+   * When this object's last open channel last closed, in memory only (docs/contributing/events.md: presence is
    * never a row). Undefined after an eviction, which takes longer idle than a long-poll's gap.
    */
   channelClosedAt?: number;

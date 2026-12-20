@@ -10,7 +10,9 @@ import type { Granted } from "@githost/engine/contract";
 import { importIssuerKeys, openClaims } from "@githost/lib/claims";
 import { describe, expect, it } from "vitest";
 import type * as Ci from "../src/ci/ci.ts";
+import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiRetentionOps from "../src/ci/ci-retention-ops.ts";
+import { rowsOf } from "./rows-of.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -461,5 +463,36 @@ describe("ci/prune", () => {
     await inRepo(repoId, (c) => {
       expect(armed(c.sql)).toEqual({ due: undefined, queued: 0 });
     });
+  });
+});
+
+describe("ci/prune's rows", () => {
+  it("are so much for each key it deletes", async () => {
+    const ceiling = CiActor.policies["ci/prune"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    for (const n of [50, 200]) {
+      const repoId = await repository({ deletes: [], down: false });
+      const old = Date.now() - 100 * DAY;
+      await seed(repoId, (sql) => {
+        const r = runWithLogs(sql, repoId, n, old);
+        for (let i = 0; i < n; i++)
+          sql.exec(
+            "INSERT INTO ci_logs_zips (run_id, attempt, state, token, started_at, bytes, built_at) VALUES (?, ?, 'built', 't', ?, 99, ?)",
+            r.runId,
+            i + 1,
+            old,
+            old,
+          );
+      });
+      const r = await rowsOf(stub(repoId), () =>
+        inRepo(repoId, (c) => CiRetentionOps.prune(c, Date.now())),
+      );
+      expect(r.read).toBeLessThanOrEqual(
+        ceiling.read + ceiling.each.read * 2 * n,
+      );
+      expect(r.written).toBeLessThanOrEqual(
+        ceiling.written + ceiling.each.written * 2 * n,
+      );
+    }
   });
 });

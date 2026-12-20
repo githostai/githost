@@ -19,7 +19,8 @@ if (Astro.request.method === "POST") {
   const answer = form.get("answer");
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
   const m = await answerMachine(services, id, answer);
-  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, with the earlier conversations kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it’s deleted.`;
+  if (m === null) return Astro.rewrite("/404");
+  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, including the earlier ones kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it’s deleted.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
 }
 

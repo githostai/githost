@@ -1,5 +1,5 @@
 // The place aspect of the Account Domain: where an owner's agents run, as a person chose it
-// (MECHANISMS.md §8, `runs-on`; projects/product requirements.md, "Where an agent runs"). The rows are
+// (docs/contributing/runners.md, `runs-on`; projects/product requirements.md, "Where an agent runs"). The rows are
 // at the owner's object, beside its computers and its agents' tree, so a start reads them all in the one
 // call it makes there anyway (runner-ops.ts pickRunner).
 

@@ -345,6 +345,33 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
     .toArray()[0]?.threadId;
 }
 
+/**
+ * A folded notice's cause is over: its line, if it has one, takes `title` and `url` (no count: what
+ * was over is the cause, not how many it reached) and is read, so it no longer counts as gone wrong
+ * (unreadNotices) but still says, where it's listed, what became of it. One marked done stays done.
+ * Its thread, or undefined when there's no such line.
+ */
+function settleNotice(
+  sql: SqlStorage,
+  w: {
+    readonly key: string;
+    readonly title: string;
+    readonly url: string;
+    readonly at: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ threadId: number }>(
+      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?), '$.many'), " +
+        "unread = 0, updated_at = MAX(updated_at, ?) WHERE key = ? RETURNING thread_id AS threadId",
+      w.title,
+      w.url,
+      w.at,
+      w.key,
+    )
+    .toArray()[0]?.threadId;
+}
+
 /** The actors a stored subject has folded; undefined when it has none or doesn't read. */
 function foldedOf(subject: string): readonly number[] | undefined {
   let v: unknown;
@@ -432,16 +459,31 @@ function listThreads(
     where.push("(t.updated_at, t.thread_id) < (?, ?)");
     args.push(after.updatedAt, after.threadId);
   }
+  if (q.skip !== undefined && q.skip > 0) {
+    // The last thread skipped is found without its slot, and the page goes on from it: an OFFSET on
+    // the page itself would join every thread it passes over.
+    const passed = sql
+      .exec<{ updatedAt: number; threadId: number }>(
+        "SELECT t.updated_at AS updatedAt, t.thread_id AS threadId FROM threads t WHERE " +
+          where.join(" AND ") +
+          " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT 1 OFFSET ?",
+        ...args,
+        q.skip - 1,
+      )
+      .toArray()[0];
+    if (passed === undefined) return { threads: [], next: null };
+    where.push("(t.updated_at, t.thread_id) < (?, ?)");
+    args.push(passed.updatedAt, passed.threadId);
+  }
   const rows = sql
     .exec<ThreadRow>(
       "SELECT " +
         COLUMNS +
         " WHERE " +
         where.join(" AND ") +
-        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ? OFFSET ?",
+        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ?",
       ...args,
       q.limit,
-      q.skip ?? 0,
     )
     .toArray();
   const last = rows.at(-1);
@@ -666,6 +708,7 @@ export {
   getThreadByKey as getByKey,
   foldNotice,
   insertNotice,
+  settleNotice,
   listThreads as list,
   moveMark,
   visit,
