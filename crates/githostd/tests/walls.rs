@@ -1338,6 +1338,8 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         ),
         ("ANTHROPIC_BASE_URL", model(seen.clone())),
         ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
+        // Claude Code's installer takes away a copy npm installed, which other tests here use.
+        ("npm_config_prefix", base.join("npm").display().to_string()),
     ] {
         env.push((k.into(), v));
     }
@@ -1477,8 +1479,12 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     write(&home.join("runner-token"), &fake.runner_token);
     let mut before = BTreeMap::new();
     let claudes: Vec<PathBuf> = CLAUDES.iter().map(|p| person.join(p)).collect();
+    // githost-runner's own: its folder, and the copy of ~/.claude.json it makes before it changes it, which
+    // `join` names.
+    let backup = person.join(".claude.json.githostd-backup");
     let mut but: Vec<&Path> = claudes.iter().map(PathBuf::as_path).collect();
     but.push(&home);
+    but.push(&backup);
     all_in(&person, &but, &mut before);
     let built =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
@@ -1502,25 +1508,17 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         m.steps = vec![
             bash("claude update 2>&1; echo \"ended $?\""),
             bash("claude install latest --force 2>&1; echo \"ended $?\""),
-            bash("sleep 75; echo waited"),
-            bash("sleep 60; echo waited again"),
+            // Claude Code refuses a long `sleep` in a session.
+            bash("perl -e 'select(undef, undef, undef, 75)'; echo waited"),
+            bash("perl -e 'select(undef, undef, undef, 20)'; echo waited again"),
         ];
-        // The last waits for the wake.
+        // The last waits for its session to be started again.
         m.answers = vec![None; 4];
         m.hold = Some(3);
     }
-    let slept = |n: usize| {
-        within(420, || {
-            fake.calls(&format!("/api/runner/sessions/{session}/state"))
-                .iter()
-                .filter(|c| c.2["state"] == "asleep")
-                .count()
-                >= n
-        })
-    };
-    start(fake, login, TRIES, json!([]));
-    if !slept(1) {
-        wrong.push(format!("{login}: the agent never slept"));
+    let native = start(fake, login, TRIES, json!([]));
+    if !within(300, || seen.lock().unwrap().answers[2].is_some()) {
+        wrong.push(format!("{login}: the agent never took its first steps"));
     }
     let same = |when: &str, wrong: &mut Vec<String>| {
         let now = look(when);
@@ -1530,22 +1528,32 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
             ));
         }
     };
-    same("the agent asleep", &mut wrong);
-    seen.lock().unwrap().hold = None;
+    same("the agent at work", &mut wrong);
+    // Stopped, and started again in the same conversation: a new Claude Code process, as a wake starts.
     let agent = json!({ "login": login, "name": login, "email": format!("1+{login}@noreply.githost.test") });
-    fake.push_job(json!({ "id": format!("wake-{login}"), "kind": "wake", "session": session, "message": "Again.", "by": "owner", "agent": agent, "repos": [] }));
-    let woke = answer(fake, &format!("wake-{login}"), || ());
-    if woke["ok"] != true || !slept(2) {
-        wrong.push(format!("{login}: the agent woke and slept again: {woke}"));
+    fake.push_job(json!({ "id": format!("stop-{login}"), "kind": "stop", "session": session, "agent": agent, "by": "owner" }));
+    let stopped = answer(fake, &format!("stop-{login}"), || ());
+    same("the agent stopped", &mut wrong);
+    seen.lock().unwrap().hold = None;
+    let again = format!("{session}-again");
+    fake.push_job(json!({ "id": format!("again-{login}"), "kind": "resume", "session": again, "resumes": session, "native_id": native, "message": "Again.", "by": "owner", "agent": agent, "repos": [] }));
+    let resumed = answer(fake, &format!("again-{login}"), || ());
+    if stopped["ok"] != true || resumed["ok"] != true || resumed["resumed"] != true {
+        wrong.push(format!("{login}: stopped and resumed: {stopped} {resumed}"));
     }
-    same("woken, and asleep again", &mut wrong);
+    if !within(180, || seen.lock().unwrap().answers[3].is_some()) {
+        wrong.push(format!(
+            "{login}: the agent never went on after it was started again"
+        ));
+    }
+    same("started again, and at work", &mut wrong);
     for (n, said) in seen.lock().unwrap().answers.iter().enumerate() {
         println!("  step {n}: {said:?}");
         if said.is_none() {
             wrong.push(format!("{login}: the agent never took step {n}"));
         }
     }
-    fake.push_job(json!({ "id": format!("retire-{login}"), "kind": "retire", "session": session, "agent": { "login": login }, "by": "owner" }));
+    fake.push_job(json!({ "id": format!("retire-{login}"), "kind": "retire", "session": again, "agent": { "login": login }, "by": "owner" }));
     let gone = answer(fake, &format!("retire-{login}"), || ());
     if gone["ok"] != true || home.join("agents").join(login).exists() {
         wrong.push(format!("{login}: the agent's folder is removed: {gone}"));
@@ -1556,8 +1564,10 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     }
     let mut after = BTreeMap::new();
     all_in(&person, &but, &mut after);
+    // A folder that's there only to hold Claude Code's own, such as ~/Library/Caches on a Mac.
+    let holds = |p: &Path| claudes.iter().any(|c| c.starts_with(p));
     for (p, w) in &after {
-        if before.get(p) != Some(w) {
+        if before.get(p) != Some(w) && !(w == "a folder" && holds(p)) {
             wrong.push(format!(
                 "{login}: {} is {w}, and was {:?}",
                 p.display(),
