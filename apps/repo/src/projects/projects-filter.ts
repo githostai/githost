@@ -274,12 +274,12 @@ function iterationsNamed(
   const k = iterationKeyword(v);
   if (k === undefined) {
     if (v.startsWith("@"))
-      return "takes an iteration's title, or @current, @next or @previous";
+      return "an iteration is named by its title, or @current, @next or @previous";
     const is = named(v);
     return its.flatMap((it, i) => (is(it.title) ? [i] : []));
   }
   if (Math.abs(k.offset) > MAX_ITERATION_OFFSET)
-    return `reaches ${String(MAX_ITERATION_OFFSET)} iterations at most`;
+    return `@current, @next and @previous move ${String(MAX_ITERATION_OFFSET)} iterations at most`;
   const start = (it: Projects.FieldIteration) =>
     Date.parse(it.startDate + "T00:00:00Z");
   const current = its.findIndex(
@@ -550,7 +550,7 @@ function fieldMatch(
     case "ITERATION": {
       const its = iterationsOf(f);
       const test = iterationTest(its, v, scope.now);
-      if (typeof test === "string") return `${f.name} ${test}`;
+      if (typeof test === "string") return `${f.name}: ${test}`;
       const at = new Map(its.map((it, n) => [it.id, n]));
       return (i) => {
         const val = valueOf(i, f.fieldId);

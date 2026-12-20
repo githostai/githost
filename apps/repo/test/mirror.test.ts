@@ -243,7 +243,9 @@ describe("mirror", () => {
         4096,
       ),
     );
-    const v = await inRepo(9601, (c) => MirrorOps.view(c.sql, "main"));
+    const v = await inRepo(9601, (c) =>
+      MirrorOps.view(c.sql, "main", Date.now()),
+    );
     expect(v?.pending).toBe(false);
     expect(v?.lastPush).toMatchObject({
       sha: oid(1),
@@ -293,7 +295,9 @@ describe("mirror", () => {
         ),
       ),
     ).rejects.toMatchObject({ status: 403, type: "not-giver" });
-    expect(await inRepo(9607, (c) => MirrorOps.view(c.sql, "main"))).toBe(null);
+    expect(
+      await inRepo(9607, (c) => MirrorOps.view(c.sql, "main", Date.now())),
+    ).toBe(null);
     await inRepo(9607, (c) =>
       MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
     );
@@ -346,7 +350,9 @@ describe("mirror", () => {
           MirrorOps.put(c, { remote, key: "GITHUB_MIRROR" }, 11),
         ),
       ).rejects.toBeInstanceOf(HttpError);
-    expect(await inRepo(9605, (c) => MirrorOps.view(c.sql, "main"))).toBe(null);
+    expect(
+      await inRepo(9605, (c) => MirrorOps.view(c.sql, "main", Date.now())),
+    ).toBe(null);
   });
 
   it("records a start that fails, and tries again later; a key taken away isn't tried again", async () => {
@@ -365,6 +371,12 @@ describe("mirror", () => {
     const failed = await inRepo(9606, (c) => MirrorSql.select(c.sql));
     expect(failed?.lastPush?.error).toMatch(/not started: engine unreachable/);
     expect(failed?.dueAt).toBeGreaterThanOrEqual(before + MirrorOps.RETRY_MS);
+    // Its page shows the failure and when it tries again, not a push on its way.
+    const shown = await inRepo(9606, (c) =>
+      MirrorOps.view(c.sql, "main", Date.now()),
+    );
+    expect(shown?.pending).toBe(false);
+    expect(shown?.retryAt).toBe(failed?.dueAt);
     // The pack job slot is free again.
     engine.down = false;
     seams.given.delete("GITHUB_MIRROR");

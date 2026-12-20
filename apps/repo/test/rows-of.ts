@@ -20,21 +20,42 @@ interface Cursor {
 }
 
 /** Run `act`, which uses `stub` (any of its class), and count the rows its statements read and wrote. */
-export async function rowsOf(
+export function rowsOf(
   stub: DurableObjectStub,
   act: () => Promise<unknown>,
 ): Promise<RowsUsed> {
-  const proto = await runInDurableObject(
+  return counted(stub, act, false);
+}
+
+/**
+ * As rowsOf, but only `stub`'s own statements: what its route declares, without the rows of the
+ * Domains it calls (another Tenant told of a change, a repository's keys).
+ */
+export function ownRowsOf(
+  stub: DurableObjectStub,
+  act: () => Promise<unknown>,
+): Promise<RowsUsed> {
+  return counted(stub, act, true);
+}
+
+async function counted(
+  stub: DurableObjectStub,
+  act: () => Promise<unknown>,
+  own: boolean,
+): Promise<RowsUsed> {
+  const { proto, sql } = await runInDurableObject(
     stub,
-    (_i: unknown, state: DurableObjectState): object =>
-      Object.getPrototypeOf(state.storage.sql) as object,
+    (_i: unknown, state: DurableObjectState) => ({
+      proto: Object.getPrototypeOf(state.storage.sql) as object,
+      sql: state.storage.sql as object,
+    }),
   );
   const exec: unknown = Reflect.get(proto, "exec");
   if (typeof exec !== "function") throw new Error("no SqlStorage.exec");
   const cursors: Cursor[] = [];
   Reflect.set(proto, "exec", function (this: object, ...args: unknown[]) {
     const cursor = Reflect.apply(exec, this, args) as Cursor;
-    cursors.push(cursor);
+    if (!own || this === sql) cursors.push(cursor);
     return cursor;
   });
   try {

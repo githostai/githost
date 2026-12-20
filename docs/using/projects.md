@@ -65,6 +65,12 @@ Status, and only if they could close it in its repository themselves. If they co
 issue stays open, and the Project tells them so. It never closes a pull request. **Undo**, beside the message that
 says it closed the issue, puts the card back and reopens the issue, unless someone has changed the issue since.
 
+The same page has GitHub's other workflows, each off until an admin turns it on. **Code review approved** and
+**Code changes requested** move a pull request's card when a review approves it or asks for changes.
+**Pull request linked to issue** moves an issue's card when a pull request names it. Each moves the card
+to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
+the person who turned it on. Sub-issues it had before then aren't added.
+
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
 Its issues and pull requests that match are added as they open or change. Ones already there are added
