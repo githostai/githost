@@ -271,6 +271,8 @@ color, icon and word, and `StateLabel` draws them.
 
 - **A link in prose** is in the accent color and underlined. A title or a name in a list is in ink and takes the accent on
   hover.
+- **Nothing is only on hover.** A finger can't hover, so a control a hover reveals keeps the reveal inside
+  `@media (hover: hover)` and is shown without one under `(hover: none)`. The UI gate's `touchRule` checks it at 390.
 - **What's selected is quiet:** a neutral fill with ink text.
 - **Roles, kinds and provenance aren't states.** They're neutral `Label`s.
 - **Who someone is isn't a status either.** People's marks are round, agents' square and organizations' a softer square. A
