@@ -247,6 +247,8 @@ void describe("rows read and written per use", () => {
     ok(w !== undefined && fresh.length > 0, "nothing was measured");
     const costs: ActionCost[] = [];
     const notEvery: string[] = [];
+    // Every use these runs reached, the ones left out of an action's total included.
+    const actionUses: Use[] = [];
     for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
@@ -257,7 +259,9 @@ void describe("rows read and written per use", () => {
         const since = await traceNow(w.base);
         await act();
         await alarmsQuiet(w.base, QUIET_MS);
-        runs.push(wholeShares(await readRows(w.base, since), apart));
+        const uses = await readRows(w.base, since);
+        actionUses.push(...uses);
+        runs.push(wholeShares(uses, apart));
       }
       const { sometimes, ...least } = leastEach(runs);
       costs.push({ name, ...least, rows, design });
@@ -277,9 +281,12 @@ void describe("rows read and written per use", () => {
       `actions over the design's figure, held to today's cost (MECHANISMS.md):\n${above.length === 0 ? "none" : above.join("\n")}`,
     );
     const over = actionsOver(costs);
+    // What an action's total leaves out (work some runs do, a first of the day, a shared pass) is
+    // still held, each time it runs, to its own route's or message's ceiling.
+    const usesOver = holdCeilings(actionUses);
     ok(
-      over.length === 0,
-      `actions over their whole ceiling (rows-world.ts, an action's \`rows\`), every object they reach together:\n${over.join("\n")}`,
+      over.length === 0 && usesOver.length === 0,
+      `actions over their whole ceiling (rows-world.ts, an action's \`rows\`), every object they reach together:\n${over.length === 0 ? "none" : over.join("\n")}\n\nuses in those actions over their own ceiling (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`), each time it ran:\n${usesOver.length === 0 ? "none" : usesOver.join("\n")}`,
     );
   });
 
