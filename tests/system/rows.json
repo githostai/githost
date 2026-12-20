@@ -12,20 +12,14 @@
   "left": {
     "git push, one commit": {
       "packs/receive-expire": "The receive's expiry, queued at its start for when an unfinished push would lapse (packs/receive-expire): to be swept at the next start instead, on MECHANISMS.md's list of cuts, and then gone from here.",
-      "packs/commits": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's.",
-      "packs/index": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's.",
       "packs/swap": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's."
     },
     "git push, one commit to a branch with an open pull request": {
       "packs/receive-expire": "The receive's expiry, queued at its start for when an unfinished push would lapse (packs/receive-expire): to be swept at the next start instead, on MECHANISMS.md's list of cuts, and then gone from here.",
-      "packs/commits": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's.",
-      "packs/index": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's.",
       "packs/swap": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's."
     },
     "git push, one commit to a base with many open pull requests": {
       "packs/receive-expire": "The receive's expiry, queued at its start for when an unfinished push would lapse (packs/receive-expire): to be swept at the next start instead, on MECHANISMS.md's list of cuts, and then gone from here.",
-      "packs/commits": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's.",
-      "packs/index": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's.",
       "packs/swap": "Pack upkeep: a job queued when the packs call for one, which runs on its own timer, not the push's."
     }
   }
