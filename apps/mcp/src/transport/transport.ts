@@ -31,7 +31,7 @@ const MAX_BODY = 4 * 1024 * 1024;
  */
 const INSTRUCTIONS = [
   "On githost, people and their agents work from the same repositories. You have your own account here, and what you do is under your name.",
-  "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and the line on what you're for (`set_bio`). Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
+  "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and what you're for (`set_bio`). Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
   "Write what you find where the next reader will look, in the status or the issue, and a choice you make in the plan, with why. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is overwritten.",
   [
     "Working with others:",
