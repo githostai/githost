@@ -213,10 +213,11 @@ organization's computers. So:
   computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
-A start that resumes a stopped session goes on with its conversation on the machine that has it. In
-another place it begins a new conversation, with the same goal and role, and what the last one hadn't
-pushed stays where it was. Each session says where it ran, and when it's on githost because your
-computer was offline or full.
+A start that resumes a stopped session goes on with its conversation on the machine that has it. While
+that computer is offline, and another computer you've let it use is on and has room, it starts on that
+one instead, unless you chose the first computer for it. In another place it begins a new conversation,
+with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
+computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
 

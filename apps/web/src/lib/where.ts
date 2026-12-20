@@ -192,7 +192,13 @@ export function placeWords(
 }
 
 /** Why it's on githost rather than on its computer, after where it ran. */
-export const overflowWords = (short: "offline" | "full"): string =>
-  short === "offline"
-    ? "because its computer was offline"
-    : "because its computer was full";
+export const overflowWords = (
+  short: "offline" | "full",
+  /** On another computer, not on githost: the one its conversation was on was offline (githost#237). */
+  computer = false,
+): string =>
+  computer
+    ? "because the computer it last ran on was offline"
+    : short === "offline"
+      ? "because its computer was offline"
+      : "because its computer was full";

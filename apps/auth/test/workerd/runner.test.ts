@@ -855,6 +855,45 @@ describe("pick", () => {
     });
   }
 
+  it("goes to another computer when its conversation's is offline, and waits for it when none is on (githost#237)", async () => {
+    await world();
+    const studio = await register("person", "person", "studio");
+    const desk = await register("person", "person", "desk");
+    const resume = async () =>
+      call(
+        "person",
+        await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+        "POST",
+        "/runners/pick",
+        {
+          agentId: ACCOUNTS.agent,
+          by: ACCOUNTS.person,
+          runner: null,
+          resumes: studio.id,
+        },
+      );
+    // Its conversation's computer on: it goes on there, whatever else is on.
+    await standing(studio.id, 1000, 0);
+    await standing(desk.id, 1000, 0);
+    expect((await resume()).body).toMatchObject({ id: studio.id });
+    expect((await resume()).body).not.toHaveProperty("moved");
+    // Off: another that's on and has room, saying why.
+    await standing(studio.id, 24 * 60 * 60_000, 0);
+    expect((await resume()).body).toMatchObject({
+      picked: true,
+      id: desk.id,
+      online: true,
+      moved: "offline",
+    });
+    // None other on: it waits for the one its conversation is on.
+    await standing(desk.id, 24 * 60 * 60_000, 0);
+    expect((await resume()).body).toMatchObject({
+      id: studio.id,
+      online: false,
+    });
+    expect((await resume()).body).not.toHaveProperty("moved");
+  });
+
   it("takes the online runner with the most room, counting its placed sessions", async () => {
     await world();
     const a = await register("person", "person", "a");

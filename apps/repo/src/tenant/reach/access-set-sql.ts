@@ -44,18 +44,19 @@ const ALL_COLUMNS =
   "account_id AS accountId, role, creator_path AS creatorPath, given_at AS givenAt, giver_root AS giverRoot";
 
 /**
- * The time an act at `now` writes on a row it gives, or on a mark: past every live mark's. A mark takes
- * what was given at its own time or before, and one act can withdraw and then give (a grant replaced), or
- * two fall in one millisecond: so what's given after a mark is always later than it, and a mark after
- * that takes it. One read of the live marks, usually none.
+ * The time an act at `now` writes on a row it gives, or on a mark: past every mark's so far, live or
+ * finished (mark_clock). A mark takes what was given at its own time or before, and one act can withdraw
+ * and then give (a grant replaced), or two fall in one millisecond: so what's given after a mark is
+ * always later than it, and a mark after that takes it, since neither `now` nor the clock goes back.
+ * One read: the clock's row and the live marks, usually none.
  */
 function timeAfterMarks(sql: SqlStorage, now: number): number {
   const { last } = sql
-    .exec<{ readonly last: number | null }>(
-      "SELECT MAX(at) AS last FROM withdrawals",
+    .exec<{ readonly last: number }>(
+      "SELECT MAX((SELECT last FROM mark_clock WHERE id = 0), COALESCE((SELECT MAX(at) FROM withdrawals), 0)) AS last",
     )
     .one();
-  return last === null ? now : Math.max(now, last + 1);
+  return Math.max(now, last + 1);
 }
 
 function selectAgentAll(
@@ -235,12 +236,14 @@ function insertWithdrawal(
   cause: AuditCause | null,
   excepts = false,
 ): void {
+  const stamp = timeAfterMarks(sql, at);
+  sql.exec("UPDATE mark_clock SET last = ? WHERE id = 0", stamp);
   sql.exec(
     "INSERT INTO withdrawals (repo_id, path, at, role, cause, excepts, cursor_path, cursor_repo) " +
       "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
     repoId,
     path,
-    timeAfterMarks(sql, at),
+    stamp,
     role,
     cause === null ? null : JSON.stringify(cause),
     excepts ? 1 : 0,

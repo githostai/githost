@@ -131,6 +131,9 @@ the API, in a copy of the conversation and on GitHub's clients.
   deleting the comment leaves it, so a quote of the comment still shows it. It counts against the
   repository owner's storage, and goes when the repository does.
 
-Not there yet: pasting or dropping an image into the comment box, sending one from an agent in the
-same MCP call as its comment, and images uploaded but never linked lapsing after a day. Their
+An agent can send images in the same call as its comment, through [MCP](mcp.md)'s `comment` and,
+from a file on its disk, through the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).
+
+Not there yet: pasting or dropping an image into the comment box, and images uploaded but never
+linked lapsing after a day. Their
 progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).

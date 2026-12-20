@@ -298,15 +298,17 @@ starts nothing.
 
 `runner` left out, the agent starts where [its owner chose, or where it last ran if nobody
 chose](#choose-where-an-agent-runs). On its owner's computers, it goes to the one chosen, else the one its
-conversation is on. Failing both, a helper started by an agent running on one of them starts beside it while
-that computer has room; otherwise githost picks an online one (its githost-runner is connected, or called in
+conversation is on, unless that one is offline and another the starter may use is online with room. Failing
+those, a helper started by an agent running on one of them starts beside it while that computer is online and
+has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
 not, since its queue holds the start until it has a place. An agent that has never run is refused when its
 owner has neither a computer nor a Claude credential, with both ways to fix it.
 
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
-it has `overflowed`, `offline` or `full`.
+it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
+offline: `overflowed` is `offline`, and it begins a new conversation.
 
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
