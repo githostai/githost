@@ -25,7 +25,6 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
 import { PLACEHOLDER_MS } from "../src/secret-scanning/secret-scanning.ts";
-import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type {
   CodeAction,
@@ -60,6 +59,7 @@ import type { EnginePort } from "../src/packs/engine-port.ts";
 import { frame } from "../src/packs/packs-client.ts";
 import type { ReceiveHead } from "../src/packs/packs.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as ReceivesOps from "../src/packs/receives-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -1028,7 +1028,7 @@ describe("RepoService POST /git/receive", () => {
     ]);
   });
 
-  it("aborts the upload of a push its client left mid-pack when the receive expires", async () => {
+  it("aborts the upload of a push its client left mid-pack, swept at the next start", async () => {
     // RepoService's own abort goes with an invocation its client cancelled: the receive owns the
     // upload, and its expiry ends it.
     const r = await repository("private");
@@ -1040,17 +1040,13 @@ describe("RepoService POST /git/receive", () => {
         id: "abandoned",
         packKey: key,
         reservation: "r-abandoned",
-        exp: Date.now(),
+        exp: Date.now() - 1,
         sealHash: null,
-        startedAt: Date.now(),
+        startedAt: Date.now() - 60_000,
         reserved: 0,
         uploadId: upload.uploadId,
       });
-      QueueSql.enqueue(
-        s,
-        { type: "packs/receive-expire", id: "abandoned" },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
-      );
+      ReceivesOps.sweepReceives(s, Date.now());
     });
     await drain(r.repoId);
     // An aborted upload takes no more parts.
@@ -1064,6 +1060,50 @@ describe("RepoService POST /git/receive", () => {
         s.exec("SELECT key FROM pack_garbage").toArray(),
       ),
     ).toEqual([{ key }]);
+  });
+
+  it("queues nothing ahead for a receive, and sweeps a page of expired ones at a start", async () => {
+    const r = await repository("private");
+    const receive = (id: string, exp: number) => ({
+      id,
+      packKey: `${String(r.repoId)}/${id}.pack`,
+      reservation: "",
+      exp,
+      sealHash: null,
+      startedAt: exp - 60_000,
+    });
+    const now = Date.now();
+    const queued = await sql(r.repoId, (s) => {
+      s.exec("DELETE FROM actor_queue");
+      PacksSql.insertReceive(s, receive("live", now + 60_000));
+      ReceivesOps.sweepReceives(s, now);
+      const none = waitingIn(s);
+      for (let i = 0; i < ReceivesOps.RECEIVES_SWEPT + 2; i++)
+        PacksSql.insertReceive(
+          s,
+          receive(`lapsed-${String(i)}`, now - 1_000 + i),
+        );
+      ReceivesOps.sweepReceives(s, now);
+      // Swept again before any ran: each joins the one queued already.
+      ReceivesOps.sweepReceives(s, now);
+      return { none, page: waitingIn(s) };
+    });
+    expect(queued.none).toEqual([]);
+    expect(queued.page).toEqual(
+      Array.from({ length: ReceivesOps.RECEIVES_SWEPT }, (_, i) => ({
+        type: "packs/receive-expire",
+        id: `lapsed-${String(i)}`,
+      })),
+    );
+    await drain(r.repoId);
+    expect(
+      await sql(r.repoId, (s) =>
+        s
+          .exec<{ id: string }>("SELECT id FROM receives ORDER BY exp")
+          .toArray()
+          .map((x) => x.id),
+      ),
+    ).toEqual(["lapsed-10", "lapsed-11", "live"]);
   });
 
   it("calls the engine again after a cut, a large pack from R2 and a small one from what it holds", async () => {
@@ -3800,12 +3840,16 @@ describe("RepoService POST /git/receive", () => {
   it("releases a receive no commit took when it expires, and a late commit is told its window passed", async () => {
     const r = await repository("private");
     const { engine } = fakeEngine((h) => stored(h));
-    // The engine answers only after the receive expired: the expiry runs first.
+    // The engine answers only after the receive expired and a start swept it: the expiry runs first.
     const slow: EnginePort = {
       ...engine,
       domain: {
         ...engine.domain,
         receivePack: async (access, head, pack) => {
+          await sql(r.repoId, (s) => {
+            s.exec("UPDATE receives SET exp = ?", Date.now() - 1);
+            ReceivesOps.sweepReceives(s, Date.now());
+          });
           await drain(r.repoId);
           return engine.domain.receivePack(access, head, pack);
         },

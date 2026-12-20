@@ -628,7 +628,7 @@ const idp = await claimIdp(BASE, [
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
-// returns (MODEL.md §5): wait for it to catch up before reading pages built from it.
+// returns: wait for it to catch up before reading pages built from it.
 async function until<T>(
   f: () => Promise<T>,
   okf: (v: T) => boolean,
@@ -13152,6 +13152,13 @@ jobs:
       expect(
         columnOf(undone.html, "Sketch the onboarding") === "Todo",
         "Undo didn't put it back in Todo",
+      );
+      // Check other owners: one bounded ask, saying so, and the view as it was.
+      const checked = await write({ op: "check-owners" });
+      expect(
+        shows(checked.html, "Checked the other owners.") &&
+          columnOf(checked.html, "Sketch the onboarding") === "Todo",
+        "Check other owners didn't answer with the view",
       );
       // A stale expect: someone changed it meanwhile; nothing moves, and it's drawn as it is now.
       const clash = await write({
