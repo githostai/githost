@@ -2656,10 +2656,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     "keeps each call bounded at githost/githost's size and mix: 187,000 rows, 59 MB (RESTORE_SCALE=1; a twentieth otherwise)",
     { timeout: 1_800_000 },
     async () => {
-      const scale =
-        env.RESTORE_SCALE === "1"
-          ? 1
-          : 1 / 20;
+      const scale = env.RESTORE_SCALE === "1" ? 1 : 1 / 20;
       // githost/githost's largest tables in its Dec 19 backup, by rows and bytes a row.
       const EVENTS = Math.round(90_836 * scale);
       const LOG = Math.round(36_013 * scale);
