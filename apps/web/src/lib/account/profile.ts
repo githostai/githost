@@ -498,6 +498,11 @@ export interface AgentProfile {
     readonly by: string;
     readonly at: number;
     readonly reason: string;
+    /** Called done: the goal that was met. */
+    readonly met: {
+      readonly sentence: string;
+      readonly issue: AgentGoal.Issue | null;
+    } | null;
   } | null;
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
@@ -1025,21 +1030,21 @@ export async function agentProfile(
   // reads an empty sentence with no issue as an issue they can't read.
   const goalView = partOrNull(page.goal);
   const shown = goalView?.goal ?? null;
-  // The call that says where its goal stands: a not yet on the goal as it is, or the done that ended
-  // it (no goal now). One on a goal set again since, or answered by a newer claim, no longer stands.
+  // The call that says where its goal stands: a not yet on the goal as it is, said on while the agent
+  // says again that it's done, since whoever answers looks for what they asked; or the done that ended
+  // it (no goal now). One on a goal set again since no longer stands.
   const last = goalView?.lastCall ?? null;
   const call =
     last === null
       ? null
       : shown !== null
-        ? last.version === shown.version &&
-          last.verdict === "not_yet" &&
-          shown.claim === null
+        ? last.version === shown.version && last.verdict === "not_yet"
           ? last
           : null
         : last.verdict === "done"
           ? last
           : null;
+  const met = sentenceNamed(goalView?.met ?? null);
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
@@ -1186,17 +1191,11 @@ export async function agentProfile(
   // read's own to say.
   const linksRead = readStatusLinks(s, [
     // Its goal's issue first, which the goal's line names by its title.
-    ...(goal?.issue == null || !("number" in goal.issue)
-      ? []
-      : [
-          {
-            text: "",
-            issue: {
-              repo: goal.issue.repository,
-              number: goal.issue.number,
-            },
-          },
-        ]),
+    ...[goal?.issue ?? met?.issue ?? null].flatMap((on) =>
+      on === null
+        ? []
+        : [{ text: "", issue: { repo: on.repository, number: on.number } }],
+    ),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
@@ -1296,6 +1295,7 @@ export async function agentProfile(
             by: loginOf(call.by),
             at: call.at,
             reason: call.reason,
+            met,
           },
     stopped: creatorLeft === null ? null : { org: loginOf(creatorLeft.orgId) },
     imported: account.placeholder,

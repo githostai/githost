@@ -261,7 +261,7 @@ function mayCall(
  * GET /goal: whoever may read its sessions reads it whole, the brief as readsBrief says. Anyone else
  * in the organization that owns it (a member, or another of its agents whose person is still one)
  * reads the sentence alone, as it reads the agent's status on the organization's Agents tab: no
- * brief, which is for its chain, and no issue, claim or last call, which may be about a repository
+ * brief, which is for its chain, and no issue, claim, last call or goal met, which may be about a repository
  * it doesn't read. Everyone else, 404.
  */
 async function read(access: Account.ContextAccess): Promise<Goal.Read> {
@@ -286,6 +286,7 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
             claim: null,
           },
     lastCall: null,
+    met: null,
     mayCall: false,
     rest: null,
   };
@@ -354,7 +355,8 @@ function viewFor(access: Account.ContextAccess): Goal.View {
   const { context } = access;
   const { accountId } = context.entity;
   const goal = GoalSql.select(context.sql, accountId);
-  if (goal === undefined) return { goal: null, lastCall: null, mayCall: false };
+  if (goal === undefined)
+    return { goal: null, lastCall: null, met: null, mayCall: false };
   const id = AccountOps.principalOf(access)?.id;
   const { sentence, body, issue, state, claim } = goal;
   return {
@@ -379,6 +381,7 @@ function viewFor(access: Account.ContextAccess): Goal.View {
       state === "cleared" && goal.lastCall?.version !== goal.version
         ? null
         : goal.lastCall,
+    met: state === "done" ? { sentence, issue } : null,
     mayCall:
       id !== undefined &&
       id !== accountId &&

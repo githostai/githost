@@ -639,11 +639,11 @@ void describe("server rendering", () => {
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
     assert.match(
       on,
-      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>private<\/small></,
+      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>\(private\)<\/small></,
     );
     assert.match(
       on,
-      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
     // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
     assert.match(
@@ -4996,7 +4996,7 @@ void describe("server rendering", () => {
     // Under the live log, words to it: a comment on its goal, posting back here, saying who reads it.
     assert.match(
       live,
-      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
     assert.match(
       live.replace(/<[^>]+>/g, ""),

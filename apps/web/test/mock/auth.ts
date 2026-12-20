@@ -113,6 +113,7 @@ export class AccountDomain {
               at: Date.UTC(2026, 11, 2),
               version: 2,
             },
+            met: null,
             mayCall: true,
           }),
         );
@@ -125,7 +126,12 @@ export class AccountDomain {
         (sent.goal.body === "Both refunds count." || sent.goal.body === "")
       )
         return json(
-          JSON.stringify({ goal: null, lastCall: null, mayCall: false }),
+          JSON.stringify({
+            goal: null,
+            lastCall: null,
+            met: null,
+            mayCall: false,
+          }),
         );
     }
     if (request.method === "PUT" && path === "/goal")
@@ -143,7 +149,14 @@ export class AccountDomain {
           headers: { "content-type": "application/json" },
         });
       return this.name === `a${2 ** 40 + 1}`
-        ? json(JSON.stringify({ goal: null, lastCall: null, mayCall: false }))
+        ? json(
+            JSON.stringify({
+              goal: null,
+              lastCall: null,
+              met: null,
+              mayCall: false,
+            }),
+          )
         : new Response(JSON.stringify({ message: "Not yours to call" }), {
             status: 403,
             headers: { "content-type": "application/json" },
@@ -187,6 +200,7 @@ export class AccountDomain {
                 claim: null,
               },
               lastCall: null,
+              met: null,
               mayCall: true,
             }),
           )
@@ -206,6 +220,7 @@ export class AccountDomain {
                   claim: null,
                 },
                 lastCall: null,
+                met: null,
                 mayCall: false,
               }),
             )
