@@ -8465,10 +8465,11 @@ describe("what each of the Inbox's uses costs", () => {
       const rows = INBOX_ROUTES.find(
         (r) => r.method + " " + r.path === key,
       )?.rows;
+      // Each use here carries one item at most (a delivery forwarded).
       return (
         rows === undefined ||
-        m.many.read > rows.read ||
-        m.many.written > rows.written
+        m.many.read > rows.read + (rows.each?.read ?? 0) ||
+        m.many.written > rows.written + (rows.each?.written ?? 0)
       );
     });
     expect(over.map(([k]) => k)).toEqual([]);

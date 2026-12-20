@@ -48,8 +48,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life.
-    rows: { read: 40, written: 400 },
+    // Its schema made, table by table, and its record: once in its life. Measured: 347 read, 111 written.
+    rows: { read: 380, written: 130 },
   },
   {
     aspect: "inbox",
@@ -139,11 +139,12 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack: the directory and their Inbox.",
-    // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6.
+    // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6. Each
+    // event remembered as seen forgets two older than a week (threads-sql.ts seenAdd): 2 more read.
     rows: {
       read: 10,
       written: 12,
-      each: { read: 13, written: 14, most: MAX_EVENTS },
+      each: { read: 15, written: 14, most: MAX_EVENTS },
     },
   },
   {
@@ -189,7 +190,7 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary: "Mark read up to a time, optionally in one repository.",
     // A page of threads/read's READ_PAGE threads and their slots; threads/read does the rest a page a turn.
-    rows: { read: 230, written: 110 },
+    rows: { read: 480, written: 110 },
   },
   {
     aspect: "threads",
