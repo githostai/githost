@@ -19,7 +19,7 @@ import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import { fieldChoicePath } from "../../lib/format";
 import { projectHref } from "../../lib/projects/project-lists";
 import { STATUS } from "../../lib/projects/side-field";
-import { inOrLinked } from "../../lib/projects/repo-projects";
+import { inOrLinked, MAX_ADDED_TO } from "../../lib/projects/repo-projects";
 
 interface Props {
   /** The repository, `owner/name`. */
@@ -59,13 +59,14 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
   {canAdd && rows.length + could.length > 0 && (
     <details class="side-edit">
       <summary>Edit<span class="sr-only"> projects</span></summary>
-      <form method="post" action={action} class="stack-sm">
+      <form method="post" action={action} class="stack-sm" data-projects-save={String(MAX_ADDED_TO)}>
         <input type="hidden" name="action" value="project-save" />
         {rows.map((p) => <input type="hidden" name="listed" value={String(p.id)} />)}
         <fieldset><legend class="sr-only">Projects this is in</legend>
           {rows.map((p) => <label class="choice"><input type="checkbox" name="project" value={String(p.id)} checked />{p.title}</label>)}
           {could.map((p) => <label class="choice"><input type="checkbox" name="project" value={String(p.id)} />{p.title}</label>)}
         </fieldset>
+        <p class="small sp-most" role="status" data-projects-most></p>
         <button type="submit" class="btn btn-sm">Save</button>
       </form>
     </details>
@@ -74,6 +75,8 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
 <style>
   /* While Edit is open its boxes say where it is, so "None yet" above them would contradict them. */
   .side-sec:has(> .side-edit[open]) > .side-none { display: none; }
+  .sp-most { color: var(--fg-danger); }
+  .sp-most:empty { display: none; }
   .sp-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
   .sp-field { position: relative; }
   .sp-status { color: var(--fg-muted); text-decoration: none; border-radius: var(--radius-control); padding: 0 var(--space-pair) /* spacing: a control's own padding */; }

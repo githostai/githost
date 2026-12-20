@@ -8,7 +8,14 @@ export default async function walk(w: Walk): Promise<void> {
   page.setDefaultTimeout(20_000);
   const issue = Object.values(seed.issues)[0];
   if (issue === undefined) throw new Error("the seed has no issue");
-  for (const title of ["Kiosk launch", "Spring upkeep", "Harbor lights"]) {
+  for (const title of [
+    "Kiosk launch",
+    "Spring upkeep",
+    "Harbor lights",
+    "Night ferry",
+    "Dock signs",
+    "Tide tables",
+  ]) {
     await page.goto(`${base}/harbor/host/projects`);
     await page.getByText("New project", { exact: true }).first().click();
     await page.getByLabel("Project name").fill(title);
@@ -101,5 +108,34 @@ export default async function walk(w: Walk): Promise<void> {
       (await section()
         .getByRole("link", { name: "Kiosk launch", exact: true })
         .count()) === 1,
+  );
+
+  // Six changes at once is one past what Save makes: the box says so, and Save waits.
+  await section().locator("summary").click();
+  for (const title of [
+    "Spring upkeep",
+    "Harbor lights",
+    "Night ferry",
+    "Dock signs",
+    "Tide tables",
+  ])
+    await section().getByRole("checkbox", { name: title }).check();
+  await section().getByRole("checkbox", { name: "Kiosk launch" }).uncheck();
+  const most = section().locator("[data-projects-most]");
+  check(
+    "six changes are said in the box",
+    (await most.innerText()).includes("up to 5 projects at once"),
+    await most.innerText(),
+  );
+  check(
+    "and Save waits",
+    await section().getByRole("button", { name: "Save" }).isDisabled(),
+  );
+  await four("side-projects-most");
+  await section().getByRole("checkbox", { name: "Kiosk launch" }).check();
+  check(
+    "five is fine again",
+    (await most.innerText()) === "" &&
+      (await section().getByRole("button", { name: "Save" }).isEnabled()),
   );
 }
