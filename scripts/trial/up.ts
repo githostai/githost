@@ -34,6 +34,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { WORKERS } from "../../config/workers.ts";
 import { jsonOf, realCf, said } from "../selfhost/cf.ts";
 import {
   DEFAULTS,
@@ -41,6 +42,7 @@ import {
   saveConfig,
   validHost,
 } from "../selfhost/config.ts";
+import { addressProblemsNow } from "../selfhost/dns.ts";
 import { removeInstance } from "../selfhost/remove.ts";
 import {
   defaultSecretsDir,
@@ -89,6 +91,22 @@ const zone = await zoneOf(host, async (name) =>
 if (zone === undefined)
   throw new Error(`cf's profile reaches no zone that holds ${host}`);
 cf.setAccount(zone.account.id);
+
+// Its five hostnames, all of them before the first upload: `cf deploy` takes a name from whatever holds it
+// (scripts/selfhost/dns.ts), and the provider's goes up before `pnpm selfhost` checks its own four.
+const problems = await addressProblemsNow(
+  (args) => cf.run(args),
+  zone.name,
+  [host, `www.${host}`, `api.${host}`, `mcp.${host}`, `signin.${host}`],
+  {
+    web: `${prefix}-web`,
+    all: [...WORKERS.map((w) => `${prefix}-${w.role}`), `${prefix}-signin`],
+  },
+);
+if (problems.length > 0)
+  throw new Error(
+    `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix.`,
+  );
 
 // The provider's values, made once and kept. Without them this is a new trial, so nothing may be there
 // yet under its prefix: on an instance people use, the provider would let its passphrase be any of them.

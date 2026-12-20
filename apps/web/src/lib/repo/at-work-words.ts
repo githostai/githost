@@ -1,10 +1,9 @@
 // What a repository's Agents page shows of what was read (./at-work.ts), and what an open page does
 // with a newer read (the page's script). Pure, so it's tested without a browser.
-import { isAgentId } from "@githost/directory/read";
 
 /** "Today", for what agents got done. */
 export const A_DAY = 24 * 3600_000;
-/** Merged pull requests and closed issues it lists. */
+/** Merged pull requests and closed issues it lists, and an agent's own page does. */
 export const DONE_SHOWN = 8;
 /**
  * Agents it lists before what got done; the rest are a press away, under it. With ten, what got done
@@ -36,41 +35,15 @@ export function stillHere<T extends { readonly agentId: number }>(
   });
 }
 
-/** A closed pull request or issue, as doneOf reads it. */
-export interface Closed {
-  readonly isPull: boolean;
-  readonly author: { readonly accountId: number };
-  readonly mergedAt: number | null;
-  readonly closedAt: number | null;
-  readonly closedBy: { readonly accountId: number } | null;
-  readonly stateReason: string | null;
-}
-
-/** Who got it done, and when: a merged pull request's author, or whoever closed an issue as completed. Null for one given up. */
-export function doneBy(x: Closed): { authorId: number; at: number } | null {
-  if (x.isPull)
-    return x.mergedAt === null
-      ? null
-      : { authorId: x.author.accountId, at: x.mergedAt };
-  return x.closedAt === null ||
-    x.closedBy === null ||
-    (x.stateReason !== null && x.stateReason !== "completed")
-    ? null
-    : { authorId: x.closedBy.accountId, at: x.closedAt };
-}
-
-/** What agents got done in the last day, newest first; where nothing was, the latest they did. */
-export function doneOf<
-  T extends { readonly authorId: number; readonly at: number },
->(closed: readonly T[], now: number): { done: T[]; today: boolean } {
-  const all = closed
-    .filter((p) => isAgentId(p.authorId))
-    .sort((a, b) => b.at - a.at);
-  const today = all.filter((p) => now - p.at <= A_DAY);
-  return {
-    done: (today.length > 0 ? today : all).slice(0, DONE_SHOWN),
-    today: today.length > 0,
-  };
+/** Of what agents finished, newest first, what was in the last day; where nothing was, the latest. */
+export function doneOf<T extends { readonly at: number }>(
+  finished: readonly T[],
+  now: number,
+): { done: readonly T[]; today: boolean } {
+  const today = finished.filter((x) => now - x.at <= A_DAY);
+  return today.length > 0
+    ? { done: today, today: true }
+    : { done: finished, today: false };
 }
 
 /** Whose agents these are, each owner once, in the order they come. */
