@@ -13,6 +13,7 @@ import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
+import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -32,6 +33,12 @@ const packsMigrations: readonly Migration[] = [
     version: 24,
     name: "receives-one-row",
     sql: migration0024,
+  },
+  {
+    aspect: "packs",
+    version: 25,
+    name: "cover-heads-by-part",
+    sql: migration0025,
   },
 ];
 

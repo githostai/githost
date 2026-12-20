@@ -1,13 +1,13 @@
 //! GitHub's cache service, as an action's own code expects it: `cache: npm` in setup-node, and every
 //! other action built on GitHub's cache library. They call it over HTTP at ACTIONS_CACHE_URL, so the
 //! runner answers there, on this machine, and passes it on to githost's caches. An archive is never
-//! kept here: it streams through, a part at a time.
+//! kept here: it streams through, a part at a time, each checked before any of it is given.
 //!
 //! This is the first version of that service's protocol, which the library speaks to any host that
 //! isn't GitHub's own. The address holds a secret, which keeps out what isn't part of the job. It
 //! doesn't keep the job's own steps apart: any of them could find it.
 
-use crate::gateway::{Gateway, UploadedPart};
+use crate::gateway::{CacheHit, Gateway, UploadedPart};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -58,8 +58,8 @@ pub(super) struct Caches {
 struct Service {
     gw: Arc<Gateway>,
     secret: String,
-    /// The size of each entry a lookup found, for its download.
-    found: Mutex<HashMap<u64, u64>>,
+    /// Each entry a lookup found, for its download.
+    found: Mutex<HashMap<u64, CacheHit>>,
     uploads: Mutex<HashMap<u64, Arc<Upload>>>,
 }
 
@@ -168,18 +168,19 @@ impl Service {
         let keys: Vec<String> = param("keys").split(',').filter(|k| !k.is_empty()).map(String::from).collect();
         let hit = self.gw.cache_lookup(&keys, &param("version")).map_err(|e| refuse(400, e))?;
         let Some(h) = hit else { return Ok(tiny_http::Response::empty(204).boxed()) };
-        self.found.lock().unwrap().insert(h.id, h.size);
         // Where the caller reached this is where it can fetch from.
         let host = req.headers().iter().find(|h| h.field.equiv("host")).map(|h| h.value.to_string()).ok_or_else(|| refuse(400, "no Host"))?;
         let location = format!("http://{host}/{}/archive/{}", self.secret, h.id);
-        Ok(reply(200, &json!({"cacheKey": h.key, "scope": h.scope, "archiveLocation": location})))
+        let found = reply(200, &json!({"cacheKey": h.key, "scope": h.scope, "archiveLocation": location}));
+        self.found.lock().unwrap().insert(h.id, h);
+        Ok(found)
     }
 
     fn archive(&self, id: u64) -> Result<Reply, Reply> {
-        let size = self.found.lock().unwrap().get(&id).copied().ok_or_else(|| refuse(404, "not found"))?;
-        let from = self.gw.cache_read(id).map_err(|e| refuse(400, e))?;
+        let hit = self.found.lock().unwrap().get(&id).cloned().ok_or_else(|| refuse(404, "not found"))?;
+        let from = self.gw.cache_read(&hit).map_err(|e| refuse(400, e))?;
         // The length is said even for a large one, since the library checks it got all of it.
-        Ok(tiny_http::Response::new(200.into(), vec![], from, Some(size as usize), None).with_chunked_threshold(usize::MAX).boxed())
+        Ok(tiny_http::Response::new(200.into(), vec![], from, Some(hit.size as usize), None).with_chunked_threshold(usize::MAX).boxed())
     }
 
     fn reserve(&self, body: &[u8]) -> Result<Reply, Reply> {
@@ -319,7 +320,7 @@ mod tests {
             let got: Mutex<BTreeMap<u32, Vec<u8>>> = Mutex::default();
             let put = |n: u32, b: &[u8]| {
                 got.lock().unwrap().insert(n, b.to_vec());
-                Ok(UploadedPart { part_number: n, etag: String::new() })
+                Ok(UploadedPart { part_number: n, ..Default::default() })
             };
             // Last piece first: they come in any order.
             for (i, p) in whole.chunks(piece).enumerate().rev() {
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn an_entry_with_a_piece_missing_is_not_finished() {
         let up = Upload { id: 1, upload_id: String::new(), size: 10, part_size: 4, state: Mutex::default() };
-        let put = |n: u32, _: &[u8]| Ok(UploadedPart { part_number: n, etag: String::new() });
+        let put = |n: u32, _: &[u8]| Ok(UploadedPart { part_number: n, ..Default::default() });
         up.take(0, 5, &mut &[0u8; 6][..], &put).unwrap();
         assert!(up.take(6, 9, &mut &[0u8; 2][..], &put).is_err());
         assert!(up.finish(Some(10)).is_err());

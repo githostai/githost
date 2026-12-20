@@ -36,6 +36,12 @@ To add several at once, choose **Add from a repository…** under **Add item**. 
 search or filter its issues and pull requests, tick up to 50 and choose **Add selected items**. Added
 from a board's column or a group, they take its value.
 
+To start the work as a real issue rather than a draft, type its title and choose **Create new issue…**
+under **Add item**. Pick the repository (those linked to the Project come first) and **Continue** to
+that repository's own New issue page, with the title filled in and this Project already ticked.
+**Open issue** opens it there, as you, and brings you back to the Project with the issue added and
+given the column's or group's value it was made from.
+
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
 **Convert to issue** opens it as an issue in the repository you choose.
 
@@ -75,8 +81,12 @@ A table also works from the keyboard, like a spreadsheet:
 **Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
 
 Every Project has Status. To add a field of your own, choose the **+** at the end of a table's headings, then
-**New field**. Give it a name and a kind: text, number, date, a list of options (**Single select**), or
-iterations, such as two-week sprints.
+**New field**. Give it a name and a kind: text, number, date, a list of options an item holds
+one of (**Single select**) or any of (**Multi-select**), or iterations, such as two-week sprints.
+
+For a multi-select, choose the cell and check each option that applies. They're saved together when the list
+closes. Grouped by one, a view shows an item under each of its options, and a filter such as `areas:Web` finds
+every item that has it, whatever else it has.
 
 To change one later, open **Settings** in the Project's **⋯** menu and choose **Edit** beside the field. There you
 rename it, add, color, order and delete its options, set its iterations and the breaks between them, or delete it.
@@ -156,6 +166,9 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 - Click an item's empty row to give it a week from there, or set its dates on the row.
 - Drag a bar to move it, or use the keyboard.
 - Choose **Month**, **Quarter** or **Year** to see more or less at once, and **Today** to come back.
+
+Open work whose target date has passed says how late it is, such as "3 days late": an open issue, a pull request
+ready for review, or a draft. Closed and merged work is never late, nor a draft pull request.
 
 ### Insights
 

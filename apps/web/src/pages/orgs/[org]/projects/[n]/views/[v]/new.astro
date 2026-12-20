@@ -1,0 +1,13 @@
+---
+// GitHub's "Create new issue" from a view of a Project (target URL `/orgs/<org>/projects/<n>/views/<v>/new`):
+// which repository, then that repository's own New issue, which opens it and adds it to the Project
+// (lib/projects/new-issue.ts).
+import NewIssue from "../../../../../../../components/projects/NewIssue.astro";
+import { newIssuePage } from "../../../../../../../lib/projects/new-issue";
+
+const route = { kind: "orgs" as const, owner: Astro.params.org ?? "", number: Astro.params.n ?? "" };
+const page = await newIssuePage(Astro.locals.services, route, Astro.params.v ?? "", Astro.url);
+if (page === undefined) return Astro.rewrite("/404");
+if ("redirect" in page) return Astro.redirect(page.redirect, 303);
+---
+<NewIssue page={page} />

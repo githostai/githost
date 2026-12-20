@@ -1,5 +1,5 @@
 -- The access set, version 1 (an aspect of its own, after reach, whose `access` it adds
--- to; MECHANISMS.md §2). An agent works where it's a collaborator, or
+-- to; docs/contributing/access.md). An agent works where it's a collaborator, or
 -- through one "all of <owner>'s repositories" row at a role, and nowhere else: never through teams,
 -- the base role, membership or the agents above it. Each agent's row carries its creator path
 -- (@githost/lib/creator-path: owner, the agents above it root first, then itself), so taking a

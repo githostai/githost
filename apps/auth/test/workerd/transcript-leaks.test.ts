@@ -12,6 +12,8 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as Credential from "../../src/credential/credential.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { whereFor } from "../../src/transcript/transcript-leaks.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -129,6 +131,40 @@ describe("a transcript append holding githost credentials", () => {
     expect(text).toContain("*".repeat(43));
     expect(await verifies("admin", stranger)).toBe(401);
     expect(await verifies("person", person)).toBe(200);
+  });
+
+  it("hides a computer's key and tells the agent's person, whose key it is, leaving it working", async () => {
+    await world();
+    // Another of the person's computers: `world` made r1, whose key its runner holds.
+    const key = Credential.mint("n", ACCOUNTS.person);
+    const hash = await credentialHash(key);
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      RunnerSql.insert(state.storage.sql, {
+        accountId: ACCOUNTS.person,
+        id: "r2",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+      });
+    });
+    await append(0, `{"out":"KEY=${key}"}\n`);
+    expect(await stored()).not.toContain(secretOf(key));
+    const computer = await runInDurableObject(
+      stubOf("person"),
+      (_instance, state) => ({
+        revokedAt: RunnerSql.selectByHash(state.storage.sql, hash)?.revokedAt,
+        keyFound: RunnerSql.selectKeyFound(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id: "r2",
+        }),
+      }),
+    );
+    expect(computer.revokedAt).toBeNull();
+    expect(computer.keyFound?.where).toMatch(/^in a conversation of .+'s?$/);
+    expect(computer.keyFound?.kept).toBe(false);
   });
 
   it("ends the agent's own token when it's split across two appends", async () => {

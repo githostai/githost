@@ -158,13 +158,12 @@ function countLiveTokens(
   accountId: number,
   now: number,
 ): number {
+  // TokenEnd holds the unrevoked ones, so the ended ones kept aren't read: one seek for those that
+  // never end, one for those yet to.
   return sql
     .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM Token WHERE accountId = ? AND kind = 'p' AND (" +
-        ENDED +
-        " IS NULL OR " +
-        ENDED +
-        " > ?)",
+      "SELECT (SELECT count(*) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL) + " +
+        "(SELECT count(*) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt > ?2) AS n",
       accountId,
       now,
     )

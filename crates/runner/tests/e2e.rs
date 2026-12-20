@@ -35,6 +35,8 @@ struct State {
     job_run: BTreeMap<u64, u64>,
     artifacts: Vec<FakeArtifact>,
     caches: Vec<FakeCache>,
+    /// How many of the downloads to come arrive with their bytes out of place (githost/githost#423).
+    change_downloads: u32,
     summaries: BTreeMap<u64, Vec<u8>>,
     /// Every call (path, bearer).
     job_calls: Vec<(String, String)>,
@@ -60,6 +62,8 @@ struct FakeCache {
     version: String,
     size: u64,
     parts: BTreeMap<u32, Vec<u8>>,
+    /// What its parts hash to, as the runner listed them to complete it.
+    hashes: Vec<Value>,
     zip: Vec<u8>,
     done: bool,
     aborted: bool,
@@ -104,6 +108,16 @@ impl Fake {
     fn conclusion(&self, job: &str) -> String {
         self.final_status(job).conclusion.unwrap_or_default()
     }
+}
+
+/// A download as the runner gets it: its bytes in reverse while `change_downloads` says so.
+fn as_it_arrives(st: &Mutex<State>, mut bytes: Vec<u8>) -> Vec<u8> {
+    let mut s = st.lock().unwrap();
+    if s.change_downloads > 0 {
+        s.change_downloads -= 1;
+        bytes.reverse();
+    }
+    bytes
 }
 
 /// A job's report as the Repo reads it (times in milliseconds, annotations in its checks API's
@@ -223,12 +237,18 @@ fn serve(st: &Arc<Mutex<State>>, repos: &Path, mut req: tiny_http::Request) {
                 if i == 0 { ready().find(|c| &c.key == k) } else { ready().find(|c| c.key.starts_with(k.as_str())) }.map(|c| (c.clone(), i == 0))
             });
             drop(s);
-            json_resp(req, json!({"hit": hit.map(|(c, exact)| json!({"id": c.id, "key": c.key, "scope": "refs/heads/main", "size": c.size, "exact": exact}))}));
+            json_resp(req, json!({"hit": hit.map(|(c, exact)| json!({"id": c.id, "key": c.key, "scope": "refs/heads/main", "size": c.size, "exact": exact, "parts": c.hashes}))}));
         }
         ["api", "runner", "ci", "jobs", _, _job, "caches", id] if req.method() == &tiny_http::Method::Get => {
             let z = st.lock().unwrap().caches.iter().find(|c| c.id.to_string() == *id && c.done).map(|c| c.zip.clone());
+            let range = req.headers().iter().find(|h| h.field.equiv("range")).map(|h| h.value.to_string());
             match z {
-                Some(z) => req.respond(tiny_http::Response::from_data(z)).ok(),
+                Some(z) => {
+                    let range = range.expect("an entry saved with its parts' hashes is read by them");
+                    let (a, b) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
+                    let part = z[a.parse().unwrap()..=b.parse().unwrap()].to_vec();
+                    req.respond(tiny_http::Response::from_data(as_it_arrives(st, part)).with_status_code(206)).ok()
+                }
                 None => req.respond(tiny_http::Response::from_string("gone").with_status_code(404)).ok(),
             };
         }
@@ -260,6 +280,8 @@ fn serve(st: &Arc<Mutex<State>>, repos: &Path, mut req: tiny_http::Request) {
             if *what == "complete" {
                 c.zip = c.parts.values().flatten().copied().collect();
                 assert_eq!(c.zip.len() as u64, c.size, "the size reserved is the size sent");
+                let v: Value = serde_json::from_slice(&body).unwrap();
+                c.hashes = v["parts"].as_array().unwrap().iter().map(|p| json!({"size": p["size"], "sha256": p["sha256"]})).collect();
                 c.done = true;
             } else {
                 c.aborted = true;
@@ -279,7 +301,7 @@ fn serve(st: &Arc<Mutex<State>>, repos: &Path, mut req: tiny_http::Request) {
             let a = s.artifacts.iter().find(|a| a.id.to_string() == *id && a.done).map(|a| a.zip.clone());
             drop(s);
             match a {
-                Some(z) => req.respond(tiny_http::Response::from_data(z)).ok(),
+                Some(z) => req.respond(tiny_http::Response::from_data(as_it_arrives(st, z))).ok(),
                 None => req.respond(tiny_http::Response::from_string("gone").with_status_code(404)).ok(),
             };
         }
@@ -848,6 +870,8 @@ fn artifacts_and_summaries() {
     fake.state.lock().unwrap().secrets.insert("API_KEY".into(), "sk-summary-SECRET".into());
     let sha = commit(&repos, "acme/art", &[(".github/workflows/a.yml", ARTIFACTS)]);
     let sh = shared(&fake, &root.join("data"));
+    // The first artifact fetched arrives changed, and is fetched again.
+    fake.state.lock().unwrap().change_downloads = 1;
     push(&fake, &sh, "acme/art", &sha, json!({}));
     let b = fake.log("build");
     assert_eq!(fake.conclusion("build"), "success", "{b}");
@@ -858,6 +882,7 @@ fn artifacts_and_summaries() {
     assert!(b.contains("Job summary stored"), "{b}");
     let u = fake.log("use");
     assert_eq!(fake.conclusion("use"), "success", "{u}");
+    assert_eq!(u.matches("Downloading it again.").count(), 1, "{u}");
     assert!(u.contains("content=hello path="), "{u}");
     assert!(u.contains("all-ok") && u.contains("pattern-ok"), "{u}");
     assert!(u.contains("Artifact not found for name: nope") && u.contains("miss=failure"), "{u}");
@@ -945,13 +970,16 @@ fn cache_restore_and_post_save() {
     assert_eq!(st.steps.last().unwrap().conclusion.as_deref(), Some("success"));
     assert!(a.contains("other-paths-hit=[]"), "another path set is another version: {a}");
 
-    // The same commit again: an exact hit, restored in place (workspace and ~), and no save.
+    // The same commit again: an exact hit, restored in place (workspace and ~), and no save. Its archive
+    // arrives changed the first time, and is fetched again.
+    fake.state.lock().unwrap().change_downloads = 1;
     push(&fake, &sh, "acme/cache", &sha1, json!({}));
     let b = last_log();
     assert!(b.contains(&format!("Cache restored from key: deps-{sha1}")), "{b}");
     assert!(b.contains(&format!("hit=[true] matched=[deps-{sha1}]")), "{b}");
     assert!(b.contains(&format!("restored=built-{sha1} tool=t1 mode=x")), "{b}");
     assert!(b.contains("not saving cache"), "{b}");
+    assert_eq!(fake.state.lock().unwrap().change_downloads, 0);
 
     // A new commit: the restore key's prefix finds the newest entry; its own key is saved after.
     let sha2 = commit(&repos, "acme/cache", &[("x.txt", "2")]);

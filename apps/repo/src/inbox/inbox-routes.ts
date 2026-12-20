@@ -23,7 +23,7 @@ const READABLE_CALLS = 1 + MAX_ROLE_CALLS;
 
 /**
  * The purpose of api's seal for a site administrator reading another's counters
- * (GET /api/v3/admin/users/:login/notification-stats): api asks auth whether its caller is one
+ * (GET /api/admin/users/:login/notification-stats): api asks auth whether its caller is one
  * first, and the seal opens `GET /stats` and nothing else.
  */
 const STATS_PURPOSE = "notification-stats";
@@ -247,9 +247,11 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "Hand over what's ready now, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
     // Its items are the lines that go. What's ready is read to clear it and again to hand it over, with
-    // the lines that wait for a turn beside it, so a take of one reads about 36.
+    // the lines that wait for a turn beside it. Besides, whatever the Inbox holds: the count behind
+    // `more`, which stops at two deliveries' worth, and the wake's causes (CAUSE_ROWS). Measured with
+    // a few lines: 78.
     rows: {
-      read: 28,
+      read: 90,
       written: 8,
       each: { read: 12, written: 3, most: DELIVERY_LINES },
     },

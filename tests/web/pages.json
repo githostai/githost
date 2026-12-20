@@ -26,6 +26,9 @@
   "-/read/reach.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/roles.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/session.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -234,6 +237,9 @@
   "[owner]/[repo]/people.astro": [
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+  ],
+  "[owner]/[repo]/preview.astro": [
+    "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls"
   ],
   "[owner]/[repo]/projects/index.astro": [
     "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
@@ -474,6 +480,9 @@
     "page /agents?everyone=1 renders real data and is axe-clean",
     "revoke, then rotate, an agent's token from its page, behind a confirmation",
     "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
+  ],
+  "agents/made-by.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/stopped.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"

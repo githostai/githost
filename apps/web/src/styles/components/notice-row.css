@@ -134,15 +134,7 @@
   overflow-wrap: anywhere;
   max-width: 72ch;
 }
-/* Each "·" belongs to the item after it and sits in the gap before it: a wrapped line never
-   starts with one (clip-path clips it). */
 .nt-row .n-meta {
-  --dot-gap: calc(var(--space-2) * 2 + 0.35em);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--dot-gap); /* spacing: the separator's own measure, shared with its dot */
-  clip-path: inset(-3px);
   min-height: 24px;
   margin: 0;
   font-size: var(--text-meta);
@@ -153,20 +145,6 @@
 }
 .nt-row .n-meta .who a {
   line-height: 24px;
-}
-.nt-row .n-dot {
-  position: relative;
-}
-.nt-row .n-dot::before {
-  content: "·";
-  position: absolute;
-  right: 100%;
-  width: var(--dot-gap);
-  text-align: center;
-  color: var(--fg-subtle);
-}
-.nt-row .n-meta > :first-child::before {
-  content: none;
 }
 .nt-row .n-where {
   overflow-wrap: anywhere;

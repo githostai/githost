@@ -7,6 +7,7 @@
  *
  * @example <Comment id="issuecomment-4" user={c.user} at={c.created_at} body={c.body} html={c.body_html} reactions={c.reactions} target="comment:4" canReact />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Mentioned, Reactions as R, User } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import IdentityMark from "../IdentityMark.astro";
@@ -93,7 +94,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       )}
     </header>
     {deleting !== undefined && (
-      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Yes, delete the comment" cancel={deleting.cancel}>
+      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Delete this comment" cancel={deleting.cancel}>
         {deleting.consequence}
         <input slot="fields" type="hidden" name="entry" value={deleting.entry} />
       </Confirm>
@@ -103,7 +104,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
         <input type="hidden" name="entry" value={editing.entry} />
         <input type="hidden" name="markdown_was" value={body ?? ""} />
         <label for={`${id}-text`} class="sr-only">Comment text</label>
-        <textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea>
+        <MarkdownBox><textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea></MarkdownBox>
         <div class="comment-edit-acts">
           <a class="btn" href={editing.cancel} data-keep-cancel>Cancel</a>
           <button class="btn btn-primary" type="submit" name="action" value={editing.value ?? "edit-comment"}>Update comment</button>

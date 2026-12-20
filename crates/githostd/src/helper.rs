@@ -19,13 +19,21 @@ pub fn is_tcp(addr: &str) -> bool {
     addr.starts_with("tcp:")
 }
 
-type Lookup = dyn Fn(&str) -> Option<(String, String)> + Send + Sync;
+type Lookup = dyn Fn(&str, Asker) -> Option<(String, String)> + Send + Sync;
+
+/// Which helper asks. Only the MCP server's shows that a session came up with what it was launched with:
+/// git's is asked by githostd's own clones too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Asker {
+    Git,
+    Mcp,
+}
 
 /// Answer helpers at `addr` until the process ends; returns the address bound (a TCP port of 0
-/// becomes the one chosen). `lookup(nonce)` gives `(login, token)`.
+/// becomes the one chosen). `lookup(nonce, asker)` gives `(login, token)`.
 pub fn serve(
     addr: &str,
-    lookup: impl Fn(&str) -> Option<(String, String)> + Send + Sync + 'static,
+    lookup: impl Fn(&str, Asker) -> Option<(String, String)> + Send + Sync + 'static,
 ) -> std::io::Result<String> {
     let lookup: std::sync::Arc<Lookup> = std::sync::Arc::new(lookup);
     if let Some(a) = addr.strip_prefix("tcp:") {
@@ -97,7 +105,12 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
     let mut line = String::new();
     BufReader::new(r.take(4096)).read_line(&mut line)?;
     let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap_or_default();
-    let reply = match v["nonce"].as_str().and_then(lookup) {
+    let asker = if v["mcp"] == true {
+        Asker::Mcp
+    } else {
+        Asker::Git
+    };
+    let reply = match v["nonce"].as_str().and_then(|n| lookup(n, asker)) {
         Some((login, token)) => serde_json::json!({ "login": login, "token": token }),
         None => serde_json::json!({ "error": "this session isn't running on this runner" }),
     };
@@ -105,8 +118,11 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
 }
 
 /// Ask the runner for the session's current credential.
-pub fn ask(addr: &str, nonce: &str) -> Result<(String, String), String> {
-    let req = format!("{}\n", serde_json::json!({ "nonce": nonce }));
+pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), String> {
+    let req = format!(
+        "{}\n",
+        serde_json::json!({ "nonce": nonce, "mcp": asker == Asker::Mcp })
+    );
     let mut line = String::new();
     let t = Some(Duration::from_secs(8));
     if let Some(a) = addr.strip_prefix("tcp:") {
@@ -248,7 +264,7 @@ pub fn credential(op: &str, socket: &str, nonce: &str) -> i32 {
     if op != "get" {
         return 0;
     }
-    match ask(socket, nonce) {
+    match ask(socket, nonce, Asker::Git) {
         Ok((login, token)) => {
             print!("username={login}\npassword={token}\n");
             0
@@ -269,7 +285,7 @@ pub fn credential(op: &str, socket: &str, nonce: &str) -> i32 {
 /// on Linux, the Keychain on a Mac), where nothing of githost's belongs. A credential refused is a
 /// connection that failed, and nothing is recorded.
 pub fn token(socket: &str, nonce: &str) -> i32 {
-    let token = ask(socket, nonce).map_or_else(
+    let token = ask(socket, nonce, Asker::Mcp).map_or_else(
         |e| {
             eprintln!("githost-runner token: {e}");
             REFUSED.to_string()
@@ -312,9 +328,21 @@ mod tests {
     }
 
     #[test]
+    fn the_runner_hears_which_helper_asks() {
+        let helper = serve("tcp:127.0.0.1:0", |_, by| {
+            Some(("o/a".to_string(), format!("{by:?}")))
+        })
+        .unwrap();
+        for by in [Asker::Git, Asker::Mcp] {
+            let (_, said) = ask(&helper, "mine", by).unwrap();
+            assert_eq!(said, format!("{by:?}"));
+        }
+    }
+
+    #[test]
     fn the_helper_is_reached_through_an_http_proxy_when_not_directly() {
         // A proxy that tunnels to the helper, as the sandbox's does.
-        let helper = serve("tcp:127.0.0.1:0", |n| {
+        let helper = serve("tcp:127.0.0.1:0", |n, _| {
             (n == "mine").then(|| ("o/a".to_string(), "t".to_string()))
         })
         .unwrap();

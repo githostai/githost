@@ -67,8 +67,8 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     why: "A deleted fork's pulls here: lost, they lose their heads at its purge, and the ledger holds its packs for this repository for good. The first step is the ledger's borrow; then one pull a step: the payer's reserve, the engine's adopt; the last, the ledger's release, its borrow of any needed again, and the engine's delete.",
     cost: 3,
     // One pull a step. It grows with what this repository lists, which storing a head reads about
-    // seven times (3,736 read with 500 packs listed, 269 with 5), and with the deleted fork's pulls
-    // here, two rows each to find the next. Writes stay at a stored head's: 16, measured.
+    // seven times (3,736 read with 500 packs listed, 269 with 5); the next pull is one row of
+    // pulls_gone_head, however many the fork had here. Writes stay at a stored head's: 16, measured.
     rows: { read: 7800, written: 24 },
   },
   "forks/copy-head": {

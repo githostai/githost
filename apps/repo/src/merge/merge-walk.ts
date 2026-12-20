@@ -1,4 +1,4 @@
-// The walk when a base moves (MECHANISMS.md §5, "When a base moves"): which of its open pull requests
+// The walk when a base moves (docs/contributing/pull-requests.md#when-a-base-moves): which of its open pull requests
 // can have a new answer, and so are computed again. Every other one keeps its stored check, with
 // nothing written: MergeOps.checkNow reads it as made at the tip the walk reached.
 //
