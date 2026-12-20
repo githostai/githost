@@ -3739,6 +3739,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: null,
               commitOid: null,
               pull: null,
+              for: null,
             },
             {
               isPull: false,
@@ -3749,6 +3750,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: "It's read **once** now.",
               commitOid: null,
               pull: 8,
+              for: null,
             },
           ],
         })

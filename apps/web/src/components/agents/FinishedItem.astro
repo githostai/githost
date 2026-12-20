@@ -2,18 +2,21 @@
 /**
  * Something an agent finished, as the body of a list's row: whether it was merged or closed, before its
  * title, so a bug's title never reads as something broken now; what it said as it closed it; and the
- * commit or pull request that closed it, where githost knows one. With none of those it says no more than
- * "Closed". The row's own line (who, where, when) goes in the slot.
+ * commit or pull request that closed it, where githost knows one; and whose work it was, where it closed by
+ * hand what someone else was given. With none of those it says no more than "Closed". The row's own line (who, where, when) goes in the slot.
  *
  * @example <li><FinishedItem item={d} repo="harbor/shop" words={240}><Time at={d.at} /></FinishedItem></li>
  */
 import type * as Issues from "@githost/repo/issues";
 import { finishedWords } from "../../lib/finished";
-import { commitPath, issuePath, pullPath } from "../../lib/format";
+import { commitPath, issuePath, profilePath, pullPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 
 interface Props {
-  item: Pick<Issues.FinishedItem, "isPull" | "number" | "title" | "words" | "commitOid" | "pull">;
+  item: Pick<Issues.FinishedItem, "isPull" | "number" | "title" | "words" | "commitOid" | "pull"> & {
+    /** Whose work it was, where that isn't the agent's whose row this is: it closed it for them. */
+    readonly for: string | null;
+  };
   repo: string;
   /** How many characters of its words show. */
   words: number;
@@ -28,6 +31,7 @@ const said = finishedWords(d.words, repo, words);
     {said.length > 0 && <p class="fi-said">{said.map((p) => p.href === undefined ? p.text : <a href={p.href} aria-label={`commit ${p.text}`}>{p.text}</a>)}</p>}
     <p class="facts-line fi-by">
       <span><slot /></span>
+      {d.for !== null && <span>the work of <a href={profilePath(d.for)}>{d.for}</a></span>}
       {d.pull !== null ? <span>closed by <a href={pullPath(repo, d.pull)}>pull request #{d.pull}</a></span> : d.commitOid !== null && <span>closed by commit <a class="mono" href={commitPath(repo, d.commitOid)}>{d.commitOid.slice(0, 10)}</a></span>}
     </p>
   </div>
