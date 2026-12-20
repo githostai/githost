@@ -1046,7 +1046,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
     rows: { read: 40, written: 0 },
   },
   {

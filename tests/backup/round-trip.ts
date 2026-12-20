@@ -53,6 +53,8 @@ interface AccountLine {
   agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
+  /** An organization's base role: none, read, write or admin. */
+  baseRole?: string | null;
   /** An organization's that nobody has answered (#197). */
   invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
@@ -1585,6 +1587,16 @@ export async function exportRestoreCheck({
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.
+    // An organization's base role, which the accounts' compare above holds as it was: the backup has
+    // uporg's (the seed's organizations are made with read), not a null that would restore as none.
+    const uporgWas = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "uporg",
+    );
+    if (uporgWas?.baseRole !== "read")
+      problems.push(
+        `accounts: the backup has uporg's base role as ${String(uporgWas?.baseRole)}, not read`,
+      );
+
     const chosen = theirs.get(trLead)?.chosen;
     if (
       typeof chosen !== "object" ||
