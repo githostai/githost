@@ -3175,6 +3175,55 @@ try {
     );
   });
 
+  await section("sidefields", async () => {
+    const n = (await itemsOf(main)).find((x) => x.content_type === "Issue")
+      ?.content?.number;
+    if (n === undefined) throw new Error("no issue in Harbor 1.0");
+    const issue = `/rhea/harbor/issues/${String(n)}`;
+    await page.goto(BASE + issue);
+    const link = page
+      .locator(".sp-row", { hasText: "Harbor 1.0" })
+      .locator("a.sp-fields");
+    await link.waitFor();
+    await link.click();
+    await page.waitForURL(/\/fields\?/);
+    await page.waitForLoadState("load");
+    const asked = new URL(page.url());
+    const names = await page.locator(".if-name").allInnerTexts();
+    check(
+      "Fields, from an issue's sidebar, lists the project's own fields with their values",
+      ["Status", "Priority", "Estimate", "Notes", "Target date"].every((f) =>
+        names.some((x) => x.trim() === f),
+      ),
+      names,
+    );
+    await four("sidefields", asked.pathname + asked.search);
+    await page.getByLabel("Estimate", { exact: true }).fill("5");
+    await page
+      .getByLabel("Priority", { exact: true })
+      .selectOption({ label: "High" });
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.waitForURL((u) => u.pathname === issue);
+    await page.waitForLoadState("load");
+    const said = await flash(page);
+    await picture(page, "sidefields-saved.desk-light");
+    await page.goto(BASE + asked.pathname + asked.search);
+    const now = [
+      await page.getByLabel("Estimate", { exact: true }).inputValue(),
+      await page
+        .getByLabel("Priority", { exact: true })
+        .locator("option:checked")
+        .innerText(),
+    ];
+    check(
+      "Save sets both there and comes back to the issue saying which",
+      now[0] === "5" &&
+        now[1] === "High" &&
+        said.some((t) => t.includes("Priority, Estimate set in Harbor 1.0.")),
+      [said, now],
+    );
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");

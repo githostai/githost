@@ -14158,6 +14158,27 @@ jobs:
           `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
         );
         expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+        // Every field it holds there, from the sidebar's Fields: the item with its Project's fields,
+        // and a save that changes nothing says so.
+        const fields = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields`;
+        const all = await b.get(`${fields}?item=${issueItem}`);
+        expect(
+          all.status === 200 && shows(all.html, "Fields in Tools"),
+          `${fields}: ${all.status}`,
+        );
+        inBudget(fields, all);
+        const kept = await b.post(fields, {
+          item: String(issueItem),
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          kept.status === 303 &&
+            decodeURIComponent(
+              (kept.location ?? "").replace(/\+/g, " "),
+            ).includes("Nothing changed in Tools."),
+          `${fields} POST: ${kept.status} ${kept.location ?? ""}`,
+        );
+        inBudget(fields, kept);
       }
 
       // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
