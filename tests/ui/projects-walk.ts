@@ -630,6 +630,24 @@ try {
     await toPriority(); await paste("Medium");
     await settle(/1 item left as it is: changed since you saw it/);
     check("a paste leaves a cell someone changed since the page was drawn, and shows theirs", (await priorities())[0] === "Low", [await priorities(), await flash(page)]);
+    // Cells chosen, and what a paste says, as a person sees them at each width and theme.
+    const choose = async (p: Page) => {
+      await p.locator(".pj-row").first().locator(".pj-t-title a").focus();
+      for (let i = 0; i < 12 && !(await p.evaluate(() => document.activeElement?.closest("td")?.querySelector("[aria-label]")?.getAttribute("aria-label") ?? "")).startsWith("Priority"); i++) await p.keyboard.press("ArrowRight");
+      await p.keyboard.press("Shift+ArrowDown");
+    };
+    await four("keys-cells", table, session, choose);
+    let turn = 0;
+    await four("keys-said", table, session, async (p) => {
+      await choose(p);
+      await p.evaluate((t) => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", t);
+        document.activeElement?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      }, turn++ % 2 === 0 ? "High" : "Low");
+      await p.locator("[data-pj-flash]").filter({ hasText: /Set Priority/ }).waitFor({ timeout: 15000 });
+      await p.waitForTimeout(400);
+    });
     for (const row of [0, 1]) await theirs(row, before[row] ?? "");
     await page.goto(BASE + table);
 
