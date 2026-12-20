@@ -210,6 +210,8 @@ export interface StatusInTwo {
   /** One run of inline HTML; empty for none. */
   readonly lead: string;
   readonly rest: string;
+  /** The point as plain words. */
+  readonly leadWords: string;
   /** The rest as plain words, for how long it is. */
   readonly restWords: string;
 }
@@ -219,7 +221,12 @@ export function statusInTwo(text: string, o: StatusOptions = {}): StatusInTwo {
   return orElse(
     text,
     () => inTwo(text, words),
-    () => ({ lead: "", rest: typed(text, words), restWords: text.trim() }),
+    () => ({
+      lead: "",
+      rest: typed(text, words),
+      leadWords: "",
+      restWords: text.trim(),
+    }),
   );
 }
 
@@ -231,7 +238,12 @@ function inTwo(text: string, words: Words): StatusInTwo {
     (isToken(first, "paragraph") || isToken(first, "heading"));
   const end = opens ? leadEnd(seen(inner(first), true)) : 0;
   if (!opens || end === 0)
-    return { lead: "", rest: blocks(all, words), restWords: plain(all) };
+    return {
+      lead: "",
+      rest: blocks(all, words),
+      leadWords: "",
+      restWords: plain(all),
+    };
   const [lead, after] = cut(inner(first), end);
   // The rest begins at its first word, not at the space or the line break before it.
   while (after[0] !== undefined && seen([after[0]]).trim() === "")
@@ -245,9 +257,20 @@ function inTwo(text: string, words: Words): StatusInTwo {
   return {
     lead: inline(lead, words),
     rest: blocks(rest, words),
+    leadWords: seen(lead),
     restWords: plain(rest),
   };
 }
+
+/**
+ * About what a folded status shows of its rest: three lines beside its name, four on a phone. It's the
+ * least of the two, so nothing counts as shown that isn't.
+ */
+const FOLDED = 200;
+
+/** The words a folded status shows, to the last whole one. */
+export const foldedWords = ({ leadWords, restWords }: StatusInTwo): string =>
+  `${leadWords}\n${restWords.length <= FOLDED ? restWords : restWords.slice(0, FOLDED + 1).replace(/\S*$/, "")}`;
 
 /** Between the items of a list in one line: held to the word before it, so no line begins with it. */
 const DOT = "\u00a0·\n";

@@ -1873,6 +1873,49 @@ describe("an account as a backup carries it (B-17..B-20)", () => {
     expect(asked()).toHaveLength(3);
   });
 
+  it("reads and sets the most an account's cloud machines may cost a month", async () => {
+    const w = fakeWorld();
+    const MACHINES = "/api/v3/admin/accounts/mona/machines";
+    const auth = "Bearer " + w.accounts.admin.token;
+    const asked = () => w.sent.filter((s) => s.path === "/usage/machines");
+    expect((await call(w, "GET", MACHINES, { auth })).body).toEqual({
+      account: "mona",
+      month: "2026-12",
+      month_ends_at: "2027-01-01T00:00:00.000Z",
+      limit_usd: 50,
+      used_usd: 12.34,
+      running: 2,
+      usd_per_hour: {
+        "standard-1": 0.1,
+        "standard-2": 0.2,
+        "standard-3": 0.3,
+        "standard-4": 0.4,
+      },
+    });
+    for (const limit_usd of [12.5, 0, null])
+      expect(
+        (await call(w, "PUT", MACHINES, { auth, body: { limit_usd } })).status,
+      ).toBe(200);
+    expect(asked().map((s) => [s.method, s.body])).toEqual([
+      ["GET", null],
+      ["PUT", { limitMicros: 12_500_000 }],
+      ["PUT", { limitMicros: 0 }],
+      ["PUT", { limitMicros: null }],
+    ]);
+    for (const body of [{}, { limit_usd: -1 }, { limit_usd: "5" }])
+      expect([
+        body,
+        (await call(w, "PUT", MACHINES, { auth, body })).status,
+      ]).toEqual([body, 422]);
+    for (const who of ["person", "agent"] as const) {
+      const other = "Bearer " + w.accounts[who].token;
+      expect((await call(w, "GET", MACHINES, { auth: other })).status).toBe(
+        404,
+      );
+    }
+    expect(asked()).toHaveLength(4);
+  });
+
   it("sets rate caps, and refuses a malformed one before asking", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;

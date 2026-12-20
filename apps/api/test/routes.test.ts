@@ -130,6 +130,7 @@ function runnerWorld(): FakeWorld {
               folders: [],
               jobs: [],
               openJobs: 0,
+              limitedAt: null,
               jobsPrunedBefore: null,
             },
           }
@@ -727,7 +728,7 @@ const NOTIFICATION_CALLS: readonly (readonly [
   [
     "POST",
     N_ + "/deliveries/:delivery_id/ack",
-    N_ + "/deliveries/0123456789abcdef/ack",
+    N_ + "/deliveries/0123456789ab/ack",
     undefined,
   ],
   [
@@ -1730,6 +1731,11 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
   [
     "/api/v3/agents/:owner/:name/token",
     "/api/v3/agents/acceptance/w/token",
+    undefined,
+  ],
+  [
+    "/api/v3/search/index/:owner/:repo",
+    "/api/v3/search/index/acceptance/pin",
     undefined,
   ],
   ["/api/v3/users/:agent/retire", "/api/v3/users/acceptance/w/retire", {}],
@@ -3154,6 +3160,19 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "GET",
+    route: "/api/instance/backup",
+    name: "a stranger",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { at: null } }),
+      });
+      await call(w, "GET", "/api/instance/backup");
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/admin/instance",
     name: "a caller not yet verified",
@@ -3278,6 +3297,33 @@ const CASES: readonly Case[] = [
       await call(w, "PUT", "/api/v3/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { jobs: 100, sessions: 100 },
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/v3/admin/accounts/:login/machines",
+    name: "a site administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/v3/admin/accounts/mona/machines", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/v3/admin/accounts/:login/machines",
+    name: "a site administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/v3/admin/accounts/mona/machines", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { limit_usd: 50 },
       });
       return w;
     },
@@ -3839,6 +3885,36 @@ const CASES: readonly Case[] = [
       },
     }),
   ),
+  {
+    method: "POST",
+    route: "/api/runner/limited",
+    name: "the engine's word that a container stops: auth, its runner, and its agent's Account",
+    exact: true,
+    async run() {
+      const claim = "Bearer v2.engine-claim.signature";
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/container" && s.authorization === claim
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : s.path === "/session/limited"
+              ? { status: 204, body: null }
+              : undefined,
+        runnerQueue: (s) =>
+          s.method === "GET"
+            ? { status: 200, body: { runner: { agentId: 77 } } }
+            : undefined,
+      });
+      await call(w, "POST", "/api/runner/limited", {
+        auth: claim,
+        headers: { "x-githost-owner": "9" },
+        body: { ends_at: 600_000 },
+      });
+      return w;
+    },
+  },
   {
     method: "POST",
     route: "/api/runner/secrets",
@@ -5009,7 +5085,8 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/commits": 3 + Search.BOUNDS.searchCommits,
       "/api/v3/search/issues": 3 + Search.BOUNDS.searchIssues,
       "/api/v3/search/repositories": 3 + Search.BOUNDS.searchRepositories,
-      "/api/v3/search/index/:owner/:repo": 3 + Search.BOUNDS.searchIndex,
+      // The path's last method, POST: the directory, then the Repo.
+      "/api/v3/search/index/:owner/:repo": 3 + 2,
       "/api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
       "/api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
       "/api/repos/:owner/:repo/keys/:name": 3 + 2,
@@ -5521,6 +5598,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/signin": 4,
       "POST /api/admin/signin/invites": 5,
       "GET /api/instance": 2,
+      "GET /api/instance/backup": 2,
       "GET /api/v3": 3,
       "GET /api/me": 3 + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4,
@@ -5565,6 +5643,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/report": 2,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
+      "POST /api/runner/limited": 3,
       "GET /api/runner/keys": 10,
       "POST /api/runner/keys/use": 1,
       "POST /api/runner/sessions/:id/token": 3,
