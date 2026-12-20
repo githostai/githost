@@ -159,7 +159,8 @@ function scalar(
 
 /**
  * What waits in the object's actor queue (lib queue-sql.ts), by message type, as JSON: each row's own
- * type (with " (retrying)" once it has failed, so a leftover that ran and failed shows as such), and
+ * type (with " (retrying)" once it has failed, " (overdue)" when it was due by then, and " (in over a
+ * minute)" when it's due that much later, so a leftover says why it's left), and
  * each step of a group (type "queue/group", whose payload lists its steps). Read through the
  * unpatched exec, so it counts nowhere; undefined for an object without the queue.
  */
@@ -167,7 +168,10 @@ function waitingOf(sql: object): string | undefined {
   const row = scalar(
     sql,
     "SELECT json_group_object(t, n) AS waiting FROM (SELECT t, count(*) AS n FROM (" +
-      "SELECT type || CASE WHEN attempts > 0 THEN ' (retrying)' ELSE '' END AS t FROM actor_queue WHERE type <> 'queue/group' UNION ALL " +
+      "SELECT type || CASE WHEN attempts > 0 THEN ' (retrying)' " +
+      "WHEN scheduled <= (julianday('now') - 2440587.5) * 86400000 THEN ' (overdue)' " +
+      "WHEN scheduled > (julianday('now') - 2440587.5) * 86400000 + 60000 THEN ' (in over a minute)' " +
+      "ELSE '' END AS t FROM actor_queue WHERE type <> 'queue/group' UNION ALL " +
       "SELECT json_extract(s.value, '$.message.type') AS t FROM actor_queue q, json_each(q.payload, '$.steps') s " +
       "WHERE q.type = 'queue/group') GROUP BY t)",
   );
