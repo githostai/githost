@@ -21,6 +21,7 @@ import {
 } from "node:child_process";
 import {
   createWriteStream,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1357,6 +1358,10 @@ async function main(): Promise<void> {
           (p) => p.hasTrustDialogAccepted === true,
         ),
         "Claude Code still trusts the agents' folder",
+      );
+      must(
+        !existsSync(join(home, "claude", ".claude.json.githostd-backup")),
+        "githostd's copy of the person's file is still there",
       );
       // The agents' folders stay, and it says where.
       must(
