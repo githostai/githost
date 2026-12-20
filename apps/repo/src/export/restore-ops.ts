@@ -128,7 +128,7 @@ async function rows(
   table: string,
   columns: readonly string[],
   page: readonly (readonly unknown[])[],
-): Promise<{ staged: number }> {
+): Promise<{ staged: number; unfound?: number | undefined }> {
   restorer(access);
   const { context } = access;
   const m = staging(context, id);
@@ -156,15 +156,19 @@ async function rows(
             primaryReads(context.env.directory),
           ).ids(logins, "retired-too");
     // Retired agents too: history names whoever acted. A login the target doesn't have is its ghost.
+    const people = pairs.map((p): [number, number | undefined] => [
+      p.source,
+      p.login === null ? GHOST_ID : ids.get(p.login.toLowerCase()),
+    ]);
     RestoreSql.insertPeople(
       context.sql,
-      pairs.map((p) => [
-        p.source,
-        (p.login === null ? undefined : ids.get(p.login.toLowerCase())) ??
-          GHOST_ID,
-      ]),
+      people.map(([source, target]) => [source, target ?? GHOST_ID]),
     );
-    return { staged: pairs.length };
+    // Said, so the restore can tell its operator who it read as the ghost here (#475).
+    return {
+      staged: pairs.length,
+      unfound: people.filter(([, target]) => target === undefined).length,
+    };
   }
   const remap = remapOf(context, m);
   const kept: (readonly unknown[])[] = [];

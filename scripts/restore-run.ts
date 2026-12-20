@@ -239,7 +239,7 @@ try {
     `/api/v3/users/${encodeURIComponent(run.by.login)}/messages`,
     {
       body: {
-        text: `The restore you started from ${host}/${prefix} has ${ended.ok ? "finished" : "ended"}: ${ended.why}. What failed, by name, and the repositories the backup had public (private here until you publish each), are at GET /api/admin/restore.${joining}`,
+        text: `The restore you started from ${host}/${prefix} has ${ended.ok ? "finished" : "ended"}: ${ended.why}. What failed, by name, and the repositories the backup had public (private here until you publish each), are at GET /api/admin/restore. Scheduled workflows are off in each restored repository until its next push to its default branch, or until someone enables a workflow there.${joining}`,
       },
     },
   );

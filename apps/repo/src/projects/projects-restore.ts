@@ -309,7 +309,11 @@ async function rows(
   table: string,
   columns: readonly string[],
   page: readonly (readonly unknown[])[],
-): Promise<{ readonly staged: number }> {
+): Promise<{
+  readonly staged: number;
+  /** People or repositories, by a login or name the page gives, that aren't here (#475). */
+  readonly unfound?: number | undefined;
+}> {
   const { sql } = storage;
   const to = restoringOf(sql, id);
   if (!to.tables.includes(table))
@@ -341,9 +345,13 @@ async function rows(
     const named = await port.logins([...new Set(all.values())]);
     return storage.transactionSync(() => {
       let staged = 0;
+      let unfound = 0;
       for (const { source, login } of asked) {
         const target = all.get(login);
-        if (target === undefined) continue;
+        if (target === undefined) {
+          unfound++;
+          continue;
+        }
         ProjectsRestoreSql.putPerson(sql, {
           source,
           target,
@@ -352,7 +360,7 @@ async function rows(
         });
         staged++;
       }
-      return { staged };
+      return { staged, unfound };
     });
   }
   if (table === REPOSITORIES) {
@@ -371,10 +379,14 @@ async function rows(
     const found = await reposByNames(directory, asked);
     return storage.transactionSync(() => {
       let staged = 0;
+      let unfound = 0;
       asked.forEach((a, i) => {
         const repo = found[i];
         // An old name's repository isn't the one restored under it.
-        if (repo === undefined || repo.redirected) return;
+        if (repo === undefined || repo.redirected) {
+          unfound++;
+          return;
+        }
         ProjectsRestoreSql.putRepo(sql, {
           source: a.source,
           target: repo.id,
@@ -382,7 +394,7 @@ async function rows(
         });
         staged++;
       });
-      return { staged };
+      return { staged, unfound };
     });
   }
   return storage.transactionSync(() => {

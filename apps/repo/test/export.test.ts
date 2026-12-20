@@ -1478,7 +1478,7 @@ describe("restore", () => {
     for (const t of m.tables) {
       const p = pages.get(t.name);
       if (p === undefined || p.rows.length === 0) continue;
-      await body(
+      const answer = await body(
         await restore(
           dst.name,
           "POST",
@@ -1489,7 +1489,23 @@ describe("restore", () => {
           },
         ),
       );
+      // Everyone it names by a login is here: none is the ghost for want of an account.
+      if (t.name === "people") expect(answer).toMatchObject({ unfound: 0 });
     }
+    // One named by a login nobody here has: said, so the restore can tell its operator (#475).
+    const peoplePage = pages.get("people");
+    expect(
+      await body(
+        await restore(dst.name, "POST", `/${id}/tables/people`, {
+          columns: peoplePage?.columns ?? [],
+          rows: [
+            (peoplePage?.columns ?? []).map((c) =>
+              c === "id" ? 990_001 : c === "login" ? "nobody-here" : null,
+            ),
+          ],
+        }),
+      ),
+    ).toEqual({ staged: 1, unfound: 1 });
     // An object whole, at a path the export lists; no other path.
     const pack = new TextEncoder().encode("PACK");
     expect(
