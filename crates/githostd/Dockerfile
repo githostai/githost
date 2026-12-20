@@ -137,15 +137,15 @@ ARG CLAUDE_CODE
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE} && npm cache clean --force
 
 # A devcontainer base (Microsoft's `mcr.microsoft.com/devcontainers/{base,typescript-node,python,rust,
-# go}`) with githost's layer: githostd, Claude Code, githost's plugin, gh and its wrapper, tini and
-# the trust script. A codespace whose devcontainer.json names one of these bases starts on it
-# (program projects/runner/notebooks/devcontainer.md). The base's own `vscode` user (uid 1000, sudo)
+# go}`) with githost's layer: githost-runner, Claude Code, githost's plugin, gh and its wrapper, the
+# sshd `gh codespace ssh` lands in, tini and the trust script. A codespace whose devcontainer.json names
+# one of these bases starts on it (lib's devcontainer.ts BASE_IMAGES). The base's own `vscode` user (uid 1000, sudo)
 # is the agent, as its `remoteUser`; where a base names its uid 1000 otherwise (typescript-node's
 # `node`), it's renamed, so every base has one layout: `vscode`, HOME /home/vscode. No browsers: they're our own image's, too large for every base.
 FROM ${BASE} AS devcontainer
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git socat sudo tini \
+ && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-server socat sudo tini \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
@@ -156,19 +156,23 @@ RUN apt-get update \
       old="$(id -nu 1000)" && usermod -l vscode -d /home/vscode -m "$old" && groupmod -n vscode "$old"; \
     fi \
  && echo 'vscode ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/githost-vscode && chmod 0440 /etc/sudoers.d/githost-vscode \
- && test "$(id -u vscode)" = 1000
+ && test "$(id -u vscode)" = 1000 \
+ && usermod -p '*' vscode && rm -f /etc/ssh/ssh_host_*
+# As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
+COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
+RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
 COPY --from=claude /usr/local/lib/node_modules/@anthropic-ai/claude-code /opt/githost/claude-code
 RUN ln -sf /opt/githost/claude-code/bin/claude.exe /usr/local/bin/claude && claude --version
-COPY --from=build /src/target/release/githostd /usr/local/bin/githostd
+COPY --from=build /src/target/release/githost-runner /usr/local/bin/githost-runner
 COPY plugins/githost /opt/githost/plugin
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
-# githostd's glibc is the base's: a symbol it lacks fails the build here, not the codespace's start.
-RUN ! ldd /usr/local/bin/githostd 2>&1 | grep 'not found'
+# githost-runner's glibc is the base's: a symbol it lacks fails the build here, not the codespace's start.
+RUN ! ldd /usr/local/bin/githost-runner 2>&1 | grep 'not found'
 USER vscode
 ENV HOME=/home/vscode USER=vscode LOGNAME=vscode SHELL=/bin/bash LANG=C.UTF-8 GITHOSTD_PLUGIN_DIR=/opt/githost/plugin
 WORKDIR /home/vscode
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githostd", "container"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 CMD []
 
 # What's built without a target is everyone's.
