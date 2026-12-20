@@ -2,6 +2,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type * as Ci from "../src/ci/ci.ts";
+import { forwardCache } from "../src/ci/ci-service-client.ts";
 import { handleRepoService } from "../src/service.ts";
 import {
   personSeal,
@@ -82,9 +83,25 @@ describe("the dependency cache", () => {
     const got = await door("/" + String(up.cacheId), "GET");
     expect(got.status).toBe(200);
     expect(await got.text()).toBe("hello");
-    // Or a part of it, to its end at most.
+    // Or a part of it, to its end at most, as api passes the ask on.
     const range = (bytes: string) =>
-      door("/" + String(up.cacheId), "GET", undefined, { range: bytes });
+      forwardCache(
+        {
+          RepoService: {
+            fetch: (url, init) =>
+              handleRepoService(new Request(url, init), env, {}),
+          },
+          token: r.seal,
+        },
+        w.repoId,
+        Number(r.path.split("/").at(-1)),
+        [String(up.cacheId)],
+        {
+          method: "GET",
+          headers: new Headers({ range: bytes }),
+          body: null,
+        },
+      );
     for (const [asked, has, of] of [
       ["bytes=1-3", "ell", "bytes 1-3/5"],
       ["bytes=3-99", "lo", "bytes 3-4/5"],
