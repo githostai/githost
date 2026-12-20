@@ -211,8 +211,8 @@ export async function overlap(t: Helpers) {
         JSON.stringify(e).includes("src/geo.ts"),
         `feed row: ${JSON.stringify(e).slice(0, 300)}`,
       );
-      // Its feed row is written in the push's transaction, where a notice would have been put:
-      // by now any would be on its way, and none is (platform-lead, 2026-12-17).
+      // Its feed row is written in the push's transaction, where a notice would have been put: by
+      // now any would be on its way, and none is.
       for (const a of [pia, quin]) {
         const told = await overlapThreads(a);
         eq(
@@ -262,7 +262,7 @@ export async function overlap(t: Helpers) {
   );
 
   await check(
-    "overlap: the pull request's \"Other branches changing these files\" (the old page bundle's part) is GET …/overlaps?ref=<its head>",
+    'overlap: the pull request\'s "Other branches changing these files" is GET …/overlaps?ref=<its head>',
     async () => {
       const rows = await ok<Hit[]>("GET", `${V}/overlaps?ref=pia/fix`, as(pia));
       eq(
@@ -306,9 +306,8 @@ export async function overlap(t: Helpers) {
           .join("\n"),
         "bot/fix compared with main",
       );
-      // The same push as receive-pack requests made here (the gateway's subrequest counter this once
-      // read, +0 with overlap, is retired with it): a new branch at
-      // quin's tip (paths against main: overlaps) and one at main's (no paths), each an empty pack.
+      // The same push as receive-pack requests made here: a new branch at quin's tip (paths against
+      // main: overlaps) and one at main's (no paths), each an empty pack.
       const push = async (ref: string, oid: string) => {
         const pkt = (l: string) =>
           (l.length + 4).toString(16).padStart(4, "0") + l;
@@ -529,7 +528,6 @@ export async function overlap(t: Helpers) {
         (l) => l.length === 0,
         "st/base's overlaps leave out the pull request into it",
       );
-      // (The pull request page's own list, a gateway bundle, was this same read.)
     },
   );
 

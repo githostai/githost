@@ -217,14 +217,14 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent hands some on to one it made",
-      // Counted by cause, at its costliest run on main (2026-12-20): 230 R / 64 W. budget/told ×3
-      // (62 / 24), replication/deliver ×3 (49 / 10), stream/deliver ×3 (33 / 12), PUT
-      // /budget/children/:id (24 / 9), POST /budget/land ×2 (25 / 7), alarms ×3 (14 / 1). Each was ×2
-      // when 59 was set; which account the third telling and delivery are for isn't checked yet.
+      // Counted by cause, at its costliest run on main (2026-12-20): 230 R / 64 W, with budget/told,
+      // replication/deliver and stream/deliver ×3 each. Two are this act's: its budget's telling and the
+      // one given. The third was the act before it, a telling sent again 5 s later and charged to this
+      // window, until the suite drained each run's queues before and after (rows.ts actionsDrained).
       // A cold wake of the account reads its newest close and the days still open (ledger-sql.ts booksOf):
       // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
       // cold. Closed days aren't read, however many (githost/githost#357).
-      rows: { read: 220 + 55, written: 72 },
+      rows: { read: 220 + 55, written: 59 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
         budget += 1;

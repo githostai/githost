@@ -1344,7 +1344,7 @@ describe("replication: notifications", () => {
         script.answer = throwing(503);
         await flush(access);
         const failed = sent.length;
-        // As a version whose items this one no longer has left it.
+        // Items this code can't read.
         for (const n of unread)
           sql.exec(
             "UPDATE stream_held SET item = json_set(item, '$.type', 'inbox/gone') WHERE json_extract(item, '$.watch.watchId') = ?",

@@ -8,10 +8,9 @@
 //
 // A branch that diverged from its parent's gets a merge commit, as GitHub's merge-upstream API
 // does (merge_type "merge"); main answers 409 there instead. The port follows GitHub, since the
-// merge commit is checked as a push of it would be (below), so it brings nothing a push couldn't
-// (platform-lead, 2026-12-15).
+// merge commit is checked as a push of it would be (below), so it brings nothing a push couldn't.
 //
-// A branch the fork doesn't have is created at the parent's tip, as main did and a push of it
+// A branch the fork doesn't have is created at the parent's tip, as a push of it
 // would: there's nothing to merge, so a fork that isn't public stores what the branch reaches
 // beyond its default branch through the engine's adopt instead.
 //

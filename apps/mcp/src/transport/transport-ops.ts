@@ -88,7 +88,7 @@ function limited(id: RpcId | null, retryAfter: number): Response {
   return r;
 }
 
-/** The meter auth charges on a verify: the tool calls and listings, as the gateway's limited() did. */
+/** The meter auth charges on a verify: the tool calls and listings. */
 function meterOf(rpc: RpcRequest): Meter | null {
   if (rpc.method === "tools/list")
     return { resource: "core", cost: 1, write: false, conditional: false };
@@ -288,7 +288,7 @@ class Reverified extends Error {
  * with less than FRESH_MS left is re-verified before the call; either way a tool call re-verifies
  * at most once (1 subrequest), whatever its Domains' latency. A second refusal is thrown. A `grant-pending` refusal waits out its Retry-After
  * (capped at MAX_PENDING_WAIT_S) and retries once with the same seal, never re-verifying: the
- * seal is current, its home is behind (platform-lead, 2026-12-14). A second one is thrown.
+ * seal is current, its home is behind. A second one is thrown.
  */
 function toolContext(call: McpCall, tool: Tool): ToolContext {
   let seal = call.caller.seal;

@@ -3,7 +3,7 @@
 // (/api/repos/:r/export/…) call RepoService's /export with S(api, export) on the caller's seal;
 // RepoService asks this Domain for the manifest and the rows, and streams R2's objects itself.
 //
-// The snapshot is main's (apps/gateway/src/repo/export.ts): at the start, each exported table's
+// The snapshot: at the start, each exported table's
 // highest rowid is its moment, and triggers save a row's first change since into `_x_o_<table>`, so
 // a page is the live rows up to the moment with each changed one's saved copy in its place. Writes
 // never wait for an export. A table without rowids is copied whole at the start instead.

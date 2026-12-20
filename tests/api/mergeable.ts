@@ -1,8 +1,7 @@
 // Mergeability and size kept current on write (docs/api/pulls.md "GET /api/v3/repos/:owner/:repo/pulls/:number"),
-// end to end on serve:system: a pull request's `mergeable` and size are null until githost has checked, then
-// have their values after its head moves, a base push that makes it conflict makes it "dirty", and a base
-// with more open pull requests than one page has every one checked again. (The old gateway's bound on the
-// queue's page invocations read its audit log; serve:system has none, so that bound is retired.)
+// end to end on serve:system: a pull request's `mergeable` and size are null until githost has checked, then have
+// their values after its head moves, a base push that makes it conflict makes it "dirty", and a base with more
+// open pull requests than one page has every one checked again.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Helpers } from "./types.ts";

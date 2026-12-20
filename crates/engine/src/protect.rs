@@ -250,7 +250,7 @@ mod tests {
         assert!(check(db, "refs/heads/main", base, ff, &mut 0).is_none(), "no budget: unchecked");
     }
 
-    /// The check as it was before the bounded walk (0b856e5): the merge scan hid `old`.
+    /// The check done the plain way, to compare the bounded walk with: the merge scan hides `old`.
     fn reference(db: Both<'_>, old: ObjectId, new: ObjectId) -> (bool, Option<bool>) {
         let forced = !gix::traverse::commit::Simple::new([new], db).take(ANCESTRY_CAP).any(|i| i.is_ok_and(|i| i.id == old));
         let mut merges = Some(false);

@@ -1,6 +1,5 @@
-// `pnpm code:seed <workdir>`: seed a running githost (BASE, ACCEPTANCE_TOKEN) with the states the
-// code pages show, through the acceptance interface and git alone, so it runs the same against
-// main's `acceptance:serve` and the target's `serve:system` (port-review compares the two).
+// `pnpm code:seed <workdir>`: seed a running githost (BASE, ACCEPTANCE_TOKEN) with the states the code
+// pages show, through the acceptance interface and git alone, so it runs against any `serve:system`.
 //
 // What it makes, all in `acceptance/atlas` unless named:
 //   - agents builder-1 (writes atlas) and reader-1 (reads it), their tokens in <workdir>/seed.json;

@@ -1,7 +1,7 @@
 // EngineService's pack routes: the streams and the
 // storage calls repo makes outside any repository's Container. Each verifies its pack grant first
-// (grants.ts), then touches only what the grant names. Copied from the gateway's git.ts
-// (streamPacks) and internal.ts (delete, list), minus the side-band framing, which git does now.
+// (grants.ts), then touches only what the grant names. The
+// side-band framing is git's.
 // An engine-built fetch pack never passes here: the engine streams it as it writes it.
 //
 // Calls, each fixed: concat ≤ MAX_CONCAT_GETS R2 gets, and with a tail 1 EngineDomain call; delete
@@ -368,10 +368,10 @@ async function concat(
 }
 
 /**
- * `keys`' entries under one header and trailer (the gateway's streamPacks, unframed): a header with
+ * `keys`' entries under one header and trailer, unframed: a header with
  * their summed count, a tail's entries if there is one, each pack's entries (its own header and
  * trailer left out), then a trailer hashed as the bytes pass. Each 1 MiB slice is hashed natively (crypto.DigestStream), never in
- * wasm, which cost the gateway 2.1 s a GiB; this costs 1.3 s (engine.ts STREAM_CPU_MS_PER_GIB), and
+ * wasm, which costs 2.1 s a GiB; this costs 1.3 s (engine.ts STREAM_CPU_MS_PER_GIB), and
  * repo keeps the packs' bytes under MAX_STREAM_BYTES, so the stream fits the Worker's CPU limit.
  */
 function concatenated(

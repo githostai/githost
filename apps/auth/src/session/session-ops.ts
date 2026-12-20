@@ -799,32 +799,6 @@ function recordNow(context: Account.Context): void {
 }
 
 /**
- * POST /session/retell, at the agent: its owner (auth `retell`, for the owner) asks it to tell its
- * home what the listing keeps of it, as it stands: its run, its spend, its goal, its chosen model and
- * effort, its machine and any stop, on its stream; or,
- * retired, that it is and since when, which takes it off the list. No call here.
- */
-function retell(access: Account.ContextAccess): void {
-  const { context } = access;
-  const { accountId, type, ownerId, retiredAt } = context.entity;
-  if (type !== "Bot") throw notFound();
-  requireActingFor(access, ownerId);
-  context.storage.transactionSync(() => {
-    if (retiredAt !== null) {
-      StreamOps.record(
-        context,
-        { type: "account/retired", accountId },
-        retiredAt,
-      );
-      StreamOps.schedulePending(context, Date.now());
-      return;
-    }
-    tellListing(context, Date.now());
-    AgentsOps.retellStop(context, Date.now());
-  });
-}
-
-/**
  * What the owner's listing keeps of a live agent, told its home as it stands: its run, its spend, its
  * chosen model and effort, its goal and its machine. In a transaction.
  */
@@ -1766,6 +1740,7 @@ async function startAs(
     const pruned = SessionSql.prune(sql, accountId);
     MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
     GoalSql.forgetRests(sql, accountId, pruned.ids);
+    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
     if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
     const lifted = StopOps.lift(context, ref.id);
     if (lifted) AgentsOps.bumpGrantVersion(context, now);
@@ -4300,7 +4275,7 @@ function recordMachine(
 /**
  * Tell the agent's home its machine where it changed (account/machine): the listing row's copy, which
  * GitHub's codespace lists read (docs/contributing/runners.md). What was told last is kept, so each change is told
- * once whichever write made it; `again` tells it as it stands (the owner's retell). Call it in the
+ * once whichever write made it; `again` tells it as it stands (its stream started over). Call it in the
  * transaction of the change.
  */
 function tellMachine(
@@ -7139,6 +7114,7 @@ async function beginOnMachine(
     const pruned = SessionSql.prune(sql, accountId);
     MachineSql.deleteSessionMachines(sql, accountId, pruned.ids);
     GoalSql.forgetRests(sql, accountId, pruned.ids);
+    SessionSql.forgetTurnMarks(sql, accountId, pruned.ids);
     if (pruned.ids.length > 0) TranscriptOps.scheduleAfterChange(context);
     recompact(context);
     return { session: ref.id, again: false };
@@ -7211,7 +7187,6 @@ export {
   parseWakeCheckBody,
   putListed,
   relist,
-  retell,
   sessionHeard,
   parseRemoveBody,
   removeFolder,

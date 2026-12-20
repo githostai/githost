@@ -12,10 +12,10 @@
 //   http://api.github.localhost/graphql…  → /api/graphql…
 //   http://api.github.localhost/<path>    → /api/v3/<path>
 //   http://github.localhost/<path>        → /<path>
-// This is only a path rewrite to the same gateway, over a service binding (on the split system,
-// /api/* goes to api and the rest to web, as Miniflare's routes send them from the port). Production has no such
-// Worker: there gh runs with GH_HOST=<host> and reaches https://<host>/api/v3 and /api/graphql,
-// which the gateway serves directly; nothing in the gateway knows about this mapping.
+// This is only a path rewrite, over service bindings: /api/* goes to api and the rest to web, as
+// Miniflare's routes send them from the port. Production has no such Worker: there gh runs with
+// GH_HOST=<host> and reaches https://<host>/api/v3 and /api/graphql, which api serves directly;
+// nothing in the Workers knows about this mapping.
 //
 // ghLocalWorker (scripts/workers.ts) turns this file into the Worker's module by stripping its types (node:module), so it
 // imports nothing.
@@ -25,9 +25,9 @@ interface Fetcher {
 }
 
 /**
- * The Worker that takes the port's requests, and on the split system api and auth, by service
- * binding: a binding skips Miniflare's routes, so each Worker an apex route reaches is named here.
- * AUTH_PATTERNS is auth's apex patterns (routes.ts PUBLIC_PATTERNS), as JSON.
+ * The Worker that takes the port's requests, and api and auth, by service binding: a binding skips Miniflare's
+ * routes, so each Worker an apex route reaches is named here. AUTH_PATTERNS is auth's apex patterns (routes.ts
+ * PUBLIC_PATTERNS), as JSON.
  */
 interface Env {
   GATEWAY: Fetcher;
@@ -73,7 +73,7 @@ function bindingOf(path: string, env: Env): Fetcher {
 
 const GH_LOCAL = "github.localhost";
 
-/** The gateway's path for a request to gh's local hosts, or undefined to refuse it. */
+/** The path githost serves for a request to gh's local hosts, or undefined to refuse it. */
 export function ghLocalPath(url: string): string | undefined {
   let u: URL;
   try {

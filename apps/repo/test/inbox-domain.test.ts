@@ -1774,7 +1774,7 @@ describe("the Inbox's edge", () => {
     );
   });
 
-  it("names a read marker as main did: slashes and up to 300 characters, never a control character", async () => {
+  it("names a read marker with slashes and up to 300 characters, never a control character", async () => {
     const name = await fresh("stranger");
     const mark = (thing: string, at: number) =>
       call(
@@ -3938,7 +3938,7 @@ describe("involved: what a delivery's item makes searchable", () => {
   it("keeps what an item is called and not its text, and forgets it after 152 days", async () => {
     const name = inboxName("person");
     const start = CLOCK;
-    // A sender from before this sends the text too: it isn't kept.
+    // Text a sender adds isn't kept.
     const long = {
       ...involved("Long report", start),
       key: "8",
@@ -7402,7 +7402,7 @@ describe("what an agent's line says changed", () => {
     expect(await hear(name)).toEqual([]);
   });
 
-  it("repeats rather than loses what was still settling on a slot from before it kept what it said", async () => {
+  it("repeats rather than loses what was still settling on a slot with nothing kept of what it said", async () => {
     const name = await fresh("agent");
     const [assigned, one] = await told((access) => {
       const n = issue(access);

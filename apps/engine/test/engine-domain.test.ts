@@ -21,7 +21,6 @@ import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import { builtWorker } from "./built-worker.ts";
-import { rootsMixed } from "./roots-mixed.ts";
 import {
   engineInbound,
   type EngineSecrets,
@@ -762,13 +761,18 @@ void describe("engine clients", () => {
     // The Repo puts a job's roots beside its packs, one oid a line; EngineDomain streams them in.
     const rootsKey = `${REPO}/1700000000003-scan.roots`;
     await bucket.put(`packs/${rootsKey}`, `${tip2}\n`);
+    const sent = {
+      key: rootsKey,
+      count: 1,
+      delta: { base: 1, visible: [], kept: [], removed: [] },
+    };
     const scan = await client("startJob", {
       grant: job,
       scope,
       objects: 0,
       bytes: 0,
       job_id: "scan-1",
-      job: { kind: "scan", ...SPLIT, rootsKey },
+      job: { kind: "scan", ...SPLIT, roots: sent },
     });
     assert.equal(scan.status, 200, await scan.clone().text());
     assert.deepEqual(record(await scan.json()), {
@@ -781,30 +785,8 @@ void describe("engine clients", () => {
     const sr = record(scanned.result);
     assert.equal(sr.ok, true, JSON.stringify(sr));
     assert.equal(record(sr.value).missing, 0);
-    // It says what it was given: a Repo from before the roots log sends the whole list, uncounted.
+    // It says what it was given: the object, its count and its delta, said back.
     assert.deepEqual(scanned.roots, {
-      key: rootsKey,
-      count: null,
-      digest: await rootsDigest({ key: rootsKey }),
-    });
-    // From a Repo that sends the roots log: the object, its count and its delta, said back.
-    const sent = {
-      key: rootsKey,
-      count: 1,
-      delta: { base: 1, visible: [], kept: [], removed: [] },
-    };
-    const counted = await client("startJob", {
-      grant: job,
-      scope,
-      objects: 0,
-      bytes: 0,
-      job_id: "scan-2",
-      job: { kind: "scan", ...SPLIT, roots: sent },
-    });
-    assert.equal(counted.status, 200, await counted.clone().text());
-    const scanned2 = await report("scan-2");
-    assert.equal(record(scanned2.result).ok, true, JSON.stringify(scanned2));
-    assert.deepEqual(scanned2.roots, {
       key: rootsKey,
       count: 1,
       digest: await rootsDigest(sent),
@@ -815,29 +797,13 @@ void describe("engine clients", () => {
       scope,
       objects: 0,
       bytes: 0,
-      job_id: "scan-3",
+      job_id: "scan-2",
       job: { kind: "scan", ...SPLIT, roots: { key: rootsKey, count: 2 } },
     });
     assert.equal(miscounted.status, 200, await miscounted.clone().text());
-    const short = record((await report("scan-3")).result);
+    const short = record((await report("scan-2")).result);
     assert.equal(short.ok, false);
     assert.match(String(short.error), /gives 1 roots, not the 2/);
-    // Named twice, the job is refused.
-    const twice = await client("startJob", {
-      grant: job,
-      scope,
-      objects: 0,
-      bytes: 0,
-      job_id: "scan-4",
-      job: {
-        kind: "scan",
-        ...SPLIT,
-        rootsKey,
-        roots: { key: rootsKey, count: 1 },
-      },
-    });
-    assert.equal(twice.status, 400);
-
     // What holds a commit, for removing it: the same roots, and the commit in the job.
     const reaches = (id: string, commit: string): Promise<Response> =>
       client("startJob", {
@@ -1120,7 +1086,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "nope",
-      job: { kind: "scan", ...SPLIT, rootsKey },
+      job: { kind: "scan", ...SPLIT, roots: sent },
     });
     await assertGrantRefused(refused);
     const elsewhere = await client("startJob", {
@@ -1132,7 +1098,7 @@ void describe("engine clients", () => {
       job: {
         kind: "scan",
         ...SPLIT,
-        rootsKey: "r999/1700000000003-scan.roots",
+        roots: { key: "r999/1700000000003-scan.roots", count: 1 },
       },
     });
     assert.ok(
@@ -1150,7 +1116,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-bad",
-      job: { kind: "scan", ...SPLIT, rootsKey: badRoots },
+      job: { kind: "scan", ...SPLIT, roots: { key: badRoots, count: 1 } },
     });
     assert.equal(bad.status, 200, await bad.clone().text());
     const failed = record((await report("scan-bad")).result);
@@ -1864,16 +1830,3 @@ void describe("engine clients", () => {
     await assertGrantRefused(reading);
   });
 });
-
-// The roots log's mixed versions (roots-mixed.ts), on this engine; scripts/roots-mixed.ts runs the
-// same cases on the engine live before the roots log.
-rootsMixed(
-  {
-    client: (c, head, body) => client(c, head, body ?? null),
-    grant,
-    git,
-    mf: () => mf,
-    tmp,
-  },
-  "this",
-);

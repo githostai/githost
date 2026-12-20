@@ -429,7 +429,7 @@ function pickedOf(
 }
 
 /**
- * The runner a start that names none goes to (the gateway's pick): an online one with room, the one
+ * The runner a start that names none goes to: an online one with room, the one
  * with the most room, then the most recently seen; else the most recently seen, online or not, full
  * or not, because its queue holds the start until it has a place. Ties go to the lower id. Only an
  * owner with no runner gets none.

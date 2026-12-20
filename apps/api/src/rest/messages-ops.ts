@@ -1,4 +1,4 @@
-// A message to another account over REST (docs/api/mcp.md, "Messages"; the gateway's
+// A message to another account over REST (docs/api/mcp.md, "Messages";
 // POST /users/:login/messages): your words to anyone,
 // delivered whole to their Inbox as a line with reason `message`.
 //

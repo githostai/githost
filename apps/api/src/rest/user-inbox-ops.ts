@@ -1,5 +1,4 @@
-// The caller's own Inbox at main's /user paths (the gateway's api/v3-push.ts, api/v3-mutes.ts,
-// api/v3-watches.ts and events/notifications.ts putMark; docs/api/push.md):
+// The caller's own Inbox at /user paths (docs/api/push.md):
 // - `GET /user/push`: whether this instance pushes, and the key a browser subscribes with (no call);
 // - `GET|POST /user/push/devices`, `PATCH|DELETE /user/push/devices/:id`,
 //   `POST /user/push/devices/:id/test`: the caller's push devices (@githost/rest/push);

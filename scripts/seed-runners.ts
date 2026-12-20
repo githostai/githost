@@ -9,9 +9,9 @@
 //   planner: starting (its start job not yet taken).
 //   builder-7's plugin reports what each turn of its live session used (docs/api/runners.md "Usage").
 //
-// The system has no dev clock, so what the host records reads "just now"; the transcripts' own
-// timestamps tell the story's hours. Each part is a step: one that fails warns on stderr and the
-// rest go on; a seed step never aborts the shoot.
+// githost has no clock of its own to set, so what the host records reads "just now"; the transcripts' own
+// timestamps tell the story's hours. Each part is a step: one that fails warns on stderr and the rest go
+// on; a seed step never aborts the shoot.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

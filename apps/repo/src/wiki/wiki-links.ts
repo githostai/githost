@@ -1,4 +1,4 @@
-// A wiki's pages by name, as GitHub addresses them (product-head, program#395): a page is a Markdown
+// A wiki's pages by name, as GitHub addresses them: a page is a Markdown
 // file, named by the file's name without `.md` (`product/Product-Status.md` is `Product-Status`),
 // wherever its folder. Its title is the name with hyphens read as spaces. `Home` is the front page;
 // `_Sidebar.md` and `_Footer.md` are the wiki's own, never listed as pages.

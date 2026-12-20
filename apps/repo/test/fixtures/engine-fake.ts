@@ -153,7 +153,7 @@ async function attest(req: JobRequest): Promise<void> {
   if (job.kind === "scan" || job.kind === "rewrite" || job.kind === "check")
     attested.set(req.job_id, {
       key: job.roots.key,
-      count: job.roots.count ?? null,
+      count: job.roots.count,
       digest: await rootsDigest(job.roots),
     });
 }

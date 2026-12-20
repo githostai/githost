@@ -6,7 +6,6 @@ import type * as Account from "../account/account.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Agents from "./agents.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
-import * as AgentsRetellOps from "./agents-retell-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
 
 /** One step of a member's leaving: a page of the organization's agents. */
@@ -35,19 +34,9 @@ type AgentsMessage =
   | AgentsMemberLeftMessage
   | AgentsOwnerDemotedMessage
   | Agents.MadeMessage
-  | AgentsRepathMessage
-  | AgentsRetellOps.RetellMessage;
+  | AgentsRepathMessage;
 
 const agentsPolicies: Queue.Policies<AgentsMessage> = {
-  "agents/retell": {
-    kind: "must-not-be-lost",
-    why: "Queued once, at the owner's wake after agents/0013 and 0014: nothing else has an agent at rest tell its home its run and spend, or that it retired long ago. One call per agent, RETELL_PAGE a message; AgentsRetell keeps the cursor, and the receiver queues its own successor. An agent that can't answer now gets a message of its own, which throws until it does; asking again is harmless.",
-    cost: AgentsRetellOps.RETELL_PAGE,
-    // A page of RETELL_PAGE (8): measured at 14 read and 3 written where each refused, being gone
-    // (agents-making-agents.test.ts). One that can't answer now gets a message of its own, 2 rows with
-    // the queue's index, so a page where none answers writes about 19.
-    rows: { read: 40, written: 24 },
-  },
   "agents/member-left": {
     kind: "must-not-be-lost",
     why: "Queued with the leaving's row: nothing else ends the tokens a departed member made for the organization's agents. MemberLeft keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
@@ -93,9 +82,6 @@ async function receiveAgentsMessage(
       return;
     case "agents/made":
       await AgentsLeftOps.askMade(access.context, message);
-      return;
-    case "agents/retell":
-      await AgentsRetellOps.retell(access.context, message);
       return;
     case "agents/repath": {
       const { sql } = access.context;

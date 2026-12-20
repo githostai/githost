@@ -280,7 +280,7 @@ async function routePulls(
       const parsed = PullsParse.parsePullOpen(await readBody(request));
       const acting = await writerOrJob(access, "pulls:write");
       // A head in another repository must be in this one's fork network, readable by the author,
-      // and its branch there must exist at the oid given (main's check): the head says so (1).
+      // and its branch there must exist at the oid given: the head says so (1).
       const asked = parsed.create.head;
       const head =
         asked.repoId === repoId
@@ -558,7 +558,7 @@ async function routePulls(
         PullsSql.selectRow(sql, number()) ??
         notFound("pull request " + String(number()) + " not found");
       // Who may: whoever may push to the head branch; for a proposal (refs/for), which has none,
-      // its author or whoever may review into its base (main's applySuggestions).
+      // its author or whoever may review into its base.
       const answer =
         pull.topic === null
           ? await can(access, "contents:write", {

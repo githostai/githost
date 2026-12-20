@@ -1,4 +1,4 @@
-// The dependency cache's runner door in RepoService (the gateway's ci/cache.ts cacheInternal): the
+// The dependency cache's runner door in RepoService: the
 // R2 calls around each of the Repo's decisions (ci-caches-ops.ts), since RepoService holds the
 // packs bucket. Under the runner's claims, passed on as they came; the Repo checks them and that the
 // job is running. A job in a machine of its own calls the same under `/ci/:repoId/running/:jobId`

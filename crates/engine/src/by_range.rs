@@ -1,15 +1,14 @@
 //! A code read by id on a cold cache, answered by range (platform: a cold engine answers within
 //! seconds, whatever the repository's size).
 //!
-//! A file at a commit is a handful of objects: the commit, a tree per directory on its path, and
-//! the blob. With the repository's packs not in the cache, `View::of` downloaded every one of them
-//! before reading those few; here each object is read from R2 by range through its pack's stored
-//! index, deltas through ranged reads of their bases (ranged.rs `Store`), and nothing is filled.
-//! Only the reads that name a path at a commit and walk no history come here: `blob`, `blobs`
-//! and `contents` of a file, a page of `log`, `prefix` (commits by abbreviated ids: the packs'
-//! indexes and a few headers), and a `commit`'s page (its diff against its first parent, up to
-//! COMMIT_FILES files: on githost, 9.5 s to fill every pack for a diff of six). A directory's
-//! listing sizes every entry, and everything else walks history, so those fill (code.rs `handle`).
+//! A file at a commit is a handful of objects: the commit, a tree per directory on its path, and the blob. With the
+//! repository's packs not in the cache, `View::of` downloads every one of them before reading those few; here each
+//! object is read from R2 by range through its pack's stored index, deltas through ranged reads of their bases
+//! (ranged.rs `Store`), and nothing is filled. Only the reads that name a path at a commit and walk no history come
+//! here: `blob`, `blobs` and `contents` of a file, a page of `log`, `prefix` (commits by abbreviated ids: the packs'
+//! indexes and a few headers), and a `commit`'s page (its diff against its first parent, up to COMMIT_FILES files: on
+//! githost, 9.5 s to fill every pack for a diff of six). A directory's listing sizes every entry, and everything else
+//! walks history, so those fill (code.rs `handle`).
 //!
 //! The answers are code.rs's, word for word. Whatever this can't answer the same way (an object
 //! it couldn't find or read, a path written unusually) it leaves to the fill, which answers it.
@@ -230,9 +229,9 @@ fn paired(old: &Entries, new: &Entries) -> Vec<(Side, Side)> {
     by.into_values().collect()
 }
 
-/// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index, all
-/// of them, and the kinds of at most PREFIX_HEADERS read by range, a few gets. A cold engine
-/// answered a short id's page only after filling every pack: on llvm, a download of gigabytes.
+/// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index, all of them, and the
+/// kinds of at most PREFIX_HEADERS read by range, a few gets. Filling every pack first would be a download of
+/// gigabytes on llvm.
 fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
     crate::code::prefix_answer(
         o,
@@ -292,9 +291,9 @@ pub(crate) fn has_haves(body: &[u8]) -> bool {
 }
 
 /// A page of history (api.rs `log`), its commits read by range under the same caps: search's walk
-/// of a repository's history a page at a time (plat-git) filled the whole of it first, 40 s on
-/// llvm, and was then refused at the caps anyway. Commits lie together in a pack, newest first,
-/// so a page is a few gets read ahead.
+/// of a repository's history a page at a time filled the whole of it first, 40 s on llvm, and was
+/// then refused at the caps anyway. Commits lie together in a pack, newest first, so a page is a
+/// few gets read ahead.
 fn log(store: &Store, o: &Value) -> Res<Out> {
     let caps = Counted { store, started: std::time::Instant::now(), read: 0.into(), hit: None.into() };
     let page = api::log_page(&caps, store, o);

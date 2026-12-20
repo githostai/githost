@@ -450,13 +450,15 @@ fn reheaded(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_
 /// A small cover's one part, `<prefix>/0`, with the pack's total and trailer as a flight's last
 /// part carries them.
 fn store_part(cfg: &Cfg, prefix: &str, bytes: &[u8], total: u64, checksum: &ObjectId) -> Res<()> {
-    crate::gateway_http()
-        .put(format!("{}/internal/packs/{prefix}/0", cfg.gateway))
-        .header("x-githost-egress", &cfg.egress)
-        .header("x-githost-flight-total", &total.to_string())
-        .header("x-githost-flight-trailer", &checksum.to_string())
-        .send(bytes)?;
-    Ok(())
+    crate::checked::until_whole(|| {
+        let to = crate::gateway_http()
+            .post(format!("{}/internal/packs/{prefix}/0", cfg.gateway))
+            .header("x-githost-egress", &cfg.egress)
+            .header("x-githost-flight-total", &total.to_string())
+            .header("x-githost-flight-trailer", &checksum.to_string());
+        crate::checked::send_once(prefix, to, bytes.len() as u64, bytes)
+    })
+    .map(drop)
 }
 
 /// A cover's index, stored beside it at `<repo>/cover-<name>.idx`: required, since a rest can't be

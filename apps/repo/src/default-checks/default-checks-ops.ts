@@ -156,9 +156,9 @@ function keep(
 }
 
 /**
- * The row of a branch there's none for yet: a repository from before this aspect, a first push, or
- * another default branch. It starts from the checks already held, at the newest of the commits the
- * branch last pointed at whose checks have finished, and it turned when they did. Undefined: no tip.
+ * The row of a branch there's none for yet: a first push, or another default branch. It starts from the checks
+ * already held, at the newest of the commits the branch last pointed at whose checks have finished, and it turned
+ * when they did. Undefined: no tip.
  */
 function begun(context: Context): DefaultChecksSql.Row | undefined {
   const { sql, entity } = context;
@@ -208,7 +208,7 @@ function tipMoved(context: Context, now: number): void {
 /** A check or a status changed at `oid`. */
 function checksChanged(context: Context, oid: Repo.Oid, now: number): void {
   const was = DefaultChecksSql.select(context.sql);
-  // A repository from before this aspect: it starts from all it holds, this check too.
+  // No row yet: it starts from all it holds, this check too.
   if (was === undefined) {
     tipMoved(context, now);
     return;

@@ -99,8 +99,8 @@ export async function protection(t: Helpers, c: CollabRepo) {
   const { check, git, eq, bearer, remote } = t;
   const expect: Helpers["expect"] = t.expect;
   const { R, alice, walt, rita, work, api, keeper } = c;
-  // What the old suite did as the site administrator, the repository's admin does here: the site
-  // administrator has no role on acceptance's repositories, so a call with no `auth` is keeper's.
+  // The site administrator has no role on acceptance's repositories, so a call with no `auth` is keeper's, the
+  // repository's admin.
   const asKeeper = (
     path: string,
     o: CallOpts | undefined,
@@ -111,11 +111,10 @@ export async function protection(t: Helpers, c: CollabRepo) {
   const call: Helpers["call"] = (m, path, o) =>
     t.call(m, path, asKeeper(path, o));
   const ok: Helpers["ok"] = (m, path, o) => t.ok(m, path, asKeeper(path, o));
-  // The gateway's subrequest ceilings read its counter header; serve:system has none, so what's
-  // kept is that the call answered.
+  // That the call answered.
   const budget = (r: Resp, what: string) =>
     expect(r.status < 300, `${what}: ${r.status} ${r.text}`);
-  // main's rule as collab.ts sets it (what the old gateway's plain protected branch asked for).
+  // main's rule as collab.ts sets it.
   const mainRule = {
     required_pull_request_reviews: {
       required_approving_review_count: 1,
@@ -157,64 +156,61 @@ export async function protection(t: Helpers, c: CollabRepo) {
   const full = (p: string) => (p.startsWith("refs/") ? p : `refs/heads/${p}`);
   const fulls = (ps: string[]) => ps.map(full).sort();
 
-  await check(
-    "protection: main has the rule collab.ts set (the old gateway's migrated rule, minus its flag)",
-    async () => {
-      const r = await call<Protection>("GET", api("/branches/main/protection"));
-      eq(r.status, 200, `GET protection ${r.text}`);
-      budget(r, "GET protection");
-      const p = r.json;
-      const rv = p.required_pull_request_reviews;
-      eq(
-        [
-          full(p.pattern),
-          rv?.required_approving_review_count,
-          rv?.dismiss_stale_reviews,
-          rv?.require_last_push_approval,
-          p.enforce_admins.enabled,
-          p.allow_force_pushes.enabled,
-          p.allow_deletions.enabled,
-          p.required_status_checks ?? null,
-        ],
-        ["refs/heads/main", 1, true, false, true, false, false, null],
-        "main's rule",
-      );
-      eq(
-        (
-          await call("GET", api("/branches/main/protection"), {
-            auth: bearer(walt),
-          })
-        ).status,
-        403,
-        "writer reads protection settings",
-      );
-      eq(
-        (await call("GET", api("/branches/topic/protection"))).status,
-        404,
-        "unprotected branch",
-      );
-      // Anyone who can read the repository can ask which rules apply before pushing.
-      const rules = await ok<Rule[]>("GET", api("/rules/branches/main"), {
-        auth: bearer(rita),
-      });
-      eq(
-        rules.map((x) => x.type).sort(),
-        ["deletion", "non_fast_forward", "pull_request"],
-        "rules for main",
-      );
-      eq(
-        rules.find((x) => x.type === "pull_request")!.parameters
-          .required_approving_review_count,
-        1,
-        "pull_request rule",
-      );
-      eq(
-        await ok("GET", api("/rules/branches/topic"), { auth: bearer(rita) }),
-        [],
-        "no rules on topic",
-      );
-    },
-  );
+  await check("protection: main has the rule collab.ts set", async () => {
+    const r = await call<Protection>("GET", api("/branches/main/protection"));
+    eq(r.status, 200, `GET protection ${r.text}`);
+    budget(r, "GET protection");
+    const p = r.json;
+    const rv = p.required_pull_request_reviews;
+    eq(
+      [
+        full(p.pattern),
+        rv?.required_approving_review_count,
+        rv?.dismiss_stale_reviews,
+        rv?.require_last_push_approval,
+        p.enforce_admins.enabled,
+        p.allow_force_pushes.enabled,
+        p.allow_deletions.enabled,
+        p.required_status_checks ?? null,
+      ],
+      ["refs/heads/main", 1, true, false, true, false, false, null],
+      "main's rule",
+    );
+    eq(
+      (
+        await call("GET", api("/branches/main/protection"), {
+          auth: bearer(walt),
+        })
+      ).status,
+      403,
+      "writer reads protection settings",
+    );
+    eq(
+      (await call("GET", api("/branches/topic/protection"))).status,
+      404,
+      "unprotected branch",
+    );
+    // Anyone who can read the repository can ask which rules apply before pushing.
+    const rules = await ok<Rule[]>("GET", api("/rules/branches/main"), {
+      auth: bearer(rita),
+    });
+    eq(
+      rules.map((x) => x.type).sort(),
+      ["deletion", "non_fast_forward", "pull_request"],
+      "rules for main",
+    );
+    eq(
+      rules.find((x) => x.type === "pull_request")!.parameters
+        .required_approving_review_count,
+      1,
+      "pull_request rule",
+    );
+    eq(
+      await ok("GET", api("/rules/branches/topic"), { auth: bearer(rita) }),
+      [],
+      "no rules on topic",
+    );
+  });
 
   await check(
     "protection: PUT a GitHub rule on a pattern; it protects, applies to branches, and is GitHub-shaped under /api/v3",
@@ -464,7 +460,7 @@ export async function protection(t: Helpers, c: CollabRepo) {
   // ---- increment 2: one evaluator for merge, GET pull, mergeable_state and merge_blockers ----
   const { mk } = t;
   const pat = await mk("cpat");
-  // A writer by the administrator's direct grant (no invitation), as the old grants route did.
+  // A writer by the administrator's direct grant (no invitation).
   const grant = (who: Principal) =>
     t.ok(
       "PUT",
@@ -594,7 +590,7 @@ export async function protection(t: Helpers, c: CollabRepo) {
             auth: bearer(rita),
           })
         ).waiting_on;
-      // The old review index's row, rebuilt from what GitHub's shapes serve: the pull's waiting_on, and the
+      // What a list shows of the pull, from what GitHub's shapes serve: its waiting_on, and the
       // commit's combined status (failing first) for its checks. "gate/ci" is the rule's required one.
       const rowNow = async (): Promise<IndexRow> => {
         const s = await ok<{
@@ -1690,27 +1686,6 @@ export async function protection(t: Helpers, c: CollabRepo) {
           body: { state: "closed" },
         });
       await restoreMain();
-    },
-  );
-
-  await check(
-    "pulls: GET …/files?hl=1 on /api/v3 stays GitHub's (no hl tokens)",
-    async () => {
-      // Retired: ?hl=1's tokens were /api only (docs/api/pulls.md) and the system serves no /api
-      // pull routes; only what survives under GitHub's shape is kept.
-      const pr = await branchPr("hl1", "hl1.js");
-      expect(
-        (
-          await ok<PullFile[]>("GET", `${V3}/pulls/${pr.number}/files?hl=1`, {
-            auth: bearer(rita),
-          })
-        ).every((x) => !("hl" in x)),
-        "v3: no hl",
-      );
-      await ok("PATCH", api(`/pulls/${pr.number}`), {
-        auth: bearer(alice),
-        body: { state: "closed" },
-      });
     },
   );
 

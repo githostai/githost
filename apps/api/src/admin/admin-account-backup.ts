@@ -1,4 +1,4 @@
-// An administrator's reads and writes of one account, at main's paths, as scripts/backup.ts exports
+// An administrator's reads and writes of one account, as scripts/backup.ts exports
 // and restores accounts:
 // - `GET /api/admin/accounts/:name` → the account as a backup carries it: its profile, a person's
 //   rate caps and sign-in identities, an agent's owner, creator, grant, the ceiling a person
@@ -402,8 +402,8 @@ async function patchRateLimit(
   let caps: Caps | null = null;
   if (raw !== null) {
     if (!isRecord(raw)) return invalid("rate_limit must be an object or null");
-    // Main's names (docs/api/rate-limits.md), and the backup's (GET /admin/accounts/:login's
-    // rateLimit, sent back as it was read). Any other field is refused, as main did, so a cap
+    // The API's names (docs/api/rate-limits.md), and the backup's (GET /admin/accounts/:login's
+    // rateLimit, sent back as it was read). Any other field is refused, so a cap
     // misspelled is never silently the default.
     for (const name of Object.keys(raw))
       if (!Object.hasOwn(CAP_NAMES, name))

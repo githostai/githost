@@ -2,7 +2,6 @@
 // https URL of a JSON document naming the client and its redirect URIs; there's no registration
 // endpoint. The document is a stranger's, fetched from a URL a stranger names, so the fetch is one
 // request (no redirects followed, 16 KiB, 5 s), to a public address only, and cached per isolate.
-// Ported from the gateway's oauth/oauth.ts and hooks/target.ts.
 
 /** A client document's most bytes, and how long a fetch of one may take. */
 const DOC_MAX = 16 * 1024;

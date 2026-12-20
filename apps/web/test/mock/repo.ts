@@ -4666,7 +4666,6 @@ const TENANTS: Record<
           },
         ],
         total: { incidents: 2, agents: 2 },
-        filling: false,
       } satisfies Listing.Incidents);
     // ada's agents' counts and latest acts: builder-1 in 2 repositories, active an hour ago; of
     // them, her notes (which it writes) are hers, named, with more past the first.
@@ -5127,7 +5126,6 @@ function agentsHome(url: URL, org: boolean): Response {
           ]
         : [],
       total: org ? { incidents: 1, agents: 2 } : { incidents: 0, agents: 0 },
-      filling: false,
     },
     spend: {
       days: org ? days.map(() => 0) : days,
@@ -5136,7 +5134,6 @@ function agentsHome(url: URL, org: boolean): Response {
       unlimited: 0,
       since: Date.now() - 20 * 86_400_000,
       leads: [],
-      filling: false,
     },
   });
 }

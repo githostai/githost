@@ -1,5 +1,5 @@
-// The session-URL rule (src/provenance/session.ts) over the vectors the engine and the gateway also
-// run (tests/vectors/session-urls.json, crates/engine/src/session.rs).
+// The session-URL rule (src/provenance/session.ts) over the vectors the engine also
+// runs (tests/vectors/session-urls.json, crates/engine/src/session.rs).
 import { describe, expect, it } from "vitest";
 import { recordedSession, validateSession } from "../src/provenance/session.ts";
 import vectors from "../../../tests/vectors/session-urls.json";

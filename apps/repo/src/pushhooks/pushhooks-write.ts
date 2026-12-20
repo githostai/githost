@@ -1,4 +1,4 @@
-// Push hooks on the Repo's own writes (main's gateway pushhooks/write.ts): what a server-side write
+// Push hooks on the Repo's own writes: what a server-side write
 // is about to put on a branch (a commit through the contents API, MCP, the web or the record; a
 // merge; a sync from upstream; a ref deleted or restored through the API) is judged as a push of it
 // would be, by the same judge() over the engine's same change lists (crates/engine api.rs

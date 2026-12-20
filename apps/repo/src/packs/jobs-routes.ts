@@ -130,8 +130,8 @@ function rootsReadOf(v: unknown): RootsRead | undefined {
   const count: unknown = Reflect.get(v, "count");
   const digest: unknown = Reflect.get(v, "digest");
   return typeof key === "string" &&
-    (count === null ||
-      (typeof count === "number" && Number.isSafeInteger(count))) &&
+    typeof count === "number" &&
+    Number.isSafeInteger(count) &&
     typeof digest === "string"
     ? { key, count, digest }
     : undefined;

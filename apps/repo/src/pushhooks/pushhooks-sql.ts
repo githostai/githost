@@ -1,6 +1,5 @@
 // The push hooks' tables (migrations/pushhooks): the registration a push judges by, its runs, and
-// the day's registrations. Synchronous, called inside RepoDomain's transactions. Main's gateway
-// pushhooks/store.ts, for the tables that judging uses; the reactions' are this one's own.
+// the day's registrations. Synchronous, called inside RepoDomain's transactions.
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";

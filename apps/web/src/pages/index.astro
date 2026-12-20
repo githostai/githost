@@ -125,7 +125,6 @@ const answer = home.totals === null ? null : answerOf({ stops: totals?.stops ?? 
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
 const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
-const filling = totals?.stops.filling ?? [];
 ---
 <Layout title="Home" section="home">
   <div class="hm">
@@ -145,7 +144,6 @@ const filling = totals?.stops.filling ?? [];
     {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories' default branches pass" />}
     {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
-    {filling.length > 0 && <p class="hint">Still adding up {filling.join(", ")}'s agents, so there may be more here soon.</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
   {firstRun ? (

@@ -4,9 +4,9 @@
 //   included, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
 //   owned agent as "owner/name" with type "Bot", `[{name, id, type, revoked, createdAt}]`, by login.
-// A full page links the next (`Link: <…>; rel="next"`), as main's did. Administrators only: a person
-// on their own full credential (adminCaller) whom auth says is one (siteAdmin), so no token is ever
-// an administrator here.
+//   A full page links the next (`Link: <…>; rel="next"`). Administrators only: a person on their own
+//   full credential (adminCaller) whom auth says is one (siteAdmin), so no token is ever an
+//   administrator here.
 //
 // Subrequests: the caller's (the limiter, auth's verify on a miss: ≤ 2), auth's site-admin (1),
 // the page's D1 read (1).

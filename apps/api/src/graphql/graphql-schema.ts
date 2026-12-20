@@ -1,5 +1,5 @@
-// The static schema POST /api/graphql serves (graphql-ops.ts): main's (apps/gateway/src/api/graphql/
-// schema.ts), a subset of GitHub's in its names and shapes, sized to what gh sends (tests/gh/
+// The static schema POST /api/graphql serves (graphql-ops.ts): a subset
+// of GitHub's in its names and shapes, sized to what gh sends (tests/gh/
 // catalog.json). Fields githost has no data for (projects, issue types, sub-issues, reactions'
 // users) answer with GitHub's empty values, so gh's fixed queries validate and render.
 import { buildSchema } from "graphql";

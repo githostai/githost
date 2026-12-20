@@ -139,7 +139,7 @@ const TEXT_MATCH = "application/vnd.github.text-match+json";
 async function searchCode(call: RestCall): Promise<Response> {
   const p = call.url.searchParams;
   const q = p.get("q") ?? "";
-  // Each repository searched is charged, as main's did.
+  // Each repository searched is charged.
   const deps = await depsOf(call, { ...READ_METER, cost: Search.chargeOf(q) });
   return searched(
     call,
@@ -161,7 +161,7 @@ async function searchCode(call: RestCall): Promise<Response> {
 async function searchCommits(call: RestCall): Promise<Response> {
   const p = call.url.searchParams;
   const q = p.get("q") ?? "";
-  // Each repository searched is charged, as main's did.
+  // Each repository searched is charged.
   const deps = await depsOf(call, { ...READ_METER, cost: Search.chargeOf(q) });
   return searched(
     call,

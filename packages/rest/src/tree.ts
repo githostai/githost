@@ -1,5 +1,4 @@
-// An owned agent's place in its tree, as the gateway's agentTree answered it on the agent's user
-// (apps/gateway/src/api/v3-accounts.ts): ours, on GitHub's user. auth's tree is ids only; its
+// An owned agent's place in its tree, shown on the agent's user: ours, on GitHub's user. auth's tree is ids only; its
 // people and repositories are named in one directory batch.
 
 import type {
@@ -13,7 +12,7 @@ import { iso } from "@githost/github-shapes/time";
 import type { Deps } from "./deps.ts";
 import { namesOf, type Names } from "./names.ts";
 
-/** A cascade under way, in the gateway's wire names. */
+/** A cascade under way, in its wire names. */
 function cascadeJson(c: Cascade) {
   if (c.kind === "retire")
     return {
@@ -28,7 +27,7 @@ function cascadeJson(c: Cascade) {
   return { kind: c.kind, started_at: iso(c.startedAt), revoked: c.revoked };
 }
 
-/** A login, or `#id` for one the directory no longer names, as the gateway's grantJson wrote a repository. */
+/** A login, or `#id` for one the directory no longer names, as a grant's repositories are. */
 const loginOf = (names: Names, id: number): string =>
   names.accounts.get(id)?.login ?? "#" + String(id);
 
@@ -38,7 +37,7 @@ function repoNameOf(names: Names, id: number): string {
   return d === undefined ? "#" + String(id) : d.owner + "/" + d.name;
 }
 
-/** The gateway's grantJson: repositories by `owner/name` ("all": everything its roles allow). */
+/** A grant as the API gives it: repositories by `owner/name` ("all": everything its roles allow). */
 function grantJson(g: Grant | null, names: Names) {
   if (g === null) return null;
   return {

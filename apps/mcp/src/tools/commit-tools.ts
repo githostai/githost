@@ -1,7 +1,7 @@
 // commit_files: one commit of file edits by the caller, through the Repo's `POST /commits` on
 // S(mcp, collab) for the caller's seal. The Repo authorizes it as the route does for anyone
 // (contents:write on the branch, path grants, the plan), and checks each edit's base, or the tip
-// against `expect`, inside the commit's transaction. The tool keeps main's rule before anything is
+// against `expect`, inside the commit's transaction. The tool keeps one rule before anything is
 // sent: `expect`, or every edit's base, or `from`.
 import * as CommitsClient from "@githost/repo/commits-client";
 import type { CommitFileEdit } from "@githost/repo/commits-client";

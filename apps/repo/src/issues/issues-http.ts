@@ -39,7 +39,7 @@ import * as IssuesXref from "./issues-xref.ts";
 
 /** How many items a page answers when the caller doesn't say. */
 const DEFAULT_LIMIT = 30;
-/** A picker's q, cut to its first 100 characters (the gateway's). */
+/** A picker's q, cut to its first 100 characters. */
 const MAX_PICKER_Q = 100;
 
 function json(body: unknown, status = 200): Response {

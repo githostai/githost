@@ -28,7 +28,7 @@ export const BUSY_WAITS_MS: readonly number[] = [
 
 /**
  * Wait until the engine process serves no request, by its own count (`busy`: the number, or
- * undefined where it can't say, as an engine from before `/busy`), asking at most once a wait.
+ * undefined where it can't say), asking at most once a wait.
  * Why the process's count and not the object's: a deploy resets the Engine DO while the old instance
  * still streams pushes and clones through the same Container, and the new one starts with no calls
  * of its own, so it would take the Container for idle and destroy it under them. → whether it was
