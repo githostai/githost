@@ -484,16 +484,25 @@ pattern: the file's box at full width, the prose at the measure. The UI gate's `
 box that stops more than 96px short of its column with nothing beside it. A centered card standing
 alone (an error page) and a box in a `narrow` page are exempt.
 
-**Spacing.** Every padding, margin and gap is one of the levels in `tokens.css`: `--space-pair` (an
-icon and its own word), `--space-inline` (between things in a line), `--space-parts` (between the
-parts of one thing: a row's lead, words and side, a small form's fields, a heading and what it
-introduces; and inside a compact box, such as a code block), `--pad-row` (inside a row, which
-centers its content), `--pad-sheet` (a sheet's head, body and foot), `--gap-rows` (between items in a
-stack, 0 when rows are ruled), `--gap-section` (between sections); `--pad-inline` is the one inset
-they share. Components own no outer margin: the parent stack spaces them. Control anatomy (a
-button's or chip's own padding) and drawn data marks keep their values with the reason written
-beside them, `/* spacing: … */`. `node tests/ui/spacing.ts` lists every padding, margin, gap and
-radius off the levels (`--summary` for counts; `--strict` fails on any).
+**Spacing.** Every padding, margin and gap is one of the levels in `tokens.css`. A level is a meaning,
+not a number: choosing one says what two things are to each other.
+
+- `--space-line`: the lines of one label (a title over its meta line).
+- `--space-pair`: an icon and its own word.
+- `--space-inline`: things in a line.
+- `--space-parts`: the parts of one thing (a row's lead, words and side, a small form's fields, a
+  heading and what it introduces), and inside a compact box, such as a code block.
+- `--gap-rows`: items in a stack (0 when rows are ruled), and a page's head over its content.
+- `--gap-columns`: a page's columns, and the columns of a row.
+- `--gap-section`: sections, and the blocks of a page.
+- `--pad-row` (inside a row, which centers its content) and `--pad-sheet` (a sheet's head, body and
+  foot) share one inset, `--pad-inline`. `--head-inset` lines a head up with the sheet under it, and
+  `--page-pad` is the page's edge.
+
+Components own no outer margin: the parent stack spaces them. Control anatomy (a button's or chip's
+own padding), a nudge that sets an icon on its line, and drawn data marks keep their values with the
+reason written beside them, `/* spacing: … */`. `apps/web/test/spacing.test.ts` fails on any padding,
+margin, gap or radius that's neither; `node tests/ui/spacing.ts` lists them.
 
 **Diffs and syntax.** `--diff-add-bg`, `--diff-del-bg`, `--diff-hunk-bg` (three distinguishable
 backgrounds in both themes; dark diffs lighter than before). `--syntax-comment|keyword|string|constant|
