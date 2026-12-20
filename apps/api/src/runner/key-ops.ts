@@ -170,10 +170,7 @@ async function getKeys(call: KeyCall): Promise<Response> {
 }
 
 /** The engine, for an agent's container (`key`), a CI job's (`job-key`) or a mirror's (`mirror-key`); the claim's own text. */
-async function useClaim({
-  env,
-  request,
-}: KeyCall): Promise<{
+async function useClaim({ env, request }: KeyCall): Promise<{
   readonly token: string;
   readonly agentId: number | undefined;
 }> {
@@ -186,14 +183,20 @@ async function useClaim({
     opened?.claims.kind === "service" ? opened.claims.purpose : undefined;
   const purpose = asked === "job-key" || asked === "mirror-key" ? asked : "key";
   requireService(opened, { iss: ["engine"], purpose });
+  const token = (request.headers.get("authorization") ?? "").slice(
+    "Bearer ".length,
+  );
+  if (purpose !== "key") return { token, agentId: undefined };
   const acting =
-    purpose === "key" && opened?.claims.kind === "service"
-      ? opened.claims.acting
-      : undefined;
-  return {
-    token: (request.headers.get("authorization") ?? "").slice("Bearer ".length),
-    agentId: acting?.kind === "for" ? acting.id : undefined,
-  };
+    opened?.claims.kind === "service" ? opened.claims.acting : undefined;
+  // A `key` claim is always for an agent, whose account is asked: one that names none is refused here.
+  if (acting?.kind !== "for")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "A key claim names the agent it's for",
+    });
+  return { token, agentId: acting.id };
 }
 
 /** What each of an agent's uses is refused with when its own account says it may use none now. */

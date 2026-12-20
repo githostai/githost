@@ -112,6 +112,8 @@ describe("the engine's question about a key", () => {
     expect(
       await status("Bearer " + (await keyUseSeal(77, { purpose: "packs" }))),
     ).toBe(403);
+    // For an agent, but naming none: its account can't be asked, so it may use nothing.
+    expect(await status("Bearer " + (await keyUseSeal(undefined)))).toBe(403);
     for (const key of ["a5.1", "r501", "r501.7/../x", 7, undefined])
       expect(await status(engine, { uses: [{ ...USE, key }] })).toBe(400);
     for (const body of [
