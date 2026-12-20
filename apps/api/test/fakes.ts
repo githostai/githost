@@ -466,7 +466,7 @@ async function keyUseSeal(
   });
   return await signClaims(key, {
     sub: { kind: "service", purpose, for: agentId },
-    aud: ["api", "repo"],
+    aud: ["api", "auth", "repo"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
   });

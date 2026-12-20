@@ -37,9 +37,19 @@ interface StopSaid extends StopFact {
 /** Most characters of a stop's why. */
 const MAX_WHY = 500;
 
+/** GET /stop/standing's answer: may this agent use its saved keys now, as its own account has it. */
+type StopKeyStanding =
+  | { readonly may: true }
+  | {
+      readonly may: false;
+      /** `agent`: revoked or retired. `stopped`: stopped, until it's started again. */
+      readonly why: "agent" | "stopped";
+    };
+
 export { MAX_WHY };
 export type {
   StopFact as Fact,
+  StopKeyStanding as KeyStanding,
   StopMark as Mark,
   StopRank as Rank,
   StopSaid as Said,

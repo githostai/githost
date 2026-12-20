@@ -21,6 +21,12 @@ const USE = {
 };
 const ASKED = { uses: [USE, { ...USE, key: "r501.8" }] };
 
+/** The agent's own account, asked first: it may use its keys unless `stands` says otherwise. */
+const standing =
+  (stands: unknown = { may: true }, status = 200) =>
+  (s: { readonly path: string }) =>
+    s.path === "/stop/standing" ? { status, body: stands } : undefined;
+
 describe("the engine's question about a key", () => {
   it("goes to the key's repository's object, once, on the engine's claim", async () => {
     const no = {
@@ -28,7 +34,10 @@ describe("the engine's question about a key", () => {
       message: "SITE_TOKEN goes only to a.example.com",
     };
     const answer = { answers: [no, no] };
-    const w = fakeWorld({ keys: () => ({ status: 200, body: answer }) });
+    const w = fakeWorld({
+      account: standing(),
+      keys: () => ({ status: 200, body: answer }),
+    });
     const seal = await keyUseSeal(77);
     const r = await call(w, "POST", PATH, {
       auth: "Bearer " + seal,
@@ -45,7 +54,38 @@ describe("the engine's question about a key", () => {
         s.authorization,
         s.body,
       ]),
-    ).toEqual([["keys", "r501", "POST", "/use", "Bearer " + seal, ASKED]]);
+    ).toEqual([
+      ["account", "a77", "GET", "/stop/standing", "Bearer " + seal, null],
+      ["keys", "r501", "POST", "/use", "Bearer " + seal, ASKED],
+    ]);
+  });
+
+  it("is refused in words, each use of it, when the agent's own account says it's stopped or gone, with no keys object asked", async () => {
+    const auth = "Bearer " + (await keyUseSeal(77));
+    for (const [why, message] of [
+      ["stopped", /stopped, and can use it again/],
+      ["agent", /cut off, or has been retired/],
+    ] as const) {
+      const w = fakeWorld({ account: standing({ may: false, why }) });
+      const r = await call(w, "POST", PATH, { auth, body: ASKED });
+      expect(r.status).toBe(200);
+      const { answers } = r.body as {
+        answers: { may: boolean; message: string }[];
+      };
+      expect(answers.map((a) => a.may)).toEqual([false, false]);
+      for (const a of answers) expect(a.message).toMatch(message);
+      expect(w.sent.map((s) => s.to)).toEqual(["account"]);
+    }
+  });
+
+  it("is to be tried again when the agent's own account can't be asked, and never goes through", async () => {
+    const w = fakeWorld({ account: standing({}, 500) });
+    const r = await call(w, "POST", PATH, {
+      auth: "Bearer " + (await keyUseSeal(77)),
+      body: ASKED,
+    });
+    expect(r.status).toBe(503);
+    expect(w.sent.map((s) => s.to)).toEqual(["account"]);
   });
 
   it("is refused before any call for anyone but the engine, and for a key that isn't a repository's", async () => {
