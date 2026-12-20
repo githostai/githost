@@ -1214,6 +1214,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "(seq, at, epoch): what the merge's head cache holds. A principal must be inside the Tenant (404 otherwise): it says when a private org last acted.",
+    // Measured 7 R, beside 600 events and 3,000 (tenant-domain.test.ts).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "feed",
@@ -1223,6 +1225,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
+    // A page of 100 measured 605 R, by itself or one actor's, beside 600 events and 3,000. A reader
+    // who sees few scans at most MAX_SCAN (2,000) rows, each read as a page's are before it's left out.
+    rows: { read: 12_500, written: 0 },
   },
   {
     aspect: "listing",
@@ -1301,6 +1306,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
+    // For each of at most MAX_AGENTS: its latest event and push (a row each), and its grants counted
+    // to REPOS_COUNTED here and from other Tenants. Measured 106 R for one past the cap, the same with
+    // 305 grants and 1,305 (tenant-domain.test.ts).
+    rows: { read: 20 + 100 * 220, written: 5 },
   },
   {
     aspect: "feed",
@@ -1346,6 +1355,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "Hide an item, at the reader's own home only.",
+    // Not built yet: answers 501 before reading anything of its own.
+    rows: { read: 2, written: 0 },
   },
   {
     aspect: "views",
@@ -1395,6 +1406,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An agent's activity, at its home (?accountId=&kinds=&cursor=&limit=; kinds: comma-separated, at most 20, each its own index range): every event it acted in at any Tenant, newest first, from the last 90 days (retainedSince); for the agent, anyone in the chain the home keeps, or the Tenant's owners.",
+    // Each kind asked (≤ MAX_ACTIVITY_KINDS, 20) reads its own range, a page (≤ 100) + 1 at most;
+    // none asked reads one. From the code, not measured.
+    rows: { read: 50 + 20 * 101, written: 0 },
   },
   {
     aspect: "views",
@@ -1413,6 +1427,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,
     summary: "Record the (sig, epoch) a source answered, after a miss.",
+    // One row by its key, updated. From the code, not measured.
+    rows: { read: 5, written: 3 },
   },
   // timeline
   {

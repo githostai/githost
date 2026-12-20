@@ -396,9 +396,29 @@ fn run(home: PathBuf, in_container: bool) {
         r2.stop_by_signal();
     });
     r.run().unwrap_or_else(|e| die(e));
+    if let Some(exe) = r.switch_to() {
+        drop(_lock);
+        switch(&exe);
+    }
     if !in_container {
         say_if_still_running(&home);
     }
+}
+
+/// Run the version now installed at `exe` in this one's place, with the same arguments, as the same
+/// process: a service that started this one, or the terminal it runs at, goes on with that one, and
+/// it adopts the sessions this one left running. If it can't be run, this ends as having failed, so
+/// a service starts it again.
+fn switch(exe: &std::path::Path) -> ! {
+    use std::os::unix::process::CommandExt;
+    println!(
+        "githost-runner: another version is installed at {}; going on with it",
+        exe.display()
+    );
+    let e = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    die(format!("running {}: {e}", exe.display()))
 }
 
 /// The commands a session's settings or the container's image name (`cli::INTERNAL`). An argument they
