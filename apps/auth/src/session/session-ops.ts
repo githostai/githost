@@ -1571,6 +1571,7 @@ async function startAs(
         overflowed,
         cause,
         place: container === null ? "computer" : "codespace",
+        limit: was.limit,
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&

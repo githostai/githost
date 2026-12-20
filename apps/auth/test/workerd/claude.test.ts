@@ -13,6 +13,7 @@ import * as AccountSql from "../../src/account/account-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as Money from "./money.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -759,6 +760,72 @@ describe("the engine's claim for a container", () => {
       message: expect.stringMatching(/^This agent has retired/) as string,
     });
     expect(await starts()).toMatchObject({ may: true });
+  });
+
+  it("holds each call to the model and effort its session's starter may start agents on", async () => {
+    await world();
+    await keeps(ACCOUNTS.person);
+    await pick();
+    const asks = async (body: object | undefined): Promise<unknown> =>
+      (await call("person", await container(), "POST", "/claude/spend", body))
+        .body;
+    const opus = { call: "c1", model: "claude-opus-5-5", effort: "max" };
+    // With no session of its own here, nothing limits it.
+    expect(await asks(opus)).toMatchObject({ may: true });
+    // Started by an agent whose grant names two models, up to high effort.
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      SessionSql.insert(
+        state.storage.sql,
+        {
+          accountId: ACCOUNTS.agent,
+          id: "s-limited",
+          runner: "r1",
+          runnerOwnerId: ACCOUNTS.person,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          place: "codespace",
+          metered: true,
+          chosen: { model: "claude-sonnet-5-5", effort: "high" },
+          limit: {
+            models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+            effort: "high",
+          },
+        },
+        Date.now(),
+      );
+    });
+    const refused = (said: RegExp): object => ({
+      may: false,
+      why: "model",
+      message: expect.stringMatching(said) as string,
+    });
+    expect(await asks(opus)).toMatchObject(
+      refused(
+        /^This session may not call Claude on this.*model: .*claude-opus-5-5.*effort: max/,
+      ),
+    );
+    expect(
+      await asks({ call: "c2", model: "claude-sonnet-5-5", effort: "high" }),
+    ).toMatchObject({ may: true });
+    // Claude Code's own smaller calls (titles, summaries) on a model it may use go too.
+    expect(
+      await asks({ call: "c3", model: "claude-haiku-5-5", effort: null }),
+    ).toMatchObject({ may: true });
+    expect(
+      await asks({ call: "c4", model: "claude-sonnet-5-5", effort: "max" }),
+    ).toMatchObject(refused(/effort: max \(yours: up to high\)/));
+    // An effort githost doesn't know is past any limit; naming none is Claude's default, and goes.
+    expect(
+      await asks({ call: "c5", model: "claude-sonnet-5-5", effort: "turbo" }),
+    ).toMatchObject(refused(/effort: turbo/));
+    expect(
+      await asks({ call: "c6", model: "claude-sonnet-5-5" }),
+    ).toMatchObject({ may: true });
+    // A token count or a container's start names no model, and is asked as before.
+    expect(await asks(undefined)).toMatchObject({ may: true });
   });
 
   it("stops with a retired owner", async () => {

@@ -903,6 +903,8 @@ interface SessionDef extends SessionRef {
   readonly overflowed?: SessionShort | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
   readonly chosen?: ModelChoice | undefined;
+  /** What its starter may start agents on, which every call it makes at githost's door is held to. */
+  readonly limit?: SessionModelLimit | undefined;
 }
 
 /** The SQL row (migrations/session), its guide's columns joined, `g`-prefixed. */

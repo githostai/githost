@@ -172,7 +172,7 @@ async function claude(
     spend = await AgentGithost.spendOf(
       egress.githost,
       egress.of,
-      message === undefined ? undefined : call,
+      message === undefined ? undefined : { call, ...message.named },
     );
   } catch (error) {
     console.error("agent-egress: may it spend", egress.of.agentId, error);
@@ -231,6 +231,14 @@ const MESSAGE_MOST = 32 * 1024 * 1024;
 /** A message call's body, read whole: its text, and what it asks, when that can be read. */
 interface Message {
   readonly text: string;
+  /**
+   * The model and effort (`output_config.effort`) it asks for, held at githost to what its session
+   * may use; null where it names none, or not as a string.
+   */
+  readonly named: {
+    readonly model: string | null;
+    readonly effort: string | null;
+  };
   readonly asks:
     | {
         readonly model: string;
@@ -256,12 +264,20 @@ async function messageOf(request: Request): Promise<Message | "too large"> {
   try {
     json = JSON.parse(text);
   } catch {
-    return { text, asks: undefined };
+    return { text, named: { model: null, effort: null }, asks: undefined };
   }
   const model: unknown = Reflect.get(Object(json), "model");
   const maxTokens: unknown = Reflect.get(Object(json), "max_tokens");
+  const effort: unknown = Reflect.get(
+    Object(Reflect.get(Object(json), "output_config")),
+    "effort",
+  );
   return {
     text,
+    named: {
+      model: typeof model === "string" && model !== "" ? model : null,
+      effort: typeof effort === "string" && effort !== "" ? effort : null,
+    },
     asks:
       typeof model === "string" &&
       typeof maxTokens === "number" &&
