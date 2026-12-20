@@ -62,19 +62,16 @@ struct ScanReq {
     #[serde(flatten)]
     split: Split,
     /// Key to store the reachable set under (readable.rs), sorted ids: what a read by id may be
-    /// given from the packs listed now. Absent (a caller from before it): not stored.
-    #[serde(default)]
-    reach: Option<String>,
+    /// given from the packs listed now.
+    reach: String,
 }
 
-/// What a clone may be given, of a scan's or rewrite's roots and packs. Absent (a caller from
-/// before it): every root is visible and no pack is hidden, as before.
-#[derive(serde::Deserialize, Clone, Default)]
+/// What a clone may be given, of a scan's or rewrite's roots and packs.
+#[derive(serde::Deserialize, Clone)]
 struct Split {
     /// How many of `roots`, from the first, a clone or fetch may reach (refs, pull request heads).
     /// The rest only keep what they reach (kept tips, drafts, the queue).
-    #[serde(default)]
-    visible: Option<usize>,
+    visible: usize,
     /// Listed packs no clone or fetch is given: what only the second kind of root reaches. An entry
     /// of a pack that isn't hidden is never a duplicate of a hidden one's, since a clone has only the
     /// first.
@@ -150,12 +147,11 @@ struct RewriteReq {
     /// written only then.
     extra: String,
     /// Key for a pack of `pack`'s entries that only roots past `visible` reach, listed hidden:
-    /// written only when there are some, and only with `visible`.
-    #[serde(default)]
-    kept: Option<String>,
+    /// written only when there are some.
+    kept: String,
     /// Key for a pack of what kept roots (past `visible`) that moved since the rewrite newly reach
-    /// and only `pack` holds (`collect`), listed hidden as `kept` is: written only then, and only
-    /// with `visible`. Without it, a collect that finds some fails rather than list them for clones.
+    /// and only `pack` holds (`collect`), listed hidden as `kept` is: written only then. Without it,
+    /// a collect that finds some fails rather than list them for clones.
     #[serde(default)]
     extra_kept: Option<String>,
     #[serde(flatten)]
@@ -275,20 +271,16 @@ fn live(packs: &[Listed], i: usize, id: &ObjectId, reach: &HashSet<ObjectId>) ->
 
 /// What the roots reach (`all`), and of it what only the roots past `visible` do (`kept`): the
 /// visible roots are walked first, then the rest only beyond them, so the second set costs what it
-/// holds. Without `visible`, nothing is kept apart.
+/// holds.
 struct Reach {
     all: HashSet<ObjectId>,
     kept: HashSet<ObjectId>,
     missing: usize,
 }
 
-fn reach_split(db: &gix::odb::Handle, roots: &[String], visible: Option<usize>) -> Res<Reach> {
+fn reach_split(db: &gix::odb::Handle, roots: &[String], visible: usize) -> Res<Reach> {
     let ids = parse_oids(roots);
-    let Some(v) = visible else {
-        let (all, missing) = reachable(db, &ids)?;
-        return Ok(Reach { all, kept: HashSet::new(), missing });
-    };
-    let v = v.min(ids.len());
+    let v = visible.min(ids.len());
     let (mut all, missing) = reachable(db, &ids[..v])?;
     let kept = beyond(db, &ids[v..], &all)?;
     all.extend(kept.iter().copied());
@@ -297,9 +289,7 @@ fn reach_split(db: &gix::odb::Handle, roots: &[String], visible: Option<usize>) 
 
 pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let r: ScanReq = serde_json::from_slice(body)?;
-    if let Some(k) = &r.reach
-        && !crate::readable::valid_key(k, repo)
-    {
+    if !crate::readable::valid_key(&r.reach, repo) {
         return Err("invalid scan request: its reach key".into());
     }
     let t = std::time::Instant::now();
@@ -307,9 +297,7 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
     let db = odb(cfg, repo)?;
     let Reach { all: reach, kept, missing } = reach_split(&db, &r.roots, r.split.visible)?;
     // Before the counts: a scan whose set can't be stored fails, and is started again.
-    if let Some(k) = &r.reach {
-        crate::readable::store(cfg, repo, k, &reach)?;
-    }
+    crate::readable::store(cfg, repo, &r.reach, &reach)?;
     let packs = listed(cfg, repo, &r.packs, &r.split.hidden)?;
     let out: Vec<serde_json::Value> = (0..packs.len())
         .map(|i| {
@@ -323,11 +311,9 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
         })
         .collect();
     eprintln!("scan {repo}: {} packs, {} reachable objects ({} only kept), {missing} roots missing, in {:?}", packs.len(), reach.len(), kept.len(), t.elapsed());
-    let mut v = serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": r.split.visible.is_some()});
-    if let Some(k) = &r.reach {
-        v["reach"] = serde_json::json!(k);
-    }
-    Ok(v)
+    // `split`: read by a Repo from before it was always so, for a deploy's few minutes. Every scan
+    // keeps apart what only kept roots reach.
+    Ok(serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": true, "reach": r.reach}))
 }
 
 /// A rewrite's job, kept beside its output key (`rewrites/` in the repository's data): what the
@@ -394,25 +380,13 @@ struct Record {
     /// The roots `.reach` holds everything reachable from.
     roots: Vec<String>,
     /// How many of `roots`, from the first, are visible: `.apart` holds what only the rest reach.
-    /// Absent (a job from before it): all of them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    visible: Option<usize>,
+    visible: usize,
     objects: u32,
     bytes: u64,
     deduplicated: usize,
     extras: Vec<Extra>,
-    /// The pack of what only roots past `visible` reach, when the job was asked to keep it apart
-    /// (`kept`, null when there was none of it); absent when it wasn't asked. Read with
-    /// `present`: serde's own reading of a null is the outer None, which lost "asked, none apart"
-    /// on every collect, and the Repo DO took each such rewrite for an engine from before the split
-    /// (every pack marked, every cover dropped: githost/githost, 2026-12-17).
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
-    kept: Option<Option<Extra>>,
-}
-
-/// A field that's present, null or not: Some of what it holds. Absent is the field's default.
-fn present<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
-    <Option<T> as serde::Deserialize>::deserialize(d).map(Some)
+    /// The pack of what only roots past `visible` reach (`kept`); None when there was none of it.
+    kept: Option<Extra>,
 }
 
 /// `POST /repos/<repo>/rewrite`: None while the job runs (the call that starts it waits START_WAIT
@@ -427,13 +401,11 @@ pub(crate) fn rewrite(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Option<serde_js
     if !fresh(&r.key) || !fresh(&r.extra) || r.key == r.extra {
         return Err("invalid rewrite request".into());
     }
-    if let Some(k) = &r.kept
-        && (!fresh(k) || *k == r.key || *k == r.extra || r.split.visible.is_none())
-    {
+    if !fresh(&r.kept) || r.kept == r.key || r.kept == r.extra {
         return Err("invalid rewrite request: its kept key".into());
     }
     if let Some(k) = &r.extra_kept
-        && (!fresh(k) || *k == r.key || *k == r.extra || r.kept.as_ref() == Some(k) || r.split.visible.is_none())
+        && (!fresh(k) || *k == r.key || *k == r.extra || *k == r.kept)
     {
         return Err("invalid rewrite request: its extra_kept key".into());
     }
@@ -478,13 +450,6 @@ fn finished(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<Option<se
         return Err(e.into());
     }
     if with_ext(base, "json").exists() {
-        // A job recorded before `visible` and `.apart` can't tell a kept root that's visible now
-        // from one it walked as visible: asked to keep roots apart, it's run again (as `older`).
-        let rec: Record = serde_json::from_slice(&std::fs::read(with_ext(base, "json"))?)?;
-        if r.kept.is_some() && rec.visible.is_none() {
-            std::fs::remove_file(with_ext(base, "json"))?;
-            return Ok(None);
-        }
         return collect(cfg, repo, r, base).map(Some);
     }
     Ok(None)
@@ -501,8 +466,7 @@ fn run(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<()> {
     crate::verify_filled(cfg, repo, &r.packs)?;
     let db = odb(cfg, repo)?;
     let at = std::time::Instant::now();
-    let split = r.kept.as_ref().and(r.split.visible);
-    let Reach { all: reach, kept, .. } = reach_split(&db, &r.roots, split)?;
+    let Reach { all: reach, kept, .. } = reach_split(&db, &r.roots, r.split.visible)?;
     let walked = at.elapsed();
     let packs = listed(cfg, repo, &r.packs, &r.split.hidden)?;
     let all = entries(&packs[i]);
@@ -513,14 +477,12 @@ fn run(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<()> {
     // objects neither it nor its cut's bottom holds, so the Repo DO drops its cut (fetch/plan.ts).
     let deduplicated = all.iter().filter(|(id, _)| reach.contains(id)).count() - keep.len() - apart.len();
     let n = keep.len();
-    let kept_pack = match (&r.kept, split) {
-        (Some(k), Some(_)) if !apart.is_empty() => {
-            let counts = count(&db, apart.clone(), AsIs)?;
-            let (o, bytes, _) = store_counts(cfg, repo, k, &db, counts)?;
-            Some(Some(Extra { key: k.clone(), objects: o.index.num_objects, bytes, hidden: false }))
-        }
-        (Some(_), Some(_)) => Some(None),
-        _ => None,
+    let kept_pack = if apart.is_empty() {
+        None
+    } else {
+        let counts = count(&db, apart.clone(), AsIs)?;
+        let (o, bytes, _) = store_counts(cfg, repo, &r.kept, &db, counts)?;
+        Some(Extra { key: r.kept.clone(), objects: o.index.num_objects, bytes, hidden: false })
     };
     let (objects, bytes, stored) = if keep.is_empty() {
         (0, 0, None)
@@ -533,7 +495,7 @@ fn run(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<()> {
     // What only kept roots reach, apart: a visible root that later reaches into it walks it again,
     // so what it needs is copied where a clone is given it (`collect`).
     write_ids(&with_ext(base, "apart"), &kept)?;
-    let visible = split.map(|v| v.min(r.roots.len()));
+    let visible = r.split.visible.min(r.roots.len());
     let rec = Record { pack: r.pack.clone(), roots: r.roots.clone(), visible, objects, bytes, deduplicated, extras: Vec::new(), kept: kept_pack };
     write_whole(&with_ext(base, "json"), &serde_json::to_vec(&rec)?)?;
     eprintln!(
@@ -560,18 +522,17 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
     }
     // Walked as visible, and walked only as kept. A root the run walked as kept that's visible now
     // (a kept tip restored as it was) is moved as far as the visible side goes.
-    let was_shown = rec.visible.unwrap_or(rec.roots.len()).min(rec.roots.len());
+    let was_shown = rec.visible.min(rec.roots.len());
     let walked_shown: HashSet<&str> = rec.roots[..was_shown].iter().map(String::as_str).collect();
     let walked: HashSet<&str> = rec.roots.iter().map(String::as_str).collect();
     // The roots past `visible` only keep what they reach: what they newly reach goes apart, hidden.
-    let visible = r.split.visible.map_or(r.roots.len(), |v| v.min(r.roots.len()));
+    let visible = r.split.visible.min(r.roots.len());
     let moved_shown: Vec<String> = r.roots[..visible].iter().filter(|x| !walked_shown.contains(x.as_str())).cloned().collect();
     let moved_kept: Vec<String> = r.roots[visible..].iter().filter(|x| !walked.contains(x.as_str())).cloned().collect();
     if !moved_shown.is_empty() || !moved_kept.is_empty() {
         let t = std::time::Instant::now();
         let mut reach = read_ids(&with_ext(base, "reach"))?;
-        // A job from before `.apart`: nothing was kept apart.
-        let mut apart = if with_ext(base, "apart").exists() { read_ids(&with_ext(base, "apart"))? } else { HashSet::new() };
+        let mut apart = read_ids(&with_ext(base, "apart"))?;
         // Exactly the listed packs, never what else this engine's cache holds (an old pick, a
         // collected pack): an object only such a pack holds is missing here, and the collect fails
         // rather than answer for it. The view lives as long as the walk and the copy.
@@ -622,7 +583,7 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
         write_ids(&with_ext(base, "reach"), &reach)?;
         write_ids(&with_ext(base, "apart"), &apart)?;
         rec.roots = r.roots.clone();
-        rec.visible = Some(visible);
+        rec.visible = visible;
         write_whole(&with_ext(base, "json"), &serde_json::to_vec(&rec)?)?;
         eprintln!(
             "rewrite {repo}: {} roots moved ({} kept), reaching {} objects beyond the rewrite's ({} only from kept roots), {n} + {m} of them only in {}, in {:?}",
@@ -634,11 +595,8 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
             t.elapsed()
         );
     }
-    let mut out = serde_json::json!({"key": r.key, "objects": rec.objects, "bytes": rec.bytes, "deduplicated": rec.deduplicated, "extras": rec.extras});
-    if let Some(k) = &rec.kept {
-        out["kept"] = serde_json::json!(k);
-    }
-    Ok(out)
+    // `kept` always, null when nothing was kept apart.
+    Ok(serde_json::json!({"key": r.key, "objects": rec.objects, "bytes": rec.bytes, "deduplicated": rec.deduplicated, "extras": rec.extras, "kept": rec.kept}))
 }
 
 /// A set of ids, 20 bytes each, written whole.
@@ -734,10 +692,10 @@ const CHECK_MISSING: usize = 250;
 /// The visible roots are walked first, so an object both kinds reach is judged as a visible one's.
 /// Blobs are checked by header, never read. Each named object comes with the root it hangs from
 /// (`is_root`: the root itself).
-fn walk_missing(all: &gix::odb::Handle, shown: &gix::odb::Handle, roots: &[String], visible: Option<usize>) -> Res<serde_json::Value> {
+fn walk_missing(all: &gix::odb::Handle, shown: &gix::odb::Handle, roots: &[String], visible: usize) -> Res<serde_json::Value> {
     use gix::objs::FindHeader;
     let ids = parse_oids(roots);
-    let visible = visible.map_or(ids.len(), |v| v.min(ids.len()));
+    let visible = visible.min(ids.len());
     let mut seen: HashSet<ObjectId> = HashSet::new();
     let mut missing: Vec<serde_json::Value> = Vec::new();
     let mut apart: Vec<serde_json::Value> = Vec::new();
@@ -858,15 +816,14 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
-    fn a_record_keeps_asked_with_none_apart() {
-        // A rewrite asked to keep roots apart that found nothing to keep apart answers `kept: null`;
-        // its record, read back by every collect, must still say so, or the Repo DO takes it for an
-        // engine from before the split and marks every pack in doubt.
-        let rec = Record { pack: "p".into(), roots: vec![], visible: Some(0), objects: 0, bytes: 0, deduplicated: 0, extras: vec![], kept: Some(None) };
-        let back: Record = serde_json::from_slice(&serde_json::to_vec(&rec).unwrap()).unwrap();
-        assert_eq!(back.kept.map(|k| k.is_none()), Some(true));
-        let asked_not: Record = serde_json::from_str(r#"{"pack":"p","roots":[],"objects":0,"bytes":0,"deduplicated":0,"extras":[]}"#).unwrap();
-        assert!(asked_not.kept.is_none());
+    fn a_record_with_nothing_kept_apart_says_null() {
+        // A rewrite that found nothing to keep apart answers `kept: null`, and its record, read back
+        // by every collect, says so too.
+        let rec = Record { pack: "p".into(), roots: vec![], visible: 0, objects: 0, bytes: 0, deduplicated: 0, extras: vec![], kept: None };
+        let json = serde_json::to_string(&rec).unwrap();
+        assert!(json.contains(r#""kept":null"#), "{json}");
+        let back: Record = serde_json::from_str(&json).unwrap();
+        assert!(back.kept.is_none());
     }
 
     /// Run git in `dir` with `input` on stdin → its trimmed output.
@@ -935,7 +892,7 @@ pub(crate) mod tests {
         pack(&cfg, repo, &src, &k("p"), &[&a, &tree_a, &kept, &b, &tree_b]);
         let gone = "1".repeat(40);
         let run = |packs: &[&str]| {
-            let body = serde_json::to_vec(&serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "roots": [b.clone(), gone.clone()]})).unwrap();
+            let body = serde_json::to_vec(&serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "roots": [b.clone(), gone.clone()], "visible": 2})).unwrap();
             check(&cfg, repo, &body).unwrap()
         };
         let out = run(&["p"]);
@@ -987,7 +944,7 @@ pub(crate) mod tests {
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let (repo, key) = ("r", "r/p.pack");
         pack(&cfg, repo, &src, key, &[&a, &tree_a, &b, &tree_b, &nested, &sub, &blob]);
-        let body = serde_json::to_vec(&serde_json::json!({"packs": [key], "roots": [b.clone()]})).unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({"packs": [key], "roots": [b.clone()], "visible": 1})).unwrap();
         let out = check(&cfg, repo, &body).unwrap();
         assert_eq!(out["missing_total"], 0, "{out}");
         assert_eq!(out["names"], serde_json::json!({"dot_git": 2, "linked_gitmodules": 1, "too_long": 1, "other": 0}), "{out}");
@@ -997,7 +954,7 @@ pub(crate) mod tests {
         let clean = git(&src, &["mktree"], &format!("100644 blob {blob}\tREADME\n040000 tree {sub}\t.github\n"));
         let c = git(&src, &["commit-tree", &clean, "-m", "c"], "");
         pack(&cfg, "s", &src, "s/p.pack", &[&c, &clean, &sub, &blob]);
-        let body = serde_json::to_vec(&serde_json::json!({"packs": ["s/p.pack"], "roots": [c]})).unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({"packs": ["s/p.pack"], "roots": [c], "visible": 1})).unwrap();
         let out = check(&cfg, "s", &body).unwrap();
         assert_eq!(out["names"], serde_json::json!({"dot_git": 0, "linked_gitmodules": 0, "too_long": 0, "other": 0}), "{out}");
         std::fs::remove_dir_all(&root).ok();
@@ -1082,7 +1039,7 @@ pub(crate) mod tests {
         // `a` a branch's, `b` only a kept tip's.
         let roots = serde_json::json!([a, b]);
         let scan_of = |packs: &[&str], hidden: &[&str]| {
-            let body = serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "roots": roots, "visible": 1, "hidden": hidden.iter().map(|p| k(p)).collect::<Vec<_>>()});
+            let body = serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "roots": roots, "visible": 1, "hidden": hidden.iter().map(|p| k(p)).collect::<Vec<_>>(), "reach": "r/1-s.reach"});
             scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap()
         };
         let s = scan_of(&["old"], &[]);
@@ -1118,15 +1075,11 @@ pub(crate) mod tests {
         let tree_c = git(&src, &["mktree"], &format!("100644 blob {secret}\tsecret\n"));
         let c = git(&src, &["commit-tree", &tree_c, "-p", &a, "-m", "c"], "");
         pack(&cfg, repo, &src, &k("push"), &[&c, &tree_c, &secret]);
-        let body = serde_json::json!({"packs": [k("out"), k("kept"), k("push")], "roots": [a, c, b], "visible": 2, "hidden": [k("kept")]});
+        let body = serde_json::json!({"packs": [k("out"), k("kept"), k("push")], "roots": [a, c, b], "visible": 2, "hidden": [k("kept")], "reach": "r/2-s.reach"});
         let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(s["packs"][2]["duplicates"], 0, "{s}");
         assert!(s["packs"][1]["hidden"].as_u64().unwrap() < s["packs"][1]["live"].as_u64().unwrap(), "the hidden pack holds a visible object now: {s}");
 
-        // A caller from before the split: no `visible`, so nothing is kept apart.
-        let old = serde_json::json!({"packs": [k("old")], "pack": k("old"), "roots": [a, b], "key": k("whole"), "extra": k("y")});
-        let out = answer(&cfg, repo, &old);
-        assert_eq!((out["objects"].as_u64(), out.get("kept")), (Some(6), None), "{out}");
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -1151,7 +1104,7 @@ pub(crate) mod tests {
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
         pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &kept, &b, &tree_b, &other]);
         let set = "r/1-s.reach".to_owned();
-        let body = serde_json::json!({"packs": [k("old")], "roots": [a], "reach": set});
+        let body = serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": set});
         let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(s["reach"], serde_json::json!(set), "{s}");
         let put = seen.lock().unwrap().iter().find(|(m, p, _)| m == "PUT" && p.ends_with(&set)).map(|c| c.2.clone()).expect("the set went to R2");
@@ -1175,7 +1128,7 @@ pub(crate) mod tests {
         let elsewhere = read(&a, serde_json::json!({"reach": "q/1-s.reach", "ids": [a]}));
         assert_eq!(elsewhere.0, 500, "another repository's set: {}", elsewhere.1);
         for bad in [k("old"), "q/1-s.reach".to_owned(), "r/1-s.removed".to_owned()] {
-            let body = serde_json::json!({"packs": [k("old")], "roots": [a], "reach": bad});
+            let body = serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": bad});
             assert!(scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).is_err(), "{bad}");
         }
         std::fs::remove_dir_all(root).ok();
@@ -1206,7 +1159,7 @@ pub(crate) mod tests {
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
         pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &kept, &b, &tree_b, &secret]);
         let req = |roots: &[&str], packs: &[&str], extra: &str| {
-            serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "pack": k("old"), "roots": roots, "key": k("out"), "extra": k(extra)})
+            serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "pack": k("old"), "roots": roots, "visible": roots.len(), "key": k("out"), "extra": k(extra), "kept": k("out-kept")})
         };
 
         // A call while the job runs (here: holds its place) starts nothing and answers running.
@@ -1252,7 +1205,7 @@ pub(crate) mod tests {
         assert_eq!((again["extras"].as_array().map(Vec::len), puts()), (Some(1), uploads));
 
         // A caller that holds its call through the job (`wait`) gets the answer from the call that starts it.
-        let held = serde_json::json!({"packs": [k("old"), k("pushed")], "pack": k("old"), "roots": [&a], "key": k("held"), "extra": k("x5"), "wait": true});
+        let held = serde_json::json!({"packs": [k("old"), k("pushed")], "pack": k("old"), "roots": [&a], "visible": 1, "key": k("held"), "extra": k("x5"), "kept": k("held-kept"), "wait": true});
         let out = rewrite(&cfg, repo, &serde_json::to_vec(&held).unwrap()).unwrap().expect("answered when it ended");
         assert_eq!(out["key"], serde_json::json!(k("held")));
 
@@ -1291,13 +1244,13 @@ pub(crate) mod tests {
         assert_eq!(packs.iter().map(|p| p.key().to_owned()).collect::<Vec<_>>(), vec![k("pushed")]);
         assert_eq!(gets(), before, "nothing read from R2 for it");
         // A repack or a fork's copy, which leave out what a kept pack holds or slice by position,
-        // fail instead (rev-eng): their meaning never changes quietly.
+        // fail instead: their meaning never changes quietly.
         assert!(crate::ranged::open(&cfg, repo, &[k("old"), k("pushed")]).is_err());
         assert_eq!(gets(), before, "nor for them");
         std::fs::remove_dir_all(root).ok();
     }
 
-    /// rev-eng on githost#28: a collect answers for exactly the listed packs, as a clone sees them.
+    /// githost#28: a collect answers for exactly the listed packs, as a clone sees them.
     /// A moved root reaching an object only an unlisted cached pack holds fails it; what a visible
     /// root newly reaches that the pick and a hidden pack hold is copied (a clone isn't given the
     /// hidden one); and what only a kept root newly reaches goes into a hidden extra, never one a
@@ -1374,7 +1327,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(root).ok();
     }
 
-    /// rev-eng on githost#28: what only kept roots reached at the run sits in the hidden kept pack.
+    /// githost#28: what only kept roots reached at the run sits in the hidden kept pack.
     /// A visible root that later reaches into it (a branch at a kept tip's parent, or the kept tip
     /// restored as it was) walks it again, and what it needs that the pick held goes into the
     /// visible extra, so no visible ref reaches what only a hidden pack holds.
@@ -1426,16 +1379,6 @@ pub(crate) mod tests {
         // Asked again: nothing more to copy.
         let again = answer(&cfg, repo, &req("o2", &[&a, &kt], 2, "x4"));
         assert_eq!(again["extras"].as_array().map(Vec::len), Some(1), "{again}");
-
-        // A job recorded before `visible` would miss the promotion: it's run again.
-        let at = with_ext(&job(&cfg, repo, &k("o3")), "json");
-        answer(&cfg, repo, &req("o3", &[&a, &kt], 1, "x5"));
-        let mut rec: serde_json::Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
-        rec.as_object_mut().unwrap().remove("visible");
-        std::fs::write(&at, rec.to_string()).unwrap();
-        let out = answer(&cfg, repo, &req("o3", &[&a, &kt], 2, "x6"));
-        assert_eq!(out["extras"], serde_json::json!([]), "run again with every root as named: {out}");
-        assert!(std::fs::read_to_string(&at).unwrap().contains("\"visible\":2"));
         std::fs::remove_dir_all(root).ok();
     }
 }

@@ -97,7 +97,7 @@ fn maintenance_bench() {
     eprintln!("bench: engine repack of {} packs: {out} in {repacked:?}", packs.len());
 
     let merged = vec![format!("{repo}/merged.pack")];
-    let body = serde_json::json!({"packs": merged, "pack": merged[0], "roots": roots, "key": format!("{repo}/rewritten.pack"), "extra": format!("{repo}/extra.pack")});
+    let body = serde_json::json!({"packs": merged, "pack": merged[0], "roots": roots, "key": format!("{repo}/rewritten.pack"), "extra": format!("{repo}/extra.pack"), "kept": format!("{repo}/kept.pack"), "visible": roots.len()});
     let body = serde_json::to_vec(&body).unwrap();
     let t = Instant::now();
     let out = loop {
@@ -135,7 +135,7 @@ fn reaches_bench() {
     let (objects, listed) = git(&["rev-list", "--all", "--objects", "--count"]);
     eprintln!("bench: {} roots; git lists {} objects in {listed:?}", roots.len(), objects.trim());
 
-    let body = serde_json::to_vec(&serde_json::json!({"packs": packs, "roots": roots})).unwrap();
+    let body = serde_json::to_vec(&serde_json::json!({"packs": packs, "roots": roots, "visible": roots.len(), "reach": "r/bench.reach"})).unwrap();
     let t = Instant::now();
     reclaim::scan(&cfg, "r", &body).unwrap();
     eprintln!("bench: scan in {:?}", t.elapsed());

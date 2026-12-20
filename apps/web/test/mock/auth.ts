@@ -102,7 +102,17 @@ export class AccountDomain {
               version: 2,
               claim: null,
             },
-            lastCall: null,
+            // ada said not yet to its claim on this goal: the page says who, when and why.
+            lastCall: {
+              verdict: "not_yet",
+              reason: "The refunds aren't in it yet.\nSee the March sheet.",
+              evidence: [],
+              overrules: null,
+              seq: 3,
+              by: 101,
+              at: Date.UTC(2026, 11, 2),
+              version: 2,
+            },
             mayCall: true,
           }),
         );
