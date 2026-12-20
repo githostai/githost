@@ -61,7 +61,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
               </div>
               {r.openPulls > 0 && (
                 <p class="rp-side">
-                  <a class="rp-open" href={repoPullsPath(r.name)}><Icon name="git-pull-request" />{plural(r.openPulls, "open pull request")}</a>
+                  <a class="rp-open" href={repoPullsPath(r.name)}><Icon name="git-pull-request" inline />{plural(r.openPulls, "open pull request")}</a>
                 </p>
               )}
             </li>
@@ -150,7 +150,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
-  .rp-meta :global(.who a) {
+  .rp-meta :global(.who a) { /* global: reaches into Who's link; waits for a variant (#392) */
     line-height: 24px;
   }
   /* What it is, in its own words: up to two lines, the rest in an ellipsis. */
@@ -178,8 +178,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     color: var(--fg-default);
     text-decoration: none;
   }
-  .rp-open > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
-  .rp-open :global(svg) {
+  .rp-open :global(svg) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-open);
   }
   .rp-open:is(:hover, :focus-visible) {
@@ -205,11 +204,11 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     color: var(--fg-muted);
   }
   /* The side feed is narrow: the time goes under the sentence. */
-  .rp-recent :global(.fe) {
+  .rp-recent :global(.fe) { /* global: reaches into a feed entry's markup; waits for a variant (#392) */
     grid-template-columns: 1.5rem minmax(0, 1fr);
     padding: var(--space-3) var(--space-4);
   }
-  .rp-recent :global(.fe > .fe-when) {
+  .rp-recent :global(.fe > .fe-when) { /* global: reaches into a feed entry's markup; waits for a variant (#392) */
     grid-column: 2;
     grid-row: 2;
   }

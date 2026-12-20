@@ -31,8 +31,8 @@ import type {
  * SQL in `migrations/<aspect>/NNNN-<name>.sql`, one file per entry and numbered as its version,
  * imported as text (the Workers' Text rule for .sql files, config/wrangler-config.ts) and listed in
  * its `<aspect>-sql.ts` as `{ aspect, version, name, sql }`. A file is an entry, so it is never
- * edited once shipped either. A `run` entry is for what SQL can't say, and storage.md's "schema,
- * not data" holds for it as for SQL: githost runs no data migration.
+ * edited once shipped either. A `run` entry is for what SQL can't say, and storage.md's "tables,
+ * not rows" holds for it as for SQL: githost runs no data migration.
  */
 
 /** One migration of one aspect: SQL (one or more statements), or a function for what SQL can't say. */

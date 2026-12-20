@@ -3,7 +3,7 @@
 // held at or under its plan (x-githost-graphql-plan) and the route's bound; and what's refused is
 // refused before any call. What each Domain answers is its own, tested in repo.
 import { describe, expect, it } from "vitest";
-import { getOperationAST, parse } from "graphql";
+import { getOperationAST, isScalarType, parse } from "graphql";
 import { issueTypeNodeId, nodeId } from "@githost/github-shapes/ids";
 import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestPulls from "@githost/rest/pulls";
@@ -11,6 +11,7 @@ import * as RestRepos from "@githost/rest/repos";
 import type * as Ci from "@githost/repo/ci";
 import type * as Issues from "@githost/repo/issues";
 import type * as Projects from "@githost/repo/projects";
+import type * as Protection from "@githost/repo/protection";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Repo from "@githost/repo/repo";
@@ -33,6 +34,41 @@ import { call } from "./http.ts";
 // ---- the repository's data: acceptance/pin (501), its people mona (101) ----
 
 const PIN = { id: 501, owner: "acceptance", name: "pin" };
+const RULE: Protection.Rule = {
+  reviews: null,
+  checks: null,
+  enforceAdmins: false,
+  linearHistory: false,
+  forcePushes: false,
+  deletions: false,
+  blockCreations: false,
+  lock: false,
+  conversationResolution: false,
+  bypass: [],
+  bypassTeams: [],
+  mergeQueue: null,
+};
+const RULES: Protection.Rules = {
+  rules: [
+    {
+      pattern: "refs/heads/main",
+      number: 1,
+      rule: RULE,
+      migrated: false,
+      updatedBy: 101,
+      updatedAt: 0,
+    },
+    {
+      pattern: "refs/heads/release/*",
+      number: 3,
+      rule: { ...RULE, forcePushes: true },
+      migrated: false,
+      updatedBy: 101,
+      updatedAt: 0,
+    },
+  ],
+  actors: false,
+};
 const MONA: Repo.Actor = { accountId: 101, ownerId: null };
 const HEAD = "e".repeat(40);
 
@@ -241,6 +277,8 @@ function graphqlRepo(s: Sent): Answer | undefined {
     return { status: 200, body: release(1, "v1", false) };
   if (s.method === "GET" && path.startsWith("/releases/tags/"))
     return { status: 404, body: { message: "release not found" } };
+  if (s.method === "GET" && path === "/rules")
+    return { status: 200, body: RULES };
   // A page, or with `q` the picker and its total.
   const picker = new URLSearchParams(s.path.split("?")[1] ?? "").has("q");
   if (s.method === "GET" && path === "/labels")
@@ -1785,6 +1823,80 @@ describe("gh repo list, release list and view, pr view --json files, repo create
     ).toMatchObject({ owner: { id: 1 } });
     const other = answerOf(await create(btoa("U_2").replace(/=+$/, "")));
     expect(JSON.stringify(other.errors)).toContain("in an organization");
+  });
+});
+
+describe("rulesets (gh ruleset list)", () => {
+  // gh 2.107's RepoRulesetList, as it sends it.
+  const LIST =
+    "query RepoRulesetList($limit: Int!, $endCursor: String, $includeParents: Boolean, $owner: String!, $repo: String!) { level: repository(owner: $owner, name: $repo) { rulesets(first: $limit, after: $endCursor, includeParents: $includeParents) { totalCount nodes { databaseId name target enforcement source { __typename ... on Repository { owner: nameWithOwner } ... on Organization { owner: login } } rules { totalCount } } pageInfo { hasNextPage endCursor } } } }";
+  const vars = { owner: "acceptance", repo: "pin", includeParents: true };
+  const ruleset = (number: number, name: string, rules: number) => ({
+    databaseId: 501 * 2 ** 22 + number,
+    name,
+    target: "BRANCH",
+    enforcement: "ACTIVE",
+    source: { __typename: "Repository", owner: "acceptance/pin" },
+    rules: { totalCount: rules },
+  });
+
+  it("lists each protected pattern as a ruleset, with REST's ids, from one read", async () => {
+    const w = world();
+    const r = await gql(w, LIST, { ...vars, limit: 30 });
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        level: {
+          rulesets: {
+            totalCount: 2,
+            nodes: [ruleset(1, "main", 2), ruleset(3, "release/*", 1)],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(
+      w.sent
+        .filter((s) => s.to === "repo" && s.path !== "/")
+        .map((s) => s.path),
+    ).toEqual(["/rules"]);
+    bounded(r);
+  });
+
+  it("pages them by cursor", async () => {
+    const w = world();
+    const first = answerOf(await gql(w, LIST, { ...vars, limit: 1 })).data as {
+      level: { rulesets: { pageInfo: { endCursor: string } } };
+    };
+    expect(first).toMatchObject({
+      level: {
+        rulesets: {
+          totalCount: 2,
+          nodes: [ruleset(1, "main", 2)],
+          pageInfo: { hasNextPage: true },
+        },
+      },
+    });
+    const next = await gql(w, LIST, {
+      ...vars,
+      limit: 1,
+      endCursor: first.level.rulesets.pageInfo.endCursor,
+    });
+    expect(answerOf(next).data).toMatchObject({
+      level: {
+        rulesets: {
+          nodes: [ruleset(3, "release/*", 1)],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    });
+  });
+
+  it("answers an id past 32 bits as a number, as gh reads it", () => {
+    const type = schema.getType("LargeInt");
+    expect(isScalarType(type) && type.serialize(24_000 * 2 ** 22 + 1)).toBe(
+      24_000 * 2 ** 22 + 1,
+    );
   });
 });
 

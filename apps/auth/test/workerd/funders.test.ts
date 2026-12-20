@@ -15,6 +15,7 @@ import * as AccountSql from "../../src/account/account-sql.ts";
 import * as BudgetMoneyOps from "../../src/budget/budget-money-ops.ts";
 import * as Money from "./money.ts";
 import type * as Budget from "../../src/budget/budget.ts";
+import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { construct, makeWorld, principalSeal, setMembers } from "./replay.ts";
@@ -165,6 +166,29 @@ async function sendsBack(id: number): Promise<void> {
   throw new Error("it never settles");
 }
 
+/** The rows `id`'s Account reads and writes from now on. */
+async function countRows(
+  id: number,
+): Promise<() => { readonly read: number; readonly written: number }> {
+  const cursors: { readonly rowsRead: number; readonly rowsWritten: number }[] =
+    [];
+  await inAgent(id, ({ sql }) => {
+    const exec = sql.exec.bind(sql);
+    Object.defineProperty(sql, "exec", {
+      configurable: true,
+      value: (query: string, ...bindings: unknown[]) => {
+        const cursor = exec(query, ...bindings);
+        cursors.push(cursor);
+        return cursor;
+      },
+    });
+  });
+  return () => ({
+    read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+    written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+  });
+}
+
 /** A funder's money: what it has, as dollars, and that it adds up to what it was given. */
 async function money(agent: Agent): Promise<{
   readonly spent: number;
@@ -262,6 +286,47 @@ describe("funding by an organization's agents", () => {
       headroom: 9.5,
     });
     expect(await money(f1)).toEqual({ spent: 0, allotted: 1, headroom: 9 });
+  });
+
+  it("taken away by a person, sends each of three funders its part, within the route's declared rows", async () => {
+    const target = await ofOrg("target", PLAIN, 2);
+    const funders = [
+      await ofOrg("f1", FUNDER, 10),
+      await ofOrg("f2", FUNDER, 10),
+      await ofOrg("f3", FUNDER, 10),
+    ];
+    for (const f of funders)
+      expect((await fund(f, target, 1)).status).toBe(200);
+    // A funder takes back its own part, never the whole.
+    const refused = await send(target.id, funders[0]!.seal, "PUT", "/budget", {
+      budget: null,
+      was: 5e6,
+    });
+    expect(refused.status).toBe(403);
+    await spend(target.id, 2.5);
+    const seal = await person();
+    const rows = await countRows(target.id);
+    const gone = await send(target.id, seal, "PUT", "/budget", {
+      budget: null,
+      was: 5e6,
+    });
+    const { read, written } = rows();
+    console.log(
+      "PUT /budget, taken away from three: " + read + "R " + written + "W",
+    );
+    expect(gone.body).toMatchObject({ set: true, state: { budget: null } });
+    const declared = ACCOUNT_ROUTES.find(
+      (r) => r.method === "PUT" && r.path === "/budget",
+    )?.rows;
+    expect(read).toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(written).toBeLessThanOrEqual(declared?.written ?? 0);
+    await sendsBack(target.id);
+    // $2.50 is left: the $2 people gave is at its end, and $0.50 is the newest funder's.
+    expect(await Promise.all(funders.map(money))).toEqual([
+      { spent: 1, allotted: 0, headroom: 9 },
+      { spent: 1, allotted: 0, headroom: 9 },
+      { spent: 0.5, allotted: 0, headroom: 9.5 },
+    ]);
   });
 
   it("refuses an agent without agents: write, and takes none of its money", async () => {
