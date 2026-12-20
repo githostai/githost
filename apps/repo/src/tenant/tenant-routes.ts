@@ -206,7 +206,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
-    rows: { read: 50, written: 0 },
+    // An agent's first request here fills its rows' path where they were given before it was known:
+    // once for a row, its index with it.
+    rows: { read: 50, written: 2 },
   },
   {
     aspect: "reach",
