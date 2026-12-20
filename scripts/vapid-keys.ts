@@ -1,9 +1,8 @@
-// A VAPID key pair for Web Push (RFC 8292; apps/gateway/src/push/): P-256, as the gateway's
-// VAPID_KEYS secret wants it, `{"publicKey","privateKey"}` in base64url (the public key
-// uncompressed, 65 bytes; the private scalar, 32). `node scripts/vapid-keys.ts` prints one;
-// `pnpm acceptance:serve` keeps one in its state directory so subscriptions survive a restart;
-// `pnpm selfhost` puts one as the gateway's secret on an instance's first provision.
-// Make one per instance and keep it: a new key unsubscribes every device.
+// A VAPID key pair for Web Push (RFC 8292; apps/repo/src/inbox/push/): P-256, as repo's VAPID_KEYS secret wants it,
+// `{"publicKey","privateKey"}` in base64url (the public key uncompressed, 65 bytes; the private scalar, 32). `node
+// scripts/vapid-keys.ts` prints one; `pnpm acceptance:serve` keeps one in its state directory so subscriptions
+// survive a restart; `pnpm selfhost` makes one for repo on an instance's first provision. Make one per instance and
+// keep it: a new key unsubscribes every device.
 
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

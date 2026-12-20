@@ -1,4 +1,3 @@
-// Copied from the gateway (apps/gateway/src/util/utf8.ts).
 // A string's length in UTF-8 bytes. Caps on what a claims seal carries (a token's paths and ref
 // patterns) are counted in bytes, the unit the seal's size is in: creation (auth/paths.ts,
 // patterns.ts), mint (auth/claims-mint.ts) and the bound (auth/claims.ts MAX_SEAL_BYTES) all count

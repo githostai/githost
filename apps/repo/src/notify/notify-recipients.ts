@@ -1,5 +1,4 @@
-// Who an issue or pull request event notifies, and why (the gateway's rule, issues/store.ts
-// record()): the author, each assignee and each mention, with the event's own reason in place of
+// Who an issue or pull request event notifies, and why: the author, each assignee and each mention, with the event's own reason in place of
 // the author's where it has one, the one it names (an assignee, a requested reviewer) last, and
 // the actor never. Those subscribed hear later comments and changes of state, as on GitHub, and one who
 // unsubscribed hears only what names them (a mention, an assignment, a review asked of them). One reason per account and event: ranking across events is the Inbox's (slots).

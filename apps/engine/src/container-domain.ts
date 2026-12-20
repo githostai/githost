@@ -1,8 +1,8 @@
 // ContainerDomain: one Container githost runs for someone's work, named by that work. An agent's is the
 // first kind (the wiki's What-we-learned-about-Cloudflare-Containers); its name is its runner's id, so
 // an agent has one container at most. The kind decides the image, its size, and what answers it at
-// gateway.internal; a CI job could be another (plat-md), which is why nothing here outside `agentStart`
-// says agent.
+// gateway.internal; a CI job could be another, which is why nothing here outside `agentStart` says
+// agent.
 //
 //   POST /boot {kind, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
 //                  `container.boot`); `size` and `image` are kept, and the container's next start is them
@@ -90,7 +90,7 @@ const SIZE = "size";
 const IMAGE = "image";
 /**
  * Whose user-level codespace secrets the running container holds (CodespaceSecrets.forStart's userOf), set at
- * every start and deleted when it holds none: a machine call by anyone else is refused (plat-codespaces).
+ * every start and deleted when it holds none: a machine call by anyone else is refused.
  */
 export const SECRETS_OF = "secrets-of";
 

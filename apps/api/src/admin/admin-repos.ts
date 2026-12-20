@@ -15,9 +15,9 @@
 //   `id` it starts one (202 `{id, running}`; 200 `{id: null, empty}` for a repository storing
 //   nothing; 409 while another pack job runs); with `id` it reads it (202 while it runs, then 200
 //   with the engine's answer or `{id, error}`). `id` is a check's (^[A-Za-z0-9-]{1,64}$, else 400).
-//   As the gateway's, a GET: what it starts writes nothing and runs one at a time. Repo takes api's
+//   A GET: what it starts writes nothing and runs one at a time. Repo takes api's
 //   `check` seal.
-// `{r}` is one segment, as the gateway's: `x` (the acceptance org's) or `owner/x` encoded.
+// `{r}` is one segment: `x` (the acceptance org's) or `owner/x` encoded.
 // Administrators only: a person on their own full credential whom auth says is one (siteAdmin);
 // repo takes api's `kept-expire` seal on that check's strength.
 //
@@ -161,7 +161,7 @@ async function postReclaim(call: AdminCall, repo: string): Promise<Response> {
   }
 }
 
-/** A check's id, as the engine names its job (the gateway's ^[A-Za-z0-9-]{1,64}$). */
+/** A check's id, as the engine names its job. */
 const CHECK_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /**

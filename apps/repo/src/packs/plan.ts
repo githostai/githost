@@ -1,4 +1,4 @@
-// A fetch served from stored packs, with no engine woken (the gateway's fetch/plan.ts, ported):
+// A fetch served from stored packs, with no engine woken:
 // when a client's haves cover what the newest packs build on, those packs, back to back, are
 // exactly a pack it can take.
 //
@@ -201,7 +201,7 @@ function bytesOf(packs: readonly PacksSql.Val[]): number {
 const REPACK_MAX_BYTES = 4 * 2 ** 30;
 
 /**
- * Geometric repack plan (the gateway's packstore.ts, as is): the indexes of the packs to merge into
+ * Geometric repack plan: the indexes of the packs to merge into
  * one (oldest first), or null if no repack is due. `packs` is the live list, oldest first.
  *
  * A pack over half the merge cap `rMax` is frozen: it never merges again, so no repack reads
@@ -258,7 +258,7 @@ function repackPlan(
 }
 
 /**
- * The cut of a repack's output (the gateway's fetch/plan.ts): the merged packs' bottoms, less the
+ * The cut of a repack's output: the merged packs' bottoms, less the
  * heads among them, and their heads. Only when the merge dropped nothing, since it leaves out what
  * a kept pack holds, and a head with an object left out isn't whole beside a cover; and every merged
  * pack has a cut. Else none.
@@ -320,7 +320,7 @@ const RECLAIM_DUP_FLOOR = 64 * 2 ** 20;
 
 /**
  * The pack the rewrite takes next (`key`), or none, and why either way (`why`, for the log and the
- * administrator's view). The gateway's packstore.ts reclaimPick; the rewrite is
+ * administrator's view). The rewrite is
  * reclaim-ops.ts's and the engine's reclaim.rs. `scanned` is pack_live for the packs still listed. In order:
  * 1. Any pack holding unreachable bytes, the most first, with no threshold: one byte of a
  *    pushed-away secret is reason enough, and unreachable bytes appear only after a deletion or a

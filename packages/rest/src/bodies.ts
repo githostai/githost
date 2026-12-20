@@ -1,11 +1,10 @@
 // A conversation's Markdown as HTML: issue and pull request bodies, comments, reviews and their
 // comments, release notes. Every front shows them (web's pages, api's `body_html` and
-// `Accept: …html`, mcp), so the composition lives here (platform-lead, 2026-12-15). Ported from the
-// gateway's bodies.ts.
+// `Accept: …html`, mcp), so the composition lives here.
 //
-// Rendering is presentation, so collab's reads answer raw `body` and the front composes. A page of
+// Rendering is presentation, so the Repo's reads answer raw `body` and the front composes. A page of
 // bodies costs at most 3 calls, whatever it holds:
-// 1. the Repo's link facts (collab's GET /issues/link-facts): which `#n` here exist, and which are
+// 1. the Repo's link facts (GET /issues/link-facts): which `#n` here exist, and which are
 //    pull requests;
 // 2. the directory batch: which `@login`s exist, and their kind (people, organizations, and owned
 //    agents by `owner/name`);

@@ -232,8 +232,8 @@ function checkCatalog(calls: GhCall[], command: string) {
         `GraphQL ${c.name ?? "(anonymous)"} ${h} is not in tests/gh/catalog.json`,
       );
     } else {
-      // API calls: to api.github.localhost (gh-local maps them to /api/v3), or to a URL the
-      // gateway built (Link, jobs_url: PUBLIC_ORIGIN/api/v3/…). git and the UI are not API calls.
+      // API calls: to api.github.localhost (gh-local maps them to /api/v3), or to a URL githost built (Link,
+      // jobs_url: PUBLIC_ORIGIN/api/v3/…). git and the UI are not API calls.
       let path = c.path;
       if (c.host === `127.0.0.1:${PORT}` && path.startsWith("/api/v3/"))
         path = path.slice("/api/v3".length);
@@ -355,7 +355,7 @@ function ghEnv(home: string, token: string) {
     GH_CONFIG_DIR: join(home, ".config/gh"),
     GH_HOST: "github.localhost",
     GH_TOKEN: token,
-    // URLs the gateway builds (Link pagination, a run's jobs_url) use PUBLIC_ORIGIN,
+    // URLs githost builds (Link pagination, a run's jobs_url) use PUBLIC_ORIGIN,
     // http://127.0.0.1:$PORT, which gh reaches directly and counts as an enterprise host: it sends
     // GH_ENTERPRISE_TOKEN there. In production they are https://<GH_HOST>/api/v3/…, the same host.
     GH_ENTERPRISE_TOKEN: token,

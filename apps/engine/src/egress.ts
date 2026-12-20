@@ -1,5 +1,5 @@
-// EngineEgress: the Container's only way out (apps/gateway/src/internal.ts, its engine door,
-// copied). EngineDomain registers it for each start with the repository in its props, so the egress
+// EngineEgress: the Container's only way out.
+// EngineDomain registers it for each start with the repository in its props, so the egress
 // knows which repository it serves without trusting the Container. Each request makes at most
 // three calls (routes.ts, EGRESS_METHODS) and carries at most PART bytes; the Container drives
 // multipart loops. A multipart upload's start, completion and abort also tell the repository's

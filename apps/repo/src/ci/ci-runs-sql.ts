@@ -728,7 +728,7 @@ interface LiveJob {
 /**
  * Job `job` of run `run`, attempt `attempt` while it's still running, for its GITHUB_TOKEN (can()):
  * its run's current attempt, and neither it nor the run completed, since a token dies with its job,
- * as GitHub's does (main's jobLive). Who set the attempt going, and when. One indexed
+ * as GitHub's does. Who set the attempt going, and when. One indexed
  * read.
  */
 function jobLive(

@@ -1,18 +1,17 @@
 //! A receive's view of the packs its cache doesn't hold: their indexes, and the objects it reads,
 //! by range. An adopt (forks.rs) reads a fork's and its base's packs the same way.
 //!
-//! A receive used to fill the cache first (`ensure_packs`): on a cold Container a push downloaded
-//! the whole repository, and every other push waited on the fill locks (25 pushes at once after a
-//! cold start took a median 26.6 s, against 1.3 s warm, on a 1.2 GB repository). It needs much less:
-//! each listed pack's index, to answer "is this object stored", and the few objects its checks read
-//! (tips, the trees along changed paths, a protected ref's ancestry). So a pack the cache lacks is
-//! opened here: its index comes from R2, stored beside the pack by whoever stored the pack
-//! (`<repo>/<id>.idx`, a few percent of the pack, fetched once per Container), and its objects are
-//! read with ranged gets at the index's offsets. Nothing here fills the pack cache; fetches and merges
-//! still do, and a repack fills the packs it merges, taking only the indexes of those it keeps.
+//! A receive doesn't fill the cache first (`ensure_packs`): on a cold Container that downloads the whole repository,
+//! and every other push waits on the fill locks (25 pushes at once after a cold start took a median 26.6 s, against
+//! 1.3 s warm, on a 1.2 GB repository). It needs much less: each listed pack's index, to answer "is this object
+//! stored", and the few objects its checks read (tips, the trees along changed paths, a protected ref's ancestry). So
+//! a pack the cache lacks is opened here: its index comes from R2, stored beside the pack by whoever stored the pack
+//! (`<repo>/<id>.idx`, a few percent of the pack, fetched once per Container), and its objects are read with ranged
+//! gets at the index's offsets. Nothing here fills the pack cache; fetches and merges still do, and a repack fills
+//! the packs it merges, taking only the indexes of those it keeps.
 //!
-//! A pack stored before indexes were has none in R2: the first receive that needs it fills it whole
-//! and stores its index (`open`), so no later cold start pays for it again.
+//! Where R2 has no index for a pack, the first receive that needs it fills it whole and stores its index (`open`), so
+//! no later cold start pays for it again.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
@@ -1207,8 +1206,8 @@ mod tests {
         let failed = Mutex::new(Vec::new());
         let filled = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|s| {
-            // Ends the drop loop however the scope ends: a fill that panicked used to leave it
-            // spinning, and the scope waiting on it for ever (githost/githost#45).
+            // Ends the drop loop however the scope ends: a fill that panics would otherwise leave it spinning, and
+            // the scope waiting on it for ever (githost/githost#45).
             struct Stop<'a>(&'a std::sync::atomic::AtomicBool);
             impl Drop for Stop<'_> {
                 fn drop(&mut self) {
@@ -1659,8 +1658,8 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// A pack stored before indexes were is filled whole once, and its index stored then, so the
-    /// next cold start reads it by range.
+    /// A pack without its index is filled whole once, and its index stored then, so the next cold
+    /// start reads it by range.
     #[test]
     fn a_pack_without_an_index_gets_one() {
         let root = scratch("without");

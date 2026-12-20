@@ -42,7 +42,7 @@ type EngineAnswer<T> =
 interface EnginePort {
   /**
    * One JSON action under `granted`, with the engine's own params (refs already resolved to oids)
-   * and its own answer, `T` (as the gateway's codeJson read it: the engine's JSON, unchecked).
+   * and its own answer, `T` (the engine's JSON, unchecked).
    */
   code<T>(
     granted: CodeGranted,

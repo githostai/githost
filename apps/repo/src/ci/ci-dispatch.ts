@@ -1,6 +1,5 @@
 // The ci aspect's dispatches: what Repo asks the engine's Runner to do. The
-// wire shape is the runner's own (crates/runner reads it unchanged, the gateway's `Dispatch`), so
-// the runner's port to the engine needs no translation.
+// wire shape is the runner's own (crates/runner reads it unchanged).
 import type * as Acts from "../acts/acts.ts";
 import type * as Plan from "@githost/engine/plan";
 import type * as Repo from "../repo/repo.ts";
@@ -29,7 +28,7 @@ interface DispatchRerun {
   readonly jobs?: readonly string[] | undefined;
 }
 
-/** A dispatch as the runner reads it: the gateway's wire `Dispatch`, field for field. */
+/** A dispatch as the runner reads it. */
 interface DispatchWire {
   readonly dispatchId: string;
   /** `owner/name`, as it stands when sent. */

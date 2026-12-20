@@ -113,8 +113,8 @@ export async function witnessedChecks(t: Helpers) {
       await new Promise((r) => setTimeout(r, 150));
     }
   };
-  // gate.yml runs when dispatched or for a merge group, never on a push: on the system a push would
-  // run it at once, and a report alone is what the first checks need on a pull request's head.
+  // gate.yml runs when dispatched or for a merge group, never on a push, which would run it at once, and a report
+  // alone is what the first checks need on a pull request's head.
   /**
    * Play githost's runner: the gate job JobDomain sent for `sha` runs and passes, reported on its
    * claims. `branch`: dispatch gate.yml there first (a pull request's head); a merge group's runs by itself.
@@ -275,10 +275,8 @@ export async function witnessedChecks(t: Helpers) {
     },
   );
 
-  // The gateway's JSON view of a pull request's required checks (/pulls/:n/view, with satisfied_by and
-  // reported_by) has no route on the system: the web Worker's merge box draws it. The gate's
-  // blockers and the check runs say the same here; how many calls each read made is no longer
-  // visible over HTTP (the gateway's x-githost-subrequests), so those bounds are gone with it.
+  // The web Worker's merge box draws a pull request's required checks; the gate's blockers and the check runs say the
+  // same here.
   await check(
     "witnessed: under 15368 a reported gate blocks (required_check_source) and the runner's job satisfies it; under null the report passes",
     async () => {
@@ -417,11 +415,10 @@ export async function witnessedChecks(t: Helpers) {
         (n) => n >= 1,
         "the spoof's gate check run on the group's head",
       );
-      // ...and the group's context stays pending: gate.yml runs on merge_group, so githost's own
-      // gate job for the group is queued, and under 15368 the job's state is the context's whatever
-      // was posted under its name (apps/repo/src/ci/ci-sql.ts runnerState). A context is "reported"
-      // only when a report is all there is (the old gateway showed "reported" here; the pull
-      // request's check above covers that case, with its required_check_source blocker).
+      // ...and the group's context stays pending: gate.yml runs on merge_group, so githost's own gate job for the
+      // group is queued, and under 15368 the job's state is the context's whatever was posted under its name
+      // (apps/repo/src/ci/ci-sql.ts runnerState). A context is "reported" only when a report is all there is, which
+      // the pull request's check above covers, with its required_check_source blocker.
       const held = await queue();
       const he = must(
         held.entries.find((y) => y.pull_number === p.number),

@@ -5,9 +5,8 @@
 // decrypts the body as the browser would (RFC 8291) and keeps the message, one per Topic while
 // undelivered, as RFC 8030 §5.4 says.
 //
-// Used in two ways: the gateway's unit tests route `https://push.test` to `handle` through
-// miniflare's outboundService (apps/gateway/vitest.config.ts), and `node tests/push/service.ts
-// --port N` serves it natively for a local serve (GITHOST_PUSH_ORIGINS=http://127.0.0.1:N).
+// A suite runs it in its own process (listenPushService), and `node tests/push/service.ts --port N` serves it for a
+// local serve (GITHOST_PUSH_ORIGINS=http://127.0.0.1:N).
 //
 // Its own routes, besides POST /push/:id (the endpoint):
 // - POST /subscribe {applicationServerKey} → a PushSubscription's JSON

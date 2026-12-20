@@ -293,7 +293,7 @@ function selectPacks(sql: SqlStorage): readonly PackVal[] {
 
 /**
  * Record a stored pack. A count is good only against the packs it was made with: for a push, those
- * listed when its receive opened (ReceiveVal's `listed`, the gateway's state.packs), not only
+ * listed when its receive opened (ReceiveVal's `listed`), not only
  * those its check used. A listed pack it doesn't name, other than a repack whose inputs it all names,
  * may share objects with this one, so this one is marked as having duplicates; an uncounted pack is,
  * beside any other at all. A cut is kept only for a pack with none. A caller follows with
@@ -443,7 +443,7 @@ function nameStray(sql: SqlStorage, oids: readonly string[], by: string): void {
 
 /**
  * How long a garbage pack stays in R2: a fetch or clone planned from the list just before can still
- * be reading it (the gateway's PACK_GRACE_MS). Engines are told to forget a rewritten pack well
+ * be reading it. Engines are told to forget a rewritten pack well
  * before (FORGET_AFTER_MS).
  */
 const COLLECT_GRACE_MS = 15 * 60_000;
@@ -841,7 +841,7 @@ function receiveReserved(sql: SqlStorage, id: string): number | null {
 const REWRITTEN_KEPT = 32;
 
 /**
- * The packs rewrites replaced most recently (the gateway's reclaim_gone): a push the engine checked
+ * The packs rewrites replaced most recently: a push the engine checked
  * against one of them may rely on an object the rewrite dropped as unreachable, so git-receive
  * refuses it as stale.
  */
@@ -1085,7 +1085,7 @@ interface Reach {
 /** A Container job, as its swap reads it. */
 interface PackJobVal extends PackJobDef {
   readonly state: PackJobState;
-  /** A scan's, rewrite's or check's roots as sent (engine.ts RootsRead); null for other jobs, or unrecorded. */
+  /** A scan's, rewrite's or check's roots as sent (engine.ts RootsRead); null for other jobs, and until recorded. */
   readonly rootsSent: RootsRead | null;
   /** The engine's report (PackJobReport's `result`), as JSON; null until reported. */
   readonly result: string | null;
@@ -1266,7 +1266,7 @@ function rootsSentOf(text: string | null): RootsRead | null {
   const count: unknown = Reflect.get(v, "count");
   const digest: unknown = Reflect.get(v, "digest");
   return typeof key === "string" &&
-    (count === null || typeof count === "number") &&
+    typeof count === "number" &&
     typeof digest === "string"
     ? { key, count, digest }
     : null;

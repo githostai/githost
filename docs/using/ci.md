@@ -666,8 +666,9 @@ log's first lines name them.
 
 **What that runner holds.** `GITHOST_RUNNER_SECRET`, which its own door (`POST /job`, `/cancel`) takes
 and which opens nothing in githost, and for each job it has, a credential for that job's reports alone.
-It refuses to start with `GITHOST_INTERNAL_SECRET` set. The runner has to be from the same release as
-the instance it serves.
+
+**Its release.** A runner you start yourself has to be from the same release as the instance it
+serves: one from another release may not run its jobs.
 
 ### Differences from GitHub, in short
 

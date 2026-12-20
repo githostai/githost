@@ -1,4 +1,4 @@
-// Mutes (the gateway's events/mutes.ts): the principal stops hearing about a subject, a thread or a
+// Mutes: the principal stops hearing about a subject, a thread or a
 // whole repository, for good or until a time. Muting drops what was already on its way: the slot
 // (slots) and the pushes queued for every device (push), in the same transaction. Settle and the push
 // drain check `isMuted` again, so a mute set by any path holds.

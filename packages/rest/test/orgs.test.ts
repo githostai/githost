@@ -203,7 +203,7 @@ void describe("an agent reading an org's people (#64)", () => {
 });
 
 void describe("orgTeams", () => {
-  void it("lists the teams to a member, with the gateway's ids", async () => {
+  void it("lists the teams to a member, with their ids", async () => {
     const { deps, counts } = world(mona);
     const p = await orgTeams(deps, "octo-org", { limit: 1 });
     assert.deepEqual(

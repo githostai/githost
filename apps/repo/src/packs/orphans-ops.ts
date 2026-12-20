@@ -1,4 +1,4 @@
-// The orphan sweep (the gateway's orphanPage, ported): a pack under the repository's prefix that no
+// The orphan sweep: a pack under the repository's prefix that no
 // row names, older than ORPHAN_AGE_MS, is one a Container job stored and repo never listed, and it
 // goes to pack_garbage, so collect deletes it (through the network's ledger in a fork network,
 // which keeps any key a fork holds).
@@ -31,7 +31,7 @@ import * as PacksSql from "./packs-sql.ts";
 
 /**
  * How old an unnamed pack must be to be an orphan: well past any job's deadline (JOB_DEADLINE_MS)
- * and any push still on its way to the list (the gateway's ORPHAN_AGE_MS).
+ * and any push still on its way to the list.
  */
 const ORPHAN_AGE_MS = 24 * 3600_000;
 

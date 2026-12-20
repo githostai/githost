@@ -1,6 +1,6 @@
 // Which account a commit email names on this host, for showing an author's account beside the
-// author (GitHub's `author` beside `commit.author`): the gateway's pulls/people.ts, resolved through
-// the directory (read.ts) instead of the Registry. web's pages and @githost/rest's commits share it.
+// author (GitHub's `author` beside `commit.author`), resolved through
+// the directory (read.ts). web's pages and @githost/rest's commits share it.
 //
 // A noreply address of this host names one: `<id>+<login>@noreply.<host>` (what githost writes; the
 // id must be the account's), `<login>@noreply.<host>`, GitHub's `users.noreply.<host>` forms of both,

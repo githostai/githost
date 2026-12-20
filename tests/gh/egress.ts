@@ -1,10 +1,9 @@
-// The proxy gh and git are given (HTTP_PROXY, HTTPS_PROXY): the suite's own, so it can see every
-// attempt to reach beyond the host. Absolute-form requests for the host's names (gh's local hosts,
-// github.localhost and api.github.localhost, and the host itself at 127.0.0.1:$PORT, which the
-// gateway's own URLs name) go on to serve unchanged, where scripts/gh-local.ts routes gh's hosts.
-// Anything else, another host or a CONNECT tunnel, is refused with 403, never forwarded, and
-// recorded: tests/gh fails on any. Serve has no proxy of its own (Miniflare binds $PORT itself),
-// so the record has to be taken on this side.
+// The proxy gh and git are given (HTTP_PROXY, HTTPS_PROXY): the suite's own, so it can see every attempt to reach
+// beyond the host. Absolute-form requests for the host's names (gh's local hosts, github.localhost and
+// api.github.localhost, and the host itself at 127.0.0.1:$PORT, which githost's own URLs name) go on to serve
+// unchanged, where scripts/gh-local.ts routes gh's hosts. Anything else, another host or a CONNECT tunnel, is refused
+// with 403, never forwarded, and recorded: tests/gh fails on any. Serve has no proxy of its own (Miniflare binds
+// $PORT itself), so the record has to be taken on this side.
 //
 // It runs as a process of its own (this file, run by Node), never in the suite's: the suite runs git
 // with execFileSync, which blocks its event loop, and a proxy there would never answer git's push.

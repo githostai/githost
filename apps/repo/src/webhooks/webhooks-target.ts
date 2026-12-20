@@ -2,7 +2,7 @@
 // shows the response, so a hook aimed inside the operator's network would read it. Refused on
 // every instance, with no setting to turn it off: anything but http(s), loopback, private,
 // link-local, metadata and other non-public address literals, and names that only mean something
-// locally. Ported from the gateway's hooks/target.ts (main), without its allowPrivate switch.
+// locally.
 //
 // Checked when a hook is saved (webhooks-http.ts) and again before each send (webhooks-queue.ts):
 // a stored URL is never trusted. On Cloudflare, fetch() can't reach private addresses at all;

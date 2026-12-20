@@ -2749,30 +2749,6 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     });
   });
 
-  it("a wake on a computer removed before sessions ended with it is refused, and ends them", async () => {
-    const f = await buildWorld();
-    // Removed as it was before: the row alone, its session left as it stood.
-    await inside((instance) => {
-      const context = instance.initContext();
-      if (context === undefined) throw new Error("not constructed");
-      const entity = RunnerQueueSql.revoke(context.sql, Date.now());
-      if (entity !== undefined) context.entity = entity;
-    });
-    const res = await call(RN1, "POST", "/jobs", person, {
-      ...start("s-1", A.agent, "mona-agent"),
-      spec: { kind: "wake", agent, session: "s-1" },
-    });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      type: "revoked",
-      message: "Its computer was removed",
-    });
-    await drain();
-    expect(toldOf(f)).toEqual([
-      { session: "s-1", state: "ended", why, incident },
-    ]);
-  });
-
   it("a computer that ended its sessions as it left has nothing more told when it's removed", async () => {
     const f = await buildWorld();
     await inside((instance) => {

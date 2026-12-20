@@ -1,6 +1,6 @@
 // Branch protection's rules table (docs/api/repositories.md "Branch protection"): GitHub's classic
-// rule, held per ref pattern in the Repo DO. Ported from the gateway's pulls/protection.ts, whose
-// types these are, with people and teams by id: `bypass` names accounts, never logins. Reading a rule
+// rule, held per ref pattern in the Repo DO, with
+// people and teams by id: `bypass` names accounts, never logins. Reading a rule
 // at merge time (reviews, checks, the queue) is collab's merge aspect; can() reads the summary.
 import type * as Repo from "../repo/repo.ts";
 

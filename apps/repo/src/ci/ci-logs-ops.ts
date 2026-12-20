@@ -196,11 +196,10 @@ async function logUpload(
 }
 
 /**
- * POST /ci/running/:jobId/log/parts/:seq: the grant the runner uploads live part `seq`
- * under, while the job has no whole log (writableLogJob's 409 otherwise). The part is counted first
- * (log_parts, one past the highest seq), so a reader names it at once; a put that then fails leaves
- * a part that reads as "", as main's did. 422 for a seq at or past MAX_LOG_PARTS: the runner sends
- * the rest with the whole log.
+ * POST /ci/running/:jobId/log/parts/:seq: the grant the runner uploads live part `seq` under, while the job has no
+ * whole log (writableLogJob's 409 otherwise). The part is counted first (log_parts, one past the highest seq), so a
+ * reader names it at once; a put that then fails leaves a part that reads as "". 422 for a seq at or past
+ * MAX_LOG_PARTS: the runner sends the rest with the whole log.
  */
 async function logPartUpload(
   access: Repo.ContextAccess,

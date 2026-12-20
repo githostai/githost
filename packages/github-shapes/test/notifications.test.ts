@@ -101,7 +101,7 @@ void describe("a watch's answer", () => {
 });
 
 void describe("threads", () => {
-  void it("answers the gateway's thread fields, with the subject's API url and its page", () => {
+  void it("answers GitHub's thread fields and ours, with the subject's API url and its page", () => {
     const t = threadShape(thread, {
       origin: ORIGIN,
       repository,
@@ -403,7 +403,7 @@ void describe("the summary", () => {
       "mentioned in another repository's #114 “Spend”",
     );
   });
-  void it("says the gateway's words", () => {
+  void it("says what changed and why it's yours", () => {
     const s = (
       reason: string,
       items: Parameters<typeof notificationSummary>[0]["change"]["items"],

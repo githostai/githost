@@ -428,14 +428,13 @@ Commits base..head, oldest first (at most 250), as GitHub's commit objects; chan
 `{"filename", "status", "additions", "deletions", "changes", "patch"?, "previous_filename"?,
 "blob_url", "raw_url", "contents_url"}`. Paged (`per_page` ≤ 100): the engine builds only the
 page's files, so a large pull request costs a page's work, not its whole diff; the Link header
-pages the rest. `?hl=1` (/api only): each file also carries `hl`, highlighting tokens per line of
-its `patch` (as compare's files), null where plain.
+pages the rest.
 A commit's `author` and `committer` (beside `commit.author`/`commit.committer`) are the accounts
 its emails name, as on GitHub, here and in the code API's commits and compare: a noreply address
 of this host, `<id>+<login>@noreply.<host>` (the id must be the account's) or
 `<login>@noreply.<host>`. That's every account's commit identity, which githost writes for merges,
 squashes, suggestions and file commits, and `GET /api/me` gives as `git`. GitHub's
-`users.noreply.<host>` forms of both are read too, as is the older `<login>@githost`. Any other
+`users.noreply.<host>` forms of both are read too, as is `<login>@githost`. Any other
 email gives `null` (accounts keep no emails). For display only: a commit
 can carry any email, so these are claims, as on GitHub; `pushed_by` (code API) is the verified
 principal who pushed it.

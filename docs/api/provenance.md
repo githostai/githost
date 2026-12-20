@@ -86,7 +86,7 @@ password; and nothing secret-looking in the query or fragment: no parameter name
 `credential`, also as a suffix: `api_key`, `X-Amz-Signature`, `clientSecret`), and no long
 random-looking value (32+ characters of `[A-Za-z0-9+/=_.-]` mixing three of lower case, upper
 case, digits and symbols, or 40+ hex digits; a UUID is fine). Stored and shown normalized (the
-WHATWG URL serialization). The engine and the gateway apply one rule, tested against one vector
+WHATWG URL serialization). The engine and the Workers apply one rule, tested against one vector
 file.
 
 ### Where it shows
