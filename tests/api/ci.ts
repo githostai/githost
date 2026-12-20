@@ -5297,7 +5297,8 @@ async function realRunnerChecks(
         await git(w, "add", ".");
         await git(w, "commit", "-qm", "failing workflow");
         await git(w, "push", "-q", remote(NT, alice), "main");
-        const inbox = async (who: Principal, re: RegExp) => {
+        /** Their notifications titled `re`, once there are `least`. */
+        const inbox = async (who: Principal, re: RegExp, least = 1) => {
           let ts: Notification[] = [];
           for (
             const t0 = Date.now();
@@ -5315,7 +5316,7 @@ async function realRunnerChecks(
                 t.repository.full_name === `acceptance/${NT}` &&
                 re.test(t.subject.title),
             );
-            if (ts.length > 0) return ts;
+            if (ts.length >= least) return ts;
           }
           throw new Error(`no notification ${re} for ${who.name}`);
         };
@@ -5341,9 +5342,10 @@ async function realRunnerChecks(
           auth: bearer(alice),
           body: { title: "Topic", head: "topic", base: "main" },
         });
-        // Alice's own push to topic failed too, and told her: what she has from it, before bob's push.
+        // Alice's own push to topic failed too, and so did the run her pull request started. Both tell her:
+        // wait for the two, so that neither comes after bob's push and looks like his.
         const title = /^Fail workflow run failed for topic branch$/;
-        const alicesBefore = (await inbox(alice, title)).length;
+        const alicesBefore = (await inbox(alice, title, 2)).length;
         writeFileSync(join(w, "b.txt"), "b\n");
         await git(w, "add", ".");
         await git(w, "commit", "-qm", "b");
