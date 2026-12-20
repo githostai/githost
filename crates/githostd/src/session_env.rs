@@ -154,7 +154,7 @@ mod tests {
             crate::util::hex(&crate::util::rand_bytes::<4>())
         ));
         std::fs::create_dir_all(&d).unwrap();
-        let path = r#"C:\Users\alice\AppData\Local\Temp\a "b"\gitignore"#;
+        let path = r#"C:\Data\work\a "b"\gitignore"#;
         let f = d.join("gitconfig");
         std::fs::write(
             &f,

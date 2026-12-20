@@ -717,7 +717,7 @@ fn is_git(c: Component) -> bool {
 
 /// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
 /// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
-/// before matching (`C:\Users\a` is `/c/Users/a`, so its rule is `Read(//c/Users/a)`).
+/// before matching (`C:\Data\a` is `/c/Data/a`, so its rule is `Read(//c/Data/a)`).
 ///
 /// On Windows these rules are a soft wall, so nothing should lean on them. Windows has no sandbox
 /// for Claude Code, so an agent's commands read everything the person can, whatever the rules say.

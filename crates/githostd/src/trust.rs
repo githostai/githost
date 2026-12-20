@@ -59,7 +59,7 @@ pub fn trust(file: &Path, root: &Path) -> Result<Outcome, String> {
 }
 
 /// A folder as Claude Code names it in `projects`: on Windows with `/` between its names
-/// (`C:/Users/a/agents`), which it writes and looks for whichever way the path came.
+/// (`C:/Data/agents`), which it writes and looks for whichever way the path came.
 fn key(root: &Path) -> String {
     let k = root.display().to_string();
     if cfg!(windows) {
