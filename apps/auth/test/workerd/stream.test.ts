@@ -7,6 +7,8 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as StreamOps from "../../src/stream/stream-ops.ts";
 import { GRANT_RETRY_CAP_MS } from "../../src/stream/stream-ops.ts";
 import * as StreamSql from "../../src/stream/stream-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -109,6 +111,99 @@ describe("the Account stream", () => {
       // Its chain, which its home keeps: who may read the agent's pages there.
       { seq: 3, type: "account/chain", accountId: ACCOUNTS.agent },
     ]);
+    expect(await heldEvents()).toBe(0);
+  });
+
+  it("never gives a number out twice, once what had it is gone", async () => {
+    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    const seen = await runInDurableObject(stubOf("agent"), (instance) => {
+      const context =
+        instance instanceof AccountDomain ? instance.initContext() : undefined;
+      if (context === undefined) throw new Error("not constructed");
+      const { sql } = context;
+      const record = (): number =>
+        StreamOps.record(
+          context,
+          { type: "account/deleted", accountId: ACCOUNTS.agent },
+          Date.now(),
+        );
+      // Everything delivered and gone, the next goes on from the last.
+      const first = record();
+      const second = record();
+      const cursor = StreamSql.selectCursor(sql);
+      StreamSql.ackThrough(sql, second);
+      const held = StreamSql.selectOldestSeq(sql);
+      const third = record();
+      // A Tenant that says it has more than was sent acks no further than that.
+      const acked = StreamSql.ackThrough(sql, third + 50);
+      return { first, second, cursor, held, third, acked, next: record() };
+    });
+    expect(seen).toMatchObject({
+      first: 4,
+      second: 5,
+      cursor: { lastSeq: 5, acked: 3 },
+      held: undefined,
+      third: 6,
+      acked: 6,
+      next: 7,
+    });
+  });
+
+  it("writes one row for an event it records, and the queue's for the first while none waits (#373)", async () => {
+    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    const written = await runInDurableObject(stubOf("agent"), (instance) => {
+      const context =
+        instance instanceof AccountDomain ? instance.initContext() : undefined;
+      if (context === undefined) throw new Error("not constructed");
+      const cursors: { rowsWritten: number }[] = [];
+      const exec = context.sql.exec.bind(context.sql);
+      const sql = Object.create(context.sql) as typeof context.sql;
+      Object.defineProperty(sql, "exec", {
+        value: (query: string, ...bindings: unknown[]) => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+      const counted = { ...context, sql };
+      const step = (): number => {
+        cursors.length = 0;
+        const now = Date.now();
+        StreamOps.record(
+          counted,
+          { type: "account/deleted", accountId: ACCOUNTS.agent },
+          now,
+        );
+        StreamOps.schedulePending(counted, now);
+        return cursors.reduce((n, c) => n + c.rowsWritten, 0);
+      };
+      return [step(), step()];
+    });
+    expect(written).toEqual([3, 1]);
+  });
+
+  it("queues one delivery for all that's recorded while it waits", async () => {
+    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await runInDurableObject(stubOf("agent"), (instance) => {
+      const context =
+        instance instanceof AccountDomain ? instance.initContext() : undefined;
+      if (context === undefined) throw new Error("not constructed");
+      const now = Date.now();
+      for (let i = 0; i < 3; i++) {
+        StreamOps.record(
+          context,
+          { type: "account/deleted", accountId: ACCOUNTS.agent },
+          now + i,
+        );
+        StreamOps.schedulePending(context, now + i);
+      }
+      expect(
+        context.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'stream/deliver'")
+          .toArray(),
+      ).toHaveLength(1);
+    });
+    await runQueuedDelivery();
     expect(await heldEvents()).toBe(0);
   });
 
