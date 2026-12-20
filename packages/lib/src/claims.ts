@@ -16,7 +16,7 @@
 // claims, verbatim, and the verifier opens both, so a seal lifted from one call can't be replayed by
 // another Worker or for another purpose. Or it says `anonymous` (a signed-out caller), or `for` a
 // principal's id (background work, whose authority the callee checks now). A job rides in `on`
-// because a front opens a runner's GITHUB_TOKEN itself (repo mints it addressed to git, api and
+// because a front opens a runner's GITHUB_TOKEN itself (repo mints it addressed to api and
 // repo) and passes it on without a call to auth; the kind table holds it to repo's ring and 24 h.
 //
 // `aud` names Workers by role, never objects (system-design.md): a front can't know an object's id
