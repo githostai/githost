@@ -19,7 +19,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_BULK_GRANTS } from "./reach/reach.ts";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
@@ -741,7 +740,8 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 170,
       written: 100,
-      each: { read: 25, written: 19, most: MAX_BULK_GRANTS },
+      // most: reach.ts MAX_BULK_GRANTS (100); more is 422.
+      each: { read: 25, written: 19, most: 100 },
     },
   },
   {
