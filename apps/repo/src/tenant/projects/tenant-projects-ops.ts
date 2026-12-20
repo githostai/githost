@@ -196,7 +196,7 @@ async function create(
   const { env, entity } = access.context;
   const writer = {
     reads: reads(env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   };
   const claimed = await DirectoryProjects.claimProject(writer, {
     ownerId: entity.tenantId,
