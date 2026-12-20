@@ -117,14 +117,14 @@ export function profileRead(method: string, path: string): boolean {
 
 /**
  * Whether a signed-out request may go on to Projects: a GET or HEAD of an organization's or a person's
- * list of them, or of a Project, its views and their exports, its Insights and its archived items, as on GitHub. The page
+ * list of them, or of a Project, its views and their exports, its status updates, its Insights and its archived items, as on GitHub. The page
  * shows public ones only, and answers for a private one exactly as for one that doesn't exist
  * (lib/projects/project-page.ts located). A Project's settings, workflows and copy stay behind sign-in.
  */
 export function projectRead(method: string, path: string): boolean {
   return (
     (method === "GET" || method === "HEAD") &&
-    /^\/(?:orgs|users)\/[^/]+\/projects(?:\/\d+(?:\/views\/\d+(?:\/export)?|\/insights|\/archive)?)?\/?$/.test(
+    /^\/(?:orgs|users)\/[^/]+\/projects(?:\/\d+(?:\/views\/\d+(?:\/export)?|\/insights|\/archive|\/updates)?)?\/?$/.test(
       path,
     )
   );
