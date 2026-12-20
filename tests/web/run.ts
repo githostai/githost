@@ -14118,8 +14118,9 @@ jobs:
       inBudget(`${home}/views/1`, empty);
       const unmatched = await b.get(`${home}/views/1?filter=nothing-like-it`);
       expect(
-        shows(unmatched.html, "No items match this filter"),
-        "a filter that matches nothing doesn't say so",
+        shows(unmatched.html, "No items match this filter") &&
+          shows(unmatched.html, "Add item"),
+        "a filter that matches nothing doesn't say so, or its owner can't add to it",
       );
       v = await audit(`${home}/views/1`, empty.html);
       expect(v.length === 0, v.join("\n    "));
