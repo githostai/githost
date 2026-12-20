@@ -885,9 +885,10 @@ all the same: a stream at what its text comes to (a token for every three charac
 can't be read at all at the most it could have written (its `max_tokens`).
 
 A session reports for itself, and late for one of its agent's sessions that has ended, while githost
-still keeps that session: what an earlier session used and couldn't report before it ended. A
-session's token never reports for another session that's still going. Each turn counts once, under
-the session it was used in.
+still keeps that session and for up to 7 days after it ended: what an earlier session used and couldn't
+report before it ended. Later than that, the answer is `410` with `too-late`, and what it used won't be
+counted. A session's token never reports for another session that's still going. Each turn counts
+once, under the session it was used in.
 
 ```json
 {"turns": [{"turn": "4f1c…", "state": "idle", "at": "2026-12-14T10:01:00Z",
@@ -900,9 +901,13 @@ the session it was used in.
 - `ephemeral_1h_input_tokens` is the part of `cache_creation_input_tokens` written to the one-hour
   cache, which costs 2× input where the five-minute one costs 1.25×. Left out, it's none.
 - Up to 20 turns a call, naming at most 8 models between them (subagents may use another model). A
-  plugin that couldn't send keeps what was used for later calls, however long githost was away. A
-  turn githost has seen for that session counts once, by its `turn` id, for two days after it ended, so
-  a retry, or a resumed session's plugin sending again, adds nothing.
+  plugin that couldn't send keeps what was used for later calls, however long githost was away.
+- A `turn` id of the form `<writer>.<n>` counts once however late it's sent again: `writer` is 12
+  letters, digits, `-` or `_`, made once by whatever reports (a plugin's process), and `n` counts up from
+  1 in the order its turns closed. Send a writer's turns in order, each call carrying every one of them
+  not yet answered, and githost counts only those past the highest `n` it has counted for that writer and
+  session. Gaps in `n` mean nothing. Any other `turn` id counts once only among the last few dozen
+  counted.
 - The session's `activity` is the `state` of its latest turn by `at`, with `activity_since`.
 - The sessions list shows each session's `reported_usage` (`activity`, `activity_since`,
   `reported_at`, which can be a minute behind, and `models`, each with its tokens by what they cost: `uncached_input_tokens`, read

@@ -711,6 +711,68 @@ describe("usage", () => {
     expect(await aged(30, 6)).toBe(fresh);
   });
 
+  it("counts a writer's turn once, however late it's told again, and of a report only what's new (#541)", async () => {
+    await world();
+    // From its own budget: what it counts there, it counts by itself.
+    await funded(10_000_000);
+    const spent = async (): Promise<number> =>
+      (
+        await inAgent(ACCOUNTS.agent, (context) =>
+          BudgetSpendOps.standingHere(context, ACCOUNTS.agent),
+        )
+      ).used.microUsd;
+    const w = (n: number): string => "w-RITER_0123." + String(n);
+    expect((await report([turn(w(1), 1, 1)])).status).toBe(200);
+    const once = await spent();
+    expect(once).toBeGreaterThan(0);
+    // More than the last 64 ids counted, which is all an id of an older plugin's is checked against.
+    for (let b = 0; b < 6; b++)
+      expect(
+        (
+          await report(
+            Array.from({ length: 20 }, (_, i) => turn(w(2 + 20 * b + i), 2, 1)),
+          )
+        ).status,
+      ).toBe(200);
+    expect(await spent()).toBe(121 * once);
+    // The plugin sends again what it didn't hear an answer to, maybe days later.
+    expect((await report([turn(w(1), 1, 1)])).status).toBe(200);
+    expect(await spent()).toBe(121 * once);
+    // Counted but not heard, then sent with what came after: only that counts.
+    expect(
+      (
+        await report([
+          turn(w(120), 3, 1),
+          turn(w(121), 3, 1),
+          turn(w(122), 3, 1),
+        ])
+      ).status,
+    ).toBe(200);
+    expect(await spent()).toBe(122 * once);
+    // Another process on the same session counts from its own start.
+    expect((await report([turn("other_writer.1", 4, 1)])).status).toBe(200);
+    expect(await spent()).toBe(123 * once);
+  });
+
+  it("refuses a session's turns for good a week after it ended, and not before (#541)", async () => {
+    await world();
+    const ended = (ago: number) =>
+      inAgent(ACCOUNTS.agent, (context) =>
+        context.sql
+          .exec(
+            "UPDATE Session SET state = 'ended', endedAt = ? WHERE id = 's1' RETURNING id",
+            Date.now() - ago,
+          )
+          .toArray(),
+      );
+    await ended(6 * Ledger.DAY_MS);
+    expect((await report([turn("writer000001.1", 1, 1)])).status).toBe(200);
+    await ended(8 * Ledger.DAY_MS);
+    const late = await report([turn("writer000001.2", 1, 1)]);
+    expect(late.status).toBe(410);
+    expect(late.body).toMatchObject({ type: "too-late" });
+  });
+
   it("counts a report's turns for the goal its session had then, and those with none as not said", async () => {
     await world();
     const goal = async (g: Session.Goal): Promise<number> =>

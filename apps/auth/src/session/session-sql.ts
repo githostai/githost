@@ -23,6 +23,7 @@ import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
 import open0002 from "../../migrations/session-open/0002-by-ends.sql";
 import queued0001 from "../../migrations/session-queued/0001-state.sql";
+import turns0001 from "../../migrations/session-turns/0001-marks.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -59,6 +60,8 @@ const fromMigrations: readonly Migration[] = [
   // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
   // may hold a higher number than any file here, and a session/0014 would be skipped there.
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
+  // How far each writer's turns are counted (SessionTurnMark): here for the same reason.
+  { aspect: "session-turns", version: 1, name: "marks", sql: turns0001 },
 ];
 
 const COLUMNS =
@@ -1212,6 +1215,64 @@ function clearGuide(sql: SqlStorage, ref: Session.Ref): void {
     .toArray();
 }
 
+/** How far each of `writers`' turns on the session are counted: a key read for each; absent, none. */
+function selectTurnMarks(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  writers: readonly string[],
+): ReadonlyMap<string, number> {
+  if (writers.length === 0) return new Map();
+  return new Map(
+    sql
+      .exec<{ writer: string; upTo: number }>(
+        "SELECT writer, upTo FROM SessionTurnMark WHERE accountId = ? AND session = ? " +
+          "AND writer IN (SELECT value FROM json_each(?))",
+        ref.accountId,
+        ref.id,
+        JSON.stringify(writers),
+      )
+      .toArray()
+      .map((r) => [r.writer, r.upTo]),
+  );
+}
+
+/** Each writer's turns on the session are counted up to `upTo`, if that's further than they were. */
+function raiseTurnMarks(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  marks: ReadonlyMap<string, number>,
+): void {
+  if (marks.size === 0) return;
+  sql
+    .exec(
+      "INSERT INTO SessionTurnMark (accountId, session, writer, upTo) " +
+        "SELECT ?, ?, value ->> '$[0]', value ->> '$[1]' FROM json_each(?) WHERE true " +
+        "ON CONFLICT (accountId, session, writer) DO UPDATE SET upTo = excluded.upTo " +
+        "WHERE excluded.upTo > upTo RETURNING writer",
+      ref.accountId,
+      ref.id,
+      JSON.stringify([...marks]),
+    )
+    .toArray();
+}
+
+/** The marks of sessions no longer kept (pruneSessions), in one statement. */
+function forgetTurnMarks(
+  sql: SqlStorage,
+  accountId: number,
+  sessions: readonly string[],
+): void {
+  if (sessions.length === 0) return;
+  sql
+    .exec(
+      "DELETE FROM SessionTurnMark WHERE accountId = ? AND session IN (SELECT value FROM json_each(?)) " +
+        "RETURNING session",
+      accountId,
+      JSON.stringify(sessions),
+    )
+    .toArray();
+}
+
 /** What retention let go: the sessions' ids, and the newest start among them. */
 interface SessionPruned {
   readonly ids: readonly string[];
@@ -1606,6 +1667,9 @@ export {
   moveSession as move,
   noteHeard,
   pruneSessions as prune,
+  forgetTurnMarks,
+  raiseTurnMarks,
+  selectTurnMarks,
   deleteUnstarted,
   revertSession as revert,
   selectLastEnded,
