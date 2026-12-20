@@ -4,7 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0012 from "../../../migrations/directory/0012-tables.sql";
 import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
 import migration0014 from "../../../migrations/directory/0014-no-archived-fill.sql";
-import migration0015 from "../../../migrations/directory/0015-topics.sql";
+import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Migration } from "@githost/lib/migrate";
@@ -21,7 +21,8 @@ const directoryMigrations: readonly Migration[] = [
     name: "no-archived-fill",
     sql: migration0014,
   },
-  { aspect: "directory", version: 15, name: "topics", sql: migration0015 },
+  // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
+  { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
   {
     aspect: "directory-since",
     version: 1,

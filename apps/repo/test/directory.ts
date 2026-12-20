@@ -4,7 +4,7 @@ import { FACTS_MIGRATIONS } from "@githost/directory/schema";
 import { applyD1Migrations } from "cloudflare:test";
 import { inject } from "vitest";
 import factsTables from "../../../packages/directory/migrations/facts/0004-entry.sql";
-import factsTopics from "../../../packages/directory/migrations/facts/0005-topics.sql";
+import factsTopics from "../../../packages/directory/migrations/facts/0006-topics.sql";
 
 /** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
 const facts = factsTables + "\n" + factsTopics;
