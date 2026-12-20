@@ -2,6 +2,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/repo-subscriptions/0001-repo-subscriptions.sql";
 import migration0002 from "../../migrations/repo-subscriptions/0002-ended.sql";
+import migration0003 from "../../migrations/repo-subscriptions/0003-count.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Subscriptions from "./subscriptions.ts";
 
@@ -17,6 +18,12 @@ const subscriptionsMigrations: readonly Migration[] = [
     version: 2,
     name: "ended",
     sql: migration0002,
+  },
+  {
+    aspect: "repo-subscriptions",
+    version: 3,
+    name: "count",
+    sql: migration0003,
   },
 ];
 
@@ -87,6 +94,17 @@ function selectSubscribers(
     .toArray();
 }
 
+/** GitHub's subscribers_count: how many watch. One row. */
+function selectSubscriberCount(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ watching: number }>(
+        "SELECT watching FROM repo_subscription_count WHERE one = 1",
+      )
+      .toArray()[0]?.watching ?? 0
+  );
+}
+
 /** Whether anyone watches; `ever`: or did. */
 function anyoneWatching(sql: SqlStorage, ever: boolean): boolean {
   return (
@@ -122,6 +140,7 @@ export {
   insertSubscriber as insert,
   selectEverWatching as everPage,
   selectSubscribedAt as selectAt,
+  selectSubscriberCount as count,
   selectSubscribers as page,
   subscriptionsMigrations as migrations,
 };

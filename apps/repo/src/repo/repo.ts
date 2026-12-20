@@ -170,6 +170,11 @@ interface RepoView {
    */
   readonly forksCount?: number;
   /**
+   * How many watch it (GitHub's subscribers_count): one row, kept by triggers. Always answered by
+   * GET /; optional for the views other callers build (tests' fakes): read as 0.
+   */
+  readonly subscribersCount?: number;
+  /**
    * The caller holds a role here (owner, grant, team, membership), not only the visibility's read:
    * who holds roles is shown to those inside.
    */

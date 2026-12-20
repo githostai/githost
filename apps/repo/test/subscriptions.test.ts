@@ -148,6 +148,30 @@ describe("watching a repository", () => {
   });
 });
 
+describe("how many watch a repository", () => {
+  it("counts each watcher once, through watching again, stopping twice and coming back", async () => {
+    await withCollab(async (access) => {
+      const { sql } = access.context;
+      const count = () => SubscriptionsSql.count(sql);
+      expect(count()).toBe(0);
+      SubscriptionsOps.subscribe(access, reader(PERSON), T0);
+      SubscriptionsOps.subscribe(access, reader(PERSON), T0 + 1);
+      SubscriptionsOps.subscribe(access, reader(OTHER), T0 + 2);
+      expect(count()).toBe(2);
+      SubscriptionsOps.unsubscribe(access, reader(PERSON), T0 + 3);
+      SubscriptionsOps.unsubscribe(access, reader(PERSON), T0 + 4);
+      expect(count()).toBe(1);
+      SubscriptionsOps.subscribe(access, reader(PERSON), T0 + 5);
+      expect(count()).toBe(2);
+      // As a restore puts rows in: one who watches counts, one who stopped doesn't.
+      sql.exec(
+        "INSERT INTO repo_subscriptions (account_id, at, ended) VALUES (900001, 1, NULL), (900002, 1, 2)",
+      );
+      expect(count()).toBe(3);
+    });
+  });
+});
+
 /** Run every watcher page queued, and those they queue: how many ran. */
 async function runPages(access: Repo.ContextAccess): Promise<number> {
   let ran = 0;
