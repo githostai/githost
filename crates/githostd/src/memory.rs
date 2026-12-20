@@ -2366,7 +2366,7 @@ mod os {
         }
     }
 
-    pub fn symlink(_to: &Path, at: &Path) -> std::io::Result<()> {
+    pub fn symlink(_to: impl AsRef<Path>, at: &Path) -> std::io::Result<()> {
         Err(std::io::Error::other(format!(
             "{}: a memory's links are put back only in githost's containers",
             at.display()

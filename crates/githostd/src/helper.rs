@@ -10,7 +10,6 @@
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
 use std::time::Duration;
 
 /// Where helpers reach the runner: a Unix socket path (the default: only this user can open it,
@@ -62,7 +61,7 @@ fn serve_unix(addr: &str, _: std::sync::Arc<Lookup>) -> std::io::Result<String> 
 
 #[cfg(unix)]
 fn serve_unix(addr: &str, lookup: std::sync::Arc<Lookup>) -> std::io::Result<String> {
-    let socket = Path::new(addr);
+    let socket = std::path::Path::new(addr);
     if socket.as_os_str().len() > 100 {
         return Err(std::io::Error::other(format!(
             "socket path too long for a Unix socket ({} bytes): {}; set `helper` in config.json to a shorter path",
