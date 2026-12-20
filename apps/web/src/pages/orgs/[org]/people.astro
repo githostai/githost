@@ -138,7 +138,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </span>
           </div>
           {steppingDown === m && (
-            <Confirm id="step-down" title={`Stop being an owner of ${o.login}?`} action={here} value="member" confirm="Yes, make me a member" cancel={back({})}>
+            <Confirm id="step-down" title={`Stop being an owner of ${o.login}?`} action={here} value="member" confirm="Stop being an owner" cancel={back({})}>
               You lose its settings at once, and can no longer manage its people or teams. Only another owner can make you one again.
               <Fragment slot="fields">
                 <input type="hidden" name="login" value={m.login} />
@@ -147,7 +147,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </Confirm>
           )}
           {removing === m && (
-            <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? "Yes, take it off" : "Yes, remove them"} cancel={back({})}>
+            <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? `Take ${m.login} off` : `Remove ${m.login}`} cancel={back({})}>
               {m.type === "Bot"
                 ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
                 : `They lose every role they have here${alsoLose}. Agents of ${o.login}’s that they made stop until an owner adopts them.`}

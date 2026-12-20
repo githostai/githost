@@ -230,7 +230,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     </section>
 
     {confirmDelete ? (
-      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete for good" cancel={here}>
+      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete this transcript" cancel={here}>
         The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.
       </Confirm>
     ) : canDelete && (
