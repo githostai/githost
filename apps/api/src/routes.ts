@@ -2524,7 +2524,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=). The list, total_count and ?name= cover the repository's newest 10,000, so a name only an older one has answers none: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
+      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page= within the newest 10,000, ?after= the cursor its Link header gives, which goes on past them; a page by cursor may come back short with more to follow). total_count is of the repository's newest 10,000: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}, Link rel=\"next\".",
   },
   {
     aspect: "rest",

@@ -50,7 +50,7 @@ the same allowance CI's checks use, and once those are used up its containers wa
 - **To go on before then,** start the agent on a computer of your own.
 
 The month is the calendar month in UTC. A site administrator sets the limit for an account
-([API](../api/billing.md#get-apiv3adminaccountsloginmachines-put-limit_usd)).
+([API](../api/billing.md#get-apiadminaccountsloginmachines-put-limit_usd)).
 
 ## When you reach one
 
