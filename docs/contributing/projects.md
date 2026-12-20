@@ -92,6 +92,8 @@ the page asks for them in rounds (`ProjectOwners.astro`):
 - A round asks the next few owners and takes no ids, so nothing a browser sends picks whom to ask.
 - The whole view is then drawn again. A hidden item loses its field values as well as its title, so that a filter can't
   find what its reader can't read, and filling in the title alone would leave it in the wrong column.
+- The answer says itself when some owners weren't asked (`unasked`), since a filter, a slice or a search of the archive
+  leaves their items out of every row. It's judged before the filter, so it never says whether a hidden item would match.
 - Another owner's answer is kept for `OWNER_ANSWER_MS`, for that reader's credential only. The Project's own owner is
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.
@@ -125,6 +127,14 @@ object's alarm.
 
 An issue's news can arrive late. `contentChanged` ignores any that's older than what the item has.
 
+## When a card last moved
+
+Each item says when it last moved (`movedAt`), so Home can say how long it has stood still. A card moves when its Status
+really changes, to none included, whether a person, a paste or a workflow sets it, and when its issue or pull request
+closes or reopens. Nothing else is a move: not a change of place in the order, another field, or an option of Status
+being deleted. The Status an item is added with is where it starts. It's null until the first move since githost began
+keeping it, and for an item in a repository the reader can't read.
+
 ## The burn-up
 
 Insights opens on GitHub's burn-up: items by their issue's state over time, never by Status. Archived and deleted items
@@ -133,6 +143,10 @@ are left out of every day, and a filter applies to what items are now.
 Each change of state is a row that also keeps the state it left. So a read starts from what each item is now and undoes
 the changes back to the start of the range, without reading any item's whole history. It reads at most `MAX_STATE_ROWS`
 changes; past that, the chart starts at the oldest one it read and says so.
+
+A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
+since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
+before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
 
 ## Saves that are refused or lost
 

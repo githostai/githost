@@ -1,5 +1,5 @@
-// What each Worker serves once a deploy says it's done. The instance is one system, and a Worker left
-// on an earlier version, or split across two, answers in a shape its neighbors can't read: every
+// What each Worker serves once a deploy says it's done. The instance is one system, and a Worker the
+// deploy didn't reach, or split across two versions, answers in a shape its neighbors can't read: every
 // sign-in failing as a 500 until someone notices. Each upload carries the commit as its tag, so a
 // Worker is on this deploy when all of its traffic goes to one version with that tag.
 //

@@ -311,14 +311,7 @@ async function borrowedFor(
   ]);
   if (reading?.every((oid) => stored.has(oid)) === true) return [];
   const keys = await loanFor(context, pull);
-  if (keys !== null) {
-    // Open since before heads were stored here: its first read asks for the copy.
-    if (ForksSql.selectPullHead(sql, number) === undefined)
-      context.storage.transactionSync(() => {
-        ForksCopy.askCopy(context, number, Date.now());
-      });
-    return keys;
-  }
+  if (keys !== null) return keys;
   if (
     held === pull.headOid ||
     (held !== null && reading !== null && !reading.includes(pull.headOid))
@@ -840,13 +833,13 @@ interface ForksHeadGoneMessage {
   readonly cursor: number;
   /**
    * Who deleted or restored this repository: each base's head_ref_deleted or head_ref_restored names
-   * them, as GitHub's does. Absent in a message queued before it was kept (read as null: nobody named).
+   * them, as GitHub's does.
    */
-  readonly by?: Repo.Actor | null | undefined;
+  readonly by: Repo.Actor | null;
   /** It's back: restored. Absent: deleted. */
   readonly live?: true | undefined;
-  /** The event that did it. Absent in a message queued before it was kept: older than any. */
-  readonly seq?: number | undefined;
+  /** The event that did it. */
+  readonly seq: number;
 }
 
 /** Pulls a base marks in one call: one transaction each, no subrequest. */
@@ -945,12 +938,12 @@ async function headGoneStep(
   const answer = await context.ports.forks.headGone(base, {
     head: context.entity.repoId,
     live,
-    seq: message.seq ?? 0,
+    seq: message.seq,
     packs:
       live || networkId === undefined || !told.pulls
         ? []
         : keptBy(context.sql, base),
-    by: message.by ?? null,
+    by: message.by,
     ...(told.pulls ? {} : { pulls: false }),
   });
   const cursor = answer !== "gone" && answer.more ? message.cursor : base;
@@ -1016,89 +1009,13 @@ function headGone(
   return { marked: marking.length, more };
 }
 
-/**
- * The one recount of this repository's fork count (forks migration 9): its fork rows checked against
- * the directory, a page a step, and those it no longer has marked gone. Before migration 8 a parent
- * wasn't told of a fork's deletion, so those rows were counted. `after`: the last fork id checked.
- */
-interface ForksRecountMessage {
-  readonly type: "forks/recount";
-  readonly after: number;
-}
-
-/** Fork rows one recount step checks: the directory's MAX_LOOKUP, one call. */
-const RECOUNT_PAGE = 100;
-
-/** A fork younger than this may not be in the directory yet (its row is settled after it's made): left as it is. */
-const RECOUNT_SETTLED_MS = 60 * 60 * 1000;
-
-/**
- * Once per repository, at a wake: queue the recount where it has fork rows, else mark it done.
- * Nothing here may stop a repository from starting: a throw is logged and the next wake tries again.
- */
-function recountBackfill(context: Repo.Context, now: number): void {
-  const { sql } = context;
-  try {
-    if (!ForksSql.recountDue(sql)) return;
-    context.storage.transactionSync(() => {
-      ForksSql.setRecounted(sql);
-      if (ForksSql.selectForkPage(sql, 0, 1).length > 0)
-        QueueSql.ensure(
-          sql,
-          { type: "forks/recount", after: 0 } satisfies ForksRecountMessage,
-          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-        );
-    });
-  } catch (error) {
-    console.error(
-      "forks: the recount wasn't queued:",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-}
-
-/** One step of forks/recount: ≤ RECOUNT_PAGE rows, those not gone against the directory (1 call), the next page queued. */
-async function recountStep(
-  context: Repo.Context,
-  message: ForksRecountMessage,
-  now: number,
-): Promise<void> {
-  const { sql } = context;
-  const page = ForksSql.selectForkPage(sql, message.after, RECOUNT_PAGE);
-  const counted = page.filter((f) => f.gone === 0);
-  const live =
-    counted.length === 0
-      ? new Set<number>()
-      : await context.ports.directory.liveRepos(counted.map((f) => f.repoId));
-  const last = page[page.length - 1]?.repoId ?? message.after;
-  context.storage.transactionSync(() => {
-    ForksSql.markForksGone(
-      sql,
-      counted
-        .filter(
-          (f) => !live.has(f.repoId) && f.createdAt < now - RECOUNT_SETTLED_MS,
-        )
-        .map((f) => f.repoId),
-    );
-    if (page.length === RECOUNT_PAGE)
-      QueueSql.enqueue<ForksRecountMessage>(
-        sql,
-        { type: "forks/recount", after: last },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-  });
-}
-
 export type {
-  ForksRecountMessage as RecountMessage,
   ForksHeadGoneMessage as HeadGoneMessage,
   ForksCopyRefsMessage as CopyRefsMessage,
   ForksSyncOutgoingMessage as SyncOutgoingMessage,
   ForksFollowMessage as FollowMessage,
 };
 export {
-  recountBackfill,
-  recountStep,
   addPacks,
   borrowedFor,
   loanFor,

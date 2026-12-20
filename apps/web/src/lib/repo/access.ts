@@ -69,7 +69,7 @@ export interface AccessView {
   /** The org's teams not granted it yet, for the add menu; null when the owner isn't an org. */
   readonly orgTeams: { slug: string; name: string }[] | null;
   readonly orgTeamsMore: boolean;
-  /** The viewer owns the org: only its owners grant its teams, as on main. */
+  /** The viewer owns the org: only its owners grant its teams. */
   readonly orgOwner: boolean;
   readonly hidden: boolean;
 }

@@ -517,8 +517,9 @@ function requireMaySetRemoteControl(
 /**
  * Recompute the agent's compact state from its sessions: the newest not ended (a renew's new one
  * over the one it stops), `unheard` for a running one nothing takes for, else `none` since the last
- * ended. When it changed, the owner is to hear it: the listed mark is set, and the one
- * session/listed message queued if it wasn't. Call it in the transaction of the change.
+ * ended. Its home hears each change. Its owner hears only that the computer it runs on changed: then the
+ * listed mark is set, and the one session/listed message queued if it wasn't. Call it in the
+ * transaction of the change.
  */
 function recompact(context: Account.Context): void {
   const { sql } = context;
@@ -537,7 +538,6 @@ function recompact(context: Account.Context): void {
   const row = SessionSql.ensureState(sql, accountId);
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
-  if (heldAt !== row.heldAt) SessionSql.setHeld(sql, accountId, heldAt);
   const stopped = stoppedOf(context, heldAt);
   const said = stopped === null ? null : JSON.stringify(stopped);
   const before = Session.compactOfRow(row);
@@ -545,14 +545,47 @@ function recompact(context: Account.Context): void {
     before.state !== next.state ||
     before.since !== next.since ||
     before.session !== next.session;
-  if (!moved && said === row.stopped) return;
-  if (said !== row.stopped) SessionSql.setStopped(sql, accountId, said);
-  if (moved) {
-    SessionSql.writeCompact(sql, accountId, next);
-    relist(context);
-    if (next.state === "none") BudgetToldOps.ended(context);
-  }
+  const told = moved || said !== row.stopped;
+  if (!told && heldAt === row.heldAt) return;
+  const listed =
+    moved &&
+    context.entity.type === "Bot" &&
+    computerAt(context, before) !== computerAt(context, next);
+  SessionSql.writeState(sql, accountId, {
+    compact: next,
+    stopped: said,
+    heldAt,
+    listed,
+  });
+  if (listed && row.listedDirty === 0) queueListed(context);
+  if (!told) return;
+  if (moved && next.state === "none") BudgetToldOps.ended(context);
   recordRun(context, next, stopped);
+}
+
+/**
+ * The computer a live session is on, whose load its owner counts by it (RunnerPlacement); null when none
+ * is live, or it's on no registered computer: in githost's own container, or a person's own session.
+ */
+function computerOf(session: Session.Val | undefined): string | null {
+  return session === undefined ||
+    session.place === "codespace" ||
+    Machine.onMachine(session.runner)
+    ? null
+    : session.runner;
+}
+
+/** As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. */
+function computerAt(
+  { sql, entity }: Account.Context,
+  { state, session }: Session.Compact,
+): string | null | undefined {
+  if (session === null || state === "none" || state === "stopping") return null;
+  const kept = SessionSql.select(sql, {
+    accountId: entity.accountId,
+    id: session,
+  });
+  return kept === undefined ? undefined : computerOf(kept);
 }
 
 /**
@@ -767,18 +800,22 @@ function retell(access: Account.ContextAccess): void {
 }
 
 /**
- * The owner is to hear where the agent's live session runs (its compact state changed): the listed
- * mark is set and the generation goes up, and the one session/listed message is queued if the mark
- * wasn't set. Call it in the transaction of the change. Nothing for an account that isn't an agent.
+ * The owner is to hear again where the agent's live session runs: the listed mark is set and the
+ * generation goes up, and the one session/listed message is queued if the mark wasn't set. Call it in a
+ * transaction. Nothing for an account that isn't an agent.
  */
 function relist(context: Account.Context): void {
   if (context.entity.type !== "Bot") return;
   if (SessionSql.markListed(context.sql, context.entity.accountId))
-    QueueSql.enqueue(
-      context.sql,
-      { type: "session/listed" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+    queueListed(context);
+}
+
+function queueListed(context: Account.Context): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/listed" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
 }
 
 /**
@@ -1620,6 +1657,7 @@ async function startAs(
         cause,
         place: container === null ? "computer" : "codespace",
         limit: was.limit,
+        startKey: key,
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&
@@ -1629,7 +1667,6 @@ async function startAs(
       },
       now,
     );
-    if (key !== undefined) SessionSql.setStartKey(sql, ref, key);
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -4066,7 +4103,8 @@ function machineSaid(
   machine: Session.Machine,
 ): Session.MachineListed | null {
   const { size, state, since, idleMinutes, repoId } = machine;
-  if (size === null) return null;
+  // A start in a container keeps all three at once.
+  if (size === null || state === null || since === null) return null;
   return {
     size,
     loginOf: SessionSql.selectRemoteControlBy(sql, accountId) ?? null,
@@ -6411,10 +6449,10 @@ const isFinalRefusal = (error: unknown): boolean =>
   error.status !== 429;
 
 /**
- * The session/listed message, at the agent: tell its owner its compact state and the runner its live
- * session is on, as they stand when this runs (1), for the owner's RunnerPlacement alone. It retires
- * with step 5/6, when placement moves onto run transitions: its state for the owner's lists is the
- * home Tenant's (account/run, account/spend, account/grant), so no field goes back on it. Must not be lost: the listed mark stays set until the owner has the generation
+ * The session/listed message, at the agent: tell its owner its compact state and the computer its live
+ * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one
  * sent; else this queues its own successor (now after a change meanwhile, with backoff after a
@@ -6444,7 +6482,7 @@ async function tellListed(
     agentId: agent.accountId,
     generation: row.listedGeneration,
     compact: Session.compactOfRow(row),
-    runner: live?.runner ?? null,
+    runner: computerOf(live),
   };
   let told: boolean;
   try {

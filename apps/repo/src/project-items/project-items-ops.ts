@@ -365,6 +365,10 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
     kind: "must-not-be-lost",
     why: "One Project told that its item's issue changed (one call, idempotent: it carries the issue as it is when it runs). Queued so the write makes no call and a burst is one message per Project, its membership marked waiting meanwhile. Lost, the item's copy would be stale until the issue's next change.",
     cost: 1,
+    // 9 read and 3 written measured: the membership taken and rejoined, the issue, and the message's own
+    // delete. Past that, the issue's labels and people, and 20 linked pull requests (MAX_ITEM_LINKED)
+    // at four rows each.
+    rows: { read: 150, written: 6 },
   },
   "project-items/offer": {
     kind: "must-not-be-lost",

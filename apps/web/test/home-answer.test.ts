@@ -129,6 +129,10 @@ void test("the cause leads, spend far past usual joins it, and the rest is one c
     "fixer stopped: Claude refused its last turn. Spend is three times the usual.|",
   );
   assert.equal(
+    say(stops([incident("unanswered", 1, fixer)])),
+    "fixer didn’t answer after its last start.|",
+  );
+  assert.equal(
     say(
       stops([
         incident("limit", 9, {}, true),

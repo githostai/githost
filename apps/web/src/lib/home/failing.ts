@@ -1,9 +1,9 @@
 // A repository's default branch failing its checks, on Home: GitHub's red ✗ on main, for the repositories
-// the viewer's work is in (floor-schema's read 3: each repository keeps whether its default branch
+// the viewer's work is in (each repository keeps whether its default branch
 // passes, and the readable read Home already makes carries it). Pure: no reads, so tests run it as it is.
 //
 // Only "failing" is news. Passing says nothing a person needs, and "not known yet" (a repository whose
-// Tenant hasn't worked it out) carries none, so neither shows (design-chief).
+// Tenant hasn't worked it out) carries none, so neither shows.
 import type * as ReadsClient from "@githost/repo/reads";
 
 /** A repository as the readable read answers it. */
