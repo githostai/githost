@@ -18,7 +18,7 @@ import { CANNOT, MAX_PER_PAGE, MAX_REPO_QUALIFIERS, TERM, reposNamed } from "@gi
 import { inRepo } from "../../../lib/code/reads";
 import { commitsPath, repoParam, repoPath, repoSearchPath, searchPath } from "../../../lib/format";
 import { repoPage } from "../../../lib/repo/page";
-import { issueQuery, searchIssues } from "../../../lib/search/read";
+import { issueQuery, leftOut, searchIssues } from "../../../lib/search/read";
 import { load } from "../../../lib/page";
 import { wikiRepo, wikiPath } from "../../../lib/wiki";
 import { pagesFound, pagesQuery, type WikiResults } from "../../../lib/wiki-search";
@@ -135,7 +135,7 @@ if (!isCode && !isWiki && q !== "") {
     unknown = r.unknown;
   }
 }
-const ignored = inWiki !== null ? inWiki.ignored : isCode ? unscoped : asIssues.ignored;
+const ignored = inWiki !== null ? inWiki.ignored : isCode ? unscoped : leftOut(asIssues, true);
 const pageAt = (c: string | null) => (c === null ? here() : `${here()}&${new URLSearchParams({ cursor: c })}`);
 const start = type === "code"
   ? { title: "Find code", text: "Type words above, with qualifiers to narrow them." }

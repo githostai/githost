@@ -15,6 +15,7 @@ import {
 const made: BudgetToTake = {
   short: "scribe",
   maker: "keeper",
+  next: { whose: "keeper", left: 17 },
   out: false,
   over: 0,
   left: 8,
@@ -25,10 +26,11 @@ const own: BudgetToTake = {
   ...made,
   short: "keeper",
   maker: null,
+  next: null,
   funded: [{ by: null, part: 8 }],
 };
 const FROM_MAKER =
-  "scribe spends from keeper's budget from then on. If keeper has none, it's the nearest above that has one, and if none has, nothing limits what scribe spends.";
+  "scribe spends from keeper's budget from then on, which has $17.00 left now.";
 const NO_LIMIT = "Nothing limits what keeper spends from then on.";
 
 void test("one an agent made: whose budget is next, and what goes back", () => {
@@ -39,7 +41,23 @@ void test("one an agent made: whose budget is next, and what goes back", () => {
   assert.equal(takingItAway({ ...made, left: 0 }), FROM_MAKER);
   assert.equal(
     takingItAway({ ...made, left: 0, out: true, over: 1.5 }),
-    `${FROM_MAKER} It has run out now, so it goes on if there's any left there. The $1.50 it's over by counts there.`,
+    `${FROM_MAKER} It has run out now, so it goes on at once. The $1.50 it's over by counts there.`,
+  );
+});
+
+void test("one an agent made says which of the three is so now: its maker's, one further up, or no limit", () => {
+  const nothing = { ...made, left: 0, out: true, over: 1 };
+  assert.equal(
+    takingItAway({ ...nothing, next: { whose: "lead", left: 0.5 } }),
+    "scribe spends from lead's budget from then on, which has $0.50 left now. The $1.00 it's over by counts there.",
+  );
+  assert.equal(
+    takingItAway({ ...nothing, over: 0, next: { whose: "keeper", left: 0 } }),
+    "scribe spends from keeper's budget from then on, which has nothing left now.",
+  );
+  assert.equal(
+    takingItAway({ ...made, left: 0, next: null }),
+    "Nothing above scribe has a budget, so nothing limits what it spends from then on.",
   );
 });
 
@@ -103,12 +121,16 @@ void test("taken away: what went back, and whether it goes on", () => {
 
 void test("giving it one: what it spends from now, and what already counts", () => {
   assert.equal(
-    givingItOne({ short: "keeper", maker: null, gone: 0 }),
+    givingItOne({ short: "keeper", next: null, gone: 0 }),
     "The most keeper may spend. Nothing limits it now.",
   );
   assert.equal(
-    givingItOne({ short: "scribe", maker: "keeper", gone: 3 }),
-    "The most scribe may spend. It spends from this from then on, and no longer from keeper's budget or one above. The $3.00 it has already spent or given to its agents counts, so $3.00 or less leaves it nothing to spend.",
+    givingItOne({
+      short: "scribe",
+      next: { whose: "keeper", left: 17 },
+      gone: 3,
+    }),
+    "The most scribe may spend. It spends from this from then on, and no longer from keeper's budget. The $3.00 it has already spent or given to its agents counts, so $3.00 or less leaves it nothing to spend.",
   );
 });
 

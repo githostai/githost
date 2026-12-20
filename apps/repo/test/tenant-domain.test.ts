@@ -16,7 +16,11 @@ import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectState,
+  SqlStorage,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
@@ -10958,7 +10962,10 @@ describe("the feed and reviews, as a reader sees them", () => {
 
   it("narrows reviews by a search's qualifiers, and counts what the reader sees on a first page", async () => {
     const t = tenantName("org");
-    const pull = (draft: boolean): Reviews.Pull => ({
+    const pull = (
+      draft: boolean,
+      over: Partial<Reviews.Pull> = {},
+    ): Reviews.Pull => ({
       baseRef: "main",
       draft,
       reviewState: "none",
@@ -10972,6 +10979,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       changedFiles: 1,
       revision: 1,
       verdicts: [],
+      ...over,
     });
     await deliver(t, orgStream, [
       review(2, 1, {
@@ -10981,8 +10989,15 @@ describe("the feed and reviews, as a reader sees them", () => {
         assignees: [A.member],
       }),
       review(3, 2, { pull: pull(true), authorId: A.member, comments: 1 }),
-      review(4, 3, { pull: pull(false), state: "merged", comments: 9 }),
-      review(5, 4, { pull: pull(false), state: "closed" }),
+      review(4, 3, {
+        pull: pull(false, { reviewState: "approved", checks: "passing" }),
+        state: "merged",
+        comments: 9,
+      }),
+      review(5, 4, {
+        pull: pull(false, { baseRef: "release", checks: "failing" }),
+        state: "closed",
+      }),
     ]);
     const answer = async (q: string, who: Account = "member") => {
       const v = await ok(t, "GET", "/reviews?state=all" + q, as(who));
@@ -10999,6 +11014,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await numbers("&merged=false")).toEqual([4]);
     expect(await numbers("&draft=true")).toEqual([2]);
     expect(await numbers("&draft=false")).toEqual([4, 3]);
+    expect(await numbers("&base=main")).toEqual([3, 2]);
+    expect(await numbers("&review=approved")).toEqual([3]);
+    expect(await numbers("&review=none")).toEqual([4, 2]);
+    expect(await numbers("&status=success")).toEqual([3]);
+    expect(await numbers("&status=failure&base=release")).toEqual([4]);
+    expect(await numbers("&status=pending")).toEqual([]);
     expect(await numbers("&comments=4..")).toEqual([3, 1]);
     expect(await numbers("&comments=1..4")).toEqual([2, 1]);
     expect(await numbers("&updated=.." + String(T0 + 3))).toEqual([2, 1]);
@@ -11027,6 +11048,8 @@ describe("the feed and reviews, as a reader sees them", () => {
     for (const bad of [
       "&authorId=x",
       "&merged=yes",
+      "&review=required",
+      "&status=passing",
       "&comments=5..2",
       "&updated=..",
       "&count=2",
@@ -11285,6 +11308,13 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
     expect(await numbers(labels([["bug"], ["good first issue"]]))).toEqual([1]);
     expect(await numbers("&noLabel=true")).toEqual([3]);
+    const without = (groups: string[][]): string =>
+      labels(groups).replace("labels", "notLabels");
+    expect(await numbers(without([["bug"]]))).toEqual([3, 2]);
+    expect(await numbers(without([["bug", "good first issue"]]))).toEqual([3]);
+    expect(
+      await numbers(labels([["good first issue"]]) + without([["bug"]])),
+    ).toEqual([2]);
     const listed = reviewsOf(
       await ok(t, "GET", "/reviews?state=all", as("person")),
     ).reviews.map((r) => [r.number, r.labels.map((l) => l.name)]);
@@ -11730,6 +11760,46 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([1, 3, 2]);
   });
 
+  it("lists a search's matches in the order it asks, a page at a time", async () => {
+    const t = tenantName("org");
+    await deliver(t, orgStream, [
+      review(2, 1, { kind: "issue" }),
+      review(3, 2, { kind: "issue" }),
+      review(4, 3, { kind: "issue" }),
+      // Updated last, and still the first created.
+      review(5, 1, { kind: "issue" }),
+    ]);
+    const path = "/reviews?state=all&limit=2";
+    const one = "&repoId=" + String(REPOS.orgRepo);
+    const numbers = async (q: string): Promise<number[]> => {
+      const seen: number[] = [];
+      let cursor: string | null = null;
+      do {
+        const at: string =
+          cursor === null ? "" : "&cursor=" + encodeURIComponent(cursor);
+        const a = reviewsOf(await ok(t, "GET", path + q + at, as("member")));
+        seen.push(...a.reviews.map((r) => r.number));
+        cursor = a.cursor;
+      } while (cursor !== null && seen.length < 10);
+      return seen;
+    };
+    expect(await numbers(one)).toEqual([1, 3, 2]);
+    expect(await numbers(one + "&order=updated-asc")).toEqual([2, 3, 1]);
+    expect(await numbers("&order=updated-asc")).toEqual([2, 3, 1]);
+    expect(await numbers(one + "&order=created-asc")).toEqual([1, 2, 3]);
+    expect(await numbers(one + "&order=created-desc")).toEqual([3, 2, 1]);
+    // Created is one repository's; another order's cursor, or no order at all, is refused.
+    for (const bad of [
+      "&order=created-asc",
+      "&order=comments",
+      one + "&order=created-asc&cursor=updated-asc.1.1.1",
+    ]) {
+      const r = await call(t, "GET", path + bad, as("member"));
+      expect(r.status, bad).toBe(400);
+      await r.text();
+    }
+  });
+
   it("lists one person's open pull requests from their own rows, longest waiting or newest first, reading as many rows however many others are open", async () => {
     const t = tenantName("org");
     const waitsOn = (accounts: number[]): Partial<Reviews.Entry> => ({
@@ -12018,6 +12088,19 @@ describe("the feed and reviews, as a reader sees them", () => {
               },
               // A pull request closed without merging: never a closed issue.
               { narrow: { merged: false }, kind: "issue", found: 0, all: true },
+              { narrow: { order: "updated-asc" }, found: 10 },
+              { narrow: { order: "updated-asc", merged: true }, found: 10 },
+              // Created is one repository's order.
+              ...(repoId === null
+                ? []
+                : ([
+                    { narrow: { order: "created-asc" }, found: 10 },
+                    { narrow: { order: "created-desc" }, found: 10 },
+                    {
+                      narrow: { order: "created-desc", merged: true },
+                      found: 10,
+                    },
+                  ] as const)),
             ] as const
           ).map(({ narrow, found, ...asked }) => {
             const cursors: ReturnType<SqlStorage["exec"]>[] = [];
@@ -12065,7 +12148,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
-  it("pages issues and pull requests across repositories in one order, where they tie on the update time too", async () => {
+  it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
     const other = REPOS.orgRepo + 1;
     const pages = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
@@ -12089,35 +12172,38 @@ describe("the feed and reviews, as a reader sees them", () => {
             T0,
           );
         // Pages of 3, 7 and 10 cut a tie after each of its entries.
-        return [3, 7, 10].map((limit) => {
-          const listed: [number, number, number][] = [];
-          let cursor: string | null = null;
-          do {
-            const page: ReturnType<typeof ReviewsOps.list> = ReviewsOps.list(
-              context,
-              { kind: "all" },
-              {
-                filter: "all",
-                state: "all",
-                repoId: null,
-                kind: null,
-                q: null,
-                cursor,
-                limit,
-              },
-              Date.now(),
-            );
-            listed.push(
-              ...page.reviews.map((r): [number, number, number] => [
-                r.updatedAt,
-                r.repoId,
-                r.number,
-              ]),
-            );
-            cursor = page.cursor;
-          } while (cursor !== null);
-          return listed;
-        });
+        return [undefined, "updated-asc" as const].flatMap((order) =>
+          [3, 7, 10].map((limit) => {
+            const listed: [number, number, number][] = [];
+            let cursor: string | null = null;
+            do {
+              const page: ReturnType<typeof ReviewsOps.list> = ReviewsOps.list(
+                context,
+                { kind: "all" },
+                {
+                  filter: "all",
+                  state: "all",
+                  repoId: null,
+                  kind: null,
+                  q: null,
+                  cursor,
+                  limit,
+                  narrow: { order },
+                },
+                Date.now(),
+              );
+              listed.push(
+                ...page.reviews.map((r): [number, number, number] => [
+                  r.updatedAt,
+                  r.repoId,
+                  r.number,
+                ]),
+              );
+              cursor = page.cursor;
+            } while (cursor !== null);
+            return order === undefined ? listed : listed.reverse();
+          }),
+        );
       },
     );
     const expected = [REPOS.orgRepo, other]
@@ -13386,6 +13472,44 @@ describe("retention", () => {
       (await call(t, "GET", "/feed/events?cursor=3", as("person"))).status,
     ).toBe(200);
   });
+
+  // Each size apart: the prune still reads every open entry as old as its cutoff, once a day (an
+  // index to skip them would cost a write on every close), so its reads grow with them.
+  for (const open of [500, 2000])
+    it(`reads each of ${String(open)} old open reviews once to prune the closed ones beside them`, async () => {
+      const seen = await inOrg((sql) => {
+        sql.exec("DELETE FROM reviews");
+        for (let n = 1; n <= open + 20; n++)
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "VALUES (?, ?, 'issue', ?, 't', ?, '[]', ?)",
+            REPOS.orgRepo,
+            n,
+            n <= open ? "open" : "closed",
+            A.person,
+            n,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = {
+          exec: (query: string, ...args: SqlStorageValue[]) => {
+            const cursor = sql.exec(query, ...args);
+            cursors.push(cursor);
+            return cursor;
+          },
+        } as SqlStorage;
+        const went = ReviewsSql.pruneClosed(counted, open + 1000, 1000);
+        return {
+          went,
+          read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          left: sql
+            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM reviews")
+            .one().n,
+        };
+      });
+      expect(seen).toMatchObject({ went: 20, left: open });
+      // Twice: an entry of the index by age, and its row for its state. Then a few for each that goes.
+      expect(seen.read).toBeLessThan(2 * (open + 20) + 20 * 15);
+    });
 
   it("prunes in bounded steps, each queuing the next, until one comes up short", async () => {
     const t = tenantName("org");
@@ -15962,8 +16086,8 @@ describe("a role change holds on the next read of every repository that held the
   });
 });
 
-// Archived repositories leave the review lists that span repositories (directory 0011). Real Repos
-// here: an archive's facts reach the Tenant, and the backfill asks each repository archived before.
+// Archived repositories leave the review lists that span repositories. Real Repos here: an archive's
+// facts reach the Tenant.
 describe("archived repositories, as the Tenant learns of them", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
@@ -16050,52 +16174,6 @@ describe("archived repositories, as the Tenant learns of them", () => {
     await archive(721, false);
     await drain([721]);
     expect(await archivedIds()).toEqual([]);
-  });
-
-  it("asks every repository once, a page a message, and learns of those archived before facts carried it", async () => {
-    // More than one page (4), the archived one on the last.
-    const ids = [722, 723, 724, 725, 726, 727];
-    for (const id of ids) await repository(id);
-    await archive(727, true);
-    await drain(ids);
-    // As live data stood before directory 0011: the row doesn't know, and the backfill is pending.
-    await tenantSql((sql) => {
-      sql.exec("UPDATE repos SET archived = 0");
-      sql.exec(
-        "INSERT OR REPLACE INTO archived_backfill (id, after) VALUES (1, 0)",
-      );
-    });
-    expect(await archivedIds()).toEqual([]);
-    // A wake queues it (initContext), as a deploy's first request would; a second wake, no second.
-    for (let wake = 0; wake < 2; wake++) {
-      await runInDurableObject(
-        env.TenantDomain.getByName(t()),
-        async (instance: TenantDomain, state: DurableObjectState) => {
-          await state.storage.deleteAlarm();
-          // A wake holds nothing of the queue, nor of the alarm this deleted.
-          QueueSql.forget(state.storage.sql);
-          Reflect.set(instance, "context", undefined);
-          instance.initContext();
-        },
-      );
-    }
-    expect(
-      await tenantSql((sql) =>
-        sql
-          .exec(
-            "SELECT messageId FROM actor_queue WHERE type = 'directory/archived'",
-          )
-          .toArray(),
-      ),
-    ).toHaveLength(1);
-    await ok(t(), "GET", "/reviews", as("person"));
-    await drain(ids);
-    expect(await archivedIds()).toEqual([727]);
-    expect(
-      await tenantSql((sql) =>
-        sql.exec("SELECT * FROM archived_backfill").toArray(),
-      ),
-    ).toEqual([]);
   });
 });
 
