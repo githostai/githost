@@ -573,16 +573,20 @@ function recompact(context: Account.Context): void {
     before.since !== next.since ||
     before.session !== next.session;
   const told = moved || said !== row.stopped;
+  // Between turns is said of the session as it was: a move of its state is past it.
+  const resting = moved ? null : row.restingSince;
   const listed =
     moved &&
     context.entity.type === "Bot" &&
     computerAt(context, before) !== computerAt(context, next);
   if (said !== row.stopped || heldAt !== row.heldAt || listed)
     SessionSql.writeState(sql, accountId, { stopped: said, heldAt, listed });
+  if (moved && row.restingSince !== null)
+    SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
   if (!told) return;
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped);
+  recordRun(context, next, stopped, resting);
 }
 
 /**
@@ -737,6 +741,7 @@ function recordRun(
   context: Account.Context,
   compact: Session.Compact,
   stopped: Ingest.AgentStopped | null,
+  resting: number | null,
 ): void {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
@@ -750,6 +755,7 @@ function recordRun(
       state: compact.state,
       since: compact.since,
       session: compact.session,
+      resting: compact.state === "running" ? resting : null,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -772,7 +778,7 @@ function restop(context: Account.Context): void {
   const said = stopped === null ? null : JSON.stringify(stopped);
   if (said === row.stopped) return;
   SessionSql.setStopped(context.sql, accountId, said);
-  recordRun(context, compactNow(context), stopped);
+  recordRun(context, compactNow(context), stopped, row.restingSince);
 }
 
 /** Tell the agent's home its run as it stands, changed or not. */
@@ -785,7 +791,80 @@ function recordNow(context: Account.Context): void {
     accountId,
     stopped === null ? null : JSON.stringify(stopped),
   );
-  recordRun(context, compactNow(context), stopped);
+  recordRun(context, compactNow(context), stopped, row.restingSince);
+}
+
+/**
+ * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
+ * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
+ * start at once if its home was told of the rest before it. One check waits for each agent's session at
+ * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
+ * transaction of the change.
+ */
+function activityMoved(
+  context: Account.Context,
+  ref: Session.Ref,
+  activity: Session.Activity,
+  now: number,
+): void {
+  if (activity === "idle") {
+    QueueSql.ensure(
+      context.sql,
+      { type: "session/resting", session: ref.id },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: now + Session.RESTING_TOLD_MS,
+      },
+    );
+    return;
+  }
+  const row = SessionSql.selectState(context.sql, ref.accountId);
+  if (row === undefined || row.restingSince === null) return;
+  SessionSql.setResting(context.sql, ref.accountId, null);
+  recordNow(context);
+}
+
+/**
+ * The check after a turn's end (session/resting): if the session is still between turns and has been
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
+ * or past it in its state, it's nothing.
+ */
+function tellResting(
+  context: Account.Context,
+  message: { readonly session: string },
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    const { accountId } = context.entity;
+    const row = SessionSql.selectState(context.sql, accountId);
+    const compact = compactNow(context);
+    const open = SessionSql.selectOpen(context.sql, accountId);
+    if (
+      row === undefined ||
+      row.restingSince !== null ||
+      compact.state !== "running" ||
+      compact.session !== message.session ||
+      open === undefined ||
+      open.id !== message.session ||
+      open.doing === null ||
+      open.doing.activity !== "idle" ||
+      open.doing.activitySince < open.since
+    )
+      return;
+    const since = open.doing.activitySince;
+    const due = since + Session.RESTING_TOLD_MS;
+    if (now < due) {
+      QueueSql.ensure(
+        context.sql,
+        { type: "session/resting", session: message.session },
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      );
+      return;
+    }
+    SessionSql.setResting(context.sql, accountId, since);
+    recordNow(context);
+  });
 }
 
 /**
@@ -3824,7 +3903,11 @@ function lineDelivery(
   };
 }
 
-/** POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its budget. */
+/**
+ * POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its
+ * budget. One asleep on a computer that went offline starts elsewhere instead, where it may
+ * (startElsewhere's calls in place of the wake's one).
+ */
 async function wakeSession(
   access: Account.ContextAccess,
   now: number,
@@ -3836,6 +3919,17 @@ async function wakeSession(
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   if (live === undefined || live.state === "starting") throw noSession();
   requireUnspent(agent, budget);
+  // Asleep on a computer that's gone: started elsewhere where it may be, as a delivery's wake does.
+  if (lostAsleep(live) !== undefined) {
+    const moved = await startElsewhere(
+      access,
+      live,
+      { by: by.id, from: null, also: null },
+      budget,
+      now,
+    );
+    if (moved !== undefined) return;
+  }
   try {
     await enqueueWake(access, live, by);
   } catch (error) {
@@ -6321,7 +6415,20 @@ async function wakeCheck(
     return { wake: false, why: "waiting" };
   // Asleep on a computer that's gone: it starts elsewhere if it may, and is woken there otherwise.
   if (lostAsleep(live) !== undefined) {
-    const moved = await startElsewhere(access, live, body, budget, now);
+    const asked = body.asked;
+    const moved = await startElsewhere(
+      access,
+      live,
+      asked === undefined
+        ? undefined
+        : {
+            by: asked.by,
+            from: body.from?.by === asked.by ? body.from : null,
+            also: alsoOf(body),
+          },
+      budget,
+      now,
+    );
     if (moved !== undefined) return moved;
   }
   if (live.state === "running") {
@@ -6439,6 +6546,22 @@ async function wakeCanceled(
   }
 }
 
+/** A move that doesn't happen, said in the log: the wake goes to its computer as any other. */
+function stays(why: string): undefined {
+  console.info(
+    "session/wake: an agent asleep on a computer that's gone stays there",
+    why,
+  );
+  return undefined;
+}
+
+/** Who woke the session a move starts, and what for, as its page says "Woken by …". */
+interface Woken {
+  readonly by: number;
+  readonly from: Inbound.WakeFrom | null;
+  readonly also: Session.WokenAlso | null;
+}
+
 /**
  * Something woke an agent asleep on a computer that went offline (githost#237): it starts somewhere
  * else, as whoever started the session it leaves, never as whoever woke it, since anyone may write to an
@@ -6451,7 +6574,7 @@ async function wakeCanceled(
 async function startElsewhere(
   access: Account.ContextAccess,
   live: Session.Val,
-  body: Session.WakeCheckBody,
+  woken: Woken | undefined,
   budget: Budget.Standing,
   now: number,
 ): Promise<Session.WakeCheck | undefined> {
@@ -6460,12 +6583,13 @@ async function startElsewhere(
   const login = (await accountsByIds(context.directory, [starter])).get(
     starter,
   )?.login;
-  if (login === undefined) return undefined;
+  if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
     { id: starter, kind: agent ? "agent" : "user", login },
   ]);
-  if (by === null || by === undefined) return undefined;
+  if (by === null || by === undefined)
+    return stays("its starter may no longer start it");
   try {
     const limit =
       by.rank === "agent"
@@ -6488,28 +6612,30 @@ async function startElsewhere(
       undefined,
       { owner: agent ? context.entity.ownerId : null },
     );
-    const asked = body.asked;
-    if (asked !== undefined)
+    if (woken !== undefined)
       context.storage.transactionSync(() => {
         SessionSql.markWoken(
           context.sql,
           { accountId: context.entity.accountId, id: started.id },
-          asked.by,
+          woken.by,
           now,
-          body.from?.by === asked.by ? body.from : null,
-          alsoOf(body),
+          woken.from,
+          woken.also,
         );
       });
     return { wake: false, why: "started" };
   } catch (error) {
     if (
-      error instanceof HttpError &&
-      (error.type === "busy" || error.type === "waits-for-computer")
+      !(
+        error instanceof HttpError &&
+        (error.type === "busy" || error.type === "waits-for-computer")
+      ) &&
+      !isFinalRefusal(error)
     )
-      return undefined;
-    if (!isFinalRefusal(error)) throw error;
+      throw error;
+    // busy: its computer is back; waits-for-computer: nowhere else it may go; else the starter may not.
     console.info(
-      "session/wake-check: an agent asleep on a computer that's gone stays there",
+      "session/wake: an agent asleep on a computer that's gone stays there",
       error instanceof HttpError ? error.type : "",
     );
     return undefined;
@@ -7036,7 +7162,7 @@ async function beginOnMachine(
       ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
           ?.askedId
       : undefined) ?? MachineOps.askedOf(access, asked);
-  const transcripts = await MachineOps.askPerson(
+  const { answer: transcripts, earlier } = await MachineOps.askPerson(
     access,
     asked,
     askedId,
@@ -7107,7 +7233,7 @@ async function beginOnMachine(
     recompact(context);
     return { session: ref.id, again: false };
   });
-  return { ...begun, transcripts };
+  return { ...begun, transcripts, earlier };
 }
 
 /**
@@ -7223,6 +7349,8 @@ export {
   tellListing,
   undoStart,
   wakeCheck,
+  activityMoved,
+  tellResting,
   covered,
   wakeSession,
   smallModelOf,

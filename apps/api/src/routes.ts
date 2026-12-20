@@ -926,7 +926,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "A person's agents, by name, with what each reaches and when it last acted (the directory's name, the Account's list, the owner's Tenant's stats); an agent's, those it made (its Account, its owner's name, the owner's list by creator): rest listOwnAgents (≤3). Link-paged. With ?sort=tree|changed|status|incident (status: the live ones and the retired that said something (retired_at), the one that spoke last first; below=<agent>; creator=<agent> with status, those it made itself, as an agent gets its own; ready_for_you=true; cause=&about= for incident; per_page ≤100), the listing rows of docs/contributing/agents.md#the-row-every-list-reads, each with creator, depth, agents_count, suspended, run, stopped_by, unreachable, machine, spend, status, ready_for_you and changed_at: the owner's Tenant's GET /agents/listing (1, one index range: ≤ per_page + 1 rows), the owner's and creators' names (1), the Tenant's activity counts (1); an agent's own Account first (1): rest listOwnListing (≤4).",
+      "A person's agents, by name, with what each reaches and when it last acted (the directory's name, the Account's list, the owner's Tenant's stats, in two for a page past 50); an agent's, those it made (its Account, its owner's name, the owner's list by creator): rest listOwnAgents (≤4). Link-paged. With ?sort=tree|changed|status|incident (status: the live ones and the retired that said something (retired_at), the one that spoke last first; below=<agent>; creator=<agent> with status, those it made itself, as an agent gets its own; ready_for_you=true; cause=&about= for incident; per_page ≤100), the listing rows of docs/contributing/agents.md#the-row-every-list-reads, each with creator, depth, agents_count, suspended, run, stopped_by, unreachable, machine, spend, status, ready_for_you and changed_at: the owner's Tenant's GET /agents/listing (1, one index range: ≤ per_page + 1 rows), the owner's and creators' names (1), the Tenant's activity counts (1); an agent's own Account first (1): rest listOwnListing (≤4).",
   },
   {
     aspect: "rest",
@@ -1121,7 +1121,43 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "The organization's members (`?role=all|admin|member`), Link-paged: rest orgMembers (≤4).",
+      "The organization's members (`?role=all|admin|member`), Link-paged; to anyone who isn't one, signed out too, its public members: rest orgMembers (≤4).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/public_members",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The organization's public members (`?role=all|admin|member`), to anyone, Link-paged: rest orgPublicMembers (≤3: the org, the Tenant's GET /reach/public-members, the page's names).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/public_members/:username",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204 when their membership is public, 404 when it isn't, to anyone: rest orgPublicMember (≤2: the org and the login in one directory query, the Tenant's GET /reach/public-members/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/public_members/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: the caller makes their own membership public; anyone else 403, an agent too: org-v3 setPublicMember (≤2: one directory batch, the Tenant's PUT /reach/public-members/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/public_members/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: the caller makes their own membership private again, as PUT's rule: org-v3 setPublicMember (≤2).",
   },
   {
     aspect: "rest",
@@ -1144,10 +1180,10 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/v3/orgs/:org/members/:username",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "204 when they're the organization's member; members ask (anyone else 404, as for no such member), anonymous 401: rest orgMember (≤2: the org and the login in one directory query, the Tenant's membersWhich).",
+      "204 when they're the organization's member, asked by a member; asked by anyone else, signed out too, 204 when that membership is public; 404 otherwise: rest orgMember (≤3: the org and the login in one directory query, the Tenant's membersWhich for someone signed in, and its GET /reach/public-members/:id for one outside).",
   },
   {
     aspect: "rest",
@@ -4001,6 +4037,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/search/wikis",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "Ours: the pages that say `q` in every wiki the caller reads, best first by exact words, to the first 100: {incomplete_results, items: [{name, path, title, title_ranges, html_url, repository, lines}]}, with no count, and `withheld` naming a permission the token lacks. in:title, in:body, user: and org: narrow it; 422 for any other qualifier, or with no word to look for. The Link's next is there only when a page the caller reads follows. Repo's merged read (1) (rest searchWikis).",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/provenance/sessions",
     accepts: [raw],
@@ -5581,6 +5626,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/user/tokens/:token_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{name?, permissions?, repositories?, expires_at?}: change one in place, its value kept (githost#548): the repositories as the caller reads them (repo's readable, 1), auth's PATCH /tokens/:id (1), which judges a widening as making and refuses a token widening itself (403) or a later end (422), and the repositories' and organization's names (2). 200.",
+  },
+  {
+    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/tokens/:token_id",
     accepts: [raw],
@@ -5614,6 +5668,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "Mint one for another account (an agent's by its owner, chain or org owner; auth decides): the account by login (1), the repositories as the caller reads them (1), the organization (1), auth's POST /tokens (1). 201.",
+  },
+  {
+    aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/users/:login/tokens/:token_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "Change another account's token in place (an agent's by its owner, chain or org owner; auth decides; an agent's takes only name and expires_at): the account by login (1), the repositories as the caller reads them (1), auth's PATCH /tokens/:id (1), the names (2). 200.",
   },
   {
     aspect: "principals",
@@ -5883,7 +5946,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "The org's agents by name, each with repos_count, pushed_at and last_active_at, Link-paged; members only (the org's Account decides: others 404), anonymous 401, acceptance 404: rest listOrgAgents (≤3: the org from the directory, its Account's GET /agents on the caller's seal, its Tenant's agent stats). With ?sort=tree|changed|status|incident (below=, creator=, ready_for_you=true, cause=&about=), the listing rows as GET /user/agents answers them: rest listOrgListing (≤4: the org, then the listing's 3).",
+      "The org's agents by name, each with repos_count, pushed_at and last_active_at, Link-paged; members only (the org's Account decides: others 404), anonymous 401, acceptance 404: rest listOrgAgents (≤4: the org from the directory, its Account's GET /agents on the caller's seal, its Tenant's agent stats, in two for a page past 50). With ?sort=tree|changed|status|incident (below=, creator=, ready_for_you=true, cause=&about=), the listing rows as GET /user/agents answers them: rest listOrgListing (≤4: the org, then the listing's 3).",
   },
   {
     aspect: "principals",

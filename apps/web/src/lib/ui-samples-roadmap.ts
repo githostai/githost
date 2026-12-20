@@ -271,6 +271,7 @@ export function roadmapSample(today: string): {
       sortBy: [],
       groupBy: [SQUAD],
       verticalGroupBy: [],
+      fieldSums: view.fieldSums,
       startField: START,
       targetField: TARGET,
       markers: settings.markers,

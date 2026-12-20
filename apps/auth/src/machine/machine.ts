@@ -17,6 +17,11 @@ type MachineVal = {
   readonly machineId: string;
   readonly name: string;
   readonly answer: MachineAnswer;
+  /**
+   * With `githost`: what was said before the yes goes too, including while the answer was no. Off,
+   * a yes sends what's said from then on (githost/githost#479). Always false with another answer.
+   */
+  readonly earlier: boolean;
   readonly askedAt: number;
   readonly answeredAt: number | null;
 };
@@ -38,10 +43,12 @@ interface MachineBeginBody {
   readonly machine: MachineRef;
 }
 
-/** Its answer: the run, and whether its transcript may go up now. */
+/** Its answer: the run, and whether its transcript may go up now, and from where. */
 interface MachineBegun {
   readonly session: string;
   readonly transcripts: MachineAnswer;
+  /** With `githost`: what the conversation held before the yes may go too (MachineVal's). */
+  readonly earlier: boolean;
   /** The live run for this conversation was found, not started. */
   readonly again: boolean;
 }
@@ -59,11 +66,15 @@ interface MachineAskBody {
 
 interface MachineAsked {
   readonly answer: MachineAnswer;
+  /** MachineVal's. */
+  readonly earlier: boolean;
 }
 
 /** PUT /machines/:id: the person's answer. */
 interface MachineAnswerBody {
   readonly answer: "githost" | "machine";
+  /** With `githost`: also send what was said before (MachineVal's). Absent is false. */
+  readonly earlier: boolean;
 }
 
 /**
@@ -76,6 +87,8 @@ type MachineChoice = {
   readonly transcripts: MachineAnswer;
   /** Their answer for this agent alone, in place of the machine's; null where they gave none. */
   readonly choice: "githost" | "machine" | null;
+  /** With a `githost` choice: what was said before it goes too (MachineVal's). */
+  readonly earlier: boolean;
 };
 
 /** GET /machine-choices, at an agent's object: the machines the caller answers for there. */
@@ -86,6 +99,8 @@ interface MachineChoices {
 /** PUT /machine-choices/:id: the answer for this agent alone, or null to follow the machine's. */
 interface MachineChoiceBody {
   readonly answer: "githost" | "machine" | null;
+  /** With `githost`: also send what was said before (MachineVal's). Absent is false. */
+  readonly earlier: boolean;
 }
 
 /** GET /machines: the person's machines, those still waiting for their answer first. */

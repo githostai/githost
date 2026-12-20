@@ -9,6 +9,7 @@
 // plugin reports each turn's tokens, and its reports are the spend.
 //
 // Each counts once, however often it's told: a call by the engine's id for it, a turn by the plugin's.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
@@ -250,11 +251,15 @@ function noteTurn(
     const newest = last?.id === ref.id ? last.at : null;
     // Written, it's what's stored; else remembered while it's the newest heard. A call isn't: one after a
     // turn's end can be told before it, and must not make it late.
+    const written = SessionSql.setActivity(context.sql, ref, turn, now, newest);
     if (
-      SessionSql.setActivity(context.sql, ref, turn, now, newest) ||
+      written !== "not" ||
       (!turn.call && (newest === null || turn.at > newest))
     )
       heard.set(context.storage, { id: ref.id, at: turn.at });
+    // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
+    if (written === "moved")
+      SessionOps.activityMoved(context, ref, turn.state, now);
     if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
   });
 }
@@ -582,6 +587,8 @@ async function getDays(
     by: "day",
     since: Ledger.dayOf(now - (days - 1) * Ledger.DAY_MS),
   });
+  // A row for each day and model (more than this budget's: those above are read where they're kept).
+  countItems(used.length);
   return {
     days: byKey(used)
       .sort((a, b) => (a.key < b.key ? 1 : -1))

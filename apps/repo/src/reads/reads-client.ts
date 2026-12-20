@@ -10,6 +10,7 @@ import {
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import * as DirectoryNarrow from "../tenant/directory/directory-narrow.ts";
 import * as ReviewsNarrow from "../tenant/reviews/reviews-narrow.ts";
+import * as WikiTextQuery from "../tenant/wiki-text/wiki-text-query.ts";
 import type * as Reads from "./reads.ts";
 
 async function callReads(
@@ -128,6 +129,26 @@ async function readSearch(
   ).json<Reads.SearchAnswer>();
 }
 
+/** `GET /reads/wikis` (a front's `reads`): 422 for a search with no word to look for. */
+async function readWikis(
+  access: Reads.Access,
+  q: Reads.WikisQuery,
+): Promise<Reads.WikisAnswer> {
+  return (
+    await callReads(
+      access,
+      "GET",
+      "/reads/wikis" +
+        query({
+          q: q.q,
+          ...WikiTextQuery.narrowParams(q),
+          page: q.page,
+          perPage: q.perPage,
+        }),
+    )
+  ).json<Reads.WikisAnswer>();
+}
+
 /** `GET /reads/assignable` (a front's `reads`): 404 when the reader can't see the repository. */
 async function readAssignable(
   access: Reads.Access,
@@ -196,4 +217,5 @@ export {
   readReviews as reviews,
   readSearch as search,
   readSources as sources,
+  readWikis as searchWikis,
 };

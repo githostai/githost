@@ -459,6 +459,14 @@ export const REASONS = {
     settle: "ask",
     told: false,
   },
+  // A computer of yours asks whether its agents' transcripts come to githost (githost#481).
+  transcript_ask: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: true,
+    settle: "ask",
+    told: false,
+  },
   invitation: {
     github: true,
     tier: "ready_for_you",
