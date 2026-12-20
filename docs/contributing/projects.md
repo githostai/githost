@@ -129,6 +129,12 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+The item panel (lib/projects/item-pane.ts) reads an issue's or pull request's last `PANE_COMMENTS` comments from its
+repository beside the text, as the caller, names their authors in one call, and renders the text and every comment in
+one `bodies` call. A comment the caller can't read leaves the panel without comments, not without the rest. Its fields
+form is the one an issue's sidebar opens (`ItemFields`, lib/projects/item-fields.ts), posting `op=fields` to the item:
+only the fields whose value changed from the one drawn are written, so a field someone else set meanwhile stays theirs.
+
 ## Workflows
 
 Workflows hold a Status option by its id, so renaming the option leaves them working. Auto-archive runs from the

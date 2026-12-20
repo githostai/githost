@@ -66,10 +66,13 @@ export default {
   // pages of the role rules' comparison, last, so nothing waits on it.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
-    const freed = await sweepJoins(env, now);
+    // The run is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
+    const signin = reads(env.signin);
+    const directory = reads(env.directory);
+    const freed = await sweepJoins(signin, directory, now);
     if (freed.length > 0)
       console.log("sweep: freed " + String(freed.length) + " abandoned joins");
-    await write(SignInD1.writer(reads(env.signin)), [
+    await write(SignInD1.writer(signin), [
       DeviceD1.sweepQuery(now),
       JoinD1.sweepQuery(now),
     ]);

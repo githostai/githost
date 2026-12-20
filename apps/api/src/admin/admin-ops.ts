@@ -30,6 +30,7 @@ import { ANON_PERIOD_S, chargeAddress } from "@githost/lib/shed";
 import { exportTokenReader } from "./export-token.ts";
 import { isRestoreCaller, restoreWriter } from "./instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
+import type { Reads } from "@githost/directory/read";
 import type { Bindings } from "../cloudflare.ts";
 import {
   exportReader,
@@ -48,6 +49,8 @@ const MAX_LOGIN = 100;
 /** What an administrator's call needs: the bindings and the request. */
 interface AdminCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
 }
 

@@ -65,4 +65,38 @@ void describe("commit emails as accounts", () => {
     assert.deepEqual(who(emails.person), { login: "bob", id: 4, type: "User" });
     assert.deepEqual(who(emails.dotted), { login: "a.b", id: 5, type: "User" });
   });
+
+  void it("reads an address with an id the account had before a restore as the account (#197)", async () => {
+    const d1 = new SqliteD1();
+    d1.migrate(MIGRATIONS);
+    d1.db.exec(
+      "INSERT INTO accounts (id, login, login_lc, type, created_at, former_ids) VALUES " +
+        "(2, 'acceptance-agents', 'acceptance-agents', 'User', 10, NULL), (40, 'bob', 'bob', 'User', 12, '[4,17]');" +
+        "INSERT INTO id_blocks (b, owner_id) VALUES (1, 2);" +
+        "INSERT INTO agents (id, owner_id, name, name_lc, retired_at, former_ids) VALUES " +
+        `(${String(SCOUT)}, 2, 'scout', 'scout', NULL, '[${String(SCOUT + 9)}]');`,
+    );
+    const emails = {
+      now: "40+bob@noreply.127.0.0.1",
+      before: "4+bob@noreply.127.0.0.1",
+      longBefore: "17+bob@noreply.127.0.0.1",
+      never: "5+bob@noreply.127.0.0.1",
+      agentBefore: `${String(SCOUT + 9)}+acceptance-agents.scout@noreply.127.0.0.1`,
+      // Another account's former id is not this one's.
+      othersId: "4+acceptance-agents@noreply.127.0.0.1",
+    };
+    const who = await commitPeople(reads(d1), ORIGIN, Object.values(emails));
+    const bob = { login: "bob", id: 40, type: "User" };
+    assert.deepEqual(who(emails.now), bob);
+    assert.deepEqual(who(emails.before), bob);
+    assert.deepEqual(who(emails.longBefore), bob);
+    assert.equal(who(emails.never), null);
+    assert.deepEqual(who(emails.agentBefore), {
+      login: "acceptance-agents/scout",
+      id: SCOUT,
+      type: "Bot",
+      owner: { login: "acceptance-agents", type: "User" },
+    });
+    assert.equal(who(emails.othersId), null);
+  });
 });

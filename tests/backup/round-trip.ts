@@ -50,6 +50,10 @@ interface Tree {
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
+  type?: string;
+  id?: number;
+  /** Its ids on instances before this one (#197): a restore adds `id` to them. */
+  formerIds?: number[];
   /** An owner's agents holding all of its repositories: {login, role, giverRoot}. */
   agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
@@ -1576,8 +1580,10 @@ export async function exportRestoreCheck({
     problems.push(
       ...(await waitingBack(o, all, lines(join(all, "accounts.jsonl")))),
     );
-    // When each was made comes back too (#197): only the id is the new instance's own.
-    const strip = (a: AccountLine) => JSON.stringify({ ...a, id: undefined });
+    // When each was made comes back too (#197): only the id is the new instance's own, and the
+    // backup's joins the ids it had before, so its noreply commits are still its.
+    const strip = (a: AccountLine) =>
+      JSON.stringify({ ...a, id: undefined, formerIds: undefined });
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
@@ -1600,6 +1606,15 @@ export async function exportRestoreCheck({
       else if (strip(a) !== strip(theirs.get(a.login)!))
         problems.push(
           `accounts: ${a.login} differs:\n    was   ${strip(a)}\n    is    ${strip(theirs.get(a.login)!)}`,
+        );
+      else if (
+        JSON.stringify(theirs.get(a.login)!.formerIds ?? []) !==
+        JSON.stringify(
+          a.type === "Organization" ? [] : [...(a.formerIds ?? []), a.id],
+        )
+      )
+        problems.push(
+          `accounts: ${a.login} has former ids ${JSON.stringify(theirs.get(a.login)!.formerIds)}, not the backup's ${JSON.stringify(a.formerIds)} then ${String(a.id)}`,
         );
 
     // Both instances' backups, as an operator compares them after a restore: the wiki that never was
@@ -1817,6 +1832,22 @@ export async function exportRestoreCheck({
     if (!svc.some((x) => x.full_name.toLowerCase() === "uporg/svc"))
       problems.push(
         `restored on another instance: team core has no grant on uporg/svc (${JSON.stringify(svc)})`,
+      );
+    // Last, as it makes an account the backup doesn't have: an id given there since is above every
+    // person's and organization's the backup holds (#197), so it's no noreply address's from before.
+    const highest = Math.max(
+      ...lines(join(all, "accounts.jsonl")).flatMap((a) =>
+        a.type === "Bot" ? [] : [a.id ?? 0, ...(a.formerIds ?? [])],
+      ),
+    );
+    const newcomer = await o.json<{ id: number }>(
+      "PUT",
+      "/api/admin/accounts/after-restore",
+      { body: { token: false } },
+    );
+    if (newcomer.id <= highest)
+      problems.push(
+        `accounts: one made after the restore is ${String(newcomer.id)}, not above the backup's ${String(highest)}`,
       );
   } finally {
     await other.stop();

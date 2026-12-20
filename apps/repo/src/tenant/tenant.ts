@@ -11,6 +11,7 @@ import type { OpenedClaims } from "@githost/lib/claims";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type * as Reach from "./reach/reach.ts";
 import type { RoleAskers } from "./reach/reach-askers.ts";
+import type { Reads } from "@githost/directory/d1";
 
 /** The address of a Tenant: the User's or Organization's account id. */
 interface TenantRef {
@@ -54,8 +55,11 @@ interface TenantDomainAccess {
   readonly token: string | undefined;
 }
 
-/** The Domain's state for one invocation (backend-types): what every aspect's ops read and write. */
-interface TenantContext {
+/**
+ * What the Domain keeps between units of work (backend-types): what every aspect's ops read and
+ * write. Never a directory Reads, which would carry one unit's session into the next.
+ */
+interface TenantKept {
   readonly env: Env;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
@@ -65,6 +69,14 @@ interface TenantContext {
   activeStream: AbortController | undefined;
   /** The repositories that may hold a role this Tenant answered (reach-askers-ops.ts). */
   readonly askers: RoleAskers;
+}
+
+/**
+ * One unit of work's context (a fetch, or an actor-queue message): the kept state, and the unit's
+ * one directory Reads (packages/directory d1.ts), made as it starts and never kept past it.
+ */
+interface TenantContext extends TenantKept {
+  readonly directory: Reads;
 }
 
 /** A Context and the claims the request carried (undefined: anonymous). */
@@ -102,6 +114,7 @@ export type {
   TenantAnswer as Answer,
   TenantDomainAccess as DomainAccess,
   TenantContext as Context,
+  TenantKept as Kept,
   TenantContextAccess as ContextAccess,
 };
 export {

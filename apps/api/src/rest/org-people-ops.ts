@@ -15,7 +15,6 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   primary,
-  reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Principal } from "@githost/lib/claims";
@@ -69,7 +68,7 @@ async function orgAnd(
   if (org === "" || org.length > MAX_NAME)
     return fail(404, "no such organization");
   const asked = logins.filter((l) => l !== "" && l.length <= MAX_NAME);
-  const [rows, agents] = await primary(reads(call.env.directory), [
+  const [rows, agents] = await primary(call.directory, [
     accountsByLoginsQuery([org, ...asked.filter((l) => !l.includes("/"))]),
     agentsByLoginsQuery(asked),
   ] as const);

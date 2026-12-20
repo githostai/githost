@@ -7,6 +7,7 @@ import { actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -127,6 +128,7 @@ async function withRepo<T>(
         sql: state.storage.sql,
         entity: repo,
         activeStream: undefined,
+        directory: reads(env.directory),
         ports: {
           beacon: NO_BEACON,
           crossRefs: NO_CROSS_REFS,

@@ -7,6 +7,7 @@
 // code against) and the Domain's Context.
 
 import type * as Agents from "../agents/agents.ts";
+import type { Reads } from "@githost/directory/d1";
 import type {
   DurableObjectStorage,
   SqlStorage,
@@ -180,8 +181,11 @@ interface AccountWhoAmI {
   readonly grant: Agents.GrantView | null;
 }
 
-/** The Domain's state for one invocation (backend-types): what every aspect's ops read and write. */
-interface AccountContext {
+/**
+ * The Domain's loaded state, kept on the object across requests (backend-types): what outlives a
+ * unit of work, so never a Reads.
+ */
+interface AccountKept {
   readonly env: Env;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
@@ -193,6 +197,19 @@ interface AccountContext {
   activeStream: AbortController | undefined;
   /** The rate limits' buckets, leases and caps, held for this wake (ratelimit-memory.ts). */
   readonly rate: RateLimitMemory.Memory;
+}
+
+/**
+ * The Domain's state for one unit of work (a fetch, or an actor-queue message): what every aspect's
+ * ops read and write. The kept state, and the unit's one Reads of each D1 database
+ * (packages/directory d1.ts), made where the unit starts (AccountDomain), passed down, and never
+ * kept past it.
+ */
+interface AccountContext extends AccountKept {
+  /** The unit's one Reads of the directory. */
+  readonly directory: Reads;
+  /** The unit's one Reads of the sign-in database. */
+  readonly signin: Reads;
 }
 
 /** The Context, and who is calling (route-guard.ts): what a route's ops take. */
@@ -278,6 +295,7 @@ export type {
   AccountView as View,
   AccountWhoAmI as WhoAmI,
   AccountContext as Context,
+  AccountKept as Kept,
   AccountContextAccess as ContextAccess,
   AccountSiteAdmin as SiteAdmin,
 };

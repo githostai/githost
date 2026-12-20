@@ -931,6 +931,32 @@ void describe("server rendering", () => {
       new URL(revoked.headers.get("location")!, base).searchParams.get("done")!,
       /is revoked/,
     );
+    // Retire… (githost#507): in More, then asked first, saying where its work and its agents go.
+    assert.match(
+      page,
+      /href="\/agents\/ada\/builder-1\?confirm=retire#retire"[^>]*>[\s\S]*?Retire…/,
+    );
+    const retiring = await (
+      await get("/agents/ada/builder-1?confirm=retire")
+    ).text();
+    assert.match(retiring, /Retire builder-1\?/);
+    assert.match(retiring, /nobody can start it again: retiring is for good/);
+    assert.match(retiring, /and so do the 2 agents it made\./);
+    const retired = await fetch(`${base}/agents/ada/builder-1`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
+      headers: {
+        ...as(SESSION),
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(retired.status, 303);
+    assert.match(
+      new URL(retired.headers.get("location")!, base).searchParams.get("done")!,
+      /is retired\. It does nothing from now on/,
+    );
     // Its repositories: the role it acts with at its home, and the org's grant as granted.
     const repos = await (
       await get("/agents/ada/builder-1?tab=repositories")
@@ -6941,7 +6967,12 @@ void describe("server rendering", () => {
       /they read the conversations it starts afresh from then on/,
     );
     assert.match(facts, /delete any of them for good, from its session.s page/);
-    assert.doesNotMatch(html, /from now on|for one agent/);
+    assert.doesNotMatch(html, /from now on/);
+    // One agent can differ, on its own page.
+    assert.match(
+      html,
+      /choose differently for one agent on its own page, under Its transcripts/,
+    );
     // Neither is the primary button.
     assert.doesNotMatch(html, /btn-primary[^>]*value="(githost|machine)"/);
     const kept = await fetch(page, {
@@ -6970,6 +7001,76 @@ void describe("server rendering", () => {
       },
     );
     assert.equal(nobody.status, 404);
+  });
+
+  void test("an agent's own page chooses where its transcripts from your computer go, for it alone", async () => {
+    const page = `${base}/agents/ada/builder-1`;
+    const cookie = `githost_session=${SESSION}`;
+    const post = (body: Record<string, string>) =>
+      fetch(page, {
+        method: "POST",
+        body: new URLSearchParams(body),
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const said = (r: Response) =>
+      decodeURIComponent(r.headers.get("location") ?? "").replaceAll("+", " ");
+    const html = await (await fetch(page, { headers: { cookie } })).text();
+    assert.match(html, /id="tr-h"[^>]*>Its transcripts</);
+    // It follows the computer, says so, and links the computer's page, which says what's sent.
+    assert.match(
+      html,
+      /From <a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>: kept on githost, as you chose for that computer\./,
+    );
+    assert.match(
+      html,
+      /href="\/agents\/ada\/builder-1\?transcripts=laptop-0001#tr-laptop-0001"/,
+    );
+    // Opened, the three choices, the one it follows checked, and Save the one primary button.
+    const open = await (
+      await fetch(`${page}?transcripts=laptop-0001`, { headers: { cookie } })
+    ).text();
+    assert.match(
+      open,
+      /<input type="radio" name="transcripts" value="follow"[^>]*checked/,
+    );
+    assert.match(open, /value="githost"/);
+    assert.match(open, /Only on Ada(&#39;|')s laptop/);
+    // Only on the computer, for builder-1 alone: said, and shown as its own.
+    const kept = await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "machine",
+    });
+    assert.equal(kept.status, 303);
+    assert.match(
+      said(kept),
+      /done=Nothing more of builder-1.s from Ada.s laptop is sent, whatever you choose for the computer\./,
+    );
+    const after = await (await fetch(page, { headers: { cookie } })).text();
+    assert.match(after, /kept only on the computer, for builder-1 alone\./);
+    assert.match(
+      after,
+      /Your other agents there follow what you chose for the computer\./,
+    );
+    // And back to the computer's answer.
+    const back = await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "follow",
+    });
+    assert.match(said(back), /follow what you chose for that computer again/);
+    // A choice it doesn't know is refused without a call.
+    const odd = await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "maybe",
+    });
+    assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {

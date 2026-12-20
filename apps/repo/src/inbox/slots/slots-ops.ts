@@ -79,7 +79,7 @@ import * as SlotsSql from "./slots-sql.ts";
 import type { Held } from "./slots-sql.ts";
 
 /**
- * Tenant calls settle's offer makes at most. The Inbox's alarm may spend ALARM_BUDGETS.InboxDomain (10)
+ * Tenant calls settle's offer makes at most. The Inbox's alarm may spend ALARM_BUDGETS.InboxDomain (10, and a found() retry a message)
  * in all, and settle needs its own readability check and the directory's call besides, so a settle
  * asks fewer than a request may (MAX_ROLE_CALLS), with room to spare. What a round doesn't reach
  * waits for the next, as a page's cut does.

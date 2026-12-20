@@ -164,15 +164,17 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   .comment-verb { color: var(--fg-muted); }
   .comment-verb a { color: inherit; text-decoration: none; }
   /* The agent it reached is a name in the verb: ink, a link on hover. */
-  .comment-verb a.comment-reached { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .comment-verb a.comment-reached:hover { color: var(--fg-accent); text-decoration: underline; }
+  /* global: AgentName draws the link, outside this component's scope */
+  .comment-verb :global(a.comment-reached) { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .comment-verb :global(a.comment-reached:hover) { color: var(--fg-accent); text-decoration: underline; }
   .comment-edited { color: var(--fg-muted); }
   /* Who has heard it: each agent's name in ink (a fact about this comment), the time muted; one not
      heard yet keeps a dot, the line the reader looks for. Wraps as a run of short facts. */
   .comment-heard { list-style: none; margin: 0; padding: var(--space-inline) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); font-size: var(--text-meta); color: var(--fg-muted); }
   .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; }
   .comment-heard a { color: inherit; }
-  .comment-heard a.heard-who { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
+  /* global: AgentName draws the link, outside this component's scope */
+  .comment-heard :global(a.heard-who) { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
   .comment-heard a:hover { color: var(--fg-accent); text-decoration: underline; }
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
   .comment-heard .heard-not { color: var(--fg-default); }

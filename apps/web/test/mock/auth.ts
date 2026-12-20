@@ -162,6 +162,20 @@ export class AccountDomain {
             headers: { "content-type": "application/json" },
           });
     }
+    // builder-1 ran on ada's laptop, whose transcripts she sends to githost; her choice for builder-1
+    // alone is kept here for the next read, as auth keeps it.
+    if (this.name === `a${2 ** 40 + 1}` && path === "/machine-choices")
+      return json(JSON.stringify({ machines: [builderOnLaptop()] }));
+    if (
+      this.name === `a${2 ** 40 + 1}` &&
+      request.method === "PUT" &&
+      path === "/machine-choices/laptop-0001"
+    ) {
+      const answer = record(await request.json())["answer"];
+      builderChoice =
+        answer === "githost" || answer === "machine" ? answer : null;
+      return json(JSON.stringify(builderOnLaptop()));
+    }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
     // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
     if (
@@ -239,7 +253,7 @@ export class AccountDomain {
         const value: unknown = await r.json();
         return { value };
       };
-      const [account, tree, grant, goal, sessions, budget, tokens] =
+      const [account, tree, grant, goal, sessions, budget, machines, tokens] =
         await Promise.all([
           part("/"),
           part("/tree"),
@@ -247,6 +261,7 @@ export class AccountDomain {
           part("/goal"),
           part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
           part(`/budget?limit=${q.get("ledger") ?? "1"}`),
+          part("/machine-choices"),
           q.get("tokens") === "1" ? part("/tokens") : Promise.resolve(null),
         ]);
       return json(
@@ -257,6 +272,7 @@ export class AccountDomain {
           goal,
           sessions,
           budget,
+          machines,
           tokens,
           // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
@@ -269,6 +285,7 @@ export class AccountDomain {
             give: false,
             revoke: true,
             restore: true,
+            retire: true,
             grant: true,
           },
         }),
@@ -425,6 +442,15 @@ function planRoutes(
         );
   return undefined;
 }
+
+/** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
+let builderChoice: "githost" | "machine" | null = null;
+const builderOnLaptop = () => ({
+  machineId: "laptop-0001",
+  name: "Ada's laptop",
+  transcripts: builderChoice ?? "githost",
+  choice: builderChoice,
+});
 
 /** A JSON value as an object's fields; anything else, none. */
 function record(v: unknown): Record<string, unknown> {
@@ -791,6 +817,8 @@ async function agentRoutes(
   if (key.ownerId !== 101 && key.ownerId !== 1) return forbidden();
   if (method === "POST" && path === "/revoke")
     return json(JSON.stringify({ accountId: id, revokedAt: Date.now() }));
+  if (method === "POST" && path === "/retire")
+    return new Response(null, { status: 202 });
   if (method === "POST" && path === "/restore")
     return json(
       JSON.stringify({ agent: { ...key, revoked: false }, token: token(id) }),

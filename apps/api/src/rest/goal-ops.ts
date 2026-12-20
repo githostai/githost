@@ -12,7 +12,7 @@
 // and the people it names (1).
 import type * as Goal from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
-import { namedByIds, reads } from "@githost/directory/read";
+import { namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { json } from "./rest-http.ts";
 import { bodyOf, originOf, type RestCall } from "./rest-ops.ts";
@@ -24,7 +24,7 @@ async function loginsOf(
   call: RestCall,
   ids: readonly number[],
 ): Promise<LoginOf> {
-  const named = await namedByIds(reads(call.env.directory), [...new Set(ids)]);
+  const named = await namedByIds(call.directory, [...new Set(ids)]);
   return (id) =>
     named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? null;
 }
