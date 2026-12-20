@@ -175,7 +175,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
               )}
             </div>
             {taking === r && (
-              <Confirm id="remove-team-repo" title={`Remove ${o.login}/${r.name} from ${team.name}?`} action={here} value="remove-team-repo" confirm={`Remove ${r.name}`} cancel={back({})}>
+              <Confirm neutral id="remove-team-repo" title={`Remove ${o.login}/${r.name} from ${team.name}?`} action={here} value="remove-team-repo" confirm={`Remove ${r.name}`} cancel={back({})}>
                 Everyone on {team.name} loses the {r.role} role the team gave them there, at once. What they're given otherwise stays, and their agents can do no more than they can.
                 <input slot="fields" type="hidden" name="repo" value={r.name} />
               </Confirm>
