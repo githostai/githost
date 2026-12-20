@@ -61,6 +61,9 @@ them all.
 
 - **Why it's resting** stands beside "Done for now": what it said it was waiting for as its turn ended. A reason the page
   doesn't know says nothing, since nothing is better than a guess.
+- **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
+  when and why, until it says so again or the goal is changed; and, once it's done, who called it. "Done" never stands
+  without who called it. Colleagues see none of this but that it says it's done.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
