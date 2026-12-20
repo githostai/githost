@@ -948,7 +948,7 @@ void describe("server rendering", () => {
     assert.equal(retired.status, 303);
     assert.match(
       new URL(retired.headers.get("location")!, base).searchParams.get("done")!,
-      /is retired\. It does nothing from now on/,
+      /^ada\/builder-1 is retired\.$/,
     );
     // Its repositories: the role it acts with at its home, and the org's grant as granted.
     const repos = await (
