@@ -1804,7 +1804,7 @@ describe("its fields and items", () => {
       },
     });
     expect(tooLong.status).toBe(422);
-    expect(JSON.stringify(tooLong.body)).toContain("at most 98 days");
+    expect(JSON.stringify(tooLong.body)).toContain("1 to 98 days");
     // A 90-day iteration started 60 days ago, and 10 shorter ones started since (the last active).
     const iterations = [
       { title: "Long", startDate: dayFrom(-60), duration: 90 },
