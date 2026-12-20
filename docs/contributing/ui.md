@@ -107,7 +107,8 @@ Plain labels beat clever ones.
 - **A button says what it does.**
 - **An empty list says what would be there,** and offers the one act that starts it to somebody who can, there and not at the
   top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
-  (`.empty`, or `.set-empty` in a settings sheet).
+  (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
+  says how to start: neither says the other's part again (Watching).
 - **A line under a heading is there only if it adds a fact.**
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "builder-7 for ines" says on
   whose behalf it works.
