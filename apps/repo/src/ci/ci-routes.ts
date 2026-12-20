@@ -834,8 +834,10 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}, with what each part of it hashes to.",
-    // A restore key's prefix sorts what matches by age, two rows each: at most MAX_CACHE_ENTRIES
-    // (10,000). 20,022 R measured at the cap.
+    // A restore key's prefix walks at most 256 of its matches, and for one that matches more, the
+    // 64 newest entries made (CiCachesSql.selectHit): 223 R at 200 entries, 280 R at 2,000 and at
+    // 10,000, all matching. Only a prefix matching more than 256 with none among the 64 newest walks
+    // its whole range, an index entry each, at most MAX_CACHE_ENTRIES (10,000).
     rows: { read: 50 + 2 * 10_000, written: 4 },
   },
   {

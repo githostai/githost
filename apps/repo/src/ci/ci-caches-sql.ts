@@ -44,7 +44,24 @@ type CacheHitRow = CacheRow & { readonly parts: string | null };
 
 const HIT_COLUMNS = COLUMNS + ", parts";
 
-/** The newest ready entry in `scope` with `version` whose key is `key` (`exact`) or starts with it. */
+/** A ready entry of `scope` and `version` whose key starts with the prefix (bound twice: from, to). */
+const PREFIX =
+  "scope = ? AND version = ? AND key >= ? AND key < ? AND status = 'ready'";
+
+/** How many of a prefix's matches are walked before the newest rows are looked at instead. */
+const PREFIX_WALK = 256;
+
+/** How many of the newest entries are looked at for a prefix that matches more than PREFIX_WALK. */
+const NEWEST = 64;
+
+/**
+ * The newest ready entry in `scope` with `version` whose key is `key` (`exact`) or starts with it.
+ * A prefix's newest is its highest id, as ids are given in the order entries are made. Up to
+ * PREFIX_WALK of its matches are walked on ci_caches_lookup, which holds the id. A prefix that
+ * matches more is a restore key matching what many saves made, and its newest is then almost always
+ * among the NEWEST entries made: their highest match is the prefix's, as a newer match would be
+ * among them. Only when none of those matches is the whole range walked.
+ */
 function selectHit(
   sql: SqlStorage,
   scope: string,
@@ -52,22 +69,47 @@ function selectHit(
   key: string,
   exact: boolean,
 ): CacheHitRow | undefined {
-  return (
-    exact
-      ? sql.exec<CacheHitRow>(
-          `SELECT ${HIT_COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`,
-          scope,
-          version,
-          key,
+  if (exact)
+    return sql
+      .exec<CacheHitRow>(
+        `SELECT ${HIT_COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`,
+        scope,
+        version,
+        key,
+      )
+      .toArray()[0];
+  const args = [scope, version, key, key + "\u{10ffff}"];
+  const some = sql
+    .exec<{ n: number; id: number | null }>(
+      `SELECT COUNT(*) AS n, MAX(id) AS id FROM (SELECT id FROM ci_caches WHERE ${PREFIX} LIMIT ?)`,
+      ...args,
+      PREFIX_WALK,
+    )
+    .one();
+  const newest = (): number | null =>
+    sql
+      .exec<{ id: number | null }>(
+        `SELECT MAX(id) AS id FROM (SELECT id, scope, version, key, status FROM ci_caches ORDER BY id DESC LIMIT ?) WHERE ${PREFIX}`,
+        NEWEST,
+        ...args,
+      )
+      .one().id;
+  const all = (): number | null =>
+    sql
+      .exec<{ id: number | null }>(
+        `SELECT MAX(id) AS id FROM ci_caches WHERE ${PREFIX}`,
+        ...args,
+      )
+      .one().id;
+  const id = some.n < PREFIX_WALK ? some.id : (newest() ?? all());
+  return id === null
+    ? undefined
+    : sql
+        .exec<CacheHitRow>(
+          `SELECT ${HIT_COLUMNS} FROM ci_caches WHERE id = ?`,
+          id,
         )
-      : sql.exec<CacheHitRow>(
-          `SELECT ${HIT_COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key >= ? AND key < ? AND status = 'ready' ORDER BY created_at DESC, id DESC LIMIT 1`,
-          scope,
-          version,
-          key,
-          key + "\u{10ffff}",
-        )
-  ).toArray()[0];
+        .toArray()[0];
 }
 
 function touch(sql: SqlStorage, id: number, now: number): void {
