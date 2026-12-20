@@ -137,16 +137,16 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
 </script>
 <style>
   .pj-view { min-width: 0; }
-  .pj-sliced { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; gap: var(--space-4); }
-  @media (max-width: 719.98px) { .pj-sliced { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); } }
-  .pj-head { display: grid; gap: var(--space-1); }
-  .pj-head-acts { display: flex; flex: none; align-items: center; gap: var(--space-2); }
-  .pj-head-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-  .pj-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .pj-sliced { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; gap: var(--gap-rows); }
+  @media (max-width: 719.98px) { .pj-sliced { grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); } }
+  .pj-head { display: grid; gap: var(--space-pair); }
+  .pj-head-acts { display: flex; flex: none; align-items: center; gap: var(--space-inline); }
+  .pj-head-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-inline); min-width: 0; }
+  .pj-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
   .pj-desc { margin: 0; }
   .pj-readme { font-size: var(--text-sm); }
   .pj-readme summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-weight: var(--fw-medium); }
-  .pj-readme-text { max-width: 48rem; margin-top: var(--space-2); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .pj-readme-text { max-width: 48rem; margin-top: var(--space-inline); padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
   .pj-readme-text > :global(:first-child) { margin-top: 0; }
   .pj-readme-text > :global(:last-child) { margin-bottom: 0; }
 </style>

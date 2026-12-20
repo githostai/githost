@@ -688,13 +688,18 @@ async function adopt(
         String(chain.length) +
         ")",
     );
-  const answer = { accountId: agent.accountId, creatorId: principal.id, chain };
+  const adopted = (): Agents.Adopted => ({
+    accountId: agent.accountId,
+    creatorId: principal.id,
+    chain,
+    tokens: CredentialOps.workingTokens(context, Date.now()),
+  });
   if (
     tree.creatorId === principal.id &&
     tree.chain.length === chain.length &&
     tree.chain.every((id, i) => id === chain[i])
   )
-    return answer;
+    return adopted();
   await AgentsClient.addChild(
     {
       AccountDomain: context.env.AccountDomain,
@@ -773,7 +778,7 @@ async function adopt(
       { accountId: principal.id },
       { childId: agent.accountId, tokenId: null, arrived: true },
     );
-  return answer;
+  return adopted();
 }
 
 /** POST /tree/children/:id/reassign's body: the agent of this account's the child is handed to. */
@@ -1638,7 +1643,7 @@ interface TreeNotice {
   /** Its event, so a second sending changes nothing; absent, the retirement's. */
   readonly event?: string | undefined;
   readonly title: string;
-  /** Open items came to them. Absent (queued before this was kept): told as information. */
+  /** Open items came to them. Absent for an adoption, which hands over none: told as information. */
   readonly handed?: boolean | undefined;
   readonly at: number;
   /** Failures before it. */

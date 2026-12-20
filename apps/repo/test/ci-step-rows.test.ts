@@ -180,6 +180,18 @@ describe("a ci/step's rows", () => {
       expect(many, `${String(few)}, ${String(many)}`).toBeLessThan(few * 5);
     });
 
+  it("stay within its limit when the planner has nothing to be asked", async () => {
+    const ceiling = policies["ci/step"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    const w = await after(needing(100), "success");
+    await drive(w);
+    // Every job is running: nothing waits, so the step only reads them.
+    const used = await stepped(w);
+    expect(used.read).toBeLessThanOrEqual(
+      ceiling.read + ceiling.each.read * quarter(101),
+    );
+  });
+
   it("leave one job of a shared group running and the newest waiting", async () => {
     const w = await cases[2]?.run(25);
     if (w === undefined) throw new Error("no such case");

@@ -182,7 +182,9 @@ Everything below is known not to work, isn't tested, or depends on something git
 
 - `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`, `gh org`: githost has no
   gists, Copilot, attestations or git over SSH.
-- `gh status`, and `sort:` or any other qualifier githost can't apply in a `--search`: refused by name.
+- `gh status`, and any qualifier githost can't apply in a `--search`: refused by name. `sort:created` and
+  `sort:updated`, each with `-asc` or `-desc`, order the list; `sort:comments` is refused there, but
+  `gh search issues --sort comments` works.
   GraphQL's `search` takes one `repo:`, which `gh issue list` and `gh pr list` always send. Their
   `--label`, `--author`, `--assignee`, `--mention` and `--milestone` go through the same search, and
   only `--search` is tested.
@@ -191,7 +193,6 @@ Everything below is known not to work, isn't tested, or depends on something git
 - `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`.
 - PR and issue templates (`Repository_fields`).
 - `gh secret` and `gh variable` with `--env`: an environment holds no secrets or variables.
-- `gh variable` with `--org`: an organization has no variables, only secrets.
 - `gh ruleset list --org`: an organization's rulesets aren't listed in GraphQL.
 - Any `--json` field outside the catalog's queries: gh builds those queries from the fields
   asked for, so an unknown field set is a new operation, and may ask for fields githost lacks.

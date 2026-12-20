@@ -7,7 +7,9 @@ import type { Migration } from "@githost/lib/migrate";
 import { countItems } from "@githost/lib/row-meter-part";
 import migration0029 from "../../migrations/ci/0029-tables.sql";
 import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
-import migration0031 from "../../migrations/ci/0031-dispatches-index.sql";
+import migration0031 from "../../migrations/ci/0031-org-variables.sql";
+import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
+import migration0033 from "../../migrations/ci/0033-dispatches-index.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -16,11 +18,13 @@ import type * as Plans from "./ci-plans.ts";
 const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
   { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
+  { aspect: "ci", version: 31, name: "org-variables", sql: migration0031 },
+  { aspect: "ci", version: 32, name: "statuses-by-commit", sql: migration0032 },
   {
     aspect: "ci",
-    version: 31,
+    version: 33,
     name: "dispatches-index",
-    sql: migration0031,
+    sql: migration0033,
   },
 ];
 
@@ -932,8 +936,8 @@ function selectStatus(
 
 /**
  * Every status posted at `oid`, newest first (GitHub's list), before status `before` (0: from the
- * newest), at most `limit`. One range of ci_statuses_oid, sorted: a commit holds at most
- * MAX_STATUSES_PER_COMMIT (ci-ops.ts).
+ * newest), at most `limit`. One range of ci_statuses_oid, in its order, so a page reads its own rows
+ * and those it skips.
  */
 function selectStatusHistory(
   sql: SqlStorage,
@@ -947,13 +951,12 @@ function selectStatusHistory(
     .exec<StatusRow>(
       "SELECT " +
         STATUS_COLUMNS +
-        " FROM ci_statuses s WHERE s.oid IN (?1, ?5) AND (?2 = 0 OR s.status_id < ?2)" +
-        " ORDER BY s.status_id DESC LIMIT ?3 OFFSET ?4",
+        " FROM ci_statuses s WHERE s.oid = ? AND s.status_id < ?" +
+        " ORDER BY s.status_id DESC LIMIT ? OFFSET ?",
       oid,
-      before,
+      before === 0 ? Number.MAX_SAFE_INTEGER : before,
       limit,
       skip,
-      oid,
     )
     .toArray()
     .map((r) => fromStatusRow(repoId, r));
