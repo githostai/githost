@@ -206,6 +206,8 @@ const PROJECT_TABLES: OwnerTables = {
     collaborators: "who may read or change it besides its owner",
     workflows: "its workflows: which are on, and what each sets",
     charts: "its insights charts: what each counts, by what, and its filter",
+    status_updates:
+      "its status updates: where it stood, by whom, with what dates and words",
     auto_adds:
       "its auto-adds: which repositories' new issues and pulls it takes, by what filter, and who set each up. One for a repository that didn't come back is left out",
     auto_archive: "its auto-archive: whether it's on, and its filter",

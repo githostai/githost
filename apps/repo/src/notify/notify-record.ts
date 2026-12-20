@@ -738,9 +738,13 @@ function deliver(
       event,
       base.event,
       change,
-      accountId === named
-        ? NotifyState.namedChange(event.type)
-        : (over.get(accountId) ?? NotifyState.UNCHANGED),
+      // A review given answers the request for it: their ask ends (inbox slots/asks.ts).
+      event.type === "pulls.review_submitted" &&
+        accountId === event.actor?.accountId
+        ? NotifyState.facet("review", "1", "0")
+        : accountId === named
+          ? NotifyState.namedChange(event.type)
+          : (over.get(accountId) ?? NotifyState.UNCHANGED),
       reason,
     );
   for (const [accountId, reason] of recipients) {

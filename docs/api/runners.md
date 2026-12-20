@@ -160,6 +160,10 @@ found on `PATH` (the default, `claude`) or an absolute path. A relative path doe
 because githost-runner starts the program from inside each agent's own folder. githost-runner carries githost's
 plugin, which holds a session to its [budget](#budgets). To use another copy, such as one you're
 changing, set `plugin_dir` to its full path.
+Sessions load only githost's MCP server, through `--strict-mcp-config`. Setting `strict_mcp` to `false`
+hands each agent every other MCP server Claude Code would load for you, and everything connected in claude.ai to the
+Claude account its sessions use, githost's included, which acts as you, past the agent's own grant. It's your
+computer and your choice, but leave it `true` unless you'd give every agent there what those servers reach.
 [Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has every step.
 
 | Request                               | What it does                                                                                                                                                                                                                                                                                                 |
@@ -582,6 +586,11 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A plugin that is still listening can also stop hearing: it's handed a delivery and never takes it in.
+If something that could wake the agent is handed to it and still not taken two hours later, the
+session is marked `unheard` the same way, and whoever answers for it hears so as above. Listening
+alone doesn't clear the mark; taking its deliveries in does.
 
 ## The runner protocol
 

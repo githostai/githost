@@ -4275,30 +4275,48 @@ describe("a container runner", () => {
     });
   });
 
-  it("wakes a session cut off in the middle, saying how, and gives up after three in a row", async () => {
+  /** The wake c-1's Account sends once it's heard the session was cut off, taken and answered. */
+  const wokenByAccount = async (how: string): Promise<unknown> => {
+    const job = firstJob("c-1");
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...job,
+      spec: { kind: "wake", agent: job.spec.agent, session: "c-1", cut: how },
+    });
+    await later(0);
+    return await answered();
+  };
+
+  it("leaves a session cut off in the middle for its Account to wake, saying how, and gives up after three in a row", async () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
+    const how = "its container stopped (exit code 137)";
     for (let i = 0; i < 2; i++) {
-      await endReport("its container stopped (exit code 137)");
-      const boots = f.boots.length;
+      await endReport(how);
       await later(0);
-      expect(f.boots.length).toBe(boots + 1);
-      expect(await answered()).toMatchObject({
+      // Nothing woken here: only the Account knows what holds the agent.
+      expect(await takeAs()).toBeNull();
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "c-1",
+        state: "asleep",
+        why: null,
+        cut: how,
+      });
+      expect(await wokenByAccount(how)).toMatchObject({
         kind: "wake",
         session: "c-1",
-        cut: "its container stopped (exit code 137)",
-        agent: firstJob("c-1").spec.agent,
+        cut: how,
       });
     }
-    await endReport("its container stopped (exit code 137)");
+    await endReport(how);
     await later(0);
     expect(await takeAs()).toBeNull();
     expect(f.sent.at(-1)).toMatchObject({
       session: "c-1",
       state: "asleep",
-      why: "failed: stopped 3 times in a row while it worked, the last time because its container stopped (exit code 137)",
+      why: `failed: stopped 3 times in a row while it worked, the last time because ${how}`,
     });
+    expect(f.sent.at(-1)?.cut).toBeUndefined();
   });
 
   /** c-1 asleep, and a wake for it taken by its container, started at the time this returns. */
@@ -4378,12 +4396,16 @@ describe("a container runner", () => {
   });
 
   it("counts afresh once the session has gone to sleep by itself", async () => {
-    await fresh(CN);
+    const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
     for (let i = 0; i < 4; i++) {
       await endReport("it stopped");
-      expect(await answered()).toMatchObject({ cut: "it stopped" });
+      await later(0);
+      expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: "it stopped" });
+      expect(await wokenByAccount("it stopped")).toMatchObject({
+        cut: "it stopped",
+      });
       await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "asleep" });
       await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "running" });
     }

@@ -1,5 +1,5 @@
 //! The web sign-in door: how an agent's browser, in githost's container, signs in to githost's pages
-//! as the agent (program projects/runner/notebooks/web-session.md, condition 7).
+//! as the agent.
 //!
 //! The agent opens `http://127.0.0.1:7702/signin?next=/path` ($GITHOST_SIGNIN) in any browser
 //! context, Chrome or WebKit. githostd asks githost for a one-time code for the session it runs

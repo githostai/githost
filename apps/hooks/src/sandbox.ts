@@ -1,5 +1,5 @@
-// The code that runs inside the Dynamic Worker beside register.ts (program project/hooks
-// notebooks/design.md, "Middleware"). It is shipped as source: `sandboxRuntime.toString()`, so the
+// The code that runs inside the Dynamic Worker beside register.ts (the wiki's Mods
+// page, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
 // function must be self-contained: no imports, nothing from outside its body (types are erased).
 // It never throws across the call: every hook's throw is caught here and returned as a run.
 import {
@@ -672,8 +672,7 @@ export const RUNTIME_SOURCE = sandboxRuntime.toString();
  * `__name`: esbuild's keepNames helper, which wrangler's bundle references inside functions; the
  * shipped source has no module around it to define it. register.ts is imported on the first call,
  * not as the isolate starts: its top level then runs inside a call, under the Loader's cpuMs,
- * rather than in a startup the docs don't say is capped (program project/hooks
- * issues/stranger-safety-review.md R7). A top level that throws is register.ts throwing, said as
+ * rather than in a startup the docs don't say is capped. A top level that throws is register.ts throwing, said as
  * the runtime says it.
  */
 const MAIN_SOURCE = `const __name = (f) => f;
