@@ -30,6 +30,7 @@
 import * as Leaked from "../repo/leaked.ts";
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { grantWith } from "../code/code-ops.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { identityOf, noreplyHost } from "../merge/merge-path.ts";
@@ -199,6 +200,8 @@ async function mergeUpstream(
   const listed = new Set(PacksSql.select(context.sql).map((p) => p.key));
   const theirPacks = upstream.packs ?? [];
   const fresh = carry ? [] : theirPacks.filter((p) => !listed.has(p.key));
+  // Each listed and held here is a batch item: the route's `each`, ≤ MAX_LENT_PACKS.
+  countItems(fresh.length);
   if (fresh.length > 0) {
     const { repoId } = context.entity;
     const keys = fresh.map((p) => p.key);

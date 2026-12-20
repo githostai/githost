@@ -954,6 +954,7 @@ function enqueueTransfer(
 
 export type { ConstructContext };
 export {
+  enqueueBeaconPurge,
   ACCEPTANCE_ORG_ID,
   constructRepo,
   validName,

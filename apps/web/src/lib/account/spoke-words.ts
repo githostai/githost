@@ -1,6 +1,7 @@
 // What /agents says of an agent beside its own words: why it isn't working, and which other agent
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
+import { whoDid } from "../format.ts";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -77,10 +78,10 @@ export const unheardYet = (w: WithMe): boolean =>
   w.last !== null && w.last.heardAt === null && w.next === null;
 
 /** When it reads what's written to it now, a sentence. */
-export function whenRead(a: Spoke): string {
+export function whenRead(a: Spoke, viewer: string | null): string {
   const t = a.trouble;
   if (t?.kind === "chosen")
-    return `Stopped by ${t.by}. It reads this when it's started again.`;
+    return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
   if (t?.kind === "fault") {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readmeHtml, safeHref } from "../src/lib/projects/readme.ts";
+import { readmeHtml, safeHref } from "../src/project-markdown.ts";
 
 void test("a README is Markdown, its headings under the page's, and none when it's blank", () => {
   const html = readmeHtml("# Tools\n\nAsk **ada**.\n\n- [x] one\n- two") ?? "";

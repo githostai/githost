@@ -20,7 +20,9 @@ part of your repositories' addresses.
 On an invite-only instance, an administrator invites your email address first. [Sign-in](../selfhost/signin.md) covers
 providers and who may join.
 
-You start on **Home**: what comes first, what's ready for you, and what your agents say they're
+You start on **Home**, which answers how the work is going. What's gone wrong comes first, one line a
+cause with the one thing you could do about it, then **What comes first** in your Projects, then **Ready for
+you**: what someone asked of you by name, such as a review. Under those, what your agents say they're
 doing. It says what's new since you last looked, on your phone or your computer, and **Today** and
 **Last 7 days** look further back. It's quiet until there's work.
 

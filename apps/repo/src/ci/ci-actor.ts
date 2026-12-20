@@ -93,16 +93,18 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     kind: "must-not-be-lost",
     why: "It is the only planner of pending dispatches: lost, the armed mark stays set, nothing arms another, and every run asked for from then on waits forever.",
     cost: CiDispatchOps.DISPATCH_COST,
-    // The step's own, which is all that one starting nothing takes: at most 18 read past a message's
-    // floor in the rows and system suites. The repository's pack list, which it reads its files from,
-    // is kept in memory until something writes packs (PacksSql.selectPacks), so only the first read
-    // after a write reads it, a row a pack. Then each job it registers: its check and that one's indexes, its plan, its
+    // The step's own, which is all that one starting nothing takes, for at most DISPATCH_BATCH
+    // dispatches: about 58 read in the api suite's ci shard, whose dispatches are for pulls and
+    // releases as well as pushes and shape GitHub's body for each (18 in the rows and system suites).
+    // The repository's pack list, which it reads its files from, is kept in memory until something
+    // writes packs (PacksSql.selectPacks), so only the first read after a write reads it, a row a
+    // pack. Then each job it registers: its check and that one's indexes, its plan, its
     // place among its commit's checks, and two events. A run counts as three jobs more
     // (CiDispatchOps.RUN_ITEMS). The runs its own replace in their concurrency group end in it too, and
     // count the same way. Ending a job is what reads the most, about 77: its two events, and why it
     // ended, on its check.
     rows: {
-      read: 40,
+      read: 80,
       written: 10,
       each: { read: 80, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
     },
@@ -127,10 +129,11 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     cost: CiPumpOps.PUMP_COST,
     // Its own reads, then each job in flight, which it looks at a few times (a waiting one about 2
     // rows, a running one 5), and what it starts, stops or ends, which count as more (CiPumpOps).
+    // About 9 read an item measured across the API suite's pumps, 331 items in two.
     rows: {
       read: 50,
       written: 10,
-      each: { read: 7, written: 3, most: CiPumpOps.PUMP_ITEMS },
+      each: { read: 10, written: 3, most: CiPumpOps.PUMP_ITEMS },
     },
   },
   "ci/learn": {

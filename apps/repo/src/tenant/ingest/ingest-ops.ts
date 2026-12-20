@@ -47,6 +47,7 @@ import type * as Listing from "../listing/listing.ts";
 import * as ListingFillOps from "../listing/listing-fill-ops.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
+import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
 import * as IngestSql from "./ingest-sql.ts";
@@ -775,6 +776,8 @@ interface ParsedBatch {
     /** As it arrived, kept when it's rejected. */
     readonly raw: unknown;
   }[];
+  /** A grant from past the batch's end (Ingest.DeliverBody `ahead`). */
+  readonly ahead: ParsedBatch["events"][number] | null;
 }
 
 function parseDeliver(body: unknown): ParsedBatch {
@@ -791,16 +794,21 @@ function parseDeliver(body: unknown): ParsedBatch {
       type: "too-many-events",
       message: "At most " + String(MAX_DELIVER_EVENTS) + " events a batch",
     });
-  const events = body.events.map((e: unknown) => {
+  const read = (e: unknown): ParsedBatch["events"][number] => {
     const seq =
       isObject(e) && isInt(e.seq) ? e.seq : contract("Every event needs a seq");
     return { seq, event: parseEvent(e), raw: e };
-  });
+  };
+  const events = body.events.map(read);
   // Increasing, with gaps: a Repo numbers its items by its log (replication-ops.ts SLOTS).
   for (let i = 1; i < events.length; i++)
     if ((events[i]?.seq ?? 0) <= (events[i - 1]?.seq ?? 0))
       contract("Events must be in increasing seq order");
-  return { stream, events };
+  return {
+    stream,
+    events,
+    ahead: body.ahead === undefined ? null : read(body.ahead),
+  };
 }
 
 // ---- applying ----
@@ -1036,7 +1044,11 @@ function applyEvent(
       return e.chain !== "unreadable";
     }
     case "account/grant":
-      ReachOps.putGrant(context, e.accountId, e, Date.now());
+      if (
+        !ReachOps.putGrant(context, e.accountId, e, Date.now()) &&
+        e.seq > IngestSql.selectStream(sql, stream).ackedSeq
+      )
+        ReachOps.overtaken(context, e.accountId, e, Date.now());
       ListingSql.setStop(
         sql,
         e.accountId,
@@ -1342,11 +1354,17 @@ function rawAccountId(raw: unknown): number | undefined {
 /**
  * Deny an agent here: its grant row keeps its version and reads as no grant (ReachOps.putGrant's
  * unreadable grant), and the repositories that hold its grant forget it. A grant at that version or
- * newer replaces it. False when it has no grant here, so it's denied already (no-grant).
+ * newer replaces it. False when it has no grant here, so it's denied already (no-grant). `early`: for
+ * an event heard before its turn, so what it's given here still follows its grants in turn.
  */
-function deny(context: Tenant.Context, accountId: number): boolean {
+function deny(
+  context: Tenant.Context,
+  accountId: number,
+  early = false,
+): boolean {
   const held = ReachSql.selectGrant(context.sql, accountId);
   if (held === undefined) return false;
+  const inTurn = ReachSql.selectInTurn(context.sql, accountId);
   ReachSql.putGrant(context.sql, accountId, {
     version: held.version,
     limits: JSON.stringify("unreadable"),
@@ -1355,6 +1373,12 @@ function deny(context: Tenant.Context, accountId: number): boolean {
     stoppedBy: held.stoppedBy,
     resumedAt: held.resumedAt,
     endedAt: held.endedAt,
+    inTurn: early
+      ? (inTurn ?? ReachSql.selectGiven(context.sql, accountId) ?? "null")
+      : // Its turn's grant didn't apply: the next in turn follows one that can't be read.
+        inTurn === undefined
+        ? null
+        : JSON.stringify("unreadable"),
   });
   ReachAskersOps.changed(context);
   return true;
@@ -1405,8 +1429,53 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
         ": " +
         errorText(error),
     );
+    // Nothing of it stands, but a grant it held mustn't wait for whatever threw.
+    if (!(error instanceof HttpError && error.status === 410))
+      context.storage.transactionSync(() => {
+        narrowAhead(context, batch, ackedOf(context, batch.stream));
+      });
     throw error;
   }
+}
+
+/** The last event applied of `stream`, in the epoch it's sent under: none of a newer one. */
+function ackedOf(context: Tenant.Context, stream: StreamRef): number {
+  const here = IngestSql.selectStream(context.sql, stream);
+  return (stream.epoch ?? 0) > here.epoch ? 0 : here.ackedSeq;
+}
+
+/**
+ * What an agent's stream says of its authority past `applied`, the last event applied in order: where
+ * the stream is stuck, or behind, an agent stopped, revoked, retired or given less since is held to
+ * that now. Its newest grant applies as the narrower of itself and the one held, at its own version,
+ * so nothing it adds is given early, and its turn, at the same version, gives the rest. One that can't
+ * be read, or an end with no grant after it, denies the agent until one applies. Call it in a
+ * transaction. Nothing for a person or a repository, whose streams carry no grant.
+ */
+function narrowAhead(
+  context: Tenant.Context,
+  batch: ParsedBatch,
+  applied: number,
+): void {
+  const { stream } = batch;
+  if (stream.kind !== "account" || !isAgentId(stream.id)) return;
+  const later = [
+    ...batch.events,
+    ...(batch.ahead === null ? [] : [batch.ahead]),
+  ].filter(
+    ({ seq, raw }) =>
+      seq > applied &&
+      rawAuthority(rawEventType(raw)) === "deny" &&
+      (rawAccountId(raw) ?? stream.id) === stream.id,
+  );
+  const newest = later.reduce<(typeof later)[number] | undefined>(
+    (a, b) => (a === undefined || b.seq > a.seq ? b : a),
+    undefined,
+  );
+  if (newest === undefined) return;
+  const { event } = newest;
+  if (event?.type !== "account/grant") deny(context, stream.id, true);
+  else ReachOps.narrowTo(context, stream.id, event, Date.now());
 }
 
 /**
@@ -1436,7 +1505,6 @@ const STATES: ReadonlySet<StreamEvent["type"]> = new Set<StreamEvent["type"]>([
 function refusal(
   context: Tenant.Context,
   stream: StreamRef,
-  epoch: number,
   event: StreamEvent,
   now: number,
 ): string | undefined {
@@ -1450,7 +1518,7 @@ function refusal(
       IngestSql.setLatest(context.sql, stream, event.type, event.seq);
     // Search's facts follow what this changed (facts-ops.ts), from this Tenant's queue.
     if (stream.kind === "repo")
-      FactsOps.changed(context, event.type, stream.id, epoch, event.seq, now);
+      FactsOps.changed(context, event.type, stream.id, now);
     else FactsOps.ownerChanged(context, event.type, stream.id, now);
     return true;
   });
@@ -1480,7 +1548,25 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
-    if (epoch > here.epoch) IngestSql.clearLatest(context.sql, batch.stream);
+    if (epoch > here.epoch) {
+      if (batch.stream.kind === "account")
+        RecoveredOps.checkGrant(
+          context,
+          batch.stream,
+          batch.events.map((e) => e.event),
+        );
+      IngestSql.clearLatest(context.sql, batch.stream);
+      IngestSql.setAckedSeq(context.sql, batch.stream, 0);
+      if (batch.stream.kind === "account")
+        RecoveredOps.startedOver(
+          context,
+          batch.stream,
+          batch.events.some((e) => rawEventType(e.raw) === "account/retired"),
+        );
+      // A repository tells all of itself again: an issue made after the moment it was recovered to
+      // isn't there any more. One that moved here has none yet.
+      else ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
+    }
     const first = batch.events[0];
     if (first === undefined) return { acked, refused: [] };
     const refused: number[] = [];
@@ -1561,11 +1647,12 @@ function applyBatch(
         );
         break;
       }
-      const why = refusal(context, batch.stream, epoch, event, now);
+      const why = refusal(context, batch.stream, event, now);
       if (why !== undefined) reject(seq, raw, event.type + ": " + why);
       last = seq;
     }
     if (last > acked) IngestSql.setAckedSeq(context.sql, batch.stream, last);
+    narrowAhead(context, batch, last);
     const entity = TenantSql.select(context.sql);
     if (entity !== undefined) context.entity = entity;
     return { acked: last, refused };
@@ -1716,7 +1803,7 @@ function replayKept(
       ? "unreadable"
       : (() => {
           try {
-            return refusal(context, { ...stream, epoch }, epoch, event, now);
+            return refusal(context, { ...stream, epoch }, event, now);
           } catch (error) {
             // An authority event that can't apply and can't deny its agent: kept, and nothing changed.
             return errorText(error);

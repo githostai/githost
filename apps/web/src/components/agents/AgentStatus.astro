@@ -18,7 +18,7 @@ import { causeWords } from "../../lib/account/cause-words";
 import { actOf, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
-import { accountPath, agentShown, sessionsPath } from "../../lib/format";
+import { accountPath, agentShown, sessionsPath, whoDid } from "../../lib/format";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
@@ -30,6 +30,8 @@ import StatusLinks from "../statuses/StatusLinks.astro";
 import Time from "../Time.astro";
 
 interface Props {
+  /** Who's reading, so a stop of theirs reads "you"; null where every reader gets the same page. */
+  viewer: string | null;
   agent: Spoke;
   /** What the page's statuses point to, read once for the page (lib/status-links.ts). */
   links: RefsNow;
@@ -41,6 +43,11 @@ interface Props {
   mention?: Mention | null | undefined;
   /** Where an agent its words mention leads; that agent's page, unless said. Its own name always leads to its page. */
   mentionHref?: AgentHref | undefined;
+  /**
+   * Everything after its first sentence waits under "More", however short: on a page anyone may read, where what
+   * follows the first sentence is usually for those it works with.
+   */
+  restUnderMore?: boolean;
   /** The viewer may start and fund it. */
   mayAct?: boolean;
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
@@ -54,7 +61,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, links, within, whose = null, mention, mentionHref, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, viewer, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -62,7 +69,7 @@ const home = said?.issue?.repo ?? null;
 const inTwo = statusInTwo(said?.text ?? "", { home, links, agentHref: mentionHref, within });
 const { lead, rest, restWords } = inTwo;
 /** Past this much, or this many lines, the rest folds. */
-const long = restWords.length > 330 || restWords.split("\n").length > 5;
+const long = !(restUnderMore && lead !== "") && (restWords.length > 330 || restWords.split("\n").length > 5);
 const inView = long ? foldedWords(inTwo) : undefined;
 const named = said === null ? 0 : statusLinks(said, links).length;
 /** How many of those show while it's folded. */
@@ -98,12 +105,14 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
-        {rest !== "" && <div class:list={["sr-rest markdown status-md", { "status-fold": long }]} set:html={rest} />}
+        {rest !== "" && (restUnderMore && lead !== ""
+          ? <details class="sr-later"><summary>More<span class="sr-only"> of what {shown} said</span></summary><div class="sr-rest markdown status-md" set:html={rest} /></details>
+          : <div class:list={["sr-rest markdown status-md", { "status-fold": long }]} set:html={rest} />)}
         {long && <details class="sr-all"><summary><span class="sr-more">Show all</span><span class="sr-less">Show less</span><span class="sr-only"> of what {shown} said</span></summary></details>}
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
-    {by !== null && <p class="sr-chosen">Stopped by {by.by}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
+    {by !== null && <p class="sr-chosen">Stopped by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
     {trouble !== null && trouble.kind !== "chosen" && (
       <div class:list={["sr-fault", { "sr-wait": trouble.kind === "unheard" || act === "wait" }]}>
         <Icon name="alert" />
@@ -126,7 +135,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     {steer !== undefined && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
     {steer !== undefined && box !== null && (
       <div class="sr-box" data-row-box={a.login}>
-        <WriteBox to={issue !== null && "number" in issue ? { kind: "thread", repo: issue.repo, number: issue.number, public: steer.anyone } : null} title={null} login={a.login} short={shown} action={steer.action} tab={box.tab} draft={box.typed} chain={box.readers ?? a.withMe?.readers ?? null} viewer={steer.viewer} writerAgent={steer.writerAgent} waits={whenRead(a)} failed={box.failed} inRow />
+        <WriteBox to={issue !== null && "number" in issue ? { kind: "thread", repo: issue.repo, number: issue.number, public: steer.anyone } : null} title={null} login={a.login} short={shown} action={steer.action} tab={box.tab} draft={box.typed} chain={box.readers ?? a.withMe?.readers ?? null} viewer={steer.viewer} writerAgent={steer.writerAgent} waits={whenRead(a, viewer)} failed={box.failed} inRow />
         {by !== null && mayAct && <p class="sr-start">Sending doesn't start it. <a href={sessionsPath(a.login, { start: "1" })}>Start it…</a></p>}
       </div>
     )}
@@ -161,6 +170,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   /* A retired agent's words are its last, never what it's on: plain and quiet. */
   .sr-past .sr-lead { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .sr-lead + .sr-rest { margin-top: var(--space-line); }
+  .sr-later > summary { width: fit-content; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  .sr-later[open] > summary { margin-block-end: var(--space-line); }
   .sr-words :global(a) { font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--link-underline); text-underline-offset: 3px; }
   /* Folded, it's one run (content.css, status-fold), so a list or blank lines don't use up the lines it has. Open, all of it as a comment reads. */
   .status-fold:not(:has(+ [open])) { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

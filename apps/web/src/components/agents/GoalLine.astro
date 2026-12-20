@@ -20,7 +20,7 @@ import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
 import { issuePath, profilePath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
-import { readmeHtml } from "../../lib/projects/readme";
+import { readmeHtml } from "@githost/lib/project-markdown";
 
 interface Props {
   goal: AgentProfile["goal"];

@@ -3,12 +3,14 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as KeyPlace from "@githost/lib/key-place";
 import migration0014 from "../../migrations/keys/0014-tables.sql";
+import migration0015 from "../../migrations/keys/0015-users-count.sql";
 import { UNKNOWN_SHAPE, type Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
 /** Append only. */
 const migrations: readonly Migration[] = [
   { aspect: "keys", version: 14, name: "tables", sql: migration0014 },
+  { aspect: "keys", version: 15, name: "users-count", sql: migration0015 },
 ];
 
 type KeyRow = {
@@ -116,6 +118,19 @@ function hasName(sql: SqlStorage, name: string): boolean {
     sql.exec("SELECT number FROM keys_saved WHERE name = ?", name).toArray()
       .length > 0
   );
+}
+
+/** The key named `name`, by its name's unique index: one row. */
+function selectNamed(sql: SqlStorage, name: string): Keys.Named | undefined {
+  const row = sql
+    .exec<{ readonly number: number; readonly version: number }>(
+      "SELECT number, version FROM keys_saved WHERE name = ?",
+      name,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : { number: row.number, version: row.version };
 }
 
 /** Every key, by name: at most MAX_KEYS. */
@@ -246,22 +261,31 @@ function selectUsesOf(
     .map(fromUserRow);
 }
 
-/** Each key's first `most` agents, with how many it has in all. */
+/**
+ * Each key's first `most` agents, by when they were given it, with how many it has in all: a row a key
+ * (its count, kept by triggers) and its first `most` by keys_users_given (migrations/keys 0015).
+ */
 function selectFirstUsers(
   sql: SqlStorage,
   most: number,
 ): readonly (Keys.UserVal & { readonly count: number })[] {
-  return sql
-    .exec<UserRow & { readonly count: number }>(
-      "SELECT * FROM (SELECT " +
-        USER_COLUMNS +
-        ", COUNT(*) OVER (PARTITION BY number) AS count, ROW_NUMBER() OVER " +
-        "(PARTITION BY number ORDER BY given_at, agent_id) AS place FROM keys_users) " +
-        "WHERE place <= ? ORDER BY number, place",
-      most,
+  const counts = sql
+    .exec<{ readonly number: number; readonly users: number }>(
+      "SELECT number, users FROM keys_saved WHERE users > 0 ORDER BY number",
     )
-    .toArray()
-    .map((row) => ({ ...fromUserRow(row), count: row.count }));
+    .toArray();
+  return counts.flatMap(({ number, users }) =>
+    sql
+      .exec<UserRow>(
+        "SELECT " +
+          USER_COLUMNS +
+          " FROM keys_users WHERE number = ? ORDER BY given_at, agent_id LIMIT ?",
+        number,
+        most,
+      )
+      .toArray()
+      .map((row) => ({ ...fromUserRow(row), count: users })),
+  );
 }
 
 /** The use of a key `agentId` was given by a person. */
@@ -896,6 +920,7 @@ export {
   selectKeys,
   selectOwner,
   selectUser,
+  selectNamed,
   selectUsers,
   selectUsesOf,
   takeNumber,

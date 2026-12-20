@@ -34,6 +34,9 @@ const runnerVal: RunnerQueue.Val = {
   conditions: [],
   machineState: null,
   machineIdleMinutes: null,
+  runnerVersion: null,
+  runnerInstalledVersion: null,
+  claudeCodeVersion: null,
 };
 
 const agent: RunnerQueue.JobAgent = {

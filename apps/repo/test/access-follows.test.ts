@@ -23,6 +23,10 @@ const MAKER = 2 ** 40 + 7001;
 const CHILD = 2 ** 40 + 7002;
 const THIRD = 2 ** 40 + 7003;
 const FOURTH = 2 ** 40 + 7004;
+/** Another agent of the same person's. */
+const TWIN = 2 ** 40 + 7006;
+/** One that agent made. */
+const TWINS_CHILD = 2 ** 40 + 7007;
 /** A plain member, and the organization's agent they made. */
 const PLAIN = 7105;
 const THEIR_AGENT = 2 ** 40 + 7005;
@@ -32,6 +36,8 @@ const CHAINS = new Map<number, readonly number[]>([
   [THIRD, [CHILD, MAKER, PERSON]],
   [FOURTH, [THIRD, CHILD, MAKER, PERSON]],
   [THEIR_AGENT, [PLAIN]],
+  [TWIN, [PERSON]],
+  [TWINS_CHILD, [TWIN, PERSON]],
 ]);
 const [R1, R2, R3] = [7501, 7502, 7503] as const;
 
@@ -413,6 +419,522 @@ describe("an organization's agent's grant, replaced", () => {
     await drain();
     expect(await role(CHILD, R1)).toBe(null);
     expect(await role(CHILD, R2)).toBe("read");
+  });
+});
+
+describe("an organization's agent's grant, heard before its turn", () => {
+  type Turn = Reach.AgentGrant | null | "unreadable";
+  const send = async (
+    id: number,
+    ...events: readonly object[]
+  ): Promise<unknown> =>
+    ok(await service("auth", "replication"), "POST", "/replication/deliver", {
+      stream: { kind: "account", id },
+      events,
+    });
+  /** The event a stream is stuck at, and the one that takes its place. */
+  const stuck = (seq: number): object => ({
+    type: "account/newer",
+    seq,
+    at: 0,
+  });
+  const unstuck = (id: number, seq: number): object => ({
+    type: "account/profile",
+    seq,
+    at: 0,
+    accountId: id,
+    name: "an agent",
+  });
+  const turn = (id: number, seq: number, grant: Turn): object => ({
+    type: "account/grant",
+    seq,
+    at: 0,
+    accountId: id,
+    version: seq,
+    grant: grant === "unreadable" ? { scopes: 7 } : grant,
+    stopped: null,
+  });
+  /** What an agent has been given here: its rows. */
+  const own = async (id: number): Promise<unknown> => ({
+    access: await rows(
+      "SELECT repo_id AS repoId, role FROM access WHERE account_id = " +
+        String(id) +
+        " ORDER BY repo_id",
+    ),
+    all: await rows(
+      "SELECT role FROM agent_all WHERE account_id = " + String(id),
+    ),
+  });
+  /** The role it's answered on each repository, or the refusal. */
+  const answers = async (id: number): Promise<readonly unknown[]> =>
+    Promise.all(
+      [R1, R2, R3].map((repoId) =>
+        role(id, repoId).catch((error: unknown) =>
+          String(error).includes('"code":"grant_pending"')
+            ? "denied"
+            : Promise.reject(error),
+        ),
+      ),
+    );
+  /** The most a grant allows on each repository: 0 nothing, 1 read, 3 write. */
+  const levels = (
+    grant: Turn | undefined,
+    base: Reach.Role | null,
+  ): readonly number[] =>
+    [R1, R2, R3].map((repoId) =>
+      grant === undefined || grant === "unreadable"
+        ? 0
+        : grant === null
+          ? base === null
+            ? 0
+            : 1
+          : grant.repos !== "all" && !grant.repos.includes(repoId)
+            ? 0
+            : Object.values(grant.scopes).includes("write")
+              ? 3
+              : 1,
+    );
+  /** The same for the grant held here, whatever the agent's rows say. */
+  const caps = async (
+    id: number,
+    base: Reach.Role | null,
+  ): Promise<readonly number[]> => {
+    const res = await stub().fetch(
+      "https://tenant.local/reach/grants/" + String(id),
+      {
+        headers: {
+          Authorization: "Bearer " + (await service("repo", "authorize")),
+        },
+      },
+    );
+    const body: { readonly grant?: Reach.AgentGrant | null } = await res.json();
+    return levels(res.status === 200 ? body.grant : undefined, base);
+  };
+  const within = (
+    held: readonly number[],
+    ...most: readonly (readonly number[])[]
+  ): void => {
+    for (const each of most)
+      for (const [i, level] of held.entries())
+        expect(level).toBeLessThanOrEqual(each[i] ?? 0);
+  };
+  const inTurn = (id: number): Promise<unknown[]> =>
+    rows(
+      "SELECT in_turn AS grant FROM agent_grants WHERE in_turn IS NOT NULL AND account_id = " +
+        String(id),
+    );
+
+  const cases: readonly {
+    readonly name: string;
+    /** Its grants in order, the first one held. */
+    readonly grants: readonly Turn[];
+    /** The roles it ends with on each repository. */
+    readonly ends: readonly (Reach.Role | "denied" | null)[];
+    /** What members have on every repository: read, unless it says. */
+    readonly base?: Reach.Role | null;
+    /** What a person does before any of it, and while the newest is ahead. */
+    readonly first?: (id: number) => Promise<unknown>;
+    readonly meanwhile?: (id: number) => Promise<unknown>;
+  }[] = [
+    {
+      name: "naming others than the one held",
+      grants: [grantOf([R1]), grantOf([R2])],
+      ends: [null, "write", null],
+    },
+    {
+      name: "the first that names any",
+      grants: [null, grantOf([R1, R2])],
+      ends: ["write", "write", null],
+    },
+    {
+      name: "cleared, where members read",
+      grants: [grantOf([R1]), null],
+      ends: ["read", "read", "read"],
+    },
+    {
+      name: "cleared, where members have nothing",
+      grants: [grantOf([R1]), null],
+      ends: [null, null, null],
+      base: null,
+    },
+    {
+      name: "cleared, then set again",
+      grants: [grantOf([R1, R2]), null, grantOf([R1])],
+      ends: ["write", null, null],
+    },
+    {
+      name: "the first, where members have nothing",
+      grants: [null, grantOf([R1])],
+      ends: ["write", null, null],
+      base: null,
+    },
+    {
+      name: "widened again past one that narrowed it",
+      grants: [grantOf([R1, R2]), grantOf([R2]), grantOf([R1, R2, R3])],
+      ends: ["write", "write", "write"],
+    },
+    {
+      name: "taking away what one between gives",
+      grants: [grantOf([R1]), grantOf([R1, R3]), grantOf([R1], "read")],
+      ends: ["read", null, null],
+    },
+    {
+      name: "past one that can't be read",
+      grants: [grantOf([R1, R2]), "unreadable", grantOf([R2, R3])],
+      ends: [null, "write", null],
+    },
+    {
+      name: "that can't be read itself",
+      grants: [grantOf([R1, R2]), grantOf([R2, R3]), "unreadable"],
+      ends: ["denied", "denied", "denied"],
+    },
+    {
+      name: "restored after an end, with one more",
+      grants: [grantOf([R1]), NOTHING, grantOf([R1, R2])],
+      ends: ["write", null, null],
+    },
+    {
+      name: "raised on every one",
+      grants: [grantOf("all", "read"), grantOf([R1]), grantOf("all")],
+      ends: ["write", "write", "write"],
+    },
+    {
+      name: "with one taken away before",
+      grants: [grantOf([R1, R2]), grantOf([R1, R2, R3])],
+      ends: ["write", null, "write"],
+      first: (id) => takeOff(id, R2),
+    },
+    {
+      name: "with one taken away meanwhile",
+      grants: [grantOf([R1, R2]), grantOf([R1, R2, R3])],
+      ends: ["write", null, "write"],
+      meanwhile: (id) => takeOff(id, R2),
+    },
+    {
+      name: "dropping and naming again one with a role given by hand",
+      grants: [grantOf([R1, R3]), grantOf([R1]), grantOf([R1, R3])],
+      ends: ["write", null, "write"],
+      first: (id) => give(id, R3, "read"),
+    },
+    {
+      name: "keeping a role given by hand",
+      grants: [grantOf([R1, R3]), grantOf([R1, R2, R3])],
+      ends: ["write", "write", "read"],
+      first: (id) => give(id, R3, "read"),
+    },
+  ];
+  it.each(cases)(
+    "$name, only caps it until its turn, then gives what it would have in order",
+    async ({ grants, ends, base = "read", first, meanwhile }) => {
+      await ok(await owner(), "PUT", "/reach/base", { base });
+      const [held, ...later] = grants;
+      if (held === undefined || held === "unreadable") throw new Error("none");
+      for (const id of [MAKER, TWIN]) {
+        await made(id, held);
+        await first?.(id);
+      }
+      await drain();
+      await meanwhile?.(MAKER);
+      for (const [i, grant] of later.entries()) {
+        await send(MAKER, turn(MAKER, 4 + i, grant));
+        await drain();
+      }
+      // The same, with its stream stuck at 4: each newer one is heard as it's made.
+      const turns = later.map((grant, i) => turn(TWIN, 5 + i, grant));
+      const before = await own(TWIN);
+      for (const [i, grant] of later.entries()) {
+        expect(
+          await send(TWIN, stuck(4), ...turns.slice(0, i + 1)),
+        ).toMatchObject({ acked: 3 });
+        await drain();
+        // No more than the newest allows, nor than it had; its rows stand, and what came in turn is kept.
+        within(await caps(TWIN, base), levels(held, base), levels(grant, base));
+        expect(await own(TWIN)).toEqual(before);
+        expect(await inTurn(TWIN)).toEqual([{ grant: JSON.stringify(held) }]);
+      }
+      await meanwhile?.(TWIN);
+      await send(TWIN, unstuck(TWIN, 4));
+      const newest = later.at(-1) ?? null;
+      for (const [i, event] of turns.entries()) {
+        // As auth sends them: the newest with each.
+        await ok(
+          await service("auth", "replication"),
+          "POST",
+          "/replication/deliver",
+          {
+            stream: { kind: "account", id: TWIN },
+            events: [event],
+            ...(i < turns.length - 1 ? { ahead: turns.at(-1) } : {}),
+          },
+        );
+        await drain();
+        within(await caps(TWIN, base), levels(newest, base));
+      }
+      const twin = await own(TWIN);
+      expect(twin).toEqual(await own(MAKER));
+      expect(await answers(TWIN)).toEqual(ends);
+      expect(await answers(MAKER)).toEqual(ends);
+      expect(await caps(TWIN, base)).toEqual(await caps(MAKER, base));
+      // Heard again, nothing changes.
+      await send(TWIN, ...turns);
+      expect(await own(TWIN)).toEqual(twin);
+      if (newest !== "unreadable") expect(await inTurn(TWIN)).toEqual([]);
+    },
+  );
+
+  it.each([
+    { name: "a person", maker: PERSON },
+    { name: "an agent", maker: MAKER },
+  ])(
+    "gives one $name made, stuck before its chain, what it would have been given in order",
+    async ({ maker }) => {
+      if (maker === MAKER) await made(MAKER, grantOf("all"));
+      for (const id of [CHILD, TWIN]) {
+        const later = [turn(id, 4, grantOf([R2])), turn(id, 5, grantOf("all"))];
+        const chain = {
+          type: "account/chain",
+          seq: 3,
+          at: 0,
+          accountId: id,
+          chain: maker === MAKER ? [MAKER, PERSON] : [PERSON],
+        };
+        await send(
+          id,
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: id,
+            login: "octo-org/a" + String(id),
+            kind: "Bot",
+            ownerId: ORG,
+            name: "an agent",
+          },
+          turn(id, 2, grantOf([R1])),
+        );
+        if (id === TWIN) await send(id, stuck(3), ...later.slice(0, 1));
+        await send(id, chain);
+        await drain();
+        for (const event of later) {
+          await send(id, event);
+          await drain();
+        }
+      }
+      expect(await own(TWIN)).toEqual(await own(CHILD));
+      expect(await role(TWIN, R3)).toBe("write");
+    },
+  );
+
+  it("takes from one below it, in its turn, what it would have in order", async () => {
+    for (const id of [MAKER, CHILD, TWIN, TWINS_CHILD])
+      await made(id, grantOf([R1, R2]));
+    const next = (id: number): object => turn(id, 5, grantOf([R2]));
+    await send(MAKER, unstuck(MAKER, 4), next(MAKER));
+    await drain();
+    await send(TWIN, stuck(4), next(TWIN));
+    await drain();
+    within(await caps(TWIN, "read"), [0, 3, 0]);
+    await send(TWIN, unstuck(TWIN, 4), next(TWIN));
+    await drain();
+    expect(await own(TWIN)).toEqual(await own(MAKER));
+    expect(await own(TWINS_CHILD)).toEqual(await own(CHILD));
+    expect(await role(TWINS_CHILD, R1)).toBe(null);
+    expect(await role(TWINS_CHILD, R2)).toBe("write");
+  });
+
+  it("gives it no more than read on what it makes while its first grant is ahead", async () => {
+    const wide = { ...grantOf("all"), makesRepos: true };
+    for (const id of [MAKER, TWIN]) {
+      await made(id, null);
+      if (id === TWIN) await send(id, stuck(4), turn(id, 5, wide));
+      const repoId = id === TWIN ? 7512 : 7511;
+      await deliver({ kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "made" + String(repoId),
+          ownerId: ORG,
+          visibility: "private",
+        },
+        {
+          type: "repo/made",
+          seq: 2,
+          at: 0,
+          repoId,
+          makers: [id, PERSON],
+          cause: null,
+        },
+      ]);
+      await drain();
+      expect(
+        await rows("SELECT role FROM access WHERE repo_id = " + String(repoId)),
+      ).toEqual([{ role: "read" }]);
+      await send(id, unstuck(id, 4), turn(id, 5, wide));
+      await drain();
+    }
+    expect(await role(TWIN, 7512)).toBe(await role(MAKER, 7511));
+  });
+
+  it("gives no more than the person at the top of its chain has by then", async () => {
+    await addAccount(env.directory, { id: PLAIN, login: "hubot" });
+    await ok(await owner(), "PUT", "/reach/base", { base: null });
+    await put(
+      `INSERT INTO members (account_id, role) VALUES (${String(PLAIN)}, 'member')`,
+    );
+    await give(PLAIN, R1, "write");
+    await made(THEIR_AGENT, grantOf([R1, R2]));
+    const next = turn(THEIR_AGENT, 5, grantOf([R1, R3]));
+    await send(THEIR_AGENT, stuck(4), next);
+    await give(PLAIN, R1, "read");
+    expect(await role(THEIR_AGENT, R1)).toBe("read");
+    await send(THEIR_AGENT, unstuck(THEIR_AGENT, 4), next);
+    await drain();
+    expect(await role(THEIR_AGENT, R1)).toBe("read");
+    expect(await role(THEIR_AGENT, R3)).toBe(null);
+  });
+});
+
+describe("an organization's agent whose account is recovered", () => {
+  /** Its stream from the start, as it says what it is now: `version` is past the one held. */
+  const startOver = async (
+    id: number,
+    version: number,
+    grant: Reach.AgentGrant,
+    epoch = 1_000,
+  ): Promise<void> => {
+    await ok(
+      await service("auth", "replication"),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "account", id, epoch },
+        events: [
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: id,
+            login: "octo-org/a" + String(id),
+            kind: "Bot",
+            ownerId: ORG,
+            name: "an agent",
+          },
+          {
+            type: "account/chain",
+            seq: 2,
+            at: 0,
+            accountId: id,
+            chain: [...(CHAINS.get(id) ?? [])],
+          },
+          {
+            type: "account/grant",
+            seq: 3,
+            at: 0,
+            accountId: id,
+            version,
+            grant,
+            stopped: null,
+          },
+        ],
+      },
+    );
+  };
+  const reached = (id: number): Promise<unknown[]> =>
+    rows(
+      "SELECT repo_id AS repoId, role FROM access WHERE account_id = " +
+        String(id) +
+        " ORDER BY repo_id",
+    );
+
+  it("has what a newer grant heard before its turn left standing, and no more than it's given now", async () => {
+    await made(MAKER, grantOf([R1, R2]));
+    // Its stream stuck at 4, with one that narrows it at 5.
+    await ok(
+      await service("auth", "replication"),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "account", id: MAKER },
+        events: [
+          { type: "account/newer", seq: 4, at: 0 },
+          {
+            type: "account/grant",
+            seq: 5,
+            at: 0,
+            accountId: MAKER,
+            version: 5,
+            grant: grantOf([R3], "read"),
+            stopped: null,
+          },
+        ],
+      },
+    );
+    expect(
+      await rows("SELECT 1 FROM agent_grants WHERE in_turn IS NOT NULL"),
+    ).toHaveLength(1);
+    await startOver(MAKER, 6, grantOf([R1, R2]));
+    await drain();
+    expect(await reached(MAKER)).toEqual([
+      { repoId: R1, role: "write" },
+      { repoId: R2, role: "write" },
+    ]);
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(await role(MAKER, R3)).toBe(null);
+    expect(
+      await rows("SELECT 1 FROM agent_grants WHERE in_turn IS NOT NULL"),
+    ).toEqual([]);
+  });
+
+  it("has again what a narrower grant took from it since", async () => {
+    await made(MAKER, grantOf([R1, R2]));
+    await granted(MAKER, grantOf([R2], "read"));
+    await drain();
+    expect(await role(MAKER, R1)).toBe(null);
+    await startOver(MAKER, 5, grantOf([R1, R2]));
+    await drain();
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(await role(MAKER, R2)).toBe("write");
+  });
+
+  it("from before it retired, keeps what a person gives it again", async () => {
+    await made(MAKER, grantOf("all"));
+    // More than the few that go as the news of its retirement arrives.
+    const many = Array.from({ length: 9 }, (_, i) => 7600 + i);
+    for (const repoId of many)
+      await put(
+        `INSERT INTO access (repo_id, account_id, role) VALUES (${String(repoId)}, ${String(MAKER)}, 'write')`,
+      );
+    await deliver({ kind: "account", id: MAKER }, [
+      { type: "account/retired", seq: 4, at: 5, accountId: MAKER },
+    ]);
+    expect(
+      await rows("SELECT 1 FROM actor_queue WHERE type = 'reach/retired'"),
+    ).toHaveLength(1);
+    await startOver(MAKER, 5, grantOf("all"));
+    await give(MAKER, R1, "write");
+    const before = await reached(MAKER);
+    expect(before).toContainEqual({ repoId: R1, role: "write" });
+    await drain();
+    expect(await reached(MAKER)).toEqual(before);
+    expect(await role(MAKER, R1)).toBe("write");
+  });
+
+  it("retired and then gone from here, leaves none of its rows", async () => {
+    await made(MAKER, grantOf("all"));
+    const many = Array.from({ length: 9 }, (_, i) => 7600 + i);
+    for (const repoId of many)
+      await put(
+        `INSERT INTO access (repo_id, account_id, role) VALUES (${String(repoId)}, ${String(MAKER)}, 'write')`,
+      );
+    await deliver({ kind: "account", id: MAKER }, [
+      { type: "account/retired", seq: 4, at: 5, accountId: MAKER },
+    ]);
+    expect(await reached(MAKER)).not.toEqual([]);
+    await put(`DELETE FROM accounts WHERE account_id = ${String(MAKER)}`);
+    await drain();
+    expect(await reached(MAKER)).toEqual([]);
   });
 });
 

@@ -252,6 +252,9 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: FORWARD,
     summary:
       "A run attempt's logs as one ZIP, built by the Container (FORWARD): it reads each job's log and uploads the ZIP's parts through EngineEgress, one invocation per request, so the job count never reaches this one.",
+    // The grant checked and the Container asked: the jobs' logs are read in the Container, never
+    // here. 1 R past the floor measured.
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "jobs",
@@ -278,6 +281,8 @@ const JOB_ROUTES: readonly Route[] = [
     subrequests: SEND + 1,
     summary:
       "A job from repo, 202: after the answer, its own Container started and the job handed to its runner (SEND). 409 once it's over, 422 when its runner refused it for good. Should the Container end while its runner has the job, the job's end is reported to githost, with why (1).",
+    // Its own two keys (its name and its state) and its alarm, whatever the job: no SQL.
+    rows: { read: 20, written: 5 },
   },
   {
     aspect: "job",
@@ -287,6 +292,8 @@ const JOB_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The job cancelled: its runner told, if it has it (1). Nothing is started for it. An object started again by this call watches its Container again, and should it end, reports the job's end (1).",
+    // Its state read, and its name kept: its own keys only. 1 R past the floor measured.
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "job",
@@ -296,6 +303,8 @@ const JOB_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The job is over: its Container destroyed (1), and never started again.",
+    // Its state set to over, and its alarm: its own keys only. 1 R / 2 W past the floor measured.
+    rows: { read: 20, written: 5 },
   },
 ];
 

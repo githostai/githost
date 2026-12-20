@@ -25,6 +25,8 @@ import { NO_JOBS } from "./fixtures/jobs-fake.ts";
 import { NO_PLANNER } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { overDeclared, rowsOf, type Use } from "./rows-of.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 
 const OWNER = 11;
 const STRANGER = 22;
@@ -126,6 +128,7 @@ function fakes(
         }),
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
+        isPublic: async () => true,
         unlist: async () => undefined,
         grant: () => Promise.reject(new Error("no grant reads here")),
       },
@@ -656,5 +659,157 @@ describe("deployments", () => {
       ).status,
     ).toBe(403);
     expect((await call(stub, null, "GET", "/deployments")).status).toBe(200);
+  });
+});
+
+describe("what the deployments routes cost", () => {
+  /** `size` deployments to production, each made a success, so each marked the one before inactive. */
+  async function world(size: number): Promise<Stub> {
+    const stub = await repo(nextRepo++, fakes());
+    for (let i = 1; i <= size; i++) {
+      await as(stub, OWNER, "POST", "/deployments", {
+        ref: "main",
+        requiredContexts: [],
+      });
+      await as(stub, OWNER, "POST", "/deployments/" + String(i) + "/statuses", {
+        state: "success",
+      });
+    }
+    return stub;
+  }
+
+  /** What each use cost, by name, at one size. */
+  async function measured(size: number): Promise<Map<string, Use>> {
+    const stub = await world(size);
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      items: number,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await as(stub, OWNER, method, path, body)).status;
+      });
+      out.set(name, { route, items, status, ...used });
+    };
+    const next = String(size + 1);
+    await at("deploy", "POST /deployments", 0, "POST", "/deployments", {
+      ref: "main",
+      requiredContexts: [],
+    });
+    // Its success marks the one before it inactive, however many came before.
+    await at(
+      "a success",
+      "POST /deployments/:deploymentId(\\d+)/statuses",
+      0,
+      "POST",
+      "/deployments/" + next + "/statuses",
+      { state: "success" },
+    );
+    const page = Math.min(size + 1, 100);
+    await at(
+      "a page",
+      "GET /deployments",
+      page,
+      "GET",
+      "/deployments?limit=100",
+    );
+    await at(
+      "a numbered page",
+      "GET /deployments",
+      size,
+      "GET",
+      "/deployments?limit=1&skip=" + String(size - 1),
+    );
+    await at(
+      "an environment's page",
+      "GET /deployments",
+      Math.min(size + 1, 10),
+      "GET",
+      "/deployments?environment=production&limit=10",
+    );
+    await at(
+      "a deployment",
+      "GET /deployments/:deploymentId(\\d+)",
+      0,
+      "GET",
+      "/deployments/" + next,
+    );
+    await at(
+      "its statuses",
+      "GET /deployments/:deploymentId(\\d+)/statuses",
+      2,
+      "GET",
+      "/deployments/1/statuses?limit=100",
+    );
+    await at(
+      "environments",
+      "GET /environments",
+      1,
+      "GET",
+      "/environments?limit=100",
+    );
+    await at(
+      "an environment",
+      "GET /environments/:name",
+      0,
+      "GET",
+      "/environments/production",
+    );
+    await at(
+      "an environment made",
+      "PUT /environments/:name",
+      0,
+      "PUT",
+      "/environments/staging",
+      { rules: [] },
+    );
+    await at(
+      "an environment deleted",
+      "DELETE /environments/:name",
+      0,
+      "DELETE",
+      "/environments/staging",
+    );
+    // The first, inactive since the second's success: its two statuses go with it.
+    await at(
+      "a delete",
+      "DELETE /deployments/:deploymentId(\\d+)",
+      2,
+      "DELETE",
+      "/deployments/1",
+    );
+    for (let i = 0; i < size; i++)
+      await as(stub, OWNER, "POST", "/deployments/2/statuses", {
+        state: "in_progress",
+      });
+    await as(stub, OWNER, "POST", "/deployments/2/statuses", {
+      state: "inactive",
+    });
+    await at(
+      "a delete with many statuses",
+      "DELETE /deployments/:deploymentId(\\d+)",
+      size + 3,
+      "DELETE",
+      "/deployments/2",
+    );
+    return out;
+  }
+
+  it("holds each within what it declares, and growing only by the items it counts", async () => {
+    const small = await measured(3);
+    const large = await measured(60);
+    expect(
+      overDeclared(
+        OBJECT_ROUTES["RepoDomain"] ?? [],
+        OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+      ),
+    ).toEqual([]);
   });
 });

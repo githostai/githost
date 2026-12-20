@@ -1,8 +1,8 @@
 ---
 // One team (target URL `/orgs/<org>/teams/<slug>`, GitHub's team page): its members, to the org's
 // members. Its maintainers and the org's owners manage its people here: add or remove a member, make
-// one a maintainer or a member again, rename it. Giving it a repository and deleting it are the
-// owners' alone.
+// one a maintainer or a member again, rename it. Giving it a repository, taking one away and deleting
+// it are the owners' alone.
 // Every change is the org's Tenant's, on the viewer's seal (lib/account/org-settings.ts); its
 // refusals become Flashes. Subrequests: the org, the team by its slug, a page of its members named
 // in one directory call.
@@ -25,7 +25,7 @@ import { teamProjectPage } from "../../../../lib/projects/team-projects";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { readOrg } from "../../../../lib/account/orgs";
-import { addTeamMember, deleteTeam, grantTeamRepo, removeTeamMember, renameTeam, setTeamRole, teamBySlug, teamPeople, teamRepoPage } from "../../../../lib/account/org-settings";
+import { addTeamMember, deleteTeam, grantTeamRepo, removeTeamMember, removeTeamRepo, renameTeam, setTeamRole, teamBySlug, teamPeople, teamRepoPage } from "../../../../lib/account/org-settings";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery } from "../../../../lib/paging";
 
 const { services } = Astro.locals;
@@ -78,6 +78,13 @@ if (Astro.request.method === "POST") {
         await grantTeamRepo(services, o, team.slug, repo, permission);
         return go(`${team.name} now has ${PERMISSIONS.find((p) => p.key === permission)?.label ?? permission} on ${o.login}/${repo}.`);
       }
+      case "remove-team-repo": {
+        if (!owner) return Astro.rewrite("/404");
+        const repo = String(form.get("repo") ?? "").trim();
+        if (repo === "") return Astro.redirect(back({ failed: "Name the repository." }), 303);
+        await removeTeamRepo(services, o, team.slug, repo);
+        return go(`${team.name} no longer has ${o.login}/${repo}. Its people keep the access they have otherwise.`);
+      }
       case "delete-team":
         if (!owner) return Astro.rewrite("/404");
         await deleteTeam(services, o, team.slug);
@@ -97,6 +104,7 @@ const count = list.next === null && at.after === null ? exactly(members.length) 
 const q = Astro.url.searchParams;
 const removing = manages && q.get("confirm") === "remove-team-member" ? members.find((m) => m.login === q.get("login")) : undefined;
 const deleting = owner && q.get("confirm") === "delete-team";
+const taking = owner && q.get("confirm") === "remove-team-repo" ? repos.items.find((r) => r.name === q.get("repo")) : undefined;
 const note = flash(Astro.url);
 const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "teams" }));
 ---
@@ -159,8 +167,19 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             <div class="ot-row ot-repo">
               <span class="ot-who"><a href={repoPath(`${o.login}/${r.name}`)}>{o.login}/{r.name}</a>{r.visibility !== "public" && <Label size="sm">{r.visibility === "private" ? "Private" : "Internal"}</Label>}</span>
               <span class="small">{r.role}</span>
-              {owner && <a class="small" href={repoSettingsPath(`${o.login}/${r.name}`, "access")} aria-label={`Change ${team.name}'s access to ${r.name}`}>Change</a>}
+              {owner && taking !== r && (
+                <span class="ot-acts">
+                  <a class="small" href={repoSettingsPath(`${o.login}/${r.name}`, "access")} aria-label={`Change ${team.name}'s access to ${r.name}`}>Change</a>
+                  <Button size="sm" href={`${back({ confirm: "remove-team-repo", repo: r.name })}#remove-team-repo`} aria-label={`Remove ${r.name} from ${team.name}`}>Remove…</Button>
+                </span>
+              )}
             </div>
+            {taking === r && (
+              <Confirm neutral id="remove-team-repo" title={`Remove ${o.login}/${r.name} from ${team.name}?`} action={here} value="remove-team-repo" confirm={`Remove ${r.name}`} cancel={back({})}>
+                Everyone on {team.name} loses the {r.role} role the team gave them there, at once. What they're given otherwise stays, and their agents can do no more than they can.
+                <input slot="fields" type="hidden" name="repo" value={r.name} />
+              </Confirm>
+            )}
           </li>
         ))}
       </ul>
@@ -228,7 +247,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "push"}>{p.label}</option>)}</select>
           </div>
           <Button type="submit" name="action" value="team-repo">Add repository</Button>
-          <p class="hint" id="team-repo-hint">A repository's Settings › Collaborators and teams lists its teams, and removes one. The people on the team get this role; agents on it don't. <AgentAccessNote /></p>
+          <p class="hint" id="team-repo-hint">The people on the team get this role; agents on it don't. <AgentAccessNote /></p>
         </form>
       </section>
       <section class="set-sec" aria-labelledby="danger-h">
@@ -259,6 +278,8 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: center; padding: var(--space-inline) var(--pad-inline); min-height: 2.75rem; }
   /* A repository has no mark: its name leads. */
   .ot-row.ot-repo { grid-template-columns: minmax(0, 1fr) auto auto; }
+  /* On a phone a repository's name keeps the row's width: its Change and Remove… go beneath it. */
+  @media (max-width: 30rem) { .ot-row.ot-repo > .ot-acts { grid-column: 1 / -1; justify-self: start; } }
   .ot-acts { display: flex; gap: var(--space-inline); align-items: center; }
   .ot-sheet > li + li { border-top: 1px solid var(--border-muted); }
   .ot-who { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }

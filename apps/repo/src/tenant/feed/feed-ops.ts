@@ -1,8 +1,9 @@
 // The feed aspect's reads (event-path.md, piece C): the Tenant's events as a reader may see them, its
 // head, its agents' activity, and the fed-views pull (org-views-design.md): one page of
-// repositories, reviews or events for the merge, with the reader's role signature. Each is a bounded read: a page scans at most MAX_SCAN rows of the
-// feed's own index, and each row's repository is ranked for the reader by the one rule, so an event
-// shows only where its repository does.
+// repositories, reviews or events for the merge, with the reader's role signature. Each is a bounded
+// read: a page scans at most MAX_SCAN rows of the feed's own index, and ranks the reader by the one
+// rule on at most MAX_RANKED of their repositories, each once, so an event shows only where its
+// repository does.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { ZERO_OID } from "../../refs/refs.ts";
@@ -22,7 +23,9 @@ import type * as Feed from "./feed.ts";
 import { NO_SIG, REPOS_COUNTED } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
-const MAX_SCAN = 2000;
+const MAX_SCAN = 1000;
+/** Most repositories one page ranks the reader on: each is a few rows of their access read. */
+const MAX_RANKED = 50;
 /** Rows read per scan step. */
 const STEP = 100;
 /** The most agents the agents page counts. */
@@ -92,6 +95,36 @@ function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item {
  * An event as the reader is shown it, or null: its repository is theirs to read, and its kind is
  * theirs too, by their token's and grant's permissions, unless any visitor reads it.
  */
+/**
+ * `rows` with the reader's rank on each one's repository, read once a repository a request: `ranks`
+ * carries what's read across a page's steps. A page ranks at most MAX_RANKED repositories, so a scan
+ * through many that each hold an event or two costs no more: `rows` ends before the first row whose
+ * repository there's no room left to rank, and `cut` says the page ends there, with a cursor.
+ */
+function ranked(
+  sql: SqlStorage,
+  step: readonly FeedSql.FeedRow[],
+  rank: ReachSql.RankSql,
+  ranks: Map<number, FeedSql.RepoRank>,
+): { readonly rows: FeedSql.EventRow[]; readonly cut: boolean } {
+  const unread = [...new Set(step.map((r) => r.repoId))].filter(
+    (id) => !ranks.has(id),
+  );
+  const room = Math.max(0, MAX_RANKED - ranks.size);
+  const read = FeedSql.repoRanks(sql, unread.slice(0, room), rank);
+  for (const id of unread.slice(0, room)) ranks.set(id, read.get(id) ?? GONE);
+  const rows: FeedSql.EventRow[] = [];
+  for (const r of step) {
+    const held = ranks.get(r.repoId);
+    if (held === undefined) return { rows, cut: true };
+    rows.push({ ...r, ...held });
+  }
+  return { rows, cut: false };
+}
+
+/** A repository no longer here: nobody's, and not open. */
+const GONE: FeedSql.RepoRank = { rank: 0, open: 0 };
+
 function shown(
   sql: SqlStorage,
   r: FeedSql.EventRow,
@@ -148,16 +181,17 @@ function events(
   const rank = DirectoryOps.readerRank(as);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
+  const ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
   let scanned = 0;
   while (out.length < q.limit && scanned < MAX_SCAN) {
-    const rows = FeedSql.eventsPage(context.sql, {
+    const step = FeedSql.eventsPage(context.sql, {
       before,
       actorId: q.actorId,
       repoId: q.repoId,
-      rank,
       limit: STEP,
     });
+    const { rows, cut } = ranked(context.sql, step, rank, ranks);
     for (const r of rows) {
       scanned++;
       before = r.seq;
@@ -165,7 +199,8 @@ function events(
       if (item !== null) out.push(item);
       if (out.length === q.limit) break;
     }
-    if (rows.length < STEP && out.length < q.limit)
+    if (cut) break;
+    if (step.length < STEP && out.length < q.limit)
       return { events: out, cursor: null };
   }
   return { events: out, cursor: before === null ? null : String(before) };
@@ -201,17 +236,18 @@ function tail(
   const rank = DirectoryOps.readerRank(as);
   const granted = DirectoryOps.readerGrants(as, now);
   const lacks = EventPermissions.missing(as);
+  const ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
   let head = q.after;
   let scanned = 0;
   while (scanned < MAX_SCAN) {
-    const rows = FeedSql.eventsAfter(context.sql, {
+    const step = FeedSql.eventsAfter(context.sql, {
       after: head,
       actorId: q.actorId,
       repoId: q.repoId,
-      rank,
       limit: STEP,
     });
+    const { rows, cut } = ranked(context.sql, step, rank, ranks);
     for (const r of rows) {
       scanned++;
       head = r.seq;
@@ -220,7 +256,8 @@ function tail(
       if (out.length === q.limit)
         return { events: out, cursor: String(head), head };
     }
-    if (rows.length < STEP)
+    if (cut) break;
+    if (step.length < STEP)
       return {
         events: out,
         cursor: null,

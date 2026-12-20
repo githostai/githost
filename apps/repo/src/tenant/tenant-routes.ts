@@ -258,10 +258,10 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/grants/:accountId",
-    accepts: [service(["repo"], "authorize")],
+    accepts: [service(["repo"], "authorize"), service(["auth"], "replication")],
     subrequests: 0,
     summary:
-      "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed).",
+      "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
     rows: { read: 20, written: 0 },
   },
   {
@@ -1053,6 +1053,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Charge CI seconds once per key, in their period. The 80% and 100% notices go out through notify, once a period each.",
+    // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
+    // at most two a period, also sum the payer's live storage reservations: uploads in flight, each
+    // gone when it settles or expires; nothing caps how many are in flight at once, so 1,000 is an
+    // allowance, not a cap. 1 R / 4 W past the floor measured.
+    rows: { read: 30 + 1000, written: 10 },
   },
   {
     aspect: "usage",
@@ -1178,6 +1183,17 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
+    // Each name sent (at most MAX_NAMES, 2,000), read, held and kept. And the payer's places
+    // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
+    // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped
+    // after 15 minutes. Nothing caps those, so 1,000 is an allowance, not a cap. What it drops is
+    // written: places that lapsed and those the holder let go (at most what was held, MAX_PLACES),
+    // and the quiet waits, a row and its index each. 1,824 R / 517 W measured placing a 256-job run.
+    rows: {
+      read: 100 + 2 * 10_000 + 1000,
+      written: 20 + 2 * (10_000 + 1000),
+      each: { read: 7, written: 2, most: 2000 },
+    },
   },
   {
     aspect: "places",
@@ -1187,6 +1203,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The operator's number of jobs or sessions at once for this payer, {kind, places}; null goes back to the default, 20. What runs goes on. The state, as GET.",
+    // The setting written, and the state read as GET's.
+    rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
   },
   {
     aspect: "places",
@@ -1196,6 +1214,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Jobs and sessions at once: {job, session}, each {places, taken, waiting}. For the owner (an org's owners), or a front showing why something waits.",
+    // For each kind: places that lapsed and waits that went quiet dropped (at most what was held,
+    // MAX_PLACES, 10,000, and the waits, 1,000 allowed as POST's), then the places counted and the
+    // wants summed. 1 R past the floor measured.
+    rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
   },
   // feed
   {
@@ -1227,9 +1249,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
-    // A page of 100 measured 605 R, by itself or one actor's, beside 600 events and 3,000. A reader
-    // who sees few scans at most MAX_SCAN (2,000) rows, each read as a page's are before it's left out.
-    rows: { read: 12_500, written: 0 },
+    // A page of 100 measured 111 R, by itself or one actor's, beside 1,200 events and 3,000. A reader
+    // who sees none scans at most MAX_SCAN (1,000) rows: 1,009 R in one repository, 354 R across 100
+    // and 600, where it stops at MAX_RANKED (50) repositories ranked. The most: 1,000 rows, 50 ranks
+    // of an agent's chain, and a pushed event's two seeks for each of 100 shown.
+    rows: { read: 2_500, written: 0 },
   },
   {
     aspect: "listing",
@@ -1345,6 +1369,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
+    // Most 8,170 R measured (tenant-domain.test.ts, a common word across repositories with its count),
+    // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
+    // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
+    rows: { read: 10000, written: 0 },
   },
   // views
   {

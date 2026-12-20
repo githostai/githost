@@ -54,7 +54,7 @@ const writer = viewerCan(found.detail, "contents:write");
                 </span>
                 <p class="small muted rel-meta">
                   <span class="ref"><span class="ref-t">{r.tag}</span></span>
-                  <Who name={r.author.login} kind={r.author.kind} size={16} />
+                  <Who name={r.author.login} kind={r.author.kind} size={16} you />
                   {r.publishedAt !== null ? <>released <Time at={r.publishedAt} /></> : <>drafted <Time at={r.createdAt} /></>}
                 </p>
               </header>
