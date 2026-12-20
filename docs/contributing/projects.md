@@ -125,6 +125,14 @@ object's alarm.
 
 An issue's news can arrive late. `contentChanged` ignores any that's older than what the item has.
 
+## When a card last moved
+
+Each item says when it last moved (`movedAt`), so Home can say how long it has stood still. A card moves when its Status
+really changes, to none included, whether a person, a paste or a workflow sets it, and when its issue or pull request
+closes or reopens. Nothing else is a move: not a change of place in the order, another field, or an option of Status
+being deleted. The Status an item is added with is where it starts. It's null until the first move since githost began
+keeping it, and for an item in a repository the reader can't read.
+
 ## The burn-up
 
 Insights opens on GitHub's burn-up: items by their issue's state over time, never by Status. Archived and deleted items
