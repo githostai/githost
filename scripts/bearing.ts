@@ -145,10 +145,25 @@ function importers(root: string): Importers {
   return known;
 }
 
-/** The files that import any of `files` directly. */
+/**
+ * The files that import any of `files`, directly or through others: whose types a change can break. A type
+ * reaches past its own importer through every signature that names it: #204's claim type changed in auth,
+ * auth's client passed it on, and apps/web's caller broke on main with no package of its typechecked.
+ */
 export function importersOf(root: string, files: readonly string[]): string[] {
   const by = importers(root).all;
-  return [...new Set(files.flatMap((f) => [...(by.get(f) ?? [])]))];
+  const seen = new Set<string>();
+  for (let level = [...files]; level.length > 0;) {
+    const next: string[] = [];
+    for (const f of level)
+      for (const i of by.get(f) ?? [])
+        if (!seen.has(i)) {
+          seen.add(i);
+          next.push(i);
+        }
+    level = next;
+  }
+  return [...seen];
 }
 
 /** The test files nearest to `file` by imports: itself, or the first found going out from it. */
