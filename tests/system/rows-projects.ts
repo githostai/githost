@@ -430,7 +430,9 @@ async function pasteAction({
         method: "POST",
         redirect: "manual",
         headers: { cookie: `githost_session=${session}`, origin: base },
-        body: new URLSearchParams(pairs.map(([k, v]) => [k, v])),
+        body: new URLSearchParams(
+          pairs.map(([k, v]): [string, string] => [k, v]),
+        ),
       },
     );
     const to = answer.headers.get("location");

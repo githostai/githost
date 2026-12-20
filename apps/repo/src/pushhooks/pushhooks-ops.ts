@@ -104,7 +104,7 @@ function register(
  * that a registered hook reacts to, queue the reaction. One no hook would run on queues nothing, so a
  * mod costs an event it doesn't hear a row read and none written. Local SQL only. What a hook did sets
  * nothing off, nor does what no account did: githost's own acts, and a CI job's (JOB_ID), which would
- * otherwise go round with a hook and no budget between them (rev-authority).
+ * otherwise go round with a hook and no budget between them.
  */
 function recorded(
   context: Pick<Repo.Context, "sql">,

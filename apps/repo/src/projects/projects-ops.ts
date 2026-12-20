@@ -278,7 +278,7 @@ function reposOfItem(ctx: ProjectContext, itemId: number): number[] {
  * The item as the caller may see it: an issue or pull request in a repository it doesn't read is
  * GitHub's REDACTED item, its content gone and its values with it ("You don't have permission to
  * see this item"): a Project's field on it (a status, a note) can say what the issue is, so a public
- * Project shows none of it to someone who doesn't read the repository (rev-auth, githost#133).
+ * Project shows none of it to someone who doesn't read the repository (githost#133).
  */
 function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
@@ -837,7 +837,7 @@ async function link(
 ): Promise<void> {
   const { project } = await allowed(ctx, "admin");
   // GitHub's rule: linking takes write on the repository too, so a Project admin can't attach one
-  // it only reads (rev-auth, githost#133). Unlinking is the Project's own act.
+  // it only reads (githost#133). Unlinking is the Project's own act.
   if (linked) {
     const permission = await ctx.ports.repoPermission(repoId);
     if (

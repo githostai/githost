@@ -1128,8 +1128,7 @@ describe("can: branch protection", () => {
         tell,
       }),
     ).toEqual({ ok: true, role: "admin", bypass: "refs/heads/main" });
-    // A rule without a pull request requirement: an admin's force push past it is named too
-    // (rev-authority).
+    // A rule without a pull request requirement: an admin's force push past it is named too.
     expect(
       await decide({
         claims: person(PERSON),
