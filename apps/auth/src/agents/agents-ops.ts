@@ -1,6 +1,6 @@
 // The agents aspect's ops. First an agent's grant: an agent's grant at its own object, made with the agent
 // at version 0, each change delivered whole to the agent's home Tenant on the Account stream before it
-// answers (system-design.md, claims). Every change bumps the version, so a seal minted before it is
+// answers. Every change bumps the version, so a seal minted before it is
 // refused at repo (401 grant-stale). Grants don't nest (#105): an agent's grant is bounded by what its
 // owner allows, never by its maker's or its setter's, except where a person chose it (Agents.Chosen).
 import {
@@ -1075,7 +1075,7 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   return { ...far, grant, narrowed: [], narrowedMore: false };
 }
 
-// ---- At an owner's object (design/account.md, "Agents"): making an owned agent and listing them.
+// ---- At an owner's object: making an owned agent and listing them.
 // The name is held here, among the owner's live agents, before anything else; the id comes from the
 // owner's block (a new one from the directory once per BLOCK_SIZE agents); the agent is then
 // constructed at its own object, with its grant, and given its first token.
@@ -1736,7 +1736,7 @@ async function makeOwned(
       by,
     );
   }
-  // The directory's display index names it for the fronts (design/directory.md, "Agents' names"):
+  // The directory's display index names it for the fronts:
   // an upsert, so a retried creation writes it again harmlessly.
   await putAgent(
     {

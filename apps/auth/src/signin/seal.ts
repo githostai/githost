@@ -1,4 +1,4 @@
-// auth's own short-lived seals (system-design.md, "Sign-in"): what a sign-in carries between its
+// auth's own short-lived seals: what a sign-in carries between its
 // redirect out and the callback (state, nonce, PKCE verifier, intent), and between the callback and
 // choosing a login. Each is `<kid>.<payload>.<mac>`: the payload is base64url JSON with its purpose
 // (`use`) and expiry (`exp`, ms), and the mac is HMAC-SHA-256 under AUTH_SEAL_KEYS[kid] over

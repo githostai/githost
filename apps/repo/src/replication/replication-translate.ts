@@ -1,4 +1,4 @@
-// What a Repo event means to the payer's Tenant (program event-path.md, piece A): Repo's own event,
+// What a Repo event means to the payer's Tenant: Repo's own event,
 // translated in the transaction that records it, into the Tenant's shapes (tenant/ingest/ingest.ts).
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
 import type * as DefaultChecks from "../default-checks/default-checks.ts";

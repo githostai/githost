@@ -42,7 +42,7 @@ interface ApiEnv {
   /** Signed-out reads of Agents pages per IP address (config/resources.ts nowLimiter). */
   readonly NowLimiter: RateLimit;
 
-  /** api's own Ed25519 ring (secrets.md): the service claims it signs. */
+  /** api's own Ed25519 ring: the service claims it signs. */
   readonly SERVICE_KEYS: string;
   /** The acceptance interface's administrator token; unset or empty, the interface isn't served. */
   readonly ACCEPTANCE_TOKEN: string;
@@ -68,7 +68,7 @@ interface ApiLimiter {
 }
 
 /**
- * What the service scope uses of the Env, typed structurally (lib.md: clients are typed
+ * What the service scope uses of the Env, typed structurally (clients are typed
  * structurally): the Worker's own bindings satisfy it, and so do the tests' fakes of auth and repo,
  * which can't be a DurableObjectNamespace or a Fetcher.
  */

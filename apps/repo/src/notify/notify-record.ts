@@ -1,4 +1,4 @@
-// The notify recorder (program notebooks/notify-at-ingest.md): run by collab's one Record.event in
+// The notify recorder: run by collab's one Record.event in
 // the transaction that appended the event. It reads the item, its assignees and its requested
 // reviewers from DO SQL, computes the recipients, and puts one notification per recipient on the
 // outbox, with the actor's own look beside them. It makes no call. Its writes are bounded by the

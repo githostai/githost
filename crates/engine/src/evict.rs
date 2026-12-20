@@ -1,11 +1,10 @@
 //! Room on the engine's disk for a fill: the repositories used least recently leave the cache.
 //!
 //! Every repository an engine serves keeps its packs, indexes and reach sets under `data/<repo>`,
-//! and nothing removed them but a deploy. On a reader that serves any repository (program
-//! design/engine-reads.md), or a writer whose repository forked many, the disk filled, and a full
-//! disk refuses every fill until the next deploy. So before a fill, while the disk's free space is
-//! under its target, the least recently used repository directory goes whole, unless something is
-//! using it:
+//! and nothing removed them but a deploy. On a reader that serves any repository, or a writer whose
+//! repository forked many, the disk filled, and a full disk refuses every fill until the next
+//! deploy. So before a fill, while the disk's free space is under its target, the least recently
+//! used repository directory goes whole, unless something is using it:
 //! - a request holds its packs (`Using`: a fetch streaming, a fill, a receive, a job's run);
 //! - a job of it is running (jobs.rs), or a rewrite keeps its state between polls (`rewrites/`);
 //! - it is the repository being filled.

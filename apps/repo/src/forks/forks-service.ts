@@ -1,5 +1,5 @@
 // The forks aspect's service route (RepoService): `POST /forks`, a new repository forked from
-// another (forks.md, "Creation"). It is a create (repo-service.ts) with the parent between the
+// another. It is a create (repo-service.ts) with the parent between the
 // claim and the construction: the parent snapshots on the caller's own seal, so the parent's can()
 // decides whether the caller may read it, and the network's ledger records the borrow before the
 // fork lists the packs, so no purge deletes a pack the fork lists.

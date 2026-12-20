@@ -1,4 +1,4 @@
-// The hooks Worker (program system-design.md; design/hooks-runtime.md): a repository's hooks,
+// The hooks Worker: a repository's hooks,
 // run in the Worker Loader's sandbox, in a leaf that holds no secret, no storage and no binding but
 // the Loader. repo calls it by service binding, which is the only way in:
 // it has no public route, and nothing it holds needs a claim to guard it.
