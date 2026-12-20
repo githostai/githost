@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   daysOf,
   labelOf,
+  lateOf,
   markersOf,
   moved,
   roadmapOf,
@@ -23,6 +24,9 @@ const item = (over: Partial<RowFacts>): RowFacts => ({
   start: null,
   target: null,
   dates: {},
+  state: "open",
+  type: "Issue",
+  draft: false,
   ...over,
 });
 const read = (
@@ -117,6 +121,76 @@ void test("a row's name says its dates in words", () => {
     labelOf(item({}), daysOf(null, { date: "2027-01-09" })),
     "Warm the tile cache: target Jan 9, 2027, no start date",
   );
+});
+
+void test("open work past its end date says how late it is; nothing else is late", () => {
+  const today = dayOf("2026-12-20");
+  const ended = (target: string) =>
+    daysOf({ date: "2026-09-01" }, { date: target });
+  assert.equal(lateOf(item({}), ended("2026-12-19"), today), "1 day late");
+  assert.equal(lateOf(item({}), ended("2026-12-07"), today), "13 days late");
+  assert.equal(lateOf(item({}), ended("2026-12-06"), today), "2 weeks late");
+  assert.equal(lateOf(item({}), ended("2026-10-21"), today), "8 weeks late");
+  assert.equal(lateOf(item({}), ended("2026-10-20"), today), "2 months late");
+  // Due today isn't late yet.
+  assert.equal(lateOf(item({}), ended("2026-12-20"), today), undefined);
+  // A Project's draft issue is planned work: late like an issue. A ready pull request is late too.
+  assert.equal(
+    lateOf(
+      item({ type: "DraftIssue", state: null }),
+      ended("2026-12-17"),
+      today,
+    ),
+    "3 days late",
+  );
+  assert.equal(
+    lateOf(item({ type: "PullRequest" }), ended("2026-12-17"), today),
+    "3 days late",
+  );
+  // Closed or merged, a draft pull request, a redacted item and no end date are never late.
+  assert.equal(
+    lateOf(item({ state: "closed" }), ended("2026-12-01"), today),
+    undefined,
+  );
+  assert.equal(
+    lateOf(
+      item({ type: "PullRequest", draft: true }),
+      ended("2026-12-01"),
+      today,
+    ),
+    undefined,
+  );
+  assert.equal(
+    lateOf(item({ type: "Redacted", state: null }), ended("2026-12-01"), today),
+    undefined,
+  );
+  assert.equal(
+    lateOf(item({}), daysOf({ date: "2026-12-01" }, null), today),
+    undefined,
+  );
+  assert.equal(lateOf(item({}), undefined, today), undefined);
+  // An iteration ends on its last day.
+  const it = {
+    iteration: {
+      id: "a",
+      title: "Sprint 1",
+      startDate: "2026-12-07",
+      duration: 14,
+    },
+  };
+  assert.equal(lateOf(item({}), daysOf(null, it), today), undefined);
+  assert.equal(lateOf(item({}), daysOf(null, it), today + 1), "1 day late");
+  // The model carries it on the row.
+  const m = roadmapOf(
+    read([item({ target: { date: "2026-12-17" } })]),
+    settings,
+    {
+      zoom: "month",
+      at: undefined,
+      today: "2026-12-20",
+    },
+  );
+  assert.equal(m.groups[0]?.rows[0]?.late, "3 days late");
 });
 
 void test("markers: the view's milestones, iterations and item dates in the window, with today", () => {
