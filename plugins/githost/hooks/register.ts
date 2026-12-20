@@ -83,8 +83,6 @@ export interface Subject {
   /** owner/name */
   repo: string;
   number: number | undefined;
-  /** An issue kept as a file: its path, where it has no number. */
-  path: string | undefined;
   title: string;
   url: string;
 }
@@ -267,7 +265,6 @@ function parseLine(x: unknown): Line | undefined {
       type,
       repo,
       number: typeof s.number === "number" ? s.number : undefined,
-      path: str(s, "path"),
       title,
       url,
     },
@@ -370,7 +367,6 @@ function subjectRef(s: Subject): string {
   // A subject outside any repository (the agent's session): its title names it.
   if (repo === "") return title === "" ? flat(s.type, 30) : `"${title}"`;
   if (s.number !== undefined) return `${repo}#${s.number}${quoted}`;
-  if (s.path !== undefined) return `${repo}:${flat(s.path, 120)}${quoted}`;
   const kind =
     s.type === "pull_request"
       ? "pull request"
@@ -618,14 +614,13 @@ export function renderPile(
 // ---- the session: what it's for (githost's `session` tool) ----
 
 /**
- * The goal a runner's session was started or set with, resolved by githost: an issue or an issue
- * file (`repo` with `number` or `path`), its words (`text`), or both.
+ * The goal a runner's session was started or set with, resolved by githost: an issue (`repo` with
+ * `number`), its words (`text`), or both.
  */
 export interface Goal {
   /** "" for a goal in words alone. */
   repo: string;
   number: number | undefined;
-  path: string | undefined;
   title: string;
   url: string;
   /** What it's for, in the words of whoever set it; undefined when it said none. */
@@ -676,7 +671,6 @@ export function parseSession(x: unknown): Session | null | undefined {
     goal = {
       repo: str(g, "repo") ?? "",
       number: typeof g.number === "number" ? g.number : undefined,
-      path: str(g, "path"),
       title: str(g, "title") ?? "",
       url: str(g, "url") ?? "",
       text: str(g, "text"),
@@ -754,7 +748,6 @@ function goalRef(g: Goal): string {
     type: "issue",
     repo: g.repo,
     number: g.number,
-    path: g.path,
     title,
     url: g.url,
   });

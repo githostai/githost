@@ -6,8 +6,6 @@
 // each route's calls counted against its row in routes.ts.
 import type {
   DurableObjectNamespace,
-  DurableObjectState,
-  SqlStorageValue,
   Message,
   MessageBatch,
 } from "@cloudflare/workers-types";
@@ -58,7 +56,6 @@ import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
 import * as TranscriptOps from "../../src/transcript/transcript-ops.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
-import FAILED_CAUSES from "../../migrations/session-causes/0001-failed-causes.sql";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   ACCOUNTS,
@@ -3476,6 +3473,31 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
 });
 
 describe("a wake its runner refused", () => {
+  it("says why to whoever made it though the session was asleep already, and keeps its sleep", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const why =
+      "failed: githost couldn't run it: this account's cloud machines have reached their limit for the month, $50.00";
+    await move(moveOf(id, 3, "asleep", { why }));
+    expect(await newest()).toMatchObject({ state: "asleep", wakeRefused: why });
+    const heard = async (): Promise<number> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (s) => s.path === "/deliver",
+      ).length;
+    const once = await heard();
+    expect(once).toBeGreaterThan(0);
+    // Said again in other words while it's still refused: shown, and nobody is told twice.
+    await move(moveOf(id, 4, "asleep", { why: why + " still" }));
+    expect(await newest()).toMatchObject({ wakeRefused: why + " still" });
+    expect(await heard()).toBe(once);
+    // A turn gets through: forgotten.
+    await move(moveOf(id, 5, "running"));
+    await move(moveOf(id, 6, "asleep"));
+    expect(await newest()).toMatchObject({ wakeRefused: null });
+  });
+
   it("isn't the session going to sleep: the Inbox isn't told, so its wakes keep their backoff", async () => {
     await world();
     const id = await started();
@@ -3610,6 +3632,64 @@ describe("a container's disk filling", () => {
         "mona/scout's disk is nearly full: 0.3 GB free of 8.0 GB (3%). It has been told to free space.",
       ),
     ]);
+  });
+});
+
+describe("the month's machine limit stopping a container", () => {
+  it("is told to a running agent at once, by its owner's runner alone, as one event however often it's said", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    const endsAt = Date.now() + 10 * 60_000;
+    const say = async (seal: string): Promise<number> =>
+      (await call(AGENT, seal, "POST", "/session/limited", { endsAt })).status;
+    expect(await say(await runnerSeal("r1", "stranger"))).toBe(404);
+    const seal = await runnerSeal("r1", "person");
+    expect(await say(seal)).toBe(204);
+    expect(await say(seal)).toBe(204);
+    const told = (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .filter((s) => s.path === "/deliver")
+      .map(
+        (s) =>
+          s.body as {
+            event: string;
+            reason: string;
+            subject: { title: string };
+          },
+      )
+      .filter((t) => t.event.startsWith("machine-limit:"));
+    // Ready for it, so it goes into the turn it's in.
+    expect(told.map((t) => t.reason)).toEqual(["delegated", "delegated"]);
+    expect(told.map((t) => t.subject.title)).toEqual(
+      Array(2).fill(
+        "Save your work now: this machine stops in 10 minutes, at this account's monthly limit on cloud machines. You carry on when the limit is raised or the month turns.",
+      ),
+    );
+    // Its Inbox keeps one of an event.
+    expect(new Set(told.map((t) => t.event)).size).toBe(1);
+  });
+
+  it("isn't told to an agent that's asleep, or that has no session", async () => {
+    await world();
+    const say = async (): Promise<number> =>
+      (
+        await call(
+          AGENT,
+          await runnerSeal("r1", "person"),
+          "POST",
+          "/session/limited",
+          { endsAt: Date.now() + 10 * 60_000 },
+        )
+      ).status;
+    const told = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter((s) =>
+        JSON.stringify(s.body).includes("machine-limit:"),
+      );
+    expect(await say()).toBe(204);
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    expect(await say()).toBe(204);
+    expect(await told()).toEqual([]);
   });
 });
 
@@ -7197,132 +7277,5 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
       why: "revoked",
     });
     expect(await jobs()).toEqual([]);
-  });
-});
-
-/** A failed turn's raw words as older code kept them, and the cause each becomes. */
-const RAW_CAUSES: readonly (readonly [string, string])[] = [
-  [
-    "API Error: 400 This agent's budget is spent, so the call wasn't made: whoever is above it can raise it",
-    "this agent's budget is spent, so the call wasn't made: whoever is above it can raise it",
-  ],
-  [
-    "You've hit your weekly limit · resets 2am (UTC)",
-    "Claude's usage limit was reached",
-  ],
-  ["5-hour limit reached", "Claude's usage limit was reached"],
-  ["API Error: 401 tgraw key", "Claude refused its sign-in"],
-  ["API Error: 429 tgraw", "Claude was busy and asked it to wait"],
-  ["API Error: 529 tgraw", "Claude was unavailable (529)"],
-  [
-    "API Error: 400 tgraw too long: 210000 > 200000",
-    "Claude's API refused the turn (400)",
-  ],
-  ["context limit reached tgraw", "Claude's API refused the turn"],
-  ["You've hit your context limit tgraw", "Claude's API refused the turn"],
-  ["tgraw words nobody can place", "Claude's API refused the turn"],
-  // Said by githostd already: as it is.
-  ["Claude was unavailable (503)", "Claude was unavailable (503)"],
-  [
-    "Claude's API refused the turn (413)",
-    "Claude's API refused the turn (413)",
-  ],
-  ["Claude's usage limit was reached", "Claude's usage limit was reached"],
-  [
-    "It has no working sign-in for the model.",
-    "It has no working sign-in for the model.",
-  ],
-  [
-    "The model refused its last turn, and would refuse it again.",
-    "The model refused its last turn, and would refuse it again.",
-  ],
-  // Shapes nobody expected: every one still ends as a cause, with none of its own words.
-  ["", "Claude's API refused the turn"],
-  ["API Error: tgraw then API Error: 500", "Claude's API refused the turn"],
-  ["API Error: 40", "Claude's API refused the turn"],
-  ["api error: 500 tgraw", "Claude's API refused the turn"],
-  [
-    "tgraw 429\nAPI Error: 503\n{'a': \"%_*[0-9]\"} é🙂",
-    "Claude was unavailable (503)",
-  ],
-  ["Claude was unavailable (503) tgraw", "Claude's API refused the turn"],
-  ["tgraw ".repeat(5000), "Claude's API refused the turn"],
-];
-const GAVE_UP =
-  "still on its owner's Claude usage limit after 24 waits in a row, so it isn't woken again until someone does";
-
-describe("the migration of failed turns' raw words (session-causes 0001)", () => {
-  it("turns each into its cause and leaves every other row and column as it was", async () => {
-    const rows = await runInDurableObject(
-      stubOf("person"),
-      (_instance: unknown, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const turn = "failed: its last turn failed: ";
-        const others: readonly (readonly [string, string])[] = [
-          [
-            "failed: " + GAVE_UP + " (its last turn failed: tgraw)",
-            "failed: " + GAVE_UP,
-          ],
-          ["failed: " + GAVE_UP, "failed: " + GAVE_UP],
-          [
-            "failed: every container is in use",
-            "failed: every container is in use",
-          ],
-          ["stopped", "stopped"],
-          [
-            "failed: its last turn failed:tgraw",
-            turn + "Claude's API refused the turn",
-          ],
-          ["", ""],
-          [
-            "renewed; its last turn failed: kept",
-            "renewed; its last turn failed: kept",
-          ],
-        ];
-        const cases = [
-          ...RAW_CAUSES.map(
-            ([raw, cause]) => [turn + raw, turn + cause] as const,
-          ),
-          ...others,
-        ];
-        // An account each: only one session of an agent's is live.
-        cases.forEach(([raw], i) => {
-          for (const [id, state] of [
-            ["asleep", "asleep"],
-            ["ended", "ended"],
-          ] as const)
-            sql.exec(
-              "INSERT INTO Session (accountId, id, runner, runnerOwnerId, harness, state, since, " +
-                "startedAt, startedBy, goalSetAt, goalSetBy, goalVersion, lastMoveSeq, wakeRefused, endedWhy) " +
-                "VALUES (?, ?, 'r', 1, 'h', ?, 7, 5, 1, 5, 1, 0, 3, ?, ?)",
-              900_000 + i,
-              id,
-              state,
-              state === "asleep" ? raw : null,
-              state === "ended" ? raw : null,
-            );
-        });
-        const read = () =>
-          sql
-            .exec<Record<string, SqlStorageValue>>(
-              "SELECT * FROM Session WHERE accountId >= 900000 ORDER BY accountId, id",
-            )
-            .toArray();
-        const before = read();
-        sql.exec(FAILED_CAUSES);
-        const once = read();
-        sql.exec(FAILED_CAUSES);
-        return { cases, before, once, twice: read() };
-      },
-    );
-    // Only a wake's refusal carries the limit it gave up on.
-    const want = rows.before.map((r, i) => {
-      const [raw, cause] = rows.cases[Math.floor(i / 2)] ?? ["", ""];
-      return r["id"] === "asleep"
-        ? { ...r, wakeRefused: cause }
-        : { ...r, endedWhy: raw.includes(" (its last") ? raw : cause };
-    });
-    expect(rows.once).toEqual(want);
-    expect(rows.twice).toEqual(rows.once);
   });
 });

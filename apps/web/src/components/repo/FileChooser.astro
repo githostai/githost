@@ -45,7 +45,7 @@ const { id, name, required = false, drag } = Astro.props;
   .up { display: flex; flex-direction: column; gap: var(--space-4); }
   /* The zone is the file input's target: the input covers it, unseen, so a drop or a click anywhere on
      it chooses files natively, and its focus shows on the zone. */
-  .up-zone { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius-container); background: var(--bg-subtle); text-align: center; }
+  .up-zone { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); border: 1px dashed var(--border-control); border-radius: var(--radius-container); background: var(--bg-subtle); text-align: center; }
   .up-zone[data-over] { border-color: var(--fg-accent); background: var(--bg-accent-subtle); }
   .up-zone:focus-within { outline: var(--focus-width) solid var(--focus-color); outline-offset: 2px; }
   .up-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

@@ -1329,8 +1329,10 @@ describe("the owner's listing row", () => {
         },
       );
     };
-    const few = await rowsAt(10, first);
-    const many = await rowsAt(300, first + 1);
+    // Not the first: a statement's first run can be counted a row differently.
+    await rowsAt(10, first);
+    const few = await rowsAt(10, first + 1);
+    const many = await rowsAt(300, first + 2);
     console.log("rows to hear of one again", few, many);
     expect(many).toEqual(few);
     expect(many.read).toBeLessThanOrEqual(60);
@@ -1570,9 +1572,24 @@ describe("the owner's listing row", () => {
         grantVersion: 3,
       },
     });
-    expect(
-      (await page("", lead)).agents.map((a) => [a.login, a.statusWithheld]),
-    ).toEqual([
+    // Every one of them has spent something.
+    await within((sql) => {
+      for (const id of all)
+        ListingSql.setSpend(
+          sql,
+          id,
+          {
+            spent: 1_000,
+            budget: 5_000,
+            allotted: 0,
+            exhaustedAt: null,
+            own: 1_000,
+          },
+          Date.now(),
+        );
+    });
+    const led = (await page("", lead)).agents;
+    expect(led.map((a) => [a.login, a.statusWithheld])).toEqual([
       ["new-other", true],
       ["old-worker", false],
       ["new-head", false],
@@ -1580,6 +1597,21 @@ describe("the owner's listing row", () => {
       ["new-worker", false],
       ["old-lead", false],
     ]);
+    // What an agent spends goes with its words: none for one whose statuses it doesn't read.
+    expect(led.map((a) => [a.login, a.spend?.spent ?? null])).toEqual([
+      ["new-other", null],
+      ["old-worker", 1_000],
+      ["new-head", 1_000],
+      ["old-head", 1_000],
+      ["new-worker", 1_000],
+      ["old-lead", 1_000],
+    ]);
+    // Its owner reads every one.
+    expect(
+      (await page("", personSeal())).agents.every(
+        (a) => a.spend?.spent === 1_000,
+      ),
+    ).toBe(true);
   });
 
   it("keeps a retired agent's last words among the others', for whoever read them before", async () => {
@@ -1665,27 +1697,13 @@ describe("the owner's listing row", () => {
       ["lead", "Waiting on helper.", null],
       ["helper", "Reading.", 400],
     ]);
-    // What its migration fills in for those retired before it is what's kept as they retire.
-    const kept = await within((raw) => {
-      const all = () => raw.exec("SELECT * FROM agent_retired").toArray();
-      const before = all();
-      raw.exec("DROP TABLE agent_retired");
-      const m = ListingSql.migrations.find(
-        (x) => x.aspect === "listing-retired",
-      );
-      if (m === undefined || !("sql" in m)) throw new Error("no migration");
-      raw.exec(m.sql);
-      return { before, after: all() };
-    });
-    expect(kept.after).toEqual(kept.before);
-    expect(kept.after).toHaveLength(1);
     await deliver(CHILD, [
       { type: "account/deleted", seq: 4, at: 600, accountId: CHILD },
     ]);
     expect(words(await page())).toEqual([["lead", "Waiting on helper.", null]]);
   });
 
-  it("reads a page of retired agents in rows that follow the page, and fills in a thousand in a few each", async () => {
+  it("reads a page of retired agents in rows that follow the page", async () => {
     const first = 2 ** 40 + 30_000;
     const measured = await within((raw) => {
       raw.exec(
@@ -1702,13 +1720,11 @@ describe("the owner's listing row", () => {
         first,
         A.person,
       );
-      raw.exec("DROP TABLE agent_retired");
-      const m = ListingSql.migrations.find(
-        (x) => x.aspect === "listing-retired",
+      raw.exec(
+        "INSERT INTO agent_retired (account_id, status_id, said_at) " +
+          "SELECT agent_id, max(seq), max(at) FROM status WHERE agent_id >= ? GROUP BY agent_id",
+        first,
       );
-      if (m === undefined || !("sql" in m)) throw new Error("no migration");
-      const fill = raw.exec(m.sql);
-      fill.toArray();
       const meter = metered(raw);
       const rows = RetiredSql.page(
         meter.sql,
@@ -1719,15 +1735,12 @@ describe("the owner's listing row", () => {
       return {
         shown: rows.length,
         page: meter.rows(),
-        fill: { read: fill.rowsRead, written: fill.rowsWritten },
       };
     });
-    console.log("retired agents: a page, and filling in 1,000", measured);
+    console.log("retired agents: a page", measured);
     expect(measured.shown).toBe(11);
     // Each one's place, account and status.
     expect(measured.page.read).toBeLessThanOrEqual(3 * 12);
-    expect(measured.fill.read).toBeLessThanOrEqual(8_000);
-    expect(measured.fill.written).toBeLessThanOrEqual(3_100);
   });
 
   it("asks whether a page of agents have a role on a repository for a few rows each, however deep their chains", async () => {
@@ -1798,36 +1811,6 @@ describe("the owner's listing row", () => {
     expect(measured[100].read).toBeLessThanOrEqual(100 * 15);
     expect(measured[30].read).toBeLessThanOrEqual(30 * 15);
     expect(measured.deep.read).toBeLessThanOrEqual(100 * 100);
-  });
-
-  it("counts only the live agents each made, once the revoked ones held before are taken off", async () => {
-    const counted = await within((raw) => {
-      const rows = [
-        [AGENT, A.person, null, 3],
-        [AGENT + 1, AGENT, 5, 0],
-        [AGENT + 2, AGENT, null, 0],
-        [AGENT + 3, AGENT, 5, 0],
-      ] as const;
-      for (const [id, creator, revoked, created] of rows)
-        raw.exec(
-          "INSERT INTO agent_listing (account_id, login, name, path, creator_id, revoked_at, created, " +
-            "changed_at) VALUES (?, ?, '', ?, ?, ?, ?, 1)",
-          id,
-          "b" + String(id),
-          CreatorPath.segment(id),
-          creator,
-          revoked,
-          created,
-        );
-      raw.exec("DROP INDEX agent_listing_said");
-      raw.exec("DROP INDEX agent_listing_said_made");
-      raw.exec("ALTER TABLE agent_listing DROP COLUMN said_at");
-      const m = ListingSql.migrations.find((x) => x.aspect === "listing-said");
-      if (m === undefined || !("sql" in m)) throw new Error("no migration");
-      raw.exec(m.sql);
-      return ListingSql.select(raw, AGENT)?.created;
-    });
-    expect(counted).toBe(1);
   });
 
   it("keeps the model and effort chosen, and their caps, without moving the order", async () => {

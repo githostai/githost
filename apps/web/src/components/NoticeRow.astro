@@ -43,16 +43,13 @@ const handle = (full: string) => (full.startsWith("acceptance/") ? full.slice("a
 const full = t.repository?.full_name;
 const where = full === undefined ? null : handle(full);
 const n = Inbox.numberOf(t);
-const path = Inbox.filePathOf(t.subject);
-const file = path !== null;
-/** Where it is: "githost/program #12", or an issue file with no number by its path. */
+/** Where it is: "githost/program #12". */
 const hidden = t.repository_hidden;
-const place = hidden === "unchecked" ? "a repository we couldn't check just now" : where === null ? null : n !== null ? `${where} #${n}` : path !== null ? `${where}: ${path}` : where;
+const place = hidden === "unchecked" ? "a repository we couldn't check just now" : where === null ? null : n !== null ? `${where} #${n}` : where;
 
 const ICON: Record<string, IconName | undefined> = {
   PullRequest: "git-pull-request",
   Issue: "issue-opened",
-  File: "issue-opened",
   Commit: "git-commit",
   Release: "tag",
   CheckSuite: "play",
@@ -65,7 +62,7 @@ const ICON: Record<string, IconName | undefined> = {
   InstanceNotice: "alert",
   Incident: "alert",
 };
-const icon: IconName = file ? "file" : (ICON[t.subject.type] ?? "bell");
+const icon: IconName = ICON[t.subject.type] ?? "bell";
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked
@@ -259,12 +256,25 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
     margin: 0;
     font-size: var(--text-body);
     color: var(--fg-muted);
-    line-height: 1.45;
+    /* Tall enough that the links' 24px targets (below) on two wrapped lines don't overlap (WCAG 2.5.8). */
+    line-height: 1.7;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
   .n-said-by :global(.who) {
     color: var(--fg-default);
+  }
+  .n-said-by .n-title,
+  .n-said-by :global(.who a) {
+    padding-block: 3px;
+    margin-block: -3px;
+  }
+  /* A title inside the sentence is told from the words around it by more than color (WCAG 1.4.1): a quiet
+     underline, which hover turns to the accent. */
+  .n-said-by .n-title {
+    text-decoration: underline;
+    text-decoration-color: var(--border-default);
+    text-underline-offset: 0.2em;
   }
   /* At least a 24px target (WCAG 2.5.8) on a line shorter than that: the padding reaches into the
      space around the line, and the margin takes it back, so nothing moves. */
@@ -277,6 +287,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   .n-title:is(:hover, :focus-visible) {
     color: var(--fg-accent);
     text-decoration: underline;
+    text-decoration-color: currentcolor;
   }
   /* What was said: one line of it, muted, cut where the row ends. */
   .n-quote {

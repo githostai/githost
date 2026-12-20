@@ -2,16 +2,12 @@
 // triggers, and the commit they're whole at.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/wiki-index/0001-pages.sql";
-import migration0002 from "../../migrations/wiki-index/0002-page-size.sql";
-import migration0003 from "../../migrations/wiki-index/0003-share.sql";
+import migration0003 from "../../migrations/wiki-index/0003-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import { CLOSE, OPEN } from "./wiki-query.ts";
 
 const wikiIndexMigrations: readonly Migration[] = [
-  { aspect: "wiki-index", version: 1, name: "pages", sql: migration0001 },
-  { aspect: "wiki-index", version: 2, name: "page-size", sql: migration0002 },
-  { aspect: "wiki-index", version: 3, name: "share", sql: migration0003 },
+  { aspect: "wiki-index", version: 3, name: "tables", sql: migration0003 },
 ];
 
 /** A word in a page's title counts this many times one in its text. */

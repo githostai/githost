@@ -78,6 +78,18 @@ void describe("the instance's line in workerd", () => {
     assert.ok(typeof deployedAt === "number" || deployedAt === null);
   });
 
+  void it("answers when the newest good backup was made on its own seal, which opens nothing else", async () => {
+    const newest = await seal("api", "backup.newest");
+    assert.deepEqual(await ask("/backup/newest", newest), {
+      status: 200,
+      json: { at: null },
+    });
+    for (const path of ["/backup", "/instance"])
+      assert.ok([401, 403].includes((await ask(path, newest)).status));
+    const admin = await seal("api", "backup");
+    assert.ok([401, 403].includes((await ask("/backup/newest", admin)).status));
+  });
+
   void it("answers only api's seal for a site administrator's backup calls", async () => {
     for (const bearer of [await seal("repo", "backup"), await seal("api", "x")])
       assert.ok([401, 403].includes((await ask("/instance", bearer)).status));

@@ -2,12 +2,7 @@
 // them; slots (a ring, a fold, a look, an ack) and push (presence) call these functions rather than
 // writing the rows. A thread's change and a message's text are its slot's, read by a join.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/threads/0001-threads.sql";
-import migration0002 from "../../../migrations/threads/0002-who.sql";
-import migration0003 from "../../../migrations/threads/0003-unread.sql";
-import migration0004 from "../../../migrations/threads/0004-retired.sql";
-import migration0005 from "../../../migrations/threads/0005-seen.sql";
-import migration0006 from "../../../migrations/threads/0006-updated.sql";
+import migration0006 from "../../../migrations/threads/0006-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -25,12 +20,7 @@ import type { Role } from "../../repo/actions.ts";
 import type * as Inbox from "../inbox.ts";
 
 const threadsMigrations: readonly Migration[] = [
-  { aspect: "threads", version: 1, name: "threads", sql: migration0001 },
-  { aspect: "threads", version: 2, name: "who", sql: migration0002 },
-  { aspect: "threads", version: 3, name: "unread", sql: migration0003 },
-  { aspect: "threads", version: 4, name: "retired", sql: migration0004 },
-  { aspect: "threads", version: 5, name: "seen", sql: migration0005 },
-  { aspect: "threads", version: 6, name: "updated", sql: migration0006 },
+  { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
 ];
 
 /** The most the unread count counts (countUnread): past it, the header says "99+". */
