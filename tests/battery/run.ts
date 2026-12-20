@@ -2079,7 +2079,11 @@ async function acquireLargeLock() {
   }
   const holder = `${REPO_ROOT} pid ${process.pid}`;
   const tree = lockGit(["hash-object", "-t", "tree", "-w", "/dev/null"]);
+  let pushError = "";
   let waiting = 0;
+  // Refused with nobody holding it: the remote won't take the ref (a read-only clone, such as one of
+  // GitHub's machines), which waiting can't change.
+  let refused = 0;
   for (;;) {
     const start = new Date().toISOString();
     const sha = lockGit([
@@ -2101,7 +2105,9 @@ async function acquireLargeLock() {
         `large-phase lock: taken (${LOCK_REF} on ${remote}${waiting > 0 ? `, after ${Math.round(waiting / 1000)} s` : ""})`,
       );
       return;
-    } catch {}
+    } catch (e) {
+      pushError = oneLine(String((e as { stderr?: unknown }).stderr ?? e));
+    }
     // Held: read the holder's commit.
     let cur = "";
     let msg = "";
@@ -2112,7 +2118,15 @@ async function acquireLargeLock() {
         msg = lockGit(["log", "-1", "--format=%B", cur]);
       }
     } catch {}
-    if (cur === "") continue; // released meanwhile
+    if (cur === "") {
+      // Released between the push and the look, once; twice in a row, the push itself is refused.
+      if (++refused >= 2)
+        throw new Error(
+          `large-phase lock: ${remote} refuses ${LOCK_REF} (${pushError}). Set BATTERY_LOCK=0 where nothing else runs the large phases at once, or BATTERY_LOCK_REMOTE to a remote that takes it`,
+        );
+      continue;
+    }
+    refused = 0;
     const since = Date.parse(/^start: (.+)$/m.exec(msg)?.[1] ?? "");
     const who = /^holder: (.+)$/m.exec(msg)?.[1] ?? "unknown";
     if (!Number.isFinite(since) || Date.now() - since > LOCK_STALE_MS) {

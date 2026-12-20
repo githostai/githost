@@ -175,8 +175,6 @@ export type Affiliation = Reach.Affiliation;
 export interface SourceShape {
   readonly kind: Reach.Source["kind"];
   readonly team?: string;
-  /** For `maker`: the login of the agent that made it, whose role here it acts with. */
-  readonly maker?: string;
   readonly role_name: Reach.Role;
 }
 
@@ -199,7 +197,7 @@ export type CollaboratorShape = ReturnType<typeof simpleUser> & {
 
 /**
  * `GET /repos/:owner/:repo/collaborators?affiliation=`: who holds a role on the repository, by
- * login, each with its role and its sources (a team by slug, an agent's maker by login), a page at a time. The owner's Tenant
+ * login, each with its role and its sources (a team by slug), a page at a time. The owner's Tenant
  * decides who may see what: a reader who reads it only because it's public is refused (403); one
  * outside the owning org who can't write sees direct grants and the owner (`trimmed`). An account
  * the directory doesn't name (deleted since its grant) isn't listed. Calls: directory repoByName,
@@ -230,16 +228,14 @@ export async function listCollaborators(
     answer.people.flatMap((p) => [
       p.accountId,
       ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
-      ...p.sources.flatMap((s) => (s.maker === undefined ? [] : [s.maker])),
     ]),
   );
   const items: CollaboratorShape[] = [];
   for (const p of answer.people) {
     const a = accounts.get(p.accountId);
     if (a === undefined) continue;
-    // An agent of another home's that another made is kept a while after it retires there.
-    if (retired.has(p.accountId) && p.sources.every((s) => s.kind === "maker"))
-      continue;
+    // A retired agent's rows go a page at a time, so one may still be here.
+    if (retired.has(p.accountId)) continue;
     items.push({
       ...simpleUser(deps.origin, a),
       permissions: permissionsOf(p.role),
@@ -250,9 +246,6 @@ export async function listCollaborators(
       sources: p.sources.map((s): SourceShape => ({
         kind: s.kind,
         ...(s.team === undefined ? {} : { team: s.team }),
-        ...(s.maker === undefined
-          ? {}
-          : { maker: accounts.get(s.maker)?.login ?? "ghost" }),
         role_name: s.role,
       })),
       ...(isAgentId(p.accountId)

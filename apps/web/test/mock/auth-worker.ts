@@ -172,6 +172,8 @@ function tokens(): {
           {
             ...made.view,
             accountId: AGENT + 2,
+            // Whoever made it, the directory no longer names.
+            madeBy: 998,
             tokenId: "t6",
             name: "scout-ci",
             createdAt: at,

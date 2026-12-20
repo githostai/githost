@@ -479,7 +479,15 @@ async function savePage(
         merged,
         unchanged: true,
       };
-    const m = await merge3(context, asOfNow, readable, base, now.blob, bytes);
+    const m = await merge3(
+      context,
+      asOfNow,
+      readable,
+      tip === undefined ? undefined : { commit: tip, path },
+      base,
+      now.blob,
+      bytes,
+    );
     if ("passages" in m || round === 1)
       return {
         saved: false,
@@ -497,12 +505,14 @@ async function savePage(
 /**
  * The engine's three-way merge of one page (merge3.rs): `base` the blob the editor read (from the
  * client, so listed for the engine's read-by-id check: a blob the repository doesn't reach is never
- * read back: `readable`, as of `grant`), `theirs` the page now (read here), `ours` the save's bytes. One call.
+ * read back: `readable`, as of `grant`, or the page's own text in the history of `at`), `theirs` the
+ * page now (read here), `ours` the save's bytes. One call.
  */
 async function merge3(
   context: Repo.Context,
   grant: CodeGranted,
   readable: ReturnType<typeof readableFor>,
+  at: CodeActions["merge3"]["params"]["at"],
   base: Repo.Oid | null,
   theirs: Repo.Oid,
   ours: Uint8Array,
@@ -518,6 +528,7 @@ async function merge3(
       theirs,
       ours: toBase64(ours),
       ...(readable === undefined ? {} : { readable }),
+      ...(at === undefined ? {} : { at }),
     },
   );
   if (!r.ok) {
