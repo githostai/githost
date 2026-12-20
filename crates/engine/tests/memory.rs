@@ -123,7 +123,6 @@ fn engine(data: &Path, gateway: &str) -> Engine {
         .arg(data)
         .args(["--gateway", gateway])
         .env("GITHOST_ENGINE_SECRET", SECRET)
-        .env("GITHOST_PROXY_KEY", "0".repeat(64))
         .stdout(Stdio::piped())
         .spawn()
         .expect("engine");
