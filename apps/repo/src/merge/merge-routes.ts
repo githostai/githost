@@ -3,7 +3,6 @@
 // issues-routes.ts: can() once (1), then the gate over the Domain's own rows and one transaction.
 //
 // PUT /pulls/:number/merge is MergePath (merge-path.ts): the engine's merge and the ref update.
-import { REBASE_LIMIT } from "@githost/engine/contract";
 import {
   anonymous,
   FRONTS,
@@ -12,6 +11,13 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+
+/**
+ * The most commits a rebase replays: the engine's REBASE_LIMIT (merge.rs), a longer one refused. A
+ * number here, not an import, so config reaches no engine code (config/config-reach.ts);
+ * update-branch.test.ts holds the two equal.
+ */
+const REBASE_COMMITS = 5_000;
 
 const read = [anonymous, principal, job, service(FRONTS, "collab")];
 /** The fronts' merge (mcp's merge_pull_request and cancel_merge, the web's merge button) on the caller's seal. */
@@ -49,7 +55,7 @@ const MERGE_ROUTES: readonly Route[] = [
     rows: {
       read: 1060,
       written: 149,
-      each: { read: 3, written: 3, most: REBASE_LIMIT },
+      each: { read: 3, written: 3, most: REBASE_COMMITS },
     },
   },
   {
@@ -66,7 +72,7 @@ const MERGE_ROUTES: readonly Route[] = [
     rows: {
       read: 210,
       written: 100,
-      each: { read: 3, written: 3, most: REBASE_LIMIT },
+      each: { read: 3, written: 3, most: REBASE_COMMITS },
     },
   },
   {
@@ -93,4 +99,4 @@ const MERGE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { MERGE_ROUTES };
+export { MERGE_ROUTES, REBASE_COMMITS };
