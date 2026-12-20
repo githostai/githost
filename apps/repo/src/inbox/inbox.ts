@@ -575,6 +575,11 @@ interface MarkAnswer {
   readonly previous: number | null;
 }
 
+/** `POST /visit`: where "since" counts from, the start of the visit before this one; null on a first. */
+interface VisitAnswer {
+  readonly since: number | null;
+}
+
 interface ViewingBody {
   readonly threadId: number | null;
   readonly until: number;
@@ -804,6 +809,7 @@ export type {
   Subscription,
   MarkBody,
   MarkAnswer,
+  VisitAnswer,
   MessageBody,
   Held,
   MessageAnswer,

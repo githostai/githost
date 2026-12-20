@@ -5543,39 +5543,11 @@ jobs:
   );
 
   await check(
-    "mark as seen empties 'since you last looked', on every device: the marker is the person's, not a cookie",
+    "Home counts 'since' by itself, with nothing to press: no 'I'm caught up', on any device",
     async () => {
-      // Home offers "I'm caught up" once an agent ada answers for has said something: one of her own
-      // says so here, so this doesn't rest on an earlier check having got that far.
-      const ada$ = { auth: `Bearer ${ada.token}` };
-      const noter = await api<{ token: string }>(
-        "POST",
-        "/api/v3/user/agents",
-        {
-          ...ada$,
-          body: { name: "noter" },
-        },
-      );
-      await api("POST", "/api/v3/user/statuses", {
-        auth: `Bearer ${noter.token}`,
-        body: { text: "Reading the notes." },
-      });
       const home = await b.get("/");
-      const at = /name="at" value="(\d+)"/.exec(home.html)?.[1];
-      expect(at !== undefined, "no mark-as-seen form");
-      const r = await b.post("/seen", { at });
-      expect(r.status === 303, `mark as seen: ${r.status}`);
-      expect(
-        (await b.get("/")).html.includes("nothing is new."),
-        "still shows old activity",
-      );
-      // A second session for the same person (another device) has caught up too.
-      const other = browser();
-      await other.post("/signin", { name: "ada", token: ada.token });
-      expect(
-        (await other.get("/")).html.includes("nothing is new."),
-        "another session still shows old activity",
-      );
+      expect(!home.html.includes('action="/seen"'), "Home still offers I'm caught up");
+      expect((await b.post("/seen", { at: "1" })).status === 404, "/seen still answers");
     },
   );
 
@@ -15419,9 +15391,6 @@ jobs:
       const atlas = "/acceptance/atlas";
       await at("/acceptance/atlas/runs/1", [], async () => {
         await b.get("/acceptance/atlas/runs/1");
-      });
-      await at("/seen", [], async () => {
-        await b.post("/seen", { at: "1" });
       });
       await at("/settings/agents", [], async () => {
         await b.get("/settings/agents");

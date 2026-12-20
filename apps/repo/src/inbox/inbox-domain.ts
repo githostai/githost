@@ -166,6 +166,7 @@ const FULL_CREDENTIAL: ReadonlySet<string> = new Set([
   "POST /messages",
   "GET /messages/:messageId",
   "POST /marks/:thing",
+  "POST /visit",
   "PUT /mutes/:kind/:key",
   "DELETE /mutes/:kind/:key",
   "PUT /devices/:deviceId",
@@ -969,6 +970,14 @@ class InboxDomain extends DurableObject<Env> {
         const answer: Inbox.MarkAnswer = {
           previous: context.storage.transactionSync(() =>
             ThreadsSql.moveMark(sql, thing, at),
+          ),
+        };
+        return json(answer);
+      }
+      case "POST /visit": {
+        const answer: Inbox.VisitAnswer = {
+          since: context.storage.transactionSync(() =>
+            ThreadsSql.visit(sql, Date.now()),
           ),
         };
         return json(answer);

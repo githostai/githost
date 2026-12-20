@@ -4,9 +4,9 @@
 // the agents they answer for and what those spent. Under it: what's gone wrong, one entry a cause,
 // with what the agents do next and the one thing a person could; what comes first, from the Projects
 // their agents' issues are on; what's ready for them, lib/ready-list.ts's one list, a few and then Show all, never counted; what it costs; and what each
-// agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (projects/design/home-feed/).
+// agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first.
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
-// Opening the page moves nothing: "I'm caught up" at its foot does.
+// "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Blankslate from "../components/Blankslate.astro";
 import Button from "../components/Button.astro";
 import CloneUrl from "../components/CloneUrl.astro";
@@ -51,8 +51,8 @@ const ready = home.ready.flatMap((l) => {
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
 
-// Since you last looked: the person's own marker (FEED_MARK), kept in their Inbox so a phone and a
-// laptop share one place; undefined when never set. With none, the page is simply where things stand.
+// Since you last looked: the start of their visit before this one, kept in their Inbox so a phone and
+// a laptop share it (githost#157). With none, the page is simply where things stand.
 const seenRead = home.seen !== UNREAD;
 const seen = home.seen === UNREAD ? undefined : home.seen;
 const since = (at: number) => seen === undefined || at > seen;
@@ -101,9 +101,6 @@ const hourAgo = Date.now() - HOUR;
 const news = seen !== undefined ? active : active.filter((r) => r.said.at > hourAgo);
 const newsMore = othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo);
 const newsWords = news.length > 0 ? `${newsMore ? "more than " : ""}${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
-// What "I'm caught up" moves the marker to: the newest words this page read. Not offered when some
-// couldn't be read: it would pass over what the page never showed.
-const newest = Math.max(0, ...agentRows.map((r) => r.said?.at ?? 0));
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
@@ -261,13 +258,7 @@ const filling = totals?.stops.filling ?? [];
       </div>
       </div>
 
-      {me !== null && seenRead && !home.agentsUnread && newest > 0 && (
-        <form method="post" action="/seen" class="hm-caught">
-          <input type="hidden" name="at" value={String(newest)} />
-          <button class="btn" type="submit">I'm caught up</button>
-          <span class="hm-caught-note">Next time, this page starts from here. Looking around doesn't move it.</span>
-        </form>
-      )}
+
     </>
   )}
   </div>
@@ -327,8 +318,6 @@ const filling = totals?.stops.filling ?? [];
   .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .hm-caught { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-  .hm-caught-note { font-size: var(--text-sm); color: var(--fg-muted); }
   .flash { margin: 0; }
   .hm :global(.adds) { color: var(--fg-success); }
   .hm :global(.dels) { color: var(--fg-danger); }

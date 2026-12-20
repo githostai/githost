@@ -9,7 +9,7 @@ import { pageOfAsk, READY_SHOWN, readyOf } from "../src/lib/home/ready.ts";
 const ask = (
   kind: InboxClient.AskKind,
   n: number,
-  type = "PullRequest",
+  type: InboxClient.Subject["type"] = "PullRequest",
 ): InboxClient.ReadyAsk => ({
   kind,
   key: `7/${type}/${String(n)}`,

@@ -1,5 +1,5 @@
-// Home's reads: what's ready for the viewer, from their own Inbox (./ready.ts, githost#386); when they
-// last said they were caught up, from the Inbox too; what the
+// Home's reads: what's ready for the viewer, from their own Inbox (./ready.ts, githost#386); where
+// "since" counts from, the visit before this one, from the Inbox too; what the
 // agents they answer for said last (./agents.ts), what stopped them and what they spent
 // (@githost/rest/home); the top of the order their work is in (./order.ts); and the people and
 // repositories these name, from the directory in one batch each.
@@ -22,7 +22,7 @@ import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
 import { readReady, type ReadyLine } from "./ready";
-import { feedSeen } from "../inbox/read";
+import { visitSince } from "../inbox/read";
 import { people, type People } from "../repo/collab";
 import { currentZone } from "../format";
 import * as HomeRest from "@githost/rest/home";
@@ -61,7 +61,7 @@ export interface Home {
   readonly readyUnread: boolean;
   /** A repository's `owner/name` by id, where the viewer reads it now. */
   readonly repoOf: (id: number) => string | undefined;
-  /** When they last said they were caught up (the Inbox's marker); undefined when never, UNREAD where it failed. */
+  /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
   /** What the agents the viewer answers for said last, whoever spoke last first. */
   readonly agents: readonly AgentSaid[];
@@ -95,7 +95,7 @@ export async function readHome(s: Services): Promise<Home> {
   const [ready, seen, saying, totals] =
     await Promise.all([
       orUnread(readReady(s)),
-      orUnread(feedSeen(s)),
+      orUnread(visitSince(s)),
       // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
       teams.then((t) => agentsSaid(s, t)),
       // And beside the words, one call to each owner and their names: what stopped, and what they spent.

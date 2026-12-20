@@ -660,8 +660,10 @@ export async function startWorld(): Promise<World> {
       },
       {
         // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,000 rows
-        // at three owners (the wiki's "What the main pages read"); here one owner, with the grown
-        // repository's open pull requests none of which ask anything of the person.
+        // read at three owners (the wiki's "What the main pages read"), and a visit's markers written
+        // at most once a minute; here one owner, beside the grown repository's open pull requests,
+        // none of which ask anything of the person. Measured 78 R 0 W on 2026-12-20, with the three
+        // review lists Home read then (githost#386).
         name: "Home, the person signed in",
         act: async () => {
           const res = await fetch(base + "/", {
@@ -673,9 +675,7 @@ export async function startWorld(): Promise<World> {
               "Home: " + String(res.status) + " " + html.slice(0, 300),
             );
         },
-        // Measuring: today's cost is to be read from the run.
-        rows: { read: 100_000, written: 1_000 },
-        design: { read: 1000, written: 0 },
+        rows: { read: 1000, written: 8 },
       },
       {
         name: "the repository's Agents page, as the other agent reads it",
