@@ -41,7 +41,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
-    rows: { read: 30, written: 0 },
+    // Rows: measured at most 269 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-1 6/0, api-2 269/0, system 37/0), and a quarter more.
+    rows: { read: 350, written: 0 },
   },
   {
     aspect: "pulls",
@@ -60,7 +61,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Open a pull request (pulls:write, 1): its issue part takes the next number. Refused for the same head and base twice, and past 100 open pulls per head branch. A head in another repository must be in this one's fork network and readable by the caller, its branch there existing at the oid given (taken from it when none is): its head says so (forks/lend, 1), else 422, or 409 when the branch moved. Teams it mentions are expanded (1). 201 with Pulls.Val.",
-    rows: { read: 38, written: 21 },
+    // Rows: measured at most 151 R / 42 W past the floor (rows, system and api suites, 2026-12-20: api-1 89/35, api-2 151/42, api-3 96/39, rows 86/35, system 85/35), and a quarter more.
+    rows: { read: 200, written: 55 },
   },
   {
     aspect: "pulls",
@@ -85,6 +87,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "A pull request as an API client's one look reads it (Pulls.View, pulls:read, 1): the pull as GET /pulls/:n answers it, its first 100 reviews, its first and last 100 comments, its head's checks rolled up with a page of contexts from `checks_cursor` (Ci.Rollup; null without checks:read, 1), its base branch's required contexts, and how it stands (whether its reviewers may still write ≤1). An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
+    // Rows: measured at most 740 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-2 740/0), and a quarter more.
+    rows: { read: 940, written: 0 },
   },
   {
     aspect: "pulls",
@@ -104,7 +108,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Edit: title, body and state through the issue part's rules; base, draft and maintainer edits for the author or write. Prior values are kept. Teams a new body newly mentions are expanded (1).",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 222 R / 49 W past the floor (rows, system and api suites, 2026-12-20: api-2 222/49, rows 167/23, system 118/30), and a quarter more.
+    rows: { read: 290, written: 64 },
   },
   {
     aspect: "pulls",
@@ -114,6 +119,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Request reviews from accounts and teams (the author or triage; at most 15 at once; never the author).",
+    // Rows: measured at most 132 R / 29 W past the floor (rows, system and api suites, 2026-12-20: api-2 132/29), and a quarter more.
+    rows: { read: 180, written: 39 },
   },
   {
     aspect: "pulls",
@@ -122,6 +129,8 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Withdraw review requests. The prior set is kept.",
+    // Rows: measured at most 127 R / 24 W past the floor (rows, system and api suites, 2026-12-20: api-2 127/24), and a quarter more.
+    rows: { read: 170, written: 32 },
   },
   {
     aspect: "pulls",
@@ -165,6 +174,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Add a draft comment to the caller's pending review, with its diff hunk (can() 1, a fork head's loan ≤1, the engine 1).",
+    // Rows: measured at most 8 R / 3 W past the floor (rows, system and api suites, 2026-12-20: api-2 8/3), and a quarter more.
+    rows: { read: 20, written: 6 },
   },
   {
     aspect: "pulls",
@@ -192,6 +203,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 14,
     summary:
       "Apply review comments' suggestion blocks ({comments: [ids, ≤50], commit_message?}) as one commit on the head branch by the caller (contents:write on it), the suggesters co-authors. 201 {sha, applied, revision}; 409 the head moved or a file changed since an older comment; 422 an outdated, old-side (or starting there) or suggestion-less comment, overlapping lines, a head in another repository, a commit_message over 10,000 characters. An empty block deletes the lines; a CRLF file keeps CRLF. The pull follows its head as on a push. can() 1, the engine's blobs ≤4, the directory 1, then commitFiles' reserve 1, login ≤1 and one try's ≤5 (a head that moved meanwhile refuses a second).",
+    // Rows: measured at most 324 R / 66 W past the floor (rows, system and api suites, 2026-12-20: api-2 324/66), and a quarter more.
+    rows: { read: 420, written: 85 },
   },
   {
     aspect: "pulls",
@@ -201,6 +214,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Submit the caller's pending review with an event; it and its comments keep their ids. Teams it mentions are expanded (1).",
+    // Rows: measured at most 156 R / 35 W past the floor (rows, system and api suites, 2026-12-20: api-2 156/35), and a quarter more.
+    rows: { read: 210, written: 46 },
   },
   {
     aspect: "pulls",
@@ -210,6 +225,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Discard the caller's pending review: kept for the window, restorable by them only. 204.",
+    // Rows: measured at most 3 R / 8 W past the floor (rows, system and api suites, 2026-12-20: api-2 3/8), and a quarter more.
+    rows: { read: 20, written: 12 },
   },
   {
     aspect: "pulls",
@@ -239,7 +256,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Edit a review's body (its author), a pending one's too. A submitted one's prior body is kept.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 32 R / 8 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/0, system 32/8), and a quarter more.
+    rows: { read: 50, written: 12 },
   },
   {
     aspect: "pulls",
@@ -249,6 +267,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Dismiss an approval or change request, with a message (write). The decision is recomputed; restorable.",
+    // Rows: measured at most 100 R / 15 W past the floor (rows, system and api suites, 2026-12-20: api-2 100/15), and a quarter more.
+    rows: { read: 140, written: 21 },
   },
   {
     aspect: "pulls",
@@ -267,7 +287,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "A line comment at the head, or a reply (`inReplyTo`) in a thread, outside a review. 201; 409 when `commitOid` (the head the diff was read at) isn't the head now. Stored with its diff hunk: can() 1, a fork head's loan ≤1, the engine 1. Teams it mentions are expanded (1).",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 89 R / 18 W past the floor (rows, system and api suites, 2026-12-20: api-2 89/18, rows 70/12, system 82/18), and a quarter more.
+    rows: { read: 130, written: 25 },
   },
   {
     aspect: "pulls",
@@ -316,6 +337,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Edit a review comment (its author or triage). The prior body is kept. The caller's own draft too.",
+    // Rows: measured at most 0 R / 1 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/1), and a quarter more.
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "pulls",
@@ -325,7 +348,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete a review comment (its author or triage): hidden at once, restorable for the window; the caller's own draft is removed. 204.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 52 R / 16 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/1, system 52/16), and a quarter more.
+    rows: { read: 80, written: 22 },
   },
   {
     aspect: "pulls",
@@ -361,7 +385,8 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Resolve or unresolve (`{resolved}`) the thread a comment is in: the pull's author or write. 204.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 40 R / 15 W past the floor (rows, system and api suites, 2026-12-20: api-2 40/13, rows 38/15, system 33/13), and a quarter more.
+    rows: { read: 60, written: 21 },
   },
   {
     aspect: "pulls",

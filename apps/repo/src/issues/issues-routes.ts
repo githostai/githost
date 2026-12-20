@@ -81,7 +81,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val.",
-    rows: { read: 80, written: 39 },
+    // Rows: measured at most 400 R / 76 W past the floor (rows, system and api suites, 2026-12-20: api-1 162/37, api-2 400/76, api-3 40/15, rows 50/14, system 95/32), and a quarter more.
+    rows: { read: 510, written: 97 },
   },
   {
     aspect: "issues",
@@ -119,7 +120,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 17,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22), and a quarter more.
+    rows: { read: 250, written: 45 },
   },
   {
     aspect: "issues",
@@ -129,7 +131,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Make an unticked checklist item of the issue's body an issue of its own, {item, title?, body?, mentions?}, its last sub-issue, and the item a plain line naming it, `- item (#12)` (issues:write; the author or triage). Where it can't be a sub-issue (Issues.Promoted's parentRefused says why) it's opened all the same. 422 when there's no such item, or on a pull request. 201 with Issues.Promoted.",
-    rows: { read: 102, written: 55 },
+    // Rows: measured at most 266 R / 44 W past the floor (rows, system and api suites, 2026-12-20: api-2 43/13, rows 266/44, system 234/44), and a quarter more.
+    rows: { read: 350, written: 57 },
   },
   {
     aspect: "issues",
@@ -194,6 +197,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Lock the conversation, with an optional reason (triage). 204.",
+    // Rows: measured at most 57 R / 12 W past the floor (rows, system and api suites, 2026-12-20: api-2 57/12), and a quarter more.
+    rows: { read: 90, written: 17 },
   },
   {
     aspect: "issues",
@@ -211,7 +216,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "Add labels by name, creating unknown names (triage). At most 100 on an issue.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 138 R / 33 W past the floor (rows, system and api suites, 2026-12-20: api-1 55/19, api-2 138/26, rows 125/33), and a quarter more.
+    rows: { read: 190, written: 44 },
   },
   {
     aspect: "issues",
@@ -228,7 +234,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Take a label off the issue (triage). 404 if it isn't on it.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 86 R / 15 W past the floor (rows, system and api suites, 2026-12-20: api-2 70/13, rows 86/15), and a quarter more.
+    rows: { read: 120, written: 21 },
   },
   {
     aspect: "issues",
@@ -237,6 +244,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Add assignees by account id (triage). At most 10.",
+    // Rows: measured at most 136 R / 25 W past the floor (rows, system and api suites, 2026-12-20: api-2 136/25), and a quarter more.
+    rows: { read: 180, written: 34 },
   },
   {
     aspect: "issues",
@@ -245,6 +254,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Remove assignees by account id (triage).",
+    // Rows: measured at most 76 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 76/13), and a quarter more.
+    rows: { read: 110, written: 19 },
   },
   {
     aspect: "issues",
@@ -384,7 +395,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{add?, remove?}, lists of issue numbers: those taken off and those put on as what blocks this one (triage), all or none, this one after. POST and DELETE's rules.",
-    rows: { read: 36, written: 18 },
+    // Rows: measured at most 148 R / 38 W past the floor (rows, system and api suites, 2026-12-20: rows 91/21, system 148/38), and a quarter more.
+    rows: { read: 200, written: 50 },
   },
   {
     aspect: "issues",
@@ -469,7 +481,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal.",
-    rows: { read: 90, written: 49 },
+    // Rows: measured at most 513 R / 23 W past the floor (rows, system and api suites, 2026-12-20: api-1 51/9, api-2 513/23, api-3 49/20, rows 120/14, system 46/9), and a quarter more.
+    rows: { read: 660, written: 31 },
   },
   {
     aspect: "issues",
@@ -518,7 +531,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 15,
     summary:
       "Edit a comment (its author or triage). The prior body is kept, restorable for the window.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 52 R / 17 W past the floor (rows, system and api suites, 2026-12-20: api-2 50/17, rows 52/10, system 45/10), and a quarter more.
+    rows: { read: 80, written: 24 },
   },
   {
     aspect: "issues",
@@ -528,7 +542,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 15,
     summary:
       "Delete a comment (its author or triage): hidden at once, restorable for the window, purged after. 204.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 67 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 67/13, rows 56/11, system 47/11), and a quarter more.
+    rows: { read: 100, written: 19 },
   },
   {
     aspect: "issues",
@@ -547,6 +562,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "React to an issue: 201 when new, 200 when the caller already had it.",
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
+    rows: { read: 50, written: 14 },
   },
   {
     aspect: "issues",
@@ -555,6 +572,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction. 204.",
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
+    rows: { read: 50, written: 14 },
   },
   {
     aspect: "issues",
@@ -572,6 +591,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "React to a comment: 201 when new, 200 when already there.",
+    // Rows: measured at most 18 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 18/9), and a quarter more.
+    rows: { read: 40, written: 14 },
   },
   {
     aspect: "issues",
@@ -672,6 +693,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Which of `numbers` (comma-separated, at most 2000) exist here and which are pull requests: Issues.LinkFacts, for rendering a page's bodies with their autolinks.",
+    // Rows: measured at most 0 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/0), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",

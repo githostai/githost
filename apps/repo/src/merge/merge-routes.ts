@@ -42,6 +42,8 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 12,
     summary:
       "Merge the pull (MergePath, merge-path.ts): {method?, commitTitle?, commitMessage?, sha?}. 200 Merge.Done; 405 not mergeable (blockers, conflicts), 409 the head or base moved, 403 path grants or the payer's plan, 422/503 the engine (422 too for a fork's head past the object limit). can() 1, whether the pull's reviewers may still write ≤1 (503 when their Tenant doesn't answer), a fork head's loan of its packs 1 (forks/lend, once for every call below), the compute ≤3 when stale, the paths' dry run ≤1, the Tenant's reserve 1, the directory's logins 1, the engine's merge 1 (carrying a fork head's objects), and when it finds a githost token the refusal's owner login and leaked-queue send (2: repo/leaked.ts).",
+    // Rows: measured at most 838 R / 117 W past the floor (rows, system and api suites, 2026-12-20: api-1 380/98, api-2 838/117, api-3 423/101, system 337/91), and a quarter more.
+    rows: { read: 1060, written: 149 },
   },
   {
     aspect: "merge",
@@ -60,6 +62,8 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Turn on auto-merge (pulls:write; the repository allows it, the pull is open): {method, commitTitle?, commitMessage?}. It merges when the gate passes. 200 with Pulls.AutoMerge.",
+    // Rows: measured at most 95 R / 28 W past the floor (rows, system and api suites, 2026-12-20: api-2 95/28), and a quarter more.
+    rows: { read: 130, written: 37 },
   },
   {
     aspect: "merge",
@@ -69,6 +73,8 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Turn off auto-merge (its enabler, or pulls:write). 204, also when it was off.",
+    // Rows: measured at most 80 R / 20 W past the floor (rows, system and api suites, 2026-12-20: api-2 80/20), and a quarter more.
+    rows: { read: 110, written: 27 },
   },
 ];
 
