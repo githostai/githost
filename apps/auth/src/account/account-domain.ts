@@ -325,9 +325,17 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
       case "POST /tokens/made-by":
-        return await CredentialDomain.postTokensMadeBy(access, request);
+        return await CredentialDomain.postTokensMadeBy(access, request, "left");
+      case "POST /tokens/owner-demoted":
+        return await CredentialDomain.postTokensMadeBy(
+          access,
+          request,
+          "demoted",
+        );
       case "POST /agents/member-left":
-        return await AgentsDomain.postMemberLeft(access, request);
+        return await AgentsDomain.postStandingLost(access, request, "left");
+      case "POST /agents/owner-demoted":
+        return await AgentsDomain.postStandingLost(access, request, "demoted");
       case "POST /tokens/:tokenId/exported":
         return CredentialDomain.postTokenExported(
           access,
