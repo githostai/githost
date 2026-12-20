@@ -24,6 +24,7 @@ import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
 import { readReady, type ReadyLine } from "./ready";
 import { visitSince } from "../inbox/read";
+import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
 import { currentZone } from "../format";
 import * as HomeRest from "@githost/rest/home";
@@ -77,19 +78,65 @@ export interface Home {
   readonly orders: Orders | Unread;
   /** The repositories the work is in whose default branch is failing (./failing.ts); UNREAD where it failed. */
   readonly failing: readonly Failing[] | Unread;
+  /** What a merge got done since, newest first, in repositories the viewer reads now: a few (doneOf). */
+  readonly done: readonly Done[];
+  /** More got done than these, or than each owner's Tenant shows. */
+  readonly doneMore: boolean;
   /** Names the agents' ids (and the rest Home read). */
   readonly who: People;
+}
+
+/** An issue a merge closed, where Home shows it. */
+export interface Done {
+  readonly repo: string;
+  readonly number: number;
+  readonly title: string;
+  readonly pull: number;
+  /** When the merge closed it, in ms. */
+  readonly at: number;
+}
+
+/** How many of what got done Home shows; past them, "more" (each owner's Tenant shows as many). */
+export const DONE_SHOWN = 3;
+
+/** Of what the owners' Tenants say got done, the newest DONE_SHOWN in repositories the viewer reads, by name. */
+function doneOf(
+  closed: HomeRest.Home["done"]["closed"],
+  names: ReadonlyMap<number, string>,
+): Done[] {
+  return closed
+    .flatMap((c) => {
+      const repo = names.get(c.repository_id);
+      return repo === undefined
+        ? []
+        : [
+            {
+              repo,
+              number: c.issue.number,
+              title: c.issue.title,
+              pull: c.pull_number,
+              at: Date.parse(c.closed_at),
+            },
+          ];
+    })
+    .slice(0, DONE_SHOWN);
 }
 
 /** What the owners' agents stopped on and spent, in the viewer's days: a call to each owner, and their names. */
 function totalsOf(
   s: Services,
   owners: HomeRest.Owners,
+  since: number,
 ): Promise<HomeRest.Home> {
   return s.withSeal(async (on) => {
     for (const id of owners.ids) s.budget.spend(`tenant home ${String(id)}`);
     s.budget.spend("directory owners' names");
-    return HomeRest.home(await s.rest(on), currentZone() ?? null, owners);
+    return HomeRest.home(
+      await s.rest(on),
+      currentZone() ?? null,
+      owners,
+      since,
+    );
   });
 }
 
@@ -97,20 +144,34 @@ function totalsOf(
 export async function readHome(
   s: Services,
   viewer: string | null,
+  back: Back,
 ): Promise<Home> {
   const teams = readsOf(s);
+  const visit = orUnread(visitSince(s));
   const [ready, seen, saying, totals] = await Promise.all([
     orUnread(readReady(s)),
-    orUnread(visitSince(s)),
+    visit,
     // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
     teams.then((t) => agentsSaid(s, t, viewer)),
-    // And beside the words, one call to each owner and their names: what stopped, and what they spent.
-    teams.then((t) =>
+    // And beside the words, once the visit says where "since" is, one call to each owner and their
+    // names: what stopped, what they spent, and what a merge got done since.
+    Promise.all([teams, visit]).then(([t, v]) =>
       t.owners === null
         ? t.unread
           ? UNREAD
           : null
-        : orUnread(totalsOf(s, t.owners)),
+        : orUnread(
+            totalsOf(
+              s,
+              t.owners,
+              sinceWhen(
+                back,
+                v === UNREAD ? undefined : v,
+                currentZone(),
+                Date.now(),
+              ) ?? 0,
+            ),
+          ),
     ),
   ]);
   const told = saying.agents;
@@ -130,6 +191,9 @@ export async function readHome(
         ...new Set([
           ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
           ...lines.flatMap((l) => l.repoId ?? []),
+          ...(totals === null || totals === UNREAD
+            ? []
+            : totals.done.closed.map((c) => c.repository_id)),
         ]),
       ]),
     ),
@@ -150,6 +214,15 @@ export async function readHome(
     readBackTo: saying.readBackTo,
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
+    done:
+      totals === null || totals === UNREAD
+        ? []
+        : doneOf(totals.done.closed, names),
+    doneMore:
+      totals !== null &&
+      totals !== UNREAD &&
+      (totals.done.more ||
+        doneOf(totals.done.closed, names).length < totals.done.closed.length),
     who,
   };
 }

@@ -327,22 +327,38 @@ export async function homeSpend(deps: Deps, timeZone: string | null) {
 }
 
 /**
- * homeStops and homeSpend in one call an owner, each as it answers alone, for githost's own Home.
- * Calls: those of one of them (BOUNDS.home), or one fewer with the `owners` already read.
+ * homeStops and homeSpend in one call an owner, each as it answers alone, and what a merge got done
+ * since `since` (ms; 0 for as far back as it's kept), for githost's own Home. Calls: those of one of
+ * them (BOUNDS.home), or one fewer with the `owners` already read.
  */
 export async function home(
   deps: Deps,
   timeZone: string | null,
   owners?: Owners,
+  since = 0,
 ) {
   const days = daysIn(timeZone);
   const r = await eachOwner(
     deps,
     "home",
     owners ?? (await ownersOf(deps)),
-    (tenantId) => Tenant.home(deps.tenant, { tenantId }, days.bounds),
+    (tenantId) => Tenant.home(deps.tenant, { tenantId }, days.bounds, since),
   );
+  // Each owner's newest the caller may read, newest first over all of them; more where any owner has more.
+  const closed = r.read
+    .flatMap(({ a }) => a.done.closed)
+    .toSorted((x, y) => y.closedAt - x.closedAt);
   return {
+    done: {
+      closed: closed.map((o) => ({
+        repository_id: o.repoId,
+        issue: { number: o.issue, title: o.title },
+        pull_number: o.pull,
+        closed_at: whenOf(o.closedAt),
+      })),
+      more: r.read.some(({ a }) => a.done.more),
+      left_out: r.leftOut,
+    },
     stops: stopsShape(deps.origin, {
       ...r,
       read: r.read.map(({ owner, a }) => ({ owner, a: a.incidents })),

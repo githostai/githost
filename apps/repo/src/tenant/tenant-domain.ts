@@ -102,6 +102,7 @@ import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
@@ -186,6 +187,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
+  ...OutcomesSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -998,6 +1000,8 @@ class TenantDomain extends DurableObject<Env> {
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
+                  // Since when what a merge got done counts: absent, as far back as it's kept.
+                  Number(url.searchParams.get("since") ?? "0") || 0,
                   Date.now(),
                 ),
               )

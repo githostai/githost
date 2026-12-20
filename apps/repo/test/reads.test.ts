@@ -10,6 +10,9 @@ import type { Principal } from "@githost/lib/claims";
 import type * as Reads from "../src/reads/reads.ts";
 import * as Merge from "../src/reads/reads-merge.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import type * as Listing from "../src/tenant/listing/listing.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
+import { declared, rowsOf } from "./rows-of.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { reads } from "@githost/directory/d1";
 import { indexFacts, type RepoFacts } from "@githost/directory/facts";
@@ -27,6 +30,7 @@ import { ACCOUNTS as A, REPOS } from "./fixtures/fixture.ts";
 import { READS_FIXTURES as F } from "./fixtures/reads.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import * as OutcomesOps from "../src/tenant/outcomes/outcomes-ops.ts";
 
 const LOGINS = { person: "mona", org: "kiosk-co", member: "lisa" } as const;
 type Who = keyof typeof LOGINS;
@@ -2144,5 +2148,165 @@ describe("the merge", () => {
     const c = Merge.encodeCursor(p);
     expect(c).not.toBeNull();
     expect([...Merge.decodeCursor(c)]).toEqual([...p]);
+  });
+});
+
+describe("what a merge got done, for Home (githost#218)", () => {
+  beforeEach(buildWorld);
+
+  const now = Date.now();
+  // Two quarter hours: what spent between them is no part of this.
+  const quarter = Math.floor(now / 900_000) * 900_000;
+  const bounds = [quarter - 900_000, quarter].join(",");
+  /** An issue's closing or reopening, as the repository's replication sends it. */
+  const issue = (
+    seq: number,
+    repoId: number,
+    n: number,
+    kind: "issues.closed" | "issues.reopened",
+    payload: Readonly<Record<string, unknown>>,
+    at = now - 60_000 + seq,
+  ): Ingest.StreamEvent => ({
+    type: "feed/event",
+    // Past the stream's repo/created (seq 1).
+    seq: seq + 10,
+    at,
+    repoId,
+    actorId: A.person,
+    actorHome: null,
+    kind,
+    payload,
+    involved: [],
+    subject: { kind: "issue", id: String(n) },
+    title: "Issue " + String(n),
+  });
+  const closed = (
+    seq: number,
+    repoId: number,
+    n: number,
+    pull: number | null,
+  ) =>
+    issue(seq, repoId, n, "issues.closed", {
+      event: "closed",
+      stateReason: "completed",
+      commitOid: null,
+      pull,
+    });
+  const doneFor = async (who: Who, since = 0) =>
+    (
+      (await tenant(
+        A.org,
+        "GET",
+        "/agents/home?at=" + bounds + "&since=" + String(since),
+        await principalSeal(who),
+      )) as Listing.Home
+    ).done;
+  const issues = (d: Listing.Home["done"]) => d.closed.map((o) => o.issue);
+
+  it("holds each issue a merge closed, once, newest first, and lets one opened again go", async () => {
+    const ledger = { kind: "repo", id: REPOS.orgRepo } as const;
+    await deliver(A.org, ledger, [
+      closed(1, REPOS.orgRepo, 1, 5),
+      closed(2, REPOS.orgRepo, 2, 6),
+      // Closed by hand, or as not planned: nothing a merge got done.
+      closed(3, REPOS.orgRepo, 3, null),
+      issue(4, REPOS.orgRepo, 4, "issues.closed", {
+        event: "closed",
+        stateReason: "not_planned",
+        pull: 7,
+      }),
+    ]);
+    // The same closing again, as a replayed batch brings it: still one.
+    await deliver(A.org, ledger, [closed(5, REPOS.orgRepo, 1, 5)]);
+    const d = await doneFor("member");
+    expect(issues(d)).toEqual([2, 1]);
+    expect(d.closed[0]).toMatchObject({
+      repoId: REPOS.orgRepo,
+      pull: 6,
+      title: "Issue 2",
+    });
+    expect(d.more).toBe(false);
+    // Only what closed since the time asked.
+    expect(issues(await doneFor("member", now - 60_000 + 1))).toEqual([2]);
+    // Opened again, it isn't done.
+    await deliver(A.org, ledger, [
+      issue(6, REPOS.orgRepo, 2, "issues.reopened", { event: "reopened" }),
+    ]);
+    expect(issues(await doneFor("member"))).toEqual([1]);
+  });
+
+  it("shows only what the reader may read now, counting toward the shown only those, and says there's more", async () => {
+    const open = 2_000_001;
+    await addRepo(A.org, open, "open-ledger", "public");
+    await deliver(A.org, { kind: "repo", id: open }, [closed(1, open, 9, 20)]);
+    await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
+      closed(1, REPOS.orgRepo, 1, 5),
+      closed(2, REPOS.orgRepo, 2, 6),
+    ]);
+    expect(issues(await doneFor("member"))).toEqual([2, 1, 9]);
+    // Members no longer read the org's private repositories: the newer private closings are gone from
+    // what member sees, titles and all, and the older public one is still there.
+    await tenant(A.org, "PUT", "/reach/base", await principalSeal("person"), {
+      base: null,
+    });
+    const after = await doneFor("member");
+    expect(issues(after)).toEqual([9]);
+    expect(JSON.stringify(after)).not.toContain("Issue 2");
+    // Deleted, a repository's closings leave with it.
+    await deliver(A.org, { kind: "repo", id: open }, [
+      { type: "repo/deleted", seq: 20, at: now, repoId: open },
+    ]);
+    expect(issues(await doneFor("member"))).toEqual([]);
+    // More closed than are shown: three, and "more".
+    await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
+      closed(3, REPOS.orgRepo, 3, 7),
+      closed(4, REPOS.orgRepo, 4, 8),
+    ]);
+    const owner = await doneFor("person");
+    expect(issues(owner)).toEqual([4, 3, 2]);
+    expect(owner.more).toBe(true);
+  });
+
+  it("reads a few rows however many closed in the 9 days, for a member as for the owner", async () => {
+    const home = (who: Who) =>
+      rowsOf(env.TenantDomain.getByName("t" + String(A.org)), async () =>
+        doneFor(who),
+      );
+    const before = {
+      person: await home("person"),
+      member: await home("member"),
+    };
+    // 200 closings, in batches of 100, the most one takes.
+    for (const b of [0, 100])
+      await deliver(
+        A.org,
+        { kind: "repo", id: REPOS.orgRepo },
+        Array.from({ length: 100 }, (_, i) =>
+          closed(b + i + 1, REPOS.orgRepo, b + i + 1, 1000 + b + i),
+        ),
+      );
+    // And the newest six each in a private repository of its own, so the reader is ranked on six.
+    for (let r = 0; r < 6; r++) {
+      const repoId = 2_000_100 + r;
+      await addRepo(A.org, repoId, "ledger-" + String(r), "private");
+      await deliver(A.org, { kind: "repo", id: repoId }, [
+        closed(300 + r, repoId, 1, 2000 + r),
+      ]);
+    }
+    const after = {
+      person: await home("person"),
+      member: await home("member"),
+    };
+    console.log("OUTCOMES ROWS", JSON.stringify({ before, after }));
+    for (const who of ["person", "member"] as const) {
+      // At most SCAN closings and a ranked repository for each, past what the route read before.
+      expect(after[who].read - before[who].read).toBeLessThanOrEqual(
+        OutcomesOps.READ_ROWS,
+      );
+      expect(after[who].written).toBe(0);
+      expect(after[who].read).toBeLessThanOrEqual(
+        declared(TENANT_ROUTES, "GET", "/agents/home").read,
+      );
+    }
   });
 });

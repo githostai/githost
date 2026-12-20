@@ -166,6 +166,8 @@ const TENANT_TABLES: OwnerTables = {
     feed_window: "where that feed starts now",
     mention_asked:
       "derived from that feed: whom an agent mentioned and hasn't heard from, for a day at most",
+    outcomes:
+      "derived from that feed: each issue a merge closed, for Home, kept 9 days",
     feed_replaced:
       "where each ref's history was last taken back, in that feed's own numbering",
     retention_state: "when the next pruning is due",

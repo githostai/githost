@@ -541,6 +541,19 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // What a merge got done (githost#218), newest first, each issue with its repository and pull
+    // request; one in a repository the viewer doesn't read isn't there, title and all.
+    const done = section("done-h");
+    assert.match(
+      html,
+      /id="done-h"[^>]*>Done (?:since you last looked|lately)<\/h2>/,
+    );
+    assert.match(
+      text(done),
+      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9.*Read a header row.*Merged in #11/s,
+    );
+    assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
+    assert.doesNotMatch(html, /Rotate the signing keys/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
     // The words keep the person in charge.

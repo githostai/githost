@@ -1749,14 +1749,20 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/home?at=`: what `incidents` and `spend` answer, in one call. */
+/** `GET /agents/home?at=&since=`: what `incidents` and `spend` answer, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  since: number,
 ): Promise<Listing.Home> {
   return (
-    await callTenant(access, ref, "GET", "/agents/home?at=" + bounds.join(","))
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
+    )
   ).json<Listing.Home>();
 }
 

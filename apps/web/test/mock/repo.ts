@@ -5116,6 +5116,8 @@ const FAILING = new Map<string, number>();
 /**
  * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
  * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
+ * And what a merge got done (githost#218): two of atlas's issues, and one in a repository nobody here
+ * reads, which Home leaves out.
  */
 function agentsHome(url: URL, org: boolean): Response {
   const at = (url.searchParams.get("at") ?? "").split(",").map(Number);
@@ -5123,6 +5125,34 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
+    done: {
+      closed: org
+        ? [
+            {
+              repoId: 999,
+              issue: 4,
+              pull: 5,
+              title: "Rotate the signing keys",
+              closedAt: Date.now() - 600_000,
+            },
+            {
+              repoId: 7,
+              issue: 8,
+              pull: 9,
+              title: "Parse quoted newlines",
+              closedAt: Date.now() - 2 * 3_600_000,
+            },
+            {
+              repoId: 7,
+              issue: 6,
+              pull: 11,
+              title: "Read a header row",
+              closedAt: Date.now() - 26 * 3_600_000,
+            },
+          ]
+        : [],
+      more: false,
+    },
     incidents: {
       incidents: org
         ? [

@@ -19,6 +19,7 @@ import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { ownRowsOf } from "./rows-of.ts";
+import * as OutcomesOps from "../src/tenant/outcomes/outcomes-ops.ts";
 import { testSeal } from "./seal.ts";
 
 const PERSON = 7301;
@@ -930,4 +931,50 @@ it("each stays inside what its route declares, at both sizes and at its cap", ()
   }
   console.log(lines.join("\n"));
   expect(measured.size).toBeGreaterThan(30);
+});
+
+/**
+ * What Home's "what got done" costs a member on many teams (githost#218): the six closings it scans,
+ * each in a repository the member reads through a team, one of them through every team. The part
+ * past what GET /agents/home read before the closings, at 120 teams as at 5.
+ */
+it.fails("GET /agents/home, what got done to a member on many teams, until githost#629", async () => {
+  const added: Rows[] = [];
+  for (const n of SIZES) {
+    await world(n);
+    const as = await signedIn(MEMBER);
+    const now = Date.now();
+    const quarter = now - (now % 900_000);
+    const home = () =>
+      ownRowsOf(stub(), () =>
+        ok(
+          as,
+          "GET",
+          `/agents/home?at=${String(quarter - 900_000)},${String(quarter)}&since=0`,
+        ),
+      );
+    const before = await home();
+    // REPO through each of the n teams; the rest through team 1 alone.
+    await put(
+      `INSERT INTO outcomes (repo_id, issue, pull, title, closed_at) VALUES ${values(
+        ids(0, 6).map((i) => [
+          REPO + Math.min(i, n - 1),
+          i + 1,
+          100 + i,
+          "Issue " + String(i + 1),
+          now - 1000 * (i + 1),
+        ]),
+      )}`,
+    );
+    const after = await home();
+    added.push({
+      read: after.read - before.read,
+      written: after.written - before.written,
+    });
+  }
+  console.log("OUTCOMES ROWS, a member on many teams", JSON.stringify(added));
+  for (const rows of added) {
+    expect(rows.written).toBe(0);
+    expect(rows.read).toBeLessThanOrEqual(OutcomesOps.READ_ROWS);
+  }
 });
