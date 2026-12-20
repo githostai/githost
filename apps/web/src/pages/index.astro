@@ -6,7 +6,7 @@
 // their agents' issues are on; what's ready for them, lib/ready-list.ts's one list, a few and then Show all, never counted; what it costs; and what each
 // agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
-// Opening the page moves nothing: "I'm caught up" at its foot does.
+// "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Blankslate from "../components/Blankslate.astro";
 import Button from "../components/Button.astro";
 import CloneUrl from "../components/CloneUrl.astro";
@@ -23,15 +23,17 @@ import Who from "../components/Who.astro";
 import IdentityMark from "../components/IdentityMark.astro";
 import Layout from "../layouts/Layout.astro";
 import Spend from "../components/home/Spend.astro";
+import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
 import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
+import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, HOME_PULLS, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
 import type { HomeRow } from "../lib/home/row";
 import type { Listed as ReadyEntry } from "../lib/reviews/read";
-import { accountPath, agentShown, issuePath, ownerObvious, plural, projectsPath, pullPath, pullsPath, refName, repoPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, ownerObvious, plural, projectsPath, pullPath, pullsPath, refName, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 import { leftOut } from "../lib/reviews/read";
 
@@ -58,10 +60,18 @@ const itemHref = (e: ReadyEntry) => (e.pull !== null ? pullPath(home.repoOf(e.re
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
 
-// Since you last looked: the person's own marker (FEED_MARK), kept in their Inbox so a phone and a
-// laptop share one place; undefined when never set. With none, the page is simply where things stand.
+// Since you last looked: the start of their visit before this one, kept in their Inbox so a phone and
+// a laptop share it (githost#157). With none, the page is simply where things stand. Or further back,
+// in one press: ?since=today or week (lib/home/back.ts).
 const seenRead = home.seen !== UNREAD;
-const seen = home.seen === UNREAD ? undefined : home.seen;
+const far = backOf(Astro.url.searchParams.get("since"));
+const lastVisit = home.seen === UNREAD ? undefined : home.seen;
+const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
+const views = [
+  { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
+  { label: "Today", href: "/?since=today", current: far === "today" },
+  { label: "Last 7 days", href: "/?since=week", current: far === "week" },
+];
 const since = (at: number) => seen === undefined || at > seen;
 
 /** An agent's session beside its name, quietly, where it's worth saying: why it stopped (as /agents says it), or waiting for its limit. */
@@ -108,9 +118,6 @@ const hourAgo = Date.now() - HOUR;
 const news = seen !== undefined ? active : active.filter((r) => r.said.at > hourAgo);
 const newsMore = othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo);
 const newsWords = news.length > 0 ? `${newsMore ? "more than " : ""}${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
-// What "I'm caught up" moves the marker to: the newest words this page read. Not offered when some
-// couldn't be read: it would pass over what the page never showed.
-const newest = Math.max(0, ...agentRows.map((r) => r.said?.at ?? 0));
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
@@ -138,13 +145,14 @@ const filling = totals?.stops.filling ?? [];
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
-    {!firstRun && (seen !== undefined || newsWords !== "") && (
+    {!firstRun && (newsWords !== "" || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
         {seen !== undefined
-          ? <>Since you last looked, <Time at={seen} format="words" />{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
+          ? <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
           : <>In the last hour, {newsWords}.</>}
       </p>
     )}
+    {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what has stopped, or what your agents spent" />}
     {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories’ default branches pass" />}
@@ -263,7 +271,7 @@ const filling = totals?.stops.filling ?? [];
       {totals !== null && <Spend spend={totals.spend} />}
 
       <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said since" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
+        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
         {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
         {shown.length > 0 ? (
           <ul class="sheet">
@@ -283,7 +291,7 @@ const filling = totals?.stops.filling ?? [];
             ); })}
           </ul>
         ) : home.agentsUnread ? null : anyAgents ? (
-          <p class="hm-empty ink-links">{seen !== undefined ? "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
+          <p class="hm-empty ink-links">{seen !== undefined ? far === "today" ? "Nothing from your agents yet today." : far === "week" ? "Nothing from your agents in the last 7 days." : "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
         ) : (
           <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
         )}
@@ -292,14 +300,6 @@ const filling = totals?.stops.filling ?? [];
 
       </div>
       </div>
-
-      {me !== null && seenRead && !home.agentsUnread && newest > 0 && (
-        <form method="post" action="/seen" class="hm-caught">
-          <input type="hidden" name="at" value={String(newest)} />
-          <button class="btn" type="submit">I'm caught up</button>
-          <span class="hm-caught-note">Next time, this page starts from here. Looking around doesn't move it.</span>
-        </form>
-      )}
     </>
   )}
   </div>
@@ -358,7 +358,5 @@ const filling = totals?.stops.filling ?? [];
   .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .hm-caught { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); }
-  .hm-caught-note { font-size: var(--text-sm); color: var(--fg-muted); }
   .flash { margin: 0; }
 </style>

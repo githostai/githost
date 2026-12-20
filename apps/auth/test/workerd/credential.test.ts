@@ -424,7 +424,7 @@ describe("verify through the service scope", () => {
     expect(await response.json<unknown>()).toEqual(Credential.BAD_CREDENTIALS);
   });
 
-  // A-615, end to end: git caches the seal verify answers and charges each later request on it
+  // End to end: git caches the seal verify answers and charges each later request on it
   // through POST /service/rate/charge. auth opens that seal, so it must be addressed to auth.
   // git's verify asks for ["repo", "auth"] (apps/git/src/deps.ts); a seal for repo alone is
   // refused 401, which git reads as a credential that no longer stands. That was main at

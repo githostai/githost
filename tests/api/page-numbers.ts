@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Counting pages, as GitHub's scripts do (`page=1`, `page=2`, until one comes back empty): on every
 // list that takes a number, the same items in the same order as following Link, however the list is
-// kept. Past what a list counts, and on one that can't, a refusal that says to follow Link, since a
+// kept, and the same again for a client that takes the next number from Link, as go-github does. Past what a list counts, and on one that can't, a refusal that says to follow Link, since a
 // short answer would read as the end.
 //   node tests/api/page-numbers.ts --serve     (its own serve:system on a free port)
 import { execFile } from "node:child_process";
@@ -194,6 +194,35 @@ async function main(system: System): Promise<void> {
     return all;
   };
 
+  /**
+   * go-github's NextPage, as its populatePageValues reads it: a link with a `cursor` sets none, and
+   * one with no `page` reads as no next page. Its users ask `page=NextPage` until it's 0.
+   */
+  const nextPageOf = (link: string | null): number => {
+    const next = /<([^>]+)>; rel="next"/.exec(link ?? "")?.[1];
+    if (next === undefined) return 0;
+    const q = new URL(next).searchParams;
+    if ((q.get("cursor") ?? "") !== "") return 0;
+    return Number(q.get("page") ?? "0");
+  };
+  const counted = async (who: Account, path: string): Promise<string[]> => {
+    const all: string[] = [];
+    const q = path.includes("?") ? "&" : "?";
+    let n = 1;
+    for (let asked = 0; asked < 40; asked++) {
+      const r = await send(
+        who,
+        "GET",
+        `${path}${q}per_page=2&page=${String(n)}`,
+      );
+      expect(r.status === 200, `GET ${path} → ${String(r.status)}: ${r.text}`);
+      all.push(...itemsIn(r.json).map(keyOf));
+      n = nextPageOf(r.link);
+      if (n === 0) return all;
+    }
+    throw new Error(`${path}: 40 pages and still a next`);
+  };
+
   const LISTS: readonly (readonly [Account, string, number])[] = [
     [pia, `${R}/issues?state=all`, 6],
     [pia, `${R}/issues?state=all&sort=updated&direction=asc`, 6],
@@ -230,6 +259,11 @@ async function main(system: System): Promise<void> {
           JSON.stringify(byNumber) === JSON.stringify(byLink),
           `by number ${byNumber.join(" ")}; by Link ${byLink.join(" ")}`,
         );
+        const byNextPage = await counted(who, path);
+        expect(
+          JSON.stringify(byNextPage) === JSON.stringify(byLink),
+          `by NextPage ${byNextPage.join(" ")}; by Link ${byLink.join(" ")}`,
+        );
         expect(
           new Set(byNumber).size === byNumber.length,
           `repeats: ${byNumber.join(" ")}`,
@@ -255,6 +289,44 @@ async function main(system: System): Promise<void> {
       "page 2's next isn't page 3",
     );
   });
+
+  await check(
+    "a number changed beside its cursor changes only the next number",
+    async () => {
+      const first = await send(pia, "GET", `${R}/issues?state=all&per_page=2`);
+      const next = new URL(
+        must(/<([^>]+)>; rel="next"/.exec(first.link ?? "")?.[1], "a next"),
+      );
+      expect(
+        next.searchParams.get("page") === "2" && next.searchParams.has("after"),
+        `next: ${next.href}`,
+      );
+      const second = await send(pia, "GET", next.href);
+      next.searchParams.set("page", "7");
+      const changed = await send(pia, "GET", next.href);
+      expect(
+        JSON.stringify(changed.json) === JSON.stringify(second.json),
+        "other items",
+      );
+      expect(
+        nextPageOf(second.link) === 3 && nextPageOf(changed.link) === 8,
+        `next: ${second.link ?? ""}; ${changed.link ?? ""}`,
+      );
+    },
+  );
+
+  await check(
+    "a list that can't count refuses the number its own next link gives, alone",
+    async () => {
+      const path = `${said}/timeline?per_page=2`;
+      const first = await send(pia, "GET", path);
+      const n = nextPageOf(first.link);
+      expect(n === 2, `next: ${first.link ?? ""}`);
+      const r = await send(pia, "GET", `${path}&page=${String(n)}`);
+      expect(r.status === 422, `page=${String(n)} → ${String(r.status)}`);
+      expect((await linked(pia, path)).length > 2, "followed by its link");
+    },
+  );
 
   await check(
     "a number too deep, or on a list that can't count, is refused and says what to do",

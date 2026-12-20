@@ -27,6 +27,7 @@ use gix::objs::Kind;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub type Res<T> = Result<T, String>;
 
@@ -69,6 +70,9 @@ pub struct Ctx<'a> {
     /// Seconds since the epoch, for the commit.
     pub now: i64,
     pub limits: Limits,
+    /// Until when a refusal that names a wait ("ask again in 2 s") is waited out and asked again.
+    /// One for all the session's repositories, so many of them can't add up.
+    pub until: Instant,
 }
 
 /// What happened to one repository.
@@ -401,17 +405,21 @@ fn keep_inner(
     k.url = Some(url.clone());
     k.result = "failed";
 
-    let advertised = match advertise(http, &url, ctx) {
+    let advertised = match patiently(ctx.until, || advertise(http, &url, ctx)) {
         Ok(a) => a,
         // Not this agent's to write (read only in its grant, or not at all): its work stays on
         // disk, and a person can save it by hand. githost's refusal is the authority.
-        Err((Some(403 | 404), why)) => {
+        Err(Refused {
+            status: Some(403 | 404),
+            why,
+            ..
+        }) => {
             k.result = "skipped";
             return Err(format!(
                 "githost won't take a push to {url} from this agent ({why}): its work there is left on disk, for a person to save"
             ));
         }
-        Err((_, why)) => return Err(format!("githost refused reading {url}'s refs: {why}")),
+        Err(r) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
     };
     let haves: Vec<ObjectId> = advertised
         .iter()
@@ -609,7 +617,9 @@ fn keep_inner(
     let (p, _) = pack(&objects)?;
     // Refused (too big for githost, a write fault, githost away): the same commits go into a
     // bundle in the folder, which is saved with it, so they're in one file someone can fetch from.
-    if let Err(why) = push(http, &url, ctx, &refname, target, &p) {
+    if let Err(Refused { why, .. }) =
+        patiently(ctx.until, || push(http, &url, ctx, &refname, target, &p))
+    {
         let name = file_name(&format!(
             "{}-{}",
             branch.rsplit('/').next().unwrap_or(&branch),
@@ -693,17 +703,75 @@ fn pkt_lines(mut b: &[u8]) -> Res<Vec<Vec<u8>>> {
 /// ("stopped", "not in the grant"), which a bare status hides.
 type Response = ureq::http::Response<ureq::Body>;
 /// A refusal: githost's status when it answered one, and why.
-type Refused = (Option<u16>, String);
+struct Refused {
+    status: Option<u16>,
+    why: String,
+    /// How long githost said to wait before asking again, when it did: it took nothing, and may
+    /// shortly (a deploy changing over, too many requests).
+    again_in: Option<Duration>,
+}
+
+/// No answer worth asking again for: a broken connection, or one that can't be read.
+fn broken(why: impl std::fmt::Display) -> Refused {
+    Refused {
+        status: None,
+        why: why.to_string(),
+        again_in: None,
+    }
+}
+
+/// `ask`, again after each wait githost names, until `until`. The last refusal stands.
+fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Refused>) -> Result<T, Refused> {
+    loop {
+        match ask() {
+            Err(Refused {
+                again_in: Some(wait),
+                ..
+            // Against the time left, never added to the clock: an answer may name any number.
+            }) if wait.max(AGAIN_AT_LEAST) < until.saturating_duration_since(Instant::now()) => {
+                std::thread::sleep(wait.max(AGAIN_AT_LEAST));
+            }
+            answer => return answer,
+        }
+    }
+}
+
+/// The least wait between two tries, whatever githost says.
+const AGAIN_AT_LEAST: Duration = Duration::from_secs(1);
+
+/// The wait a push's report names. git reads only the status of a push's answer, so githost puts a
+/// refusal in the report, under a 200: "unpack githost: <why>; push again in 2 s" (the git front's
+/// toldInReport).
+fn push_again_in(report: &[String]) -> Option<Duration> {
+    let said = report.iter().find_map(|l| l.strip_prefix("unpack "))?;
+    let (_, wait) = said.rsplit_once("; push again in ")?;
+    wait.strip_suffix(" s")?
+        .parse()
+        .ok()
+        .map(Duration::from_secs)
+}
+
 fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
     let mut r = match r {
         Ok(r) => r,
-        Err(ureq::Error::StatusCode(s)) => return Err((Some(s), format!("http status {s}"))),
-        Err(x) => return Err((None, x.to_string())),
+        Err(ureq::Error::StatusCode(s)) => {
+            return Err(Refused {
+                status: Some(s),
+                why: format!("http status {s}"),
+                again_in: None,
+            });
+        }
+        Err(x) => return Err(broken(x)),
     };
     let status = r.status().as_u16();
     if status < 400 {
         return Ok(r);
     }
+    let again_in = r
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+        .map(Duration::from_secs);
     let body = r.body_mut().read_to_string().unwrap_or_default();
     let why: String = body
         .lines()
@@ -713,14 +781,15 @@ fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
         .chars()
         .take(200)
         .collect();
-    Err((
-        Some(status),
-        if why.is_empty() {
+    Err(Refused {
+        status: Some(status),
+        why: if why.is_empty() {
             format!("http status {status}")
         } else {
             format!("http status {status}: {why}")
         },
-    ))
+        again_in,
+    })
 }
 
 fn advertise(http: &ureq::Agent, url: &str, ctx: &Ctx) -> Result<Vec<(String, ObjectId)>, Refused> {
@@ -730,9 +799,9 @@ fn advertise(http: &ureq::Agent, url: &str, ctx: &Ctx) -> Result<Vec<(String, Ob
     r.body_mut()
         .as_reader()
         .read_to_end(&mut body)
-        .map_err(|x| (None, x.to_string()))?;
+        .map_err(broken)?;
     let mut out = Vec::new();
-    for l in pkt_lines(&body).map_err(|x| (None, x))? {
+    for l in pkt_lines(&body).map_err(broken)? {
         if l.starts_with(b"#") || l.len() < 40 {
             continue;
         }
@@ -759,7 +828,7 @@ fn push(
     refname: &str,
     new: ObjectId,
     pack: &[u8],
-) -> Res<()> {
+) -> Result<(), Refused> {
     let zero = "0".repeat(40);
     let mut body = githost_wire::pkt(
         format!("{zero} {new} {refname}\0report-status agent=githostd/0.1\n").as_bytes(),
@@ -772,10 +841,16 @@ fn push(
             .header("Content-Type", "application/x-git-receive-pack-request")
             .send(&body[..]),
     )
-    .map_err(|(_, why)| format!("githost refused the push to {url}: {why}"))?;
+    .map_err(|r| Refused {
+        why: format!("githost refused the push to {url}: {}", r.why),
+        ..r
+    })?;
     let mut out = Vec::new();
-    r.body_mut().as_reader().read_to_end(&mut out).map_err(e)?;
-    let lines = pkt_lines(&out)?;
+    r.body_mut()
+        .as_reader()
+        .read_to_end(&mut out)
+        .map_err(broken)?;
+    let lines = pkt_lines(&out).map_err(broken)?;
     let text: Vec<String> = lines
         .iter()
         .map(|l| String::from_utf8_lossy(l).trim_end().to_string())
@@ -783,10 +858,11 @@ fn push(
     if text.iter().any(|l| l == "unpack ok") && text.iter().any(|l| l == &format!("ok {refname}")) {
         Ok(())
     } else {
-        Err(format!(
-            "githost didn't take the push to {url}: {}",
-            text.join("; ")
-        ))
+        Err(Refused {
+            status: None,
+            why: format!("githost didn't take the push to {url}: {}", text.join("; ")),
+            again_in: push_again_in(&text),
+        })
     }
 }
 

@@ -1,4 +1,4 @@
-// A Container job's life in EngineDomain (rev-engine's E2): recorded in the Domain's storage when
+// A Container job's life in EngineDomain: recorded in the Domain's storage when
 // repo starts it, launched on the engine (main.rs `x-githost-job`, jobs.rs), and collected by short
 // polls from the Domain's alarm until it ends, is lost, or passes repo's deadline; then reported on
 // githost-pack-jobs and forgotten. A held call would carry the job only while the Domain stays in

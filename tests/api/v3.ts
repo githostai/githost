@@ -508,7 +508,7 @@ export async function v3Checks(t: Helpers) {
       );
       expect(
         /rel="next"/.test(first.headers.link ?? "") &&
-          /cursor=/.test(first.headers.link!),
+          /[?&]after=[^>]*&page=2>/.test(first.headers.link!),
         `link ${first.headers.link}`,
       );
       const firstRepo = must(first.data[0], "page 1's first repository");

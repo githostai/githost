@@ -2,21 +2,21 @@
 // seal), carried to the repository's RepoDomain and R2. Objects go to R2 from here, never through
 // the Domain; the Domain answers who may, where each goes, and what's staged.
 //
-// - `POST …` {manifest}, at most 4 MiB (B-6) → 201 {id}: the directory, RepoDomain. 2 subrequests.
+// - `POST …` {manifest}, at most 4 MiB → 201 {id}: the directory, RepoDomain. 2 subrequests.
 // - `POST …/publish` → {visibility}: the directory, RepoDomain. 2.
 // - `DELETE …/:id`, `POST …/:id/commit` → the directory, RepoDomain (the commit's one Tenant call is
 //   the Domain's). 2.
-// - `POST …/:id/tables/:table` {columns, rows}, at most 2 × PAGE_BYTES (B-7) → {staged}: 2.
+// - `POST …/:id/tables/:table` {columns, rows}, at most 2 × PAGE_BYTES → {staged}: 2.
 // - `POST …/:id/keys/:part` {rows}, at most 2 × PAGE_BYTES → {restored, skipped, dropped}: the directory,
 //   RepoDomain (its directory read and the keys object are the Domain's, export-keys.ts). 2.
-// - `PUT …/:id/object?path=`, at most PART with a Content-Length (B-8) → {path, size}: the directory,
+// - `PUT …/:id/object?path=`, at most PART with a Content-Length → {path, size}: the directory,
 //   RepoDomain (its key), R2's put, RepoDomain (its size). 4. A segment of the event log (`{key}/events/`,
 //   at most SEGMENT_BYTES) is rewritten here first, its ids this instance's (restore-segment.ts): its key
 //   and the accounts it names asked of RepoDomain instead (POST …/:id/segment), so still 4.
 // - `POST …/:id/uploads?path=` → 201 {upload, partSize}: the directory, RepoDomain. 2.
-// - `PUT …/:id/uploads/:upload/parts/:n` (B-9) → {partNumber, etag}: the directory, RepoDomain (the
+// - `PUT …/:id/uploads/:upload/parts/:n` → {partNumber, etag}: the directory, RepoDomain (the
 //   upload, 404 when this restore didn't start it), R2's uploadPart. 3.
-// - `POST …/:id/uploads/:upload/complete` {parts} (B-10) → {path, size}: the directory, RepoDomain. 2.
+// - `POST …/:id/uploads/:upload/complete` {parts} → {path, size}: the directory, RepoDomain. 2.
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -36,7 +36,7 @@ import { EXPORTED } from "./export-tables.ts";
 import { GHOST_ID } from "./restore-remap.ts";
 import * as RestoreSegment from "./restore-segment.ts";
 
-/** The most a manifest may be (B-6). */
+/** The most a manifest may be. */
 const MANIFEST_BYTES = 4 << 20;
 /** The most a part's number may be (R2's and S3's). */
 const MAX_PARTS = 10_000;
