@@ -18,8 +18,15 @@
 //
 // Only the engine sees the pair in the clear: it opens what githost gives (KEYS_PRIVATE_KEYS) and seals what goes
 // back (KEYS_PUBLIC_KEYS). Each route is one call to githost (api: auth's standing, then the person's keys object),
-// and a PUT two: a renewal first, which says whose secret it is to seal to, and whether it was set anew meanwhile.
-// Nothing here logs a body, and no answer but GET's and a reseed's carries the pair.
+// and a PUT two of its four: a renewal first, which says whose secret it is to seal to, whether it was set anew
+// meanwhile, and what's kept now. Nothing here logs a body, and no answer but GET's and a reseed's carries the pair.
+//
+// THE ACCOUNT. A login is replaced only by the same Claude account's. Which account a pair signs in to is asked of
+// Claude's API (accountOf), and kept beside the pair inside the box: {claudeAiOauth, account}. The person's own
+// secret has none, so GET learns it once it has answered, and a PUT that finds none asks for the kept pair's too.
+// With neither known, the first live pair is kept and its account is the one from then on. The call and its answer
+// are Claude Code 2.1.348's own, seen with a made-up sign-in and a stand-in server. The real API hasn't been seen
+// to answer it here.
 import { HttpError } from "@githost/lib/http-error";
 import { canSeal, openBox, sealBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
@@ -32,6 +39,32 @@ const LOGIN_NAME = "REMOTE_CONTROL_CREDENTIALS_JSON";
 
 /** A PUT's body, at most: a pair is a few hundred bytes. */
 const MAX_PAIR = 16_384;
+
+/** The latest a refreshed pair may say it expires, from now: one that said years would keep out every later refresh. */
+const MAX_AHEAD_MS = 24 * 3_600_000;
+
+/** How long Claude's API is waited for when it's asked whose pair this is. */
+const ACCOUNT_WITHIN_MS = 5_000;
+
+/** The scope a sign-in needs to be asked whose it is. Claude Code asks for it as a person signs in. */
+const PROFILE = "user:profile";
+
+/** A token as a header can carry it. */
+const TOKEN = /^[\x21-\x7e]+$/;
+
+/** Whose pair it is, as Claude's API says: an account's id, or why there's none. */
+type Account =
+  | { readonly is: string }
+  /** 401: it doesn't take the pair: expired, revoked, or never one. */
+  | "refused"
+  /** 403: the pair may not ask (one without PROFILE, for instance), or every call is turned away. */
+  | "forbidden"
+  /** 400: the token is no token, or the call isn't one it takes any more. The kept pair tells which. */
+  | "bad"
+  /** It didn't answer, or not now. */
+  | "away"
+  /** It answered something this doesn't read. */
+  | "unread";
 
 /** `claudeAiOauth` as Claude Code keeps it in `.credentials.json`: the fields the store reads, and the rest as they are. */
 interface LoginPair {
@@ -46,6 +79,8 @@ interface LoginEgress {
   readonly of: AgentGithost.Of;
   readonly boot: string;
   readonly githost: AgentGithost.Githost;
+  /** Work that goes on after the answer: learning whose pair it gave. */
+  readonly afterwards: (work: Promise<unknown>) => void;
 }
 
 /** `claudeAiOauth`, read with care; undefined for anything else. */
@@ -56,7 +91,7 @@ function pairOf(v: unknown): LoginPair | undefined {
   const expiresAt: unknown = Reflect.get(v, "expiresAt");
   if (
     typeof accessToken !== "string" ||
-    accessToken === "" ||
+    !TOKEN.test(accessToken) ||
     typeof refreshToken !== "string" ||
     refreshToken === "" ||
     typeof expiresAt !== "number" ||
@@ -72,8 +107,14 @@ function pairOf(v: unknown): LoginPair | undefined {
   };
 }
 
-/** The pair in a secret's text: `.credentials.json` whole, or its `claudeAiOauth` alone. */
-function pairIn(text: string): LoginPair | undefined {
+/** A kept login: the pair, and the Claude account it's known to sign in to. */
+interface KeptLogin {
+  readonly pair: LoginPair;
+  readonly account: string | undefined;
+}
+
+/** A secret's text: `.credentials.json` whole, or its `claudeAiOauth` alone, with the account kept beside it. */
+function keptIn(text: string): KeptLogin | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -81,7 +122,15 @@ function pairIn(text: string): LoginPair | undefined {
     return undefined;
   }
   const inner: unknown = Reflect.get(Object(parsed), "claudeAiOauth");
-  return pairOf(inner === undefined ? parsed : inner);
+  const pair = pairOf(inner === undefined ? parsed : inner);
+  const account: unknown = Reflect.get(Object(parsed), "account");
+  return pair === undefined
+    ? undefined
+    : {
+        pair,
+        account:
+          typeof account === "string" && account !== "" ? account : undefined,
+      };
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -139,16 +188,14 @@ const personOf = (answer: unknown): number => {
   return id;
 };
 
-/** The login githost gave, opened: the pair, for githostd's `.credentials.json`. */
-async function opened(
+/** The login in githost's answer, opened. */
+async function keptOf(
   egress: LoginEgress,
   answer: unknown,
-): Promise<{ claudeAiOauth: LoginPair; generation: number }> {
+): Promise<KeptLogin> {
   const box = part(answer, "box");
-  const generation = part(answer, "generation");
   const open = egress.githost.keys.open;
-  if (typeof box !== "string" || typeof generation !== "number")
-    throw away("githost's answer has no login");
+  if (typeof box !== "string") throw away("githost's answer has no login");
   if (open === undefined || open === "")
     throw away("This githost can't open a codespace secret");
   const text = await openBox(
@@ -156,9 +203,200 @@ async function opened(
     AgentGithost.secretContext(personOf(answer), LOGIN_NAME),
     box,
   );
-  const pair = text === undefined ? undefined : pairIn(text);
-  if (pair === undefined) throw away("The kept login isn't a claude.ai login");
+  const kept = text === undefined ? undefined : keptIn(text);
+  if (kept === undefined) throw away("The kept login isn't a claude.ai login");
+  return kept;
+}
+
+/** The login githost gave, opened: for githostd's `.credentials.json`, so never its account. */
+async function opened(
+  egress: LoginEgress,
+  answer: unknown,
+): Promise<{ claudeAiOauth: LoginPair; generation: number }> {
+  const generation = part(answer, "generation");
+  if (typeof generation !== "number")
+    throw away("githost's answer has no login");
+  const { pair } = await keptOf(egress, answer);
   return { claudeAiOauth: pair, generation };
+}
+
+/** Which Claude account `pair` signs in to. Asked as Claude Code asks it. Never throws. One call. */
+async function accountOf(
+  githost: AgentGithost.Githost,
+  pair: LoginPair,
+): Promise<Account> {
+  if (!AgentGithost.maySend(githost, pair.accessToken)) return "unread";
+  try {
+    const response = await githost.send(
+      new Request(githost.claudeApi + "/api/oauth/profile", {
+        headers: {
+          authorization: "Bearer " + pair.accessToken,
+          "content-type": "application/json",
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(ACCOUNT_WITHIN_MS),
+      }),
+    );
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      switch (response.status) {
+        case 400:
+          return "bad";
+        case 401:
+          return "refused";
+        case 403:
+          return "forbidden";
+        case 429:
+          return "away";
+        default:
+          return response.status >= 500 ? "away" : "unread";
+      }
+    }
+    const text = await response.text();
+    let said: unknown;
+    try {
+      said = JSON.parse(text);
+    } catch {
+      return "unread";
+    }
+    const id = part(part(said, "account"), "uuid");
+    return typeof id === "string" && id !== "" ? { is: id } : "unread";
+  } catch {
+    return "away";
+  }
+}
+
+/**
+ * Logged when Claude's API doesn't say whose a sign-in is, for a reason that isn't the pair's own: it answers a way
+ * this doesn't read, and accounts aren't compared until it's read again; or the sign-in may not ask.
+ */
+function unsaid(of: AgentGithost.Of, said: Account): void {
+  if (typeof said === "object" || said === "refused" || said === "away") return;
+  console.error(
+    JSON.stringify({
+      event: "claude-login-account",
+      message:
+        said === "forbidden"
+          ? "Claude's API won't say which account a sign-in is: 403, as for one without " +
+            PROFILE
+          : "Claude's API didn't say which account a sign-in is, in the way Claude Code 2.1.348 reads it",
+      said,
+      agentId: of.agentId,
+    }),
+  );
+}
+
+/** Logged when Claude's API turns away the kept pair's call too: accounts aren't compared until it answers again. */
+function turnedAway(of: AgentGithost.Of): void {
+  console.error(
+    JSON.stringify({
+      event: "claude-login-turned-away",
+      message:
+        "Claude's API turns away the calls that ask which account a sign-in is, the kept one's too",
+      agentId: of.agentId,
+    }),
+  );
+}
+
+/** Whether a pair says it may ask whose it is. */
+function mayAsk(pair: LoginPair): boolean {
+  const scopes = pair["scopes"];
+  return Array.isArray(scopes) && scopes.includes(PROFILE);
+}
+
+/**
+ * What to do with a refreshed pair, given what's kept: keep it, and the account to keep beside it; or don't. Throws
+ * while Claude's API is away, for githostd to try again. At most two calls.
+ */
+async function judged(
+  egress: LoginEgress,
+  kept: KeptLogin,
+  pair: LoginPair,
+): Promise<{ readonly account: string | undefined } | undefined> {
+  const { githost, of } = egress;
+  const asks = async (p: LoginPair): Promise<Exclude<Account, "away">> => {
+    const said = await accountOf(githost, p);
+    if (said === "away")
+      throw away("Claude's API didn't say whose login it is");
+    return said;
+  };
+  const said = await asks(pair);
+  unsaid(of, said);
+  if (said === "refused") return undefined;
+  if (said === "forbidden") {
+    // One that never could ask. Not once the account is known: that sign-in could.
+    if (kept.account === undefined && !mayAsk(kept.pair))
+      return { account: undefined };
+    // Claude's API may be turning every call away, whoever's pair it carries. The kept pair tells which.
+    const before = await asks(kept.pair);
+    if (before !== "forbidden" && before !== "unread") return undefined;
+    turnedAway(of);
+    return { account: kept.account };
+  }
+  if (said === "unread") return { account: kept.account };
+  if (said === "bad") {
+    // A call that still works for the kept pair, if only to refuse it, says it's the new token that's bad.
+    const before = await asks(kept.pair);
+    return before === "bad" || before === "unread"
+      ? { account: kept.account }
+      : undefined;
+  }
+  let { account } = kept;
+  if (account === undefined) {
+    const before = await asks(kept.pair);
+    if (typeof before === "object") account = before.is;
+  }
+  return account === undefined || account === said.is
+    ? { account: said.is }
+    : undefined;
+}
+
+/** Put a pair back into the person's secret, with its account when that's known. githost's answer. One call. */
+async function putBack(
+  egress: LoginEgress,
+  personId: number,
+  generation: number,
+  { pair, account }: KeptLogin,
+  noting = false,
+): Promise<unknown> {
+  const expiresAt = Math.min(pair.expiresAt, Date.now() + MAX_AHEAD_MS);
+  return await asked(egress, "PUT", "/api/runner/claude-login", {
+    generation,
+    box: await sealBox(
+      egress.githost.keys.seal,
+      AgentGithost.secretContext(personId, LOGIN_NAME),
+      JSON.stringify({
+        claudeAiOauth: { ...pair, expiresAt },
+        ...(account === undefined ? {} : { account }),
+      }),
+    ),
+    expiresAt,
+    ...(noting ? { noting } : {}),
+  });
+}
+
+/**
+ * After a login is given: which account it is, kept beside it, when that isn't known yet. Two calls. A refresh kept
+ * meanwhile expires later, so this never goes over it, and a login set anew meanwhile is left for githostd's next
+ * call to be given (`noting`). What it can't learn, a PUT asks again.
+ */
+async function learn(
+  egress: LoginEgress,
+  answer: unknown,
+  generation: number,
+): Promise<void> {
+  const { pair, account } = await keptOf(egress, answer);
+  if (account !== undefined || !canSeal(egress.githost.keys.seal)) return;
+  const said = await accountOf(egress.githost, pair);
+  unsaid(egress.of, said);
+  if (typeof said !== "object") return;
+  await putBack(
+    egress,
+    personOf(answer),
+    generation,
+    { pair, account: said.is },
+    true,
+  );
 }
 
 /** A lease call's answer, for the container (runner-box's #116 reads exactly these). */
@@ -217,7 +455,14 @@ async function login(
       const kind = part(answer, "kind");
       if (kind === "held") return json({ until: part(answer, "until") }, 409);
       if (kind !== "given") return notHere();
-      return json(await opened(egress, answer));
+      const given = await opened(egress, answer);
+      // After the answer, so a start never waits for Claude's API, nor fails with it.
+      egress.afterwards(
+        learn(egress, answer, given.generation).catch((error: unknown) => {
+          console.error("agent-login: learn", of.agentId, error);
+        }),
+      );
+      return json(given);
     }
     case "PUT /claude-login": {
       const body = await bodyOf(request);
@@ -230,25 +475,24 @@ async function login(
         });
       if (!canSeal(githost.keys.seal))
         throw away("This githost can't keep a refreshed login");
-      // A renewal first: whose secret it is, and whether it was set anew meanwhile (then the new one, not this).
+      // A renewal first: whose secret it is, what it holds, and whether it was set anew meanwhile (then the new one,
+      // not this).
       const renewed = await asked(
         egress,
         "POST",
         "/api/runner/claude-login/lease",
-        { generation },
+        { generation, read: true },
       );
       if (part(renewed, "kind") !== "held")
         return await heldAnswer(egress, renewed, true);
+      const kept = await keptOf(egress, renewed);
+      const keep = await judged(egress, kept, pair);
+      if (keep === undefined) return json({ kept: false });
       return await heldAnswer(
         egress,
-        await asked(egress, "PUT", "/api/runner/claude-login", {
-          generation,
-          box: await sealBox(
-            githost.keys.seal,
-            AgentGithost.secretContext(personOf(renewed), LOGIN_NAME),
-            JSON.stringify({ claudeAiOauth: pair }),
-          ),
-          expiresAt: pair.expiresAt,
+        await putBack(egress, personOf(renewed), generation, {
+          pair,
+          account: keep.account,
         }),
         true,
       );

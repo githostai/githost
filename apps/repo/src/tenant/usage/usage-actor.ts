@@ -32,6 +32,8 @@ const usagePolicies: Queue.Policies<UsageMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the change that crossed the level, which happens once: lost, the payer's people never hear that they are near or past it. A failed send throws, and the drain tries it again; auth keeps one notice per key.",
     cost: 1,
+    // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 1 written past the floor.
+    rows: { read: 20, written: 4 },
   },
 };
 

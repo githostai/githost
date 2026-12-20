@@ -130,11 +130,6 @@
       "written": 24,
       "why": "measured 32 R / 20 W a use in the api suite, over its ceiling of 31 / 41 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
-    "TenantDomain message reach/logins": {
-      "read": 51,
-      "written": 15,
-      "why": "measured 42 R / 4 W a use in the api suite, over its ceiling of 18 R (2026-12-20), and 12 W in the git suite where it queues the audit log's day check, within its ceiling: fix the use, or raise its ceiling with the case"
-    },
     "TenantDomain message views/deliver": {
       "read": 156,
       "written": 41,

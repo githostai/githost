@@ -46,8 +46,8 @@ const actOf = (t: Trouble) =>
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
 /**
- * One trouble is the page's opening line word for word: its entry says the rest, its title only to a
- * screen reader, and its act is the page's one loud button. Where several are wrong none is loud, since
+ * One trouble is the page's opening line word for word, and its entry keeps its own title, so it reads
+ * on its own and a screen reader moving by entry hears what it is. Its act is the page's one loud button. Where several are wrong none is loud, since
  * making one loud would rank them and the opening line doesn't.
  */
 const alone = troubles.length + failing.length === 1 && more === 0;
@@ -61,7 +61,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
         <li class="tr-one">
           <span class="tr-tile"><Icon name="x-circle" /></span>
           <div class="tr-main">
-            <h3 class:list={[alone && "sr-only"]}>{failingTitle(f)}</h3>
+            <h3>{failingTitle(f)}</h3>
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
@@ -83,7 +83,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
           <li class="tr-one">
             <span class:list={["tr-tile", t.act === null && "quiet"]}><Icon name={t.act === null ? "clock" : "alert"} /></span>
             <div class="tr-main">
-              <h3 class:list={[alone && "sr-only"]}>{t.title}</h3>
+              <h3>{t.title}</h3>
               <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}{t.until !== null && <>{" "}That's <Time at={t.until} format={t.until - Date.now() < DAY ? "clock" : "moment"} />.</>}</p>
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
@@ -115,7 +115,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
   .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
   .tr-more > .tr-list { margin-top: var(--space-inline); }
   /* On a phone each is one line with its button in it, the button its verb alone (its name, to a screen
-     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since its title is the answer's. */
+     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since it's the page's one thing to do. */
   @media (max-width: 47.99rem) {
     .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }

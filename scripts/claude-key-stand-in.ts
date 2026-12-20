@@ -2,11 +2,13 @@
 // question githost asks of a key as an agent's container starts, GET /v1/models, so that can be walked and
 // tested with no network and no real key. It takes a made-up key (sk-ant-stand-in-…), refuses one with
 // "refused" in it as Anthropic refuses a key, and answers 529 for one with "away". Any other key is
-// refused, so a real one is never taken. Messages aren't answered here: tests/runner/container's
+// refused, so a real one is never taken. It also says which account a made-up sign-in is, GET /api/oauth/profile, as
+// Claude Code 2.1.348 reads it: `sk-ant-oat01-stand-in-<account>-…`. Messages aren't answered here: tests/runner/container's
 // stand-in does that, for a container.
 import { createServer, type Server } from "node:http";
 
 const MADE_UP = /^sk-ant-stand-in-/;
+const SIGN_IN = /^Bearer sk-ant-oat01-stand-in-([a-z]+)-/;
 
 function refused(message: string): string {
   return JSON.stringify({
@@ -27,6 +29,12 @@ async function startClaudeKeyStandIn(): Promise<{
       res.writeHead(status, { "content-type": "application/json" });
       res.end(body);
     };
+    if (req.method === "GET" && url.pathname === "/api/oauth/profile") {
+      const account = SIGN_IN.exec(String(req.headers.authorization))?.[1];
+      return account === undefined
+        ? send(401, refused("invalid bearer token"))
+        : send(200, JSON.stringify({ account: { uuid: account } }));
+    }
     if (req.method !== "GET" || url.pathname !== "/v1/models")
       return send(404, refused("the stand-in answers GET /v1/models only"));
     if (!MADE_UP.test(key) || key.includes("refused"))

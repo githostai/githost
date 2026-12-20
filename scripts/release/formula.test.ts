@@ -33,7 +33,7 @@ void test("each kind of computer gets its own archive and sum", () => {
 
 void test("it says what to do next, and tries the version it installed", () => {
   const f = formula("githost-runner", "0.1.0", sums);
-  assert.match(f, /at a terminal: githost-runner join <code>$/m);
+  assert.match(f, /in a terminal: githost-runner join <code>$/m);
   assert.match(f, /run githost-runner leave/);
   assert.ok(
     f.includes(

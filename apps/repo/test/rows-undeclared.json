@@ -1,8 +1,6 @@
 [
   "RepoDomain GET /spend",
   "RepoDomain GET /spend/rules",
-  "RepoDomain GET /statuses/issues",
-  "RepoDomain POST /provenance/sessions",
   "RepoDomain POST /spend/goal",
   "RepoDomain POST /spend/rule",
   "RepoDomain POST /spend/spent",
@@ -17,21 +15,15 @@
   "RunnerQueueDomain POST /revoke",
   "RunnerQueueDomain PUT /capacity",
   "RunnerQueueDomain PUT /machine/file",
-  "TenantDomain DELETE /",
   "TenantDomain DELETE /directory/repos/:repoId",
   "TenantDomain DELETE /issue-types/:typeId",
-  "TenantDomain GET /agents/listing",
-  "TenantDomain GET /audit",
   "TenantDomain GET /directory/repos/shown",
   "TenantDomain GET /directory/search",
   "TenantDomain GET /ingest/refused",
-  "TenantDomain POST /",
   "TenantDomain POST /directory/accounts/which",
   "TenantDomain POST /ingest/replay",
   "TenantDomain POST /issue-types",
   "TenantDomain POST /usage/engine",
   "TenantDomain POST /usage/minutes/admit",
-  "TenantDomain PUT /issue-types/:typeId",
-  "TenantDomain message listing/fill",
-  "TenantDomain message usage/notice"
+  "TenantDomain PUT /issue-types/:typeId"
 ]

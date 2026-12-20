@@ -11,6 +11,9 @@ const listingPolicies: Queue.Policies<ListingMessage> = {
     kind: "must-not-be-lost",
     why: "The only way agents past the first page that a Tenant held before its listing get their rows. Rows only, no calls: it never throws, and queues its own successor in the transaction that moves its cursor.",
     cost: 0,
+    // A page of FILL_PAGE (100) agents, measured in listing.test.ts: 606 read and 570 written, about
+    // six rows an agent with its indexes. Once per agent the Tenant held before its listing.
+    rows: { read: 760, written: 720 },
   },
   "listing/spend": {
     kind: "may-be-dropped",

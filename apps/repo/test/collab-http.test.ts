@@ -22,6 +22,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as SaidClient from "../src/said/said-client.ts";
+import { SAID_ROUTES } from "../src/said/said-routes.ts";
 import type * as Status from "../src/tenant/status/status.ts";
 import { applyDirectory } from "./directory.ts";
 import { expectFixtureAnswer } from "./domain-replay.ts";
@@ -45,7 +46,7 @@ import { OVERLAPS_FIXTURES } from "./fixtures/overlaps.ts";
 import { ACCOUNTS, REPOS, type Caller } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
-import { declared, rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { NO_JOBS } from "./fixtures/jobs-fake.ts";
@@ -3013,6 +3014,35 @@ describe("what agents said, over HTTP", () => {
     expect((await call(stub, MEMBER, "GET", "/statuses/issues")).status).toBe(
       400,
     );
+  });
+
+  it("reads a few rows for each issue named, at most 100, within what it declares", async () => {
+    const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
+    const numbers: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      const opened = await call(stub, OWNER, "POST", "/issues", {
+        title: "Issue " + String(i),
+      });
+      numbers.push(Number(Reflect.get(Object(opened.body), "number")));
+    }
+    const asked = (of: readonly number[]): string =>
+      "/statuses/issues?" + of.map((n) => "number=" + String(n)).join("&");
+    const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
+    const spent = [];
+    for (const of of [numbers.slice(0, 1), numbers]) {
+      let status = 0;
+      const rows = await ownRowsOf(stub, async () => {
+        status = (await call(stub, MEMBER, "GET", asked(of))).status;
+      });
+      expect(status).toBe(200);
+      spent.push(rows);
+    }
+    // A few for one, and no more than about 3 an issue at the most a call names.
+    expect(spent[0]?.read).toBeLessThanOrEqual(10);
+    for (const rows of spent) {
+      expect(rows.read).toBeLessThanOrEqual(most.read);
+      expect(rows.written).toBeLessThanOrEqual(most.written);
+    }
   });
 
   it("is read only by those who read the repository, as they stand", async () => {
