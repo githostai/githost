@@ -64,6 +64,20 @@ describe("REST v3 an agent's budget", () => {
     });
     expect(stale.status).toBe(409);
     expect(stale.body).toMatchObject({ budget_usd: 5 });
+    const none = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
+      auth,
+      body: { budget_usd: null, was_usd: 5 },
+    });
+    expect(none.status).toBe(200);
+    expect(
+      w.sent.findLast((s) => s.path === "/budget" && s.method === "PUT")?.body,
+    ).toEqual({ budget: null, was: 5_000_000 });
+    // Left out, it isn't taken for none.
+    const absent = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
+      auth,
+      body: { was_usd: 5 },
+    });
+    expect(absent.status).toBe(422);
     const bad = await call(w, "PUT", "/api/v3/users/mona/scout/budget", {
       auth,
       body: { budget_usd: -1, was_usd: 5 },

@@ -609,7 +609,7 @@ export const RULES: Rule[] = [
     kind: "ignore",
     why: "dead-URL delivery retries move it",
   },
-  // 0.1.0 (CHANGELOG, "One name for a proposed change"): refs/reviews/<n> is internal, no longer
+  // Since 0.1.0, refs/reviews/<n> is internal, no longer
   // advertised to git or listed by the refs API (export still carries it); a pull request's head
   // is shown as refs/pull/<n>/head, and the log row's reason as pull_request.
   {
