@@ -354,7 +354,7 @@ void describe("what a credential reaches of a private repository", () => {
     strangerPage = { name: "a stranger", token: null, cookie: rex.session };
     adaPage = { name: OWNER, token: null, cookie: admin.session };
     for (const login of [OWNER, MEMBER, STRANGER])
-      await did(ada, "PATCH", `/api/v3/admin/users/${login}/rate_limit`, {
+      await did(ada, "PATCH", `/api/admin/users/${login}/rate_limit`, {
         rate_limit: UNTHROTTLED,
       });
     for (const name of [DEN, LISTED])
@@ -598,7 +598,7 @@ void describe("what a credential reaches of a private repository", () => {
     await did(
       ada,
       "PATCH",
-      `/api/v3/admin/users/${encodeURIComponent(agent)}/rate_limit`,
+      `/api/admin/users/${encodeURIComponent(agent)}/rate_limit`,
       { rate_limit: UNTHROTTLED },
     );
     outsiders.push({
@@ -1318,6 +1318,7 @@ const SEEN: ReadonlySet<string> = new Set(
     "/assignees",
     "/assignees/:assignee",
     "/actions/commit-states",
+    "/topics",
   ].map((p) => `GET ${V3}${p}`),
 );
 
