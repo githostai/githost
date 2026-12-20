@@ -2,7 +2,7 @@
 // anywhere can be carried on from or undone, and that nothing starts while something stands in the way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WORKERS } from "../../config/workers.ts";
+import { apexOwner, WORKERS } from "../../config/workers.ts";
 import {
   domainsOf,
   giveDomains,
@@ -12,6 +12,7 @@ import {
 } from "./account-stand-in.ts";
 import { quietWorkers } from "./quiet.ts";
 import {
+  ASKED,
   moveNotes,
   moveProblems,
   takeAddress,
@@ -198,6 +199,14 @@ void test("a move in the middle leaves the old instance known to be quiet, and a
   await undoTakeAddress(M, ports);
   assert.deepEqual(await quietWorkers("old", ports.run), []);
   assert.equal((await quietWorkers("new", ports.run)).length, WORKERS.length);
+});
+
+void test("every Worker with a path of its own on the host is asked there", () => {
+  const owners = ASKED.filter((url) => url.startsWith("https://*/")).map(
+    (url) => apexOwner(url.slice("https://*".length)),
+  );
+  for (const { role, apex } of WORKERS)
+    if (apex !== undefined) assert.ok(owners.includes(role), role);
 });
 
 void test("a path that answers otherwise than at the new instance's own address stops the move from passing", async () => {

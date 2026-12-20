@@ -172,16 +172,21 @@ export async function moveProblems(
   }
 
   // Both, because undoing it quiets `to`.
-  for (const prefix of [m.from, m.to])
-    try {
-      for (const c of (await examine(prefix, run)).running)
-        if (/^(Backup|Restore)Domain\//.test(c))
-          problems.push(
-            `${prefix} is ${c.startsWith("Backup") ? "being backed up" : "restoring"}: wait for it to end`,
-          );
-    } catch (e) {
-      problems.push(message(e));
-    }
+  const looked = await Promise.all(
+    [m.from, m.to].map((prefix) =>
+      examine(prefix, run).then(
+        ({ running }) =>
+          running
+            .filter((c) => /^(Backup|Restore)Domain\//.test(c))
+            .map(
+              (c) =>
+                `${prefix} is ${c.startsWith("Backup") ? "being backed up" : "restoring"}: wait for it to end`,
+            ),
+        (e: unknown) => [message(e)],
+      ),
+    ),
+  );
+  problems.push(...looked.flat());
   const answer = await ports
     .fetch(`https://${m.own}/`, { signal: AbortSignal.timeout(20_000) })
     .then((r) => (r.status < 500 ? undefined : `answers ${String(r.status)}`))
@@ -222,7 +227,7 @@ export function moveNotes(
       ? `Couldn't look for repositories still waiting to be made public: git has no site administrator's token for https://${m.own}. Look at wasPublic in GET /api/admin/restore first.`
       : waiting.length === 0
         ? "No restored repository is waiting to be made public."
-        : `${String(waiting.length)} repositories that were public are still private, so nobody could clone them without signing in: ${waiting.slice(0, 20).join(", ")}${waiting.length > 20 ? ", …" : ""}. Publish them first: once somebody has worked in one, only its owner can.`,
+        : `${waiting.length === 1 ? "A repository that was public is still private, so nobody could clone it" : `${String(waiting.length)} repositories that were public are still private, so nobody could clone them`} without signing in: ${waiting.slice(0, 20).join(", ")}${waiting.length > 20 ? ", …" : ""}. Publish first: once somebody has worked in a repository, only its owner can.`,
     `Both instances back up under the address's name, so ${m.to}'s backups go beside ${m.from}'s from now on. Whoever restores one later should name it (\`dir\`): the newest from before the move may hold the damaged data.`,
     `Undoing it (--undo) puts ${m.from} back as it was. What people do on ${m.to} at the address doesn't go with it.`,
   ];
@@ -276,15 +281,17 @@ async function park(
     );
 }
 
-/** One address for each Worker that answers at the instance's host or beside it, with `*` for the host. */
-const ASKED: readonly string[] = [
+/**
+ * An address for each Worker that answers at the instance's host or beside it, with `*` for the host. At each,
+ * that Worker's answer to a stranger is one that web, which gets whatever no route takes, wouldn't give.
+ */
+export const ASKED: readonly string[] = [
   "https://*/",
-  "https://api.*/",
+  "https://api.*/api/v3/meta",
   "https://mcp.*/mcp",
-  ...ROUTED.flatMap(({ paths }) => {
-    const path = paths.find((p) => !p.includes("*"));
-    return path === undefined ? [] : [`https://*${path}`];
-  }),
+  "https://*/api/v3/meta",
+  "https://*/mcp",
+  "https://*/.well-known/oauth-authorization-server",
 ];
 
 async function answersAt(

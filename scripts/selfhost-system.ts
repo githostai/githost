@@ -466,6 +466,12 @@ async function moveHere(from: string): Promise<void> {
       }
       await undoTakeAddress(m, ports);
       step("Undone");
+      // Stopped while only the old one was being quieted: the new one never stopped working.
+      if (before.stage === "quieting") {
+        forgetMove(secretsDir);
+        say(`  ${from} has ${host} again, and ${prefix} is as it was.`);
+        return;
+      }
       say(
         `  ${from} has ${host} again. ${prefix} is quiet, with all its data. To look at it again, deploy it at its own address:\n    pnpm selfhost --host ${own} --prefix ${prefix}`,
       );

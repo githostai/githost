@@ -349,8 +349,7 @@ export async function runningContainers(
   const apps = await ask<{ id: string; name: string }[]>(run, [
     ...["containers", "applications", "list"],
   ]);
-  const running: string[] = [];
-  for (const c of engine.containers ?? []) {
+  const each = (engine.containers ?? []).map(async (c) => {
     const app = apps.find((a) => a.name === c.name);
     if (app === undefined)
       throw new Error(`no container application ${c.name}`);
@@ -358,16 +357,16 @@ export async function runningContainers(
       ...["containers", "applications", "instances", "list"],
       ...["--application-id", app.id, "--state", "active"],
     ]);
-    for (const { id } of rows) {
+    return rows.map(({ id }) => {
       // The quiet Worker wakes an object by this id, and takes no other shape.
       if (!/^[0-9a-f]{64}$/.test(id))
         throw new Error(
           `${c.name} lists a container as ${id}, not by its object's id, so nothing could stop it`,
         );
-      running.push(`${c.class_name}/${id}`);
-    }
-  }
-  return running;
+      return `${c.class_name}/${id}`;
+    });
+  });
+  return (await Promise.all(each)).flat();
 }
 
 /** What a look at an instance found: all that quieting it needs to know. It changes nothing. */
@@ -380,14 +379,18 @@ export interface Examined {
 
 /** Whether the instance `prefix` can be quieted. Throws with every reason it can't. */
 export async function examine(prefix: string, run: Run): Promise<Examined> {
-  const namespaces = await pages<{ script?: string; class?: string }>(run, [
-    ...["durable-objects", "namespaces", "list"],
+  const [namespaces, queues, versions] = await Promise.all([
+    pages<{ script?: string; class?: string }>(run, [
+      ...["durable-objects", "namespaces", "list"],
+    ]),
+    pages<Queue>(run, ["queues", "list"]),
+    Promise.all(WORKERS.map((w) => liveVersion(run, `${prefix}-${w.role}`))),
   ]);
   const live = new Map<Role, LiveVersion>();
   const problems: string[] = [];
-  for (const { role } of WORKERS) {
+  for (const [i, v] of versions.entries()) {
+    const { role } = WORKERS[i]!;
     const worker = `${prefix}-${role}`;
-    const v = await liveVersion(run, worker);
     live.set(role, v);
     if (v.annotations?.["workers/tag"]?.startsWith(TAG) === true)
       problems.push(
@@ -406,9 +409,7 @@ export async function examine(prefix: string, run: Run): Promise<Examined> {
   const ours = instanceNames(prefix).queue;
   return {
     live,
-    queues: (await pages<Queue>(run, ["queues", "list"])).filter((q) =>
-      ours.includes(q.queue_name),
-    ),
+    queues: queues.filter((q) => ours.includes(q.queue_name)),
     running: await runningContainers(run, live.get("engine")!),
   };
 }
@@ -537,7 +538,7 @@ export async function quiet(
     q = earlier;
   }
 
-  for (const x of q.queues) await pause(run, x.id, true);
+  await Promise.all(q.queues.map((x) => pause(run, x.id, true)));
   say(`  ${String(q.queues.length)} queues paused`);
   // Who calls before who's called, so nothing that still works meets a Worker that doesn't.
   for (const role of deployOrder().reverse()) {
@@ -558,13 +559,12 @@ export async function unpause(
   { run, say, now }: CfPorts,
 ): Promise<void> {
   const heldS = (now() - Date.parse(q.at)) / 1000;
-  for (const queue of q.queues) {
-    await pause(run, queue.id, false);
+  await Promise.all(q.queues.map((x) => pause(run, x.id, false)));
+  for (const queue of q.queues)
     if (heldS > queue.retentionS)
       say(
         `  !! ${queue.name} was paused for longer than it keeps messages: those that waited from before are gone`,
       );
-  }
   say(`  ${String(q.queues.length)} queues deliver again`);
 }
 
