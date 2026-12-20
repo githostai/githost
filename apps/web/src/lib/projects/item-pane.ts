@@ -11,7 +11,8 @@
 //
 // Bounds, in subrequests: the panel's read, beside the view's, is the item (1) and, for an issue or
 // pull request, what it says now (1: the Project keeps no copy of its text) with its last comments
-// (1, together), who wrote them (1) and all of that as HTML (3 at most, one render); a view with the panel open drops a Load more's cell (its page). A write: the
+// (1, together), who wrote them (1), all of that as HTML (3 at most, one render) and, past ten
+// comments, the issue for how many in all (1, beside the render); a view with the panel open drops a Load more's cell (its page). A write: the
 // directory's number (1), then one PATCH (1), and one more when only something else about the item
 // changed meanwhile; a convert also names the repository in the directory (1), then the convert (1).
 // Refused, the view with its panel is read after it (3, and the text's 4 when the draft has become
@@ -66,6 +67,8 @@ export interface Pane extends FramedItem {
   readonly html: string | undefined;
   /** Its last comments, oldest first; undefined for a draft, or when they can't be read. */
   readonly comments: readonly PaneComment[] | undefined;
+  /** How many comments it has in all: more than `comments` holds when there are more than PANE_COMMENTS. */
+  readonly commentCount: number;
 }
 
 /** One of an issue's comments, as the panel shows it. */
@@ -120,7 +123,13 @@ export async function readPane(
     );
     const facts = contentFacts(got.item.content);
     if (facts === undefined)
-      return { ...got, text: undefined, html: undefined, comments: undefined };
+      return {
+        ...got,
+        text: undefined,
+        html: undefined,
+        comments: undefined,
+        commentCount: 0,
+      };
     // Its text from the Project, and its last comments from its repository, together; a comment
     // the viewer can't read leaves the panel without them, not without the rest.
     const [texts, last] = await Promise.all([
@@ -148,11 +157,23 @@ export async function readPane(
             s,
             listed.map((c) => c.author.accountId),
           );
-    const html = await rendered(s, facts, [text, ...listed.map((c) => c.body)]);
+    // A full page has more before it, maybe: the issue says how many in all (1, only then).
+    const [html, all] = await Promise.all([
+      rendered(s, facts, [text, ...listed.map((c) => c.body)]),
+      listed.length < PANE_COMMENTS
+        ? Promise.resolve(listed.length)
+        : onRepo(s, "repo issue", (a) =>
+            IssuesClient.get(a, facts.repoId, facts.number),
+          ).then(
+            (i) => Math.max(i.comments, listed.length),
+            () => listed.length,
+          ),
+    ]);
     return {
       ...got,
       text,
       html: html[0],
+      commentCount: all,
       comments:
         last === undefined
           ? undefined

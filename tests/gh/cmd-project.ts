@@ -627,10 +627,14 @@ export default async function project(t: GhCtx) {
         [
           true,
           [
+            "Auto-add sub-issues to project",
             "Auto-close issue",
+            "Code changes requested",
+            "Code review approved",
             "Item added to project",
             "Item closed",
             "Item reopened",
+            "Pull request linked to issue",
             "Pull request merged",
           ],
         ],

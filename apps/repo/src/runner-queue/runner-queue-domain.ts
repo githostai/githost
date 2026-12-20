@@ -81,6 +81,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
   ...OutboxSql.cutMigrations,
+  ...OutboxSql.stopMigrations,
   ...BootSql.migrations,
 ];
 
@@ -339,6 +340,23 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         LinkOps.offer(context, Date.now());
         return json(answer, 201);
+      }
+      case "POST /sessions/stop": {
+        const c = opened?.claims;
+        // requireOwner let in only a person: the owner, or an owner of the owning organization.
+        if (c?.kind !== "user") return notFound();
+        const answer = storage.transactionSync(() => {
+          const { jobs, stopped } = JobsOps.stopAll(
+            context,
+            { id: c.id, login: c.login },
+            now,
+          );
+          for (const job of jobs) UnansweredActor.queueBound(context, job, now);
+          if (jobs.length > 0) BootActor.queueAsk(context, now);
+          return { stopped };
+        });
+        LinkOps.offer(context, Date.now());
+        return json(answer);
       }
       case "GET /machine/:op":
       case "PUT /machine/file":

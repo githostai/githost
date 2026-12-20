@@ -8422,6 +8422,8 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
     const kiosk = { repoId: 9, name: "mona/kiosk" };
     const gone = { repoId: 12, name: null };
+    // A repository by a name nobody here has: no copy of it, and counted.
+    const lost = { repoId: 13, name: "mona/lost" };
     const plain = {
       by: "mona/pump-scout",
       creator: "mona",
@@ -8443,7 +8445,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         session: "s1",
         text: "On the kiosk",
         issue: { repository: kiosk, repo: "mona/old", number: 4, path: null },
-        copies: [gone],
+        copies: [gone, lost],
       },
       {
         ...plain,
@@ -8484,13 +8486,21 @@ describe("the feed and reviews, as a reader sees them", () => {
       const res = await put(list);
       return [res.status, await res.json()];
     };
+    const none = { speakers: 0, repositories: 0 };
     expect(await restored(statuses.slice(0, 2))).toEqual([
       200,
-      { restored: 2 },
+      { restored: 2, unfound: { speakers: 0, repositories: 1 } },
     ]);
-    // A page whose answer was lost, sent again with what follows: nothing twice.
-    expect(await restored(statuses)).toEqual([200, { restored: 4 }]);
-    expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
+    // A page whose answer was lost, sent again with what follows: nothing twice. What it names that
+    // isn't here is said (#475): acme/nobody, and pump-other, who isn't this owner's.
+    expect(await restored(statuses)).toEqual([
+      200,
+      { restored: 4, unfound: { speakers: 2, repositories: 0 } },
+    ]);
+    expect(await restored(statuses)).toEqual([
+      200,
+      { restored: 0, unfound: none },
+    ]);
 
     const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
     const elsewhere = { repoId: 2 ** 40 + 12, name: null };
@@ -17711,9 +17721,9 @@ describe("an owner's audit log in the instance's backup", () => {
           goneWhy: null,
         },
       ],
-      // 502 and 503 aren't back, and nor is repository 78: no name for them.
+      // 502 and 503 aren't back, and nor is repository 78: no name for them. 504 has one nobody here has.
       named: {
-        account: { "501": "mona" },
+        account: { "501": "mona", "504": "nobody-here" },
         repository: { "77": "mona/audit-kiosk" },
         team: {},
         project: {},
@@ -17721,8 +17731,15 @@ describe("an owner's audit log in the instance's backup", () => {
     };
     const put = (body: unknown) =>
       ok(home, "POST", "/audit/backup", RESTORE, body);
-    expect(await put(page)).toEqual({ restored: 3, left: 1 });
-    expect(await put(page)).toEqual({ restored: 0, left: 0 + 1 });
+    // What it names that nobody here has is said, so the restore can tell its operator (#475).
+    const unfound = {
+      account: ["nobody-here"],
+      repository: [],
+      team: [],
+      project: [],
+    };
+    expect(await put(page)).toEqual({ restored: 3, left: 1, unfound });
+    expect(await put(page)).toEqual({ restored: 0, left: 0 + 1, unfound });
     for (const who of [ADMIN, as("person")]) {
       const refused = await call(home, "POST", "/audit/backup", who, page);
       expect(refused.status).toBe(401);

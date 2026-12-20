@@ -495,6 +495,7 @@ const entry = (
   visibility,
   createdAt: Date.UTC(2026, 0, (repoId % 28) + 1),
   description: null,
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: Date.UTC(2026, 0, (repoId % 28) + 1),

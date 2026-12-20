@@ -64,6 +64,10 @@ const drainPolicy: Queue.TypePolicy = {
     "earliest due row (quiet hours, a push service's Retry-After). Each send's failure is recorded " +
     "on its row (attempts and backoff, or the device removed on 404/410), never thrown.",
   cost: PUSH_PER_TURN,
+  // The queue holds QUEUE_PER_DEVICE pushes for each of MAX_DEVICES at most (500): dropping what's
+  // stale reads each with its mute, presence and thread, and the devices due group it once more. Then
+  // PUSH_PER_TURN sends, each outcome written on its rows.
+  rows: { read: 2_600, written: 600 },
 };
 
 const unprocessable = (type: string, message: string): never => {

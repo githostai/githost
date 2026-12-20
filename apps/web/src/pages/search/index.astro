@@ -15,7 +15,7 @@ import { loadFound } from "../../lib/page";
 import { SEARCH_LISTED, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, type Counted } from "../../lib/search/read";
 
 const KINDS: SearchKind[] = [
-  { key: "repositories", label: "Repositories", icon: "repo", noun: ["repository", "repositories"], hint: "Exact names come first. Narrow with `in:name`, `org:`, `user:` and `pushed:`, or put the latest pushes first with `sort:updated`.", placeholder: "" },
+  { key: "repositories", label: "Repositories", icon: "repo", noun: ["repository", "repositories"], hint: "Exact names come first. Narrow with `in:name`, `org:`, `user:`, `topic:` and `pushed:`, or put the latest pushes first with `sort:updated`.", placeholder: "" },
   { key: "issues", label: "Involving you", icon: "issue-opened", noun: ["issue or pull request", "issues and pull requests"], hint: "The ones you opened, are assigned, were asked to review, commented on or are mentioned in. Words match titles, bodies and comments. Narrow with `is:open`, `is:pr`, `author:`, `label:`, `review-requested:`, `created:` and more.", placeholder: "Like is:open is:pr" },
 ];
 const PER_PAGE = SEARCH_LISTED;
@@ -35,11 +35,13 @@ const asRepos = full === null ? typedRepos : { ...typedRepos, owner: full[1] ?? 
 // A cursor is one the search gave: ranked by words, an offset (`r20`); else the merged reads' (`c1.`
 // and base64url). Anything else, an empty one included, reads as the first page rather than reaching repo.
 const asCursor = sp.get("cursor");
-const cursor = asCursor !== null && (asRepos.words !== "" && type === "repositories" ? /^r\d{1,4}$/ : /^c1\.[A-Za-z0-9_-]+$/).test(asCursor) ? asCursor : null;
+// Words, or a topic (which the stores index for every public repository), are ranked: repo's reads (rankedSearch).
+const byRank = asRepos.words !== "" || asRepos.topic !== null;
+const cursor = asCursor !== null && (byRank && type === "repositories" ? /^r\d{1,4}$/ : /^c1\.[A-Za-z0-9_-]+$/).test(asCursor) ? asCursor : null;
 /** The longest query repo searches. */
 const MAX_QUERY = 256;
 /** Ranked by words: pages by offset, Previous and Next, each saying where it is. */
-const ranked = type === "repositories" && asRepos.words !== "" && moved === null;
+const ranked = type === "repositories" && byRank && moved === null;
 const offset = ranked && cursor !== null ? Number(cursor.slice(1)) : 0;
 // The first page's count, carried in a later page's links (it's counted only there); display only.
 const ofParam = /^(\d{1,4})(\+?)$/.exec(sp.get("of") ?? "");

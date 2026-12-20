@@ -1758,6 +1758,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/topics",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{names}: the repository's topics, for whoever can read it: rest getTopics (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/topics",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{names} replaces every topic (an empty list clears them), each lowercased; one GitHub wouldn't take (lowercase letters, digits and hyphens, starting with a letter or digit, 50 at most), or more than 20, 422. members:admin on the caller's seal; answered {names}: rest replaceTopics (≤3).",
+  },
+  {
+    aspect: "rest",
     method: "DELETE",
     path: "/api/v3/repos/:owner/:repo",
     accepts: [raw],

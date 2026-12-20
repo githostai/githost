@@ -7,6 +7,7 @@
 // browser ($PROGRAM_BROWSER) when set, else a local Chrome ($CHROME_PATH or the usual install
 // locations); without either they skip. UI_TEST_AXE_OFF=rule,rule turns named axe rules off.
 import type { RolesHere } from "../src/lib/roles.ts";
+import { stamp } from "../src/lib/flash.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -1304,11 +1305,32 @@ void describe("server rendering", () => {
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // The panel at the top, and the label beside its name.
-    assert.match(html, /You retired it <time/);
+    // One quiet line at the top, and the label beside its name.
+    assert.match(html, /Retired by you <time/);
+    assert.doesNotMatch(html, /It does nothing now/);
+    // It will never be on anything again, and said nothing: no Status card.
+    assert.doesNotMatch(html, /hasn't said what it's on/);
+    assert.doesNotMatch(html, /id="on-h"/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
+    );
+    // Right after retiring it, only the Done note, which carries where its budget's left went.
+    const done = "ada/old-scribe is retired.";
+    const just = await (
+      await fetch(
+        `${base}/agents/ada/old-scribe?done=${encodeURIComponent(done)}`,
+        {
+          headers: {
+            cookie: `${headers.cookie}; githost_flash=${await stamp(`done=${done}`)}`,
+          },
+        },
+      )
+    ).text();
+    assert.doesNotMatch(just, /Retired by you <time/);
+    assert.match(
+      just,
+      /ada\/old-scribe is retired\. The \$3\.25 it hadn't spent went back to/,
     );
     // Nothing on it acts: no Start, Fund, Stop, Revoke or tokens to manage.
     assert.doesNotMatch(
@@ -4012,29 +4034,47 @@ void describe("server rendering", () => {
     assert.equal(posted.status, 303);
     // The issue it opened is the answer, with no line above it saying so (design-chief).
     assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
-    // Add to a project, from the issue's sidebar: a post naming no project is refused on the page.
+    // Projects' Save, from the issue's sidebar: a post that changes nothing says so, and one past
+    // five changes is refused whole, before any Project is asked.
+    const sixChanges = await fetch(`${base}/acceptance/atlas/issues/5`, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "project-save"],
+        ...["1", "2", "3", "4", "5", "6"].map((id): [string, string] => [
+          "project",
+          id,
+        ]),
+      ]),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(sixChanges.status, 303);
+    assert.match(
+      sixChanges.headers.get("location")!,
+      /failed=You\+can\+change\+up\+to\+5\+projects\+at\+a\+time\..*#side-projects$/,
+    );
     const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
       method: "POST",
-      body: new URLSearchParams({ action: "project-add", project: "" }),
+      body: new URLSearchParams({ action: "project-save", project: "" }),
       headers: { origin: base, cookie: `githost_session=${SESSION}` },
       redirect: "manual",
     });
     assert.equal(unnamed.status, 303);
     assert.match(
       unnamed.headers.get("location")!,
-      /failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+      /done=Nothing\+changed\..*#side-projects$/,
     );
     // The same from a pull request's sidebar, which comes back to the pull request.
     const unnamedPull = await fetch(`${base}/acceptance/atlas/pull/3`, {
       method: "POST",
-      body: new URLSearchParams({ action: "project-add", project: "" }),
+      body: new URLSearchParams({ action: "project-save", project: "" }),
       headers: { origin: base, cookie: `githost_session=${SESSION}` },
       redirect: "manual",
     });
     assert.equal(unnamedPull.status, 303);
     assert.match(
       unnamedPull.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+      /^\/acceptance\/atlas\/pull\/3\?.*done=Nothing\+changed\..*#side-projects$/,
     );
     const open = (fields: [string, string][]) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {
@@ -4465,21 +4505,49 @@ void describe("server rendering", () => {
       leaving,
       /This computer is offline, so githost can't save its/,
     );
-    assert.doesNotMatch(leaving, /To save it first/);
+    assert.doesNotMatch(leaving, /sessions? first/);
     assert.match(
       leaving,
       /githost-runner stops it on the computer as soon as it hears, once the computer is on again/,
     );
     assert.match(leaving, /can be started on another computer/);
-    // One that's online offers both ways to save the work, and counts a sleeping agent.
-    const rack = (
-      await get("/orgs/acceptance/settings/runners/r2?confirm=remove")
-    )
-      .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ");
+    // One that's online offers to stop its sessions first, their work pushed, as the easier button
+    // (githost#245), and counts a sleeping agent.
+    const rackPage = await get(
+      "/orgs/acceptance/settings/runners/r2?confirm=remove",
+    );
+    assert.match(
+      rackPage,
+      /<form[^>]*>\s*<input type="hidden" name="id" value="r2"[^>]*>\s*<input type="hidden" name="name" value="rack"[^>]*>\s*<button class="btn btn-primary"[^>]* name="action" value="stop-sessions"[^>]*>Stop 2 sessions first<\/button>/,
+    );
+    // Remove is still the red button, tied to its own form.
+    assert.match(
+      rackPage,
+      /<button class="btn btn-danger"[^>]* form="remove-form"[^>]* value="remove"[^>]*>Remove rack<\/button>/,
+    );
+    const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);
-    assert.match(rack, /To save it first, stop the sessions here\./);
+    assert.match(
+      rack,
+      /Stopping them first pushes their work, and Remove stays here for after\./,
+    );
     assert.doesNotMatch(rack, /This computer is offline/);
+    const stopping = await post("/orgs/acceptance/settings/runners/r2", {
+      action: "stop-sessions",
+      id: "r2",
+      name: "rack",
+    });
+    assert.equal(stopping.status, 303);
+    const back = new URL(stopping.headers.get("location") ?? "", base);
+    assert.equal(back.pathname, "/orgs/acceptance/settings/runners/r2");
+    assert.equal(back.searchParams.get("confirm"), "remove");
+    assert.equal(back.hash, "#remove");
+    assert.equal(
+      back.searchParams.get("done"),
+      "The 2 sessions on rack are stopping, pushing their work. Remove rack once they've ended.",
+    );
+    // What the org's page reads to know its viewer owns it, then the queue's one call: none per session.
+    assert.equal(stopping.headers.get("x-githost-web-subrequests"), "6");
     assert.match(
       leaving,
       /couldn't be pushed when a session ended: ada\/builder-1 in acceptance\/atlas\./,
