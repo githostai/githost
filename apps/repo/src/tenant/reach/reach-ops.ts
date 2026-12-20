@@ -430,7 +430,8 @@ function followed(
  * agent is given follows this one all the same, as the stream's order has it, under the newer one's cap.
  * And it still does what can't be undone: an end forgets what the agent made and was given until then, and
  * a stop or an end keeps off what it had set going. As of the event, not now, so what it's given or
- * does since it was restored stays. Only for an event in its turn: a replay would undo what came after.
+ * does since it was restored stays. Only for an event in its turn while one was heard early: an older
+ * one arriving late or replayed, with nothing heard ahead of it, changes nothing, as in putGrant.
  *
  * Two edges, both only while the home was behind. A repository the agent made once restored is forgotten
  * too, since nothing kept says when it was made; its grant or a person can give it back. A role given
@@ -449,10 +450,9 @@ function overtaken(
   const { grant, stopped } = was;
   const { sql } = context;
   const inTurn = ReachSql.selectInTurn(sql, accountId);
-  if (inTurn !== undefined) {
-    followed(context, accountId, lastInTurn(inTurn), grant, now);
-    ReachSql.setInTurn(sql, accountId, JSON.stringify(grant));
-  }
+  if (inTurn === undefined) return;
+  followed(context, accountId, lastInTurn(inTurn), grant, now);
+  ReachSql.setInTurn(sql, accountId, JSON.stringify(grant));
   if (!isCutOff({ grant: grant === "unreadable" ? undefined : grant, stopped }))
     return;
   const ended = grant !== null && grant !== "unreadable" && isNoGrant(grant);
