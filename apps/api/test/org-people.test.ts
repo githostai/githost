@@ -1,7 +1,7 @@
-// An organization backed up and restored (admin/admin-orgs.ts), as scripts/backup.ts asks (program
-// tests/parity/backup.ts B-13, B-25..B-30), and its audit log (rest/org-people-ops.ts). The fake
-// world's org is `acceptance` (1): hubot (102) is its member, mona (101) the site administrator
-// outside it, and its one team is `core` (7), with mona on it.
+// An organization backed up and restored (admin/admin-orgs.ts), as scripts/backup.ts asks, and its
+// audit log (rest/org-people-ops.ts). The fake world's org is `acceptance` (1): hubot (102) is its
+// member, mona (101) the site administrator outside it, and its one team is `core` (7), with mona
+// on it.
 import { describe, expect, it } from "vitest";
 import { API_ROUTES } from "../src/routes.ts";
 import {
@@ -22,7 +22,7 @@ function bound(method: string, path: string): number {
 const tenantCalls = (w: FakeWorld): string[] =>
   w.sent.filter((s) => s.to === "tenant").map((s) => s.method + " " + s.path);
 
-describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:login, B-26)", () => {
+describe("an administrator's restored member (PUT /api/admin/orgs/:org/members/:login)", () => {
   const PATH = "/api/admin/orgs/acceptance/members/Acceptance-Agents";
 
   it("adds the member with their role, with no invitation, on the Tenant's restore route", async () => {

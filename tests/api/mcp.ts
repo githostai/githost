@@ -1746,8 +1746,6 @@ export async function run(t: Helpers): Promise<void> {
         [author, author, author],
         "a draft waits on its author: MCP, GET pull, the list",
       );
-      // Retired: the review index behind GET /api/pulls (parity G-372, A-267: the route is gone;
-      // GitHub's pulls list, read above, says the same waiting_on).
       const dup = await refused(
         w,
         "open_pull_request",

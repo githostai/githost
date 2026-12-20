@@ -259,7 +259,7 @@ interface MergeRefused {
     | "paths"
     | "over-limit"
     | "unavailable"
-    /** The push hooks refused the merged tip (A-473): `message` is their lines. */
+    /** The push hooks refused the merged tip: `message` is their lines. */
     | "hooks"
     /**
      * Secret scanning: what the merge made (its message) holds githost credentials, sent to their holders'
