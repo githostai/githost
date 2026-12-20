@@ -16,6 +16,7 @@ import Icon from "../Icon.astro";
 import ProjectViewTabs from "./ProjectViewTabs.astro";
 import { plural } from "../../lib/format";
 import { suggestFields } from "../../lib/projects/filter-suggest";
+import OptionDot from "./OptionDot.astro";
 
 interface Props {
   views: readonly ViewTab[];
@@ -38,6 +39,8 @@ const keep = [...new URL(href.with({ filter: undefined }), "https://githost.inva
 const errorsId = "pj-filter-errors";
 // What the box suggests as a person types: the fields this page already holds (filter-suggest.ts).
 const suggestions = JSON.stringify(suggestFields(fields));
+// A dot for each color the options use, drawn here for the script to copy beside a suggestion.
+const colors = [...new Set(fields.flatMap((f) => f.options.map((o) => o.color)))];
 ---
 <div class="pj-bar">
   <ProjectViewTabs views={views} view={view} tabHref={tabHref} href={href} canWrite={canWrite} fields={fields} applied={applied} />
@@ -50,6 +53,7 @@ const suggestions = JSON.stringify(suggestFields(fields));
         <input id="pj-filter-q" class="input" type="search" name="filter" value={filter ?? ""} placeholder="Filter by keyword or by field" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pj-filter-list" aria-describedby={errors.length > 0 ? `${errorsId} pj-filter-said` : "pj-filter-said"} aria-invalid={errors.length > 0 ? "true" : undefined} data-suggest={suggestions} />
         <ul id="pj-filter-list" class="pj-suggest" role="listbox" aria-label="Suggestions" hidden></ul>
         <span id="pj-filter-said" class="sr-only" aria-live="polite"></span>
+        {colors.map((c) => <template data-pj-dot={c}><OptionDot color={c} /></template>)}
       </span>
       <Button type="submit" size="md">Filter</Button>
     </form>
@@ -123,6 +127,8 @@ const suggestions = JSON.stringify(suggestFields(fields));
           // A qualifier is filter syntax, in code type; a value is the Project's own words.
           label.className = item.insert.endsWith(":") ? "pj-suggest-l pj-suggest-q" : "pj-suggest-l";
           label.textContent = item.label;
+          const dot = item.color === undefined ? null : document.querySelector<HTMLTemplateElement>(`template[data-pj-dot="${item.color}"]`);
+          if (dot !== null) li.append(dot.content.cloneNode(true));
           li.append(label);
           if (item.note !== "") {
             const note = document.createElement("span");
@@ -188,9 +194,9 @@ const suggestions = JSON.stringify(suggestFields(fields));
   .pj-filter-box .input { flex: 1; min-width: 0; padding-inline-start: calc(var(--space-3) + 16px + var(--space-inline)) /* spacing: a field's own padding, past the icon drawn in it */; }
   .pj-filter-box :global(.pj-filter-i) { position: absolute; inset-inline-start: var(--space-3); top: 50%; translate: 0 -50%; color: var(--fg-muted); pointer-events: none; }
   .pj-suggest { position: absolute; z-index: var(--z-overlay); inset-inline: 0; top: calc(100% + var(--space-pair)); max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-pair); list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay, var(--bg-canvas)); box-shadow: var(--shadow-card); }
-  .pj-suggest :global(li) { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); cursor: pointer; } /* spacing: a target around one line, as Add item's list */
+  .pj-suggest :global(li) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); cursor: pointer; } /* spacing: a target around one line, as Add item's list */
   .pj-suggest :global(li[aria-selected="true"]), .pj-suggest :global(li:hover) { background: var(--bg-selected); }
-  .pj-suggest :global(.pj-suggest-l) { overflow-wrap: anywhere; }
+  .pj-suggest :global(.pj-suggest-l) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .pj-suggest :global(.pj-suggest-q) { font-family: var(--font-mono); }
   .pj-suggest :global(.pj-suggest-n) { color: var(--fg-muted); text-align: end; }
   .pj-shown, .pj-unsaved { margin: 0; white-space: nowrap; }
