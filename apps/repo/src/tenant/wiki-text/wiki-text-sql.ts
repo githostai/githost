@@ -54,9 +54,49 @@ function removeRepoPages(sql: SqlStorage, repoId: number): void {
   sql.exec("DELETE FROM wiki_text WHERE repo_id = ?", repoId);
 }
 
+type StoredPage = Omit<WikiText.Page, "repoId">;
+
+const STORED_PAGE =
+  "SELECT w.path, f.title, f.text, w.updated_at AS updatedAt, w.updated_by AS updatedBy " +
+  "FROM wiki_text w CROSS JOIN wiki_text_fts f ON f.rowid = w.id WHERE w.repo_id = ? ";
+
+/** Those of `paths` that are pages of `repoId`'s wiki. */
+function selectPages(
+  sql: SqlStorage,
+  repoId: number,
+  paths: readonly string[],
+): StoredPage[] {
+  return sql
+    .exec<StoredPage>(
+      STORED_PAGE + "AND w.path IN (SELECT value FROM json_each(?))",
+      repoId,
+      JSON.stringify(paths),
+    )
+    .toArray();
+}
+
+/** At most `limit` pages of `repoId`'s wiki after `after`, by file. */
+function selectPagesAfter(
+  sql: SqlStorage,
+  repoId: number,
+  after: string,
+  limit: number,
+): StoredPage[] {
+  return sql
+    .exec<StoredPage>(
+      STORED_PAGE + "AND w.path > ? ORDER BY w.path LIMIT ?",
+      repoId,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
 export {
   wikiTextMigrations as migrations,
   removePage,
   removeRepoPages,
+  selectPages,
+  selectPagesAfter,
   upsertPage,
 };

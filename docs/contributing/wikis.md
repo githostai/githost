@@ -43,7 +43,8 @@ before the directory forgets which wiki it was.
 - **An image's path** is read from the page's own folder, then from the top of the wiki, where GitHub reads it
   (`imageFile` in `lib/wiki.ts`).
 - **An old name leads to the page.** Renaming one on the web adds a line to `_Renamed.md` in the same commit. History
-  could say the same, but reading it has to stop somewhere. A rename made with git isn't recorded.
+  could say the same, but reading it has to stop somewhere. `_Renamed.md` is a file like the rest, so a rename made
+  with git leads from the old name when the push adds its line.
 
 ## What its pages are like
 
@@ -87,6 +88,34 @@ of its forms. It's derived from git, so a backup leaves it out.
   text in `workerd`, and the right answer in Node's SQLite.
 
 The limits and what each route costs are in `wiki-index-ops.ts` and `wiki-routes.ts`.
+
+## Searching every wiki
+
+`GET /reads/wikis` (`searchWikis` in `apps/repo/src/reads/reads-service.ts`) can't ask each wiki, since its calls would
+grow with them. Each repository's stream gives its pages' text to its owner's Tenant (`tenant/wiki-text/`), and the Tenant
+copies public wikis' pages into the fact store (D1, `packages/directory/src/wiki-pages.ts`). A search asks the store for the
+public pages, and the reader's own Tenants for the rest.
+
+- **The store says what matches, never who may read it.** It can be behind a repository just made private. So each page it
+  finds is shown only if the owner's Tenant says now, as it would to a stranger, that the repository is public and its
+  wiki is on. Nothing about one that fails goes into the answer or a log.
+- **A Tenant gives only pages that aren't public,** by the reader's role, grant and token as they are at that moment. So the two
+  halves never overlap, and losing access takes effect at once.
+- **Every request ranks and checks the same 100 pages,** whichever page is asked for. A cursor, a count or a shorter check
+  for page 1 would each say something about pages the reader can't see.
+- **Private pages never count toward how rare a word is.** They're scored with the public pages' numbers, so the two halves come
+  in one order and nobody's results are shaped by a page they can't read.
+- **Leaving the store** (`writeWiki` in `tenant/facts/facts-ops.ts`) happens in steps when a repository stops being public, or its wiki is
+  turned off or deleted. The check above hides its pages until then.
+- **A search looks at the newest 5,000 matching pages** in each store and each Tenant (`WIKI_WALK`), so its cost stops
+  growing there. A Tenant reads about a row for each match it ranks and 700 besides: 5,698 at 5,000 matches, and the
+  same at 6,000 (`reads-wikis.test.ts`). Wikis that don't match cost nothing. It's a route of its own, `GET /feed/wikis`,
+  so it's held to that figure, apart from the other lists' `/feed/pull`. An older match past them isn't found. The answer doesn't say so, since that would tell someone that pages they
+  can't read matched. Who may read is part of the Tenant's query, so those pages never use up the reader's 100.
+- **`has_wiki` starts at 0,** so a repository whose Tenant hasn't been told has no pages to show.
+- **Words match as typed here,** as in a search for repositories, and in any form in one wiki's own search.
+
+`apps/repo/test/reads-wikis.test.ts` tries what nobody may learn while the rows are still stored.
 
 ## Checking a change
 
