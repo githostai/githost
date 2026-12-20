@@ -230,6 +230,23 @@ describe("the schema, once per wake", () => {
   }
 });
 
+/**
+ * A list's newest entry that isn't its aspect's first, and the list without it: what an older githost
+ * would have run. An aspect's first entry folds in the ones before it, so its name isn't compared.
+ */
+function newestCompared(list: readonly Migration[]): {
+  readonly last: Migration;
+  readonly before: readonly Migration[];
+} {
+  const newest = new Map<string, Migration>();
+  for (const m of list) newest.set(m.aspect, m);
+  const last = [...newest.values()]
+    .filter((m) => list.some((o) => o.aspect === m.aspect && o.version < m.version))
+    .at(-1);
+  if (last === undefined) throw new Error("no aspect with two migrations");
+  return { last, before: list.filter((m) => m !== last) };
+}
+
 describe("a migration's name, once recorded", () => {
   it("throws where the code has another name at a recorded version, rather than skip it", async () => {
     next += 1;
@@ -237,10 +254,9 @@ describe("a migration's name, once recorded", () => {
       env.TenantDomain.getByName("named-" + String(next)),
       (_instance: Initiated, state: DurableObjectState) => {
         const sql = state.storage.sql;
-        // An object an older githost made, every migration but the last.
-        applyAspectMigrations(state.storage, TENANT.slice(0, -1));
-        const last = TENANT.at(-1);
-        if (last === undefined) throw new Error("no migrations");
+        // An object an older githost made, every migration but one aspect's newest.
+        const { last, before } = newestCompared(TENANT);
+        applyAspectMigrations(state.storage, before);
         // As two branches' same number would have it: the last one, recorded under another name.
         sql.exec(
           "INSERT INTO _migrations (aspect, version, name, at) VALUES (?, ?, ?, 0)",
@@ -269,9 +285,8 @@ describe("a migration's name, once recorded", () => {
       env.RepoDomain.getByName("named-export-" + String(next)),
       (_instance: Initiated, state: DurableObjectState) => {
         const sql = state.storage.sql;
-        applyAspectMigrations(state.storage, REPO.slice(0, -1));
-        const last = REPO.at(-1);
-        if (last === undefined) throw new Error("no migrations");
+        const { last, before } = newestCompared(REPO);
+        applyAspectMigrations(state.storage, before);
         sql.exec(
           "INSERT INTO exports (export_id, manifest, tops, until) VALUES ('e1', '{}', '{}', ?)",
           Date.now() + 3_600_000,
@@ -286,6 +301,26 @@ describe("a migration's name, once recorded", () => {
           MigrationNameError,
         );
         expect(ExportSql.hasSnapshot(sql)).toBe(true);
+      },
+    );
+  });
+
+  it("doesn't compare an aspect's first entry, which folds in the migrations before it", async () => {
+    next += 1;
+    await inObject(
+      env.InboxDomain.getByName("named-folded-" + String(next)),
+      (_instance: Initiated, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        applyAspectMigrations(state.storage, INBOX);
+        // As githost.ai's objects have it: the first entry's number, under the last name folded in.
+        const first = INBOX[0];
+        if (first === undefined) throw new Error("no migrations");
+        sql.exec(
+          "UPDATE _migrations SET name = 'folded-in' WHERE aspect = ? AND version = ?",
+          first.aspect,
+          first.version,
+        );
+        expect(applyAspectMigrations(state.storage, INBOX)).toEqual([]);
       },
     );
   });

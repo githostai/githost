@@ -22,7 +22,9 @@ import type {
  * - **A name is fixed once it has run anywhere.** An object that recorded an (aspect, version)
  *   under one name and is given another throws rather than skip it (applyAspectMigrations), since
  *   the other is a different migration it never ran. So renaming a shipped file, however tidy,
- *   stops every object of that aspect at its next wake; the deploy refuses it first.
+ *   stops every object of that aspect at its next wake. The one exception is an aspect's first
+ *   entry, its `NNNN-tables` file: it folds in every migration before it and takes the last one's
+ *   number, so an object that ran those has that number under the last one's name, as it should.
  * - **One release at a time.** A release reads what its own entries made; githost keeps no
  *   compatibility with the release before it, and the way back from an upgrade is a backup taken
  *   before it, not `wrangler rollback`. So a rename or a drop lands with the code that stops
@@ -149,11 +151,17 @@ export function applyAspectMigrations(
   const sql = storage.sql;
   const done = recordedNames(sql);
   const applied: Migration[] = [];
+  const begun = new Set<string>();
   for (const m of list) {
     const recorded = done.get(m.aspect + "/" + m.version);
-    // Recorded under another name, it's a different migration this object never ran: skipping it
-    // would leave its tables missing with nothing to say so, as two branches' same number would.
-    if (recorded !== undefined && recorded !== m.name)
+    // An aspect's first entry folds in the migrations before it, under the last one's number, so
+    // an object that ran them recorded that number under another name: it already has the tables.
+    const folds = !begun.has(m.aspect);
+    begun.add(m.aspect);
+    // Recorded under another name past that, it's a different migration this object never ran:
+    // skipping it would leave its tables missing with nothing to say so, as two branches' same
+    // number would.
+    if (recorded !== undefined && recorded !== m.name && !folds)
       throw new MigrationNameError(m, recorded);
     if (recorded !== undefined) continue;
     storage.transactionSync(() => {
