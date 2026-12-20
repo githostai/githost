@@ -34,7 +34,7 @@ import { routeImportsService } from "./imports/imports-service.ts";
 import type * as ForksPort from "./forks/forks-port.ts";
 import { routeReposService } from "./repo/repo-service.ts";
 import { answerBeacon, BEACON_PATH } from "./repo/beacon.ts";
-import { reads, type Reads } from "@githost/directory/d1";
+import { primaryReads, reads, type Reads } from "@githost/directory/d1";
 import type * as Tenant from "./repo/tenant-port.ts";
 import { hooksService, type HooksService } from "@githost/hooks/client";
 
@@ -103,7 +103,11 @@ async function routeService(
     case "export":
       return await routeExportService({ ...routing, path }, directory);
     case "restore":
-      return await routeRestoreService({ ...routing, path }, directory);
+      // A restore resolves what its earlier requests made, which a replica may not have yet: the primary (#475).
+      return await routeRestoreService(
+        { ...routing, path },
+        primaryReads(routing.env.directory),
+      );
     case "projects":
       return await routeProjectsService({ ...routing, path }, directory);
     case "-":

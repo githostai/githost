@@ -20,7 +20,7 @@
 // name a stranger who took it. An id with no name here gets a number nothing here can have
 // (AuditMoved.absent), and the names the log kept for it come back under that number. An entry with an
 // id too large for that is left out, counted in `left`.
-import { batch } from "@githost/directory/d1";
+import { batch, primaryReads } from "@githost/directory/d1";
 import { MAX_LOOKUP, reposByIds, reposByNames } from "@githost/directory/read";
 import {
   MAX_PROJECTS_PAGE,
@@ -292,9 +292,13 @@ function parseRestore(body: Json): AuditBackup.RestorePage {
  * number, and teams from this org's own table. The directory (≤3).
  */
 async function here(
-  { env, directory, sql }: Tenant.Context,
+  { env, sql }: Tenant.Context,
   named: AuditBackup.Named,
 ): Promise<(kind: Kind, id: number) => number | undefined> {
+  // A restore resolves what its earlier requests made, which a replica may not have yet: the primary
+  // (#475). Its own Reads rather than the unit's, which may have started on a replica: only a
+  // restore calls this, and it opens none besides.
+  const directory = primaryReads(env.directory);
   const logins = Object.values(named.account).map((l) => l.toLowerCase());
   const repoNames = Object.values(named.repository);
   const projectNames = Object.values(named.project).flatMap((full) => {
