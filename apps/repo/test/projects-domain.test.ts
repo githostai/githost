@@ -1090,15 +1090,21 @@ describe("a Project", () => {
     expect((await standing(await through(await sealOf(OWNER)))).standing).toBe(
       "owner",
     );
-    // Another purpose of mcp's, or another service's, is a stranger's, even on the owner's seal.
+    // Another purpose of mcp's, or another service's, is refused, even on the owner's seal.
     for (const claim of [
       await through(await sealOf(OWNER), "mcp", "session"),
       await through(await sealOf(OWNER), "api"),
     ]) {
       expect([await read(own.id, claim), await draft(own.id, claim)]).toEqual([
-        404, 401,
+        401, 401,
       ]);
-      expect((await standing(claim)).standing).toBe("outside");
+      expect(
+        (
+          await call(tenantOf(OWNER), claim, "POST", "/projects/standing", {
+            repos: [],
+          })
+        ).status,
+      ).toBe(401);
     }
   });
 
@@ -7309,18 +7315,21 @@ describe("a Project's admins (githost#133)", () => {
     // Copied to the owner's Tenant, where the organization's audit log reads it.
     await runDurableObjectAlarm(projectOf(made.id));
     const log = await ok(
-      call<{ entries: { entry: { on: { kind: string; id: number } } }[] }>(
-        tenantOf(ORG),
-        await sealOf(OWNER),
-        "GET",
-        "/audit?what=role",
-      ),
+      call<{
+        entries: {
+          entry: { on: { kind: string; id: number } };
+          projects: { id: number; name: string }[];
+        }[];
+      }>(tenantOf(ORG), await sealOf(OWNER), "GET", "/audit?what=role"),
     );
+    const onIt = log.entries.filter(
+      (l) => l.entry.on.kind === "project" && l.entry.on.id === made.id,
+    );
+    expect(onIt.length).toBe(2);
+    // Each names the Project by its title as now (renamed above), read in the page's one directory read.
     expect(
-      log.entries.filter(
-        (l) => l.entry.on.kind === "project" && l.entry.on.id === made.id,
-      ).length,
-    ).toBe(2);
+      onIt.map((l) => l.projects.map((n) => [n.id, /^Renamed /.test(n.name)])),
+    ).toEqual([[[made.id, true]], [[made.id, true]]]);
     // Stopped, its admin acts are refused like any write of a stopped agent.
     const stopped = await seal({ at: Date.now(), by: "p4801" });
     expect(await rename(made.id, stopped)).toBe(403);
