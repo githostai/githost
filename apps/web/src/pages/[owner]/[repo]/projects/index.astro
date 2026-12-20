@@ -3,8 +3,8 @@
  * The Projects tab: the repository's linked Projects, as GitHub's tab lists them (program
  * projects/design/projects-ux/VIEWS.md, "Routes"), each one click away: the list an organization's
  * and a person's Projects share (components/projects/ProjectList.astro), with Link a project and New
- * project; then the repository's project folders (ProjectFolders), each leading to its page. A Project
- * tied to a folder here links that folder (lib/projects/repo-projects.ts says what it reads).
+ * project; then the repository's project folders (ProjectFolders), each leading to its page
+ * (lib/projects/repo-projects.ts says what it reads).
  */
 import Blankslate from "../../../../components/Blankslate.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -19,8 +19,8 @@ import Layout from "../../../../layouts/Layout.astro";
 import { ownerProjectsPath, repoParam } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { atLeast, exactly } from "../../../../lib/paging";
-import { projectsPath, recordPath, shortRef } from "../../../../lib/record";
-import { folderHere, repoProjectsTab } from "../../../../lib/projects/repo-projects";
+import { projectsPath, shortRef } from "../../../../lib/record";
+import { repoProjectsTab } from "../../../../lib/projects/repo-projects";
 
 const name = repoParam(Astro.params);
 const tab = await repoProjectsTab(Astro, name);
@@ -41,14 +41,10 @@ const howTo =
   : linkable !== undefined ? `${owner} has no open projects to link yet.`
   : "Projects that plan work in this repository show here once they're linked to it.";
 const actions = linkable !== undefined || tab.canCreate;
-const folderOf = (p: Parameters<typeof folderHere>[0]) => {
-  const folder = folderHere(p, found.repoId);
-  return folder === undefined ? undefined : { label: "Folder:", text: folder, href: recordPath(name, folder) };
-};
 ---
 <Layout title={`Projects · ${name}`} repo={{ name, tab: "projects", detail: repo, openPulls: found.openPulls }}>
   <PageHeader title="Projects" />
-  <ProjectList path={projectsPath(name)} search={q} page={page} at={tab.at} whose="the linked" owners extra={folderOf}>
+  <ProjectList path={projectsPath(name)} search={q} page={page} at={tab.at} whose="the linked" owners>
     {actions && <Fragment slot="actions">
       {linkable !== undefined && (
         <Menu label="Link a project" caret align="end" class="rp-link" open={linkable.q !== ""}>

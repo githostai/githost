@@ -22,7 +22,6 @@ const PROJECT: Projects.ProjectVal = {
   closedAt: null,
   creator: PERSON,
   baseRole: "none",
-  folder: null,
   template: false,
   createdAt: 1,
   updatedAt: 1,
