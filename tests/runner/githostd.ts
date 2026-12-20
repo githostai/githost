@@ -877,7 +877,7 @@ async function main(): Promise<void> {
         must((await mine())?.state === "running", "not running after the wake");
         type Notice = {
           unread: boolean;
-          subject: { title: string; url: string };
+          subject: { title: string; html_url: string };
         };
         const notices = async (): Promise<Notice[]> =>
           ok<Notice[]>("GET", "/api/v3/user/notices?all=true", person.token);
@@ -917,8 +917,12 @@ async function main(): Promise<void> {
           ).length === 1,
           "more than one line for the computer",
         );
+        must(
+          back.subject.html_url.endsWith("/settings/runners/" + runner.id),
+          `the line points at ${back.subject.html_url}, not the computer's page`,
+        );
         console.log(
-          `  then, ${String(Math.round((Date.now() - backAt) / 1000))} s after it connected: ${back.subject.title} (${back.subject.url})`,
+          `  then, ${String(Math.round((Date.now() - backAt) / 1000))} s after it connected: ${back.subject.title} (${back.subject.html_url})`,
         );
       },
     );
