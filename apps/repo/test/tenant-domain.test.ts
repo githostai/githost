@@ -7742,6 +7742,36 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
   });
 
+  it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
+    const t = await fill();
+    const people = (seq: number, number: number): Ingest.StreamEvent => ({
+      type: "review/people",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      number,
+      mentioned: [A.stranger],
+      commenters: [A.member, A.person],
+    });
+    await deliver(t, orgStream, [people(8, 2), people(9, 77)]);
+    const numbers = async (query: string): Promise<number[]> =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + query, as("person")),
+      ).reviews.map((r) => r.number);
+    expect(await numbers("&mentionedId=" + String(A.stranger))).toEqual([2]);
+    expect(await numbers("&commenterId=" + String(A.person))).toEqual([2]);
+    expect(await numbers("&commenterId=" + String(A.member))).toEqual([2]);
+    expect(
+      await runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT 1 FROM review_people WHERE number = 77")
+            .toArray().length,
+      ),
+    ).toBe(0);
+  });
+
   it("keeps what an agent says it's on, for those who answer for it", async () => {
     const home = tenantName("person");
     const say = (who: Account, body: unknown): Promise<Response> =>
@@ -8522,20 +8552,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await read(mine)).toMatchObject({ removed: null });
     expect(await from(999_999)).toBe(204);
     expect(await read(mine)).toMatchObject(gone(A.stranger));
-  });
-
-  it("holds the longest status an older caller could send, with all it was assuming in its words", () => {
-    const repo = "o".repeat(39) + "/" + "r".repeat(100);
-    const words = Status.wordsOf("t".repeat(500), {
-      issue: repo + ":" + "p".repeat(497) + ".md",
-      assuming: Array.from({ length: 5 }, () => "b".repeat(300)),
-    });
-    expect(words.length).toBeLessThanOrEqual(Status.MAX_TEXT);
-    // Named already, it isn't named twice; a status that says nothing stays refused.
-    expect(Status.wordsOf("On mona/kiosk#7.", { issue: "mona/kiosk#7" })).toBe(
-      "On mona/kiosk#7.",
-    );
-    expect(Status.wordsOf(" ", { issue: "mona/kiosk#7" })).toBe("");
   });
 
   it("tells an agent what those around it said: its maker, those beside it, and the ones it made", async () => {
@@ -9369,7 +9385,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     await ok(home, "POST", "/statuses", as("orgAgent"), {
       text: "On it",
       issue: null,
-      assuming: [],
     });
     const of = "/timeline?accountId=" + String(A.orgAgent);
     const words = (page: Timeline.Page): string[] =>

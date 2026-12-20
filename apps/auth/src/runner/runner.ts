@@ -36,8 +36,9 @@ const CONTAINER_RUNNER = "githost";
 /** A runner with no socket is online when it called within this long. */
 const ONLINE_MS = 3 * 60_000;
 /**
- * A runner's lastUsedAt is written at most this often: unlike a token's (Credential.TOUCH_MS), it's
- * how a runner is seen online, so it moves well within ONLINE_MS.
+ * The lastUsedAt of a runner with no socket is written at most this often: it's how that one is seen
+ * online, so it moves well within ONLINE_MS. With its socket open, the socket says so, and its use is
+ * written as a token's is (Credential.TOUCH_MS): an idle computer's reports write nothing between.
  */
 const SEEN_MS = 60_000;
 /**

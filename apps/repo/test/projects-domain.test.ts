@@ -18,6 +18,8 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
+import type { ProjectDomain } from "../src/projects/projects-domain.ts";
+import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -361,6 +363,54 @@ describe("a Project", () => {
           )
         ).page.rows.map((i) => [i.itemId, i.content]),
       );
+    // Filtered, the item that wasn't checked is in no row, so the answer itself says it may be partial,
+    // whether or not the item would match.
+    const filtered = async (filter: string) => {
+      const g = await ok(
+        call<Projects.Grid>(
+          P,
+          owner,
+          "GET",
+          "/views/1/grid?filter=" + encodeURIComponent(filter),
+        ),
+      );
+      return {
+        unasked: g.unasked,
+        items: g.groups.flatMap((x) =>
+          x.cells.flatMap((c) => c.rows.map((i) => i.itemId)),
+        ),
+      };
+    };
+    const searched = async (query: string) => {
+      const a = await ok(
+        call<Projects.FramedArchive>(
+          P,
+          owner,
+          "GET",
+          "/archive?query=" + encodeURIComponent(query),
+        ),
+      );
+      return { unasked: a.unasked, items: a.page.rows.map((i) => i.itemId) };
+    };
+    const archive = async (archived: boolean) =>
+      ok(
+        call(P, owner, "POST", "/archive", {
+          items: [...shown.keys()],
+          archived,
+        }),
+      );
+    expect(await filtered("p4803")).toEqual({ unasked: true, items: [] });
+    expect(await filtered("nothing-like-it")).toEqual({
+      unasked: true,
+      items: [],
+    });
+    // A search of the archive says so the same.
+    await archive(true);
+    expect(await searched("p4803")).toEqual({ unasked: true, items: [] });
+    expect(await searched("nothing-like-it")).toEqual({
+      unasked: true,
+      items: [],
+    });
     // Checking the other owners asks the next ones, three at most, and the next page shows what they
     // said, remembered for this caller's credential alone. Someone who can't read the Project asks no one.
     expect(
@@ -372,9 +422,18 @@ describe("a Project", () => {
         call<Projects.OwnersChecked>(P, owner, "POST", "/owners/check", {}),
       ),
     ).toEqual({ left: 0 });
+    expect(await searched("p4803")).toEqual({
+      unasked: false,
+      items: [stranger],
+    });
+    await archive(false);
     expect((await rows(owner)).get(stranger)).toMatchObject({
       type: "Issue",
       facts: { title: "From p4803" },
+    });
+    expect(await filtered("p4803")).toEqual({
+      unasked: false,
+      items: [stranger],
     });
     // Someone who reads the Project and not the organization's repository sees it redacted, as before.
     await ok(
@@ -422,6 +481,211 @@ describe("a Project", () => {
       ),
     );
     expect(await content(org, reader)).toEqual({ type: "Redacted" });
+  });
+
+  describe("read whole (the API's and MCP's), with items from many owners", () => {
+    const OWNERS = Array.from({ length: 10 }, (_, i) => 4850 + i);
+    let P: never;
+    let items: number[] = [];
+    let repos: number[] = [];
+    const isSeen = (i: Projects.ItemVal) => i.content.type === "Issue";
+    const read = (path: string, after: string | null, token?: string) =>
+      call<Projects.FramedItems>(
+        P,
+        token,
+        "GET",
+        path + (after === null ? "" : "&after=" + encodeURIComponent(after)),
+      );
+    /** Every page by its cursor, as any client reads a list, `between` run before each next one. */
+    const readAll = async (
+      path: string,
+      token?: string,
+      between?: () => Promise<void>,
+    ) => {
+      const pages: Projects.FramedItems[] = [];
+      let after: string | null = null;
+      do {
+        if (pages.length > 0) await between?.();
+        const got: Projects.FramedItems = await ok(read(path, after, token));
+        pages.push(got);
+        after = got.page.after;
+      } while (after !== null && pages.length < 50);
+      return pages;
+    };
+    /** The object's memory of the owners' answers, lost as a restart loses it. */
+    const forget = () =>
+      runInDurableObject(P, (o: ProjectDomain) => {
+        o.ownerAnswers.clear();
+      });
+    const viewOf = async (filter: string) =>
+      (
+        await ok(
+          call<Projects.FramedView>(P, await sealOf(OWNER), "POST", "/views", {
+            name: filter,
+            layout: "table",
+            filter,
+          }),
+        )
+      ).view.number;
+
+    beforeAll(async () => {
+      const owner = await sealOf(OWNER);
+      const p = await makeProject(OWNER, "p4801", OWNER, "Many owners");
+      P = projectOf(p.id);
+      await ok(call(P, owner, "PATCH", "/", { public: true }));
+      for (const id of OWNERS) {
+        await addAccount(env.directory, { id, login: "p" + String(id) });
+        await fromAuth(id, "/", "construct", {
+          tenantId: id,
+          kind: "User",
+          firstOwner: null,
+        });
+        const repo = await makeRepo(id, "public");
+        repos.push(repo.id);
+        const { number } = await ok(
+          call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+            title: "Plan " + String(id),
+            body: "",
+          }),
+        );
+        const { item } = await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p" + String(id),
+            repo: repo.name,
+            number,
+          }),
+        );
+        items.push(item.itemId);
+      }
+    }, 120_000);
+
+    it("lists every item in the Project's order, a page ending before the first whose owner it couldn't ask", async () => {
+      for (const path of [
+        "/items?whole=1&first=100",
+        "/views/0/items?whole=1&first=100",
+      ]) {
+        const pages = await readAll(path, await sealOf(OWNER));
+        expect(pages.map((p) => p.page.rows.length)).toEqual([2, 2, 2, 2, 2]);
+        const rows = pages.flatMap((p) => p.page.rows);
+        expect(rows.map((i) => i.itemId)).toEqual(items);
+        expect(rows.every(isSeen)).toBe(true);
+        expect(pages.every((p) => !p.unasked && p.page.total === 10)).toBe(
+          true,
+        );
+      }
+      // Not asked whole, as the web reads it: one page, the rest said to be unasked.
+      const [first, ...more] = await readAll("/items?first=100");
+      expect(more).toEqual([]);
+      expect(first?.unasked).toBe(true);
+      expect(first?.page.rows.filter(isSeen)).toHaveLength(2);
+    });
+
+    it("lists a filtered view once every owner has answered, also when the answers are lost halfway", async () => {
+      const path =
+        "/views/" + String(await viewOf("is:open")) + "/items?whole=1&first=4";
+      await forget();
+      const pages = await readAll(path);
+      // Ten owners, three a call: three that say they're still checking, then the rows.
+      const checks = pages.filter((p) => p.unasked);
+      expect(checks).toHaveLength(3);
+      for (const p of checks)
+        expect([p.page.rows, p.page.total]).toEqual([[], 0]);
+      const rows = pages.filter((p) => !p.unasked);
+      expect(rows.every((p) => p.page.total === 10)).toBe(true);
+      expect(
+        rows
+          .flatMap((p) => p.page.rows)
+          .map((i) => i.itemId)
+          .sort((a, b) => a - b),
+      ).toEqual(items);
+      await forget();
+      let calls = 0;
+      const again = await readAll(path, undefined, async () => {
+        if (++calls === 2) await forget();
+      });
+      expect(
+        again
+          .flatMap((p) => p.page.rows)
+          .map((i) => i.itemId)
+          .sort((a, b) => a - b),
+      ).toEqual(items);
+    });
+
+    it("also finishes when the same request is made again, as go-github's 202 tells its caller to", async () => {
+      const path =
+        "/views/" +
+        String(await viewOf("is:open")) +
+        "/items?whole=1&first=100";
+      await forget();
+      const said = [];
+      for (let calls = 0; calls < 4; calls++)
+        said.push((await ok(read(path, null))).page.rows.length);
+      expect(said).toEqual([0, 0, 0, 10]);
+    });
+
+    it("says it can't be done, and stops, when the answers never last until all are in", async () => {
+      const path =
+        "/views/" + String(await viewOf("is:open")) + "/items?whole=1&first=4";
+      let after: string | null = null;
+      let last: Answered<Projects.FramedItems> | undefined;
+      for (let calls = 0; calls < 20; calls++) {
+        await forget();
+        last = await read(path, after);
+        if (last.status !== 200) {
+          // A call for each three of the ten owners, and SPARE_CHECKS more.
+          expect(calls + 1).toBe(4 + Projects.SPARE_CHECKS);
+          break;
+        }
+        after = last.body.page.after;
+      }
+      expect(last?.status).toBe(422);
+      expect(JSON.stringify(last?.body)).toContain(
+        "List its items without a filter",
+      );
+      // Nor how many owners, which a redacted item doesn't say.
+      expect(JSON.stringify(last?.body)).not.toContain(String(OWNERS.length));
+    });
+
+    it("answers the same while checking whether or not a hidden item matches", async () => {
+      const said = async (filter: string) => {
+        const n = await viewOf(filter);
+        await forget();
+        const got = await ok(
+          read("/views/" + String(n) + "/items?whole=1&first=4", null),
+        );
+        return { page: got.page, unasked: got.unasked };
+      };
+      expect(await said('"Plan 4859"')).toEqual(await said('"No such title"'));
+    });
+
+    it("searches the archive the same way, and lists it whole", async () => {
+      const owner = await sealOf(OWNER);
+      await ok(call(P, owner, "POST", "/archive", { items, archived: true }));
+      const listed = await readAll("/archive?whole=1&first=100");
+      expect(listed.flatMap((p) => p.page.rows).every(isSeen)).toBe(true);
+      expect(listed.flatMap((p) => p.page.rows)).toHaveLength(10);
+      await forget();
+      const found = await readAll("/archive?whole=1&first=100&query=plan");
+      expect(found.filter((p) => p.unasked)).toHaveLength(3);
+      expect(found.at(-1)?.page.total).toBe(10);
+      expect(found.flatMap((p) => p.page.rows)).toHaveLength(10);
+      await ok(call(P, owner, "POST", "/archive", { items, archived: false }));
+    });
+
+    it("fails to be tried again when an owner doesn't answer, never calling its item hidden", async () => {
+      // The first item's repository, at an owner with no Tenant to answer.
+      await addAccount(env.directory, { id: 4899, login: "p4899" });
+      const move = (to: number) =>
+        env.directory
+          .prepare("UPDATE repos SET owner_id = ? WHERE id = ?")
+          .bind(to, repos[0])
+          .run();
+      await move(4899);
+      expect((await read("/items?whole=1&first=100", null)).status).toBe(503);
+      await move(OWNERS[0] ?? 0);
+      expect((await read("/items?whole=1&first=100", null)).status).toBe(200);
+    });
   });
 
   it("lets an organization's members write, and outsiders make none there", async () => {
@@ -640,7 +904,18 @@ describe("a Project", () => {
     ).toBe(422);
     expect((await post(writer, { status: "FINE" })).status).toBe(400);
     expect((await post(writer, { startDate: "2027-02-30" })).status).toBe(400);
+    // The directory's row, which every list of Projects reads, holds what the newest says.
+    const listed = async () => {
+      const row = await projectByNumber(
+        reads(env.directory),
+        "p4801",
+        p.number,
+      );
+      return [row?.status, row?.targetDate];
+    };
+    expect(await listed()).toEqual(["AT_RISK", "2027-01-15"]);
     const second = await ok(post(owner, { status: "ON_TRACK" }));
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
     // Newest first, a page at a time, for anyone who reads the Project.
     const page1 = await ok(
       call<Projects.FramedStatusUpdates>(
@@ -681,6 +956,8 @@ describe("a Project", () => {
       changed.targetDate,
       changed.body,
     ]).toEqual(["OFF_TRACK", "2026-12-01", null, "The ferry slip is late."]);
+    // An older one changed leaves the list as it was.
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
     const theirs = "/status-updates/" + String(second.id);
     expect(
       (await call(P, writer, "PATCH", theirs, { status: "COMPLETE" })).status,
@@ -692,6 +969,12 @@ describe("a Project", () => {
     // An id is never given out twice.
     const third = await ok(post(owner, { body: "Back on course." }));
     expect(third.id).toBeGreaterThan(second.id);
+    // One that's only a note gives the list no status; with it deleted, the one before shows again.
+    expect(await listed()).toEqual([undefined, undefined]);
+    await call(P, owner, "DELETE", "/status-updates/" + String(third.id));
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
+    await call(P, owner, "DELETE", theirs);
+    expect(await listed()).toEqual([undefined, undefined]);
     // Someone a private Project isn't shared with finds none.
     const other = await makeProject(OWNER, "p4801", OWNER, "Not shared");
     expect(
@@ -1174,6 +1457,110 @@ describe("a Project", () => {
         })
       ).status,
     ).toBe(403);
+  });
+});
+
+describe("a private Project", () => {
+  it("is a 404 to whoever can't read it, whatever they ask", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "POST", "/drafts", { title: "One" }));
+    const answer = (at: typeof P, token: string | undefined, path: string) =>
+      call<{ message: string }>(at, token, "GET", path);
+    const none = projectOf(p.id + 1_000_000);
+    const asked = async (path: string, why: string) => {
+      const read = await answer(P, owner, path);
+      expect([path, read.status]).toEqual([path, 422]);
+      expect(read.body.message).toContain(why);
+      for (const token of [stranger, undefined]) {
+        const missing = await answer(none, token, path);
+        expect(missing.status).toBe(404);
+        expect([path, await answer(P, token, path)]).toEqual([path, missing]);
+      }
+    };
+    const cell = "group=all&column=all&after=nope";
+    for (const path of [
+      "/items?after=nope",
+      "/views/1/items?after=nope",
+      "/archive?after=nope",
+      "/archive?query=one&after=nope",
+      "/views/1/grid?" + cell,
+    ])
+      await asked(path, "isn't a cursor");
+    // Past the most items its copy holds, as its row counts them.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE project SET items_open = ?",
+        Projects.MAX_COPIED_ITEMS + 1,
+      );
+    });
+    for (const path of [
+      "/views/1/grid?filter=one",
+      "/views/1/grid?layout=board",
+      "/views/1/export",
+      "/views/1/roadmap",
+      "/insights",
+      "/insights/burnup",
+    ])
+      await asked(path, "open items");
+    const title = (
+      await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))
+    ).fields.find((x) => x.name === "Title");
+    await ok(
+      call(P, owner, "PATCH", "/views/1", {
+        sortBy: [{ fieldId: title?.fieldId, direction: "asc" }],
+      }),
+    );
+    await asked("/views/1/items", "open items");
+  });
+
+  it("is a 404 to whoever can't read it, however the request is made", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    const none = projectOf(p.id + 1_000_000);
+    const query =
+      "?" +
+      "first after archived items repoId numbers query sortBy perCell group column layout sliceBy fieldSums slice groupBy groups from to markers chart xField filter range texts drafts"
+        .split(" ")
+        .map((k) => k + "=%00")
+        .join("&");
+    // Every route a person calls, its ids real, its query and body nothing it takes.
+    const open = PROJECTS_ROUTES.filter(
+      (r) => r.accepts.includes(principal) && r.path !== "/",
+    );
+    expect(open.length).toBeGreaterThan(50);
+    const refused: string[] = [];
+    for (const r of open) {
+      const path = r.path.replace(/:\w+\(\\d\+\)/g, "1") + query;
+      const body = r.method === "GET" ? undefined : { nothing: ["like it"] };
+      const ask = (at: typeof P, token: string | undefined) =>
+        call(at, token, r.method, path, body);
+      const key = r.method + " " + r.path;
+      for (const token of r.accepts.includes(anonymous)
+        ? [stranger, undefined]
+        : [stranger])
+        expect([key, await ask(P, token)]).toEqual([
+          key,
+          await ask(none, token),
+        ]);
+      const { status } = await ask(P, owner);
+      if (status === 400 || status === 422) refused.push(key);
+    }
+    // Its owner hears what was wrong with those that parse anything.
+    expect(refused.length).toBeGreaterThan(30);
+    // So too its own path, and a delete.
+    for (const [method, body] of [
+      ["PATCH", { title: 5 }],
+      ["DELETE", undefined],
+    ] as const)
+      expect(await call(P, stranger, method, "/", body)).toEqual(
+        await call(none, stranger, method, "/", body),
+      );
+    expect((await call(P, owner, "PATCH", "/", { title: 5 })).status).toBe(400);
   });
 });
 
@@ -2573,6 +2960,88 @@ describe("its items follow their issues", () => {
         )
         .toArray(),
     );
+
+  it("costs what its routes declare to be told an issue closed, which sets its Status, and nothing written when told the same again", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Told");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const issue = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "Closes",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number: issue.number,
+      }),
+    );
+    const { fieldVals } = await ok(
+      call<Projects.ProjectView>(P, owner, "GET", "/"),
+    );
+    const status = fieldVals.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id;
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+        values: [
+          { fieldId: status?.fieldId, value: { optionId: option("Todo") } },
+        ],
+      }),
+    );
+    const told = {
+      repoId: repo.id,
+      repo: repo.name,
+      extras: {
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
+      },
+    };
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const tell = (val: object) =>
+      ok(
+        call<Projects.FactsAnswer>(P, repoSeal, "PUT", "/items/facts", {
+          ...told,
+          issue: val,
+        }),
+      );
+    await ok(
+      call(R, owner, "PATCH", "/issues/" + String(issue.number), {
+        state: "closed",
+      }),
+    );
+    const closed = await ok(
+      call<object>(R, owner, "GET", "/issues/" + String(issue.number)),
+    );
+    let answer: Projects.FactsAnswer | undefined;
+    // Closed, the item's copy changes and the workflow sets its Status: the most this writes.
+    const changing = await rowsOf(P, async () => {
+      answer = await tell(closed);
+    });
+    expect(answer?.status?.optionId).toBe(option("Done"));
+    const same = await rowsOf(P, () => tell(closed));
+    const fields = await rowsOf(P, () => ok(call(P, owner, "GET", "/fields")));
+    // 40 read and 7 written, 26 and none, and 11 read: more for an item with more values.
+    const most = declared(PROJECTS_ROUTES, "PUT", "/items/facts");
+    expect(changing.read).toBeLessThanOrEqual(most.read);
+    expect(changing.written).toBeLessThanOrEqual(most.written);
+    expect(changing.written).toBeGreaterThan(0);
+    expect(same.written).toBe(0);
+    expect(fields.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/fields").read,
+    );
+    expect(fields.written).toBe(0);
+  });
 
   it("adds a repository's issues in one batch, each with the column's Status, and says which were here or unread", async () => {
     const owner = await sealOf(OWNER);
@@ -4562,6 +5031,39 @@ describe("its items follow their issues", () => {
     expect(day(2)).toEqual([2, 1, 1, 0]);
     expect(day(0)).toEqual([2, 1, 1, 0]);
 
+    // Everything starts where the kept history does, though each item's own add reads as today.
+    const max = await read("?range=max");
+    expect([max.points.length, Math.round((max.to - max.from) / DAY)]).toEqual([
+      11, 10,
+    ]);
+    expect(max.points[0]).toMatchObject({ open: 4, completed: 0 });
+    // A custom range ends on its own last day, as the items stood then: A was done, B still open.
+    const custom = (from: number | null, to: number | null) =>
+      read(
+        "?range=custom" +
+          (from === null ? "" : "&from=" + String(spread.to - from * DAY)) +
+          (to === null ? "" : "&to=" + String(spread.to - to * DAY)),
+      );
+    const past = await custom(7, 3);
+    expect([past.points.length, past.to]).toEqual([5, spread.to - 3 * DAY]);
+    expect(past.points[0]).toMatchObject({ open: 4, completed: 0 });
+    expect(past.points.at(-1)).toMatchObject({
+      open: 3,
+      completed: 1,
+      notPlanned: 0,
+    });
+    // One begun before the first item starts with it; one over before then has nothing in it.
+    expect((await custom(4_000, null)).points.length).toBe(11);
+    expect((await custom(30, 20)).points).toEqual([
+      {
+        at: spread.to - 20 * DAY,
+        open: 0,
+        completed: 0,
+        notPlanned: 0,
+        closed: 0,
+      },
+    ]);
+
     // A filter like a view's, on what the items are now: the draft left out.
     const issues = await read("?filter=is%3Aissue");
     expect(issues.total).toBe(3);
@@ -4587,9 +5089,15 @@ describe("its items follow their issues", () => {
 
     // Everything: from the oldest item's add. A range it doesn't know is refused.
     expect((await read("?range=max")).points.at(-1)).toMatchObject({ open: 2 });
-    expect(
-      (await call(P, owner, "GET", "/insights/burnup?range=1y")).status,
-    ).toBe(400);
+    for (const no of [
+      "range=1y",
+      "range=custom&from=x",
+      "range=custom&from=2&to=1",
+      "range=2w&from=1",
+    ])
+      expect(
+        (await call(P, owner, "GET", "/insights/burnup?" + no)).status,
+      ).toBe(400);
 
     // Its rows stay within what the route declares, warm.
     const used = await rowsOf(P, () => read("?range=3m"));
@@ -4995,6 +5503,177 @@ describe("its items follow their issues", () => {
     );
     await runDurableObjectAlarm(repoOf(repo.id));
     expect(await statusOf()).toEqual(holds("In Progress"));
+  });
+
+  it("says when a card last moved: its Status really changed, or its issue closed or reopened, and nothing else", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Moves");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const { fields } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const fieldId = status?.fieldId ?? 0;
+    const option = (name: string) => ({
+      optionId: status?.options.find((o) => o.name === name)?.id ?? "",
+    });
+    const workflow = (number: number, patch: object) =>
+      ok(call(P, owner, "PATCH", "/workflows/" + String(number), patch));
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Wire it",
+        body: "",
+      }),
+    );
+    // The Status an item is added with is where it starts, not a move.
+    await workflow(1, { enabled: true, optionId: option("Todo").optionId });
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    expect(item.movedAt).toBeNull();
+    const { item: other } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Other",
+      }),
+    );
+    expect(other.movedAt).toBeNull();
+
+    // Read by its id and in the page of items Home reads.
+    const movedAt = async (): Promise<number | null> => {
+      const one = await ok(
+        call<Projects.FramedItem>(
+          P,
+          owner,
+          "GET",
+          "/items/" + String(item.itemId),
+        ),
+      );
+      const list = await ok(
+        call<Projects.FramedItems>(P, owner, "GET", "/items"),
+      );
+      const shown = list.page.rows.find((r) => r.itemId === item.itemId);
+      expect(shown?.movedAt).toBe(one.item.movedAt);
+      return one.item.movedAt;
+    };
+    let last: number | null = null;
+    const moves = async (what: () => Promise<unknown>): Promise<void> => {
+      await scheduler.wait(2);
+      const from = Date.now();
+      await what();
+      const now = await movedAt();
+      expect(now).toBeGreaterThanOrEqual(from);
+      last = now;
+    };
+    const stays = async (what: () => Promise<unknown>): Promise<void> => {
+      await scheduler.wait(2);
+      await what();
+      expect(await movedAt()).toBe(last);
+    };
+    const patch = (body: object) =>
+      ok(call(P, owner, "PATCH", "/items/" + String(item.itemId), body));
+    const set = (value: object | null) =>
+      patch({ values: [{ fieldId, value }] });
+    const issue = async (state: "open" | "closed", reason?: string) => {
+      await ok(
+        call(repoOf(repo.id), owner, "PATCH", "/issues/" + String(number), {
+          state,
+          ...(reason === undefined ? {} : { state_reason: reason }),
+        }),
+      );
+      await runDurableObjectAlarm(repoOf(repo.id));
+    };
+
+    await stays(() => set(option("Todo")));
+    await moves(() => set(option("In Progress")));
+    await stays(() => set(option("In Progress")));
+    await moves(() => set(null));
+    await stays(() => set(null));
+    const paste = (value: object | null, was: object | null) =>
+      ok(
+        call(P, owner, "POST", "/items/values", {
+          fieldId,
+          sets: [{ itemId: item.itemId, value, was }],
+        }),
+      );
+    await moves(() => paste(option("Todo"), null));
+
+    // Another field, its place, the archive and its title aren't moves.
+    const { field: words } = await ok(
+      call<Projects.FramedField>(P, owner, "POST", "/fields", {
+        name: "Words",
+        dataType: "TEXT",
+      }),
+    );
+    await stays(() =>
+      patch({ values: [{ fieldId: words.fieldId, value: { text: "a" } }] }),
+    );
+    await stays(() => patch({ position: { after: other.itemId } }));
+    await stays(() =>
+      patch({ archived: true }).then(() => patch({ archived: false })),
+    );
+    await stays(async () => {
+      await ok(
+        call(repoOf(repo.id), owner, "PATCH", "/issues/" + String(number), {
+          title: "Wire it up",
+        }),
+      );
+      await runDurableObjectAlarm(repoOf(repo.id));
+    });
+
+    // Closing and reopening are, with no workflow to set a Status; one way of being closed for
+    // another isn't.
+    await workflow(3, { enabled: false });
+    await moves(() => issue("closed"));
+    await stays(() => issue("closed", "not_planned"));
+    await moves(() => issue("open"));
+    // A workflow's Status moves it as a person's does, by the same news.
+    await workflow(3, { enabled: true });
+    await moves(() => issue("closed"));
+
+    // Deleting the option it holds takes its Status away, and nobody moved the work.
+    await set(option("Todo"));
+    last = await movedAt();
+    await stays(async () => {
+      await ok(
+        call(P, owner, "PATCH", "/fields/" + String(fieldId), {
+          options: status?.options.filter((o) => o.name !== "Todo"),
+        }),
+      );
+      await runDurableObjectAlarm(P);
+      const { item: now } = await ok(
+        call<Projects.FramedItem>(
+          P,
+          owner,
+          "GET",
+          "/items/" + String(item.itemId),
+        ),
+      );
+      expect(now.values.some((v) => v.fieldId === fieldId)).toBe(false);
+    });
+
+    // Someone who reads the Project and not the issue's repository isn't told when.
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: MEMBER, login: "p4802", type: "User", role: "read" },
+        ],
+      }),
+    );
+    const { item: hidden } = await ok(
+      call<Projects.FramedItem>(
+        P,
+        await sealOf(MEMBER),
+        "GET",
+        "/items/" + String(item.itemId),
+      ),
+    );
+    expect([hidden.content.type, hidden.movedAt]).toEqual(["Redacted", null]);
   });
 
   it("lists who has a role to its admins only, and sets what an organization's members get, audited", async () => {

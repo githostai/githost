@@ -39,7 +39,8 @@ after, what an instance runs, its limits and cost, and plans and billing.
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
   answers at a hostname in it, `<host>`, and at `www.<host>`, `api.<host>` and `mcp.<host>`. None of
-  the four may have a DNS record yet: a first deploy that would replace one stops and names it.
+  the four may have a DNS record yet, or belong to another Worker. Every deploy checks, and stops before it
+  changes anything if one isn't free or the instance's own already.
 - **A few GB of disk** for the checkout, its packages, the Rust toolchain and build, and more for
   Docker's images and build cache.
 
@@ -163,8 +164,8 @@ On a fresh instance the deploy does the reverse. engine goes up first without th
 engine again with it.
 
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
-(`gh-test` beside `gh`). What an older release of this instance made under its prefix, such as a
-queue that was since folded into another, goes too.
+(`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any
+other name under the prefix, it lists and leaves in place.
 
 The instance's secrets folder files (`githost-system.<env>.env` holds its keys) are yours to delete
 once you no longer need what they open.
@@ -175,6 +176,20 @@ The container images stay: they're the account's, shared by every instance in it
 ```sh
 pnpm exec cf containers images delete githost-<key>:<tag> --force
 ```
+
+## A trial instance
+
+To try a deploy or a [restore](backup.md#restoring) without touching the instance people use, put a second one beside it:
+
+```sh
+node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
+```
+
+It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
+Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
+that no other instance in the account uses. [Remove it](#removing-an-instance) when
+you're done, which takes the sign-in provider too, then delete the folder.
 
 ## `pnpm selfhost`'s flags
 
@@ -202,16 +217,25 @@ pnpm exec cf containers images delete githost-<key>:<tag> --force
 
 The deploy checks none of this for you:
 
-- **Read every migration** between the live version and the new one. A new table or column is safe. One that drops or
-  rebuilds a table needs a second look, since [nothing goes back by itself](#sign-in-checked).
+- **Read every migration** between the live version and the new one. `/api/v3/meta` on the instance says which commit it
+  runs, as `githost_version`:
+
+  ```sh
+  git log -p <githost_version>..HEAD -- ':(glob)**/migrations/**'
+  ```
+
+  A new table or column is safe. One that drops or rebuilds a table needs a second look, since
+  [nothing goes back by itself](#sign-in-checked).
+
 - **Run one deploy at a time.** Two at once can leave the Workers on different versions.
 - **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
   outage of Cloudflare's.
-- **Note each D1 database's restore point:** `wrangler d1 time-travel info <database>` prints its bookmark.
+- **Note the time.** A D1 database can go back to [any moment of the last 30 days](backup.md#on-a-bad-day).
 - **Have a recent backup.**
 
-A deploy that damages or drops stored data has one way back: deploy the version a backup was taken on, and
-[restore it](backup.md#restoring). An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
+A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
+the backup [restored onto it](backup.md#on-a-bad-day). A restore onto the damaged instance passes over every account and
+repository that's already there. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
 administrator's token:
 
 ```sh
@@ -275,9 +299,6 @@ upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them buildin
 
 ## What runs
 
-In Cloudflare's list of API tokens, `<prefix>-packs-s3` can show as never used, because signing a URL doesn't count as
-use. Imports and CI logs need it, so don't delete it.
-
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
 `mcp.<host>/mcp` answers too, for clients set up with that address.
@@ -294,19 +315,24 @@ Beside them:
 | Work between Workers                                             | Queues, with one dead-letter queue, `<prefix>-dead`                           |
 | The git engine, and what runs workflows                          | Containers                                                                    |
 
+An API token too, `<prefix>-packs-s3`, which signs links to the packs bucket. Cloudflare can list it as never used,
+because signing a link doesn't count as use. Imports and CI logs need it, so don't delete it.
+
 ### The packs bucket's rules
 
-githost deletes what it writes to R2 once it has been used. Three lifecycle rules on the packs bucket catch what that
+githost deletes what it writes to R2 once it has been used. Four lifecycle rules on the packs bucket catch what that
 misses. `pnpm selfhost` puts them there, and keeps any others the bucket has:
 
 - **`expire-fetch-tmp`** expires `tmp/` after 1 day. That covers archives the engine builds (a
   cache it rebuilds when one is gone) and an import's object whose delete failed.
+- **`expire-flights`** expires `flights/` after 1 day, and aborts unfinished uploads there after a day too. That covers the
+  parts of a clone when an engine restarts before deleting them.
 - **`expire-ci`** expires `ci/` after 90 days. That is the longest retention a repository may set,
   so this only catches what a missed sweep left behind.
 - **A rule that aborts incomplete multipart uploads** after 7 days. R2 gives every new bucket one
   of these. `pnpm selfhost` puts it back (`abort-multipart`) if it's gone.
 
-If you change the bucket's rules by hand, keep all three, above all the one that aborts multipart uploads. Cloudflare's
+If you change the bucket's rules by hand, keep all four, above all the one that aborts multipart uploads. Cloudflare's
 lifecycle API replaces the whole set at once.
 
 ## Containers

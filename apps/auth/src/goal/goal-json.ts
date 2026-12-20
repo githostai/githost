@@ -105,18 +105,18 @@ function rest(text: string): Session.Rest {
   if (
     (as !== "waiting" && as !== "idle" && as !== "stalled") ||
     !Array.isArray(on) ||
+    !Array.isArray(what) ||
     typeof personOnly !== "boolean"
   )
     throw malformed("rest");
   return {
     as,
     on: on.map((k: unknown) => str(k, "rest")),
-    // A rest kept before it said so has its kinds alone, until agent-programs fills it in.
-    what: (Array.isArray(what) ? what : []).map(restOn),
+    what: what.map(restOn),
     personOnly,
     at: int(v.at, "rest"),
     wakeAt: v.wakeAt === null ? null : int(v.wakeAt, "rest"),
-    lookAt: (v.lookAt ?? null) === null ? null : int(v.lookAt, "rest"),
+    lookAt: v.lookAt === null ? null : int(v.lookAt, "rest"),
   };
 }
 

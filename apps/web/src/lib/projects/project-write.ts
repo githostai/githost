@@ -738,7 +738,7 @@ async function addBatch(
   s.budget.spend("directory repo by name");
   const found = await repoByName(await s.directory(), form.owner, form.repo);
   if (found === undefined)
-    // Said as projects-api says an item it can't read, so a private repository's name tells
+    // Said as the API says an item it can't read, so a private repository's name tells
     // nobody it exists.
     return refused(
       `Nothing was added: ${items(form.numbers.length)} couldn't be found, or you can't read ${form.numbers.length === 1 ? "it" : "them"}.`,
@@ -1236,7 +1236,10 @@ export async function projectWrite(
 }
 
 /** Check the next owners whose items this page hasn't shown (POST /owners/check), saying what's left. */
-async function checkOwners(s: Services, projectId: number): Promise<Outcome> {
+export async function checkOwners(
+  s: Services,
+  projectId: number,
+): Promise<Outcome> {
   const { left } = await onProject(s, "project owners check", (a) =>
     ProjectsClient.checkOwners(a, projectId),
   );

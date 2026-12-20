@@ -15,6 +15,7 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
 import { batch, reads, type Reads } from "@githost/directory/d1";
@@ -190,7 +191,7 @@ function rememberedFor(
  * (1, one batch), then the Project's owner's Tenant is asked, always fresh, and of the others, those
  * whose remembered answer covers all their repositories here count as it says, and the next ones,
  * those with the most of them, are asked at once: MAX_OWNERS_ASKED - 1 for a read, and remembered
- * only by a `round` (POST /owners/check), MAX_OWNERS_ASKED. A read remembers nothing, so a role given
+ * only by a `round` (Projects.OwnersAsk: `check`, or a `whole` read with owners left), MAX_OWNERS_ASKED. Any other read remembers nothing, so a role given
  * or taken shows on the next page unless the caller checked that owner in the last OWNER_ANSWER_MS. A Tenant's answer counts only for
  * its own repositories. The rest are `unasked`, and `left` counts their owners; one the directory
  * doesn't have (gone) is neither.
@@ -202,8 +203,8 @@ async function standingOf(
   remembered: Remembered,
   ownerId: number,
   repos: readonly number[],
-  round: boolean,
-): Promise<Projects.StandingAnswer & Projects.OwnersChecked> {
+  how: Projects.OwnersAsk,
+): Promise<Projects.StandingAnswer & Projects.OwnersAsked> {
   const ask = (tenantId: number, ids: readonly number[]) =>
     TenantClient.standingWith(
       { TenantDomain: env.TenantDomain, token: seal },
@@ -211,7 +212,8 @@ async function standingOf(
       ids,
     );
   const unique = [...new Set(repos)];
-  if (unique.length === 0) return { ...(await ask(ownerId, [])), left: 0 };
+  if (unique.length === 0)
+    return { ...(await ask(ownerId, [])), left: 0, owners: 0 };
   const chunks: number[][] = [];
   for (let i = 0; i < unique.length; i += MAX_LOOKUP)
     chunks.push(unique.slice(i, i + MAX_LOOKUP));
@@ -224,10 +226,17 @@ async function standingOf(
   const byOwner = new Map<number, number[]>();
   for (const x of found)
     byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
+  const place = new Map(unique.map((id, i) => [id, i]));
+  const firstOf = (ids: readonly number[]) =>
+    Math.min(...ids.map((id) => place.get(id) ?? Infinity));
   const others = [...byOwner]
     .filter(([id]) => id !== ownerId)
     .sort(([a, x], [b, y]) =>
-      y.length !== x.length ? y.length - x.length : a - b,
+      how === "inOrder"
+        ? firstOf(x) - firstOf(y)
+        : y.length !== x.length
+          ? y.length - x.length
+          : a - b,
     );
   const known = new Map<number, OwnerAnswer>();
   for (const [id, ids] of others) {
@@ -235,10 +244,14 @@ async function standingOf(
     if (a !== undefined && ids.every((r) => a.asked.has(r))) known.set(id, a);
   }
   const unknown = others.filter(([id]) => !known.has(id));
+  const round = how === "whole" || how === "check";
   const asked = unknown.slice(
     0,
     round ? Projects.MAX_OWNERS_ASKED : Projects.MAX_OWNERS_ASKED - 1,
   );
+  const rest = unknown.slice(asked.length);
+  // A whole read that asks every owner at once needs no memory of them.
+  const remember = how === "check" || (how === "whole" && rest.length > 0);
   const own = byOwner.get(ownerId) ?? [];
   // Another owner's Tenant failing leaves its repositories unasked; only the Project's owner's fails the read.
   const [mine, ...theirs] = await Promise.all([
@@ -247,7 +260,7 @@ async function standingOf(
       ask(id, ids).then(
         (answer) => {
           const readable = answer.readable.filter((r) => ids.includes(r));
-          if (round) remembered.put(id, ids, readable);
+          if (remember) remembered.put(id, ids, readable);
           return readable;
         },
         (e: unknown) => {
@@ -260,7 +273,6 @@ async function standingOf(
       ),
     ),
   ]);
-  const rest = unknown.slice(asked.length);
   return {
     standing: mine.standing,
     cap: mine.cap,
@@ -277,6 +289,7 @@ async function standingOf(
       ...rest.flatMap(([, ids]) => ids),
     ],
     left: rest.length,
+    owners: others.length,
   };
 }
 
@@ -290,8 +303,8 @@ function portsOf(
   const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
-    standing: (ownerId, repos) =>
-      standingOf(env, seal, directory, remembered, ownerId, repos, false),
+    standing: (ownerId, repos, how) =>
+      standingOf(env, seal, directory, remembered, ownerId, repos, how),
     checkOwners: async (ownerId, repos) => {
       const { left } = await standingOf(
         env,
@@ -300,7 +313,7 @@ function portsOf(
         remembered,
         ownerId,
         repos,
-        true,
+        "check",
       );
       return { left };
     },
@@ -397,6 +410,8 @@ function portsOf(
       }),
     indexCounts: (id, counts) =>
       DirectoryProjects.setCounts(writer, id, counts),
+    indexStatus: (id, newest, at) =>
+      DirectoryProjects.setStatus(writer, id, newest, at),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
     indexLink: (id, repoId, linked) =>
       DirectoryProjects.setLink(writer, id, repoId, linked),
@@ -608,7 +623,6 @@ class ProjectDomain extends DurableObject<Env> {
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
   ): Promise<Response> {
-    const url = new URL(request.url);
     const sql = this.sql;
     const now = Date.now();
     const key = route.method + " " + route.path;
@@ -686,6 +700,26 @@ class ProjectDomain extends DurableObject<Env> {
       caller: callerOf(opened),
       now,
     };
+    try {
+      return await this.served(ctx, request, opened, { route, params });
+    } catch (e) {
+      // A service's own routes have no reader to judge.
+      throw route.accepts.includes(principal)
+        ? await ProjectsOps.refusal(ctx, e)
+        : e;
+    }
+  }
+
+  /** The route's own answer. */
+  private async served(
+    ctx: ProjectsOps.ProjectContext,
+    request: Request,
+    opened: OpenedClaims | undefined,
+    { route, params }: Matched,
+  ): Promise<Response> {
+    const { sql } = this;
+    const url = new URL(request.url);
+    const key = route.method + " " + route.path;
     const itemId = Number(params["itemId"]);
     const fieldId = Number(params["fieldId"]);
     const viewNumber = Number(params["viewNumber"]);

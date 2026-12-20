@@ -460,6 +460,31 @@ describe("a runner's credential", () => {
     expect(Runner.SEEN_MS).toBe(60_000);
   });
 
+  it("is touched once an hour at most while its socket is open, and once a minute when it's not", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    const ref = { accountId: ACCOUNTS.person, id };
+    const lastUsed = async (): Promise<number | null | undefined> =>
+      (await inAccount("person", (c) => RunnerSql.select(c.sql, ref)))
+        ?.lastUsedAt;
+    /** Its last use `ago` and its socket open or closed, then a call: whether the call was written. */
+    const touches = async (ago: number, open: boolean): Promise<boolean> => {
+      const was = Date.now() - ago;
+      await inAccount("person", (c) => {
+        const runner = RunnerSql.select(c.sql, ref);
+        if (runner === undefined) throw new Error("no runner");
+        RunnerSql.touch(c.sql, runner, was);
+        RunnerSql.link(c.sql, ref, { online: open, at: Date.now() });
+      });
+      const seal = await call("person", token, "POST", "/runner/verify", null);
+      expect(seal.status).toBe(200);
+      return (await lastUsed()) !== was;
+    };
+    expect(await touches(Runner.SEEN_MS + 1000, true)).toBe(false);
+    expect(await touches(Credential.TOUCH_MS + 1000, true)).toBe(true);
+    expect(await touches(Runner.SEEN_MS + 1000, false)).toBe(true);
+  });
+
   it("is kept only as its hash", async () => {
     await world();
     const { id, token } = await register("person", "person");

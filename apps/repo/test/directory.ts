@@ -6,9 +6,10 @@ import {
 } from "@githost/directory/schema";
 import facts from "../../../packages/directory/migrations/facts/0004-entry.sql";
 import directory from "../../../packages/directory/migrations/directory/0020-no-project-folder.sql";
+import projectStatus from "../../../packages/directory/migrations/directory/0021-project-status.sql";
 
 /** The directory's schema (schema.ts DIRECTORY_MIGRATIONS), so tests see the tables D1 has. */
-const schema = directory;
+const schema = directory + "\n" + projectStatus;
 
 let applied: Promise<void> | undefined;
 
