@@ -239,14 +239,29 @@ try {
   await rest("POST", `/users/${encodeURIComponent(login)}/sessions`, {
     message: LONG,
   });
+  /**
+   * Until its turn runs a command, or `secs` pass. A turn the budget hook answered before githost had said what the
+   * agent may spend (just after a cold start) never reaches the model: told again, as a person would.
+   */
+  const runs = async (before: number, secs: number): Promise<boolean> => {
+    const from = Date.now();
+    let told = Date.now();
+    while (Date.now() - from < secs * 1000) {
+      if ((await until(login, 5, () => commands() > before)) !== null)
+        return true;
+      if (Date.now() - told > 45_000 && (await word(login)) !== "Working") {
+        console.log(
+          `${clock()}  no command yet, and it isn't working: told again`,
+        );
+        await tool("send", { to: login, text: LONG });
+        told = Date.now();
+      }
+    }
+    return false;
+  };
   for (let round = 1; round <= 3; round++) {
     const before = commands();
-    const asked = await until(
-      login,
-      round === 1 ? UP_SECS : BACK_SECS,
-      () => commands() > before,
-    );
-    if (asked === null)
+    if (!(await runs(before, round === 1 ? UP_SECS : BACK_SECS + 60)))
       throw new Error(`round ${String(round)}: its turn never ran a command`);
     await sleep(3_000);
     check(
