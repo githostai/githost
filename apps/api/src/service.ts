@@ -26,6 +26,7 @@ import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSettings from "./admin/admin-settings.ts";
+import * as AdminAudit from "./admin/admin-audit.ts";
 import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -308,6 +309,18 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminStatuses.postAdminStatuses(call, s[1])
         : notAllowed();
+  if (s[0] === "accounts" && s[1] !== undefined && s[2] === "audit") {
+    if (s.length === 3)
+      return get
+        ? await AdminAudit.getAdminAudit(call, s[1])
+        : routing.request.method === "POST"
+          ? await AdminAudit.postAdminAudit(call, s[1])
+          : notAllowed();
+    if (s.length === 4 && s[3] === "names")
+      return get
+        ? await AdminAudit.getAdminAuditNames(call, s[1])
+        : notAllowed();
+  }
   if (
     s.length === 3 &&
     s[0] === "accounts" &&

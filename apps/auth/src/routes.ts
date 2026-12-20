@@ -1695,7 +1695,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    rows: { read: 30, written: 8 },
+    // Measured in the agents system suite: 15 written. The entry (2, with its index), the standing
+    // beside it (1), and the queued messages that tell who it concerns, 2 rows each: three there.
+    rows: { read: 30, written: 16 },
   },
   {
     aspect: "budget",

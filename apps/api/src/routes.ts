@@ -285,6 +285,33 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/audit",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=&through=: a person's or organization's audit log, oldest first, entries whole, with what each id they hold is called now, for a backup; the first page's `through` holds the walk to the entries there were when it began. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {entries, named, next, through}; 400 a bad cursor; 404 no such account; 422 an agent, whose entries are its owner's.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/audit/names",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=: the names a person's or organization's audit log kept, as they were then, with what each id is called now, for a backup. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {names, named, next}; 400 a bad cursor; 404 no such account; 422 an agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/audit",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's: put back below every entry of the account's own, by the instance's restore alone (403 for anyone else), each id turned into this instance's by the name `named` gives it. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, instance-restore) (1). 200 {restored, left}; the same again restores 0; 409 when the account's log was restored from another backup; 422 malformed.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/admin/accounts/:login/settings",
     accepts: [raw],

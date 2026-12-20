@@ -7,6 +7,7 @@
 // Bounds: a line keeps the events of the comments that mentioned the agent since its last
 // acknowledgment; mentions/send makes one call a turn (POST /mentions/heard, at most
 // MAX_MENTIONS_HEARD), and queues its successor while rows are left.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Queue from "@githost/lib/queue";
@@ -86,6 +87,8 @@ function hear(
   upTo: number,
 ): void {
   const taken = MentionsSql.takePending(context.sql, key, upTo);
+  // Each mention heard is the acknowledgment's item: telling its repository is its own cost.
+  countItems(taken.length);
   for (const m of taken)
     MentionsSql.insertOut(context.sql, m.repoId, {
       seq: m.seq,

@@ -167,6 +167,37 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "audit",
     method: "GET",
+    path: "/audit/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the audit log's entries whole, oldest first, at most 100 (?after= the last page's next, absent from the oldest; ?through= the first page's, absent to the newest now), with what each id they hold is called now (the directory, ≤3: accounts, repositories, Projects; teams from here). {entries: [{seq, entry}], named: {account, repository, team, project}, next, through}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
+    path: "/audit/backup/names",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the names the audit log kept, as audit_names has them, at most 100 (?after= the last page's next), with what each id is called now (the directory, ≤3). {names: [{kind, id, since, until, name, goneAt, goneWhy}], named, next}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's, put back by the instance's restore alone: each id turned into this instance's by the name `named` gives it (the directory, ≤3; teams from here), or a number nothing here has; each entry below every one of this instance's own (seq - (top + 1)), kept as `restored` with its old seq. {restored, left}: `left` counts entries with an id too large to carry. The same page again restores 0. 409 for entries from another backup than those already restored here (one row read). 422 malformed.",
+    // Each entry: its conflict check and the row with its indexes; each name: its check and the row.
+    rows: { read: 330, written: 900 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
     path: "/audit",
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
@@ -1129,6 +1160,18 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 0 },
     summary:
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "listing",
+    method: "POST",
+    path: "/agents/startable",
+    // A repository's mods: whether a register.ts's starts of these agents would stand, for one reader.
+    accepts: [service(["repo"], "startable")],
+    subrequests: 0,
+    // For each of ≤64 agents: its account and chain, its row and up to 8 above it; the members asked once each.
+    rows: { read: 1400, written: 0 },
+    summary:
+      "{lander, reader, agents ≤64}: whether a mod that lander put in place could start each agent now (docs/contributing/mods.md), as {states}: could, lander (who put it in place couldn't start it by hand), retired, stopped, unbudgeted, spent, or unseen, where the reader (null: no one) couldn't start it by hand and is told nothing, the same as for an agent this home doesn't keep. Local SQL only; auth asks again when a hook starts it.",
   },
   {
     aspect: "listing",

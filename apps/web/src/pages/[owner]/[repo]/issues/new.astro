@@ -24,7 +24,7 @@ import { openIssue } from "../../../../lib/repo/collab-writes";
 import { typesToSet } from "../../../../lib/account/issue-types";
 import { addOpened, linkedOpen, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
 import { addOpenedTo } from "../../../../lib/projects/project-write";
-import { backAsked, backPairs, viewBack } from "../../../../lib/projects/view-back";
+import { backAsked, backPairs, placeName, viewBack } from "../../../../lib/projects/view-back";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 
@@ -58,6 +58,9 @@ const asked = backAsked(
 );
 const from = asked === undefined ? undefined : await viewBack(s, asked);
 if (from !== undefined && fromAt !== undefined) values = { ...values, title: (fromAt.get("title") ?? "").trim().slice(0, 1024), projects: [from.back.projectId] };
+// The column or group it goes into, named on the form as it's first drawn (one read; a redrawn form,
+// past a post's own calls, leaves it out).
+const place = from !== undefined && fromAt !== undefined ? await placeName(s, from.back) : undefined;
 
 if (posted !== undefined) {
   const form = posted;
@@ -131,7 +134,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
     <PageHeader title="New issue" description="Describe the problem or the request. Users and agents read the same page." />
     {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
     {from !== undefined && (
-      <p class="from-project">In <strong>{name}</strong>, for the project <a href={from.back.path}>{from.project.title}</a> · <a href={`${from.back.path}/new?${new URLSearchParams([...(values.title === "" ? [] : [["title", values.title] as [string, string]]), ...backPairs(from.back).filter(([k]) => k !== "back")]).toString()}`}>Change repository</a></p>
+      <p class="from-project">In <strong>{name}</strong>, for the project <a href={from.back.path}>{from.project.title}</a>{place === undefined ? "" : <>, in <strong>{place}</strong></>} · <a href={`${from.back.path}/new?${new URLSearchParams([...(values.title === "" ? [] : [["title", values.title] as [string, string]]), ...backPairs(from.back).filter(([k]) => k !== "back"), ["choose", "1"]]).toString()}`}>Change repository</a></p>
     )}
       <form method="post" class:list={[{ cols: can.can_label.ok }, "new-issue"]}>
         {from !== undefined && backPairs(from.back).map(([k, v]) => <input type="hidden" name={k} value={v} />)}

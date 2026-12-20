@@ -463,6 +463,7 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     for (const [path, body] of [
       ["mona/settings", { limits, issueTypes: null }],
       ["mona/statuses", { statuses: [] }],
+      ["mona/audit", { top: 0, entries: [], names: [], named: {} }],
     ] as const) {
       const r = await call(w, "POST", PATH + path, { auth, body });
       expect([path, r.status]).toEqual([path, 403]);
