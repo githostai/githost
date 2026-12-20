@@ -225,13 +225,13 @@ function worksIn(
   }
   if (g.scopes["contents"] === "write") limits.push(...kept(g));
   if (!org) limits.push(ROLE_IN_EACH);
-  // Until a role alone decides where it works, the list in its grant is changed through the API only.
+  // The list in its grant is changed through the API.
   if (org || g.repos !== "all")
     limits.push(
       said(
         org
-          ? "Where it works, and what it can do there, is changed through the API for now"
-          : "Which repositories it's kept to is changed through the API for now",
+          ? "Where it works, and what it can do there, is changed through the API"
+          : "Which repositories it's kept to is changed through the API",
         { api: true },
       ),
     );
