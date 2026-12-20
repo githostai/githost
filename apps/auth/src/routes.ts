@@ -1619,9 +1619,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
-    // about 2 R a machine: 202 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests
-    // otherwise.
-    rows: { read: 270, written: 5 },
+    // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
+    // back for the machine let go: at most 4 W past the floor over auth's tests (githost#481).
+    rows: { read: 270, written: 7 },
   },
   {
     aspect: "machine",
@@ -1643,8 +1643,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed; a first answer takes its Inbox question back, machine/ask queued). The person themselves only (404 to anyone else).",
-    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
+    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts); its question taken
+    // back, queued: at most 3 W past the floor over auth's tests (githost#481).
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "machine",

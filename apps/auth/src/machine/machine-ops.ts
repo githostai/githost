@@ -94,7 +94,11 @@ function askMachine(
       body.machine,
       now,
     );
-    if (ensured.stored) queueAsk(context, ensured.kept, true, now);
+    // Asked as of when it was first kept, each time an agent connects from it while it's unasked: the
+    // Inbox keeps one question by its event, so asking again changes nothing, and a computer kept before
+    // the Inbox had its question is asked the first time it's used since.
+    if (ensured.kept.answer === "unasked")
+      queueAsk(context, ensured.kept, true, ensured.kept.askedAt);
     if (ensured.evicted?.answer === "unasked")
       queueAsk(context, ensured.evicted, false, now);
     return ensured;
@@ -109,17 +113,22 @@ function queueAsk(
   asked: boolean,
   at: number,
 ): void {
-  QueueSql.enqueue<MachineActor.AskMessage>(
-    context.sql,
-    {
-      type: "machine/ask",
-      machineId: machine.machineId,
-      name: machine.name,
-      asked,
-      at,
-    },
-    { priority: Queue.PRIORITY_BACKGROUND },
-  );
+  const message: MachineActor.AskMessage = {
+    type: "machine/ask",
+    machineId: machine.machineId,
+    name: machine.name,
+    asked,
+    at,
+  };
+  // The same question already waiting to be asked is asked once.
+  if (asked)
+    QueueSql.ensure<MachineActor.AskMessage>(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+    });
+  else
+    QueueSql.enqueue<MachineActor.AskMessage>(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+    });
 }
 
 /**

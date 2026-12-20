@@ -95,7 +95,7 @@ async function sessionOf(
 }
 
 describe("an agent's session on a person's own machine", () => {
-  it("asks its person in their Inbox once, and takes the question back when they answer (githost#481)", async () => {
+  it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const asks = async () => {
       await runDurableObjectAlarm(stubOf("person"));
@@ -123,9 +123,12 @@ describe("an agent's session on a person's own machine", () => {
         state: { now: { ask: "1" }, was: {} },
       },
     ]);
-    // Another conversation from the same computer asks nothing more.
+    // Another conversation from the same computer asks the same question again, one the Inbox keeps
+    // once by its event: a computer kept before the Inbox had its question is asked when next used.
     await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60");
-    expect(await asks()).toHaveLength(1);
+    const again = await asks();
+    expect(again).toHaveLength(2);
+    expect(again[1]).toEqual(again[0]);
     const answer = async (to: string): Promise<void> => {
       const r = await call(
         PERSON,
@@ -140,8 +143,8 @@ describe("an agent's session on a person's own machine", () => {
     };
     await answer("githost");
     const after = await asks();
-    expect(after).toHaveLength(2);
-    expect(after[1]).toMatchObject({
+    expect(after).toHaveLength(3);
+    expect(after[2]).toMatchObject({
       event: expect.stringMatching(
         new RegExp("^machine/" + MACHINE.id + "/answered:\\d+$"),
       ) as unknown,
@@ -150,9 +153,10 @@ describe("an agent's session on a person's own machine", () => {
       quiet: true,
       state: { now: { ask: "0" }, was: {} },
     });
-    // Changing their mind isn't a question: nothing more.
+    // Changing their mind isn't a question: nothing more, nor a conversation from it now it's answered.
     await answer("machine");
-    expect(await asks()).toHaveLength(2);
+    await begin("7b2e9c74-3a4d-4e5f-8ab1-2c3d4e5f6071");
+    expect(await asks()).toHaveLength(3);
   });
 
   it("counts an ended conversation resumed there as from when it began", async () => {
