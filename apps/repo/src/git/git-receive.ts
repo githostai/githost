@@ -1,4 +1,4 @@
-// A push's two halves in the repository's RepoDomain (system-design.md's Push): RepoService calls
+// A push's two halves in the repository's RepoDomain: RepoService calls
 // start before the engine sees a byte, and commit with what the engine answered. No byte of the
 // pack passes through here.
 //
@@ -463,7 +463,7 @@ async function openReceive(
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
-    // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
+    // Not the hidden packs: what a push builds on is then always in a
     // pack a clone is given, so no push makes a ref reach into a hidden one.
     const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
     PacksSql.insertReceive(context.sql, {
@@ -554,7 +554,7 @@ async function openReceive(
 }
 
 /**
- * A push's pack outgrew what RepoService holds (push-via-r2.md): its upload, made now, and owned by
+ * A push's pack outgrew what RepoService holds: its upload, made now, and owned by
  * the receive from the transaction that records it, so the receive's expiry aborts it. Asked only
  * once RepoService has read past MAX_DIRECT, whatever git declared (at githost.ai's edge, a push
  * comes with no length). 410 when the receive has ended, its upload aborted then. One R2 call.

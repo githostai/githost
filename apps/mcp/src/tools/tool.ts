@@ -1,4 +1,4 @@
-// What a tool is (program design/mcp.md, "Tools"): its name and schema as MCP lists them, the
+// What a tool is: its name and schema as MCP lists them, the
 // purpose its Domain calls carry (S(mcp, purpose) on the caller's seal), its bound (how many
 // subrequests one call of it makes, at most MAX_TOOL_BOUND), and its handler. A handler makes its
 // client calls through `ctx.call` and its directory reads through `ctx.directory`, each one

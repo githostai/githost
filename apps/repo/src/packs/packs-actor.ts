@@ -133,7 +133,7 @@ async function receiveExpire(
       expireReceive(context, taken, "receive expired", Date.now());
     return taken;
   });
-  // A staged push's upload, which the receive owned (push-via-r2.md): a push its client left mid-pack
+  // A staged push's upload, which the receive owned: a push its client left mid-pack
   // never reached RepoService's own abort, which went with the cancelled invocation. One completed
   // already answers an error: nothing left to end.
   const uploadId = receive?.uploadId ?? null;
@@ -240,7 +240,7 @@ const PURGE_GRACE_MS = 15 * 60_000;
  * (`purged`), or the delay before the next step: the rest of the grace from `purgedAt`, or 0 for
  * the next page. A failed call throws, and the saga backs off.
  *
- * A repository in a fork network (forks.md) releases each page to the network's ledger first, and
+ * A repository in a fork network releases each page to the network's ledger first, and
  * deletes only what the ledger answers no one holds: a pack a fork still borrows stays, an orphan
  * the ledger deletes with its last borrow. Kept keys stay listed, so its listing pages on by cursor
  * (`purge-cursor`) and ends at the last page. 3 subrequests a step, and the step that finds its
@@ -268,7 +268,7 @@ async function purgeStep(
     }
     PacksSql.setCount(context.sql, "search-purged", 1);
   }
-  // Its flights' parts (clone-via-r2.md), a page a step (2 subrequests): a clone being followed
+  // Its flights' parts, a page a step (2 subrequests): a clone being followed
   // when the purge began is long over by now (PURGE_GRACE_MS), and no fork reads another's flight.
   // R2's lifecycle rule on flights/ would take them within a day; the purge doesn't wait for it.
   if (PacksSql.selectCount(context.sql, "flights-purged") === 0) {

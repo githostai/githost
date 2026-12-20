@@ -1,4 +1,4 @@
-// `POST /mcp` (program design/mcp.md): one JSON-RPC request, authenticated once. In order:
+// `POST /mcp`: one JSON-RPC request, authenticated once. In order:
 // - refusals that need no one: the Origin and Host (403), no bearer (401, after charging the
 //   address), the body's content type, size and shape, notifications (202), the protocol revision;
 // - the caller (caller-ops.ts): the seal cache, or the address's shed and auth's verify;

@@ -1,7 +1,7 @@
 // Machine paths stay out of githost (the owner's rule): nothing about the filesystem of whoever
 // built it goes into git, in code, docs, tests, test output or commit messages. This module is the
-// one matcher; scripts/gate.ts runs it first (`checkPaths`), and the built-in hook planned in the
-// program's hooks.md reuses `pathHits`.
+// one matcher; scripts/gate.ts runs it first (`checkPaths`), and the built-in hook that is planned
+// reuses `pathHits`.
 //
 // A hit is an absolute home path (a Unix home under /Users or /home, a Windows profile under
 // C:\Users) naming a real account, or one of this program's own machine markers. A placeholder

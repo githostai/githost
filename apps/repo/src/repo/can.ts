@@ -1,4 +1,4 @@
-// can(): the one authorization of every Repo route (program design/repo.md, "The edge"), ported from
+// can(): the one authorization of every Repo route, ported from
 // the gateway's auth/can.ts. The decision's order and words are the gateway's. What moved is where the
 // facts come from:
 // - the role, capped by an agent's chain, and the collaborator grants' ref and path limits come from

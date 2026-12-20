@@ -1,7 +1,7 @@
 // The credential aspect: an account's tokens and sessions, the token format, and the wire types of
 // verify, sign-in and the token routes.
 //
-// The format (scoped-agents.md, phase 2): `gh<k>_` + 43 base64url characters (256 random bits) +
+// The format: `gh<k>_` + 43 base64url characters (256 random bits) +
 // `.<v>.<accountId>`. The id tail routes a token straight to its account's object with no lookup;
 // `v` is the format's version, so a later change is told apart without guessing. The secret is
 // never stored: a token is found by the SHA-256 of its whole text, tail included, hex (256-bit

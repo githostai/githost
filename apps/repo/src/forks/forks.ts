@@ -1,4 +1,4 @@
-// The forks aspect's contract (forks.md): a fork's creation from its parent's snapshot, the refs
+// The forks aspect's contract: a fork's creation from its parent's snapshot, the refs
 // copy that pages the rest, and the parent's list of its direct forks. Objects aren't copied: a
 // fork's packs table lists its parent's keys, and the network's ledger (NetworkDomain) says who
 // borrows them.
@@ -55,7 +55,7 @@ interface ForkSnapshot extends ForkRefsPage {
   readonly parentId: number;
   readonly defaultBranch: string;
   readonly description: string | null;
-  /** The parent's: a fork has its parent's visibility, and keeps it (forks.md, "Visibility"). */
+  /** The parent's: a fork has its parent's visibility, and keeps it. */
   readonly visibility: Repo.Visibility;
 }
 
