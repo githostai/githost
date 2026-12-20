@@ -660,6 +660,8 @@ class AccountDomain extends DurableObject<Env> {
         return await BudgetDomain.getReaders(access, url);
       case "GET /budget/spare":
         return await BudgetDomain.getSpare(access);
+      case "GET /budget/above":
+        return await BudgetDomain.getAbove(access);
       case "GET /budget/used":
         return BudgetDomain.getUsed(access, url);
       case "POST /budget/ask":

@@ -990,6 +990,8 @@ const CALLS = {
     ),
   "GET /budget/spare": (f: AnyFixture, sent: Sent[]) =>
     BudgetClient.getSpare(account(f, sent), refOf(f)),
+  "GET /budget/above": (f: AnyFixture, sent: Sent[]) =>
+    BudgetClient.getAbove(account(f, sent), refOf(f)),
   "PUT /budget/children/:id": (
     f: Fixture<Budget.AllotBody, unknown>,
     sent: Sent[],

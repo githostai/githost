@@ -978,6 +978,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.budgetSpare,
     call: (sent) => CALLS["GET /budget/spare"](SessionF.budgetSpare, sent),
   },
+  budgetAbove: {
+    f: SessionF.budgetAbove,
+    call: (sent) => CALLS["GET /budget/above"](SessionF.budgetAbove, sent),
+  },
   allotShort: {
     f: SessionF.allotShort,
     call: (sent) =>
