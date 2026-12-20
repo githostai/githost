@@ -6,6 +6,8 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { resolve } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Miniflare } from "miniflare";
+import { createHash } from "node:crypto";
+import { contentDigest } from "@githost/lib/content-digest";
 import { importIssuerKeys, openClaims } from "@githost/lib/claims";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
@@ -198,6 +200,58 @@ void describe("JobEgress", () => {
     assert.equal(made.size, 6, "one a call");
   });
 
+  void it("sends on a body that hashes to the digest it states, and answers 502 to one that arrived changed", async () => {
+    const sum = (b: string): string =>
+      createHash("sha256").update(b).digest("hex");
+    const part = `${OWN}/artifacts/7/parts/1`;
+    const body = "abcdefgh".repeat(400_000);
+    const put = (digest: string, text = body): Promise<Answer> =>
+      call("PUT", part, {
+        headers: { "content-digest": digest },
+        body: text,
+      });
+    const ok = await put(contentDigest(sum(body)));
+    assert.equal(ok.status, 200);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.body, body);
+    assert.equal(seen[0].headers["content-length"], String(body.length));
+    for (const text of [body, "small"]) {
+      const r = await put(contentDigest(sum("what was sent")), text);
+      assert.equal(r.status, 502);
+      // Both hashes, for the job's log.
+      assert.match(r.body, new RegExp(sum(text)));
+      assert.match(r.body, new RegExp(sum("what was sent")));
+    }
+    assert.equal(seen.length, 1, "githost never had the whole of either");
+    const bad = await put("sha-256=:nothing:");
+    assert.equal(bad.status, 400);
+    assert.equal(seen.length, 1);
+  });
+
+  void it("needs the length of a body that states its digest", async () => {
+    let sent = 0;
+    const r = await jobEgress(
+      new Request("http://gateway.internal" + OWN, {
+        method: "POST",
+        headers: { "content-digest": contentDigest("0".repeat(64)) },
+        body: "x",
+      }),
+      {
+        job: { repoId: 501, jobId: 12 },
+        gateway: `http://${base}`,
+        mint: () => Promise.resolve("t"),
+        heard: () => Promise.resolve(),
+        send: () => {
+          sent++;
+          return Promise.resolve(new Response("sent"));
+        },
+        check: () => assert.fail("it has no length to check"),
+      },
+    );
+    assert.equal(r.status, 411);
+    assert.equal(sent, 0);
+  });
+
   void it("says the job was heard when githost accepted a call of its own, and for nothing else", async () => {
     const job = { repoId: 501, jobId: 12 };
     const heard: unknown[] = [];
@@ -220,6 +274,7 @@ void describe("JobEgress", () => {
                 : Promise.reject(new Error("the object is restarting"));
             },
             send: () => Promise.resolve(new Response("sent", { status })),
+            check: () => assert.fail("it states no digest"),
           },
         )
       ).status;

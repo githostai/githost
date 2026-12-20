@@ -1613,11 +1613,9 @@ export interface Acted {
 }
 
 /**
- * Agent `login`'s act on its Account, as the viewer; auth decides who may (its person, its chain,
- * an administrator; never the agent on itself), and its refusal throws (HttpError) for the page's
- * flash. Bounds, in subrequests: 2 (the directory's login, then the act).
+ * What the viewer's own budget has left, in dollars (1 call); null where they have none of their own,
+ * and give from the nearest above them that has one, if there is one.
  */
-/** What the viewer's own budget has left, in dollars (1 call); null where they have none of their own. */
 export async function budgetLeft(s: Services): Promise<number | null> {
   const { state } = await onAccount(s, "auth own budget", (a) =>
     BudgetClient.getBudget(a, viewerRef(s), { before: null, limit: 0 }),
@@ -1650,6 +1648,11 @@ export async function takeBudgetAway(
     : null;
 }
 
+/**
+ * Agent `login`'s act on its Account, as the viewer; auth decides who may (its person, its chain,
+ * an administrator; never the agent on itself), and its refusal throws (HttpError) for the page's
+ * flash. Bounds, in subrequests: 2 (the directory's login, then the act).
+ */
 export async function agentAct(
   s: Services,
   login: string,

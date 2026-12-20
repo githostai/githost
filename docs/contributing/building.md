@@ -6,6 +6,8 @@ order: 2
 
 # Building locally
 
+What runs to check a change is in [How a change is checked](checks.md).
+
 `pnpm install --frozen-lockfile` installs the JavaScript dependencies and fetches the Rust crates. It never compiles. When another of your checkouts has already built the engine and runner from the same Rust sources, the install copies them from the bin cache (below). Otherwise it leaves them for the first build.
 
 `pnpm build`, or the first `pnpm serve:system`, builds whatever is missing:
@@ -29,6 +31,11 @@ Most commits don't touch the Rust sources, so a fresh clone would otherwise comp
 
 To force a full native build, turn the cache off, or delete the cache directory.
 
+Two other ways to make builds faster were tried:
+
+- **Link-time optimization off in a release** made the engine's last step much shorter, and pushes of a large repository 20 to 40% slower, so releases keep it. Local builds turn it off (`CARGO_PROFILE_RELEASE_LTO=off`), so your engine isn't the one a deploy runs. To time the engine, time the image's.
+- **sccache** can't cache a `bin` crate, and the engine and the runner are what cost the most.
+
 ## Test serves share the machine
 
 When several checkouts share a machine and set a shared binary cache (`GITHOST_BIN_CACHE`), their heavy runs take turns: a gate's suites and build, and each serve. At most four run at once, the rest wait in the order they asked, and each gets its share of the cores. The queue is a `turns` folder beside the cache's directory, and a number in a `turns-at-once` file beside that changes the four. Tests run by Vitest have a queue of their own, so they don't wait behind a serve. A serve someone keeps open (`pnpm serve:system`, `pnpm acceptance:serve`) holds its turn only until it's ready, and whatever runs inside a turn takes none of its own. With no shared cache set, as on your own machine or a CI runner, nothing waits. `GITHOST_TURNS_DIR=off` turns turns off anywhere, as for a deploy, and `GITHOST_TURNS_DIR=<dir>` keeps the queue in another folder (`scripts/turns.ts`).
@@ -36,19 +43,3 @@ When several checkouts share a machine and set a shared binary cache (`GITHOST_B
 ## What a serve logs
 
 A request that succeeds logs nothing, in the gateway or the engine, except an MCP client's handshake and tool list, which log what the client advertised. Failures, refusals and maintenance jobs (a repack, a reclaim) log a line. For measuring, `GITHOST_ENGINE_TIMINGS=1` makes the engine time each step of a push (receive, check, store), each upload part and each search index run. `GITHOST_COUNT_SUBREQUESTS=1` makes `pnpm serve:system` count each request's subrequests, which `tests/system/subrequests.ts` compares with what its route declares.
-
-## What the gate runs
-
-`node scripts/gate.ts` (`pnpm gate:quick`) checks your change and no more, in a couple of minutes on an ordinary day. Landing a branch and opening a pull request run the same thing. It compares with `GATE_BASE`, otherwise `origin/main`, and counts what you haven't committed. `node scripts/check.ts --list` shows what it would run.
-
-- **Format** of the files you touched, **lint** over the whole tree, since a changed type can break a file you didn't touch, and **types** of the packages they're in and of the packages that import them.
-- **The tests that bear on it** (`scripts/bearing.ts`). For each file you changed, that's the test files nearest to it by imports, and those named for its part of the code: `apps/repo/src/merge/` has `merge.test.ts` and `merge-path.test.ts`. A file that more than 12 test files are equally near to is a shared helper, so only the tests named for it run, and the output says so.
-- A change to styles, words or docs runs no tests.
-- **Where a miss would reach stored data, or stop everyone's build, a little more:** `apps/repo` brings its alarm budgets and its export's list of tables, a migration brings the queries run on the real schema, and `crates/` brings clippy and the crate's own tests.
-- The Workers' config checks run when config changes.
-
-It can't see a test that reaches your change over HTTP without importing it, and it runs none of the suites that serve githost. So main can go red on something your change did. That's expected: every suite runs on main each night, and on the tip now and then, and a red there is fixed on main. If your change is mainly about one of those suites, run it yourself: `node scripts/gate.ts --only billing`.
-
-On githost, `.github/workflows/gate.yml` runs this on a pull request; typecheck, lint and format on the merged result in the merge queue; and on a push to main, typecheck, lint and format whole, and the unit tests that bear on what it pushed, 20 files at most (`scripts/affected.ts`). A red on main lists the commits since that run, in its summary.
-
-`--all` runs every suite, as the nightly run on main does. `--only a,b` runs the suites it names.

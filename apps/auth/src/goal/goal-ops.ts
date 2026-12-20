@@ -266,7 +266,11 @@ function mayCall(
  */
 async function read(access: Account.ContextAccess): Promise<Goal.Read> {
   if (await SessionOps.isReader(access))
-    return { ...viewFor(access), rest: restFor(access.context) };
+    return {
+      ...viewFor(access),
+      met: metOf(access.context),
+      rest: restFor(access.context),
+    };
   if (!(await isColleague(access)))
     throw new HttpError({
       status: 404,
@@ -290,6 +294,18 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
     mayCall: false,
     rest: null,
   };
+}
+
+/**
+ * The goal its last done met, for whoever may read its sessions, who read it whole while it was held: null
+ * while it has one. Only a read says it: the answer to a set or a call goes to whoever may make one, a site
+ * administrator too, and clearing a goal already done would read them its words with nothing recorded.
+ */
+function metOf(context: Account.Context): Goal.View["met"] {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  return goal?.state === "done"
+    ? { sentence: goal.sentence, issue: goal.issue }
+    : null;
 }
 
 /** Why its live session rests, for whoever may read its sessions: null once its goal is settled. */
@@ -381,7 +397,7 @@ function viewFor(access: Account.ContextAccess): Goal.View {
       state === "cleared" && goal.lastCall?.version !== goal.version
         ? null
         : goal.lastCall,
-    met: state === "done" ? { sentence, issue } : null,
+    met: null,
     mayCall:
       id !== undefined &&
       id !== accountId &&

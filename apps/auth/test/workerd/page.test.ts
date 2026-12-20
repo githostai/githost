@@ -203,6 +203,28 @@ describe("GET /page", () => {
     expect((await pageOf(agent.id, beside)).goal).toMatchObject({
       value: { goal: { sentence: "Ship the agents page", body: null } },
     });
+    // Met, its words go on only to those who read it whole: a colleague isn't told what was met.
+    const met = await send(agent.id, owner, "POST", "/goal/calls", {
+      verdict: "done",
+      reason: "It's up.",
+    });
+    expect(met.status, await met.text()).toBe(201);
+    expect(await goalOf(owner)).toMatchObject({
+      goal: null,
+      lastCall: { verdict: "done" },
+      met: { sentence: "Ship the agents page", issue: { number: 3 } },
+    });
+    // An administrator may clear it, and may not read it: clearing one already met doesn't say its words.
+    const admin = await principalSeal("admin", "session");
+    expect(await goalOf(admin)).toBe(404);
+    const cleared = await send(agent.id, admin, "PUT", "/goal", { goal: null });
+    expect(cleared.status).toBeLessThan(300);
+    expect(await cleared.json()).toMatchObject({ goal: null, met: null });
+    const nothing = { goal: null, lastCall: null, met: null, rest: null };
+    expect(await goalOf(beside)).toMatchObject(nothing);
+    expect((await pageOf(agent.id, beside)).goal).toMatchObject({
+      value: nothing,
+    });
     // Anyone else, and the agent beside it once its person has left the organization: nothing.
     expect(await goalOf(await principalSeal("stranger", "session"))).toBe(404);
     await setMembers("org", [], []);

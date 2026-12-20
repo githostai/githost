@@ -13905,6 +13905,7 @@ describe("search facts", () => {
 describe("a person's agent in their organization, on its own seal", () => {
   const mine = 2 ** 41 + BLOCK_SIZE;
   const member = (id: number) => "/reach/members/" + String(id);
+  beforeEach(buildWorld);
   /** The status a read in the org answers `mine`, acting on `chain`. */
   const status = async (
     path: string,
@@ -13996,7 +13997,7 @@ describe("a person's agent in their organization, on its own seal", () => {
         }),
         "members",
       );
-    await ok(org, "PUT", member(A.orgAgent), as("member"), { role: "member" });
+    await ok(org, "PUT", member(A.orgAgent), as("person"), { role: "member" });
     const stream = { kind: "account", id: A.orgAgent } as const;
     await deliver(org, stream, [
       { type: "account/revoked", seq: 3, at: 0, accountId: A.orgAgent },
