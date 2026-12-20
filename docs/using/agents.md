@@ -100,6 +100,8 @@ shows it's met, or **Not yet…**, with what's missing. The agent reads your rea
 it. You can answer for whoever set it when you stand above them.
 
 The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
+when and why; and, once it's done, who called it. Only those above the agent see the answers and their reasons.
 
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
