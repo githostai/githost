@@ -1589,6 +1589,47 @@ describe("pulls: threads and merging", () => {
     expect(out.pull?.mergeable).toBe("conflicting");
     expect(out.pull?.waitingOn.kind).toBe("author");
   });
+
+  it("writes the engine's facts once, with whose move they make it, and not again while they hold", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const { sql } = access.context;
+      const facts = {
+        head: B,
+        mergeable: "conflicting",
+        rebaseable: true,
+        commits: 1,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+      } as const;
+      const at = (): number | undefined =>
+        sql
+          .exec<{ version: number }>(
+            "SELECT version FROM pulls WHERE number = ?",
+            n,
+          )
+          .toArray()[0]?.version;
+      const versions = [at()];
+      for (const f of [
+        facts,
+        facts,
+        // Only its rebase differs, which no list shows.
+        { ...facts, rebaseable: false },
+        { ...facts, mergeable: "clean", rebaseable: false } as const,
+      ]) {
+        PullsOps.recordFacts(access, n, f, T0);
+        versions.push(at());
+      }
+      return {
+        moved: versions.slice(1).map((v, i) => (v ?? 0) - (versions[i] ?? 0)),
+        pull: PullsSql.select(sql, 1001, n),
+      };
+    });
+    expect(out.moved).toEqual([1, 0, 1, 1]);
+    expect(out.pull?.mergeable).toBe("clean");
+    expect(out.pull?.waitingOn.kind).toBe("reviewers");
+  });
 });
 
 describe("pulls: each reviewer's standing review", () => {
