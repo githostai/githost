@@ -1,12 +1,13 @@
 // What a repository's own point-in-time recovery has to mind (@githost/lib/pitr): its storage goes back
 // alone, while the directory, its owner's Tenant and everyone it told stay as they are.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import type { PitrAnswer, PitrBarrier } from "@githost/lib/pitr";
+import type { PitrBarrier } from "@githost/lib/pitr";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
 import * as RepoSql from "./repo-sql.ts";
@@ -37,36 +38,8 @@ function handover(sql: SqlStorage): PitrBarrier | undefined {
   }
 }
 
-/** What the repository was just before a recovery, which the recovered one can't know. */
-interface Was {
-  readonly visibility: Repo.Visibility;
-  readonly epoch: number;
-  readonly version: number;
-}
-
-/** What `POST /pitr` answers: the recovery that the next session starts with. */
-interface Set extends PitrAnswer {
-  readonly was: Was | null;
-}
-
-/** `POST /pitr/ended`, on the recovered repository. */
-interface Ended {
-  /** When the recovery was made, in ms: the same each time it's asked. */
-  readonly at: number;
-  /** Whose it is now, and by what name, as the directory says. */
-  readonly ownerId: Repo.AccountId;
-  readonly name: string;
-  /** Null where its storage couldn't say. */
-  readonly was: Was | null;
-}
-
-interface EndedAnswer {
-  /** More people could read it at that moment than may now: it stays as narrow as it is now. */
-  readonly keptNarrower: boolean;
-}
-
 /** What it is now, for after the recovery; null where its storage can't say. */
-function standing(sql: SqlStorage): Was | null {
+function standing(sql: SqlStorage): Pitr.Was | null {
   try {
     const repo = RepoSql.select(sql);
     return repo === undefined
@@ -95,7 +68,7 @@ const narrower = (a: Repo.Visibility, b: Repo.Visibility): Repo.Visibility =>
  */
 async function visibilityNow(
   context: Repo.Context,
-  was: Was | null,
+  was: Pitr.Was | null,
 ): Promise<Repo.Visibility> {
   const { repoId, tenantId, visibility, wikiOf } = context.entity;
   // A wiki is read as its repository is (wiki-ops.ts follow).
@@ -128,9 +101,9 @@ type Acting = (now: number, change: () => void) => void;
 async function startOver(
   context: Repo.Context,
   after: number,
-  ended: Pick<Ended, "was"> & { readonly name: string | null },
+  ended: Pick<Pitr.Ended, "was"> & { readonly name: string | null },
   acting: Acting,
-): Promise<EndedAnswer> {
+): Promise<Pitr.EndedAnswer> {
   const { sql } = context;
   if (context.entity.epoch > after) return { keptNarrower: false };
   const visibility = await visibilityNow(context, ended.was);
@@ -173,8 +146,8 @@ async function startOver(
  */
 async function recovered(
   access: Repo.ContextAccess,
-  ended: Ended,
-): Promise<EndedAnswer> {
+  ended: Pitr.Ended,
+): Promise<Pitr.EndedAnswer> {
   const { context } = access;
   if (context.entity.ownerId !== ended.ownerId)
     throw new HttpError({
@@ -209,7 +182,7 @@ async function foundRecovered(
 }
 
 /** The body of `POST /pitr/ended`. 400 for anything else. */
-function parseEnded(body: unknown): Ended {
+function parseEnded(body: unknown): Pitr.Ended {
   const field = (v: unknown, name: string): unknown =>
     typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
   const count = (v: unknown): v is number =>
@@ -239,5 +212,4 @@ function parseEnded(body: unknown): Ended {
   });
 }
 
-export type { Ended, EndedAnswer, Set, Was };
 export { foundRecovered, handover, parseEnded, recovered, standing };

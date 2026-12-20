@@ -113,6 +113,7 @@ import { can, forgetRoles } from "./can.ts";
 import * as MembersOps from "./members-ops.ts";
 import * as Members from "./members.ts";
 import * as PitrOps from "./pitr-ops.ts";
+import type * as Pitr from "./pitr.ts";
 import * as RepoOps from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -450,7 +451,7 @@ class RepoDomain extends DurableObject<Env> {
         routing.request,
         PitrOps.handover(sql),
       );
-      return json({ ...set, was } satisfies PitrOps.Set);
+      return json({ ...set, was } satisfies Pitr.Set);
     }
     const context = this.initContext();
     if (context === undefined) {

@@ -19,7 +19,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
-import type * as PitrOps from "@githost/repo/pitr";
+import type * as Pitr from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import type { State as RateState } from "@githost/lib/ratelimit";
 import type {
@@ -1053,7 +1053,7 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
             : 0,
           version: 4,
         },
-      } satisfies PitrOps.Set,
+      } satisfies Pitr.Set,
     };
   if (pitr?.status !== 204) return pitr;
   return field(field(s.body, "was"), "epoch") === 88
@@ -1066,7 +1066,7 @@ function fakeRepoPitr(s: Sent): Answer | undefined {
       }
     : {
         status: 200,
-        body: { keptNarrower: true } satisfies PitrOps.EndedAnswer,
+        body: { keptNarrower: true } satisfies Pitr.EndedAnswer,
       };
 }
 

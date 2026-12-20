@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import type { Principal } from "@githost/lib/claims";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
-import type * as PitrOps from "../src/repo/pitr-ops.ts";
+import type * as Pitr from "../src/repo/pitr.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -1550,7 +1550,7 @@ describe("Repo shell", () => {
 
   it.each<{
     readonly name: string;
-    readonly was: PitrOps.Was | null;
+    readonly was: Pitr.Was | null;
     readonly then: Repo.Visibility;
     readonly now: Repo.Visibility;
     readonly tenant?: { readonly isPublic?: boolean; readonly up?: boolean };

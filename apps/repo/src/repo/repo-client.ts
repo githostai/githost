@@ -5,7 +5,7 @@ import type { PitrTarget } from "@githost/lib/pitr";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Members from "./members.ts";
-import type * as PitrOps from "./pitr-ops.ts";
+import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
 
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
@@ -104,10 +104,8 @@ async function pitrRepo(
   access: CollabAccess,
   repoId: number,
   to: PitrTarget,
-): Promise<PitrOps.Set> {
-  return (
-    await callRepo(access, repoId, "POST", "/pitr", to)
-  ).json<PitrOps.Set>();
+): Promise<Pitr.Set> {
+  return (await callRepo(access, repoId, "POST", "/pitr", to)).json<Pitr.Set>();
 }
 
 /** `POST /pitr/restart` (S(api, admin)): the object ends its session; the call always fails. */
@@ -125,11 +123,11 @@ async function restartRepo(
 async function endRepoPitr(
   access: CollabAccess,
   repoId: number,
-  ended: PitrOps.Ended,
-): Promise<PitrOps.EndedAnswer> {
+  ended: Pitr.Ended,
+): Promise<Pitr.EndedAnswer> {
   return (
     await callRepo(access, repoId, "POST", "/pitr/ended", ended)
-  ).json<PitrOps.EndedAnswer>();
+  ).json<Pitr.EndedAnswer>();
 }
 
 /** `POST /roles/forget` (S(repo, roles)): the owner's Tenant's answers it holds go. No subrequest. */
