@@ -2308,9 +2308,11 @@ async function rotateToken(
     now,
   );
   // After the await: the old token may have been revoked meanwhile; ending it again changes nothing.
-  AuditActs.act(context, { actor: by.actor, now, act }, () =>
-    CredentialSql.revoke(context.sql, ref, now),
-  );
+  // The token goes on as the new row; the old value is marked replaced, so the list neither shows nor reads it.
+  AuditActs.act(context, { actor: by.actor, now, act }, () => {
+    CredentialSql.revoke(context.sql, ref, now);
+    CredentialSql.markReplaced(context.sql, ref);
+  });
   const sessions = CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
   scheduleAfterChange(context);
   const bumped = AgentsOps.bumpGrantVersion(context, now);

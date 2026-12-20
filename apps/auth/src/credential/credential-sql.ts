@@ -7,6 +7,7 @@ import migration0010 from "../../migrations/credential/0010-tables.sql";
 import migration0011 from "../../migrations/credential/0011-origin.sql";
 import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import migration0013 from "../../migrations/credential/0013-token-changed.sql";
+import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -27,6 +28,12 @@ const credentialMigrations: readonly Migration[] = [
     version: 13,
     name: "token-changed",
     sql: migration0013,
+  },
+  {
+    aspect: "credential",
+    version: 14,
+    name: "token-replaced",
+    sql: migration0014,
   },
 ];
 
@@ -197,8 +204,9 @@ interface TokenPage {
  * yet to), which holds at most the cap; the ended ones by TokenEnded, from `now` back, a page only. Both
  * read at the one `now`, in one synchronous call, so a token is in one half or the other, never both.
  * Those that ended together (all of an account's at once) are newest first among themselves, which
- * sorts no more than the tokens cap. A value a renewal replaced isn't listed: the token goes on as
- * its newer row, which keeps its app id, and so the acts recorded under it (TokenApp, a row each).
+ * sorts no more than the tokens cap. A value a renewal replaced isn't listed, nor read
+ * (TokenShownEnded holds none): the token goes on as its newer row, which keeps its app id, and so
+ * the acts recorded under it.
  */
 function listTokens(
   sql: SqlStorage,
@@ -223,10 +231,9 @@ function listTokens(
     .exec<Credential.Row>(
       "SELECT " +
         TOKEN_COLUMNS +
-        " FROM Token AS t INDEXED BY TokenEnded WHERE kind = 'p' AND accountId = ? AND " +
+        " FROM Token INDEXED BY TokenShownEnded WHERE kind = 'p' AND replacedAt IS NULL AND accountId = ? AND " +
         ENDED +
-        " <= ? AND NOT (appId IS NOT NULL AND EXISTS (SELECT 1 FROM Token AS n INDEXED BY TokenApp " +
-        "WHERE n.appId = t.appId AND n.kind = 'p' AND n.createdAt > t.createdAt)) ORDER BY " +
+        " <= ? ORDER BY " +
         ENDED +
         " DESC, createdAt DESC, tokenId DESC LIMIT ?",
       accountId,
@@ -239,6 +246,15 @@ function listTokens(
     tokens: rows.slice(0, MAX_LIVE_TOKENS).map(Credential.fromRow),
     more: rows.length > MAX_LIVE_TOKENS,
   };
+}
+
+/** Mark the revoked token `ref` as a value a renewal replaced: the list leaves it out (TokenShownEnded). */
+function markReplaced(sql: SqlStorage, ref: Credential.Ref): void {
+  sql.exec(
+    "UPDATE Token SET replacedAt = revokedAt WHERE accountId = ? AND tokenId = ? AND kind = 'p' AND revokedAt IS NOT NULL",
+    ref.accountId,
+    ref.tokenId,
+  );
 }
 
 /** Revoke one live personal token; undefined when there's no such live token. */
@@ -708,6 +724,7 @@ export {
   countLiveTokens as countLive,
   listTokens as list,
   revokeToken as revoke,
+  markReplaced,
   changeToken as change,
   revokeAllTokens as revokeAll,
   insertTokenAgent,
