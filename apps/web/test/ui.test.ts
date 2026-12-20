@@ -3869,7 +3869,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Pull request #2/);
     assert.match(
       page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
-      /Document the parse API #2 · (?:a )?ada · \d+ d ago/,
+      /Document the parse API #2 (?:a )?ada \d+ d ago/,
     );
     assert.doesNotMatch(page, /queued by/);
     assert.equal((await get("docs")).status, 404);
@@ -3944,9 +3944,31 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(posted.status, 303);
+    // The issue it opened is the answer, with no line above it saying so (design-chief).
+    assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
+    // Add to a project, from the issue's sidebar: a post naming no project is refused on the page.
+    const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamed.status, 303);
     assert.match(
-      posted.headers.get("location")!,
-      /^\/acceptance\/atlas\/issues\/6\?done=Opened\+issue\+%236\./,
+      unnamed.headers.get("location")!,
+      /failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+    );
+    // The same from a pull request's sidebar, which comes back to the pull request.
+    const unnamedPull = await fetch(`${base}/acceptance/atlas/pull/3`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamedPull.status, 303);
+    assert.match(
+      unnamedPull.headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
     );
     const open = (fields: Record<string, string>) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {
@@ -5165,7 +5187,7 @@ void describe("server rendering", () => {
       /data-login="acceptance\/triage"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(
       triage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /added directly, limited to Read by its grant\s*·\s*team core's Maintain doesn't reach agents/,
+      /added directly, limited to Read by its grant\s*team core's Maintain doesn't reach agents/,
     );
     assert.ok(
       page.indexOf('id="people-read"') <

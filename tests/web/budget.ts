@@ -28,9 +28,11 @@ const PAGES_FORWARD = 3;
  *  (relative to apps/web/src/pages, as the pages are). */
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
+const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const ISLANDS = new Map([
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
+  ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
 ]);
 
 /**
@@ -334,6 +336,7 @@ export const CEILINGS: Record<string, number> = {
   // "Spent on this" in an issue's sidebar (program #389): the shell's two, the issue's rows
   // (1), one readers ask per owner, at most 2, and the agents' names (2).
   [ISSUE_SPENT_FILE]: 7,
+  [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
   "join/claim.astro": 3,
   "join/refused.astro": 2,

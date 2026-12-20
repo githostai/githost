@@ -1,13 +1,10 @@
 // A session's guide: what an agent is told it is, read at its start from its program's repository and
 // pinned to that commit (docs/api/runners.md "Roles"; adapted from the gateway's runners/guide.ts).
 // The role's file (`roles:` in .githost/config, `roles` without one, then `<role>.md`), then
-// githost's own section (record-guide-platform.ts), then the program's AGENTS.md with its `@path`
+// githost's own section (starts-guide-platform.ts), then the program's AGENTS.md with its `@path`
 // imports read in place, one level deep. A harness loads its agent file from the session's folder and
 // its parents, and a runner starts a session in the agent's folder, so the program's never loads on
-// its own: the guide carries it, and survives compaction the same way. A program with no AGENTS.md
-// yet has its CLAUDE.md read instead, the name githost used before AGENTS.md (githost/program's,
-// until its charter moves, program#395); one with both reads AGENTS.md alone, so a CLAUDE.md that
-// only says `@AGENTS.md` isn't read twice.
+// its own: the guide carries it, and survives compaction the same way.
 //
 // auth asks as it starts a session or recasts one, on the starter's own seal: can() says whether
 // they read the repository, so a role names no more than its starter could read themselves.
@@ -17,9 +14,8 @@
 // doesn't parse refuses the start, as a config that doesn't parse does: an agent started without the
 // servers its program means it to have would fail later and say less.
 //
-// Subrequests: can() 1, the engine's blobs 2 (the role, AGENTS.md, CLAUDE.md and the kit, then the
-// imports). 3.
-import type { SqlStorage } from "@cloudflare/workers-types";
+// Subrequests: can() 1, the engine's config 1 (the roles folder), the engine's blobs 2 (the role,
+// AGENTS.md and the kit, then the imports). 4.
 import type { CodeActions } from "@githost/engine/contract";
 import {
   isEffortName,
@@ -32,18 +28,17 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { MAX_KIT, type JobKit } from "../runner-queue/runner-queue.ts";
-import { PLATFORM_GUIDE } from "./record-guide-platform.ts";
-import * as RecordText from "./record-text.ts";
-import * as RecordSql from "./record-sql.ts";
-import type * as Record_ from "./record.ts";
+import * as StartsConfig from "./starts-config.ts";
+import { PLATFORM_GUIDE } from "./starts-guide-platform.ts";
+import * as StartsText from "./starts-text.ts";
+import type * as Starts from "./starts.ts";
 
 /** A guide's most bytes (UTF-8). */
 const GUIDE_MAX = 64 * 1024;
 /** Most imports of the program's agent file read. */
 const MAX_IMPORTS = 4;
-/** The program's agent file, and the name it had before AGENTS.md, read only without one. */
-const AGENTS = "AGENTS.md" as const;
-const CLAUDE = "CLAUDE.md" as const;
+/** The program's agent file. */
+const AGENTS = "AGENTS.md";
 /** The roles folder without `roles:` in the config. */
 const ROLES = "roles";
 
@@ -96,66 +91,25 @@ function importLines(
   });
 }
 
-/** One of the program's agent files at the top, its lines with their imports found. */
-type AgentFile = {
-  readonly name: typeof AGENTS | typeof CLAUDE;
-  readonly lines: ReturnType<typeof importLines>;
-};
-
-/** The agent files there are: AGENTS.md, then a CLAUDE.md beside it. */
-function agentFiles(
-  agents: string | null,
-  claude: string | null,
-): readonly AgentFile[] {
-  return [
-    ...(agents === null ? [] : [{ name: AGENTS, lines: importLines(agents) }]),
-    ...(claude === null ? [] : [{ name: CLAUDE, lines: importLines(claude) }]),
-  ];
-}
-
-/** The paths `tops` import, once each and at most MAX_IMPORTS, not the agent files themselves. */
-function importsOf(tops: readonly AgentFile[]): readonly string[] {
-  const named = new Set<string>([AGENTS, CLAUDE]);
-  const paths = tops.flatMap((t) =>
-    t.lines.flatMap((l) =>
-      l.path === undefined || named.has(l.path) ? [] : [l.path],
-    ),
+/** The paths AGENTS.md's lines import, once each and at most MAX_IMPORTS, not AGENTS.md itself. */
+function importsOf(lines: ReturnType<typeof importLines>): readonly string[] {
+  const paths = lines.flatMap((l) =>
+    l.path === undefined || l.path === AGENTS ? [] : [l.path],
   );
   return [...new Set(paths)].slice(0, MAX_IMPORTS);
 }
 
-/**
- * The program's text from its agent files, each import read in place from `read`. A CLAUDE.md that
- * imports AGENTS.md reads as Claude Code reads it, AGENTS.md in its place; one that doesn't, with
- * content of its own (someone else's), comes after AGENTS.md rather than being lost.
- */
+/** The program's text from AGENTS.md's lines, each import read in place from `read`. */
 function programOf(
-  tops: readonly AgentFile[],
+  lines: ReturnType<typeof importLines>,
   read: ReadonlyMap<string, string | null>,
-): string | null {
-  /** `t` with each import read in place: from `read`, or the other agent file's text in `own`. */
-  const expand = (t: AgentFile, own: ReadonlyMap<string, string>): string =>
-    t.lines
-      .map(({ line, path }) => {
-        const text =
-          path === undefined ? undefined : (own.get(path) ?? read.get(path));
-        return text?.trimEnd() ?? line;
-      })
-      .join("\n");
-  const none = new Map<string, string>();
-  const agentsFile = tops.find((t) => t.name === AGENTS);
-  const claudeFile = tops.find((t) => t.name === CLAUDE);
-  const imports = (t: AgentFile, name: string): boolean =>
-    t.lines.some((l) => l.path === name);
-  if (claudeFile === undefined)
-    return agentsFile === undefined ? null : expand(agentsFile, none);
-  if (agentsFile === undefined) return expand(claudeFile, none);
-  // One imports the other: read in its place, once.
-  if (imports(claudeFile, AGENTS))
-    return expand(claudeFile, new Map([[AGENTS, expand(agentsFile, none)]]));
-  if (imports(agentsFile, CLAUDE))
-    return expand(agentsFile, new Map([[CLAUDE, expand(claudeFile, none)]]));
-  return expand(agentsFile, none).trimEnd() + "\n\n" + expand(claudeFile, none);
+): string {
+  return lines
+    .map(({ line, path }) => {
+      const text = path === undefined ? undefined : read.get(path);
+      return text?.trimEnd() ?? line;
+    })
+    .join("\n");
 }
 
 const isRecord = (v: unknown): v is { readonly [key: string]: unknown } =>
@@ -239,7 +193,7 @@ function roleOf(
   path: string,
   file: string,
 ): { readonly text: string; readonly runsOn: ModelChoice } {
-  const { front, body } = RecordText.frontMatter(file);
+  const { front, body } = StartsText.frontMatter(file);
   const named = (
     key: "model" | "effort",
     is: (v: unknown) => v is string,
@@ -307,27 +261,16 @@ async function textsAt(
 }
 
 /**
- * Where the config keeps its roles, as the last pass read it. A config that doesn't parse may name
- * another folder, so it's refused with its line rather than read as the convention's.
- */
-function rolesFolder(sql: SqlStorage): string {
-  const row = RecordSql.selectSummary(sql);
-  const stored =
-    row === undefined ? null : (JSON.parse(row.body) as Record_.Stored | null);
-  const error = stored?.configError ?? null;
-  if (error !== null)
-    throw fail(422, "no-role", ".githost/config doesn't parse: " + error);
-  return stored?.roles ?? ROLES;
-}
-
-/**
  * What a guide's read needs before any file: a role's name, a default branch with commits, and the
- * roles folder its config names. Refused 422 no-role, saying which.
+ * roles folder `.githost/config` names there (the engine's config, 1). A config that doesn't parse
+ * may name another folder, so it's refused with its line rather than read as the convention's.
+ * Refused 422 no-role, saying which.
  */
-function guideAt(
+async function guideAt(
   access: Repo.ContextAccess,
+  forId: number | null,
   role: string,
-): { readonly commit: string; readonly path: string } {
+): Promise<{ readonly commit: string; readonly path: string }> {
   const { context } = access;
   if (!ROLE.test(role))
     throw fail(422, "no-role", "role: a file's name in the roles folder");
@@ -337,32 +280,48 @@ function guideAt(
   )?.oid;
   if (commit === undefined)
     throw fail(422, "no-role", "its repository has no commits yet");
-  return { commit, path: rolesFolder(context.sql) + "/" + role + ".md" };
+  const config = await StartsConfig.configAt(context, forId, commit);
+  if ("error" in config)
+    throw fail(
+      422,
+      "no-role",
+      ".githost/config doesn't parse: " + config.error,
+    );
+  const folder = StartsConfig.rolesOf(config) ?? ROLES;
+  return { commit, path: folder + "/" + role + ".md" };
 }
 
 /**
- * GET /record/guide/check?role=: what guide() checks before it reads a file, so a start can be
- * refused in its request without the engine (the caller was authorized by the route). Whether the
- * role's file is there is the read's to say.
+ * GET /starts/guide/check?role=: what guide() checks before it reads a role's file, so a start can be
+ * refused in its request (the caller was authorized by the route). Whether the role's file is there
+ * is the read's to say. The engine's config, 1.
  */
-function checkGuide(access: Repo.ContextAccess, role: string): void {
-  guideAt(access, role);
+async function checkGuide(
+  access: Repo.ContextAccess,
+  answer: CanAnswer,
+  role: string,
+): Promise<void> {
+  await guideAt(access, answer.subject.accountId, role);
 }
 
-/** GET /record/guide?role=: the guide for `role`, at the default branch's tip. */
+/** GET /starts/guide?role=: the guide for `role`, at the default branch's tip. */
 async function guide(
   access: Repo.ContextAccess,
   answer: CanAnswer,
   role: string,
-): Promise<Record_.Guide> {
+): Promise<Starts.Guide> {
   const { context } = access;
-  const { commit, path } = guideAt(access, role);
-  const [own, agents, claude, settings, mcp] = await textsAt(
+  const { commit, path } = await guideAt(
     access,
-    answer,
-    commit,
-    [path, AGENTS, CLAUDE, SETTINGS, MCP],
+    answer.subject.accountId,
+    role,
   );
+  const [own, agents, settings, mcp] = await textsAt(access, answer, commit, [
+    path,
+    AGENTS,
+    SETTINGS,
+    MCP,
+  ]);
   if (own === null || own === undefined)
     throw fail(
       422,
@@ -373,14 +332,14 @@ async function guide(
   const { text: ownText, runsOn } = roleOf(path, own);
   const files = [path];
   let program: string | null = null;
-  const tops = agentFiles(agents ?? null, claude ?? null);
-  if (tops.length > 0) {
-    files.push(...tops.map((t) => t.name));
-    const wanted = importsOf(tops);
+  if (agents !== null && agents !== undefined) {
+    const lines = importLines(agents);
+    files.push(AGENTS);
+    const wanted = importsOf(lines);
     const texts = await textsAt(access, answer, commit, wanted);
     const read = new Map(wanted.map((p, i) => [p, texts[i] ?? null]));
     files.push(...wanted.filter((p) => read.get(p) !== null));
-    program = programOf(tops, read);
+    program = programOf(lines, read);
   }
   const whole = [
     ownText,
@@ -414,22 +373,35 @@ function roleNames(files: readonly string[]): readonly string[] {
 }
 
 /**
- * GET /record/roles: the roles a start could name here, at the default branch's tip, each with the
+ * GET /starts/roles: the roles a start could name here, at the default branch's tip, each with the
  * model and effort its file names, read as guide() reads them, so what a form says and what a start
  * gets can't differ. `wrong` says why a start in it would be refused. None where there's no folder.
+ * The engine's config 1 (the folder, refused 422 as guideAt refuses it), tree 1, blobs 1.
  */
 async function roles(
   access: Repo.ContextAccess,
   answer: CanAnswer,
-): Promise<Record_.Roles> {
+): Promise<Starts.Roles> {
   const { context } = access;
-  const folder = rolesFolder(context.sql);
   const commit = RefsSql.select(
     context.sql,
     "refs/heads/" + context.entity.defaultBranch,
   )?.oid;
-  const none = { folder, commit: commit ?? null, roles: [], more: false };
-  if (commit === undefined) return none;
+  if (commit === undefined)
+    return { folder: ROLES, commit: null, roles: [], more: false };
+  const config = await StartsConfig.configAt(
+    context,
+    answer.subject.accountId,
+    commit,
+  );
+  if ("error" in config)
+    throw fail(
+      422,
+      "validation",
+      ".githost/config doesn't parse: " + config.error,
+    );
+  const folder = StartsConfig.rolesOf(config) ?? ROLES;
+  const none = { folder, commit, roles: [], more: false };
   const r = await context.ports.engine.code<
     Omit<CodeActions["tree"]["answer"], "ref">
   >(await codeGrant(context, answer.subject.accountId), "tree", {
@@ -468,7 +440,6 @@ async function roles(
 }
 
 export {
-  agentFiles,
   capped,
   checkGuide,
   guide,

@@ -2281,6 +2281,141 @@ describe("restore", () => {
     });
   });
 
+  it.each([15, 16])(
+    "restores an export made at record/%i, with a row in each record table it kept, without them",
+    async (at) => {
+      const src = await repository("private");
+      const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+      type Page = { columns: string[]; rows: unknown[][] };
+      const pages = new Map<string, Page>();
+      for (const { name } of made.tables)
+        pages.set(
+          name,
+          await body<Page>(
+            await call(src.name, "GET", `/${made.id}/tables/${name}`),
+          ),
+        );
+      // The same export as a githost at record/`at` wrote it, a row in each, with the ids in their JSON.
+      const history: Page = {
+        columns: [
+          "seq",
+          "subject",
+          "sha",
+          "at",
+          "author",
+          "changed",
+          "body",
+          "comments",
+          "created",
+        ],
+        rows: [
+          [
+            1,
+            "issues/one.md",
+            A,
+            1,
+            JSON.stringify({ accountId: OWNER_ID, name: "scout" }),
+            "{}",
+            1,
+            "[]",
+            1,
+          ],
+        ],
+      };
+      const commentIds: Page = {
+        columns: ["id", "path", "reach"],
+        rows: [
+          [
+            7,
+            "issues/one/1-scout.md",
+            JSON.stringify({ [String(OWNER_ID)]: "now" }),
+          ],
+        ],
+      };
+      const kept = new Map<
+        string,
+        { page: Page; ids: Record<string, "account"> }
+      >([
+        ["record_history", { page: history, ids: {} }],
+        ["record_comment_ids", { page: commentIds, ids: {} }],
+        [
+          "record_renames",
+          {
+            page: {
+              columns: ["old_path", "new_path", "sha", "at"],
+              rows: [["issues/one.md", "issues/two.md", A, 1]],
+            },
+            ids: {},
+          },
+        ],
+        [
+          "record_assigned",
+          {
+            page: {
+              columns: ["path", "assignee", "assigned_by", "act"],
+              rows: [["issues/one.md", "scout", OWNER_ID, 0]],
+            },
+            ids: { assigned_by: "account" },
+          },
+        ],
+        [
+          "record_workers",
+          {
+            page: { columns: ["account_id", "seen_at"], rows: [[OWNER_ID, 1]] },
+            ids: { account_id: "account" },
+          },
+        ],
+      ]);
+      for (const [name, { page }] of kept) pages.set(name, page);
+      const m: Manifest = {
+        ...made,
+        migrations: made.migrations.filter((k) => {
+          const [aspect, version] = k.split("/");
+          return (
+            aspect !== "record-dropped" &&
+            (aspect !== "record" || Number(version) <= at)
+          );
+        }),
+        tables: [
+          ...made.tables,
+          ...[...kept].map(([name, { page, ids }]) => ({
+            name,
+            columns: page.columns,
+            rows: page.rows.length,
+            ids,
+          })),
+        ],
+      };
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      expect(
+        await sql(dst.repoId, (s) => ({
+          left: s
+            .exec(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'record\\_%' ESCAPE '\\'",
+            )
+            .toArray(),
+          applied: s
+            .exec<{ version: number }>(
+              "SELECT version FROM _migrations WHERE aspect IN ('record', 'record-dropped') ORDER BY aspect, version",
+            )
+            .toArray()
+            .map((r) => r.version),
+        })),
+      ).toEqual({ left: [], applied: [15, 16, 1] });
+    },
+  );
+
   it("leaves every table as a new repository has it", async () => {
     const schema = (repoId: number): Promise<unknown[]> =>
       sql(repoId, (s) =>

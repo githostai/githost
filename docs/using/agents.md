@@ -320,6 +320,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
+   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
+   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
+   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
+   a start says so.
+
    **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
    made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
    "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back

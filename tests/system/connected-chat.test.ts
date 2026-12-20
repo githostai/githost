@@ -95,7 +95,7 @@ void describe("a connected chat on serve:system", () => {
     return field(result, "structuredContent");
   }
 
-  /** `read` until it answers something `good` (the record's pass and the Inbox follow a commit). */
+  /** `read` until it answers something `good` (search and the Inbox follow a commit). */
   async function until<T>(
     what: string,
     read: () => Promise<T>,
