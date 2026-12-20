@@ -7,6 +7,7 @@ import {
   CHECKED,
   claimAt,
   fakeWorld,
+  SETTINGS,
   field,
   newToken,
   RECLAIM_STATE,
@@ -1731,6 +1732,29 @@ describe("an account as a backup carries it", () => {
       limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
       issueTypes: null,
     });
+  });
+
+  it("reads an organization with the access every member has, as its Tenant answers it, and none as none", async () => {
+    for (const [base, baseRole] of [
+      ["write", "write"],
+      [null, "none"],
+    ] as const) {
+      const w = fakeWorld({
+        tenant: (s) =>
+          s.path === "/settings/backup"
+            ? { status: 200, body: { ...SETTINGS, base } }
+            : undefined,
+      });
+      const r = await call(w, "GET", "/api/admin/accounts/octo-org", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        login: "octo-org",
+        type: "Organization",
+        baseRole,
+      });
+    }
   });
 
   it("reads an agent with its owner, creator and grant by repository name, a repository gone left out", async () => {
