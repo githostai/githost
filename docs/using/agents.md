@@ -456,7 +456,7 @@ unless it's given one of its own, which is set aside out of what's left. So a nu
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
 agent with no budget above it or of its own has no limit on what it spends.
 
-To take a budget away, press **Take it away…** beside it on the agent's **Sessions** tab, or set it to
+To take a budget away, press **Remove its budget…** beside it on the agent's **Sessions** tab, or set it to
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
 the same place, gives one to an agent that has none, for the first time or again. The amount is a total:

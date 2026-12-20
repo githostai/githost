@@ -51,6 +51,7 @@ import {
   queued,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import { writePacksByHand } from "./fixtures/packs.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -527,7 +528,8 @@ describe("MergePath", () => {
         },
       };
       ForksSql.setNetwork(access.context.sql, 1001);
-      access.context.sql.exec(
+      writePacksByHand(
+        access.context.sql,
         "INSERT INTO packs (key, objects, bytes, duplicates, agent, at) VALUES ('r1001/b.pack', 1, 1, 0, 'x', 0)",
       );
       const n = openPull(access, A, 2002);
@@ -566,7 +568,8 @@ describe("MergePath", () => {
         };
         const { sql } = access.context;
         if (fork) ForksSql.setNetwork(sql, 1001);
-        sql.exec(
+        writePacksByHand(
+          sql,
           "INSERT INTO packs (key, objects, bytes, duplicates, agent, at, hidden) VALUES ('r1001/hidden.pack', 1, 1, 0, 'x', 0, 1)",
         );
         const n = fork ? openPull(access, A, 2002) : openPull(access);
@@ -1341,14 +1344,16 @@ describe("MergePath", () => {
       const w = world(base, () => merged());
       const { sql } = w.access.context;
       openPull(w.access);
-      sql.exec(
+      writePacksByHand(
+        sql,
         "INSERT INTO packs (key, objects, bytes, duplicates, agent, at, hidden) VALUES ('r1001/hidden.pack', 1, 1, 0, 'x', 0, 1)",
       );
       const marked = () => {
         const stray =
           PacksSql.select(sql).find((p) => p.key === "r1001/hidden.pack")
             ?.stray ?? [];
-        sql.exec(
+        writePacksByHand(
+          sql,
           "UPDATE packs SET stray = NULL WHERE key = 'r1001/hidden.pack'",
         );
         return stray;
