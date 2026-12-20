@@ -1,5 +1,5 @@
 // Settings › Notifications over the viewer's Inbox with the viewer's seal: push devices (in the
-// shapes lib/inbox/push.ts gives them, the page's since the gateway), mutes, and how many paths
+// shapes lib/inbox/push.ts gives them), mutes, and how many paths
 // the viewer watches. Each call carries the seal withSeal holds, so a stale grant re-makes it.
 //
 // Bounds, in subrequests: notificationSettings 4 (the Inbox's devices, mutes and first page of
@@ -44,7 +44,7 @@ export interface NotificationSettings {
 }
 
 /** The viewer's Inbox: 401 for a stranger, before any call. */
-function viewerInbox(s: Services): { accountId: number } {
+export function viewerInbox(s: Services): { accountId: number } {
   if (s.viewerId === null)
     throw new HttpError({
       status: 401,
@@ -54,7 +54,7 @@ function viewerInbox(s: Services): { accountId: number } {
   return { accountId: s.viewerId };
 }
 
-const inboxAccess = async (s: Services, on: string | null) => ({
+export const inboxAccess = async (s: Services, on: string | null) => ({
   InboxDomain: (await s.env()).InboxDomain,
   token: on ?? undefined,
 });

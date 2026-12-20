@@ -560,6 +560,8 @@ const REPO_SETTINGS = [
   "default_branch",
   "settings",
   "created_at",
+  "updated_at",
+  "pushed_at",
 ];
 
 const CREATES =
