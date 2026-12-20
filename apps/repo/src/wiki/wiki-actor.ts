@@ -6,6 +6,7 @@ import type * as Repo from "../repo/repo.ts";
 import type { IndexMessage, ShareMessage } from "./wiki-index-note.ts";
 import * as WikiIndexOps from "./wiki-index-ops.ts";
 import * as WikiOps from "./wiki-ops.ts";
+import * as Wiki from "./wiki.ts";
 
 type WikiMessage = WikiOps.SyncMessage | IndexMessage | ShareMessage;
 
@@ -33,9 +34,9 @@ const wikiPolicies: Queue.Policies<WikiMessage> = {
   },
   "wiki/index": {
     kind: "may-be-dropped",
-    why: "A step of the index of a wiki's pages, after a change to its branch or while pages are left to read. The work is the difference between the branch's files and the index's rows, so one that's lost leaves it whole for the next change, or the next search, which takes a step itself. Two engine calls: the files, and at most 100 pages. A failure is logged, never thrown. Rows: one a page of the wiki read (at most MAX_WIKI_FILES), and about 10 written for each page that changed, FTS5's own included, at most 100 a step (400 pages, two changed: 417 read, 25 written); declared as GET /wiki/search's step, which is the same code: a change of a few pages of a small wiki, as the rows suite's is (21 written, the marks to hand its repository and their wiki/share included, and a fifth).",
+    why: "A step of the index of a wiki's pages, after a change to its branch or while pages are left to read. The work is the difference between the branch's files and the index's rows, so one that's lost leaves it whole for the next change, or the next search, which takes a step itself. Two engine calls: the files, and at most 100 pages. A failure is logged, never thrown. Rows: each page that changed is at most 5 read and 22 written, FTS5's own and its mark to share included, at most 100 a step. Besides, a step reads a row for each page of the wiki, at most MAX_WIKI_FILES and nothing of its history (400 pages, two changed: 417 read, 25 written), and the ceiling allows for a small wiki's. Not cut: a row read costs a thousandth of one written, and asking the engine what changed instead would cost more than the rows. A search of the same wiki may take the step first, and then the message finds nothing to do (5 read, 1 written).",
     cost: 2,
-    rows: { read: 20, written: 26 },
+    rows: { read: 40, written: 6, each: Wiki.STEP_PAGE_ROWS },
   },
   "wiki/share": {
     kind: "must-not-be-lost",

@@ -3,7 +3,7 @@
 // search that reads it.
 //
 // - A step reads the branch's files (one engine call), forgets the pages that changed or went, then
-//   reads and indexes at most STEP_PAGES of those missing (one more). What's left is the difference
+//   reads and indexes at most Wiki.STEP_PAGES of those missing (one more). What's left is the difference
 //   between the files and the rows, so there's no list to keep: a step that fails, or never ran,
 //   leaves the next one the same work.
 // - A search takes a step itself when the index is behind. So a page saved a moment ago is found, and
@@ -21,6 +21,7 @@ import type {
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { codeGrant } from "../code/code-ops.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -34,8 +35,7 @@ import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { linesOf, matchOf, showing, unmarked } from "./wiki-query.ts";
 import type { IndexMessage } from "./wiki-index-note.ts";
 
-/** Pages one step reads, and their bytes: the engine's own limits for one read (code.rs MAX_BLOBS). */
-const STEP_PAGES = 100;
+/** The bytes of the pages one step reads (Wiki.STEP_PAGES): the engine's own limit for one read. */
 const STEP_BYTES = 4 << 20;
 /** A longer page is found by its title alone (code.rs MAX_BLOB_TEXT). */
 const MAX_INDEXED_BYTES = 256 << 10;
@@ -70,7 +70,7 @@ function wantedOf(entries: readonly CodeTreeEntry[]): Map<string, Wanted> {
 function batchOf(missing: readonly Wanted[]): Wanted[] {
   const batch: Wanted[] = [];
   let bytes = 0;
-  for (const w of missing.slice(0, STEP_PAGES)) {
+  for (const w of missing.slice(0, Wiki.STEP_PAGES)) {
     const size = w.entry.size ?? 0;
     const read = size > MAX_INDEXED_BYTES ? 0 : size;
     if (batch.length > 0 && bytes + read > STEP_BYTES) break;
@@ -100,6 +100,9 @@ async function step(context: Repo.Context): Promise<boolean> {
   const listed = await files(context, grant, tip);
   const wanted = wantedOf(listed.entries);
   const { truncated } = listed;
+  // What changed or went leaves the index first: each is an item of the step's rows ceiling, and so is
+  // each page read below that wasn't one of them.
+  const changed = new Set<string>();
   const missing = storage.transactionSync(() => {
     // Moved meanwhile: the step for where it is now decides what stays.
     if (tipOf(context) !== tip) return undefined;
@@ -111,7 +114,11 @@ async function step(context: Repo.Context): Promise<boolean> {
       sql,
       gone.map(([path]) => path),
     );
-    for (const [path] of gone) have.delete(path);
+    for (const [path] of gone) {
+      have.delete(path);
+      changed.add(path);
+    }
+    countItems(gone.length);
     const left = [...wanted.values()].filter((w) => !have.has(w.path));
     if (left.length === 0) WikiIndexSql.setIndexed(sql, { tip, truncated });
     return left;
@@ -128,6 +135,7 @@ async function step(context: Repo.Context): Promise<boolean> {
   const read = new Map(r.value.files.map((f) => [f.path, f]));
   return storage.transactionSync(() => {
     if (tipOf(context) !== tip) return false;
+    countItems(batch.filter((w) => !changed.has(w.path)).length);
     for (const { path, title, entry } of batch)
       WikiIndexSql.insertPage(sql, {
         path,
