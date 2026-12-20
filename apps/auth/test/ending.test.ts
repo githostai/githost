@@ -153,7 +153,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "couldn't start",
     "restart",
   ],
-  ["ended on its machine", "closed", "closed on its machine", "none"],
+  ["ended on its machine", "closed", "closed on its computer", "none"],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -302,7 +302,11 @@ void describe("ending: from a session moment", () => {
         ?.why,
       "lost contact with its codespace",
     );
-    assert.equal(m("ended on its machine", null)?.why, "closed on its machine");
+    // Only a person's own computer is closed by hand, so that's where, said or not.
+    assert.equal(
+      m("ended on its machine", null)?.why,
+      "closed on its computer",
+    );
   });
 });
 
