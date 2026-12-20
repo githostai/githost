@@ -443,7 +443,7 @@ function rebuildDerived(access: Repo.ContextAccess, now: number): void {
   // Its schedule hooks, from the registration, with their tick: the queue isn't restored.
   PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
   for (const base of MergeSql.rebuildOpen(sql))
-    MergeOps.baseMoved(access, base, now);
+    MergeOps.baseMoved(access, base, null, now);
   // The other branches' overlap rows, a page per step.
   OverlapsOps.requestSweep(access.context, now);
 }

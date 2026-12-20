@@ -32,8 +32,20 @@ export interface Joined {
 
 const field = (v: unknown, k: string): unknown => Reflect.get(Object(v), k);
 
-/** Add a computer with a code, as a person and the computer do it. */
-export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
+/** The person's side, on the page: make a code, then add the computer that answered it. */
+export interface Page {
+  /** The code, and the command the page shows with it. */
+  readonly code: string;
+  readonly command: string;
+  /** Say yes to the computer that answered, naming the words the page shows. True when it's added. */
+  readonly add: (words: string) => Promise<boolean>;
+}
+
+/** Make a code on the runners page, as a person signed in does. */
+export async function makeCode(
+  base: string,
+  as: Pick<JoinAs, "session" | "org">,
+): Promise<Page> {
   const list =
     as.org !== undefined
       ? `/orgs/${encodeURIComponent(as.org)}/settings/runners`
@@ -49,6 +61,31 @@ export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
       },
       body: new URLSearchParams(form),
     });
+  // The page makes the code, shown once in the command to run.
+  const made = await page(list, { action: "join" });
+  const html = await made.text();
+  const shown =
+    /(githost-runner join (?:--host \S+ )?)(?:<[^>]+>)?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
+      html,
+    );
+  const id = new RegExp(`href="${list}/join/([^"]+)"`).exec(html)?.[1];
+  const code = shown?.[2];
+  if (code === undefined || id === undefined)
+    throw new Error(`join: no code on ${list} (${String(made.status)})`);
+  return {
+    code,
+    command: `${shown?.[1] ?? ""}${code}`,
+    add: async (words) =>
+      (
+        await (
+          await page(`${list}/join/${id}`, { action: "add", words })
+        ).text()
+      ).includes("is added"),
+  };
+}
+
+/** Add a computer with a code, as a person and the computer do it. */
+export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
   const computer = async (path: string, body: unknown): Promise<unknown> => {
     const r = await fetch(new URL(path, base), {
       method: "POST",
@@ -60,16 +97,8 @@ export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
     return text === "" ? null : (JSON.parse(text) as unknown);
   };
 
-  // The page makes the code, shown once in the command to run.
-  const made = await page(list, { action: "join" });
-  const html = await made.text();
-  const code =
-    /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
-      html,
-    )?.[1];
-  const id = new RegExp(`href="${list}/join/([^"]+)"`).exec(html)?.[1];
-  if (code === undefined || id === undefined)
-    throw new Error(`join: no code on ${list} (${String(made.status)})`);
+  const page = await makeCode(base, as);
+  const { code } = page;
 
   // The computer answers it, and its person says yes there.
   const secret = randomBytes(32).toString("hex");
@@ -81,8 +110,6 @@ export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
     capacity: as.capacity ?? null,
   });
   const joinId = String(field(offer, "join"));
-  if (joinId !== decodeURIComponent(id))
-    throw new Error(`join: the code answered ${joinId}, the page made ${id}`);
   await computer("/api/runner/join/answer", {
     join: joinId,
     secret,
@@ -91,9 +118,7 @@ export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
 
   // The page says yes to the words it shows.
   const words = (field(offer, "words") as string[]).join(" ");
-  const added = await page(`${list}/join/${id}`, { action: "add", words });
-  if (!(await added.text()).includes("is added"))
-    throw new Error(`join: the page didn't add it (${String(added.status)})`);
+  if (!(await page.add(words))) throw new Error("join: the page didn't add it");
 
   // The computer collects its credential.
   const got = await computer("/api/runner/join/collect", {

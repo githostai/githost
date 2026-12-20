@@ -468,6 +468,9 @@ table.code.split td.mk.add:empty::before { content: "+"; content: "+" / "added";
 table.code.split td.mk.del:empty::before { content: "−"; content: "−" / "removed"; }
 table.code.split td.ln { min-width: 0; }
 table.code.split td.ln.r { border-left: 1px solid var(--border-muted); }
+/* What's on a line sits under its own side, as on GitHub: a comment on an old line under the left. */
+table.code.split tr.note.sides > td { vertical-align: top; }
+table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-muted); }
 .file .body table.code.split tr.pair > td.code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -487,6 +490,8 @@ table.code.split td.ln.r { border-left: 1px solid var(--border-muted); }
   .file .body table.code.split tr.pair.same > td.r,
   .file .body table.code.split tr.pair > td.none { display: none; }
   .file .body table.code.split td.ln.r { border-left: 0; }
+  .file .body table.code.split tr.note.sides > td.r { border-left: 0; }
+  .file .body table.code.split tr.note.sides > td.empty { display: none; }
 }
 /* Token classes from the engine's highlighter (crates/engine/src/highlight.rs), on file, blame
    and diff tables with class "hl". */

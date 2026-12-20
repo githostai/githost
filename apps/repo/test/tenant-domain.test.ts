@@ -49,6 +49,7 @@ import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import * as Reach from "../src/tenant/reach/reach.ts";
 import { within } from "../src/tenant/reach/within.ts";
+import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
@@ -11695,6 +11696,108 @@ describe("the feed and reviews, as a reader sees them", () => {
         await ok(t, "GET", "/feed/pull?kind=waiting&filter=all", as("member")),
       ).reviews.map((r) => r.number),
     ).toEqual([1, 3, 2]);
+  });
+
+  it("lists one person's open pull requests the longest waiting first from their own rows, reading as many rows however many others are open", async () => {
+    const t = tenantName("org");
+    const waitsOn = (accounts: number[]): Partial<Reviews.Entry> => ({
+      pull: {
+        baseRef: "main",
+        draft: false,
+        reviewState: "none",
+        mergeable: "clean",
+        waitingOn: { kind: "reviewers", accounts },
+        failingRequired: [],
+        failingUrls: [],
+        checks: null,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+        revision: 1,
+        verdicts: [],
+      },
+    });
+    const others = (from: number): Ingest.StreamEvent[] =>
+      Array.from({ length: 60 }, (_, i) =>
+        review(from + i, from + i, {
+          requested: [A.member],
+          ...waitsOn([A.member]),
+        }),
+      );
+    await deliver(t, orgStream, [
+      // The stream's first seq is the world's.
+      review(2, 1, { requested: [A.person], ...waitsOn([A.person]) }),
+      review(3, 2, { requested: [A.person], ...waitsOn([A.person]) }),
+      ((e: Ingest.StreamEvent): Ingest.StreamEvent =>
+        e.type === "review/upsert"
+          ? { ...e, added: { mentioned: [A.person], commenter: null } }
+          : e)(review(4, 3, waitsOn([A.member]))),
+      ...others(100),
+    ]);
+    const numbers = async (narrow: string) =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?sort=waiting" + narrow, as("person")),
+      ).reviews.map((r) => r.number);
+    const requested = "&requestedId=" + String(A.person);
+    expect(await numbers(requested)).toEqual([1, 2]);
+    expect(await numbers("&mentionedId=" + String(A.person))).toEqual([3]);
+    // #1 now waits on someone else, so its wait restarts; #2 closes and leaves the list.
+    await deliver(t, orgStream, [
+      review(200, 1, { requested: [A.person], ...waitsOn([A.member]) }),
+      review(201, 2, { requested: [A.person], state: "closed" }),
+    ]);
+    expect(await numbers(requested)).toEqual([1]);
+    await deliver(t, orgStream, [
+      review(202, 2, { requested: [A.person], ...waitsOn([A.person]) }),
+    ]);
+    // Reopened, #2 waits from then: after #1's restart.
+    expect(await numbers(requested)).toEqual([1, 2]);
+
+    const read = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const exec = context.sql.exec.bind(context.sql);
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          const page = ReviewsOps.list(
+            context,
+            { kind: "all" },
+            {
+              filter: "all",
+              state: "open",
+              repoId: null,
+              kind: "pull",
+              q: null,
+              sort: "waiting",
+              narrow: { requestedId: A.person },
+              cursor: null,
+              limit: 30,
+            },
+            Date.now(),
+          );
+          Reflect.deleteProperty(context.sql, "exec");
+          return {
+            numbers: page.reviews.map((r) => r.number),
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        },
+      );
+    const few = await read();
+    expect(few.numbers).toEqual([1, 2]);
+    await deliver(t, orgStream, others(300));
+    expect(await read()).toEqual(few);
+    // The route's declared 60 holds for this page.
+    expect(few.read).toBeLessThanOrEqual(60);
   });
 
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {

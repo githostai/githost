@@ -4,6 +4,8 @@ import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/merge/0003-tables.sql";
+import walk0001 from "../../migrations/merge-walk/0001-walks.sql";
+import checkBase0001 from "../../migrations/check-base/0001-base-oid.sql";
 import ownersAsked0001 from "../../migrations/owners-asked/0001-owners-asked.sql";
 import issueCommits0001 from "../../migrations/issue-commits/0001-dropped.sql";
 import type * as Pulls from "../pulls/pulls.ts";
@@ -26,6 +28,9 @@ const mergeMigrations: readonly Migration[] = [
     name: "dropped",
     sql: issueCommits0001,
   },
+  { aspect: "merge-walk", version: 1, name: "walks", sql: walk0001 },
+  // After issue-commits', which dropped an earlier merge_checks.base_oid: this one adds it again.
+  { aspect: "check-base", version: 1, name: "base-oid", sql: checkBase0001 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -41,11 +46,12 @@ function selectCheck(sql: SqlStorage, number: number): Merge.Check | undefined {
     .exec<{
       head: string;
       tip: string;
+      base: string | null;
       methods: string;
       owners: string | null;
       at: number;
     }>(
-      "SELECT head_oid AS head, tip_oid AS tip, methods, owners, at FROM merge_checks WHERE number = ?",
+      "SELECT head_oid AS head, tip_oid AS tip, base_oid AS base, methods, owners, at FROM merge_checks WHERE number = ?",
       number,
     )
     .toArray()[0];
@@ -55,6 +61,7 @@ function selectCheck(sql: SqlStorage, number: number): Merge.Check | undefined {
   return {
     head: row.head,
     tip: row.tip,
+    base: row.base,
     methods,
     owners,
     at: row.at,
@@ -181,16 +188,67 @@ const numberOr = (v: unknown, or: number): number =>
 
 function putCheck(sql: SqlStorage, number: number, check: Merge.Check): void {
   sql.exec(
-    "INSERT INTO merge_checks (number, head_oid, tip_oid, methods, owners, at) VALUES (?, ?, ?, ?, ?, ?) " +
-      "ON CONFLICT (number) DO UPDATE SET head_oid = excluded.head_oid, tip_oid = excluded.tip_oid, " +
+    "INSERT INTO merge_checks (number, head_oid, tip_oid, base_oid, methods, owners, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (number) DO UPDATE SET head_oid = excluded.head_oid, tip_oid = excluded.tip_oid, base_oid = excluded.base_oid, " +
       "methods = excluded.methods, owners = excluded.owners, at = excluded.at",
     number,
     check.head,
     check.tip,
+    check.base ?? null,
     JSON.stringify(check.methods),
     check.owners === null ? null : JSON.stringify(check.owners),
     check.at,
   );
+}
+
+function deleteCheck(sql: SqlStorage, number: number): void {
+  sql.exec("DELETE FROM merge_checks WHERE number = ?", number);
+}
+
+// ---- a moved base's walk ----
+
+function selectWalk(sql: SqlStorage, baseRef: string): Merge.Walk | undefined {
+  return sql
+    .exec<{
+      covered: string | null;
+      began: number;
+      tip: string | null;
+      tipBegan: number | null;
+      after: number;
+    }>(
+      "SELECT covered, began, tip, tip_began AS tipBegan, after FROM merge_walks WHERE base_ref = ?",
+      baseRef,
+    )
+    .toArray()[0];
+}
+
+/** Base `baseRef`'s row, if it has none: no walk has covered it, and what was made at `from` stood there. */
+function beginWalks(
+  sql: SqlStorage,
+  baseRef: string,
+  from: Repo.Oid | null,
+): void {
+  sql.exec(
+    "INSERT INTO merge_walks (base_ref, covered) VALUES (?, ?) ON CONFLICT DO NOTHING",
+    baseRef,
+    from,
+  );
+}
+
+function putWalk(sql: SqlStorage, baseRef: string, walk: Merge.Walk): void {
+  sql.exec(
+    "UPDATE merge_walks SET covered = ?, began = ?, tip = ?, tip_began = ?, after = ? WHERE base_ref = ?",
+    walk.covered,
+    walk.began,
+    walk.tip,
+    walk.tipBegan,
+    walk.after,
+    baseRef,
+  );
+}
+
+function deleteWalk(sql: SqlStorage, baseRef: string): void {
+  sql.exec("DELETE FROM merge_walks WHERE base_ref = ?", baseRef);
 }
 
 // ---- code owners asked ----
@@ -463,6 +521,11 @@ export {
   VERSIONS_TABLE,
   selectCheck,
   putCheck,
+  deleteCheck,
+  selectWalk,
+  beginWalks,
+  putWalk,
+  deleteWalk,
   selectAutoMerge,
   selectArmedBy,
   selectEnabledAt,

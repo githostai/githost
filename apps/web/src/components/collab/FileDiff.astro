@@ -4,8 +4,8 @@ import type { ComponentProps } from "astro/types";
  * One changed file of a pull request with its review threads under the lines they are on. For
  * whoever may comment, each line number is a link that opens a comment form under that line
  * (`?line=<file>:<side>:<n>`: a URL, so it works without JavaScript). Split (`split`), old beside new,
- * each row a pair (lib/diff.ts splitRows): a pair's threads, annotations and comment form go under it,
- * whichever side they're on; content.css stacks the pairs on a phone.
+ * each row a pair (lib/diff.ts splitRows): a pair's threads and comment form go under it, on their own side,
+ * and annotations (on new lines) under the right; content.css stacks the pairs on a phone.
  *
  * @example <FileDiff file={f} index={0} threads={byFile.get(f.filename)} here={url} can={can} head={pull.head.sha} />
  */
@@ -21,7 +21,7 @@ import ReviewThread from "./ReviewThread.astro";
 import CheckAnnotationNote from "../CheckAnnotation.astro";
 import type { CheckAnnotation } from "../../lib/api";
 import type { ReachHere } from "../../lib/reach";
-import Reach from "./Reach.astro";
+import LineForm from "./LineForm.astro";
 interface Props {
   /** The file, its patch left out (`held`) when the page's inline budget doesn't draw it. */
   file: BudgetedFile;
@@ -158,29 +158,25 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
                     <td style={indentStyle(l.text)}><Hl tokens={tok.at(l.i)} text={l.text} /></td>
                   </tr>
                 )}
-                {r.notes.map((a) => <tr class="note"><td colspan={cols}><CheckAnnotationNote annotation={a} /></td></tr>)}
-                {r.threads.map((t) => <tr class="note"><td colspan={cols}><ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} /></td></tr>)}
-                {r.form !== null && (
-                  <tr class="note"><td colspan={cols}>
-                    <form method="post" class="stack-sm line-form" action={here}>
-                      <input type="hidden" name="action" value="line-comment" />
-                      <input type="hidden" name="path" value={f.filename} />
-                      <input type="hidden" name="line" value={String(r.form.num)} />
-                      <input type="hidden" name="side" value={r.form.side} />
-                      <input type="hidden" name="head" value={head} />
-                      {pending !== null && <input type="hidden" name="pending" value={String(pending)} />}
-                      <label for={`lc-${index}`}>Comment on {r.form.side === "LEFT" ? "old" : "new"} line {r.form.num}</label>
-                      <textarea id={`lc-${index}`} name="body" data-keep={`line:${f.filename}:${r.form.side}${r.form.num}`} rows={r.form.side === "RIGHT" ? Math.max(4, r.form.text.split("\n").length + 3) : 4} class:list={[{ suggest: r.form.side === "RIGHT" }]} required aria-describedby={`lc-${index}-hint`} data-focus-on-load>{r.form.side === "RIGHT" ? "```suggestion\n" + r.form.text + "\n```\n" : ""}</textarea>
-                      <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={r.form.side === "RIGHT"}>{r.form.side === "RIGHT" ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>
-                      {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
-                      <div class="btn-group">
-                        {/* Into your pending review (seen by you alone until you finish it), or posted now on its own. */}
-                        <button type="submit" name="mode" value="review" class="btn btn-sm btn-primary">{pending !== null ? "Add review comment" : "Start a review"}</button>
-                        <button type="submit" name="mode" value="single" class="btn btn-sm">Add single comment</button>
-                        <a class="btn btn-sm btn-invisible" href={`${here}#f${index}`} data-keep-cancel>Cancel</a>
-                      </div>
-                    </form>
-                  </td></tr>
+                {split ? (
+                  // GitHub's split view: what's on the old line sits under the left column, what's on the new under the right.
+                  (r.notes.length > 0 || r.threads.length > 0 || r.form !== null) && (
+                    <tr class="note sides">
+                      {(["LEFT", "RIGHT"] as const).map((sd) => (
+                        <td colspan={3} class:list={[sd === "LEFT" ? "l" : "r", { empty: !(r.threads.some((t) => t.side === sd) || r.form?.side === sd || (sd === "RIGHT" && r.notes.length > 0)) }]}>
+                          {sd === "RIGHT" && r.notes.map((a) => <CheckAnnotationNote annotation={a} />)}
+                          {r.threads.filter((t) => t.side === sd).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
+                          {r.form?.side === sd && <LineForm at={r.form} path={f.filename} index={index} here={here} head={head} pending={pending} reach={reach} />}
+                        </td>
+                      ))}
+                    </tr>
+                  )
+                ) : (
+                  <>
+                    {r.notes.map((a) => <tr class="note"><td colspan={cols}><CheckAnnotationNote annotation={a} /></td></tr>)}
+                    {r.threads.map((t) => <tr class="note"><td colspan={cols}><ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} original={textAt(t.side, t.line!)} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} /></td></tr>)}
+                    {r.form !== null && <tr class="note"><td colspan={cols}>{<LineForm at={r.form} path={f.filename} index={index} here={here} head={head} pending={pending} reach={reach} />}</td></tr>}
+                  </>
                 )}
               </>
             );
@@ -190,21 +186,6 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     )}
   </div>
 </section>
-<script>
-  // How a suggestion works is said while the box holds one: not over a comment written in its place.
-  for (const hint of document.querySelectorAll<HTMLElement>("[data-suggest-hint]")) {
-    const box = hint.closest("form")?.querySelector("textarea");
-    if (!box) continue;
-    const says = (): void => {
-      const on = /^ {0,3}```suggestion/m.test(box.value);
-      hint.hidden = !on;
-      if (on) box.setAttribute("aria-describedby", hint.id);
-      else box.removeAttribute("aria-describedby");
-    };
-    box.addEventListener("input", says);
-    says();
-  }
-</script>
 <style>
   /* The path: the directory quiet, the file's own name in ink, so a long path still reads at a glance.
      The header stays in view while its diff scrolls past. */
@@ -216,10 +197,6 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   td.ln a { display: inline-flex; gap: 2px; align-items: baseline; justify-content: flex-end; min-width: 24px; min-height: 24px; color: inherit; text-decoration: none; }
   td.ln a .plus { visibility: hidden; color: var(--fg-accent); font-weight: var(--fw-semibold); }
   tr:hover td.ln a .plus, td.ln a:focus-visible .plus { visibility: visible; }
-  .line-form { padding: var(--space-2); white-space: normal; font-family: var(--font-sans); }
-  /* A suggestion is code: set as the diff sets it, and the box grows to hold it (its closing fence
-     never scrolls out of sight on a phone); rows is the fallback where field-sizing isn't. */
-  .line-form textarea.suggest { font-family: var(--font-mono); font-size: var(--text-xs); field-sizing: content; }
   tr.note :global(.thread), tr.note :global(.flash) { margin: var(--space-2); white-space: normal; font-family: var(--font-sans); }
   /* Threads and the comment form span the visible width of the diff (content.css caps a note at 75ch);
      sticky, so they stay in view while long lines scroll sideways under them. */
