@@ -3406,8 +3406,7 @@ try {
     check(
       "an item added to a view filtered by status:Todo priority:High is Todo and High, so it stays in view",
       shown.length === 1 &&
-        shown[0]?.includes("Todo") === true &&
-        shown[0]?.includes("High") === true,
+        shown.every((t) => t.includes("Todo") && t.includes("High")),
       shown,
     );
     await four("fills", at);
