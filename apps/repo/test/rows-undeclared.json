@@ -274,7 +274,6 @@
   "RepoDomain message objects/expire",
   "RepoDomain message packs/check",
   "RepoDomain message packs/mirror",
-  "RepoDomain message packs/orphans",
   "RepoDomain message packs/receive-expire",
   "RepoDomain message repo/beacon-purge",
   "RepoDomain message repo/delete",

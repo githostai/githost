@@ -470,6 +470,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A page of the orphan sweep: packs a job stored and never listed (a rewrite's extras whose report never came) leave R2 only through it. Lost, its mark stays set and nothing arms another. One page per step, at most 1,000 keys, one EngineService list; a failed list retries itself, never thrown.",
     cost: 1,
+    // Its items are the keys its page lists: each looked up (3 read) and, an orphan, made garbage
+    // (2 written). Measured at 9 read and 11 written past them (orphans.test.ts, 3 and 300 keys).
+    rows: {
+      read: 20,
+      written: 20,
+      each: { read: 4, written: 3, most: OrphansOps.LIST_PAGE },
+    },
   },
   "packs/swap": {
     kind: "must-not-be-lost",
