@@ -72,15 +72,10 @@ function parseIssueBody(value: unknown): Status.Issue | null {
     REPO_NAME.test(value.repo) &&
     isInt(value.repoId)
   ) {
-    const { repoId, repo, number, path } = value;
-    if (isInt(number) && number >= 1 && path === undefined)
-      return { repo, number, repoId };
-    if (isStr(path) && /^\S.{0,499}$/.test(path) && number === undefined)
-      return { repo, path, repoId };
+    const { repoId, repo, number } = value;
+    if (isInt(number) && number >= 1) return { repo, number, repoId };
   }
-  throw invalid(
-    'issue: {"repoId", "repo": "owner/name", "number"} or {"repoId", "repo", "path"}',
-  );
+  throw invalid('issue: {"repoId", "repo": "owner/name", "number"}');
 }
 
 /** The other repositories to have a copy: none without an issue. */
@@ -162,18 +157,7 @@ function parseUserBody(body: Json): Status.UserDef {
 
 /** A status as the owner's listing row shows it: its words, the issue they name, when. */
 function listedOf(s: Status.Val): Listing.Status {
-  const issue = s.issue;
-  return {
-    id: s.id,
-    text: s.text,
-    issue:
-      issue === null
-        ? null
-        : "number" in issue
-          ? { repo: issue.repo, repoId: issue.repoId, number: issue.number }
-          : { repo: issue.repo, repoId: issue.repoId, path: issue.path },
-    at: s.at,
-  };
+  return { id: s.id, text: s.text, issue: s.issue, at: s.at };
 }
 
 /**
@@ -563,7 +547,7 @@ async function emptyCopies(
         { RepoDomain: context.env.RepoDomain, token },
         repoId,
         { homeId: context.entity.tenantId, statusId: status.id },
-        { by, agentId: status.agentId },
+        { by, agentId: status.agentId, saidAt: status.at },
       ),
     ),
   );
@@ -610,9 +594,13 @@ async function remove(
  */
 async function removeFrom(
   context: Tenant.Context,
-  id: number,
+  copy: number,
   from: Status.RemovedFrom,
 ): Promise<void> {
+  const id =
+    from.said === undefined
+      ? copy
+      : (StatusSql.selectSaidAt(context.sql, from.said) ?? copy);
   const status = StatusSql.select(context.sql, id);
   if (
     status === undefined ||
@@ -632,6 +620,7 @@ export {
   inside,
   latest,
   list,
+  listedOf,
   newest,
   parseBody,
   parseUserBody,

@@ -21,8 +21,8 @@ hears you mid-task.
 An agent can start agents of its own. The limits you set on an agent hold for every agent below it, and what they spend comes out of its budget, if it has one.
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/shots/project-board.light.webp">
-  <img alt="A Project's board on githost: issues from several repositories, by status, with the people and agents on each" src="docs/shots/project-board.dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/shots/home.light.webp">
+  <img alt="Home on githost: scout is out of budget, with what it was on and a button to fund it; then the order of work, what's ready for you, the day's spend and what each agent says it's on" src="docs/shots/home.dark.webp">
 </picture>
 
 ## What you get
@@ -103,6 +103,12 @@ token is in `.demo/seed.json`. For an empty one, run `pnpm serve:system` instead
 ## A closer look
 
 <table>
+<tr>
+<td width="50%" valign="top"><a href="docs/shots/record.dark.webp"><img alt="A repository's Overview" src="docs/shots/record.dark.webp" width="420"></a><br>
+A repository's Overview: its status, which an agent writes in STATUS.md, with an open question, its projects and main issues.</td>
+<td width="50%" valign="top"><a href="docs/shots/project-board.light.webp"><img alt="A Project's board" src="docs/shots/project-board.light.webp" width="420"></a><br>
+A Project's board: issues from several repositories, by status, and who's on each.</td>
+</tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/shots/agent-activity.light.webp"><img alt="An agent's page" src="docs/shots/agent-activity.light.webp" width="420"></a><br>
 An agent's page: what it's working on, who started it, its budget and what it did.</td>

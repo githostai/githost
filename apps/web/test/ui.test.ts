@@ -643,8 +643,14 @@ void describe("server rendering", () => {
       /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
     );
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
-    assert.match(on, /role="tab"[^>]*aria-selected="true"[^>]*>Message</);
-    assert.match(on, /role="tab"[^>]*>Comment on #3</);
+    assert.match(
+      on,
+      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>private<\/small></,
+    );
+    assert.match(
+      on,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+    );
     // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
     assert.match(
       page,
@@ -658,9 +664,10 @@ void describe("server rendering", () => {
     // Its goal is changed under it, session or not, brief and all (GoalForms).
     assert.match(page, /id="goal"[\s\S]*?Change goal…[\s\S]*?value="goal-set"/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
+    // Each name its own span, so a hyphen never breaks it: read as text.
     assert.match(
-      on,
-      /Only you and builder-1 can read this\.|Only you, builder-1[^<.]* and [^<.]+ can read this\./,
+      on.replace(/<[^>]+>/g, ""),
+      /Only you and builder-1 can read this\.|Only you, builder-1[^.]* and [^.]+ can read this\./,
     );
     assert.match(on, /value="message"[^>]*>[\s\S]*?Send/);
     assert.match(on, /name="number" value="3"/);
@@ -4918,9 +4925,12 @@ void describe("server rendering", () => {
       /\/-\/read\/transcript\?agent=ada%2Fbuilder-1&amp;session=s2/,
     );
     // Under the live log, words to it: a comment on its goal, posting back here, saying who reads it.
-    assert.match(live, /role="tab"[^>]*>Comment on #3</);
     assert.match(
       live,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+    );
+    assert.match(
+      live.replace(/<[^>]+>/g, ""),
       /Only you, builder-1 and those above it can read this\./,
     );
     assert.match(

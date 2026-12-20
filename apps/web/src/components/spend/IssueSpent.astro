@@ -16,8 +16,7 @@ import { dollars } from "../../lib/spend/spent";
 
 interface Props {
   repoId: number;
-  /** The issue: a numbered issue by its number, an issue file by its path. */
-  issue: { number: number } | { path: string };
+  issue: { number: number };
 }
 const { repoId, issue } = Astro.props;
 // Money differs by viewer: never shared from a cache.

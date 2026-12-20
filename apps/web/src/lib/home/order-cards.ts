@@ -131,5 +131,5 @@ export function onCard(said: AgentSaid["said"], card: OrderCard): boolean {
     i.repoId !== card.repoId
   )
     return false;
-  return "number" in i && i.number === card.number;
+  return i.number === card.number;
 }

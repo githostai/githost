@@ -58,7 +58,7 @@ if (Astro.request.method === "POST") {
     return Astro.redirect(`${Astro.url.pathname}?${back}`, 303);
   }
   const written = await writeToAgent(services, name, form);
-  const back = new URLSearchParams(written ?? {});
+  const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
   if (written !== null && String(form.get("action")) !== "message") back.set("write", "comment");
   return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#write`, 303);
 }

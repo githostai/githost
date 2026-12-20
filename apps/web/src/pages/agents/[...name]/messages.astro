@@ -27,7 +27,9 @@ if (me === null || viewer === null) return Astro.redirect(`/signin?${new URLSear
 const here = messagesPath(name);
 if (Astro.request.method === "POST") {
   const written = await writeToAgent(services, name, await Astro.request.formData());
-  return Astro.redirect(written === null ? here : `${here}?${new URLSearchParams(written)}#write`, 303);
+  if (written === null) return Astro.redirect(here, 303);
+  const back = new URLSearchParams("done" in written ? { done: written.done } : { failed: written.failed });
+  return Astro.redirect(`${here}?${back.toString()}#write`, 303);
 }
 const asked = Astro.url.searchParams.get("before");
 const before = asked === null || asked === "" ? null : asked;
@@ -38,7 +40,6 @@ const { about, said, older } = read;
 if (about.agent.id === viewer) return Astro.redirect(agentPath(name), 303);
 const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() });
 const { login, short } = head;
-const above = about.chain.filter((l) => l !== me.name).map((l) => l.slice(l.indexOf("/") + 1));
 const note = flash(Astro.url);
 ---
 <ProfileLayout solo login={login} kind="Bot" title={`Your messages with ${short}`} tabs={tabsUnder(login, null)}>
@@ -73,7 +74,7 @@ const note = flash(Astro.url);
     )}
     {before !== null && <p class="ex-page"><a href={`${here}#write`}>The newest messages</a></p>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} above={above} writerAgent={me.kind === "agent"} waits={waitsFor(head)} />}
+    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} chain={about.chain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsFor(head)} />}
   </div>
 </ProfileLayout>
 <style>
