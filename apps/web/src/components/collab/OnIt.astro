@@ -11,7 +11,7 @@
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
-import { accountPath, agentShown } from "../../lib/format";
+import { accountPath, agentNamed, pageWhere } from "../../lib/format";
 import { statusWords } from "../../lib/status-html";
 import type { People } from "../../lib/repo/collab";
 import { SHOWN, type OnIt } from "../../lib/repo/on-it";
@@ -28,7 +28,7 @@ const lines = said.slice(0, SHOWN).map((x) => {
   return {
     ...x,
     agent,
-    shown: bot ? agentShown(agent.login, agent.agent_owner?.login) : agent.login,
+    shown: bot ? agentNamed(agent.login, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown : agent.login,
     href: accountPath(agent.login, bot ? "agent" : "user"),
   };
 });

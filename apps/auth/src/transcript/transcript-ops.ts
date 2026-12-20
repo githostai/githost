@@ -326,6 +326,7 @@ async function appendTranscript(
       { start, length, objectKey },
       final,
       now,
+      scanned?.tail,
     );
     if (dropped > 0) scheduleGone(context);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
@@ -335,8 +336,6 @@ async function appendTranscript(
         { accountId: ref.accountId, id: session },
         oldest,
       );
-    if (scanned !== null)
-      TranscriptSql.upsertTail(context.sql, ref, start + length, scanned.tail);
     // A runner's turn with nothing heard from its plugin since the session came up: its plugin
     // couldn't reach githost (#470). The row is read again only when what was read before the
     // awaits says so, since the plugin may have reported meanwhile.
