@@ -212,8 +212,7 @@ export async function tokenChecks(h: Helpers) {
         0,
         "git ls-remote as x-access-token, fine-grained",
       );
-      // Retired: that another login with tia's token is refused. The system reads the token alone
-      // (Basic's username grants nothing the token wouldn't), tests/parity A-42 and G-git-10.
+      // The token alone is read: Basic's username grants nothing the token wouldn't.
       eq(
         (await call("GET", `${V}/user`, { auth: basicAs(XAT, "not-a-token") }))
           .status,

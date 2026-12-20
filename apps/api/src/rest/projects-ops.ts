@@ -1,5 +1,5 @@
-// GitHub's Projects REST (docs.github.com/en/rest/projects; the wiki's
-// How-a-Projects-page-works): projects, fields, items and drafts, for an organization or a person.
+// GitHub's Projects REST (docs.github.com/en/rest/projects;
+// docs/contributing/projects.md): projects, fields, items and drafts, for an organization or a person.
 //
 //   GET    /orgs/:org/projectsV2                          → the org's Projects the caller sees
 //   GET    /orgs/:org/projectsV2/:n                       → a Project

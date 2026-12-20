@@ -1,4 +1,4 @@
-// A repository's export (parity B-1..B-5): every table classified, the
+// A repository's export: every table classified, the
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
 import { remapRow } from "../src/export/restore-remap.ts";
@@ -420,7 +420,7 @@ describe("RepoService /export", () => {
       { name: "refs/heads/main", oid: B },
       { name: "refs/heads/new", oid: B },
     ]);
-    // B-3: a page starts after a whole row number; a table not in the export is 404.
+    // A page starts after a whole row number; a table not in the export is 404.
     expect(
       (await call(r.name, "GET", `/${m.id}/tables/refs?after=-1`)).status,
     ).toBe(400);
@@ -445,7 +445,7 @@ describe("RepoService /export", () => {
       sql(r.repoId, (s) => PacksSql.selectCollectable(s, Date.now() + dt, 10));
     expect(await after(0)).toEqual([]);
     expect(await after(PacksSql.COLLECT_GRACE_MS + 1000)).toEqual([pack]);
-    // B-2: an export that's gone is 404, and its triggers and saved rows went with it.
+    // An export that's gone is 404, and its triggers and saved rows went with it.
     expect(
       await body(await call(r.name, "GET", "/" + m.id), 404),
     ).toMatchObject({ message: "no such export: it may have expired" });
@@ -811,7 +811,7 @@ describe("RepoService /export", () => {
     expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
   });
 
-  it("lists and serves its objects by path, and no path outside them (B-4, B-5)", async () => {
+  it("lists and serves its objects by path, and no path outside them", async () => {
     const r = await repository("private");
     const key = "r" + String(r.repoId);
     await sql(r.repoId, (s) => {
@@ -855,7 +855,7 @@ describe("RepoService /export", () => {
     expect((await object("ci/{key}/logs/6")).status).toBe(404);
   });
 
-  it("is the repository's admins' alone (B-1)", async () => {
+  it("is the repository's admins' alone", async () => {
     const r = await repository("private");
     expect((await call(r.name, "POST", "", OTHER)).status).toBe(404);
     // Public: someone who reads it isn't told the admin's routes are there.
@@ -1043,7 +1043,7 @@ describe("restore", () => {
     { to: 990_002, item: { type: "inbox/delivery", n: 2 } },
   ]);
 
-  it("restores an export into an empty repository, its ids this instance's (B-6, B-7, B-8)", async () => {
+  it("restores an export into an empty repository, its ids this instance's", async () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);
     await sql(src.repoId, (s) => {
@@ -1166,7 +1166,7 @@ describe("restore", () => {
     const dst = await repository("private");
     const dstKey = "r" + String(dst.repoId);
     const reserved = await payer(dst.repoId);
-    // B-6: a manifest of another format, or not one, is refused before anything is staged.
+    // A manifest of another format, or not one, is refused before anything is staged.
     expect(
       (await restore(dst.name, "POST", "", { manifest: { ...m, format: 1 } }))
         .status,
@@ -1196,7 +1196,7 @@ describe("restore", () => {
       await restore(dst.name, "POST", "", { manifest: m }),
       201,
     );
-    // B-7: a page is {columns, rows}.
+    // A page is {columns, rows}.
     expect(
       (
         await restore(dst.name, "POST", `/${id}/tables/refs`, {
@@ -1227,7 +1227,7 @@ describe("restore", () => {
         ),
       );
     }
-    // B-8: an object whole, at a path the export lists; no other path.
+    // An object whole, at a path the export lists; no other path.
     const pack = new TextEncoder().encode("PACK");
     expect(
       await body(
@@ -2225,7 +2225,7 @@ describe("restore", () => {
     await body(await restore(dst.name, "POST", "", { manifest: m }), 201);
   });
 
-  it("takes an object in parts it started, and no other upload (B-9, B-10)", async () => {
+  it("takes an object in parts it started, and no other upload", async () => {
     const src = await repository("private");
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
     const dst = await repository("private");

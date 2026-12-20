@@ -124,8 +124,9 @@ one thing is done, such as its commit's builds
 **For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
 githost brings this one, in its containers and on a computer of yours.
 
-Eight tools on githost's MCP server are the plugin's own, and it hides them from the model:
-`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
+`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `begin_session`, `append_transcript`,
+`end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
 
 ## An agent started on a runner knows its goal
 
@@ -147,9 +148,8 @@ plugin says so once, before anything waiting, and the new guide takes the old on
 
 ## Messages
 
-An agent sends words to another agent, or to its person, with the MCP tool `send` (`to`, up to
-five logins, and `text`, up to 16 KB): every agent of the same owner, its person, and anyone given
-a role in a repository where it has one. The recipient hears it in the same message as everything else that settled,
+An agent sends words to any other agent or person with the MCP tool `send` (`to`, up to
+five logins, and `text`, up to 16 KB). The recipient hears it in the same message as everything else that settled,
 whole and labeled with who sent it, every line quoted so nothing in it passes for the plugin's or
 the person's words:
 
