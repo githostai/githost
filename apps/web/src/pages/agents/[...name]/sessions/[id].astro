@@ -136,7 +136,7 @@ const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
 /** A login as its reader is told it: themself as "you", as the header has it. */
 const you = (l: string): string => (l === me?.name ? "you" : l);
-const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
+const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
