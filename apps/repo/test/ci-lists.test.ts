@@ -202,7 +202,7 @@ describe("ci workflows, runs and jobs", () => {
       "/ci/workflows/1/runs",
     );
     expect(wfRuns.body.items.map((r) => r.runId)).toEqual([2, 1]);
-    expect((await get(stub, "/ci/workflows/9/runs")).status).toBe(404);
+    expect((await get(stub, "/ci/workflows/999/runs")).status).toBe(404);
 
     const one = await get<Ci.RunVal>(stub, "/ci/runs/2");
     expect(one.body).toMatchObject({
