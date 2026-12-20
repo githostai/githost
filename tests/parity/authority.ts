@@ -212,7 +212,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-repos.ts:942",
       check:
         "Another owner's agent is granted directly only by its owner or the repository's owner; otherwise it's invited and its owner accepts.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2799",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2811",
       anchor: "TenantAuth.requireOwnCredential(p);",
       status: "same",
       how: "",
@@ -1235,7 +1235,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/can.ts:663",
       check:
         "Writes to refs/reviews/* are refused (server-managed); refs/for/* is open to any writer.",
-      system: "apps/repo/src/repo/can.ts:1124",
+      system: "apps/repo/src/repo/can.ts:1128",
       anchor: 'if (ref.startsWith("refs/for/")) return null;',
       status: "same",
       how: "",
@@ -1284,7 +1284,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/can.ts:697",
       check:
         "refs/heads/gh-readonly-queue/<base>/* is refused when the base has a merge queue.",
-      system: "apps/repo/src/repo/can.ts:1192",
+      system: "apps/repo/src/repo/can.ts:1196",
       anchor: "if (queueOwns(rules, ref))",
       status: "same",
       how: "",
@@ -3087,7 +3087,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3.ts:715",
       check:
         "POST /api/v3/users/:login/messages (a 'user' write with no fineGrained opt-in, events/messages.ts:135-140) is refused for fine-grained tokens.",
-      system: "apps/repo/src/inbox/inbox-domain.ts:520",
+      system: "apps/repo/src/inbox/inbox-domain.ts:534",
       anchor: "FULL_CREDENTIAL.has(key)",
       status: "same",
       how: "",
@@ -3099,7 +3099,7 @@ export const area: Area = {
       main: "apps/gateway/src/events/messages.ts:91",
       check:
         "POST /users/:login/messages: only a signed-in person or agent with an account id may send (401 otherwise).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:923",
+      system: "apps/repo/src/inbox/inbox-domain.ts:949",
       anchor: "if (principal === undefined) return notFound();",
       status: "same",
       how: "",
@@ -3158,7 +3158,7 @@ export const area: Area = {
       main: "apps/gateway/src/events/notifications.ts:156",
       check:
         "GET /notifications?wait (an agent's take) and POST /notifications/deliveries/:id/ack act only on the caller's own Inbox, and a fine-grained token narrowed to some repositories takes and acks only their threads (tokenScope).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:508",
+      system: "apps/repo/src/inbox/inbox-domain.ts:522",
       anchor: "// A principal reads and writes its own Inbox only;",
       status: "same",
       how: "",
@@ -3313,7 +3313,7 @@ export const area: Area = {
       main: "apps/gateway/src/tenant.ts:2468",
       check:
         "readersOf (notify consumer, inbox, forks): notification recipients are filtered to those who read the repository (public: all; else rank > 0 or site admin).",
-      system: "apps/repo/src/inbox/slots/slots-ops.ts:1313",
+      system: "apps/repo/src/inbox/slots/slots-ops.ts:1327",
       anchor:
         "const answer = await context.ports.tenant.roles(turn.tenantId, {",
       status: "different",
@@ -3631,7 +3631,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-watches.ts:179",
       check:
         "GET /user/watches: a fine-grained token limited to some repositories lists only watches in them (tokenScope).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:1064",
+      system: "apps/repo/src/inbox/inbox-domain.ts:1090",
       anchor:
         "watches.map((w) => (reaches(scope, w.repoId) ? w.repoId : null)),",
       status: "same",
@@ -3644,7 +3644,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-mutes.ts:162",
       check:
         "GET /user/mutes: a fine-grained token limited to some repositories lists only their mutes.",
-      system: "apps/repo/src/inbox/inbox-domain.ts:1153",
+      system: "apps/repo/src/inbox/inbox-domain.ts:1179",
       anchor: ".filter((m) => muteShown(scope, m))",
       status: "same",
       how: "",
@@ -3656,7 +3656,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3.ts:717",
       check:
         "Mute writes on user routes (PUT/DELETE /notifications/threads/:id/subscription, DELETE /user/mutes) refuse fine-grained tokens (fineGrainedWrite, no opt-in).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:520",
+      system: "apps/repo/src/inbox/inbox-domain.ts:534",
       anchor: "FULL_CREDENTIAL.has(key)",
       status: "same",
       how: "",
@@ -3763,7 +3763,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:289",
       check:
         "Answering for an agent's invitation (/users/:agent/repository_invitations*, /users/:agent/memberships/orgs*): only its person owner by id, or an owner of the org that owns it; site admins don't; anyone else 404.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2903",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2915",
       anchor: "const { owned, omitted } =",
       status: "different",
       how: "The /users/:agent/... REST routes are not ported; the same rule is enforced at the Tenant accept/decline (answersFor: the agent's person, or an owner of its org, read from the directory; a retired agent has no one answering), which is as strong and refuses retired agents too.",
@@ -3775,7 +3775,7 @@ export const area: Area = {
       main: "apps/gateway/src/repo.ts:1519",
       check:
         "An expired repository invitation can't be accepted (accept returns 404); org invitations likewise (account.ts:1227); invitations last 7 days (repo/access.ts:425).",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2949",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2961",
       anchor: "row.inviteeId !== p.id &&",
       status: "same",
       how: "",
@@ -3787,7 +3787,7 @@ export const area: Area = {
       main: "apps/gateway/src/repo/access.ts:500",
       check:
         "A repository makes at most INVITATIONS_PER_DAY (50) new invitations in 24 hours (422 past it), on PUT collaborators and /api/repos/:repo/grants.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2618",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2630",
       anchor: "underDailyLimit(context.sql, ask.repoId ?? 0, now);",
       status: "same",
       how: "",
@@ -3823,7 +3823,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:743",
       check:
         "GET /repos/:o/:r/invitations requires can(members:admin): admin role and a fine-grained token's administration:write.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2705",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2717",
       anchor: '"administration",',
       status: "same",
       how: "",
@@ -3835,7 +3835,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:749",
       check:
         "DELETE /repos/:o/:r/invitations/:id (cancel) requires can(members:admin) incl. token administration:write.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2786",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2798",
       anchor: "return { invitations: out, more: false, omitted, administers };",
       status: "different",
       how: "REST route not ported (web lib/repo/access.ts:284 cancels via the Tenant); the Tenant's DELETE /reach/invitations/:id requires requireRepoAdmin (administration:write within token and grant, admin rank over the chain), as strong as main.",
@@ -3859,7 +3859,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:401",
       check:
         "Org membership invitations (inviteMemberOrAdd): agents owned by the inviter or the org are made members at once; everyone else, people included, is invited and must accept (threat review H6).",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2592",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2604",
       anchor:
         "* one directory read), so `invited` reaches the agent's home and its person sees it there.",
       status: "different",
@@ -6136,7 +6136,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/can.ts:697",
       check:
         "Writes to refs/heads/gh-readonly-queue/<base>/* for a base with a merge queue are refused (the queue's own refs).",
-      system: "apps/repo/src/repo/can.ts:1192",
+      system: "apps/repo/src/repo/can.ts:1196",
       anchor: "if (queueOwns(rules, ref))",
       status: "same",
       how: "",
@@ -7241,7 +7241,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/can.ts:682",
       check:
         "pulls:review and pulls:merge with a base ref are refused 403 when the ref is outside any ref scope: a collaborator grant's (when no other source gives write), the token's, the agent grant's, and each chain ancestor's ref-scoped grant (refScopes, can.ts:323).",
-      system: "apps/repo/src/repo/can.ts:1168",
+      system: "apps/repo/src/repo/can.ts:1172",
       anchor: "const outside = refScopes(f, ended && !endedByAdmin).find(",
       status: "different",
       how: "System's refScopes (can.ts:403-411) takes the token's and grant's refs directly and the collaborator's and chain's from the Tenant's answer (reach.refs); merge additionally refuses a locked branch (can.ts:545). As strong provided the Tenant includes the same grants.",
@@ -7630,7 +7630,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:759",
       check:
         "Answering one's own invitations — PATCH/DELETE /user/repository_invitations/:id and /users/:u/… (:759-784), PATCH/DELETE /user/memberships/orgs/:org and /users/:u/… (:814-844) — refuse a fine-grained token.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2923",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2935",
       anchor:
         "return (await agentsAnswered(access, p, [inviteeId])).agents.has(inviteeId);",
       status: "same",
@@ -7667,7 +7667,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-mutes.ts:95",
       check:
         "Mutes — PUT/DELETE /notifications/threads/:id/subscription (:95, :109), DELETE /user/mutes (:173) — refuse a fine-grained token.",
-      system: "apps/repo/src/inbox/inbox-domain.ts:520",
+      system: "apps/repo/src/inbox/inbox-domain.ts:534",
       anchor: "FULL_CREDENTIAL.has(key)",
       status: "same",
       how: "",
@@ -7679,7 +7679,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-push.ts:140",
       check:
         "Push devices — POST/PATCH/DELETE /user/push/devices(/:id) and POST …/:id/test (:140-200) — refuse a fine-grained token.",
-      system: "apps/repo/src/inbox/inbox-domain.ts:520",
+      system: "apps/repo/src/inbox/inbox-domain.ts:534",
       anchor: "FULL_CREDENTIAL.has(key)",
       status: "same",
       how: "",
@@ -7691,7 +7691,7 @@ export const area: Area = {
       main: "apps/gateway/src/events/messages.ts:136",
       check:
         "POST /api/v3/users/:login/messages refuses a fine-grained token (router rule; it backs MCP `send`).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:520",
+      system: "apps/repo/src/inbox/inbox-domain.ts:534",
       anchor: "FULL_CREDENTIAL.has(key)",
       status: "same",
       how: "",
@@ -7703,7 +7703,7 @@ export const area: Area = {
       main: "apps/gateway/src/events/notifications.ts:301",
       check:
         "PUT /api/v3/user/marks/*thing refuses a fine-grained token (no own-inbox opt-in).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:520",
+      system: "apps/repo/src/inbox/inbox-domain.ts:534",
       anchor: "FULL_CREDENTIAL.has(key)",
       status: "same",
       how: "",
@@ -7715,7 +7715,7 @@ export const area: Area = {
       main: "apps/gateway/src/events/notifications.ts:315",
       check:
         "Own-inbox writes (deliveries ack :315, POST /notifications/read :329, PUT /notifications :337, PATCH/DELETE threads :367, :384) allow a fine-grained token only on the caller's own inbox.",
-      system: "apps/repo/src/inbox/inbox-domain.ts:561",
+      system: "apps/repo/src/inbox/inbox-domain.ts:574",
       anchor: "const scope = scopeOf(principal, grant, context.ports.now());",
       status: "same",
       how: "",

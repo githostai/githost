@@ -121,6 +121,9 @@ export const resources: ResourcesOf = (mode) => ({
     AGENT_CONTAINER_SECRET: "",
     // The origin serving /api/runner: an instance sets its own public origin, as api's PUBLIC_ORIGIN.
     RUNNER_GATEWAY: LOCAL_ORIGIN,
+    // Every host the instance answers on, which no key or held-back secret is swapped toward (agent-keys.ts
+    // githostHosts); an instance's config derives it (config/worker-config.ts ownHostsOf). "" locally.
+    OWN_HOSTS: "",
     // KEYS_PRIVATE_KEYS's public half, as repo's: the engine seals a refreshed Remote Control login back into its
     // person's codespace secret (agent-login.ts).
     KEYS_PUBLIC_KEYS: "",

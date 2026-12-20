@@ -75,7 +75,7 @@ async function tell(context: Tenant.Context, now: number): Promise<void> {
   await setOrgOwners(
     {
       reads: reads(env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     entity.tenantId,
     owners,
