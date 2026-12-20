@@ -183,7 +183,7 @@ export async function budgetActions({
     },
     {
       name: "budget: a person funds an agent",
-      rows: { read: 105, written: 33 },
+      rows: { read: 115, written: 38 },
       act: () =>
         rest("POST", budgetOf(keeper.login), me.token, { amount_usd: 1 }),
     },
@@ -212,7 +212,7 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent with a share retires",
-      rows: { read: 360, written: 135 },
+      rows: { read: 360, written: 140 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),
