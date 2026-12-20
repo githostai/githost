@@ -1,10 +1,12 @@
 ---
-// A repository's pull requests, open or closed, newest first, 25 to a page. Each row says who it
+// A repository's pull requests, open or closed, newest first unless the reader sorts them otherwise, 25 to a page. Each row says who it
 // waits on; a conflict shows only on an open one that is known to conflict (never "unknown", and
 // never on a closed or merged one).
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
+import Icon from "../../../../components/Icon.astro";
+import Menu from "../../../../components/Menu.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import ListState from "../../../../components/ListState.astro";
@@ -31,6 +33,17 @@ const s = Astro.locals.services;
 const { me } = Astro.locals;
 const sp = Astro.url.searchParams;
 const state = sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
+// The orders GitHub's Sort menu offers that repo can give, as `sort=<field>-<direction>`; the first is
+// the default and never in the URL.
+const ORDERS = [
+  { key: "created-desc", label: "Newest", caption: "newest first" },
+  { key: "created-asc", label: "Oldest", caption: "oldest first" },
+  { key: "updated-desc", label: "Recently updated", caption: "recently updated first" },
+  { key: "updated-asc", label: "Least recently updated", caption: "least recently updated first" },
+] as const;
+const order = ORDERS.find((o) => o.key === sp.get("sort")) ?? ORDERS[0];
+const [sortBy, direction] = order.key.split("-") as ["created" | "updated", "asc" | "desc"];
+const sortParam = order === ORDERS[0] ? undefined : order.key;
 // The page, by repo's cursor, with the cursors of the pages before it (lib/cursor-trail.ts).
 const pageAt = cursorAt(Astro.url);
 const cursor = pageAt.cursor;
@@ -44,7 +57,7 @@ const repo = found.detail;
 const canOpen = viewerCan(repo, "contents:write");
 const data = await load(Astro, async () => {
   const [page, log, open] = await Promise.all([
-    onRepo(s, "repo pulls", (a) => PullsClient.list(a, found.repoId, { state, sort: "updated", direction: "desc", cursor, limit: 25 })),
+    onRepo(s, "repo pulls", (a) => PullsClient.list(a, found.repoId, { state, sort: sortBy, direction, cursor, limit: 25 })),
     canOpen ? readLog(s, found.repoId) : [],
     canOpen ? onRepo(s, "repo open pulls", (a) => PullsClient.list(a, found.repoId, { state: "open", sort: "updated", direction: "desc", limit: OPEN_PULLS_LISTED })) : null,
   ]);
@@ -66,13 +79,13 @@ const pushes = canOpen ? recentPushes(me?.name, data.log, proposedTips(logTips(d
 const nOpen = data.page.counts.open;
 const nClosed = data.page.counts.closed;
 const note = flash(Astro.url);
-const at = (s: string) => repoPullsPath(name, { state: s === "open" ? undefined : s });
+const at = (s: string, sort = sortParam) => repoPullsPath(name, { state: s === "open" ? undefined : s, sort });
 const paging = cursorLinks(pageAt, data.page.next, (c, t) => withCursor(at(state), c, t));
 const canReview = viewerCan(repo, "pulls:review");
 // Branches whose merge queue has a pull request on this page in it (no extra call: the list carries
 // each one's place), to link their queue pages from the head.
 const queued = [...new Set(list.filter((p) => data.places.has(p.number)).map((p) => p.base.ref))];
-const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed"} pull requests, most recently updated first`;
+const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed"} pull requests, ${order.caption}`;
 ---
 <Layout title={`Pull requests · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: nOpen }}>
   <div class="stack-lg">
@@ -92,6 +105,14 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
         { label: "Closed", href: at("closed"), icon: "check", count: nClosed, current: state === "closed" },
         { label: "All", href: at("all"), current: state === "all" },
       ]} />
+      <div slot="filters" class="filter-menus">
+        <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
+          <p class="menu-head">Sort by</p>
+          <ul class="menu-list">
+            {ORDERS.map((o) => <li><a href={at(state, o === ORDERS[0] ? undefined : o.key)} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
+          </ul>
+        </Menu>
+      </div>
       <Blankslate slot="empty" level={2} icon="git-pull-request" title={state === "open" ? "No open pull requests" : "No closed pull requests"}>
         {state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
       </Blankslate>
@@ -106,7 +127,7 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
           author={p.user.login}
           authorKind={kindOf(p.user)}
           forWhom={ownersOf(p.provenance, [p.user]).get(p.user.login)}
-          when={p.merged ? { verb: "merged", at: ms(p.merged_at) } : p.state === "closed" ? { verb: "closed", at: ms(p.closed_at) } : { verb: "updated", at: ms(p.updated_at) }}
+          when={p.merged ? { verb: "merged", at: ms(p.merged_at) } : p.state === "closed" ? { verb: "closed", at: ms(p.closed_at) } : sortBy === "updated" ? { verb: "updated", at: ms(p.updated_at) } : { verb: "opened", at: ms(p.created_at) }}
           base={p.base.ref}
           revision={p.revision}
           review={p.review_state === "approved" ? "approved" : p.review_state === "rejected" ? "rejected" : null}
@@ -123,4 +144,5 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
   </div>
 </Layout>
 <style>
+  .menu-check { display: inline-block; inline-size: 16px; flex: none; }
 </style>

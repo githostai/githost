@@ -221,6 +221,10 @@ function shape(
         parent: p.path === "" ? null : (p.parent ?? ""),
         statusPath: p.status_path,
         statusLine: p.status_line,
+        statusBranch:
+          p.branch !== null && p.status?.branch === p.branch.name
+            ? p.branch.name
+            : null,
         plan: p.plan,
         last: p.last === null ? null : commit(p.last),
         authors: p.authors.map(who),

@@ -1,7 +1,7 @@
 ---
 // A repository's issues (repo's GET /issues, which the API and MCP read too): open or closed, filtered
 // by label, assignee, milestone and opener (each a link, so every view has a URL), 50 to a page,
-// newest activity first. Pull requests have their own tab.
+// newest first unless the reader picks another order, as GitHub's list is. Pull requests have their own tab.
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -35,8 +35,21 @@ const name = repoParam(Astro.params);
 const s = Astro.locals.services;
 const sp = Astro.url.searchParams;
 const state: "open" | "closed" | "all" = sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
+// The orders GitHub's Sort menu offers, as `sort=<field>-<direction>`; the first is the default and
+// never in the URL.
+const ORDERS = [
+  { key: "created-desc", label: "Newest", caption: "newest first" },
+  { key: "created-asc", label: "Oldest", caption: "oldest first" },
+  { key: "comments-desc", label: "Most commented", caption: "most commented first" },
+  { key: "comments-asc", label: "Least commented", caption: "least commented first" },
+  { key: "updated-desc", label: "Recently updated", caption: "recently updated first" },
+  { key: "updated-asc", label: "Least recently updated", caption: "least recently updated first" },
+] as const;
+const order = ORDERS.find((o) => o.key === sp.get("sort")) ?? ORDERS[0];
+const [sortBy, direction] = order.key.split("-") as ["created" | "updated" | "comments", "asc" | "desc"];
 const f: ListFilter = {
   state,
+  sort: order === ORDERS[0] ? undefined : order.key,
   label: sp.get("label") ?? undefined,
   assignee: sp.get("assignee") ?? undefined,
   milestone: sp.get("milestone") ?? undefined,
@@ -68,7 +81,7 @@ const data = await load(Astro, async () => {
     nobody || (milestone !== undefined && !Number.isInteger(milestone))
       ? { items: [], next: null, counts: { open: 0, closed: 0 } }
       : onRepo(s, "repo issues", (a) =>
-          IssuesClient.list(a, found.repoId, { state, labels: f.label === undefined ? undefined : [f.label], assignee, author, milestone, sort: "updated", direction: "desc", cursor, limit: PER }),
+          IssuesClient.list(a, found.repoId, { state, labels: f.label === undefined ? undefined : [f.label], assignee, author, milestone, sort: sortBy, direction, cursor, limit: PER }),
         ),
     onRepo(s, "repo labels", (a) =>
       menuQ.labels !== ""
@@ -132,7 +145,7 @@ const desc = [
 // People filtered by a name with no owner: an agent's needs one, so an empty list says so rather than
 // reading as no work. The same whether or not an account has the name, which isn't the reader's to learn.
 const bare = [...new Set([...someone(f.assignee), ...someone(f.author)])].filter((l) => !l.includes("/"));
-const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Closed"} issues${desc ? ` ${desc}` : ""}, recently updated first`;
+const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Closed"} issues${desc ? ` ${desc}` : ""}, ${order.caption}`;
 ---
 <Layout title={`Issues · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
@@ -141,7 +154,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
-    {filtered && <p class="small">Showing issues {desc}. <a href={repoIssuesPath(name, { state: f.state })}>Clear filters</a></p>}
+    {filtered && <p class="small">Showing issues {desc}. <a href={repoIssuesPath(name, { state: f.state, sort: f.sort })}>Clear filters</a></p>}
     <ListSheet caption={caption} empty={list.rows.length === 0}>
       <ListState slot="tabs" label="Issue state" items={[
         { label: "Open", href: at({ state: "open" }), icon: "issue-opened", count: nOpen, current: f.state === "open" },
@@ -176,6 +189,12 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
             {milestones.items.map((m) => <li><a href={at({ milestone: String(m.number) })} aria-current={f.milestone === String(m.number) ? "true" : undefined}>{m.title}{m.state === "closed" && <span class="kind">closed</span>}</a></li>)}
           </ul>
         </Menu>
+        <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
+          <p class="menu-head">Sort by</p>
+          <ul class="menu-list">
+            {ORDERS.map((o) => <li><a href={at({ sort: o === ORDERS[0] ? undefined : o.key })} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
+          </ul>
+        </Menu>
       </div>
       <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
         {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
@@ -201,6 +220,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
   </div>
 </Layout>
 <style>
+  .menu-check { display: inline-block; inline-size: 16px; flex: none; }
   .filter-menus { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .people { display: inline-flex; gap: 2px; }
   .comments { display: inline-flex; align-items: baseline; gap: var(--space-1); color: var(--fg-muted); min-height: 24px; font-size: var(--text-sm); text-decoration: none; }

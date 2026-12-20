@@ -461,6 +461,8 @@ export interface ListFilter {
   assignee?: string | undefined;
   milestone?: string | undefined;
   author?: string | undefined;
+  /** The order, as `created-desc` (left out, the default), `updated-asc` and so on. */
+  sort?: string | undefined;
   page?: number | undefined;
 }
 /** Target: `/<owner>/<repo>/pulls`. */

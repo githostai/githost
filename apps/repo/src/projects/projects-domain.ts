@@ -156,7 +156,9 @@ async function standingOf(
     byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
   const others = [...byOwner]
     .filter(([id]) => id !== ownerId)
-    .sort(([a, x], [b, y]) => y.length - x.length || a - b);
+    .sort(([a, x], [b, y]) =>
+      y.length !== x.length ? y.length - x.length : a - b,
+    );
   const asked = others.slice(0, Projects.MAX_OWNERS_ASKED - 1);
   const own = byOwner.get(ownerId) ?? [];
   // Another owner's Tenant failing leaves its repositories unasked; only the Project's owner's fails the read.

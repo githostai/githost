@@ -17,9 +17,10 @@
 // - **Whole, where an action declares `rows`** (rows-world.ts's Action; MECHANISMS.md rule 1, "a use
 //   that reaches several objects is also held as a whole"). Each object's ceiling allows for all
 //   its callers, so their sum is looser than the action. Each such action runs alone on the grown
-//   repository, once to warm and then WHOLE_RUNS times with the serve quiet before and after, and
-//   everything its cheapest run cost, on every object and in the alarms it left, is held to its
-//   `rows`. Where it costs more than the design's figure today, `rows` is today's cost and a
+//   repository, once to warm and then WHOLE_RUNS times with the serve quiet (no alarm for rows.ts's QUIET_MS)
+//   before and after. Each use and queued message it reached, on every object, is counted at the
+//   least it cost in any run, and one that some run didn't have isn't counted but printed: that
+//   total is held to its `rows`. Where it costs more than the design's figure today, `rows` is today's cost and a
 //   margin, and its `design` is listed every run.
 // - **Read through an index** (MECHANISMS.md rule 4). The meter reads each statement's plan the
 //   first time its class runs it (lib query-plan.ts). One that sorts or groups with no index giving
@@ -41,33 +42,35 @@ import { ok } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { alarmsQuiet } from "./subrequests.ts";
 import {
   type ActionCost,
   actionsAboveDesign,
   actionsOver,
+  actionsQuiet,
   declaredRoutes,
   findGrowth,
   formatFinding,
   formatSkipped,
   growthUntested,
   holdCeilings,
+  leastEach,
   ownCost,
   planKeys,
   planProblems,
+  readRows,
+  type Share,
+  type Summary,
   statementName,
   suggestCeilings,
   summarize,
   table,
-  type Summary,
-  type Use,
-  readRows,
   traceNow,
+  type Use,
   useKey,
-  wholeRows,
   wholeShares,
 } from "./rows.ts";
 import { startWorld, type World } from "./rows-world.ts";
+import { alarmsQuiet } from "./subrequests.ts";
 
 const TABLE = join(import.meta.dirname, "rows.json");
 /** The statements whose plans sort, group or scan without an index today: a list that only shrinks. */
@@ -85,20 +88,11 @@ const LONG_POLL_S = 2;
 const LISTENS = 3;
 
 /**
- * How often an action held whole is measured; the cheapest run is held. Background upkeep that
- * isn't the action's (a repository's pack job, on its own timer) lands in some runs' windows, about
- * one in three, and no action can make every run cheaper than its own cost.
+ * How often an action held whole is measured. Each use and message it reached is held at the least it
+ * cost in any run, and one that some run didn't have isn't counted (leastEach): background work on its
+ * own timer lands in some runs' windows, about one in three, and isn't the action's.
  */
 const WHOLE_RUNS = 3;
-
-/** The run that read and wrote least, together. */
-function cheapest<T extends { read: number; written: number }>(
-  runs: readonly T[],
-): T {
-  return runs.reduce((a, b) =>
-    b.read + b.written < a.read + a.written ? b : a,
-  );
-}
 
 /** What rows.json holds: the growth main already has, with its reasons. */
 interface Recorded {
@@ -247,35 +241,58 @@ void describe("rows read and written per use", () => {
     const w = world;
     ok(w !== undefined && fresh.length > 0, "nothing was measured");
     const costs: ActionCost[] = [];
+    const notEvery: string[] = [];
+    // Every use these runs reached, the ones left out of an action's total included.
+    const actionUses: Use[] = [];
     for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
       await act();
-      const runs: Pick<ActionCost, "read" | "written" | "shares">[] = [];
+      const runs: Share[][] = [];
       for (let i = 0; i < WHOLE_RUNS; i++) {
-        await alarmsQuiet(w.base);
+        await actionsQuiet(w.base);
         const since = await traceNow(w.base);
         await act();
-        await alarmsQuiet(w.base);
+        await actionsQuiet(w.base);
         const uses = await readRows(w.base, since);
-        runs.push({
-          ...wholeRows(uses, apart),
-          shares: wholeShares(uses, apart),
-        });
+        actionUses.push(...uses);
+        runs.push(wholeShares(uses, apart));
       }
-      costs.push({ name, ...cheapest(runs), rows, design });
+      const { sometimes, ...least } = leastEach(runs);
+      costs.push({ name, ...least, rows, design });
+      if (sometimes.length > 0)
+        notEvery.push(
+          `${name}: ${sometimes.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
+        );
     }
     console.log(
       `actions held whole (${String(costs.length)}):\n${costs.map((c) => `${c.name}: ${String(c.read)} R ${String(c.written)} W, may ${String(c.rows.read)} R ${String(c.rows.written)} W`).join("\n")}`,
+    );
+    console.log(
+      `not in every run of the action, so not counted (at the most one cost):\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,
     );
     const above = actionsAboveDesign(costs);
     console.log(
       `actions over the design's figure, held to today's cost (MECHANISMS.md):\n${above.length === 0 ? "none" : above.join("\n")}`,
     );
     const over = actionsOver(costs);
+    // What an action's total leaves out (work some runs do, a first of the day, a shared pass) is
+    // still held, each time it runs, to its own route's or message's ceiling. But a use rows.json
+    // lists as growing isn't: these actions run beside many open branches and pull requests, which is
+    // where it grows, and the growth test already holds it, to its reason there.
+    const { grows: known } = readRecorded();
+    const growing = new Set<string>();
+    const usesOver = holdCeilings(actionUses, (key) => {
+      const grows = Object.hasOwn(known, key);
+      if (grows) growing.add(key);
+      return grows;
+    });
+    console.log(
+      `known growth, not held to its own ceiling in these actions (rows.json):\n${growing.size === 0 ? "none" : [...growing].sort().join("\n")}`,
+    );
     ok(
-      over.length === 0,
-      `actions over their whole ceiling (rows-world.ts, an action's \`rows\`), every object they reach together:\n${over.join("\n")}`,
+      over.length === 0 && usesOver.length === 0,
+      `actions over their whole ceiling (rows-world.ts, an action's \`rows\`), every object they reach together:\n${over.length === 0 ? "none" : over.join("\n")}\n\nuses in those actions over their own ceiling (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`), each time it ran:\n${usesOver.length === 0 ? "none" : usesOver.join("\n")}`,
     );
   });
 

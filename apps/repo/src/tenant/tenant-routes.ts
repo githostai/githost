@@ -69,9 +69,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
-    // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6.
+    // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
+    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers.
     rows: {
-      read: 36,
+      read: 43,
       written: 20,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
@@ -1162,9 +1163,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/statuses/backup",
     accepts: [service(["api"], "admin")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 2): one that isn't here is the ghost, or no repository here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
+      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 3): one that isn't here is the ghost, or no repository here, and so is a speaker that isn't this owner or one of its agents; who made an agent is its chain's here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
     rows: { read: 300, written: 250 },
   },
   {

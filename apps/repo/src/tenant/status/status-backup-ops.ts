@@ -13,7 +13,12 @@
 // repository keeps an id past any this instance gives (ELSEWHERE), so the status still says which
 // issue it was about and nobody can be shown it through that repository.
 import { reads } from "@githost/directory/d1";
-import { MAX_LOOKUP, reposByIds, reposByNames } from "@githost/directory/read";
+import {
+  MAX_LOOKUP,
+  ownersOfAgents,
+  reposByIds,
+  reposByNames,
+} from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { ELSEWHERE, GHOST_ID } from "../../export/restore-remap.ts";
 import { portsFromEnv } from "../../repo/ports.ts";
@@ -173,12 +178,17 @@ function parsePage(body: Json): readonly StatusBackup.SavedStatus[] {
   return statuses;
 }
 
-/** The accounts and repositories `statuses` name, as this instance has them: the directory (2). */
+/**
+ * The accounts and repositories `statuses` name, as this instance has them: the directory (3).
+ * `speaker` is only this Tenant's owner or one of its agents: a login from the backup that names
+ * another owner's agent here (an owner renamed since, say) is the ghost, as one that isn't here is.
+ */
 async function here(
-  { env }: Tenant.Context,
+  { env, entity }: Tenant.Context,
   statuses: readonly StatusBackup.SavedStatus[],
 ): Promise<{
   readonly account: (login: string | null) => number | undefined;
+  readonly speaker: (login: string | null) => number | undefined;
   readonly repository: (repo: StatusBackup.NamedRepo) => number | undefined;
 }> {
   const logins = new Set(
@@ -202,11 +212,25 @@ async function here(
         .flatMap(({ name }) => (name === null ? [] : [name])),
     ),
   ];
-  const [accounts, repos] = await Promise.all([
-    // Retired agents too: what they said is theirs still.
+  // Retired agents too: what they said is theirs still.
+  const found =
     logins.size === 0
-      ? new Map<string, number>()
-      : portsFromEnv(env).directory.ids([...logins], "retired-too"),
+      ? Promise.resolve(new Map<string, number>())
+      : portsFromEnv(env).directory.ids([...logins], "retired-too");
+  const speakers = statuses.flatMap((s) =>
+    s.by === null ? [] : [s.by.toLowerCase()],
+  );
+  const [accounts, owners, repos] = await Promise.all([
+    found,
+    found.then((ids) =>
+      ownersOfAgents(
+        reads(env.directory),
+        speakers.flatMap((l) => {
+          const id = ids.get(l);
+          return id === undefined ? [] : [id];
+        }),
+      ),
+    ),
     reposByNames(
       reads(env.directory),
       names.map((full) => {
@@ -224,9 +248,17 @@ async function here(
         : [[name, repo.id] as const];
     }),
   );
+  const account = (login: string | null): number | undefined =>
+    login === null ? undefined : accounts.get(login.toLowerCase());
   return {
-    account: (login) =>
-      login === null ? undefined : accounts.get(login.toLowerCase()),
+    account,
+    speaker: (login) => {
+      const id = account(login);
+      return id === entity.tenantId ||
+        (id !== undefined && owners.get(id) === entity.tenantId)
+        ? id
+        : undefined;
+    },
     repository: ({ name }) => (name === null ? undefined : ids.get(name)),
   };
 }
@@ -241,7 +273,7 @@ async function restore(
   statuses: readonly StatusBackup.SavedStatus[],
   now: number,
 ): Promise<{ readonly restored: number }> {
-  const { account, repository } = await here(context, statuses);
+  const { account, speaker, repository } = await here(context, statuses);
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const spoke = new Set<number>();
@@ -255,12 +287,17 @@ async function restore(
           message:
             "This account has statuses of its own here, so the backup's can't go before them",
         });
-      const by = account(s.by) ?? GHOST_ID;
+      const by = speaker(s.by) ?? GHOST_ID;
       StatusBackupSql.insert(sql, {
         seq: s.id,
         at: s.at,
         agent_id: by,
-        creator_id: account(s.creator) ?? null,
+        // Who made it as this Tenant has its chain, as when it's said (status-ops.ts), never the
+        // backup's word.
+        creator_id:
+          by === GHOST_ID
+            ? null
+            : (DirectorySql.selectChain(sql, by)?.[0] ?? null),
         session: s.session,
         text: s.text,
         issue_repo_id:

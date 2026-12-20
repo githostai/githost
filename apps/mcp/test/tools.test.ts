@@ -877,6 +877,7 @@ const RECORD_PROJECT: Record_.ProjectPage = {
   parent: "",
   statusPath: "web/STATUS.md",
   statusLine: "Shipping the header.",
+  statusBranch: null,
   plan: null,
   last: RECORD_COMMIT,
   authors: [{ accountId: 101, name: "Mona" }],

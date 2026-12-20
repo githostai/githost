@@ -6,7 +6,6 @@
 // with history or with a change, shows before production (tests/system/rows.test.ts holds them).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COUNT_QUERY } from "../../scripts/workers.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
 import * as Mcp from "../../apps/mcp/src/routes.ts";
@@ -15,7 +14,8 @@ import type {
   ObjectRows,
   RowCeiling,
 } from "../../packages/lib/src/route-table.ts";
-import { literals, pathPattern } from "./subrequests.ts";
+import { COUNT_QUERY } from "../../scripts/workers.ts";
+import { alarmsQuiet, literals, pathPattern } from "./subrequests.ts";
 
 /** What matching and holding need of a route. */
 interface Route {
@@ -464,10 +464,14 @@ export function growthUntested(uses: readonly Use[]): string[] {
  * findCeilings, as the rows suite's lines: a use with no ceiling fails here, and one over its ceiling
  * fails unless it's within rows-over.json's figure, as in every suite.
  */
-export function holdCeilings(uses: readonly Use[]): string[] {
+export function holdCeilings(
+  uses: readonly Use[],
+  /** A use or queued message, by key, not held here (one that grows where these uses ran). */
+  skip: (key: string) => boolean = () => false,
+): string[] {
   const listed = readOver();
   return findCeilings(uses)
-    .filter((f) => !withinListed(f, listed))
+    .filter((f) => !withinListed(f, listed) && !skip(f.key))
     .map(formatFinding);
 }
 
@@ -550,6 +554,40 @@ export function wholeShares(
   return [...by.values()].sort(
     (a, b) => b.read + b.written - (a.read + a.written),
   );
+}
+
+/**
+ * An action's cost over several runs: each use and message at the least it cost in any run, and
+ * nothing for one that some run didn't have. Work on its own timer that lands in a run's window
+ * (another object's alarm, a pass delayed from the run before) is left out that way, where the
+ * cheapest run as a whole would keep whatever landed in it. `sometimes` names what was left out, at
+ * the most it cost, so it's seen: the action's own work that only some runs do (a pass a burst
+ * shares) is among it.
+ */
+export function leastEach(runs: readonly (readonly Share[])[]): {
+  readonly read: number;
+  readonly written: number;
+  readonly shares: Share[];
+  readonly sometimes: Share[];
+} {
+  const keys = new Set(runs.flatMap((r) => r.map((s) => s.key)));
+  const shares: Share[] = [];
+  const sometimes: Share[] = [];
+  const size = (s: Share): number => s.read + s.written;
+  for (const key of keys) {
+    const each = runs.map((r) => r.find((s) => s.key === key));
+    const had = each.filter((s): s is Share => s !== undefined);
+    if (had.length < runs.length)
+      sometimes.push(had.reduce((a, b) => (size(b) > size(a) ? b : a)));
+    else shares.push(had.reduce((a, b) => (size(b) < size(a) ? b : a)));
+  }
+  const most = (a: Share, b: Share): number => size(b) - size(a);
+  return {
+    read: sum(shares.map((s) => s.read)),
+    written: sum(shares.map((s) => s.written)),
+    shares: shares.sort(most),
+    sometimes: sometimes.sort(most),
+  };
 }
 
 /** How many of an action's shares a failure names. */
@@ -1007,4 +1045,20 @@ export function field(v: unknown, ...keys: readonly string[]): unknown {
     at = Reflect.get(at, k);
   }
   return at;
+}
+
+/**
+ * How long no alarm may have run before a timed action starts and ends: past the shortest delay the
+ * code queues its own work at (a record pass, 1.5 s after a push), so the run before doesn't leak
+ * into it, and long enough between the steps an action sets off (a push to a base computes each of
+ * its open pull requests' merges, each with its Engine call) that none is left out of it.
+ */
+export const QUIET_MS = 2_000;
+
+/** Wait for the serve at `base` to be quiet for QUIET_MS: an action whose work runs on past two minutes fails, rather than being measured cut short. */
+export async function actionsQuiet(base: string): Promise<void> {
+  if (!(await alarmsQuiet(base, QUIET_MS, 120_000)))
+    throw new Error(
+      `the serve's alarms ran on for two minutes without a ${String(QUIET_MS)} ms gap: an action's work would be measured cut short`,
+    );
 }

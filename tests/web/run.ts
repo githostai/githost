@@ -2661,9 +2661,11 @@ jobs:
         "no Open an issue box",
       );
       // The default tab sends a message, and the page shows it among what was said to the agent.
-      // Everyone above it is named (the viewer left out), or said as "those above it" past three.
+      // Everyone above it is named, however many (the viewer left out); each name is its own span.
       expect(
-        /Only you(?:,| and) scribe\b[^<]* can read this\./.test(before.html),
+        /Only you(?:,| and) scribe\b[^<]* can read this\./.test(
+          before.html.replace(/<[^>]+>/g, ""),
+        ),
         "the Message tab doesn't say who can read it",
       );
       const sent = await b.post(page, {
@@ -3219,6 +3221,12 @@ jobs:
           expect(
             r.html.includes("Approval required"),
             "no approval check on the PR",
+          );
+          // The header names whose fork the head is in, as GitHub writes it: owner:branch.
+          expect(
+            r.html.includes(`${forkOwner}:outside`) &&
+              !r.html.includes(" in a fork"),
+            "the PR's header doesn't name whose fork its head is in",
           );
           // It hasn't run, so it waits: never counted as failing, as GitHub doesn't.
           expect(
@@ -15674,6 +15682,63 @@ jobs:
         decodeURIComponent(again.location ?? "").includes("failed="),
         `a line that's gone: ${again.status} ${again.location}`,
       );
+    },
+  );
+
+  await check(
+    "the Issues list puts the newest first, as GitHub's does, and Sort puts the recently updated first",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "in-order", writers: [], readers: [] },
+      });
+      const R = "/api/v3/repos/acceptance/in-order/issues";
+      const older = await api<Issue>("POST", R, {
+        body: { title: "Map the old pier" },
+      });
+      await api<Issue>("POST", R, { body: { title: "Light the new pier" } });
+      await api("POST", `${R}/${String(older.number)}/comments`, {
+        body: { body: "Still there." },
+      });
+      const order = async (q: string) => {
+        const html = (await b.get(`/acceptance/in-order/issues${q}`)).html;
+        return {
+          html,
+          first:
+            html.indexOf("Light the new pier") <
+            html.indexOf("Map the old pier"),
+        };
+      };
+      const plain = await order("");
+      expect(
+        plain.first &&
+          plain.html.includes("Sort: Newest") &&
+          plain.html.includes("newest first"),
+        "the list isn't newest first, or doesn't say so",
+      );
+      const updated = await order("?sort=updated-desc");
+      expect(
+        !updated.first && updated.html.includes("Sort: Recently updated"),
+        "Recently updated doesn't put the commented one first",
+      );
+      expect(
+        /href="\/acceptance\/in-order\/issues\?[^"]*sort=updated-desc"/.test(
+          plain.html,
+        ),
+        `the Sort menu doesn't link Recently updated: ${(plain.html.match(/href="[^"]*sort=[^"]*"/g) ?? []).join(" ")}`,
+      );
+      // Pull requests: the same menu, newest first unless another order is picked.
+      const pulls = (await b.get("/acceptance/atlas/pulls")).html;
+      const pullsUpdated = (
+        await b.get("/acceptance/atlas/pulls?sort=updated-desc")
+      ).html;
+      expect(
+        pulls.includes("Sort: Newest") &&
+          pulls.includes("newest first") &&
+          pullsUpdated.includes("Sort: Recently updated"),
+        "the pull requests list doesn't say its order, or Sort doesn't change it",
+      );
+      const v = await audit("/acceptance/in-order/issues", plain.html);
+      expect(v.length === 0, v.join("\n    "));
     },
   );
 
