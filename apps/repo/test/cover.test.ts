@@ -20,6 +20,7 @@ import type { Principal } from "@githost/lib/claims";
 import type { EnginePort } from "../src/packs/engine-port.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { frame } from "../src/packs/packs-client.ts";
+import * as GitSql from "../src/git/git-sql.ts";
 import * as CoverOps from "../src/packs/cover-ops.ts";
 import * as CoverSql from "../src/packs/cover-sql.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
@@ -1473,6 +1474,83 @@ describe("a clone's cover", () => {
     });
     if (again === undefined) throw new Error("no rest asked for again");
     expect((await built(962, again.jobId, 5, 150)).state).toBe("ready");
+  });
+});
+
+describe("what a fetch reads and writes as a repository's refs grow (githost#220)", () => {
+  it("keeps a cover's heads in a row for every HEADS_PER_PART, whole and in order", async () => {
+    await messy(981, []);
+    await inRepo(981, (c) => {
+      const heads = Array.from(
+        { length: CoverSql.HEADS_PER_PART + 1 },
+        (_, i) => i.toString(16).padStart(40, "0"),
+      );
+      const id = CoverSql.insertCover(
+        c.sql,
+        {
+          jobId: "many",
+          kind: "rest",
+          ref: null,
+          tip: null,
+          baseId: null,
+          key: "r981/cover-1-many.pack",
+          flightSize: null,
+          reheaded: false,
+          packs: [],
+          logSeq: 1,
+          startedAt: 1,
+          deadline: 2,
+        },
+        [...heads.toReversed(), ...heads.slice(0, 3)],
+      );
+      expect(CoverSql.selectCoverHeads(c.sql, id)).toEqual(heads);
+      const rows = (): number =>
+        c.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM pack_cover_heads")
+          .one().n;
+      expect(rows()).toBe(2);
+      CoverSql.endCover(c.sql, id, "dropped", "over");
+      expect(rows()).toBe(0);
+    });
+  });
+
+  it("finds the annotated tags without reading the branches", async () => {
+    await messy(982, []);
+    await inRepo(982, (c) => {
+      for (let i = 0; i < 500; i++)
+        c.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          `refs/heads/b${String(i)}`,
+          MAIN,
+        );
+      for (const [name, oid] of [
+        ["refs/tags/v2", NEXT],
+        ["refs/tags/v1", BASE],
+      ])
+        c.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, ?)",
+          name,
+          oid,
+          MAIN,
+        );
+      const cursors: { readonly rowsRead: number }[] = [];
+      const sql = new Proxy(c.sql, {
+        get: (target, name) =>
+          name === "exec"
+            ? (query: string) => {
+                const cursor = target.exec(query);
+                cursors.push(cursor);
+                return cursor;
+              }
+            : (Reflect.get(target, name, target) as unknown),
+      });
+      // By name, as a flight's key has them.
+      expect(GitSql.selectTags(sql)).toEqual([
+        { oid: BASE, peeled: MAIN },
+        { oid: NEXT, peeled: MAIN },
+      ]);
+      expect(cursors.reduce((n, x) => n + x.rowsRead, 0)).toBeLessThan(10);
+    });
   });
 });
 
