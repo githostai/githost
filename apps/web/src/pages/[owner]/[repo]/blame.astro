@@ -164,7 +164,7 @@ const seen = new Set<string>();
   .by-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline) var(--gap-columns); padding: var(--pad-row); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   .by-k { margin: 0; font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .by-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline) var(--gap-columns); }
-  .by-list li { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline); row-gap: 3px; font-size: var(--text-sm); } /* spacing: parts of one drawn control */
+  .by-list li { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline); row-gap: var(--space-line); font-size: var(--text-sm); }
   /* The label, the name, "for ines" and the count share one text baseline; the mark centers on the line. */
   .by-list li > :global(.mark) { align-self: center; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (an IdentityMark centered on its words) */
   .by-name { font-weight: var(--fw-medium); }

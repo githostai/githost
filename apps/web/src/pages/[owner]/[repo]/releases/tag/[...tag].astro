@@ -116,7 +116,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
   .assets :global(svg) { flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   /* Icon and name as one link: the underline starts at the name, not a space. */
   /* The words carry the link's baseline (so a row beside it lines up); the icon centers. */
-  .icon-text { display: inline-flex; align-items: baseline; gap: 0.25rem; } /* spacing: parts of one drawn control */
+  .icon-text { display: inline-flex; align-items: baseline; gap: var(--space-pair); }
   .icon-text > :global(.octicon) { align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .assets .size { margin-left: auto; white-space: nowrap; }
 </style>

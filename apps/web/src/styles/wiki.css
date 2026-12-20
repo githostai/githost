@@ -29,7 +29,7 @@
 .wk-fold > summary { position: relative; display: block; cursor: pointer; }
 /* githost's own disclosure chevron (base.css), moved to the row's end so names stay on one edge. */
 .wk-fold > summary::before { position: absolute; right: var(--space-2); top: 50%; translate: 0 -50%; margin: 0; z-index: 1; pointer-events: none; }
-.wk-fold > summary > a { padding-right: var(--space-7); } /* spacing: sets a page's parts apart, farther than its sections */
+.wk-fold > summary > a { padding-right: var(--space-7); } /* spacing: room for the control set over it */
 .wk-fold > ul { margin: 0 0 var(--space-inline) var(--space-parts) !important; border-left: 1px solid var(--border-muted); }
 .wk-fold > ul a { padding-left: var(--space-3) /* spacing: a control's own padding */; }
 .wk-sidefoot { list-style: none; margin: var(--gap-rows) 0 0; padding: var(--space-parts) 0 0; border-top: 1px solid var(--border-muted); font-size: var(--text-sm); }

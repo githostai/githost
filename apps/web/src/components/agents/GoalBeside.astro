@@ -93,7 +93,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   .gl-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl > summary:is(:hover, :focus-visible) .gl-cut { color: var(--fg-default); text-decoration: underline; text-underline-offset: 0.2em; }
   .gl-title { display: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .gl[open] { margin-top: var(--space-parts); padding: var(--space-parts) 0.875rem 0.875rem; border-radius: var(--radius-container); background: var(--bg-subtle); } /* spacing: a control's own anatomy */
+  .gl[open] { margin-top: var(--space-parts); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-subtle); }
   .gl[open] > summary .gl-cut { display: none; }
   .gl[open] > summary .gl-title { display: inline; }
   .gl[open] > summary > :global(.octicon) { color: var(--fg-default); }

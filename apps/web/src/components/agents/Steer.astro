@@ -71,8 +71,8 @@ const page = accountPath(a.login, "agent");
   </div>
 )}
 <style>
-  .st { display: flex; flex-direction: column; gap: var(--space-parts); max-width: 40rem; margin-top: var(--space-parts); padding: 0.875rem; border-radius: var(--radius-container); background: var(--bg-subtle); } /* spacing: a control's own anatomy */
-  .st-line { display: flex; gap: 0.625rem; align-items: flex-start; } /* spacing: a control's own anatomy */
+  .st { display: flex; flex-direction: column; gap: var(--space-parts); max-width: 40rem; margin-top: var(--space-parts); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-subtle); }
+  .st-line { display: flex; gap: var(--space-inline); align-items: flex-start; }
   .st-line > div { flex: 1; min-width: 0; }
   .st-by { font-size: var(--text-meta); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
   .st-by b { font-weight: var(--fw-semibold); color: var(--fg-default); }

@@ -235,7 +235,7 @@ const none = said.length === 0 && done.length === 0;
   .aw-done { list-style: none; margin: 0; padding: var(--space-inline) var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .aw-done li { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); }
   .aw-done li + li { border-top: 1px solid var(--border-muted); }
-  .aw-pull { display: flex; align-items: center; gap: 0.625rem; min-width: 0; min-height: 44px; color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; } /* spacing: a control's own anatomy */
+  .aw-pull { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; min-height: 44px; color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .aw-pull :global(svg) { flex: none; color: var(--fg-done); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .aw-pull b { font-weight: var(--fw-medium); }
   .aw-pull:is(:hover, :focus-visible) b { text-decoration: underline; }

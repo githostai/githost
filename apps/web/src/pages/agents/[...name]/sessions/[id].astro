@@ -309,7 +309,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-disc.tone-done { color: var(--fg-done); background: var(--bg-done-subtle); }
   /* What came of it, and githost's own notices: a line in the gutter. */
   .tx-event { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); column-gap: var(--space-parts); align-items: start; font-size: var(--text-sm); }
-  .tx-event-body { min-width: 0; padding-top: 0.3rem; } /* spacing: room for the control set over it */
+  .tx-event-body { min-width: 0; padding-top: 0.3rem; } /* spacing: sets it on the line beside it by eye */
   .tx-event-head { margin: 0; color: var(--fg-muted); overflow-wrap: anywhere; }
   .tx-event-head .tx-when { margin-left: var(--space-inline); }
   .tx-event a { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: underline; text-decoration-color: var(--border-default); }

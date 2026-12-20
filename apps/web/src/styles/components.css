@@ -307,7 +307,7 @@ dl.facts dd {
 dl.summary {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-parts) var(--space-7); /* spacing: sets a page's parts apart, farther than its sections */
+  gap: var(--space-parts) var(--gap-columns);
   margin: 0;
 }
 dl.summary > div {

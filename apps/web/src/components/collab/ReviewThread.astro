@@ -205,7 +205,7 @@ const replyId = `reply-${t.id}`;
   .tc-more { margin: 0; padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); }
   /* The card already names the first comment's author: its head holds only the ⋯ menu, which sits
      in the comment's corner beside the text rather than on a row of its own. */
-  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 2rem); } /* spacing: in line with the words after the mark above */
+  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 2rem); } /* spacing: room for the control set over it */
   .tc-head.tc-menu-only { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
   .tc-head.tc-menu-only > .tc-who { display: none; }
   /* Its links are 24px targets (WCAG 2.5.8): a 25px line keeps the name's padded box off the time

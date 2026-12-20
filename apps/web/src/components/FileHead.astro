@@ -66,7 +66,7 @@ const codeHref = markdown ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(re
   /* The box's toolbar, on the canvas under the commit band: the views at the start, what the file is
      beside them, the file's own actions at the end, all on one middle and one line, so its height
      never changes. Sticky: 1px above the top (for the script to see it stick), that 1px padded. */
-  .fh { position: sticky; top: -1px; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-inline) var(--gap-rows); min-height: var(--file-bar); padding: calc(var(--space-inline) + 1px) var(--pad-inline) var(--space-inline); background: var(--bg-canvas); border-bottom: 1px solid var(--border-muted); } /* spacing: a target or a chip around one line, without a taller line */
+  .fh { position: sticky; top: -1px; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-inline) var(--gap-rows); min-height: var(--file-bar); padding: calc(var(--space-inline) + 1px) var(--pad-inline) var(--space-inline); background: var(--bg-canvas); border-bottom: 1px solid var(--border-muted); } /* spacing: a pixel more above, for the border below */
   .fh-views :global(ul) { flex-wrap: nowrap; }
   .fh-views :global(a) { min-height: var(--control-sm); padding-block: max(0px, calc((var(--control-sm) - 1lh) / 2)); font-size: var(--text-sm); white-space: nowrap; } /* spacing: centers on its line, whatever the type's size */
   .fh-meta { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-muted); }

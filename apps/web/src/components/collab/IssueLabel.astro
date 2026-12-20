@@ -23,7 +23,7 @@ const Tag = href ? "a" : "span";
   .issue-label { text-decoration: none; color: var(--fg-default); }
   /* A label that links is a 20px target: 2px clear above and below, so the 24px circle around it
      meets no other target (WCAG 2.5.8), whatever line it sits on. */
-  a.issue-label { margin-block: 2px; } /* spacing: sets it on the line beside it by eye */
+  a.issue-label { margin-block: 2px; } /* spacing: keeps the targets of two wrapped rows apart */
   a.issue-label:hover { background: var(--bg-hover); }
   /* Its edge is its own color darkened toward the ink, so a near-white label (GitHub's default
      ededed) still shows a dot on a light page, and a dark one on a dark page. */

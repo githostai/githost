@@ -55,7 +55,7 @@ const word = (i: IssueDependency) => (i.state === "open" ? "Open" : i.state_reas
   .dep-icon.open { color: var(--fg-success); }
   .dep-icon.done { color: var(--fg-done); }
   .dep-icon.skipped { color: var(--fg-muted); }
-  .dep a { color: var(--fg-default); overflow-wrap: anywhere; min-height: 1.75rem; padding: 0.2rem 0; } /* spacing: room for the control set over it */
+  .dep a { color: var(--fg-default); overflow-wrap: anywhere; min-height: 1.75rem; padding: 0.2rem 0; } /* spacing: a target or a chip around one line, without a taller line */
   .dep a:hover { color: var(--fg-accent); }
   .dep form { margin: 0; }
   .dep-off { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; }

@@ -53,7 +53,7 @@ const by = (id: number | null) => href.with({ sliceBy: id === saved ? undefined 
   .pj-slice :global(.pj-slice-menu) { max-height: min(28rem, 70vh); overflow-y: auto; }
   .pj-slice :global(.pj-slice-menu a) { justify-content: space-between; gap: var(--space-inline); min-height: 32px; border: 0; }
   .pj-slice-sep { height: 1px; margin: var(--space-pair) 0; background: var(--border-default); }
-  .pj-slice > ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; } /* spacing: parts of one drawn control */
+  .pj-slice > ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; } /* spacing: between targets in a list, so each one's ground stands alone */
   .pj-slice > ul a { display: flex; align-items: center; min-height: 32px; padding: var(--space-pair) var(--space-inline); border-radius: var(--radius-control); color: var(--fg-default); font-size: var(--text-sm); text-decoration: none; }
   .pj-slice > ul a:hover { background: var(--bg-hover); }
   .pj-slice > ul a[aria-current] { background: var(--bg-hover); font-weight: var(--fw-semibold); }
