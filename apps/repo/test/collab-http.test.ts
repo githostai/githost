@@ -43,6 +43,7 @@ import { WATCHES_FIXTURES } from "./fixtures/watches.ts";
 import { FORKS_FIXTURES } from "./fixtures/forks.ts";
 import { OVERLAPS_FIXTURES } from "./fixtures/overlaps.ts";
 import { ACCOUNTS, REPOS, type Caller } from "./fixtures/fixture.ts";
+import { OBJECT_ROUTES } from "../src/routes.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { declared, rowsOf } from "./rows-of.ts";
@@ -327,6 +328,66 @@ const B = "b".repeat(40);
 async function drained(stub: DurableObjectStub<RepoDomain>): Promise<void> {
   for (let i = 0; i < 10 && (await runDurableObjectAlarm(stub)); i++);
 }
+
+// A stopped agent's GET opens at this door alone (repo-domain.ts, canDecidesReads), because can()
+// refuses it inside. So each GET has to reach can(): one that answers from who it accepts would go on
+// telling a stopped agent things. A public repository, which anyone else may read.
+describe("a stopped agent's reads", () => {
+  it("are refused by every GET route, asked by itself or by a Worker for it", async () => {
+    const { stub } = await repo("public", fakes());
+    const own = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...user(AGENT_IDS + 45),
+        kind: "agent",
+        login: "u11/scout",
+        owner: OWNER,
+        grantVersion: 0,
+        stopped: { at: 5, by: "mona" },
+      },
+    });
+    const keys: Readonly<Record<string, string>> = {
+      api: TEST_KEYS.apiPrivate,
+      auth: TEST_KEYS.authPrivate,
+      repo: TEST_KEYS.repoPrivate,
+    };
+    const answered: string[] = [];
+    let asked = 0;
+    for (const route of OBJECT_ROUTES["RepoDomain"] ?? []) {
+      if (route.method !== "GET") continue;
+      const path = route.path
+        .replace(/:\w+\(\\d\+\)/g, "1")
+        .replace(/:oid\b/g, A)
+        .replace(/:\w+/g, "x");
+      for (const accepts of route.accepts) {
+        let seal = own;
+        if (accepts.kind === "service") {
+          const [iss] = accepts.iss;
+          const key = iss === undefined ? undefined : keys[iss];
+          if (iss === undefined || key === undefined)
+            throw new Error("no test key for " + String(iss));
+          seal = await testSeal({
+            iss,
+            key,
+            sub: { kind: "service", purpose: accepts.purpose, on: own },
+          });
+        } else if (accepts.kind !== "principal") continue;
+        const res = await stub.fetch("https://repo" + path, {
+          headers: { Authorization: "Bearer " + seal },
+        });
+        const text = await res.text();
+        asked++;
+        if (res.status !== 403 || !text.includes('"agent-stopped"'))
+          answered.push(
+            `${route.path} (${accepts.kind}): ${String(res.status)} ${text.slice(0, 120)}`,
+          );
+      }
+    }
+    expect(asked).toBeGreaterThan(200);
+    expect(answered).toEqual([]);
+  });
+});
 
 describe("issues over HTTP", () => {
   it("opens, reads a page anonymously, keeps literals out of :number, and refuses a stranger's edit", async () => {
