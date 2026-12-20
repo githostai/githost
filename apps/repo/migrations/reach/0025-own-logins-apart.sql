@@ -18,3 +18,7 @@ CREATE TRIGGER logins_account_ad AFTER DELETE ON accounts WHEN old.kind <> 'Orga
   UPDATE logins SET holds = holds - 1, refreshed_at = 0 WHERE account_id = old.account_id;
   DELETE FROM logins WHERE account_id = old.account_id AND holds <= 0;
 END;
+
+-- The own accounts already here, as the triggers would have put them.
+UPDATE logins SET refreshed_at = 9007199254740991
+  WHERE account_id IN (SELECT account_id FROM accounts WHERE kind <> 'Organization');
