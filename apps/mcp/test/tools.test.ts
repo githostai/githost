@@ -6435,6 +6435,28 @@ describe("turn_end and turn_rest", () => {
       },
     ]);
     expect(w.repoCalls().filter((s) => s.to === "reads")).toHaveLength(1);
+    // Its goal's check doesn't rest on this read.
+    const facts = answers(goal, {
+      status: 200,
+      body: { waiting: [], lapsed: null },
+    });
+    const down = fakeWorld({
+      ...facts,
+      inbox: (s: { path: string }) =>
+        s.path.startsWith("/ready")
+          ? { status: 503, body: { type: "unavailable", message: "down" } }
+          : facts.inbox(s),
+    });
+    const said = await callTool(
+      down,
+      down.accounts.agent.token,
+      "turn_end",
+      {},
+    );
+    expect(at(said.body, "result", "structuredContent")).toMatchObject({
+      goal: { version: 3 },
+      ready: [],
+    });
   });
 
   it("with nothing pending, says whose answer never came, by name", async () => {

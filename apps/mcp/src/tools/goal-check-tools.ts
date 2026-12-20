@@ -1,5 +1,5 @@
 // githost's plugin asks at each turn's end whether an agent whose goal isn't met goes on or rests
-// (MECHANISMS.md, "The goal"). `turn_end` gives it the facts: the goal, from the agent's Account,
+// (the wiki's "An agent's account and goal"). `turn_end` gives it the facts: the goal, from the agent's Account,
 // and what it waits on, from its home. `turn_rest` says it rests, and on what. The plugin decides;
 // these never do.
 import * as GoalClient from "@githost/auth/goal-client";
@@ -91,8 +91,21 @@ function whatOf(x: unknown): Goal.RestBody["what"] | null {
   return what.length === all.length ? what : null;
 }
 
-/** What stands on the agent itself, by the rule GET /user/ready has for everyone: 2 calls. */
-const owedBy = (ctx: ToolContext): Promise<ReadyShape> =>
+/**
+ * What stands on the agent itself, by the rule GET /user/ready has for everyone: 2 calls. None when
+ * it can't be read: an agent isn't told once more of what it heard already, which costs it less than
+ * its goal's check failing.
+ */
+const owedBy = async (ctx: ToolContext): Promise<ReadyShape> => {
+  try {
+    return await readyFor(ctx);
+  } catch (error) {
+    console.error("turn_end: what's ready couldn't be read", error);
+    return { groups: [], more: false };
+  }
+};
+
+const readyFor = (ctx: ToolContext): Promise<ReadyShape> =>
   readyThrough(
     ctx.links,
     {
