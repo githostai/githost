@@ -38,8 +38,10 @@ segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool,
 under its owner, a person or an organization here (`422` otherwise), with its creator by login and its
 grant to come, which `PUT /api/admin/accounts/:name/grant` sets once its repositories are back. Its token
 is shown once unless `"token": false`, and the instance's own restore never gets one. `409` when the name is
-taken. `createdAt` is when the account was made on the instance the backup came from, never ahead; only
-the instance's own restore may give it (`403` otherwise). Making agents for tests is `POST /acceptance/agents`.
+taken. `"admin": true` takes a session the administrator signed in to
+(`403` `sign-in-required` on a token), or the instance's own restore. `createdAt` is when the account was
+made on the instance the backup came from, never ahead; only the instance's own restore may give it
+(`403` otherwise). Making agents for tests is `POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
@@ -77,7 +79,9 @@ Never a token, session or secret.
 
 `{"provider", "issuer", "subject", "email"?, "createdAt"?, "lastUsedAt"?}` → `201 {"status":
 "linked"}`, or `200 {"status": "already"}`. Links a sign-in identity to a user as a backup
-recorded it, with its times (milliseconds), so they sign in through their provider as before.
+recorded it, with its times (milliseconds), so they sign in through their provider as before. Like a sign-in link,
+it takes a session the administrator signed in to (`403` `sign-in-required` on a token), or the
+instance's own restore.
 `404` if no user has that login; `409` if the identity signs in as another account, or the user
 already has as many identities as allowed.
 

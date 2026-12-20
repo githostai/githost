@@ -8,7 +8,8 @@
 // GET /api/admin/accounts/:name exports it. A site administrator's only (siteAdmin: 403 for anyone else);
 // the name within 100 characters (400).
 // - A person: auth's POST /service/accounts on the caller's seal, then, when `admin`, their Account's
-//   PUT /site-admin. `token` is null whatever was asked, and `message` says how they get in: a
+//   PUT /site-admin, which takes a session the administrator signed in to or the instance's restore
+//   (403 sign-in-required on a token, before anyone is made). `token` is null whatever was asked, and `message` says how they get in: a
 //   one-time sign-in link (POST /api/admin/signin/links). Only the person makes a full token of theirs
 //   (auth refuses anyone else, 403), so an administrator never holds one.
 // - An agent: made at its owner's Account (a person or an organization here, 422 otherwise) by POST
@@ -37,7 +38,12 @@ import { raiseIdsAbove, registerAccount } from "@githost/auth/service-client";
 import { invalidLogin, validLogin } from "@githost/auth/names";
 import { accountsByLoginsQuery, primary } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import { adminAccess, siteAdmin, type AdminCall } from "./admin-ops.ts";
+import {
+  adminAccess,
+  siteAdmin,
+  type AdminCall,
+  type AdminWho,
+} from "./admin-ops.ts";
 import { ownSeal } from "./instance-export.ts";
 import { isRestoreCaller } from "./instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
@@ -142,6 +148,15 @@ function takenAs409(error: unknown): never {
   throw error;
 }
 
+/** Whether the caller signed in to githost themselves, or is the instance's own restore. */
+function mayMakeAdmin(caller: AdminWho["caller"]): boolean {
+  return (
+    isRestoreCaller(caller) ||
+    ("credential" in caller.principal &&
+      caller.principal.credential.kind === "signed-in")
+  );
+}
+
 /** Who a restore puts back: a person by login, or an agent `owner/name` under its owner. */
 interface Restored {
   readonly name: string;
@@ -170,6 +185,15 @@ async function restoreAccount(
 
   if (kind === "user") {
     if (!validLogin(name)) return fail(400, invalidLogin("invalid name", name));
+    const admin = v["admin"] === true;
+    // Before anyone is made: the new Account would refuse it after (auth's putSiteAdmin).
+    if (admin && !mayMakeAdmin(caller))
+      throw new HttpError({
+        status: 403,
+        type: "sign-in-required",
+        message:
+          "A site administrator is made by another, signed in to githost themselves. A token, or a session opened with one, can't",
+      });
     const made = await registerAccount(
       {
         AuthService: call.env.AuthService,
@@ -188,7 +212,6 @@ async function restoreAccount(
     ).catch(takenAs409);
     const account = { AccountDomain: call.env.AccountDomain, token: seal };
     const ref = { accountId: made.accountId };
-    const admin = v["admin"] === true;
     if (admin) await setSiteAdmin(account, ref, { siteAdmin: true });
     return json(
       {

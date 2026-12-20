@@ -361,7 +361,13 @@ async function restoreWriter(
   return await writer;
 }
 
-/** Whether `caller` is a restore's, whose administrator auth confirmed as it made the seal. */
+/**
+ * Whether `caller` is a restore's, whose administrator auth confirmed as it made the seal. It reads only
+ * the credential's kind: that the run is going is checked where such a principal is made, in writerOf,
+ * which asks the engine on every request. That's the only way one is made, since the seal is minted
+ * per request and never leaves githost, and every route resolves a restore's caller through
+ * restoreWriter (admin-ops.ts, rest-ops.ts, service.ts). A route that opened a seal's claims itself would skip it.
+ */
 function isRestoreCaller(caller: {
   readonly principal?: Principal | { readonly id: number } | undefined;
 }): boolean {

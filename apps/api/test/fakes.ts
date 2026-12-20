@@ -330,6 +330,7 @@ interface FakeAccount {
 
 type AccountName =
   | "admin"
+  | "adminToken"
   | "person"
   | "agent"
   | "connector"
@@ -343,6 +344,15 @@ type AccountName =
 function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
   return {
     admin: { token: newToken("p", 101), principal: ADMIN, kind: "p" },
+    // The same administrator on a full token of theirs, rather than signed in.
+    adminToken: {
+      token: newToken("p", 101) + "t",
+      principal: {
+        ...ADMIN,
+        credential: { kind: "token", id: "t-full", expiresAt: null },
+      },
+      kind: "p",
+    },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
     connector: {
@@ -839,7 +849,11 @@ async function fakeIdentityRestore(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", { iss: ["api"], purpose: "admin" });
   if (isAnswer(opened)) return opened;
   const acting = opened.claims.kind === "service" ? opened.claims.acting : null;
-  if (acting?.kind !== "for" || !SITE_ADMINS.has(acting.id))
+  if (
+    acting?.kind !== "on" ||
+    acting.claims.kind !== "user" ||
+    !SITE_ADMINS.has(acting.claims.id)
+  )
     return { status: 403, body: { message: "Must be a site administrator" } };
   if (s.path === "/service/signin/accounts/nobody/identities")
     return {

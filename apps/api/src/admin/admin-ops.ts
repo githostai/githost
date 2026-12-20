@@ -212,6 +212,32 @@ async function adminAccess(
 }
 
 /**
+ * S(api, admin) for auth on the caller's own seal, not for their id: only the seal says whether they
+ * signed in, which auth asks of what makes someone a way in.
+ */
+async function adminAccessOn(
+  env: Bindings,
+  { caller, req }: AdminWho,
+): Promise<{
+  readonly AuthService: Bindings["AuthService"];
+  readonly token: string;
+}> {
+  return {
+    AuthService: env.AuthService,
+    token: await serviceClaim(
+      env.SERVICE_KEYS,
+      {
+        callee: "auth",
+        purpose: "admin",
+        acting: { kind: "on", seal: ownSeal(caller) },
+        rid: req.rid,
+      },
+      req.now,
+    ),
+  };
+}
+
+/**
  * A site administrator's call: who is calling (adminCaller: a person on their own full credential),
  * then auth's word that they are an administrator (GET /service/site-admin: 403 when not). For an
  * administrator's route another Worker serves, which takes api's purpose seal on this check's
@@ -261,23 +287,10 @@ async function readLinkBody(
  * @route POST /api/admin/signin/links
  */
 async function postSignInLink(call: AdminCall): Promise<Response> {
-  const { caller, req } = await adminCaller(call);
+  const who = await adminCaller(call);
   const body = await readLinkBody(call.request);
-  // On the caller's own seal, not for their id: only the seal says they signed in, which auth asks.
   const link: SignInLink = await createSignInLink(
-    {
-      AuthService: call.env.AuthService,
-      token: await serviceClaim(
-        call.env.SERVICE_KEYS,
-        {
-          callee: "auth",
-          purpose: "admin",
-          acting: { kind: "on", seal: ownSeal(caller) },
-          rid: req.rid,
-        },
-        req.now,
-      ),
-    },
+    await adminAccessOn(call.env, who),
     body,
   );
   return new Response(JSON.stringify(link), {
@@ -301,6 +314,7 @@ async function deleteSignInLinkOf(
 export type { AdminCall, AdminWho };
 export {
   adminAccess,
+  adminAccessOn,
   adminCaller,
   deleteSignInLinkOf,
   postSignInLink,

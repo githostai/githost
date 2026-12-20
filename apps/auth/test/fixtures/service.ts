@@ -455,7 +455,13 @@ const identityRestore = {
   route: "/service/signin/accounts/:login/identities",
   path: "/service/signin/accounts/Mona/identities",
   account: null,
-  caller: { kind: "service", iss: "api", purpose: "admin", for: "admin" },
+  caller: {
+    kind: "service",
+    iss: "api",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
   body: {
     provider: "github",
     issuer: "https://github.com",
