@@ -715,14 +715,15 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         out.status
     );
 
-    // Ctrl-C ends the runner, not ivy, and it says so as it goes.
+    // Ctrl-C stops the runner, and ivy with it: asleep, with its conversation kept, and githost told.
     unsafe { libc::kill(r.child.id() as i32, libc::SIGINT) };
     assert!(r.child.wait().unwrap().success());
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
     let said = std::fs::read_to_string(r.home.join("runner.out")).unwrap();
-    assert!(
-        said.contains("1 agent is still running on this computer: ivy."),
-        "{said}"
-    );
+    assert!(said.contains("githost-runner stopped."), "{said}");
+    assert!(!said.contains("still running on this computer"), "{said}");
     drop(r);
     std::fs::remove_dir_all(&brew).unwrap();
 }

@@ -311,8 +311,8 @@ impl State {
             .unwrap_or_default()
     }
 
-    /// For whoever stops the runner: which agents go on without it, and how to end them. None when
-    /// none do.
+    /// For whoever stops the runner: which agents it couldn't stop (`Runner::put_to_sleep`), which go on
+    /// without it, and how to end them. None when none do.
     pub fn still_running(&self) -> Option<String> {
         let mut who: Vec<&str> = self
             .sessions
@@ -338,10 +338,10 @@ impl State {
             format!("{} and {last}", others.join(", "))
         };
         Some(format!(
-            "{are} still running on this computer: {names}. {they} going, and spending, without githost-runner, \
-             and githost can't stop {them} while githost-runner is stopped. To end {them}, start githost-runner \
-             again and stop {each} from its page on githost. Or run `githost-runner leave`, which also takes this \
-             computer off githost."
+            "{are} still running on this computer: {names}. githost-runner couldn't stop {them}. {they} going, \
+             and spending, without githost-runner, and githost can't stop {them} while githost-runner is \
+             stopped. To end {them}, run `githost-runner run` and stop {each} from its page on githost. Or run \
+             `githost-runner leave`, which also takes this computer off githost."
         ))
     }
 }
@@ -8011,7 +8011,7 @@ mod tests {
     }
 
     #[test]
-    fn stopping_names_the_agents_that_go_on_without_it() {
+    fn stopping_names_the_agents_it_couldnt_stop() {
         let state = |up: &[&str]| -> State {
             let mut st = State::default();
             for (login, state) in up
@@ -8032,7 +8032,7 @@ mod tests {
         assert_eq!(state(&[]).still_running(), None);
         let one = state(&["ada/robin"]).still_running().unwrap();
         assert!(
-            one.starts_with("1 agent is still running on this computer: ada/robin. It keeps going"),
+            one.starts_with("1 agent is still running on this computer: ada/robin. githost-runner couldn't stop it. It keeps going"),
             "{one}"
         );
         let three = state(&["ada/wren", "ada/robin", "ada/finch"])
@@ -8040,7 +8040,7 @@ mod tests {
             .unwrap();
         assert!(
             three.starts_with(
-                "3 agents are still running on this computer: ada/finch, ada/robin and ada/wren. They keep"
+                "3 agents are still running on this computer: ada/finch, ada/robin and ada/wren. githost-runner couldn't stop them. They keep"
             ),
             "{three}"
         );
