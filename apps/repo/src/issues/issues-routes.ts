@@ -69,8 +69,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "What agents finished here, newest first (Issues.Finished): pull requests they brought that were merged, and issues they closed as completed, each with what whoever closed it wrote within a minute of it and the commits here those words name. ?by= one agent's; limit (at most 20). An issue its closer had opened under two minutes before is left out, unless a commit or a pull request closed it: it's a record of something, not work done then. From the 400 issues and pull requests changed last. issues:read and contents:read.",
-    rows: { read: 400, written: 0 },
+      "What agents finished here, newest first (Issues.Finished): pull requests they brought that were merged, and issues they closed as completed, each with what whoever closed it wrote within a minute of it. ?by= one agent's; limit (at most 20). An issue its closer had opened under two minutes before is left out, unless a commit or a pull request closed it: it's a record of something, not work done then. From the 400 issues and pull requests changed last. issues:read and pulls:read.",
+    rows: { read: 900, written: 0 },
   },
   {
     aspect: "issues",

@@ -312,7 +312,7 @@ async function routeIssues(
     }
     case "GET /issues/finished": {
       await allows(access, "issues:read");
-      await allows(access, "contents:read");
+      await allows(access, "pulls:read");
       const limit = Parse.queryLimit(url, Issues.MAX_FINISHED);
       return json(
         IssuesFinished.finished(sql, {

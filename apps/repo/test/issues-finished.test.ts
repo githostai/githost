@@ -7,6 +7,7 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import type * as Repo from "../src/repo/repo.ts";
 import { OWNER, T0, acting, withCollab } from "./fixtures/collab-world.ts";
 
@@ -134,27 +135,45 @@ describe("what agents finished", () => {
     });
   });
 
-  it("names a commit only where the words do and it came in here, whole or in short", async () => {
+  it("answers no id the words shorten: whether a commit is still here is the commit page's to say", async () => {
     await withCollab((access) => {
-      const here = "1387cd0e6c" + "0".repeat(30);
+      const gone = "1387cd0e6c" + "0".repeat(30);
       ProvenanceSql.recordCommits(
         access.context.sql,
-        [here, "aaaa1111" + "0".repeat(32), "aaaa1111" + "1".repeat(32)],
+        [gone],
         { ref: null, act: agent.act, session: null },
         1,
         T0,
       );
       const n = opened(access, "Named");
-      const at = T0 + 60 * MINUTE;
-      // Also one that isn't here, one that could be either of two, a number and a word.
-      said(
-        access,
-        n,
-        "Fixed in 1387cd0e6c, not deadbeef12, aaaa1111, 20261219 or defaced; see src/1387cd0e6c.ts.",
-        at,
-      );
-      closed(access, n, at);
-      expect(all(access)[0]?.named).toEqual([{ as: "1387cd0e6c", oid: here }]);
+      closed(access, n, T0 + 60 * MINUTE);
+      said(access, n, "Fixed in 1387cd0e6c.", T0 + 60 * MINUTE);
+      expect(JSON.stringify(all(access))).not.toContain(gone);
+      expect(all(access)[0]?.words).toBe("Fixed in 1387cd0e6c.");
+    });
+  });
+
+  it("reads bounded rows with 600 closed, most of them records", async () => {
+    await withCollab((access) => {
+      for (let i = 0; i < 600; i++)
+        closed(
+          access,
+          opened(access, "R" + String(i), i % 20 === 0 ? owner : agent, T0 + i),
+          T0 + i + 1_000,
+        );
+      const { sql } = access.context;
+      const cursors: { rowsRead: number }[] = [];
+      const counted = {
+        exec: (q: string, ...args: SqlStorageValue[]) => {
+          const c = sql.exec(q, ...args);
+          cursors.push(c);
+          return c;
+        },
+      } as SqlStorage;
+      const r = IssuesFinished.finished(counted, { by: undefined, limit: 20 });
+      expect(r.items).toHaveLength(20);
+      const read = cursors.reduce((n, c) => n + c.rowsRead, 0);
+      expect(read).toBeLessThan(900);
     });
   });
 

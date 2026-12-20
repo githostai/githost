@@ -13,13 +13,13 @@ import { commitPath, issuePath, pullPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 
 interface Props {
-  item: Pick<Issues.FinishedItem, "isPull" | "number" | "title" | "words" | "named" | "commitOid" | "pull">;
+  item: Pick<Issues.FinishedItem, "isPull" | "number" | "title" | "words" | "commitOid" | "pull">;
   repo: string;
   /** How many characters of its words show. */
   words: number;
 }
 const { item: d, repo, words } = Astro.props;
-const said = finishedWords(d, repo, words);
+const said = finishedWords(d.words, repo, words);
 ---
 <div class="fi">
   <Icon name={d.isPull ? "git-merge" : "issue-closed"} />

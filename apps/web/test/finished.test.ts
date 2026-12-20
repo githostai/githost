@@ -5,11 +5,8 @@ import assert from "node:assert/strict";
 import { finishedWords } from "../src/lib/finished.ts";
 
 const OID = "1387cd0e6c" + "0".repeat(30);
-const shown = (
-  words: string | null,
-  max = 200,
-  named: { as: string; oid: string }[] = [],
-) => finishedWords({ words, named }, "harbor/shop", max);
+const shown = (words: string | null, max = 200) =>
+  finishedWords(words, "harbor/shop", max);
 
 void test("nothing where nothing was said", () => {
   assert.deepEqual(shown(null), []);
@@ -31,17 +28,25 @@ void test("cut at a whole word, and inside one only when it's longer than the ro
 });
 
 void test("a commit it names opens it, shortened; not where it's cut away or inside another word", () => {
-  const named = [{ as: OID, oid: OID }];
-  assert.deepEqual(shown(`Fixed in ${OID}.`, 200, named), [
+  assert.deepEqual(shown(`Fixed in ${OID}.`), [
     { text: "Fixed in " },
     { text: "1387cd0e6c", href: `/harbor/shop/commit/${OID}` },
     { text: "." },
   ]);
-  assert.deepEqual(shown(`Fixed at last in ${OID}`, 20, named), [
+  assert.deepEqual(shown(`Fixed at last in ${OID}`, 20), [
     { text: "Fixed at last in…" },
   ]);
-  assert.deepEqual(
-    shown("See v/1387cd0e6c", 200, [{ as: "1387cd0e6c", oid: OID }]),
-    [{ text: "See v/1387cd0e6c" }],
-  );
+  assert.deepEqual(shown("Fixed in 1387cd0e6c, and deadbeef1"), [
+    { text: "Fixed in " },
+    { text: "1387cd0e6c", href: "/harbor/shop/commit/1387cd0e6c" },
+    { text: ", and " },
+    { text: "deadbeef1", href: "/harbor/shop/commit/deadbeef1" },
+  ]);
+  for (const not of [
+    "See v/1387cd0e6c",
+    "1387cd0e6c.ts",
+    "20261219",
+    "defaced",
+  ])
+    assert.deepEqual(shown(not), [{ text: not }]);
 });

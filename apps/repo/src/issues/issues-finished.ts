@@ -7,11 +7,13 @@
 // of githost/githost's first 120 closed issues, 84 have one within a minute, 1 has one earlier that day, and
 // the rest have none. Two were closed by a commit. So a comment further away isn't taken for closing words.
 //
-// Bounds: LOOKED_AT rows, then for each item shown one event, what its closer wrote within a minute and
-// at most NAMED_MAX commits.
+// Commit ids in the words stay words: githost answers for one named by its id only once the engine has checked
+// that something here still reaches it, which is the commit page's to do.
+//
+// Bounds: LOOKED_AT rows, one event for each item shown or left out as a record, and for each shown what its
+// closer wrote within a minute.
 import { isAgentId } from "@githost/directory/read";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Issues from "./issues.ts";
 import * as IssuesSql from "./issues-sql.ts";
 
@@ -21,17 +23,11 @@ const LOOKED_AT = 400;
 const WORDS_WITHIN_MS = 60_000;
 /** How much of them is answered: more than a line in a list shows. */
 const WORDS_MAX = 1_000;
-/** Commits looked up in them. */
-const NAMED_MAX = 5;
 /**
  * An issue opened and closed by the same agent within this is a record of something, not work done
  * between the two: six of them, each open for under 25 seconds, read as six bugs fixed at once.
  */
 const RECORD_MS = 2 * 60_000;
-
-/** A commit id as words name one: 7 to 40 hex digits with a digit and a letter among them, not inside a word or a path. */
-const COMMIT =
-  /(?<![\w/.#-])(?=[a-f]*\d)(?=\d*[a-f])([0-9a-f]{7,40})(?![\w/-]|\.\w)/g;
 
 /** Who finished it and when; undefined for what nobody did, or was given up. */
 function finishedBy(
@@ -69,7 +65,6 @@ function finished(
         ...item,
         isPull: true,
         words: null,
-        named: [],
         commitOid: null,
         pull: null,
       });
@@ -94,20 +89,10 @@ function finished(
       ...item,
       isPull: false,
       words: words ?? null,
-      named: namedIn(sql, words ?? ""),
       ...closed,
     });
   }
   return { items };
-}
-
-/** The commits here that `words` names. */
-function namedIn(sql: SqlStorage, words: string): Issues.FinishedItem["named"] {
-  const ids = [...new Set([...words.matchAll(COMMIT)].map((m) => m[1] ?? ""))];
-  return ids.slice(0, NAMED_MAX).flatMap((as) => {
-    const oid = ProvenanceSql.selectCommitBy(sql, as);
-    return oid === undefined ? [] : [{ as, oid }];
-  });
 }
 
 export { finished };

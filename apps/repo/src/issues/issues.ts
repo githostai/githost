@@ -1033,8 +1033,6 @@ interface FinishedItem {
   readonly at: Repo.Millis;
   /** The start of what it wrote as it closed the issue, in Markdown. */
   readonly words: string | null;
-  /** Commits here that `words` names, by what it wrote. */
-  readonly named: readonly { readonly as: string; readonly oid: Repo.Oid }[];
   /** The commit or the pull request that closed the issue. */
   readonly commitOid: Repo.Oid | null;
   readonly pull: number | null;
