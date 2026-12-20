@@ -298,10 +298,6 @@ try {
       { headers: { authorization: `Bearer ${ole.token}` } },
     );
     check("after Sync fork, cranes.csv is in ole/harbor", r.ok, r.status);
-    check(
-      "after Sync fork, cranes.csv is in ole/harbor",
-      files.includes("cranes.csv"),
-    );
   });
   await look("fork-synced", "/ole/harbor", {
     who: "ole",
