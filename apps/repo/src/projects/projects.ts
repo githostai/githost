@@ -50,6 +50,11 @@ interface StandingAnswer {
   readonly standing: ProjectStanding;
   readonly readable: readonly number[];
   /**
+   * Of the repositories asked about, those whose owners weren't asked (projects-domain.ts portsOf:
+   * MAX_OWNERS_ASKED): their items are hidden, and say only why.
+   */
+  readonly unasked: readonly number[];
+  /**
    * The highest Project role an agent's grant and token let a collaborator's role give it, by their
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
@@ -58,6 +63,12 @@ interface StandingAnswer {
 
 /** The most repositories one standing call asks about. */
 const MAX_STANDING_REPOS = 1000;
+/**
+ * The most owners whose Tenants a standing call asks which of their repositories the caller reads:
+ * the Project's owner, and the two others with the most repositories among the items asked about. A
+ * Tenant answers only for its own, so an item from a fourth owner's repository is hidden.
+ */
+const MAX_OWNERS_ASKED = 3;
 
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
@@ -284,7 +295,11 @@ type StoredContent =
 type ItemContent =
   | StoredContent
   /** An issue or pull request in a repository the caller doesn't read: GitHub's REDACTED item, as it's answered (never stored). */
-  | { readonly type: "Redacted" };
+  | {
+      readonly type: "Redacted";
+      /** Hidden because its repository's owner wasn't asked (MAX_OWNERS_ASKED), not because the caller can't read it. */
+      readonly unasked?: true;
+    };
 
 /** An item's value for one custom field. */
 type ItemValue =
@@ -1783,6 +1798,7 @@ export {
   REPO_RANK,
   MAX_COLLABORATORS,
   MAX_STANDING_REPOS,
+  MAX_OWNERS_ASKED,
   MAX_TEXT_REPOS,
   withinTextRepos,
   contentFacts,
