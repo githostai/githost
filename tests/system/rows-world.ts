@@ -664,7 +664,7 @@ export async function startWorld(): Promise<World> {
       {
         // MECHANISMS.md "The goal": the plugin's check, resting on something new each time.
         name: "a turn's end, the agent resting with its goal unmet",
-        // Measured at 51 on 2026-12-19; hooks-goal's to bring back under 50.
+        // MECHANISMS.md's sum of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         rows: { read: 60, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});

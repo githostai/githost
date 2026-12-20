@@ -284,7 +284,7 @@ const INBOX_FIXTURES = {
     name: "the agent acks a taken delivery",
     method: "POST",
     route: "/deliveries/:deliveryId/ack",
-    path: "/deliveries/d-1/ack",
+    path: "/deliveries/0123456789ab/ack",
     object: inbox("agent"),
     caller: { kind: "seal", as: "agent" },
     body: null,

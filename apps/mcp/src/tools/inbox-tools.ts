@@ -18,6 +18,7 @@ import {
   namedDelivery,
   shapeThreads,
   takeWithin,
+  DELIVERY_ID,
 } from "@githost/rest/notifications";
 import { shapeWatches } from "@githost/rest/watches";
 import {
@@ -46,9 +47,6 @@ import {
 /** `notifications`' page and `watches`', as the gateway's were. */
 const THREADS_PAGE = 50;
 const WATCHES_PAGE = 100;
-
-/** The Inbox's ids for its deliveries: opaque, at most 64 of [A-Za-z0-9_-]. */
-const DELIVERY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The caller's own Inbox. */
 function inboxOf(ctx: ToolContext): InboxClient.Ref {

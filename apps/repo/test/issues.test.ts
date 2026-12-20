@@ -114,7 +114,7 @@ describe("issues: promoting a checklist item", () => {
           T0 + 1,
         );
       const made = promote(person, { item: " Ship it " });
-      const child = IssuesOps.mustIssue(access, made.number ?? 0);
+      const child = IssuesOps.mustIssue(access, made.number);
       const after = IssuesOps.mustIssue(access, n).body;
       const types = eventTypes(access);
       const refused = [
@@ -148,8 +148,6 @@ describe("issues: promoting a checklist item", () => {
     // An author may promote their issue's item; a sub-issue takes triage, so this one isn't.
     expect(out.made).toEqual({
       number: 2,
-      path: null,
-      commit: null,
       parentRefused: "sub-issues need triage access",
     });
     expect(out.child).toMatchObject({

@@ -1,7 +1,7 @@
 // A conversation's linked pull requests: the ones in this repository that named it, from its
 // cross-reference events (COMPONENTS.md: Linked is derived, not an entry). The issue page's Side
 // lists them and its next-step band names the one in motion.
-import { ms, type IssueEvent } from "./collab";
+import { ms, type IssueEvent, type User } from "./collab";
 import { pullPath } from "./format";
 
 /** A cross-reference's source, with the state the API gives once it has one. */
@@ -11,8 +11,8 @@ export type LinkedSource = NonNullable<IssueEvent["source"]>["issue"] & {
 };
 export interface Linked {
   src: LinkedSource;
-  /** Who named it here. */
-  by: string;
+  /** Who opened it. */
+  by: User | null;
   at: number;
 }
 
@@ -37,7 +37,7 @@ export function linkedPulls(repo: string, events: IssueEvent[]): Linked[] {
       continue;
     linked.set(src.number, {
       src,
-      by: e.actor?.login ?? "",
+      by: src.user ?? null,
       at: ms(e.created_at),
     });
   }

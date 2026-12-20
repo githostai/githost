@@ -24,6 +24,7 @@ import {
 } from "@githost/github-shapes/issues";
 import { actor, repoApiUrl, type Shaping } from "@githost/github-shapes/people";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
+import { accountLogin } from "./search-query.ts";
 import { iso } from "@githost/github-shapes/time";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
@@ -480,13 +481,16 @@ export async function listIssues(
   const since = q.since === null ? undefined : Date.parse(q.since);
   if (since !== undefined && Number.isNaN(since))
     throw invalid("since must be an ISO 8601 time");
-  const assignee = q.assignee;
+  // An app's login as gh writes it (`app/owner/name`) is the agent's.
+  const assignee = q.assignee === null ? null : accountLogin(q.assignee);
+  const creator = q.creator === null ? null : accountLogin(q.creator);
+  const mentioned = q.mentioned === null ? null : accountLogin(q.mentioned);
   const people = [
     ...(assignee === null || assignee === "none" || assignee === "*"
       ? []
       : [assignee]),
-    ...(q.creator === null ? [] : [q.creator]),
-    ...(q.mentioned === null ? [] : [q.mentioned]),
+    ...(creator === null ? [] : [creator]),
+    ...(mentioned === null ? [] : [mentioned]),
   ];
   const { repo, ids } = await writeNames(deps, owner, name, people);
   const idOf = (login: string): number => ids.get(login.toLowerCase()) ?? 0;
@@ -516,8 +520,8 @@ export async function listIssues(
           : assignee === "*"
             ? "any"
             : idOf(assignee),
-    author: q.creator === null ? undefined : idOf(q.creator),
-    mentioned: q.mentioned === null ? undefined : idOf(q.mentioned),
+    author: creator === null ? undefined : idOf(creator),
+    mentioned: mentioned === null ? undefined : idOf(mentioned),
     milestone,
     type: q.type === null ? undefined : q.type,
     since,
@@ -1538,10 +1542,6 @@ function eventShape(
     ...(d.event === "review_thread_resolved" ||
     d.event === "review_thread_unresolved"
       ? { thread_id: d.threadId }
-      : {}),
-    // Ours: a commit closes it by its words, and the path rule held it open (issues-closing.ts).
-    ...(d.event === "referenced" && d.heldOpen !== undefined
-      ? { held_open: d.heldOpen }
       : {}),
     // Ours: a merge past its base's rule, what it skipped and the required checks that hadn't passed.
     ...(d.event === "merged" && d.bypass !== undefined

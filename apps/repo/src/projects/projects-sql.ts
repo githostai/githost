@@ -97,7 +97,6 @@ type ProjectRow = {
   closed_at: number | null;
   creator: string;
   base_role: Projects.ProjectRole | "none";
-  folder: string | null;
   template: number;
   created_at: number;
   updated_at: number;
@@ -120,7 +119,6 @@ const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
   closedAt: r.closed_at,
   creator: person(r.creator),
   baseRole: r.base_role,
-  folder: r.folder,
   template: r.template === 1,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -163,13 +161,12 @@ function updateProject(
   at: number,
 ): void {
   sql.exec(
-    "UPDATE project SET title = ?, short_description = ?, readme = ?, public = ?, closed_at = ?, folder = ?, template = ?, updated_at = ?",
+    "UPDATE project SET title = ?, short_description = ?, readme = ?, public = ?, closed_at = ?, template = ?, updated_at = ?",
     p.title,
     p.shortDescription,
     p.readme,
     p.public ? 1 : 0,
     p.closedAt,
-    p.folder,
     p.template ? 1 : 0,
     at,
   );

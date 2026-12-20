@@ -733,6 +733,37 @@ function selectWorkedIn(
     .map((r) => r.repoId);
 }
 
+/**
+ * The repositories `accountId` acted in that its home knows are public, the one it acted in last first:
+ * this Tenant's own, and those elsewhere it or `grantee` was added to. It steps from one repository to the next
+ * in the index, two seeks each and one for whether it's public, however much the agent did in each; past
+ * `most` it leaves out the oldest repositories.
+ */
+function selectPublicWorkedIn(
+  sql: SqlStorage,
+  accountId: number,
+  grantee: number,
+  most: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "WITH RECURSIVE worked (id) AS (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 UNION ALL " +
+        "SELECT (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 AND repo_id < worked.id) " +
+        "FROM worked WHERE worked.id IS NOT NULL LIMIT ?3) " +
+        "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL AND (" +
+        "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = w.id AND r.visibility = 'public') OR " +
+        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?2) AND g.repo_id = w.id AND g.public = 1)) " +
+        "ORDER BY (SELECT MAX(at) FROM actor_feed WHERE account_id = ?1 AND repo_id = w.id) DESC LIMIT ?4",
+      accountId,
+      grantee,
+      most,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
 export {
   REWORD_ACTED,
   actedSummary,
@@ -742,6 +773,7 @@ export {
   selectActed,
   selectActedIn,
   selectWorkedIn,
+  selectPublicWorkedIn,
   selectPushesOf,
   pruneActed,
   anyActed,
