@@ -124,12 +124,10 @@ function narrowOf(v: unknown): RankNarrow {
   ))
     contract("narrow.owner must be a login");
   const topic = v["topic"];
-  if (
-    !(
-      topic === undefined ||
-      (typeof topic === "string" && DirectoryNarrow.isTopic(topic))
-    )
-  )
+  if (!(
+    topic === undefined ||
+    (typeof topic === "string" && DirectoryNarrow.isTopic(topic))
+  ))
     contract("narrow.topic must be a topic");
   const pushed = v["pushed"];
   let range: RankNarrow["pushed"];

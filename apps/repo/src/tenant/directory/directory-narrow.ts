@@ -16,13 +16,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Directory from "./directory.ts";
 
 /** The parameters searchParams writes. */
-const SEARCH_NARROW_KEYS = [
-  "in",
-  "owner",
-  "topic",
-  "pushed",
-  "count",
-] as const;
+const SEARCH_NARROW_KEYS = ["in", "owner", "topic", "pushed", "count"] as const;
 
 /** A topic as a repository holds it (repo-messages.ts takes no other): what `topic` narrows by. */
 function isTopic(v: string): boolean {
@@ -65,8 +59,7 @@ function searchNarrowOf(params: URLSearchParams): Directory.SearchNarrow {
   if (owner !== null && (owner === "" || owner.length > MAX_OWNER))
     contract("owner must be a login");
   const topic = params.get("topic");
-  if (topic !== null && !isTopic(topic))
-    contract("topic must be a topic");
+  if (topic !== null && !isTopic(topic)) contract("topic must be a topic");
   const pushed = rangeOf(params.get("pushed"));
   const count = params.get("count");
   if (!(count === null || count === "1")) contract("count must be 1");

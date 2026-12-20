@@ -1748,10 +1748,7 @@ async function routeReadsService(
       // Ranked by relevance when asked and the words are there, or a topic, which the stores
       // index for every public repository; else in the tier order.
       const narrow = DirectoryNarrow.searchNarrowOf(url.searchParams);
-      if (
-        ranked === "bm25" &&
-        (rankTerms(q) > 0 || narrow.topic !== undefined)
-      )
+      if (ranked === "bm25" && (rankTerms(q) > 0 || narrow.topic !== undefined))
         return json(
           await rankedSearch(
             env,

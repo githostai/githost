@@ -203,11 +203,7 @@ export function leafQueries(
       ],
     },
     {
-      sql:
-        cand +
-        CANDIDATE_COLUMNS +
-        order +
-        " LIMIT ?",
+      sql: cand + CANDIDATE_COLUMNS + order + " LIMIT ?",
       params: [
         match,
         WALK,
