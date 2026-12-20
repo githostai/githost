@@ -21,7 +21,7 @@ import { processBatch } from "../src/packs/jobs-queue.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { listPack } from "./fixtures/packs.ts";
+import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -253,8 +253,18 @@ describe("pack jobs", () => {
     if (a === undefined || b === undefined) throw new Error("two packs");
     const tips = ["a".repeat(40), "b".repeat(40)];
     await inRepo(9101, (c) => {
-      c.sql.exec("UPDATE packs SET stray = ? WHERE key = ?", tips[0], a);
-      c.sql.exec("UPDATE packs SET stray = ? WHERE key = ?", tips[1], b);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = ? WHERE key = ?",
+        tips[0],
+        a,
+      );
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = ? WHERE key = ?",
+        tips[1],
+        b,
+      );
     });
     expect(req.scope.keys).toEqual(keys);
     expect(req.objects).toBe(90);

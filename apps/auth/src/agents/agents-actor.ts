@@ -41,6 +41,10 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     kind: "must-not-be-lost",
     why: "Queued once, at the owner's wake after agents/0013 and 0014: nothing else has an agent at rest tell its home its run and spend, or that it retired long ago. One call per agent, RETELL_PAGE a message; AgentsRetell keeps the cursor, and the receiver queues its own successor. An agent that can't answer now gets a message of its own, which throws until it does; asking again is harmless.",
     cost: AgentsRetellOps.RETELL_PAGE,
+    // A page of RETELL_PAGE (8): measured at 14 read and 3 written where each refused, being gone
+    // (agents-making-agents.test.ts). One that can't answer now gets a message of its own, 2 rows with
+    // the queue's index, so a page where none answers writes about 19.
+    rows: { read: 40, written: 24 },
   },
   "agents/member-left": {
     kind: "must-not-be-lost",
@@ -58,6 +62,10 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the move's mark: nothing else brings the paths below a moved agent under its new one, and the tree reads them in path order. A page per alarm, so a subtree of any size costs a fixed amount per invocation; the receiver queues its own successor while a page comes back full, and never throws (rows only).",
     cost: 0,
+    // A full page of REPATH_PAGE (50), measured at 301 read and 102 written (agents-making-agents.test.ts):
+    // each path found by the path index and rewritten with its entry there, about 6 read and 2 written
+    // apiece, then the next page queued. The same at any subtree's size.
+    rows: { read: 360, written: 120 },
   },
 };
 

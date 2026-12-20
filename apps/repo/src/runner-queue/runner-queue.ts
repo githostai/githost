@@ -243,6 +243,11 @@ interface EnqueueAnswer {
   readonly jobId: string;
 }
 
+/** `POST /sessions/stop`: how many sessions it stopped, each now stopping (githost#245). */
+interface StopSessionsAnswer {
+  readonly stopped: number;
+}
+
 /** `POST /jobs/take`: the next job, leased, or null. No wait: the channel says when to take. */
 interface TakeAnswer {
   readonly job: Job | null;
@@ -514,6 +519,7 @@ export type {
   EnqueueBody,
   EnqueueRefusal,
   EnqueueAnswer,
+  StopSessionsAnswer,
   TakeAnswer,
   JobResult,
   RenewedOld,

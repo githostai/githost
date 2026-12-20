@@ -17,6 +17,7 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
+import woken0001 from "../../migrations/session-woken/0001-also.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -44,6 +45,8 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
+  // What else woke it: likewise a column of Session.
+  { aspect: "session-woken", version: 1, name: "also", sql: woken0001 },
 ];
 
 /**
@@ -63,7 +66,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -342,7 +345,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -729,24 +732,29 @@ function markUnheard(sql: SqlStorage, ref: Session.Ref, now: number): boolean {
   );
 }
 
-/** Something woke it: `by` at `now` ("Woken by …"), or null, no one's act, with what they wrote, if it was that. True when the live session took it. */
+/**
+ * Something woke it: `by` at `now` ("Woken by …"), or null, no one's act, with what of theirs it names,
+ * and what else woke it beside. True when the live session took it.
+ */
 function markWoken(
   sql: SqlStorage,
   ref: Session.Ref,
   by: number | null,
   now: number,
   from: Inbound.WakeFrom | null = null,
+  also: Session.WokenAlso | null = null,
 ): boolean {
   return (
     sql
       .exec(
-        "UPDATE Session SET wokenBy = ?, wokenAt = ?, wokenFrom = ? WHERE accountId = ? AND id = ? " +
+        "UPDATE Session SET wokenBy = ?, wokenAt = ?, wokenFrom = ?, wokenAlso = ? WHERE accountId = ? AND id = ? " +
           "AND state IN " +
           LIVE +
           " RETURNING id",
         by,
         now,
         from === null ? null : JSON.stringify(from),
+        also === null ? null : JSON.stringify(also),
         ref.accountId,
         ref.id,
       )

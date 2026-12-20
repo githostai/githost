@@ -152,7 +152,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
           </Confirm>
         )}
         {mayChange(c) && change !== undefined && change.editing === String(c.id) ? (
-          <form method="post" action={change.here} class="tc-change stack-sm">
+          <form method="post" action={change.here} class="tc-change stack-sm" data-awaits>
             <input type="hidden" name="comment" value={String(c.id)} />
             <input type="hidden" name="body_was" value={c.body} />
             <label for={`line-text-${c.id}`} class="sr-only">Comment text</label>

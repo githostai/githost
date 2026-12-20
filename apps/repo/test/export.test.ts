@@ -33,6 +33,7 @@ import { handleRepoService } from "../src/service.ts";
 import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { writePacksByHand } from "./fixtures/packs.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -449,7 +450,8 @@ describe("RepoService /export", () => {
         "INSERT INTO watches (account_id, watch_id, ref, paths, created_at, updated_at) VALUES (?, 'w1', 'main', '[]', 1, 1)",
         OWNER_ID,
       );
-      s.exec(
+      writePacksByHand(
+        s,
         "INSERT INTO packs (key, objects, bytes, agent, at) VALUES (?, 3, 4, 'git/2.50', 1)",
         pack,
       );
@@ -531,7 +533,7 @@ describe("RepoService /export", () => {
     const collectable = (): Promise<string[]> =>
       sql(r.repoId, (s) => {
         PacksSql.insertGarbage(s, pack, "test", 0);
-        s.exec("DELETE FROM packs WHERE key = ?", pack);
+        writePacksByHand(s, "DELETE FROM packs WHERE key = ?", pack);
         return PacksSql.selectCollectable(s, Date.now(), 10);
       });
     expect(await collectable()).toEqual([]);
@@ -988,7 +990,8 @@ describe("RepoService /export", () => {
     const r = await repository("private");
     const key = "r" + String(r.repoId);
     await sql(r.repoId, (s) => {
-      s.exec(
+      writePacksByHand(
+        s,
         "INSERT INTO packs (key, objects, bytes, agent, at) VALUES (?, 1, 4, 'git/2.50', 1)",
         key + "/1-x.pack",
       );
@@ -1356,7 +1359,8 @@ describe("restore", () => {
           state,
           OWNER_ID,
         );
-      s.exec(
+      writePacksByHand(
+        s,
         "INSERT INTO packs (key, objects, bytes, agent, at, merged) VALUES (?, 1, 4, 'git/2.50', 1, ?)",
         srcKey + "/1-x.pack",
         srcKey + "/0-old.pack",
@@ -1474,7 +1478,7 @@ describe("restore", () => {
     for (const t of m.tables) {
       const p = pages.get(t.name);
       if (p === undefined || p.rows.length === 0) continue;
-      await body(
+      const answer = await body(
         await restore(
           dst.name,
           "POST",
@@ -1485,7 +1489,23 @@ describe("restore", () => {
           },
         ),
       );
+      // Everyone it names by a login is here: none is the ghost for want of an account.
+      if (t.name === "people") expect(answer).toMatchObject({ unfound: 0 });
     }
+    // One named by a login nobody here has: said, so the restore can tell its operator (#475).
+    const peoplePage = pages.get("people");
+    expect(
+      await body(
+        await restore(dst.name, "POST", `/${id}/tables/people`, {
+          columns: peoplePage?.columns ?? [],
+          rows: [
+            (peoplePage?.columns ?? []).map((c) =>
+              c === "id" ? 990_001 : c === "login" ? "nobody-here" : null,
+            ),
+          ],
+        }),
+      ),
+    ).toEqual({ staged: 1, unfound: 1 });
     // An object whole, at a path the export lists; no other path.
     const pack = new TextEncoder().encode("PACK");
     expect(
