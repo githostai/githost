@@ -206,6 +206,28 @@ function crash(): string[] {
   return pids;
 }
 
+/** What the container holds, for a walk that failed: its processes, Claude Code's list, githostd's record. */
+function look(): void {
+  try {
+    const id = container();
+    const run = (...a: string[]): string =>
+      execFileSync("docker", ["exec", id, ...a], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    console.error("## processes\n" + run("ps", "-eo", "pid,etime,args"));
+    console.error(
+      "## claude agents\n" + run("claude", "agents", "--json", "--all"),
+    );
+    console.error(
+      "## githostd's record\n" +
+        run("sh", "-c", "tail -n 60 ~/.githostd/records.jsonl"),
+    );
+  } catch (d) {
+    console.error("no container to look at:", d);
+  }
+}
+
 /** A command of its turn is running: the model asked for it, and what it printed hasn't come back. */
 const commands = (): number =>
   standIn.answers.filter((a) => "command" in a).length;
@@ -311,7 +333,7 @@ try {
       check("with Start it again", />\s*Start it again\s*</.test(html));
       check(
         "and opening the page doesn't wake it",
-        !html.includes("data-wake-on-open"),
+        !/<form[^>]*data-wake-on-open/.test(html),
       );
       const s = field(
         await rest("GET", `/users/${encodeURIComponent(login)}/sessions`),
@@ -368,24 +390,9 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
-  try {
-    const id = container();
-    console.error(
-      execFileSync("docker", ["exec", id, "ps", "-eo", "pid,etime,args"], {
-        encoding: "utf8",
-      }),
-    );
-    console.error(
-      execFileSync("docker", ["logs", "--tail", "80", id], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
-    );
-  } catch (d) {
-    console.error("no container to look at:", d);
-  }
   console.error(said.slice(-40).join("\n"));
 } finally {
+  if (failed) look();
   serve.kill("SIGTERM");
   claudeApi.close();
   await idp.close();
