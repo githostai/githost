@@ -39,12 +39,14 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
     // Its items are the keys it moves to the gone list and the keys it deletes. What it reads past
     // those is every transcript kept with its session, twice: which go now, and when the next does.
     // An agent keeps 200 sessions at most (KEEP_SESSIONS), so it stops growing there.
+    // Measured at a full pass (1,000 keys moved, 1,000 deleted, 200 transcripts kept): 13,814 read,
+    // 4,005 written.
     rows: {
       read: 1000,
-      written: 90,
+      written: 200,
       each: {
         read: 7,
-        written: 3,
+        written: 2,
         most: Transcript.MOVE_PER_PASS + Transcript.GONE_PER_PASS,
       },
     },
@@ -69,7 +71,7 @@ const transcriptPolicies: Queue.Policies<TranscriptMessage> = {
     why: "Queued so assembling a whole transcript runs in the alarm, a window a message, never under a request. It clears its mark first and works from the assemblies still due, so a dropped message's steps wait for the next ask, which queues another; nothing is lost, the parts stay where they are.",
     cost: Transcript.WHOLE_COST,
     // The parts under one window (WHOLE_GETS at most), the assembly's own row, and its next step queued.
-    rows: { read: 60, written: 16 },
+    rows: { read: 60, written: 8 },
   },
 };
 
