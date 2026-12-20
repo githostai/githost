@@ -895,6 +895,9 @@ const FORGET_AFTER_MS = 2 * 60_000;
 /**
  * The keys a grant made now names in `forget`: the forget list's, less `live` ones (the engine
  * retires what it's told to) and those replaced in the last FORGET_AFTER_MS, by their garbage rows.
+ * Those rows are read only while the list's last key is that recent (its row's due_at, addForget):
+ * every push and fetch makes a grant, and the list holds every replaced pack until the engine
+ * echoes it, so reading them always cost two rows a key on each one.
  */
 function selectForgetNow(
   sql: SqlStorage,
@@ -903,6 +906,13 @@ function selectForgetNow(
 ): string[] {
   const keys = selectForget(sql).filter((k) => !live.has(k));
   if (keys.length === 0) return keys;
+  const [added] = sql
+    .exec<{ due_at: number | null }>(
+      "SELECT due_at FROM pack_work WHERE name = 'forget'",
+    )
+    .toArray();
+  const last = added?.due_at ?? null;
+  if (last !== null && last <= now - FORGET_AFTER_MS) return keys;
   const recent = new Set(
     sql
       .exec<{ key: string }>(
@@ -2129,12 +2139,17 @@ function replaceInPlace(
   sql.exec("DELETE FROM pack_live WHERE key = ?", old);
 }
 
-/** A pack a rewrite replaced: grants name it in `forget` (selectForgetNow) until the engine echoes it. */
-function addForget(sql: SqlStorage, key: string): void {
+/**
+ * A pack a rewrite replaced at `now`: grants name it in `forget` (selectForgetNow) until the engine
+ * echoes it. The row's due_at is when its last key came, which no wake reads: past FORGET_AFTER_MS,
+ * no key of it is recent enough to hold back.
+ */
+function addForget(sql: SqlStorage, key: string, now: number): void {
   const keys = selectForget(sql);
   if (keys.includes(key)) return;
   sql.exec(
-    "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
+    "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget', ?, ?) ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, cursor = excluded.cursor",
+    now,
     JSON.stringify([...keys, key]),
   );
 }
