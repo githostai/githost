@@ -335,6 +335,15 @@ async function seedRestoreCases(
       problems.push(`the status beside ${beside} was answered ${said}`);
   }
   problems.push(...(await saysShown(hal, "before the backup", true)));
+  // Someone named only inside a row's JSON, never in a column of its own here: upid, who has only an
+  // invitation to it, mentioned in a comment (the event's `mentions`). The export has to count them
+  // among who its rows name, or they come back as the ghost (#197).
+  await hal.json(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/issues/${String(issue.number)}/comments`,
+    { body: { body: "@upid, could you look at this once you're in?" } },
+  );
+  problems.push(...(await mentionFound(hal, "before the backup")));
   await hal.json("PUT", "/api/v3/orgs/uporg/memberships/upid", {
     body: { role: "member" },
   });
@@ -450,6 +459,27 @@ async function saysShown(
           `${when}: the status naming ${SAYS[kind]} is ${shown ? "" : "not "}shown on hal/${CASES}`,
         ];
   });
+}
+
+/** Whether hal's search finds restore-cases' issue by its mention of upid, within 30 s (lists are told late). */
+async function mentionFound(
+  hal: ReturnType<typeof client>,
+  when: string,
+): Promise<string[]> {
+  const asked = `/api/v3/search/issues?q=${encodeURIComponent(`repo:hal/${CASES} mentions:upid`)}`;
+  const t0 = Date.now();
+  for (;;) {
+    const { items } = await hal.json<{ items: { title: string }[] }>(
+      "GET",
+      asked,
+    );
+    if (items.some((i) => i.title === "What an agent said")) return [];
+    if (Date.now() - t0 > 30_000)
+      return [
+        `${when}: hal/${CASES}'s issue isn't found by its mention of upid, who only a comment's JSON names`,
+      ];
+    await new Promise((d) => setTimeout(d, 500));
+  }
 }
 
 /** The release asset over 64 MiB, back whole on the other instance, as its owner reads it. */
@@ -1767,6 +1797,7 @@ export async function exportRestoreCheck({
     ))
       problems.push(`restored on another instance: ${p}`);
     problems.push(...(await saysShown(halReads, "restored, published", true)));
+    problems.push(...(await mentionFound(halReads, "restored")));
     for (const p of await putAwayBack(
       other.base,
       o,
