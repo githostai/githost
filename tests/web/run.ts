@@ -15522,7 +15522,7 @@ jobs:
       };
       const at = async (
         url: string,
-        needs: readonly (() => Promise<void>)[],
+        needs: readonly (() => Promise<unknown>)[],
         ask: () => Promise<void>,
       ): Promise<void> => {
         if (!wanted(url)) return;
@@ -15532,7 +15532,7 @@ jobs:
       const asked = async (
         path: string,
         status: number,
-        needs: readonly (() => Promise<void>)[] = [],
+        needs: readonly (() => Promise<unknown>)[] = [],
       ): Promise<void> =>
         at(path, needs, async () => {
           const got = (await b.get(path)).status;
