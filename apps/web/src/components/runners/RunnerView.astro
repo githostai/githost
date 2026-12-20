@@ -75,7 +75,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
-    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself.</p>
+    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents’ conversations, whatever those agents read here.</p>
     <div class="set-sheet">
       {r.allowed.length === 0 ? (
         <p class="set-empty">Nobody else has been added.</p>
