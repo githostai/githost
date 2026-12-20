@@ -1051,6 +1051,51 @@ describe("restore", () => {
     { to: 990_002, item: { type: "inbox/delivery", n: 2 } },
   ]);
 
+  it("counts who watches from the rows it restores, whichever version made the backup", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) =>
+      s.exec(
+        "INSERT INTO repo_subscriptions (account_id, at, ended) VALUES (?, 1, NULL), (?, 1, 2)",
+        OWNER_ID,
+        OWNER_ID + 1,
+      ),
+    );
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    type Page = { columns: string[]; rows: unknown[][] };
+    const pages = new Map<string, Page>();
+    for (const { name } of made.tables)
+      pages.set(
+        name,
+        await body<Page>(
+          await call(src.name, "GET", `/${made.id}/tables/${name}`),
+        ),
+      );
+    const restored = async (m: Manifest): Promise<unknown> => {
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      return sql(dst.repoId, (s) =>
+        s.exec("SELECT watching FROM repo_subscription_count").toArray(),
+      );
+    };
+    expect(made.migrations).toContain("repo-subscriptions/3");
+    expect(await restored(made)).toEqual([{ watching: 1 }]);
+    // As a githost from before the count wrote it.
+    const older = made.migrations.filter((k) => k !== "repo-subscriptions/3");
+    expect(await restored({ ...made, migrations: older })).toEqual([
+      { watching: 1 },
+    ]);
+  });
+
   it("restores an export into an empty repository, its ids this instance's", async () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);

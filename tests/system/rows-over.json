@@ -316,9 +316,9 @@
       "why": "measured 39 R / 25 W past its class's floor, over its MECHANISMS.md figure of 33 / 18 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
     "TenantDomain GET /feed/pull": {
-      "read": 1208,
+      "read": 100,
       "written": 2,
-      "why": "measured 81 R / 0 W past its class's floor, over its MECHANISMS.md figure of 60 / 0 (2026-12-19): fix the use, or raise its ceiling with the case The api suite measured 1006 R / 0 W (2026-12-20). It grows with open pull requests by other people, which the api suite makes many of; events-log is fixing that (githost/githost#220)."
+      "why": "the rows suite's costliest is 84 R / 0 W (2026-12-20): the first page of a search in one repository, which counts its matches at a row each for total_count, up to 1,000 (Reviews.MAX_COUNT)"
     },
     "TenantDomain POST /reach/access/:repoId": {
       "read": 227,

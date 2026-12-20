@@ -245,6 +245,49 @@ fn live_of(st: &State) -> Vec<String> {
         .collect()
 }
 
+impl State {
+    /// As the runner in `home` last wrote it: empty where none has.
+    pub fn saved(home: &Path) -> State {
+        std::fs::read(home.join("state.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// For whoever stops the runner: which agents go on without it, and how to end them. None when
+    /// none do.
+    pub fn still_running(&self) -> Option<String> {
+        let mut who: Vec<&str> = self
+            .sessions
+            .values()
+            .filter(|s| s.state == "running")
+            .map(|s| s.agent.login.as_str())
+            .collect();
+        who.sort_unstable();
+        let (last, others) = who.split_last()?;
+        let (are, they, them, each) = if others.is_empty() {
+            ("1 agent is".to_string(), "It keeps", "it", "it")
+        } else {
+            (
+                format!("{} agents are", who.len()),
+                "They keep",
+                "them",
+                "each",
+            )
+        };
+        let names = if others.is_empty() {
+            last.to_string()
+        } else {
+            format!("{} and {last}", others.join(", "))
+        };
+        Some(format!(
+            "{are} still running on this computer: {names}. {they} going, and spending, without githost-runner, \
+             though not for long with githost. To end {them}, start githost-runner again and stop {each} from its \
+             page on githost. Or run `githost-runner leave`, which also takes this computer off githost."
+        ))
+    }
+}
+
 fn running_in(st: &State) -> usize {
     st.sessions
         .values()
@@ -830,6 +873,27 @@ fn adopt_login(home: &Path, person: &Path) -> Login {
             others: f.others,
         }
     }
+}
+
+/// What a session's `claude` has of the environment the runner was started in, with what `pass_env`
+/// names. The machine door's key is githostd's alone, whatever that names.
+pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
+    let keys = [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "CLAUDE_CONFIG_DIR",
+    ];
+    keys.into_iter()
+        .chain(pass_env.iter().map(String::as_str))
+        .filter(|k| *k != crate::machine_door::KEY_ENV)
+        .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
+        .collect()
 }
 
 /// Secrets Claude Code itself would sign in with: never in its process or its settings (under
@@ -1990,30 +2054,10 @@ impl Runner {
     /// The environment `claude` runs in, from nothing: never CLAUDECODE, CLAUDE_CODE_* or AI_AGENT
     /// from wherever the runner was started.
     pub fn base_env(&self) -> Vec<(String, String)> {
-        let mut keys: Vec<String> = [
-            "PATH",
-            "HOME",
-            "USER",
-            "LOGNAME",
-            "SHELL",
-            "LANG",
-            "LC_ALL",
-            "TMPDIR",
-            "CLAUDE_CONFIG_DIR",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        keys.extend(self.cfg.pass_env.iter().cloned());
+        let mut env = env_kept(&self.cfg.pass_env);
         // The agent's secrets (`secrets`) are process environment only, so Claude Code, the daemon it
         // starts (whose environment its sessions' shells have) and the machine door's shell have
         // them. Never in a settings file (`files`).
-        // The machine door's key is githostd's alone, whatever pass_env names; the secrets come below.
-        keys.retain(|k| k != crate::machine_door::KEY_ENV);
-        let mut env: Vec<(String, String)> = keys
-            .iter()
-            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
-            .collect();
         env.extend(
             self.secrets
                 .iter()
@@ -2470,11 +2514,20 @@ impl Runner {
         let (settings, mcp) = self.files(s)?;
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
-        // trusted"), as a resume did on run.githost.ai. So each launch trusts the folder itself.
+        // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
+        // before each launch since it can become one between two. Any other needs no line of its own in
+        // the person's file (tried with Claude Code 2.1.348 on Linux and a Mac). `.git` is a file in a
+        // worktree.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
             .and_then(|()| s.workdir.canonicalize().map_err(|e| e.to_string()))
-            .and_then(|dir| crate::trust::trust(&crate::trust::state_file(), &dir))
+            .and_then(|dir| {
+                if dir.join(".git").symlink_metadata().is_ok() {
+                    crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            })
         {
             record(
                 &self.home,
@@ -5635,8 +5688,8 @@ impl Runner {
         }
         eprintln!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
-             folders are still under {}. To add it again, make a new code under Settings › Where \
-             agents run; to take githost-runner off, run `githost-runner leave`.",
+             folders are still under {}. To add it again, make a new code under Settings › \
+             Runners; to take githost-runner off, run `githost-runner leave`.",
             if stopped.is_empty() {
                 String::new()
             } else {
@@ -7004,6 +7057,42 @@ mod tests {
         assert!(!clone_may_pass(
             "fatal: unable to access 'https://githost.ai/x/y.git/': The requested URL returned error: 403"
         ));
+    }
+
+    #[test]
+    fn stopping_names_the_agents_that_go_on_without_it() {
+        let state = |up: &[&str]| -> State {
+            let mut st = State::default();
+            for (login, state) in up
+                .iter()
+                .map(|l| (*l, "running"))
+                .chain([("ada/asleep", "asleep")])
+            {
+                let s = serde_json::from_value(json!({
+                    "session": login, "agent": { "login": login, "name": "a", "email": "a@x.example" },
+                    "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": "/w",
+                    "state": state, "started": 0
+                }))
+                .unwrap();
+                st.sessions.insert(login.into(), s);
+            }
+            st
+        };
+        assert_eq!(state(&[]).still_running(), None);
+        let one = state(&["ada/robin"]).still_running().unwrap();
+        assert!(
+            one.starts_with("1 agent is still running on this computer: ada/robin. It keeps going"),
+            "{one}"
+        );
+        let three = state(&["ada/wren", "ada/robin", "ada/finch"])
+            .still_running()
+            .unwrap();
+        assert!(
+            three.starts_with(
+                "3 agents are still running on this computer: ada/finch, ada/robin and ada/wren. They keep"
+            ),
+            "{three}"
+        );
     }
 
     #[test]

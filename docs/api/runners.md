@@ -126,11 +126,11 @@ works once, and is shown only on the page that made it. Five may wait at once.
 
 What the computer calls, with no credential yet:
 
-| Request                                                          | What it does                                                                                                                                 |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/runner/join` `{code, secret, name, system, capacity}` | The code, a secret the computer made (32 random bytes as 64 hex characters), and what it says it is. → `{join, account, words, expires_in}`. |
-| `POST /api/runner/join/answer` `{join, secret, yes}`             | What the person at the computer said. A no ends the code. → 204.                                                                             |
-| `POST /api/runner/join/collect` `{join, secret}`                 | `{"state": "waiting"}` until the page says yes, `{"state": "refused"}` after a no, then `{"state": "joined", id, token}`, once.              |
+| Request                                                          | What it does                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/runner/join` `{code, secret, name, system, capacity}` | The code, a secret the computer made (32 random bytes as 64 hex characters), and what it says it is. → `{join, account, account_type, words, expires_in}`: whose code it is, and whether that's an `Organization` or a `User`. |
+| `POST /api/runner/join/answer` `{join, secret, yes}`             | What the person at the computer said. A no ends the code. → 204.                                                                                                                                                               |
+| `POST /api/runner/join/collect` `{join, secret}`                 | `{"state": "waiting"}` until the page says yes, `{"state": "refused"}` after a no, then `{"state": "joined", id, token}`, once.                                                                                                |
 
 A code that doesn't work, whatever the reason, is one 404, and so is a join or a secret that isn't one.
 Every try is counted against the address it comes from: past the limit, 429. Collected again before
@@ -202,8 +202,8 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners/<i
 A start, a resume or a renewal there by anyone else is refused with a 422 `not-allowed` saying whose
 computer it is and whom to ask ("Ask maya to add maya/helper on studio laptop's page"), and a start that names no runner is never given it. What someone started before they
 were taken off goes on, and can be woken: [stop](#start-an-agent-on-a-runner) it to end it. githost keeps
-every change, who made it and when. The list is also on the computer's page, in Settings › Where agents
-run; an organization's is in the organization's settings, for its owners. Missing: the New agent
+every change, who made it and when. The list is also on the computer's page, in Settings ›
+Runners; an organization's is in the organization's settings, for its owners. Missing: the New agent
 form offering your computers, and seeing what someone runs there as you take them off.
 
 ## Start an agent on a runner

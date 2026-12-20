@@ -213,7 +213,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
               ? "This repository is public, so those runs fail, saying why, until you allow them."
               : repo.visibility === "public"
                 ? "Allowed: those runs start for anyone's pull request."
-                : "This repository is private, so only people who can read it can open a pull request, and those runs start."}</p>
+                : `This repository is private, so only people who can read it can open a pull request, and those runs start. If it's made public, they ${target.allowed ? "still start: that's allowed already" : "fail until you allow them"}.`}</p>
             {target.workflows.length === 0 ? (
               <p class="set-empty"><Icon name="gear" /> No workflow on the default branch asks for it.</p>
             ) : (
@@ -227,7 +227,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
           </div>
           <form method="post" action={back} class="set-foot">
             <input type="hidden" name="allowed" value={target.allowed ? "0" : "1"} />
-            <Button type="submit" variant={target.allowed ? "default" : "primary"} name="action" value="pull-target">{target.allowed ? "Stop allowing it" : "Allow pull_request_target"}</Button>
+            <Button type="submit" variant={target.held ? "primary" : "default"} name="action" value="pull-target">{target.allowed ? "Stop allowing it" : target.held ? "Allow pull_request_target" : "Allow it if this is made public"}</Button>
           </form>
         </div>
       </section>

@@ -272,3 +272,18 @@ void test("a Project is named by its title, and by its number only when nothing 
   );
   strictEqual(rowOf("geo", listed(def)).on, "project 5");
 });
+
+void test("a goal's state reads in words, not as it's stored", () => {
+  const { changes } = rowOf(
+    "geo",
+    listed({
+      on: { kind: "agent", id: AGENT },
+      what: "goal",
+      before: { state: "says_done" },
+      after: { state: "working" },
+    }),
+  );
+  deepStrictEqual(changes, [
+    { name: "State", before: "says it’s done", after: "working on it" },
+  ]);
+});
