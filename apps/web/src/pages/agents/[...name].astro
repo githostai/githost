@@ -21,6 +21,7 @@ import { fundedRecently, stateWords, type AgentState } from "../../lib/account/a
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import WaitingWhy from "../../components/agents/WaitingWhy.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
 import PullRows from "../../components/agents/PullRows.astro";
@@ -50,7 +51,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -68,7 +69,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -542,6 +543,14 @@ const on = a === null || a.stream === null ? null : (() => {
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+// Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
+// stopped one reads what its stop put down instead, never both).
+const waitingFor = st.waiting === true && a !== null && halt === null ? {
+  places: await placesOf(s, a.agent.ownerId),
+  owner: a.agent.owner,
+  yours: a.agent.ownerType !== "Organization" && a.agent.owner.toLowerCase() === me.name.toLowerCase(),
+  list: a.agent.ownerType === "Organization" ? orgAgentsPath(a.agent.owner) : agentsPath(),
+} : null;
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
@@ -685,6 +694,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
+          {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox quiet={formOpen} all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} inCard />}
         </OnCard>

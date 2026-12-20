@@ -625,6 +625,35 @@ try {
   });
 
   await section("touch", async () => {
+    // A tablet wide enough for the chart has no hover: an undated row's "Set dates" shows anyway.
+    const tablet = await context(session, { width: 1024, touch: true });
+    await tablet.page.goto(BASE + (road === "" ? main.path : road));
+    await tablet.page.waitForLoadState("load");
+    const hint = tablet.page.locator(".rm-set .rm-set-t").first();
+    const shown = await hint
+      .evaluate((t) => {
+        const r = t.getBoundingClientRect();
+        const titles = document
+          .querySelector(".rm-corner")
+          ?.getBoundingClientRect();
+        return {
+          opacity: getComputedStyle(t).opacity,
+          x: Math.round(r.left),
+          after: Math.round(titles?.right ?? -1),
+          width: innerWidth,
+        };
+      })
+      .catch(() => undefined);
+    check(
+      "without hover, an undated row still says Set dates, on screen beside its title",
+      shown !== undefined &&
+        shown.opacity === "1" &&
+        shown.x >= shown.after &&
+        shown.x < shown.width - 40,
+      shown,
+    );
+    await picture(tablet.page, "touch-undated.tablet-light");
+    await tablet.ctx.close();
     const { ctx, page: p } = await context(session, {
       width: 390,
       touch: true,
@@ -3064,10 +3093,33 @@ try {
     await d.locator("summary").click();
     await d.locator("input[name=title]").fill("Fence the fuel dock");
     await d.locator("button.pj-add-new").click();
-    await page.waitForURL(/\/new\?/);
+    // Harbor intake is linked to one repository: nothing to ask, so its own New issue opens.
+    await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
+    await page.waitForLoadState("load");
+    const onForm = async () => ({
+      title: await page.locator("#title").inputValue(),
+      line: (await page.locator(".from-project").innerText()).trim(),
+      ticked: await page
+        .locator("input[name=project]:checked")
+        .evaluateAll((x) =>
+          x.map((e) => e.closest("label")?.textContent.trim()),
+        ),
+    });
+    const straight = await onForm();
+    check(
+      "Create new issue goes straight to the linked repository's own New issue, with the title, this project ticked and its column named",
+      straight.title === "Fence the fuel dock" &&
+        straight.line.includes("for the project Harbor intake, in Todo") &&
+        same(straight.ticked, ["Harbor intake"]),
+      straight,
+    );
+    const form = new URL(page.url());
+    // Change repository asks after all, starting on one, and comes back to the same form.
+    await page.getByRole("link", { name: "Change repository" }).click();
+    await page.waitForURL(/\/views\/\d+\/new\?/);
     await page.waitForLoadState("load");
     check(
-      "Create new issue asks which repository, starting on one",
+      "Change repository asks which, starting on one",
       (await page.locator("form.pjn-f input[name=in]").inputValue()) !== "",
       await page.locator("form.pjn-f input[name=in]").inputValue(),
     );
@@ -3077,19 +3129,12 @@ try {
     await page.getByRole("button", { name: "Continue" }).click();
     await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
     await page.waitForLoadState("load");
-    const ticked = await page
-      .locator("input[name=project]:checked")
-      .evaluateAll((x) => x.map((e) => e.closest("label")?.textContent.trim()));
+    const again = await onForm();
     check(
-      "and goes on to the repository's own New issue, with the title and this project ticked",
-      (await page.locator("#title").inputValue()) === "Fence the fuel dock" &&
-        (await page.locator(".from-project").innerText()).includes(
-          "Harbor intake",
-        ) &&
-        same(ticked, ["Harbor intake"]),
-      [await page.locator("#title").inputValue(), ticked],
+      "and Continue comes back to the same form",
+      same(again, straight),
+      again,
     );
-    const form = new URL(page.url());
     await four("newissue-form", form.pathname + form.search);
     await page.locator("#body").fill("Before the spring sailings.");
     await page.getByRole("button", { name: "Open issue" }).click();

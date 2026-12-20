@@ -27,6 +27,43 @@ const asleep = (why: AsleepWhy | null) =>
     gone: null,
   });
 
+void test("waiting for a place among its owner's agents, it says so, and that it starts by itself", () => {
+  const waiting = Object.assign(session(null), { queued: true });
+  for (const state of ["starting", "asleep"] as const) {
+    const s = agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: waiting,
+      budget: null,
+      gone: null,
+    });
+    assert.equal(s.state, "starting");
+    assert.equal(s.label, "Waiting");
+    assert.equal(s.at, 5);
+    assert.match(
+      s.why ?? "",
+      /running as may at once.*starts by itself when one finishes or is stopped/,
+    );
+    assert.equal(s.waiting, true);
+    assert.equal(s.next, "none");
+  }
+  // Out of budget is what's said first: funding is the one thing that starts it.
+  const out = agentState({
+    compact: { state: "starting", since: 5, session: "s1" },
+    newest: waiting,
+    budget: {
+      budget: 1,
+      spent: 1,
+      allotted: 0,
+      headroom: 0,
+      exhausted: true,
+      exhaustedAt: 4,
+      unpriced: [],
+    },
+    gone: null,
+  });
+  assert.equal(out.state, "exhausted");
+});
+
 void test("asleep with nothing against it is done for now", () => {
   const s = asleep(null);
   assert.equal(s.state, "done");

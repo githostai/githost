@@ -1034,37 +1034,52 @@ function fakePitr(s: Sent): Answer | undefined {
   };
 }
 
-/** An administrator's reads of an account: mona (101) and her agent scout. */
+/** An administrator's reads of an account: mona (101), her agent scout, and octo-org (3). */
 function fakeAdminAccount(s: Sent): Answer | undefined {
   const id = Number(s.name.replace(/^\D+/, ""));
   const agent = id === SCOUT_ID;
-  const account: Account.Val = agent
-    ? {
-        accountId: id,
-        login: "mona/scout",
-        type: "Bot",
-        ownerId: 101,
-        name: "Scout",
-        bio: "",
-        siteAdmin: false,
-        createdAt: 5,
-        revokedAt: null,
-        retiredAt: null,
-        placeholder: false,
-      }
-    : {
-        accountId: 101,
-        login: "mona",
-        type: "User",
-        ownerId: null,
-        name: "Mona",
-        bio: "octo",
-        siteAdmin: true,
-        createdAt: 1,
-        revokedAt: null,
-        retiredAt: null,
-        placeholder: false,
-      };
+  const account: Account.Val =
+    id === 3
+      ? {
+          accountId: 3,
+          login: "octo-org",
+          type: "Organization",
+          ownerId: null,
+          name: "",
+          bio: "",
+          siteAdmin: false,
+          createdAt: 2,
+          revokedAt: null,
+          retiredAt: null,
+          placeholder: false,
+        }
+      : agent
+        ? {
+            accountId: id,
+            login: "mona/scout",
+            type: "Bot",
+            ownerId: 101,
+            name: "Scout",
+            bio: "",
+            siteAdmin: false,
+            createdAt: 5,
+            revokedAt: null,
+            retiredAt: null,
+            placeholder: false,
+          }
+        : {
+            accountId: 101,
+            login: "mona",
+            type: "User",
+            ownerId: null,
+            name: "Mona",
+            bio: "octo",
+            siteAdmin: true,
+            createdAt: 1,
+            revokedAt: null,
+            retiredAt: null,
+            placeholder: false,
+          };
   // GET /whoami: the account as GET / gives it, and an agent's current session (s-1).
   if (s.method === "GET" && s.path === "/whoami")
     return {
@@ -3135,6 +3150,7 @@ const PLACES_STATE: Places.State = {
 };
 /** What someone set at an account's home, as its Tenant answers a backup. */
 export const SETTINGS = {
+  base: null,
   issueTypes: null,
   limits: { jobs: 40, sessions: null, machineMicros: null },
 };
