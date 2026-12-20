@@ -346,6 +346,9 @@ already running keep the old one's limits until they next start, so stop those t
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
 
+Agents use the Claude Code installed on the computer, and never update it. If you don't use it there yourself, run
+`claude update` now and then.
+
 ### Take a computer off githost
 
 **To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner run` is going at a terminal,
@@ -734,6 +737,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   They read its messages from then on, and the transcripts of conversations it starts afresh from then
   on, not the ones before: if its session goes on with an earlier conversation, renew it to have one you
   can read. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  Adopting an agent ends none of its tokens, since it may be running on one. The answer lists the ones that
+  work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
+  one, replace the agent's token.
 
 ## Related
 
