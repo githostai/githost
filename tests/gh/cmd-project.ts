@@ -1,5 +1,6 @@
 // tests/gh: gh project create / list / view / field-list / field-create / item-add / item-create /
 // item-edit / item-list / delete, and an item following its issue (gh issue edit, close), against the person who claimed the host (their own Projects).
+import { UNTHROTTLED } from "../api/unthrottle.ts";
 import type { GhCtx } from "./types.ts";
 
 interface Made {
@@ -431,6 +432,13 @@ export default async function project(t: GhCtx) {
           `/api/v3/admin/accounts/${login}/caps`,
           { organizations: 100 },
         );
+      // Its writes come in a burst, past the 80 a minute an account has.
+      await t.repoAdmin(
+        owner,
+        "PATCH",
+        `/api/v3/admin/users/${login}/rate_limit`,
+        { rate_limit: UNTHROTTLED },
+      );
       for (const org of orgs) {
         await call("/admin/organizations", { login: org });
         await call(`/orgs/${org}/repos`, { name: "work", private: true });
