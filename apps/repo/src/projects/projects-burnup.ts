@@ -45,6 +45,17 @@ function firstAdd(
   return first;
 }
 
+/** Whether `states` hold every one of `items`' adds: past the most read, an older one isn't there. */
+function addsRead(
+  items: readonly Projects.ItemVal[],
+  states: readonly StateRow[],
+): boolean {
+  const added = new Set(
+    states.filter((r) => r.was === null).map((r) => r.item_id),
+  );
+  return items.every((i) => added.has(i.itemId));
+}
+
 interface BurnupInput {
   /** The items counted: live, readable to the caller, and kept by the filter. */
   readonly items: readonly Projects.ItemVal[];
@@ -125,4 +136,4 @@ function burnupPoints(input: BurnupInput): {
 }
 
 export type { BurnupInput };
-export { askedSpan, firstAdd, burnupPoints, DAY };
+export { addsRead, askedSpan, firstAdd, burnupPoints, DAY };

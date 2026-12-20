@@ -61,18 +61,18 @@ const del = `pj-del-${m.item}-${crypto.randomUUID().slice(0, 8)}`;
   <DeleteItem id={del} item={m.item} title={m.title} type={m.type} from={m.from} action={m.action} inPlace />
 </Menu>
 <style>
-  .pj-move-menu { display: grid; min-width: 13rem; margin: 0; padding: 0 var(--space-2); }
+  .pj-move-menu { display: grid; min-width: 13rem; margin: 0; padding: 0 var(--space-inline); }
   .pj-move-menu .menu-item:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -2px; }
-  .pj-move-h { margin: var(--space-1) var(--space-2) 0; padding-top: var(--space-2); border-top: 1px solid var(--border-muted); }
-  .pj-move-h.first { margin-top: 0; padding-top: var(--space-1); border-top: 0; }
-  .pj-move-note { margin: var(--space-1) var(--space-2) var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--border-muted); max-width: 15rem; }
+  .pj-move-h { margin: var(--space-pair) var(--space-inline) 0; padding-top: var(--space-inline); border-top: 1px solid var(--border-muted); }
+  .pj-move-h.first { margin-top: 0; padding-top: var(--space-pair); border-top: 0; }
+  .pj-move-note { margin: var(--space-pair) var(--space-inline) var(--space-pair); padding-top: var(--space-inline); border-top: 1px solid var(--border-muted); max-width: 15rem; }
   .pj-delete, .pj-delete :global(.octicon) { color: var(--fg-danger) !important; }
-  .pj-archive-one { margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px solid var(--border-muted); }
+  .pj-archive-one { margin-top: var(--space-pair); padding-top: var(--space-pair); border-top: 1px solid var(--border-muted); }
   /* It's about a mouse and a keyboard: on touch there may be neither. */
   @media (pointer: coarse) { .pj-move-note { display: none; } }
   /* Muted at rest, always there; ink while its card or row is hovered or holds focus. */
   /* At rest the quietest control (--fg-subtle): the three dots carry more weight than their color says. */
-  :global(.btn.pj-move-b) { padding-inline: var(--space-1); color: var(--fg-subtle); min-width: 24px; min-height: 24px; }
+  :global(.btn.pj-move-b) { padding-inline: var(--space-pair); color: var(--fg-subtle); min-width: 24px; min-height: 24px; }
   :global(:is(.pj-card, .pj-row):is(:hover, :focus-within) .btn.pj-move-b) { color: var(--fg-default); }
   @media (pointer: coarse) { :global(.pj-move-b) { min-width: 44px; min-height: 44px; } }
 </style>
