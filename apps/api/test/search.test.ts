@@ -191,4 +191,27 @@ describe("GET /api/v3/search/index/:owner/:repo", () => {
     );
     expect(hidden.status).toBe(404);
   });
+
+  it("builds it again on POST, for someone signed in, in one call to the Repo", async () => {
+    const w = fakeWorld();
+    const path = "/api/v3/search/index/acceptance/pin";
+    const r = await call(w, "POST", path, {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    expect(r.body).toEqual({
+      repository: "acceptance/pin",
+      indexed: null,
+      updated_at: null,
+      segments: 0,
+      documents: 0,
+      bytes: 0,
+      stats: null,
+    });
+    const asked = () =>
+      w.sent.filter((s) => s.path === "/code/index/rebuild").length;
+    expect(asked()).toBe(1);
+    expect((await call(w, "POST", path, {})).status).toBe(401);
+    expect(asked()).toBe(1);
+  });
 });

@@ -23,7 +23,7 @@ import {
   refusalOf,
   wordsOf,
 } from "./lib/kept-words";
-import { movedTo } from "./lib/docs/sections";
+import { pageOfFile } from "./lib/docs/sections";
 import { TOP_LEVEL } from "./lib/nav";
 import { isChangeover } from "./lib/changeover";
 import { caughtPage, pageAt } from "./lib/caught-page";
@@ -641,8 +641,8 @@ const handle = async (
   // A /docs address that reached the Worker but isn't search: the pages are prerendered static
   // assets, so this is a miss. A docs 404 here, not the [owner]/[repo] route ("docs" is reserved).
   if (docs && !ctx.isPrerendered && !/^\/docs\/search(?:\.json)?$/.test(path)) {
-    // A page that moved (lib/docs/sections.ts MOVED): where it went.
-    const to = movedTo(path);
+    // A page's file name, as GitHub shows it: the page.
+    const to = pageOfFile(path);
     if (to !== undefined) {
       const res = new Response(null, {
         status: 301,

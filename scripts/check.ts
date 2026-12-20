@@ -136,7 +136,7 @@ const repo = changed.some((f) =>
   /^apps\/repo\/(?:src|migrations)\/.*\.(?:ts|sql)$/.test(f),
 );
 if (repo && !noTests)
-  for (const t of ["alarms", "export", "retired-aspects"])
+  for (const t of ["alarms", "export"])
     chosen.add(`apps/repo/test/${t}.test.ts`);
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
@@ -258,7 +258,7 @@ console.log(
 );
 if (noTests && changed.some((f) => /^apps\/repo\/migrations\//.test(f)))
   console.log(
-    "check: this changes the repo's migrations, and no test runs here: run apps/repo's alarms, export and retired-aspects tests yourself before it lands",
+    "check: this changes the repo's migrations, and no test runs here: run apps/repo's alarms and export tests yourself before it lands",
   );
 for (const { file, reached } of tests.shared)
   console.log(

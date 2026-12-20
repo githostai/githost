@@ -215,7 +215,11 @@ interface AgentsListed {
   readonly creatorLeft: boolean;
   readonly session: Session.Compact;
   readonly usage: Session.Listed | null;
+  /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
+  readonly spendWithheld: boolean;
+  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
+  readonly budgetSpentAt: number | null;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
@@ -234,7 +238,7 @@ interface AgentsListed {
 
 /**
  * An agent in a tree (GET /agents?tree=1): how far below its root, how many it made, and what its
- * live session is on (`owner/name#12`, `owner/name:path`; null for nothing). The goal names a
+ * live session is on (`owner/name#12`; null for nothing). The goal names a
  * repository the viewer may not read: whoever shows it drops those first (mcp's agents does).
  */
 interface AgentsInTree extends AgentsListed {

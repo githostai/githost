@@ -8,115 +8,25 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import migration0001 from "../../migrations/issues/0001-issues.sql";
-import migration0002 from "../../migrations/issues/0002-sweep.sql";
-import migration0003 from "../../migrations/issues/0003-reactions-order.sql";
-import migration0004 from "../../migrations/issues/0004-timeline-order.sql";
-import migration0005 from "../../migrations/issues/0005-reach.sql";
-import migration0006 from "../../migrations/issues/0006-closing.sql";
-import migration0007 from "../../migrations/issues/0007-open-pulls.sql";
-import migration0008 from "../../migrations/issues/0008-cross-references.sql";
-import migration0009 from "../../migrations/issues/0009-commit-references.sql";
-import migration0010 from "../../migrations/issues/0010-decision-notes.sql";
-import migration0011 from "../../migrations/issues/0011-board.sql";
-import migration0012 from "../../migrations/issues/0012-assigned-by.sql";
-import migration0013 from "../../migrations/issues/0013-sub-issues.sql";
-import migration0014 from "../../migrations/issues/0014-subscriptions.sql";
-import migration0015 from "../../migrations/issues/0015-issue-types.sql";
-import migration0016 from "../../migrations/issues/0016-mention-heard.sql";
-import migration0017 from "../../migrations/issues/0017-imports.sql";
-import migration0018 from "../../migrations/issues/0018-mention-told.sql";
-import migration0019 from "../../migrations/issues/0019-import-walk.sql";
-import migration0020 from "../../migrations/issues/0020-import-tip.sql";
-import migration0021 from "../../migrations/issues/0021-mention-words.sql";
-import migration0022 from "../../migrations/issues/0022-xref-source.sql";
-import migration0023 from "../../migrations/issues/0023-state-counts.sql";
-import migration0024 from "../../migrations/issues/0024-reaction-counts.sql";
+import migration0024 from "../../migrations/issues/0024-tables.sql";
 import migration0025 from "../../migrations/issues/0025-no-paths.sql";
-import counts0001 from "../../migrations/issue-counts/0001-counts.sql";
-import via0001 from "../../migrations/issue-via/0001-via.sql";
-import dependencies0001 from "../../migrations/issue-dependencies/0001-dependencies.sql";
-import dependencies0002 from "../../migrations/issue-dependencies/0002-dependencies-order.sql";
-import links0001 from "../../migrations/issue-links/0001-elsewhere.sql";
-import links0002 from "../../migrations/issue-links/0002-dependencies.sql";
+import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
+import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesReach from "./issues-reach.ts";
 import * as IssuesRefs from "./issues-refs.ts";
 
 const issuesMigrations: readonly Migration[] = [
-  { aspect: "issues", version: 1, name: "issues", sql: migration0001 },
-  { aspect: "issues", version: 2, name: "sweep", sql: migration0002 },
-  {
-    aspect: "issues",
-    version: 3,
-    name: "reactions-order",
-    sql: migration0003,
-  },
-  {
-    aspect: "issues",
-    version: 4,
-    name: "timeline-order",
-    sql: migration0004,
-  },
-  { aspect: "issues", version: 5, name: "reach", sql: migration0005 },
-  { aspect: "issues", version: 6, name: "closing", sql: migration0006 },
-  { aspect: "issues", version: 7, name: "open-pulls", sql: migration0007 },
-  {
-    aspect: "issues",
-    version: 8,
-    name: "cross-references",
-    sql: migration0008,
-  },
-  {
-    aspect: "issues",
-    version: 9,
-    name: "commit-references",
-    sql: migration0009,
-  },
-  {
-    aspect: "issues",
-    version: 10,
-    name: "decision-notes",
-    sql: migration0010,
-  },
-  { aspect: "issues", version: 11, name: "board", sql: migration0011 },
-  { aspect: "issues", version: 12, name: "assigned-by", sql: migration0012 },
-  { aspect: "issues", version: 13, name: "sub-issues", sql: migration0013 },
-  { aspect: "issues", version: 14, name: "subscriptions", sql: migration0014 },
-  { aspect: "issues", version: 15, name: "issue-types", sql: migration0015 },
-  { aspect: "issues", version: 16, name: "mention-heard", sql: migration0016 },
-  { aspect: "issues", version: 17, name: "imports", sql: migration0017 },
-  { aspect: "issues", version: 18, name: "mention-told", sql: migration0018 },
-  { aspect: "issues", version: 19, name: "import-walk", sql: migration0019 },
-  { aspect: "issues", version: 20, name: "import-tip", sql: migration0020 },
-  { aspect: "issues", version: 21, name: "mention-words", sql: migration0021 },
-  { aspect: "issues", version: 22, name: "xref-source", sql: migration0022 },
-  { aspect: "issues", version: 23, name: "state-counts", sql: migration0023 },
-  {
-    aspect: "issues",
-    version: 24,
-    name: "reaction-counts",
-    sql: migration0024,
-  },
+  { aspect: "issues", version: 24, name: "tables", sql: migration0024 },
   { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
-  // Columns of the tables above: each an aspect of its own, after the tables it adds to.
-  { aspect: "issue-counts", version: 1, name: "counts", sql: counts0001 },
-  { aspect: "issue-via", version: 1, name: "via", sql: via0001 },
-  {
-    aspect: "issue-dependencies",
-    version: 1,
-    name: "dependencies",
-    sql: dependencies0001,
-  },
   {
     aspect: "issue-dependencies",
     version: 2,
-    name: "dependencies-order",
-    sql: dependencies0002,
+    name: "tables",
+    sql: issueDependencies0002,
   },
-  { aspect: "issue-links", version: 1, name: "elsewhere", sql: links0001 },
-  { aspect: "issue-links", version: 2, name: "dependencies", sql: links0002 },
+  { aspect: "issue-links", version: 2, name: "tables", sql: issueLinks0002 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -171,8 +81,8 @@ const ISSUE_COLUMNS =
   "i.state_reason AS stateReason, i.locked, i.lock_reason AS lockReason, i.milestone, " +
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
-  "i.merged_at AS mergedAt, i.version, " +
-  // Kept on the row (migrations/issues/0024-counts.sql): a read counts nothing.
+  "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
+  // Kept on the row: a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
   "i.blocked_by_open AS blockedByOpen, i.blocked_by_total AS blockedByTotal, " +
   "i.blocking_open AS blockingOpen, i.blocking_total AS blockingTotal, " +
@@ -456,6 +366,7 @@ function selectSource(
       number,
       title: data.sourceTitle ?? null,
       isPull: data.sourceIsPull ?? null,
+      author: null,
       state: null,
       draft: null,
       mergedAt: null,
@@ -466,11 +377,12 @@ function selectSource(
     .exec<{
       title: string;
       isPull: number;
+      authorId: number;
       state: string;
       mergedAt: number | null;
       closedAt: number | null;
     }>(
-      "SELECT title, is_pull AS isPull, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number = ?",
+      "SELECT title, is_pull AS isPull, author_id AS authorId, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number = ?",
       number,
     )
     .toArray();
@@ -485,6 +397,7 @@ function selectSource(
     number,
     title: row?.title ?? null,
     isPull: row === undefined ? null : row.isPull !== 0,
+    author: row?.authorId ?? null,
     state: row === undefined ? null : oneOf(STATES, row.state, "open"),
     draft: null,
     mergedAt: row?.mergedAt ?? null,
@@ -552,15 +465,52 @@ function eventData(data: string): Issues.EventData {
 function allocateNumber(
   sql: SqlStorage,
   kind: Issues.NumberKind,
+  path: string | null,
   now: number,
 ): number {
   return sql
     .exec<{ number: number }>(
-      "INSERT INTO issue_numbers (kind, at) VALUES (?, ?) RETURNING number",
+      "INSERT INTO issue_numbers (kind, path, at) VALUES (?, ?, ?) RETURNING number",
       kind,
+      path,
       now,
     )
     .one().number;
+}
+
+/** The issue file that holds `number`, if one does. */
+function selectFilePath(sql: SqlStorage, number: number): string | undefined {
+  return (
+    sql
+      .exec<{ path: string | null }>(
+        "SELECT path FROM issue_numbers WHERE kind = 'file' AND number = ?",
+        number,
+      )
+      .toArray()[0]?.path ?? undefined
+  );
+}
+
+/** The number `path` holds: the issue its file became. */
+function selectPathNumber(sql: SqlStorage, path: string): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issue_numbers WHERE path = ?",
+      path,
+    )
+    .toArray()[0]?.number;
+}
+
+/** The issue files holding any of `numbers`, on whichever branch each is. One read. */
+function selectFilePaths(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): { readonly number: number; readonly path: string }[] {
+  return sql
+    .exec<{ number: number; path: string }>(
+      "SELECT number, path FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?)) ORDER BY number",
+      JSON.stringify(numbers),
+    )
+    .toArray();
 }
 
 // ---- issues ----
@@ -1137,7 +1087,7 @@ function insertDependency(
   countLink(sql, blocked, blocking, 1);
 }
 
-// ---- dependencies with another repository's issues (migrations/issue-links/0002) ----
+// ---- dependencies with another repository's issues ----
 
 /** One end of a dependency across repositories, as this repository keeps it. */
 interface DependencyAway {
@@ -4110,6 +4060,8 @@ function withMentionedPage<
 export type { LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
+  selectFilePaths,
+  selectPathNumber,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
@@ -4139,6 +4091,7 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
+  selectFilePath,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
@@ -4245,6 +4198,7 @@ export {
   selectMilestonePicker,
   countStates,
   countOpenPulls,
+  selectStateCounts,
   selectLinkFacts,
   selectTexts,
   sentenceFrom,

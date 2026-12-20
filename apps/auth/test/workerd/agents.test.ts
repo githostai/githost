@@ -57,7 +57,7 @@ const create = (name: string, grant: unknown = null) =>
   });
 
 describe("making an agent", () => {
-  it("of a person who has a computer has it run there; an organization's is left as a start finds it", async () => {
+  it("chooses no place for it, with a computer or without: a start finds that out", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     expect((await construct("org")).status).toBe(201);
     await setMembers("org", ["person"], []);
@@ -88,10 +88,7 @@ describe("making an agent", () => {
     expect(await placed("person", "before")).toBeNull();
     await storeRunner("person", false);
     await storeRunner("org", false);
-    expect(await placed("person", "after")).toMatchObject({
-      place: "computer",
-      runner: null,
-    });
+    expect(await placed("person", "after")).toBeNull();
     expect(await placed("org", "ours")).toBeNull();
   });
 

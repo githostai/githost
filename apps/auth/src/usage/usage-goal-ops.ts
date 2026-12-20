@@ -4,7 +4,7 @@
 // issue sidebar, shown only to whoever may read the agent's budget. And that the budget was used up,
 // for the repository's hooks.
 //
-// - Only a goal that names an issue or issue file goes (goalKey `owner/name#12` or `owner/name:path`);
+// - Only a goal that names an issue goes (goalKey `owner/name#12`);
 //   words alone and "not said" stay here.
 // - The message is the goal and the agent. An agent's first spend there is told at once, so the issue
 //   never says nothing was spent; after that it runs Ledger.SPEND_EVERY_MS after the first spend it
@@ -50,7 +50,8 @@ function targetOf(
   const m = GOAL_KEY.exec(goal);
   if (m === null) return undefined;
   const [, owner, name, number] = m;
-  if (owner === undefined || name === undefined) return undefined;
+  if (owner === undefined || name === undefined || number === undefined)
+    return undefined;
   return { owner, name, issue: { number: Number(number) } };
 }
 

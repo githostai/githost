@@ -3030,9 +3030,19 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       await git(work, "add", ".");
       await git(work, "commit", "-qm", "etag one");
       await git(work, "push", "-q", "-f", remote(R, alice), "etag");
+      // Into a branch with no rule: main's asks for a review, so the pull request would read
+      // "blocked" whatever its checks say, and a failing one would change nothing in it.
+      await git(
+        work,
+        "push",
+        "-q",
+        "-f",
+        remote(R, alice),
+        "FETCH_HEAD:refs/heads/etag-base",
+      );
       const pr = await ok<Pull>("POST", `${V}/pulls`, {
         auth: bearer(alice),
-        body: { title: "ETags", head: "etag", base: "main" },
+        body: { title: "ETags", head: "etag", base: "etag-base" },
       });
       // Poll as a client does: send the last ETag; writes that land after a read (the queue's code
       // owners, the index flush) can change it a few times, so wait for an answer to settle.

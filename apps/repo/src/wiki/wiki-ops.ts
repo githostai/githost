@@ -163,7 +163,7 @@ function sync(
     return refuse(422, "validation", "this isn't that repository's wiki");
   const tenantBefore = context.entity.tenantId;
   // Whose it is, who sees it and whether it's there are audited, so a change of them needs an act in
-  // force (repo/0002-audit.sql): nobody's here, since the repository's own log says who made it.
+  // force: nobody's here, since the repository's own log says who made it.
   AuditActs.byNobody(
     context,
     {

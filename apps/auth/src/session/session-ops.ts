@@ -138,7 +138,7 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readNewGoal(value);
+  const goal = Session.readGoal(value);
   if (goal === undefined)
     throw invalid(
       'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
@@ -1915,6 +1915,20 @@ function runsOn(access: Account.ContextAccess): ModelChoice {
   return SessionSql.selectModelChoice(context.sql, accountId);
 }
 
+/**
+ * GET /session/ran, at an agent: the runner its last session that ran was on, for its owner to say where
+ * its next goes (Place.nextOf). One in somebody's own Claude Code doesn't count: no start goes back there.
+ */
+function lastRan(access: Pick<Account.ContextAccess, "context">): {
+  readonly ran: Runner.LastRan | null;
+} {
+  const { sql, entity } = access.context;
+  const last = SessionSql.selectLastRan(sql, entity.accountId);
+  return {
+    ran: last === undefined ? null : { runner: last.runner, place: last.place },
+  };
+}
+
 /** GET /session/model: what's chosen for its next session, for whoever may read its sessions. */
 async function chosen(access: Account.ContextAccess): Promise<ModelChoice> {
   await requireReader(access);
@@ -2674,15 +2688,34 @@ async function pickRunner(
   const picked = await RunnerClient.pickRunner(
     owner,
     { accountId: agent.ownerId },
-    { agentId: agent.accountId, by: by.id, ...ask },
+    {
+      agentId: agent.accountId,
+      by: by.id,
+      ...ask,
+      ran: lastRan(access).ran,
+    },
   );
   if (!picked.picked && picked.why === "not-there")
     throw new HttpError({
       status: 422,
       type: "not-there",
       message:
-        `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
-        "can't start it anywhere else. Leave the runner out, and it starts there",
+        picked.chosen && picked.place !== null
+          ? `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+            "can't start it anywhere else. Leave the runner out, and it starts there"
+          : `Nobody has chosen githost for ${agent.login}. Ask whoever it answers to to choose it on its page` +
+            (picked.place === null
+              ? ""
+              : ", or leave the runner out, and it starts on its owner's computers"),
+    });
+  if (!picked.picked && picked.why === "no-computer")
+    throw new HttpError({
+      status: 422,
+      type: "no-computer",
+      message:
+        (picked.chosen
+          ? `${agent.login} runs on a computer, and its owner has none now`
+          : "The computer it ran on was removed") + ". Choose where it runs",
     });
   if (!picked.picked && picked.why === "not-allowed") {
     // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
@@ -4851,6 +4884,39 @@ async function runnerDisk(
 }
 
 /**
+ * POST /session/limited: the agent's container stops at `endsAt` (ms) because its account used the
+ * month's machine time (the engine's container-life.ts, by api's /api/runner/limited). The agent hears
+ * it at once, in the turn it's in (1); asleep, it has no work to save and hears nothing. Throws when that fails, and the
+ * engine says it again: the same `endsAt` is one line however often it's said.
+ */
+async function machineLimited(
+  access: Account.ContextAccess,
+  endsAt: number,
+  now: number,
+): Promise<void> {
+  // Its owner's runner alone: 404 for anyone else.
+  endedOf(access);
+  const agent = access.context.entity;
+  if (agent.type !== "Bot") return;
+  const live = SessionSql.selectLive(access.context.sql, agent.accountId);
+  if (live === undefined || live.state === "asleep") return;
+  const minutes = Math.max(1, Math.round((endsAt - now) / 60_000));
+  await deliverAbout(
+    access,
+    agent,
+    agent.accountId,
+    // What to do and by when comes first: githost's plugin shows 72 characters of it.
+    "Save your work now: this machine stops in " +
+      (minutes === 1 ? "a minute" : String(minutes) + " minutes") +
+      ", at this account's monthly limit on cloud machines. You carry on when the limit is raised or the month turns.",
+    "machine-limit",
+    now,
+    undefined,
+    endsAt,
+  );
+}
+
+/**
  * One cause that many agents' notices share, and how its one line reads for more than one
  * (`{n}`): a person's Inbox folds them into one thread (threads-sql.ts foldNotice), so thirty agents a
  * lost machine stopped are one line, not thirty (program#393 journey 6). An agent hears each its own.
@@ -4971,12 +5037,14 @@ async function tellAbout(
 
 /**
  * What tellAbout says that someone has to act on: to an agent it's `delegated`, ready for it, so it
- * wakes a supervisor that's asleep. The rest reaches an agent in its next turn.
+ * wakes a supervisor that's asleep. `machine-limit` is to the agent itself, while it runs: it goes into
+ * the turn it's in, the last one before its container stops. The rest reaches an agent in its next turn.
  */
 const ACT_NEEDED: ReadonlySet<string> = new Set([
   "ended",
   "wake-refused",
   "unheard",
+  "machine-limit",
 ]);
 
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
@@ -4988,6 +5056,8 @@ async function deliverAbout(
   kind: string,
   now: number,
   fold?: Fold,
+  /** What tells this event from another of its kind: when it's said again, the same one. */
+  key: number = now,
 ): Promise<void> {
   const { context } = access;
   const toAgent = isAgentId(to);
@@ -5007,7 +5077,7 @@ async function deliverAbout(
       { InboxDomain: context.env.InboxDomain, token },
       { accountId: to },
       {
-        event: kind + ":" + String(agent.accountId) + ":" + String(now),
+        event: kind + ":" + String(agent.accountId) + ":" + String(key),
         repo: null,
         subject:
           toAgent || fold === undefined
@@ -5165,6 +5235,10 @@ function endedMoment(before: Session.Val, why: string): Moment {
     until: null,
     detail,
   });
+  // Its person closed it on their own computer, the runner says, or the plugin there: how such a run
+  // is over, not a fault. Nobody's told, and the words say how (ending.ts's `closed`).
+  if (why === ENDED_THERE)
+    return { moment: "ended", why: null, until: null, detail: why };
   // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
   if (why.startsWith("stopped"))
     return ended("stopped", why === "stopped" ? null : Session.wordsOf(why));
@@ -5482,7 +5556,7 @@ async function sessionMoved(
   const until = waitOf(body, now);
   let moment: Moment | undefined;
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
-  const caught = { up: false, notRenewed: false };
+  const caught = { up: false, notRenewed: false, resaid: false };
   const moved = context.storage.transactionSync(() => {
     if (!SessionSql.advanceMoveSeq(context.sql, ref, body.seq))
       return undefined;
@@ -5530,6 +5604,18 @@ async function sessionMoved(
     });
     if (after?.state === "asleep")
       SessionSql.setWakeRefused(context.sql, ref, body.why);
+    // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
+    if (
+      after === undefined &&
+      !notRenewed &&
+      session.state === "asleep" &&
+      body.state === "asleep" &&
+      body.why !== null &&
+      body.why !== session.wakeRefused
+    ) {
+      SessionSql.setWakeRefused(context.sql, ref, body.why);
+      caught.resaid = true;
+    }
     if (after !== undefined)
       SessionSql.setWaitsUntil(
         context.sql,
@@ -5543,7 +5629,7 @@ async function sessionMoved(
       ? body.state === "running"
         ? { moment: "resumed", why: null, until: null, detail: null }
         : undefined
-      : after === undefined
+      : after === undefined && !caught.resaid
         ? undefined
         : momentOf(session, body, until);
     // A session its home hasn't been told of (it began before githost kept moments) is said to be at
@@ -5657,7 +5743,7 @@ async function sessionMoved(
   )
     await tellStopUnconfirmed(access, context.entity, moment, now);
   const backAsleep = caught.notRenewed && body.state === "asleep";
-  if (moved?.state !== "asleep" && !backAsleep) return;
+  if (moved?.state !== "asleep" && !backAsleep && !caught.resaid) return;
   if (body.why !== null && !backAsleep) {
     if (session.wakeRefused === null)
       await tellWakeRefused(access, context.entity, body.why, now);
@@ -6328,14 +6414,7 @@ function endMachineSession(
     SessionSql.move(context.sql, session, "ended", now, { why }) === undefined
   )
     return;
-  recordMachineMoment(
-    context,
-    session,
-    why === ENDED_THERE
-      ? { moment: "ended", why: null, until: null, detail: null }
-      : endedMoment(session, why),
-    now,
-  );
+  recordMachineMoment(context, session, endedMoment(session, why), now);
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
   endGrant(context, now);
@@ -6500,6 +6579,7 @@ export {
   parseHeardBody,
   parseListedBody,
   parseModelBody,
+  lastRan,
   runsOn,
   setModel,
   parseRoleBody,
@@ -6517,6 +6597,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  machineLimited,
   sessionMoved,
   reachOf,
   endedOf,

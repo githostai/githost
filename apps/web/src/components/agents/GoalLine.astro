@@ -14,7 +14,7 @@
  */
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
-import { blobPath, issuePath, profilePath } from "../../lib/format";
+import { issuePath, profilePath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
 import { readmeHtml } from "../../lib/projects/readme";
 
@@ -48,7 +48,7 @@ const sentence = !bare ? said : named !== null ? named.title : set !== null && i
 // No name, no issue and no brief for this viewer: plain words, with nothing to open.
 const plain = bare && issue === null && goal.body === null;
 const cut = sentence.length > CUT ? `${sentence.slice(0, CUT - 1).trimEnd()}…` : null;
-const issueHref = issue === null ? null : "number" in issue ? issuePath(issue.repository, issue.number) : blobPath(issue.repository, "HEAD", issue.path);
+const issueHref = issue === null ? null : issuePath(issue.repository, issue.number);
 const brief = goal.body === null ? null : readmeHtml(goal.body);
 ---
 {plain ? <p class="goal-line goal-plain"><span class="goal-label">Goal</span> <span>{sentence}</span></p> : <details class="goal-line">

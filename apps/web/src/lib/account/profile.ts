@@ -44,7 +44,7 @@ import {
   shownEvents,
 } from "../events/read";
 import { exactly, type Paged } from "../paging";
-import { peopleAndNames } from "../repo/collab";
+import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
@@ -624,8 +624,10 @@ export interface StartedAgent {
   /** Stopped by someone, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
-  /** The viewer may not read its statuses, so `said` null says nothing. */
+  /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
   readonly saidWithheld: boolean;
+  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  readonly exhausted: boolean;
 }
 
 export interface AgentStream {
@@ -1067,7 +1069,7 @@ export async function agentProfile(
     ...(goal === null ? [] : [goal.setBy]),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
-    peopleAndNames(s, ids, [], ""),
+    peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
@@ -1384,6 +1386,11 @@ export async function agentProfile(
             stopped: m.stop !== null || m.creatorLeft,
             said: m.status === null ? null : statusOf(m.status),
             saidWithheld: m.statusWithheld,
+            exhausted:
+              m.budgetSpentAt !== null ||
+              (m.spend !== null &&
+                m.spend.budget !== null &&
+                m.spend.spent >= m.spend.budget),
           })),
     uses,
     links,
@@ -1662,9 +1669,6 @@ function sentenceNamed<
   if (goal === null || goal.issue !== null) return goal;
   const named = parseGoal(goal.sentence);
   if (named == null || !("repo" in named)) return goal;
-  const issue: AgentGoal.Issue =
-    "number" in named
-      ? { repository: named.repo, number: named.number }
-      : { repository: named.repo, path: named.path };
+  const issue = { repository: named.repo, number: named.number };
   return { ...goal, issue, sentence: named.text ?? "" };
 }

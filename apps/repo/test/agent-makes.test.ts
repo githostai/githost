@@ -558,20 +558,10 @@ describe("an agent that makes a repository", () => {
     expect(await roleOn(made.repoId, lead)).toBe(404);
   });
 
-  it("reads a grant from before makesRepos as what it could do then", () => {
-    const before = {
-      scopes: { contents: "write", administration: "write" },
-      repos: "all",
-      refs: null,
-      paths: null,
-      expiresAt: null,
-    };
-    expect(grantOf(before)?.makesRepos).toBe(true);
-    expect(grantOf({ ...before, repos: [7] })?.makesRepos).toBe(false);
-    expect(
-      grantOf({ ...before, scopes: { contents: "write" } })?.makesRepos,
-    ).toBe(false);
-    expect(grantOf({ ...before, makesRepos: false })?.makesRepos).toBe(false);
-    expect(grantOf({ ...before, makesRepos: "yes" })).toBeUndefined();
+  it("reads no grant that doesn't say whether it makes repositories", () => {
+    const { makesRepos: _, ...unsaid } = WHOLE;
+    expect(grantOf(WHOLE)).toEqual(WHOLE);
+    expect(grantOf(unsaid)).toBeUndefined();
+    expect(grantOf({ ...WHOLE, makesRepos: "yes" })).toBeUndefined();
   });
 });

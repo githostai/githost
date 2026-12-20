@@ -25,6 +25,7 @@ const SIGN_IN: Service.SignInInfo = {
     { id: "google", name: "Google" },
   ],
   claimOpen: true,
+  machines: true,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {

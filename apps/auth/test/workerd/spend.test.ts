@@ -572,7 +572,7 @@ describe("usage", () => {
     await report([turn("t1", 1, 1)]); // 20, before it had a goal
     expect(await goal({ repo: "mona/notes", number: 7 })).toBe(1);
     await report([turn("t2", 2, 3), turn("t3", 3, 2)]); // 60 + 40
-    await goal({ repo: "mona/notes", path: "issues/plan.md" });
+    await goal({ repo: "mona/notes", number: 8 });
     await report([turn("t4", 4, 1)]); // 20
     await report([turn("t4", 4, 1)]); // a retry counts once
     const top = await call(
@@ -705,9 +705,9 @@ describe("usage", () => {
     );
     await tell("mona/notes#7");
     // A repository that isn't there: the same.
-    await goal({ repo: "mona/gone", number: 3 });
+    await goal({ repo: "mona/gone", number: 9 });
     await report([turn("t4", 4, 1)]);
-    await tell("mona/gone#3");
+    await tell("mona/gone#9");
     const goals = await call(
       ACCOUNTS.agent,
       await seal("person"),
@@ -723,7 +723,7 @@ describe("usage", () => {
         expect.objectContaining({ goal: "mona/notes#7", microUsd: 100 }),
         expect.objectContaining({ goal: '"tidy the docs"', microUsd: 20 }),
         expect.objectContaining({
-          goal: "mona/gone#3",
+          goal: "mona/gone#9",
           microUsd: 20,
         }),
       ]) as unknown,
@@ -842,6 +842,43 @@ describe("usage", () => {
     );
     expect(doing).toMatchObject({ activity: "idle", activityAt: 20 });
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 40 });
+  });
+
+  it("writes the same activity once a minute, and a late report still doesn't win", async () => {
+    await world();
+    const says = async (
+      name: string,
+      at: number,
+      state: "working" | "idle",
+    ): Promise<unknown> => {
+      await report([{ ...turn(name, at, 1), state }]);
+      return await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing,
+      );
+    };
+    const first = await says("t1", 1_000, "working");
+    expect(first).toMatchObject({ activity: "working", activityAt: 1_000 });
+    // The same again within the minute isn't written.
+    expect(await says("t2", 41_000, "working")).toEqual(first);
+    // From before the one that wasn't written: late, so it says nothing of now.
+    expect(await says("t3", 31_000, "idle")).toEqual(first);
+    // A minute after what's stored, it's written; since when it has been working stays.
+    expect(await says("t4", 61_000, "working")).toEqual({
+      ...(first as object),
+      activityAt: 61_000,
+    });
+    // A change is written at once.
+    expect(await says("t5", 62_000, "idle")).toMatchObject({
+      activity: "idle",
+      activityAt: 62_000,
+    });
+    // Every turn was counted.
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 100 });
   });
 
   it("takes a report from the agent itself only, within its bounds", async () => {

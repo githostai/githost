@@ -12,7 +12,7 @@ import type { GitEvent, Principal } from "../api";
 import { eventIds, eventRows, type MergedEvent } from "../events/read";
 import { pullPath } from "../format";
 import { readableRepos } from "../home/read";
-import { peopleAndNames } from "../repo/collab";
+import { peopleStanding } from "../repo/collab";
 import { readReviews, reviewIds } from "../reviews/read";
 import { isReady } from "../ready-list";
 import type { Services } from "../services/request";
@@ -115,12 +115,11 @@ export async function agentsAtWork(
     ...(mineSaid?.agents ?? []).filter((a) => listedHere.has(a.agentId)),
   ];
   const [{ who, revoked }, repos] = await Promise.all([
-    peopleAndNames(
-      s,
-      [...spoken.map((a) => a.agentId), ...reviewIds(pulls), ...eventIds(acts)],
-      [],
-      "",
-    ),
+    peopleStanding(s, [
+      ...spoken.map((a) => a.agentId),
+      ...reviewIds(pulls),
+      ...eventIds(acts),
+    ]),
     readableRepos(s, [
       ...new Set([
         ...pulls.map((e) => e.repoId),
