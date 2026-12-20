@@ -117,6 +117,7 @@ async function receive(
     case "jobs/unanswered":
       return UnansweredActor.receive(access, message);
     case "link/lost":
+    case "link/back":
       return LinkActor.receive(access, message);
     case "link/told":
       return ToldActor.receive(access, message);

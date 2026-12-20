@@ -5084,6 +5084,74 @@ async function removeFolder(
 }
 
 /**
+ * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
+ * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
+ * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
+ * maker who got the line hears, whether or not they own the computer (githost#229). A maker that's an
+ * agent got a line of its own, which doesn't fold, so there's nothing to settle. The computer's owner's
+ * login, for its page, from the directory (1).
+ */
+async function runnerBack(
+  access: Account.ContextAccess,
+  body: Inbound.RunnerBackMessage,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  if (context.entity.type !== "Bot") return;
+  const to = AgentsSql.selectTree(
+    context.sql,
+    context.entity.accountId,
+  )?.creatorId;
+  if (to === undefined || isAgentId(to)) return;
+  // The computer's page: its owner's, or its organization's, which its members can read too.
+  const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
+    body.ownerId,
+  );
+  const page =
+    owner === undefined
+      ? AGENTS_PAGE
+      : (owner.type === "Organization"
+          ? "/orgs/" + encodeURIComponent(owner.login)
+          : "") +
+        "/settings/runners/" +
+        encodeURIComponent(body.runner);
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "deliver",
+    aud: ["repo"],
+    acting: { for: to },
+    rid: access.rid,
+  });
+  await InboxClient.deliver(
+    { InboxDomain: context.env.InboxDomain, token },
+    { accountId: to },
+    {
+      event: "runner-back:" + body.runner + ":" + String(body.at),
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
+        title: body.name + " is back online",
+        url: page,
+      },
+      reason: "account",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      settled: true,
+      admin: false,
+      reach: null,
+      at: body.at,
+    },
+  );
+}
+
+/**
  * POST /session/removed: a remove job's answer (repo's answer-actor.ts). Whoever asked hears how it
  * went (1), and the agent (1), whose folder it was.
  */
@@ -7229,6 +7297,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  runnerBack,
   machineLimited,
   sessionMoved,
   reachOf,
