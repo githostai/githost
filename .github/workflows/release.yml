@@ -222,6 +222,12 @@ jobs:
           bwrap --ro-bind / / --dev /dev --unshare-net --unshare-pid --proc /proc -- /bin/sh -c 'exec unshare --user --map-root-user true' || true
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
+          # GitHub's image has Ubuntu's own bubblewrap too, whose profile went above. githost-runner checks
+          # every bubblewrap an agent could reach, so it's let run the same way: this is a computer where
+          # the sandbox works, as walls.yml's is.
+          if [ -x /usr/bin/bwrap ]; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap-system /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap-system
+          fi
           sudo systemctl reload apparmor
           docker run -d --name relay --add-host host.docker.internal:host-gateway node:24-trixie-slim node -e '
             const net = require("node:net");

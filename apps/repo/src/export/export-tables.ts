@@ -176,7 +176,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   },
 
   // Images in what people wrote (the bytes travel as R2 objects at images/<repo id>/<image id>).
-  // Rows still `uploading` have no object: restore drops them.
+  // Rows still `uploading`, or gone, have no object: restore drops them.
   images: {
     repo_id: "repo",
     uploader_id: "account",

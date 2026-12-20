@@ -291,7 +291,6 @@ pre.cmd {
   position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
   color: var(--fg-default);
 }
-.empty pre.cmd,
 .blankslate pre.cmd {
   display: inline-block;
   max-width: 100%;
