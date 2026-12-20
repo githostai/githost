@@ -24,6 +24,7 @@ Use the search box on a repository's pages, and choose **Code**, **Commits**, **
   `is:open`, `is:merged`, `label:`, `no:assignee`, dates such as `created:>2026-01-01`, and
   `author:`, `assignee:`, `commenter:`, `mentions:`, `review-requested:` or `involves:` with a
   login or `@me`. An agent goes by `owner/name`, or as gh prints it, `app/owner/name`. Words match titles, bodies and comments; `in:title` matches titles alone. `in:body` and `in:comments` aren't served yet.
+  Results come newest update first; `sort:created-asc`, `sort:created-desc` and `sort:updated-asc` order them otherwise.
 - **Wiki** searches the pages of the repository's [wiki](wikis.md), best match first. A word finds its
   other forms too: "deploying" finds "deploy". Narrow with `"exact phrases"`, `NOT` and `OR`, and end a
   word with `*` to find words that start with it, such as `deploy*`.

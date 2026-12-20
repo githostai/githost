@@ -11653,6 +11653,46 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([1, 3, 2]);
   });
 
+  it("lists a search's matches in the order it asks, a page at a time", async () => {
+    const t = tenantName("org");
+    await deliver(t, orgStream, [
+      review(2, 1, { kind: "issue" }),
+      review(3, 2, { kind: "issue" }),
+      review(4, 3, { kind: "issue" }),
+      // Updated last, and still the first created.
+      review(5, 1, { kind: "issue" }),
+    ]);
+    const path = "/reviews?state=all&limit=2";
+    const one = "&repoId=" + String(REPOS.orgRepo);
+    const numbers = async (q: string): Promise<number[]> => {
+      const seen: number[] = [];
+      let cursor: string | null = null;
+      do {
+        const at: string =
+          cursor === null ? "" : "&cursor=" + encodeURIComponent(cursor);
+        const a = reviewsOf(await ok(t, "GET", path + q + at, as("member")));
+        seen.push(...a.reviews.map((r) => r.number));
+        cursor = a.cursor;
+      } while (cursor !== null && seen.length < 10);
+      return seen;
+    };
+    expect(await numbers(one)).toEqual([1, 3, 2]);
+    expect(await numbers(one + "&order=updated-asc")).toEqual([2, 3, 1]);
+    expect(await numbers("&order=updated-asc")).toEqual([2, 3, 1]);
+    expect(await numbers(one + "&order=created-asc")).toEqual([1, 2, 3]);
+    expect(await numbers(one + "&order=created-desc")).toEqual([3, 2, 1]);
+    // Created is one repository's; another order's cursor, or no order at all, is refused.
+    for (const bad of [
+      "&order=created-asc",
+      "&order=comments",
+      one + "&order=created-asc&cursor=updated-asc.1.1.1",
+    ]) {
+      const r = await call(t, "GET", path + bad, as("member"));
+      expect(r.status, bad).toBe(400);
+      await r.text();
+    }
+  });
+
   it("lists one person's open pull requests from their own rows, longest waiting or newest first, reading as many rows however many others are open", async () => {
     const t = tenantName("org");
     const waitsOn = (accounts: number[]): Partial<Reviews.Entry> => ({

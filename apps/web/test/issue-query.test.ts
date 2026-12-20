@@ -1,7 +1,12 @@
 // lib/search/issue-query.ts: a search's qualifiers as repo's reviews read and merged search take them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { issueQuery, repoQuery } from "../src/lib/search/issue-query.ts";
+import {
+  issueQuery,
+  leftOut,
+  readOrder,
+  repoQuery,
+} from "../src/lib/search/issue-query.ts";
 
 const involved = { filter: "involved", kind: null, state: "all" } as const;
 
@@ -35,6 +40,7 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     created: undefined,
     closed: undefined,
     mergedAt: undefined,
+    sort: undefined,
     ignored: [],
     inTitle: false,
   });
@@ -226,6 +232,28 @@ void test("gh's state: and type: are is:'s, and a second value for what takes on
     ["grace", "issue", undefined, ["author:linus", "is:merged"]],
   );
   assert.deepEqual(repoQuery("csv org:a user:b").ignored, ["user:b"]);
+});
+
+void test("sort: orders by created, updated or comments, newest or most first unless -asc", () => {
+  const s = (v: string) => issueQuery("sort:" + v, involved);
+  assert.deepEqual(s("created-asc").sort, {
+    by: "created",
+    direction: "asc",
+    typed: "sort:created-asc",
+  });
+  assert.equal(s("Updated").sort?.direction, "desc");
+  assert.equal(s("created").words, null);
+  assert.deepEqual(s("reactions").ignored, ["sort:reactions"]);
+  assert.deepEqual(issueQuery("sort:created sort:updated", involved).ignored, [
+    "sort:updated",
+  ]);
+  // Newest update first is the read's own; created is one repository's, and comments no read's.
+  assert.equal(readOrder(s("updated-desc").sort, false), undefined);
+  assert.equal(readOrder(s("updated-asc").sort, false), "updated-asc");
+  assert.equal(readOrder(s("created-asc").sort, true), "created-asc");
+  assert.deepEqual(leftOut(s("created"), true), []);
+  assert.deepEqual(leftOut(s("created"), false), ["sort:created"]);
+  assert.deepEqual(leftOut(s("comments"), true), ["sort:comments"]);
 });
 
 void test("created:, closed: and merged: are date ranges, as updated: is", () => {

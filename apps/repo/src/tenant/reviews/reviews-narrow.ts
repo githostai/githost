@@ -3,7 +3,7 @@
 // and no:assignee, review-requested:, mentions:, commenter:, involves:, user: and org:, label: and no:label,
 // parent-issue: and type: (an issue type's name),
 // is:merged and is:unmerged, draft:, comments:, and updated:, created:, closed: and merged:, and
-// archived:), and
+// archived:), its order (sort:), and
 // whether to count the matches. One wire form
 // for every hop (web's read, the merged reads' sources, the Tenant's pull): query parameters,
 // written by narrowParams and read back by narrowOf.
@@ -39,6 +39,7 @@ const NARROW_KEYS = [
   "count",
   "prefix",
   "inTitle",
+  "order",
 ] as const;
 
 /** A narrowing as query parameters (null leaves one out), for a client's query string. */
@@ -75,6 +76,7 @@ function narrowParams(
     count: n.count === true ? "1" : null,
     prefix: n.prefix === true ? "1" : null,
     inTitle: n.inTitle === true ? "1" : null,
+    order: n.order ?? null,
   };
 }
 
@@ -129,6 +131,10 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   if (!(prefix === null || prefix === "1")) contract("prefix must be 1");
   const inTitle = params.get("inTitle");
   if (!(inTitle === null || inTitle === "1")) contract("inTitle must be 1");
+  const orderText = params.get("order");
+  const order = Reviews.SEARCH_ORDERS.find((o) => o === orderText);
+  if (orderText !== null && order === undefined)
+    contract("order must be " + Reviews.SEARCH_ORDERS.join(", "));
   return {
     ...(authorId === undefined ? {} : { authorId }),
     ...(involvedId === undefined ? {} : { involvedId }),
@@ -156,6 +162,7 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(count === null ? {} : { count: true }),
     ...(prefix === null ? {} : { prefix: true }),
     ...(inTitle === null ? {} : { inTitle: true }),
+    ...(order === undefined ? {} : { order }),
   };
 }
 

@@ -374,7 +374,7 @@ type ReviewRow = {
 
 /**
  * Where a page resumes: past the last row's (key, repoId, number), its key the order's
- * (updatedAt newest first, or waitingSince oldest first).
+ * (updatedAt, waitingSince, or in the created orders the number).
  */
 interface ReviewKeyset {
   readonly key: number;
@@ -382,8 +382,20 @@ interface ReviewKeyset {
   readonly number: number;
 }
 
-/** A review list's order: newest update first, or the longest waiting first. */
-type ReviewOrder = "updated" | "waiting";
+/** A review list's order: newest update first, the longest waiting first, or a search's own. */
+type ReviewOrder = "updated" | "waiting" | Reviews.SearchOrder;
+
+/** What an order's keyset starts with, and whether it goes down. */
+const ORDERS: Readonly<
+  Record<ReviewOrder, { readonly column: string; readonly desc: boolean }>
+> = {
+  updated: { column: "updated_at", desc: true },
+  "updated-asc": { column: "updated_at", desc: false },
+  waiting: { column: "waiting_since", desc: false },
+  // One repository's, so the table's own key walks it.
+  "created-desc": { column: "number", desc: true },
+  "created-asc": { column: "number", desc: false },
+};
 
 /** What a review list keeps: its filters, as reviewsWhere writes them. */
 interface ReviewFilters {
@@ -638,7 +650,7 @@ const PERSON_WHERE = [
   "p.roles & ? != 0",
 ];
 
-/** A page of reviews, newest update first, filtered in SQL, each with the reader's rank. */
+/** A page of reviews in its order, filtered in SQL, each with the reader's rank. */
 function reviewsPage(
   sql: SqlStorage,
   q: ReviewFilters & {
@@ -656,24 +668,28 @@ function reviewsPage(
   const person = waiting ? personOf(q) : null;
   const { where, args } = reviewsWhere(person?.rest ?? q);
   const from = person === null ? "FROM reviews AS v " : PERSON_FROM;
-  const order = person === null ? "v" : "p";
+  const row = person === null ? "v." : "p.";
+  const { column, desc } = ORDERS[q.order];
+  const keyset = [...new Set([column, "repo_id", "number"])].map(
+    (c) => row + c,
+  );
   if (person !== null) {
     where.unshift(...PERSON_WHERE);
     args.unshift(person.accountId, person.roles);
   }
   if (q.after !== null) {
     where.push(
-      waiting
-        ? "(" +
-            order +
-            ".waiting_since, " +
-            order +
-            ".repo_id, " +
-            order +
-            ".number) > (?, ?, ?)"
-        : "(v.updated_at, v.repo_id, v.number) < (?, ?, ?)",
+      "(" +
+        keyset.join(", ") +
+        ") " +
+        (desc ? "<" : ">") +
+        " (" +
+        keyset.map(() => "?").join(", ") +
+        ")",
     );
-    args.push(q.after.key, q.after.repoId, q.after.number);
+    args.push(
+      ...[q.after.key, q.after.repoId, q.after.number].slice(0, keyset.length),
+    );
   }
   return sql
     .exec<ReviewRow>(
@@ -681,15 +697,9 @@ function reviewsPage(
         from +
         LISTED_JOINS +
         (where.length === 0 ? "" : " WHERE " + where.join(" AND ")) +
-        (waiting
-          ? " ORDER BY " +
-            order +
-            ".waiting_since, " +
-            order +
-            ".repo_id, " +
-            order +
-            ".number LIMIT ?"
-          : " ORDER BY v.updated_at DESC, v.repo_id DESC, v.number DESC LIMIT ?"),
+        " ORDER BY " +
+        keyset.map((c) => c + (desc ? " DESC" : "")).join(", ") +
+        " LIMIT ?",
       ...q.rank.args,
       q.self ?? 0,
       ...args,

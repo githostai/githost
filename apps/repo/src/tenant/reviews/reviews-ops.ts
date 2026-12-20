@@ -18,23 +18,25 @@ const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
 };
 
-/** The waiting order's cursors start with this; the update order's are the bare keyset. */
-const WAITING = "waiting.";
+/**
+ * What an order's cursors start with: its name, but for newest update first, whose cursors are the
+ * bare keyset.
+ */
+const cursorHead = (order: ReviewsSql.ReviewOrder): string =>
+  order === "updated" ? "" : order + ".";
 
 /**
- * A cursor: `<updatedAt>.<repoId>.<number>` of the last row scanned, or in the waiting order
- * `waiting.<waitingSince>.<repoId>.<number>`; one from the other order is refused.
+ * A cursor: `<updatedAt>.<repoId>.<number>` of the last row scanned, or in another order its name
+ * and its own keyset (`waiting.<waitingSince>.<repoId>.<number>`); one from another order is refused.
  */
 function keysetOf(
   cursor: string,
   order: ReviewsSql.ReviewOrder,
 ): ReviewsSql.ReviewKeyset {
-  const waiting = cursor.startsWith(WAITING);
-  if (waiting !== (order === "waiting"))
+  const head = cursorHead(order);
+  if (!cursor.startsWith(head))
     return contract("cursor is not one this list gave");
-  const [k, r, n] = (waiting ? cursor.slice(WAITING.length) : cursor)
-    .split(".")
-    .map(Number);
+  const [k, r, n] = cursor.slice(head.length).split(".").map(Number);
   if (
     k === undefined ||
     r === undefined ||
@@ -49,7 +51,7 @@ const cursorOf = (
   k: ReviewsSql.ReviewKeyset,
   order: ReviewsSql.ReviewOrder,
 ): string =>
-  (order === "waiting" ? WAITING : "") +
+  cursorHead(order) +
   String(k.key) +
   "." +
   String(k.repoId) +
@@ -253,7 +255,10 @@ function list(
 ): Reviews.ReviewsAnswer {
   // One public repository's, which the reader's token or grant leaves out: a visitor's page.
   const reader = DirectoryOps.readerOn(context, asked, q.repoId, now);
-  const order = q.sort ?? "updated";
+  const sorted = q.narrow?.order;
+  if (sorted?.startsWith("created-") === true && q.repoId === null)
+    return contract("a created order is one repository's");
+  const order = q.sort === "waiting" ? q.sort : (sorted ?? "updated");
   const waiting = order === "waiting";
   const self = reader.kind === "account" ? (reader.accounts[0] ?? null) : null;
   if (q.filter !== "all" && self === null)
@@ -315,13 +320,14 @@ function list(
   const out: Reviews.Listed[] = [];
   // One person's open pull requests, newest update first: their keys read once and sorted, then
   // the page's rows by key.
-  const person = waiting
-    ? null
-    : ReviewsSql.personUpdated(context.sql, {
-        ...filters,
-        after,
-        cap: Reviews.MAX_COUNT,
-      });
+  const person =
+    order !== "updated"
+      ? null
+      : ReviewsSql.personUpdated(context.sql, {
+          ...filters,
+          after,
+          cap: Reviews.MAX_COUNT,
+        });
   if (person !== null) {
     let i = 0;
     while (out.length < q.limit && i < person.keys.length) {
@@ -364,7 +370,11 @@ function list(
     for (const r of rows) {
       scanned++;
       after = {
-        key: waiting ? r.waitingSince : r.updatedAt,
+        key: waiting
+          ? r.waitingSince
+          : order === "created-asc" || order === "created-desc"
+            ? r.number
+            : r.updatedAt,
         repoId: r.repoId,
         number: r.number,
       };

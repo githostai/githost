@@ -238,7 +238,16 @@ interface ReviewNarrow {
   readonly prefix?: boolean | undefined;
   /** The words are matched in titles alone (in:title); absent, in titles and text. */
   readonly inTitle?: boolean | undefined;
+  /** sort: the matches' order; absent, newest update first. */
+  readonly order?: ReviewSearchOrder | undefined;
 }
+
+/**
+ * An order a search asks for besides newest update first. The created orders are one repository's,
+ * by number, as its issue list's are.
+ */
+type ReviewSearchOrder = (typeof SEARCH_ORDERS)[number];
+const SEARCH_ORDERS = ["created-desc", "created-asc", "updated-asc"] as const;
 
 /** The matches a first page counted: at most MAX_COUNT, past which `capped`. */
 interface ReviewTotal {
@@ -306,6 +315,7 @@ export type {
   ReviewVerdict as Verdict,
   ReviewsQuery as Query,
   ReviewNarrow as Narrow,
+  ReviewSearchOrder as SearchOrder,
   ReviewRange as Range,
   ReviewTotal as Total,
   ReviewPeopleAdded as PeopleAdded,
@@ -321,4 +331,5 @@ export {
   MAX_LABELS,
   MAX_NARROW_LABELS,
   MAX_VERDICTS,
+  SEARCH_ORDERS,
 };

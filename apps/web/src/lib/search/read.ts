@@ -18,7 +18,7 @@ import type { SearchIssue, SearchPage, SearchRepo } from "../api";
 import { repoPath } from "../format";
 import { repoAndLogins } from "@githost/directory/read";
 import { reviewsPage } from "../reviews/read";
-import type { IssueQuery, RepoQuery } from "./issue-query";
+import { readOrder, type IssueQuery, type RepoQuery } from "./issue-query";
 import type { Services } from "../services/request";
 
 /** Results a page lists. */
@@ -131,13 +131,14 @@ export async function recentRepos(
 
 export {
   issueQuery,
+  leftOut,
   repoQuery,
   type IssueQuery,
   type RepoQuery,
 } from "./issue-query";
 
 /**
- * Issues and pull requests matching `q` (lib/search/read.ts issueQuery), newest update first,
+ * Issues and pull requests matching `q` (lib/search/read.ts issueQuery), newest update first or in its sort:'s order,
  * with how many match on a first page. A login or repository the query names that the directory
  * doesn't know matches nothing, and is returned in `unknown` for the page to say so.
  */
@@ -199,6 +200,7 @@ export async function searchIssues(
       closed: q.closed,
       mergedAt: q.mergedAt,
       count: cursor === null,
+      order: readOrder(q.sort, only !== null) ?? undefined,
     },
     cursor,
     limit: SEARCH_LISTED,

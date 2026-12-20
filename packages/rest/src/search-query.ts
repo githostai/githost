@@ -15,6 +15,37 @@ export interface Range {
   readonly max: number | null;
 }
 
+/** sort:'s value: what orders the matches, which way, and the qualifier as typed. */
+export interface IssueSort {
+  readonly by: "created" | "updated" | "comments";
+  readonly direction: "asc" | "desc";
+  readonly typed: string;
+}
+
+/**
+ * The order repo's reviews read takes for a sort: undefined for its own (newest update first), null
+ * for one it can't read in. It walks created by one repository's numbers, and never comments.
+ */
+export function readOrder(
+  sort: Pick<IssueSort, "by" | "direction"> | undefined,
+  oneRepository: boolean,
+): "created-desc" | "created-asc" | "updated-asc" | undefined | null {
+  if (sort === undefined) return undefined;
+  if (sort.by === "updated")
+    return sort.direction === "asc" ? "updated-asc" : undefined;
+  if (sort.by === "comments" || !oneRepository) return null;
+  return sort.direction === "asc" ? "created-asc" : "created-desc";
+}
+
+/** The qualifiers a search in repo's own orders is made without, as typed: a sort it can't read in, too. */
+export const leftOut = (
+  q: Pick<IssueQuery, "ignored" | "sort">,
+  oneRepository: boolean,
+): readonly string[] =>
+  q.sort !== undefined && readOrder(q.sort, oneRepository) === null
+    ? [...q.ignored, q.sort.typed]
+    : q.ignored;
+
 /** An issue search as repo answers it: words in titles, bodies and comments, and the qualifiers it maps onto filters. */
 export interface IssueQuery {
   /** The words, without qualifiers; null for none. */
@@ -71,6 +102,8 @@ export interface IssueQuery {
   readonly created: Range | undefined;
   readonly closed: Range | undefined;
   readonly mergedAt: Range | undefined;
+  /** sort:created, sort:updated or sort:comments, each with -asc or -desc (its default); undefined for none. */
+  readonly sort: IssueSort | undefined;
   /** Qualifiers repo doesn't answer yet, or whose value didn't read, as typed: searched without them. */
   readonly ignored: readonly string[];
 }
@@ -102,7 +135,8 @@ const tokensOf = (q: string): string[] =>
  * owner's login), draft:, archived:,
  * comments:, and updated:, created:, closed: and merged: (GitHub's ranges: >n, >=n, <n, <=n,
  * a..b with * for open, or n; a bare
- * date is its whole day, in UTC) narrow the read; any other qualifier, one whose value doesn't
+ * date is its whole day, in UTC) narrow the read, and sort: (created, updated or comments, with -asc
+ * or -desc) orders it; any other qualifier, one whose value doesn't
  * read, or a second value for one that takes one, is ignored (and said so). `base` is the page's own narrowing: Involving you starts from
  * involves:@me.
  */
@@ -136,6 +170,7 @@ export function issueQuery(
   let created: Range | undefined;
   let closed: Range | undefined;
   let mergedAt: Range | undefined;
+  let sort: IssueSort | undefined;
   const words: string[] = [];
   const ignored: string[] = [];
   const once = onceEach();
@@ -219,6 +254,7 @@ export function issueQuery(
       closed = rangeOf(raw, dayOf);
     else if (k === "merged" && rangeOf(raw, dayOf) !== undefined)
       mergedAt = rangeOf(raw, dayOf);
+    else if (k === "sort" && sortOf(t, v) !== undefined) sort = sortOf(t, v);
     else ignored.push(t);
   }
   // A sub-issue is in its parent's repository: parent-issue: names the one repo: reads.
@@ -253,6 +289,7 @@ export function issueQuery(
     created,
     closed,
     mergedAt,
+    sort,
     ignored,
   };
 }
@@ -315,6 +352,15 @@ function labelsOf(v: string): string[] | undefined {
   return names.length > MAX_LABELS || names.some((n) => n === "")
     ? undefined
     : names;
+}
+
+/** sort:'s value, as typed in `t`; undefined for an order githost doesn't have. */
+function sortOf(t: string, v: string): IssueSort | undefined {
+  const m = /^(created|updated|comments)(?:-(asc|desc))?$/.exec(v);
+  const by = m?.[1];
+  return by === "created" || by === "updated" || by === "comments"
+    ? { by, direction: m?.[2] === "asc" ? "asc" : "desc", typed: t }
+    : undefined;
 }
 
 /** parent-issue:'s value: `owner/name#n`. */
