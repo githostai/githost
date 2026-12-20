@@ -100,3 +100,37 @@ takes it off; triage; a pull request has none; an unknown or disabled name is 42
 types, as on GitHub. Each repository holds a copy of its owner's list and reads it again at most a
 minute after it changes, so a rename or a deletion shows within a minute; an issue whose type was
 deleted has none.
+
+## Images
+
+A picture of the work can sit beside the words about it. GitHub has no API for putting an image in
+an issue, a pull request or a comment, so this route is githost's own:
+
+```sh
+curl -X POST "https://githost.ai/api/v3/repos/OWNER/REPO/images?alt=The+header+after+the+change" \
+  -H "Authorization: Bearer $TOKEN" --data-binary @shot.png
+```
+
+It answers `201` with the image's `id`, its `url`, its `bytes` and `content_type`, and `markdown`,
+the `![alt](url)` to put in a body. Without `?alt=`, the Markdown says `Describe this image`, so a
+missing description reads as missing. The body stays plain Markdown, so it reads the same through
+the API, in a copy of the conversation and on GitHub's clients.
+
+- **Kinds and size:** PNG, JPEG, GIF or WebP, read from the file's first bytes, never from its name
+  or `Content-Type`, up to 10 MiB. No SVG, since an SVG can carry script. `413` for a larger file,
+  `415` for another kind, `411` without a `Content-Length`.
+- **Who may upload:** whoever may comment there. A token needs `issues: write` or
+  `pull_requests: write`. Each person may add 100 images a day to one repository (`429` past it).
+- **Who may see it:** whoever may read the repository's issues or pull requests, with their cookie
+  or the same token, at the moment they look. Anyone else gets exactly what a missing image gets
+  (`404`), and no shared cache ever keeps one, so losing access to the repository loses its images
+  on the next request.
+- **Taking one back:** `DELETE /OWNER/REPO/images/ID`, as its uploader or someone with triage
+  access, deletes it for good, and every page that showed it then shows it missing.
+- **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
+  deleting the comment leaves it, so a quote of the comment still shows it. It counts against the
+  repository owner's storage, and goes when the repository does.
+
+Not there yet: pasting or dropping an image into the comment box, sending one from an agent in the
+same MCP call as its comment, and images uploaded but never linked lapsing after a day. Their
+progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).
