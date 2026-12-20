@@ -23,6 +23,7 @@ import type { KeysDomain } from "../src/keys/keys-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
+import { ownRowsOf } from "./rows-of.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -3821,5 +3822,253 @@ describe("a key an agent saved", () => {
       before: null,
       after: { savedBy: saver.id, saverHome: OWNER },
     });
+  });
+});
+
+// Every keys route at two sizes: a repository with a few keys, users, uses and asks, and one with many. Each
+// route's own rows are counted apart from those of the object it calls: the Repo's /keys routes and the keys
+// object's own (rows-undeclared.json, #220).
+describe("rows at two sizes", () => {
+  const asAgentOf = (agent: Agent): Principal => ({
+    ...person(agent.id),
+    kind: "agent",
+    owner: agent.ownerId,
+    chain: agent.chain,
+    grantVersion: versions.get(agent.id) ?? 0,
+  });
+  const fromRepo = () =>
+    testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "keys", anonymous: true },
+    });
+
+  interface Used {
+    readonly repo: { readonly read: number; readonly written: number };
+    readonly keys: { readonly read: number; readonly written: number };
+    readonly status: number;
+  }
+
+  /** A repository with `size` keys, agents given the first, uses of it and asks; then each route, counted. */
+  async function measured(size: number): Promise<Map<string, Used>> {
+    const repoId = await makeRepo();
+    const agents: Agent[] = [];
+    for (let i = 0; i < size; i++) agents.push(await makeAgent(repoId));
+    const [first] = agents;
+    if (first === undefined) throw new Error("no agent");
+    const keys: Keys.View[] = [];
+    for (let i = 0; i < size; i++)
+      keys.push(await save(repoId, { name: "SITE_TOKEN_" + String(i) }));
+    const [key] = keys;
+    if (key === undefined) throw new Error("no key");
+    for (const a of agents) await ok(give(repoId, key, a));
+    for (const k of keys.slice(1)) await ok(give(repoId, k, first));
+    for (let i = 0; i < size; i++) await use(key, first);
+    const asks: number[] = [];
+    for (const a of agents.slice(0, Math.min(size, 20 - 2)))
+      asks.push(
+        (
+          await ok(
+            asPerson<Keys.Ask>(
+              repoId,
+              "POST",
+              "/keys/asks",
+              {
+                name: "ASKED_" + String(a.id),
+                where: WHERE,
+                why: "For a test",
+              },
+              asAgentOf(a),
+            ),
+          )
+        ).id,
+      );
+    await settleRepo(repoId);
+    await sendKeys(repoId);
+
+    const out = new Map<string, Used>();
+    const at = async (key: string, act: () => Promise<{ status: number }>) => {
+      let status = 0;
+      let inner = { read: 0, written: 0 };
+      const repo = await ownRowsOf(repoOf(repoId), async () => {
+        inner = await ownRowsOf(keysOf(repoId), async () => {
+          status = (await act()).status;
+        });
+      });
+      out.set(key, { repo, keys: inner, status });
+    };
+    const n = "/keys/" + String(key.number);
+    const named = "/keys/named/SITE_TOKEN_0";
+    const last = agents[agents.length - 1] ?? first;
+    const engine = (purpose: string) =>
+      testSeal({
+        iss: "engine",
+        key: TEST_KEYS.enginePrivate,
+        sub: { kind: "service", purpose, for: first.id },
+      });
+
+    // The Repo's routes, and through them the keys object's.
+    await at("GET /keys", () => asPerson(repoId, "GET", "/keys"));
+    await at("GET /keys/:number(\\d+)", () => asPerson(repoId, "GET", n));
+    await at("GET /keys/named/:name", () => asPerson(repoId, "GET", named));
+    await at("GET /keys/:number(\\d+)/uses", () =>
+      asPerson(repoId, "GET", n + "/uses"),
+    );
+    await at("GET /keys/named/:name/uses", () =>
+      asPerson(repoId, "GET", named + "/uses"),
+    );
+    await at("GET /keys/asks", () => asPerson(repoId, "GET", "/keys/asks"));
+    await at("POST /keys", () =>
+      asPerson(repoId, "POST", "/keys", {
+        name: "NEW_TOKEN",
+        value: VALUE,
+        where: WHERE,
+      }),
+    );
+    await at("PUT /keys/:number(\\d+)", () =>
+      asPerson(repoId, "PUT", n, { version: key.version, about: "Changed" }),
+    );
+    const again = await ok(asPerson<Keys.View>(repoId, "GET", named));
+    await at("PUT /keys/named/:name", () =>
+      asPerson(repoId, "PUT", named, {
+        version: again.version,
+        about: "Changed again",
+      }),
+    );
+    for (const [path, base] of [
+      ["/keys/:number(\\d+)", n],
+      ["/keys/named/:name", named],
+    ] as const) {
+      for (const to of ["/workflows", "/mirror"]) {
+        await at("PUT " + path + to, () =>
+          asPerson(repoId, "PUT", base + to, {}),
+        );
+        await at("DELETE " + path + to, () =>
+          asPerson(repoId, "DELETE", base + to),
+        );
+      }
+      await at("DELETE " + path + "/users/:agentId(\\d+)", () =>
+        asPerson(repoId, "DELETE", base + "/users/" + String(last.id)),
+      );
+      await at("PUT " + path + "/users/:agentId(\\d+)", () =>
+        asPerson(repoId, "PUT", base + "/users/" + String(last.id), {
+          ownerId: last.ownerId,
+          until: null,
+        }),
+      );
+    }
+    const [ask, declined] = asks;
+    await at("PUT /keys/asks/:id(\\d+)", () =>
+      asPerson(repoId, "PUT", "/keys/asks/" + String(ask), {
+        value: VALUE,
+        where: WHERE,
+      }),
+    );
+    await at("DELETE /keys/asks/:id(\\d+)", () =>
+      asPerson(repoId, "DELETE", "/keys/asks/" + String(declined)),
+    );
+    const asker = agents[Math.min(size, 20 - 2)] ?? last;
+    let open = 0;
+    await at("POST /keys/asks", async () => {
+      const asked = await asPerson<Keys.Ask>(
+        repoId,
+        "POST",
+        "/keys/asks",
+        { name: "ASKED_AGAIN", where: WHERE, why: "For a test" },
+        asAgentOf(asker),
+      );
+      open = asked.body.id;
+      return asked;
+    });
+
+    // The keys object's own callers: the engine, Repo's pump and mirror, a Tenant, a transfer.
+    await at("KEYS POST /use", async () =>
+      call(keysOf(repoId), await engine("key"), "POST", "/use", {
+        uses: [useOf(key)],
+      }),
+    );
+    await at("KEYS GET /held", async () =>
+      call(keysOf(repoId), await engine("key"), "GET", "/held"),
+    );
+    await at("KEYS GET /agents/:agentId(\\d+)", async () =>
+      call(
+        keysOf(repoId),
+        await fromRepo(),
+        "GET",
+        "/agents/" + String(first.id),
+      ),
+    );
+    await ok(asPerson(repoId, "PUT", named + "/mirror", {}));
+    await at("KEYS GET /mirror/:name", async () =>
+      call(keysOf(repoId), await fromRepo(), "GET", "/mirror/SITE_TOKEN_0"),
+    );
+    await ok(asPerson(repoId, "PUT", n + "/workflows", {}));
+    await at("KEYS PUT /jobs/:jobId(\\d+)", async () =>
+      call(keysOf(repoId), await fromRepo(), "PUT", "/jobs/41", {
+        names: null,
+        secrets: [],
+        endsAt: Date.now() + 3_600_000,
+      }),
+    );
+    await at("KEYS DELETE /jobs/:jobId(\\d+)", async () =>
+      call(keysOf(repoId), await fromRepo(), "DELETE", "/jobs/41"),
+    );
+    await at("KEYS PUT /asks/:id(\\d+)/told", async () =>
+      call(
+        keysOf(repoId),
+        await fromRepo(),
+        "PUT",
+        "/asks/" + String(open) + "/told",
+        { told: [{ id: OWNER, login: "p" + String(OWNER), chain: false }] },
+      ),
+    );
+    await at("KEYS PUT /owner", async () =>
+      call(keysOf(repoId), await fromRepo(), "PUT", "/owner", {
+        tenantId: OWNER,
+        generation: 0,
+      }),
+    );
+    await at("DELETE /keys/:number(\\d+)", () => asPerson(repoId, "DELETE", n));
+    await at("DELETE /keys/named/:name", () =>
+      asPerson(repoId, "DELETE", "/keys/named/SITE_TOKEN_1"),
+    );
+    await at("KEYS GET /keys/named/:name", async () =>
+      call(keysOf(repoId), await fromRepo(), "GET", "/keys/named/NEW_TOKEN"),
+    );
+    // The repository deleted: its queue purges the keys once their audit log's copies have gone out.
+    await sendKeys(repoId);
+    await ok(asPerson(repoId, "DELETE", "/"));
+    await at("KEYS DELETE /", async () => {
+      await settleRepo(repoId);
+      return { status: 204 };
+    });
+    return out;
+  }
+
+  it("prints what each costs", { timeout: 600_000 }, async () => {
+    const small = await measured(2);
+    const large = await measured(30);
+    const lines: string[] = [];
+    for (const [k, s] of small) {
+      const l = large.get(k);
+      lines.push(
+        [
+          k,
+          s.status,
+          l?.status,
+          "repo",
+          s.repo.read,
+          s.repo.written,
+          l?.repo.read,
+          l?.repo.written,
+          "keys",
+          s.keys.read,
+          s.keys.written,
+          l?.keys.read,
+          l?.keys.written,
+        ].join("\t"),
+      );
+    }
+    expect(lines).toEqual([]);
   });
 });

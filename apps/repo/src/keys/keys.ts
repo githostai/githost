@@ -244,6 +244,12 @@ interface KeysWrite extends KeysOwner {
   readonly actor: Audit.Actor;
 }
 
+/** A key as its name finds it: what a call by number needs, and the version a change by name is made at. */
+interface Named {
+  readonly number: number;
+  readonly version: number;
+}
+
 /** POST /keys, from Repo. */
 interface SaveBody extends KeysWrite {
   readonly name: string;
@@ -655,6 +661,7 @@ export type {
   WorkflowsView,
   MirrorBody,
   MirrorKeyAnswer,
+  Named,
   MirrorUseBody,
   MirrorView,
   AnswerBody,

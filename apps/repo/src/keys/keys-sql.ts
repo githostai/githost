@@ -119,6 +119,19 @@ function hasName(sql: SqlStorage, name: string): boolean {
 }
 
 /** Every key, by name: at most MAX_KEYS. */
+/** The key named `name`, by its name's unique index: one row. */
+function selectNamed(sql: SqlStorage, name: string): Keys.Named | undefined {
+  const row = sql
+    .exec<{ readonly number: number; readonly version: number }>(
+      "SELECT number, version FROM keys_saved WHERE name = ?",
+      name,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : { number: row.number, version: row.version };
+}
+
 function selectKeys(sql: SqlStorage): readonly Keys.Val[] {
   return sql
     .exec<KeyRow>("SELECT " + KEY_COLUMNS + " FROM keys_saved ORDER BY name")
@@ -896,6 +909,7 @@ export {
   selectKeys,
   selectOwner,
   selectUser,
+  selectNamed,
   selectUsers,
   selectUsesOf,
   takeNumber,

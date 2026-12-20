@@ -159,6 +159,15 @@ const KEYS_ROUTES: readonly Route[] = [
   {
     aspect: "keys",
     method: "GET",
+    path: "/keys/named/:name",
+    accepts: [MANAGE],
+    subrequests: 0,
+    summary:
+      "The key named :name, as Keys.Named {number, version}, by its name's own index: for Repo's routes by name. 404 when there's none.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
     path: "/mirror/:name",
     accepts: [MANAGE],
     subrequests: 0,
