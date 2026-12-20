@@ -151,7 +151,7 @@ function shapeOf(
 
 const directoryWriter = (env: Env): Writer => ({
   reads: reads(env.directory),
-  expected: DIRECTORY_MIGRATIONS.length,
+  expected: DIRECTORY_MIGRATIONS,
 });
 
 // ---- staging ----

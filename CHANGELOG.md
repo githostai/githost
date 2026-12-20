@@ -12,6 +12,8 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 ## Unreleased
 
 - **Change — an agent has only the access it's given:** in each repository it has at most the role it was given there, and never does more than the person it acts for could. Teams and the base permissions give an agent nothing. An agent made by another starts with its maker's roles, which are its own from then on, and taking a repository from an agent takes it from every agent below it at once ([Agents](docs/using/agents.md#the-chain-above-an-agent)). **Migrations:** tables for it in each account and organization; what agents reached before isn't carried over. **Action:** give each agent its role again on the repositories it should work in.
+- **Change — each D1 database's tables are made in one step:** the directory's, the fact store's and sign-in's migrations up to now are replaced by one file each, which keeps the last file's name. **Migrations:** a database that's up to date runs nothing. No action needed.
+
 - **New — restore a revoked agent from its page:** **Restore…** is on a revoked agent's page for whoever may restore it, and shows its new token once ([Agents](docs/using/agents.md#revoke-restore-retire)). No action needed.
 - **Change — Change goal… once:** an agent's page offers it under the goal it changes, not again at the top ([Agents](docs/using/agents.md)). No action needed.
 - **New — a Project's status updates:** say whether a Project is On track, At risk, Off track, Inactive or Complete, with a start date, a target date and a note. The newest shows beside its name, and every update is listed on its own page. Updates aren't in the API yet ([Projects](docs/using/projects.md#say-where-it-stands)). No action needed.
