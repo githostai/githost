@@ -13,7 +13,7 @@ import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
 import migration0023 from "../../../migrations/reach/0023-makers-by-repository.sql";
 import migration0024 from "../../../migrations/reach/0024-invitations-live.sql";
-import migration0025 from "../../../migrations/reach/0025-own-logins-apart.sql";
+import migration0026 from "../../../migrations/reach/0026-own-logins-apart.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
@@ -35,9 +35,9 @@ const reachMigrations: readonly Migration[] = [
   },
   {
     aspect: "reach",
-    version: 25,
+    version: 26,
     name: "own-logins-apart",
-    sql: migration0025,
+    sql: migration0026,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
@@ -598,7 +598,7 @@ function listMembersByLogin(
 
 /**
  * The Tenant's own accounts (its person, or its agents) keep their logins from the directory
- * aspect's copy (reach 0025's triggers): the fill never reads them, and the directory, which
+ * aspect's copy (reach 0026's triggers): the fill never reads them, and the directory, which
  * leaves owned agents out of a lookup by id, never blanks them. The triggers set their
  * refreshed_at to OWN_REFRESHED, past any fill's reach, so the walk of logins_refreshed never
  * passes them; this says so at the read besides, a probe for each login the walk takes.
