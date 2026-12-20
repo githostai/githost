@@ -75,7 +75,8 @@ function enqueue(
   const sql = context.sql;
   const r = context.entity;
   let spec = body.spec;
-  if (r.revokedAt !== null) return refuse("revoked", "This runner was removed");
+  if (r.revokedAt !== null)
+    return refuse("revoked", "Its computer was removed");
   if (r.ownerId !== body.ownerId)
     return refuse("wrong-owner", "A runner runs only its owner's agents");
   if (r.agentId !== null && r.agentId !== body.agentId)

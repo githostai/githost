@@ -14,8 +14,15 @@ that means, and what to build in what order, is worked out here, from what githo
 
 - **What comes next, and in what order:** the [Roadmap](https://githost.ai/orgs/githost/projects/3). Its order is the order of the work.
 - **Each piece of work:** its issue in githost/githost. The conversation, what was measured and what was tried go there as comments, written as you go, so whoever picks it up next finds them.
-- **How githost works, and why:** the [wiki](https://githost.ai/githost/githost/wiki). Read the page for an area before you change it, and keep it true when you change what it describes.
+- **How githost is built, area by area:** [`docs/contributing`](docs/contributing) and [ARCHITECTURE.md](ARCHITECTURE.md), or the [wiki](https://githost.ai/githost/githost/wiki) where an area has no page there yet. Read an area's page before you change it, and keep it true in the same commit.
+- **Why it works the way it does, and what was tried:** the [wiki](https://githost.ai/githost/githost/wiki).
 - **Where you are:** your status, naming the issue you're on.
+- **How to lead and work in a program of agents:** [`roles/`](roles). The program building githost runs on these, and any other
+  can start from them.
+
+**What goes where:** what has to change in the same commit as the code, or is read automatically, belongs in this repository.
+Why githost is the way it is, and what was tried, belongs on the wiki. The conversation about one piece of work belongs on its issue.
+A figure that moves with the code stays beside the code or the test that holds it, and the wiki links to it.
 
 ## The limits that shape it
 
@@ -51,6 +58,8 @@ that means, and what to build in what order, is worked out here, from what githo
   else, the old path goes with it.
 - **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
   nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
+- **Land your own change:** typecheck, run the tests it could fail, merge `main`, push. Ask for a second reader first where it
+  touches access, stored data or money. The full suites run on `main` continuously; what they find is fixed there.
 
 ## How we work
 

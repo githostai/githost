@@ -659,6 +659,7 @@ function aboutOf(
         return account(loginPersonOf(context) ?? ownerId ?? accountId);
       return { kind: "runner", id: session.runner };
     case "machine-lost":
+    case "computer-removed":
     case "credential":
     case "disk-full":
       // A container is its agent's alone.
@@ -880,6 +881,11 @@ function refusalOf(error: unknown): unknown {
   if (!(error instanceof HttpError) || error.status !== 409) return error;
   switch (error.type) {
     case "revoked":
+      return new HttpError({
+        status: 422,
+        type: "no-runner",
+        message: "Its computer was removed: start it on another one",
+      });
     case "wrong-owner":
     case "wrong-agent":
       return new HttpError({
@@ -1231,6 +1237,25 @@ function resumable(
 }
 
 /**
+ * The last session that ran, when its computer was taken off githost under it: its conversation stayed
+ * there, so a start begins a new one, with the same role unless it's given another.
+ */
+function leftBehind(
+  sql: SqlStorage,
+  accountId: number,
+  body: Session.StartBody,
+): Session.Val | undefined {
+  const last = body.resume
+    ? SessionSql.selectLastRan(sql, accountId)
+    : undefined;
+  return last?.state === "ended" &&
+    Ending.endedOf(last.endedWhy, null, null, null)?.cause ===
+      "computer-removed"
+    ? last
+    : undefined;
+}
+
+/**
  * POST /session: start the agent's session (`fresh`: renew its live one, in the same folder on the
  * same runner; `resume`: resume its last stopped session's conversation, on that runner, if it
  * can). Recorded here as starting, and answered then (202), with what's still `pending`: its role's
@@ -1383,7 +1408,8 @@ async function startAs(
   const self = context.entity.accountId;
   const held = body.fresh
     ? SessionSql.selectLive(context.sql, self)
-    : resumable(context.sql, self, body);
+    : (resumable(context.sql, self, body) ??
+      leftBehind(context.sql, self, body));
   const checked = body.role ?? held?.guide ?? null;
   // On someone's behalf there's no seal of theirs to ask on: the read from the queue, made as them,
   // is what says whether they may have it.
@@ -1423,7 +1449,9 @@ async function startAs(
       return await wakeHeld(access, live, by);
     }
     if (live !== undefined) throw busy();
-    resumes = resumable(sql, accountId, body);
+    // A last session whose computer was removed under it goes on with its role and goal elsewhere.
+    resumes =
+      resumable(sql, accountId, body) ?? leftBehind(sql, accountId, body);
   } else resumes = resumable(sql, accountId, body);
   // Asked of the owner whether a runner is named or not: a computer takes only those its list allows,
   // a resumed or renewed session's included. One named, by its id or its name, is asked for as named:
@@ -5000,6 +5028,32 @@ async function machineLimited(
 interface Fold {
   readonly incident: string;
   readonly many: string;
+  /** The same without how many, for a phone, where the number can't go on counting. */
+  readonly uncounted?: string;
+}
+
+/** The line an end shares with the others of its incident, or undefined: it's told on its own. */
+function foldOf(
+  moment: Moment,
+  incident: string | undefined,
+): Fold | undefined {
+  if (incident === undefined) return undefined;
+  // A computer taken off githost ended everything on it, what was still starting too.
+  if (
+    Ending.momentEnding({ ...moment, by: null })?.cause === "computer-removed"
+  )
+    return {
+      incident,
+      many: "{n} of your agents ended: their computer was removed",
+      uncounted: "Some of your agents ended: their computer was removed",
+    };
+  // One runner's report that ended several sessions at once.
+  return moment.why === "runner-lost"
+    ? {
+        incident,
+        many: "{n} of your agents stopped at once, without being asked: githost couldn't keep them running",
+      }
+    : undefined;
 }
 
 /** The page a folded line opens: the person's agents, where each one's state is. */
@@ -5163,7 +5217,13 @@ async function deliverAbout(
                 id: fold.incident,
                 title,
                 url,
-                many: { title: fold.many, url: AGENTS_PAGE },
+                many: {
+                  title: fold.many,
+                  url: AGENTS_PAGE,
+                  ...(fold.uncounted === undefined
+                    ? {}
+                    : { uncounted: fold.uncounted }),
+                },
               },
         // A failure is ready for the person who answers for it; being back at work, or waiting on
         // a limit it carries on from by itself, is only for their information (program#393).
@@ -5786,6 +5846,13 @@ async function sessionMoved(
     if (after?.state === "ended") {
       TranscriptOps.scheduleAfterChange(context);
       endGrant(context, now);
+      // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
+      // stop's does, so nothing goes on in its name for the minute a seal is cached.
+      if (
+        Ending.endedOf(after.endedWhy, null, null, null)?.cause ===
+        "computer-removed"
+      )
+        AgentsOps.bumpGrantVersion(context, now);
     }
     return after;
   });
@@ -5812,13 +5879,7 @@ async function sessionMoved(
       failure(context, context.entity, moment),
       "ended",
       now,
-      // One runner's report that ended several sessions at once: their maker hears one line.
-      moment.why === "runner-lost" && body.incident !== undefined
-        ? {
-            incident: body.incident,
-            many: "{n} of your agents stopped at once, without being asked: githost couldn't keep them running",
-          }
-        : undefined,
+      foldOf(moment, body.incident ?? undefined),
     );
   if (
     moment !== undefined &&

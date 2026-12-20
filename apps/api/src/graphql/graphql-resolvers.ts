@@ -7,6 +7,7 @@
 import { ASSOCIATION } from "@githost/github-shapes/issues";
 import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
+import { patternName, ruleCount, rulesetId } from "@githost/rest/branches";
 import { accountLogin } from "@githost/rest/search-query";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import {
@@ -1096,6 +1097,22 @@ class RepositoryNode {
     const r = this.opened();
     const v = await this.ctx.data.release(r, { kind: "latest" });
     return v === null ? null : releaseNodeOf(this.ctx, r, v, true);
+  }
+  /** Its rulesets, one a protected pattern, as REST lists them (`rulesetList`). */
+  async rulesets(a: PageArgs) {
+    const r = this.opened();
+    const rules = await this.ctx.data.rulesets(r);
+    return sliceConnection(
+      rules.map((v) => ({
+        databaseId: rulesetId(r.dir.id, v),
+        name: patternName(v.pattern),
+        target: "BRANCH",
+        enforcement: "ACTIVE",
+        source: this,
+        rules: { totalCount: ruleCount(v) },
+      })),
+      a,
+    );
   }
   /** The repository's milestones in `states` (both when none or both): a page (`milestoneList`). */
   async milestones(a: MilestonesArgs) {

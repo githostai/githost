@@ -199,7 +199,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
        No wrapping: a phone keeps the icon, words and count on one line. */
     padding-block: max(var(--space-2), calc((2.5rem - 1lh) / 2));
   }
-  .job-log summary > :global(.state-icon) { align-self: center; } /* a box among words: centered on them */
+  .job-log summary > :global(.state-icon) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a state icon centered on its words) */
   /* A chevron says the row opens (GitHub's job view has one): the system's disclosure chevron
      (components.css "Disclosure"), right when closed, down when open. A flex item here, so it sits
      on the words' baseline and drops to put its middle on their x-height's, as it does inline. */

@@ -92,11 +92,26 @@ async function getProvenance(
 function searched(
   call: RestCall,
   origin: string,
-  body: Readonly<Record<string, unknown>>,
-  what: "code" | "commits" | "meta",
+  body: Search.MetaBody,
+  what: "code" | "commits" | "meta" | "ranked",
   q: string,
 ): Response {
   const p = call.url.searchParams;
+  const next = body[Search.NEXT];
+  if (next !== undefined) {
+    // Issue search in its own order: the next page is the number naming where it resumes.
+    const at = (page: string | undefined): string => {
+      const u = new URL(call.url.pathname + call.url.search, origin);
+      if (page === undefined) u.searchParams.delete("page");
+      else u.searchParams.set("page", page);
+      return "<" + u.href + ">";
+    };
+    const link = [
+      ...(next === null ? [] : [at(next) + '; rel="next"']),
+      at(undefined) + '; rel="first"',
+    ].join(", ");
+    return json(body, 200, { link });
+  }
   const given = (k: string, def: number): number => {
     const v = p.get(k);
     return v === null || v === "" ? def : Number(v);
@@ -229,7 +244,7 @@ async function searchRepositories(call: RestCall): Promise<Response> {
     call,
     deps.origin,
     await Search.searchRepositories(deps, query),
-    "meta",
+    Search.rankedOrder(query) ? "ranked" : "meta",
     query.q,
   );
 }

@@ -401,7 +401,7 @@ async function main(): Promise<void> {
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),
   ) as Record<string, unknown>;
-  Object.assign(cfg, {
+  const ours = {
     claude: fake,
     helper: "tcp:127.0.0.1:0",
     tick_secs: 1,
@@ -410,7 +410,8 @@ async function main(): Promise<void> {
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
     permission_mode: "auto",
-  });
+  };
+  Object.assign(cfg, ours);
   writeFileSync(join(home, "config.json"), JSON.stringify(cfg, null, 2));
   const runners = await ok<{ runners: Runner[] }>(
     "GET",
@@ -1234,6 +1235,134 @@ async function main(): Promise<void> {
       must(
         twice.status === 2 && twice.stderr.includes("nothing to leave"),
         `leave again: ${String(twice.status)} ${twice.stderr}`,
+      );
+    },
+  );
+
+  // The other way off: the person removes the computer on githost while an agent is at work there. The
+  // same folder joins again as a new computer, githostd having taken its own things off it.
+  await check(
+    "removed on githost while an agent works: its session ends there at once, no push of its lands, and githost-runner stops it here by itself",
+    async () => {
+      const again = await joinComputer(BASE, {
+        session: webSession,
+        name: `again-${R}`,
+        capacity: 2,
+      });
+      writeRunnerHome(home, {
+        host: BASE,
+        token: again.token,
+        account: again.account,
+        capacity: 2,
+      });
+      writeFileSync(
+        join(home, "config.json"),
+        JSON.stringify(
+          {
+            ...(JSON.parse(
+              readFileSync(join(home, "config.json"), "utf8"),
+            ) as Record<string, unknown>),
+            ...ours,
+          },
+          null,
+          2,
+        ),
+      );
+      const { runners: now } = await ok<{
+        runners: (Runner & { name: string })[];
+      }>("GET", "/api/v3/user/runners", person.token);
+      const rejoined = must1(
+        now.find((x) => x.name === `again-${R}`),
+        "the computer that joined again isn't listed",
+      );
+      // At work until it's told to go on, then it pushes, as an agent in the middle of its turn would.
+      const inFolder = (name: string): string | undefined => {
+        try {
+          return readFileSync(join(secondFolder, name), "utf8").trim();
+        } catch {
+          return undefined;
+        }
+      };
+      writeFileSync(
+        join(secondFolder, ".fake-claude.json"),
+        JSON.stringify({
+          sh: [
+            `echo $PPID > claude.pid`,
+            `cd ${dir} && git checkout -qB second && echo late > late.txt && git add late.txt && git commit -qm late`,
+            `touch ready; n=0; while [ ! -f go ] && [ $n -lt 600 ]; do sleep 0.2; n=$((n+1)); done`,
+            `cd ${dir} && { git push origin second > ../push.out 2>&1; echo $? > ../push.code; }`,
+          ],
+          leave: ["sleep", "600"],
+          idleMs: 600_000,
+        }),
+      );
+      const proc = startGithostd();
+      current = proc;
+      const s = await ok<Session>("POST", secondPath, person.token, {
+        runner: rejoined.id,
+        repos: [repo.full_name],
+        message: "Push when you're told to.",
+      });
+      await until("at work", 120, async () => inFolder("ready"));
+      const pid = Number(inFolder("claude.pid"));
+      const alive = (): boolean => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      must(pid > 0 && alive(), `the agent's process: ${String(pid)}`);
+
+      const at = Date.now();
+      await ok("DELETE", `/api/v3/user/runners/${rejoined.id}`, person.token);
+      type Ended = Session & {
+        ending: { cause: string; why: string } | null;
+      };
+      const ended = await until(
+        "its session ended on githost",
+        30,
+        async () => {
+          const all = await ok<{ sessions: Ended[] }>(
+            "GET",
+            secondPath,
+            person.token,
+          );
+          const mine = all.sessions.find((x) => x.id === s.id);
+          return mine?.state === "ended" ? mine : undefined;
+        },
+      );
+      console.log(`    ended on githost ${String(Date.now() - at)} ms after`);
+      must(
+        ended.ending?.cause === "computer-removed" &&
+          ended.ending.why === "its computer was removed",
+        `its ending: ${JSON.stringify(ended.ending)}`,
+      );
+      // It's told to push. githost-runner may stop it before it tries, and a push it tries is refused.
+      writeFileSync(join(secondFolder, "go"), "");
+      // githost refuses the computer's credential from then on, so githost-runner stops the agent
+      // itself, keeps its folder, and goes: it exits cleanly, so its service doesn't start it again.
+      await until("its process gone", 90, async () =>
+        alive() ? undefined : true,
+      );
+      console.log(`    stopped here ${String(Date.now() - at)} ms after`);
+      const pushed = inFolder("push.code");
+      console.log(
+        `    its push: ${pushed === undefined ? "stopped before it ended" : `exit ${pushed}`}`,
+      );
+      must(
+        pushed !== "0" &&
+          git(tmp, "ls-remote", authed(url, owner), "refs/heads/second") === "",
+        `its push after the removal: ${String(inFolder("push.out"))}`,
+      );
+      const exited = await until("githost-runner gone", 30, async () =>
+        proc.exitCode === null ? undefined : proc.exitCode,
+      );
+      must(exited === 0, `githost-runner's exit: ${String(exited)}`);
+      must(
+        inFolder(join(dir, "late.txt")) === "late",
+        "its folder wasn't kept",
       );
     },
   );

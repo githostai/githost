@@ -83,8 +83,16 @@ interface Subject {
   /**
    * An account notice that folds (it has an `id`): its title once it counts more than one actor,
    * with `{n}` for how many ("{n} of your agents stopped at once"), and the page for them all.
+   * `uncounted`: the same without the number, for a push, which is sent once and can't count on as
+   * the line does.
    */
-  readonly many?: { readonly title: string; readonly url: string } | undefined;
+  readonly many?:
+    | {
+        readonly title: string;
+        readonly url: string;
+        readonly uncounted?: string | undefined;
+      }
+    | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
