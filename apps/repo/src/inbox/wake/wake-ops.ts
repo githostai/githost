@@ -1,4 +1,4 @@
-// Waking an agent whose session isn't listening (the gateway's events/wake.ts; MECHANISMS.md §6,
+// Waking an agent whose session isn't listening (the gateway's events/wake.ts; docs/contributing/events.md,
 // "How delivery costs nothing while idle"). The rule:
 //
 //   while a settled line ready for the agent (a reason github-shapes' READY_FOR_YOU names, or a

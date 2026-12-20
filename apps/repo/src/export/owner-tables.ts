@@ -58,6 +58,18 @@ const TENANT_TABLES: OwnerTables = {
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
     status: "_statuses/tables/<owner>.jsonl: every status, whole",
+    issue_types:
+      "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
+    usage_caps:
+      "accounts.jsonl: how many repositories a site administrator let the account own, with its other caps, from its Account",
+    place_limits:
+      "accounts.jsonl: how many jobs and agents' sessions a site administrator let the account run at once",
+    machine_limit:
+      "accounts.jsonl: the most a site administrator let the account's cloud machines cost a month",
+    invitations:
+      "accounts.jsonl and each repository's grants.json: the invitations nobody had answered, to the organization and to its repositories, until each would have lapsed",
+    agent_made_repos:
+      "each repository's grants.json: the agents that made it, which may reach it beyond what their grants name",
     agent_grants:
       "accounts.jsonl: each agent's grant and the stop that stands on it, from its own Account, which tells this home both again as the restore makes it; the rest says what tokens and runs from before may still do, and nothing from before comes back",
   },
@@ -67,31 +79,20 @@ const TENANT_TABLES: OwnerTables = {
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
       "when each agent's sessions started, waited, failed and ended, and why",
-    // What an organization set up.
-    issue_types:
-      "the organization's own issue types: its issues carry them by id, so a restored issue's type is lost with them",
-    invitations:
-      "invitations not yet accepted, to the organization and to its repositories: each has to be made again",
     ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
-    agent_made_repos:
-      "which repositories an agent made, and so may reach beyond the ones its grant names",
     agent_all:
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",
     withdrawals:
       "which repositories were taken from which agents, and when, until the rows of the agents below them are deleted: a backup taken meanwhile carries those rows",
-    usage_caps:
-      "the number of repositories a site administrator let the account own",
-    place_limits:
-      "how many jobs and agents' sessions a site administrator let the account run at once",
-    machine_limit:
-      "the most a site administrator let the account's cloud machines cost a month",
   },
   leftOut: {
     ...INTERNAL,
     ...AUDIT.leftOut,
     actor_queue:
       "the actor queue: work in flight; a restore must not run the source's messages",
+    mark_clock:
+      "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
     tenant:
       "which account this object is: the target's is made with the account",
 
@@ -99,7 +100,6 @@ const TENANT_TABLES: OwnerTables = {
     repos:
       "a copy of the directory's: made again as each repository is restored",
     repo_counts: "derived: how many repositories there are",
-    archived_backfill: "work in flight: a backfill's place",
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
@@ -126,6 +126,7 @@ const TENANT_TABLES: OwnerTables = {
     review_labels: "derived, with reviews",
     review_queue: "derived, with reviews",
     repo_labels: "derived, with reviews",
+    repo_milestones: "derived, with reviews",
     facts_out: "facts in flight to the directory",
     refused_replay:
       "which code this object last woke with, and a replay's place: the target's starts its own",
@@ -230,6 +231,8 @@ const PROJECT_TABLES: OwnerTables = {
       "each open item's column in each field, made again from its items and values",
     open_value_counts: "how many open items each column holds, made again",
     open_fields: "how far the making of open_values is",
+    stale_options:
+      "which multi-select fields' values are still losing a removed option",
     audit_send: "how the sending of audit entries to other Tenants is going",
     exports: "the export's own: the one open",
     export_pins: "the export's own, for a repository's packs",

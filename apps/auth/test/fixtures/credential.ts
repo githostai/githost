@@ -1,5 +1,6 @@
 // The credential aspect's contract fixtures: verify, sign-in, sessions and tokens.
 
+import type * as Agents from "../../src/agents/agents.ts";
 import type * as Credential from "../../src/credential/credential.ts";
 import type * as Rate from "@githost/lib/ratelimit";
 import { ACCOUNTS, credential, type Fixture } from "./fixture.ts";
@@ -76,11 +77,28 @@ const CREDENTIAL_FIXTURES = {
       purpose: "member-left",
       for: "person",
     },
-    body: { memberId: ACCOUNTS.person },
+    body: { memberId: ACCOUNTS.person, at: 1_000 },
     status: 204,
     answer: null,
     match: [],
-  } satisfies Fixture<{ readonly memberId: number }, null>,
+  } satisfies Fixture<Agents.MemberLeftBody, null>,
+  theTokensAFormerOwnerMadeEnd: {
+    name: "the tokens a former owner made for an org's agent end",
+    method: "POST",
+    route: "/tokens/owner-demoted",
+    path: "/tokens/owner-demoted",
+    account: "agent",
+    caller: {
+      kind: "service",
+      iss: "auth",
+      purpose: "member-left",
+      for: "person",
+    },
+    body: { memberId: ACCOUNTS.person, at: 1_000 },
+    status: 204,
+    answer: null,
+    match: [],
+  } satisfies Fixture<Agents.MemberLeftBody, null>,
   gitVerifiesAPersonalTokenThroughAuthService: {
     name: "git verifies a personal token through AuthService: the tail's account seals it",
     method: "POST",
@@ -453,10 +471,10 @@ const CREDENTIAL_FIXTURES = {
     path: "/credential/leaked",
     account: "person",
     caller: { kind: "service", iss: "repo", purpose: "leaked", for: "person" },
-    body: { hashes: ["0".repeat(64)], where: "in a test" },
+    body: { hashes: ["0".repeat(64)], where: "in a test", kept: true },
     status: 200,
-    answer: { revoked: [], unknown: 1 },
-    match: ["revoked", "unknown"],
+    answer: { revoked: [], unknown: 1, computers: [] },
+    match: ["revoked", "unknown", "computers"],
   } satisfies Fixture<Credential.LeakedBody, Credential.LeakedResult>,
   repoEndsLeakedCredentialsThroughAuthService: {
     name: "repo ends leaked credentials through AuthService, at the account its claim is for",
@@ -465,10 +483,10 @@ const CREDENTIAL_FIXTURES = {
     path: "/service/credential/leaked",
     account: null,
     caller: { kind: "service", iss: "repo", purpose: "leaked", for: "person" },
-    body: { hashes: ["0".repeat(64)], where: "in a test" },
+    body: { hashes: ["0".repeat(64)], where: "in a test", kept: true },
     status: 200,
-    answer: { revoked: [], unknown: 1 },
-    match: ["revoked", "unknown"],
+    answer: { revoked: [], unknown: 1, computers: [] },
+    match: ["revoked", "unknown", "computers"],
   } satisfies Fixture<Credential.LeakedBody, Credential.LeakedResult>,
   noSuchApp: {
     name: "api asks for an app id no token has (githost#112)",

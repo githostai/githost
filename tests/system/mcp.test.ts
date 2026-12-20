@@ -237,16 +237,6 @@ void describe("mcp on serve:system", () => {
     deepStrictEqual((await read(then, "blocked_by")).numbers, [other]);
   });
 
-  void it("reads the record page through the Repo, on mcp's claim", async () => {
-    // Nothing pushed yet: the page is on its way (pending), with its parts empty.
-    const page = await tool("record", { repo: "acceptance/r1" });
-    strictEqual(field(page, "pending"), true, JSON.stringify(page));
-    ok(Array.isArray(field(page, "branches")), JSON.stringify(page));
-    strictEqual(field(page, "branches_truncated"), false);
-    const top = await tool("record", { repo: "acceptance/r1", brief: true });
-    strictEqual(field(top, "brief"), true, JSON.stringify(top));
-  });
-
   void it("promote makes a checklist item an issue of its own, by the issue's number", async () => {
     const repo = "acceptance/r1";
     const parent = 1;

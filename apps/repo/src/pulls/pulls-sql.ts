@@ -14,6 +14,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
+import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -27,6 +28,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
   { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
+  { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -801,7 +803,7 @@ function clearHeadKept(sql: SqlStorage, number: number): void {
  * The first pull after `after` (by number) whose head repository `headRepoId` was deleted, and whose
  * commits weren't let go of: the next a base adopts a head for (forks/adopt). Merged ones too: a
  * squash or rebase never brought the head's own commits here, and refs/pull/<n>/head keeps them,
- * as GitHub does. One indexed read.
+ * as GitHub does. One row of pulls_gone_head, however many pull requests the head had here.
  */
 function selectGoneHeadedIn(
   sql: SqlStorage,
@@ -1724,63 +1726,28 @@ function updateReview(
     .toArray();
 }
 
-/**
- * Who spoke last on a pull, other than its author: the latest review or review comment time, and
- * the latest of the author's own, in this aspect's tables. Turn-taking reads these with the issue
- * part's comments (IssuesSql.selectLastCommentAt), in PullsOps.waitingOn.
- */
-function selectLastSpoke(
-  sql: SqlStorage,
-  number: number,
-  author: Repo.AccountId,
-  others: boolean,
-  before: number,
-): number {
-  const op = others ? "<>" : "=";
-  return (
-    sql
-      .exec<{ at: number | null }>(
-        "SELECT MAX(at) AS at FROM (" +
-          "SELECT created_at AS at FROM review_comments WHERE number = ? AND deleted_at IS NULL AND author_id " +
-          op +
-          " ? " +
-          "UNION ALL SELECT submitted_at FROM reviews WHERE number = ? AND author_id " +
-          op +
-          " ?) WHERE at <= ?",
-        number,
-        author,
-        number,
-        author,
-        before,
-      )
-      .one().at ?? 0
-  );
+/** One review or live review comment on a pull: who, and when. */
+interface Spoke {
+  readonly authorId: Repo.AccountId;
+  readonly at: number;
 }
 
-/** The reviewers who spoke in (since, until]: the round the author answered. */
-function selectSpeakers(
-  sql: SqlStorage,
-  number: number,
-  author: Repo.AccountId,
-  since: number,
-  until: number,
-): number[] {
+/**
+ * Every review and live review comment on a pull, who and when, in one read. Turn-taking
+ * (PullsOps.waitingOn, PullsOps.turnAt) asks several questions of these (who spoke last other than
+ * the author, the author's latest before that, who spoke in a round) and answers them all from this
+ * one list, so an act reads the pull's conversation once, not once a question. It grows with the
+ * conversation, a row a comment: nothing caps a pull's comments (#220).
+ */
+function selectSpoken(sql: SqlStorage, number: number): Spoke[] {
   return sql
-    .exec<{ accountId: number }>(
-      "SELECT author_id AS accountId FROM review_comments WHERE number = ? AND deleted_at IS NULL AND author_id <> ? AND created_at > ? AND created_at <= ? " +
-        "UNION SELECT author_id FROM reviews WHERE number = ? AND author_id <> ? AND submitted_at > ? AND submitted_at <= ? " +
-        "ORDER BY accountId",
+    .exec<{ authorId: number; at: number }>(
+      "SELECT author_id AS authorId, created_at AS at FROM review_comments WHERE number = ? AND deleted_at IS NULL " +
+        "UNION ALL SELECT author_id, submitted_at FROM reviews WHERE number = ?",
       number,
-      author,
-      since,
-      until,
       number,
-      author,
-      since,
-      until,
     )
-    .toArray()
-    .map((r) => r.accountId);
+    .toArray();
 }
 
 // ---- review comments and threads ----
@@ -2594,6 +2561,7 @@ export type {
   ReviewInsert,
   ReviewCommentInsert,
   Reviewers,
+  Spoke,
 };
 /** Whether a pull request's head or merge is `oid`: what its page shows (pulls_head_oid, pulls_merged_oid). */
 function selectShows(sql: SqlStorage, oid: string): boolean {
@@ -2967,8 +2935,7 @@ export {
   selectHeadAct,
   selectRevisionOf,
   updateReview,
-  selectLastSpoke,
-  selectSpeakers,
+  selectSpoken,
   selectAnswerable,
   insertReviewComment,
   selectReviewCommentRow,

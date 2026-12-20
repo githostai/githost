@@ -21,6 +21,7 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
+import { restingSince } from "../../../../lib/account/agent-state";
 import { overflowWords } from "../../../../lib/where";
 import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
@@ -137,7 +138,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <p class="ss-up"><a href={sessionsPath(name)}>Sessions</a></p>
       <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
-      <p class="ss-facts ink-links">
+      <p class="facts-line ss-facts ink-links">
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
           <>
@@ -206,7 +207,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a> : ranOn(s, null)}</dd>
+        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>Renewed from</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -225,11 +226,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             ? <>This conversation began before {short} answered to you, so you can't read it. {canAct && s.state !== "stopping" ? <>To read what it does from now on, <a href={sessionsPath(name, { confirm: "renew" })}>renew it</a>. That stops what it's doing, and it starts again in the same folder, without its memory of this conversation.</> : <>Its next session may go on with this one. Renewing that one lets you read what it does from then on, and it starts again without its memory of this conversation.</>}</>
             : <>Only {short} and those above it can read this conversation.</>}
         </p>
-      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : state} waking={woken === "waking"} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
+      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
     </section>
 
     {confirmDelete ? (
-      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete for good" cancel={here}>
+      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete this transcript" cancel={here}>
         The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.
       </Confirm>
     ) : canDelete && (
@@ -254,11 +255,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .ss-goal { margin: 0; max-inline-size: var(--measure); font-size: var(--text-body); line-height: var(--lh-body); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .ss-facts { margin: var(--space-pair) 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ss-facts { margin: var(--space-pair) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-facts a { color: var(--fg-default); }
-  /* A dot after each fact that another follows, so a wrapped line ends with one and never starts
-     with one. Drawn, not said: screen readers hear the facts. */
-  .ss-fact:has(~ .ss-fact)::after { content: "·" / ""; margin-inline-start: var(--space-inline); color: var(--fg-subtle); }
   .ss-out { color: var(--fg-attention); }
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }

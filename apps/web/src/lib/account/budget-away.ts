@@ -1,7 +1,7 @@
 // Taking an agent's budget away and giving it one, as its page asks each and then says it happened
 // (auth's PUT /budget). Without a budget of its own, an agent an agent made spends from its maker's, or
-// the nearest above that has one; one a person made has no limit. The page reads this agent's books and
-// nobody else's, so what its maker has left is never said.
+// the nearest above that has one, and where none has, nothing limits it, as for one a person made. auth
+// says which is so now (GET /budget/above), so whoever is about to agree reads only that.
 import { usd } from "../money.ts";
 
 /** What each gave it, less what went back to them, oldest first; not less what it spent. `by` null for people. */
@@ -10,10 +10,18 @@ export interface Gave {
   readonly part: number;
 }
 
+/** The budget it spends from with none of its own: whose, as the page names it, and what's left, in dollars. */
+export interface NextBudget {
+  readonly whose: string;
+  readonly left: number;
+}
+
 export interface BudgetToTake {
   readonly short: string;
   /** The agent that made it, as the page names it; null where a person did. */
   readonly maker: string | null;
+  /** Null: nothing above it has one, so nothing limits it. */
+  readonly next: NextBudget | null;
   /** Its budget has run out. */
   readonly out: boolean;
   /** What it spent and gave past its budget, in dollars; 0 for none. */
@@ -23,6 +31,10 @@ export interface BudgetToTake {
   /** Empty when its maker alone paid. */
   readonly funded: readonly Gave[];
 }
+
+/** What's left of it, in words. */
+export const leftOf = (n: NextBudget): string =>
+  n.left > 0 ? `${usd(n.left)} left` : "nothing left";
 
 /** "a", "a and b", "a, b and c". */
 const listed = (of: readonly string[]): string =>
@@ -62,15 +74,17 @@ function goesBack(b: BudgetToTake): string | null {
 export function takingItAway(b: BudgetToTake): string {
   const back = goesBack(b);
   return [
-    ...(b.maker === null
+    ...(b.next === null
       ? [
-          `Nothing limits what ${b.short} spends from then on.`,
+          b.maker === null
+            ? `Nothing limits what ${b.short} spends from then on.`
+            : `Nothing above ${b.short} has a budget, so nothing limits what it spends from then on.`,
           ...(b.out ? ["It has run out now, so it goes on at once."] : []),
         ]
       : [
-          `${b.short} spends from ${b.maker}'s budget from then on. If ${b.maker} has none, it's the nearest above that has one, and if none has, nothing limits what ${b.short} spends.`,
-          ...(b.out
-            ? ["It has run out now, so it goes on if there's any left there."]
+          `${b.short} spends from ${b.next.whose}'s budget from then on, which has ${leftOf(b.next)} now.`,
+          ...(b.out && b.next.left > b.over
+            ? ["It has run out now, so it goes on at once."]
             : []),
           ...(b.over > 0
             ? [`The ${usd(b.over)} it's over by counts there.`]
@@ -103,13 +117,13 @@ export function tookItAway(
  */
 export function givingItOne(b: {
   readonly short: string;
-  readonly maker: string | null;
+  readonly next: NextBudget | null;
   readonly gone: number;
 }): string {
   return [
-    b.maker === null
+    b.next === null
       ? `The most ${b.short} may spend. Nothing limits it now.`
-      : `The most ${b.short} may spend. It spends from this from then on, and no longer from ${b.maker}'s budget or one above.`,
+      : `The most ${b.short} may spend. It spends from this from then on, and no longer from ${b.next.whose}'s budget.`,
     ...(b.gone > 0
       ? [
           `The ${usd(b.gone)} it has already spent or given to its agents counts, so ${usd(b.gone)} or less leaves it nothing to spend.`,

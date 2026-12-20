@@ -1,4 +1,4 @@
-// What a statement's plan says it does without an index (MECHANISMS.md rule 4: every read is indexed
+// What a statement's plan says it does without an index (the wiki's What-githost-may-cost, rule 4: every read is indexed
 // and paged, and an ORDER BY comes from an index or is done in memory). The row meter asks SQLite for
 // each statement's plan (`EXPLAIN QUERY PLAN`, in the object, against its real schema) and reads its
 // detail lines here:

@@ -35,6 +35,9 @@ Its page shows the clone URL under **Clone**: `https://<host>/<you>/<repository>
 
 ## 3. Push to it
 
+To start without git, choose **Add a README** on the empty repository's page, and save it: that's its
+first commit. To push from your own computer instead:
+
 git signs in with your username and a token. Make one under **Settings › Tokens › Generate new
 token**: choose **Only these repositories**, name the repository, and give **Contents** **Read and
 write**. The token is shown once.

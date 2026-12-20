@@ -192,7 +192,7 @@ export function releaseForm(form: HTMLFormElement): void {
   const preview = async (by: HTMLButtonElement): Promise<void> => {
     const doc = await page(await post(by));
     take(doc, STATE, ".pt-box");
-    form.querySelector<HTMLElement>(".pt-tab[aria-pressed=true]")?.focus();
+    form.querySelector<HTMLElement>(".view-tab[aria-pressed=true]")?.focus();
   };
 
   const save = async (by: HTMLButtonElement): Promise<void> => {
@@ -312,7 +312,7 @@ export function releaseForm(form: HTMLFormElement): void {
           one(STATE).querySelector<HTMLElement>("[tabindex]")?.focus();
         } else
           form
-            .querySelector<HTMLElement>(".pt-tab[aria-pressed=true]")
+            .querySelector<HTMLElement>(".view-tab[aria-pressed=true]")
             ?.focus();
       });
   });

@@ -1,7 +1,8 @@
 ---
 // Where an organization's agents run, for its owners (its Settings tab): the same as your own (Settings →
-// Where agents run), on the org's Account (lib/account/runners.ts). Calls: the org (3), the
+// Runners), on the org's Account (lib/account/runners.ts). Calls: the org (3), the
 // list, whether this githost runs containers (1).
+import PageHeader from "../../../../../components/PageHeader.astro";
 import Flash from "../../../../../components/Flash.astro";
 import RunnerList from "../../../../../components/runners/RunnerList.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
@@ -30,22 +31,11 @@ const [{ runners, removed }, claude] = await Promise.all([runnersAndRemoved(serv
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Runners`} current="runners">
+  <PageHeader title="Runners">
+    <Fragment slot="description">{claude?.containers === true ? <>{o.login}’s agents run on githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on {o.login}’s own computers.</> : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</Fragment>
+  </PageHeader>
   <div class="stack-lg">
-    <div class="ro-head">
-      <div class="ro-title">
-        <h1 class="ro-h">Runners</h1>
-      </div>
-      <p class="ro-d">{claude?.containers === true ? <>On githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on computers of {o.login}’s.</> : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</p>
-    </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <RunnerList runners={runners} removed={removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose={o.login} />
   </div>
 </SettingsLayout>
-<style>
-  .ro-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
-  .ro-back a { color: var(--fg-muted); text-decoration: none; }
-  .ro-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .ro-title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); }
-  .ro-h { margin: 0; font-size: var(--text-lg); }
-  .ro-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-</style>

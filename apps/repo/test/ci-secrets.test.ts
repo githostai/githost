@@ -368,7 +368,7 @@ describe("Actions secrets (/ci/secrets)", () => {
     expect((await call(r, "PUT", "/ci/secrets/S1", OWNER, sealed)).status).toBe(
       204,
     );
-    // A value in clear is never taken, as GitHub never takes one (MECHANISMS.md §9).
+    // A value in clear is never taken, as GitHub never takes one (the wiki's How-an-agent-uses-a-key-it-never-sees).
     expect(
       (await call(r, "PUT", "/ci/secrets/S1", OWNER, { value: "w" })).status,
     ).toBe(422);

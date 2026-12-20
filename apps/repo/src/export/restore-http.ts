@@ -8,6 +8,7 @@
 // - `DELETE /export-restore/:id` → 204
 // - `POST /export-restore/:id/tables/:table` {columns, rows} → {staged}
 // - `POST /export-restore/:id/commit` → {rows}
+// - `POST /export-restore/:id/deleted` → 204: after the commit of one the backup has as deleted, deleted again
 // - `POST /export-restore/:id/keys/:part` {rows} → {restored, skipped, dropped}: before the commit (export-keys.ts)
 // - `POST /export-restore/:id/key` {path} → {key}: where a whole object goes
 // - `POST /export-restore/:id/segment` {path, accounts} → {key, accounts, ids, sourceRepo, targetRepo}:
@@ -118,6 +119,10 @@ async function routeRestore(
   const [arg, afterArg] = nextPathSegment(afterWhat);
   if (what === "commit" && isPathEnd(afterWhat) && method === "POST")
     return json(await RestoreOps.commit(access, id));
+  if (what === "deleted" && isPathEnd(afterWhat) && method === "POST") {
+    await RestoreOps.markDeleted(access, id);
+    return new Response(null, { status: 204 });
+  }
   if (
     what === "tables" &&
     arg !== undefined &&

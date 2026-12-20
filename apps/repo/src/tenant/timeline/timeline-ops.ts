@@ -8,7 +8,7 @@
 // owners), or for the agents one account made, whoever reads that account's. And the other end of a
 // conversation reads that conversation alone: `with` set to itself, messages only.
 //
-// Who reads the messages among them is narrower (MECHANISMS.md section 6; ViewsOps.wordsSince): the
+// Who reads the messages among them is narrower (docs/contributing/events.md; ViewsOps.wordsSince): the
 // agent itself, its person owner and its chain, with a full credential, and someone who came to be
 // above it later (adopting it, say) the messages from then on. An organization's owner
 // outside the chain reads the rest of the list, and of its messages only their own with the agent.

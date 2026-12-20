@@ -1,7 +1,7 @@
 ---
 /**
- * An empty repository's way to its first push, Home's first run in the same words: the URL to
- * clone, then for whoever can push, a token (git asks for a name and one) and the push; after the
+ * An empty repository's way to its first commit. For whoever can write, a README written here leads,
+ * since it needs nothing set up; then Home's first run in the same words: the URL to clone, for whoever can push, a token (git asks for a name and one) and the push; after the
  * steps, an agent as the other way in. A reader sees what's here to clone; an archived repository, only that it's empty
  * (writer is false there: lib/can.ts).
  *
@@ -14,7 +14,7 @@ import Steps from "../Steps.astro";
 import type { RepoDetail } from "../../lib/api";
 import { COPY } from "../../lib/brand-copy";
 import { viewerCan } from "../../lib/can";
-import { repoSettingsPath, settingsPath } from "../../lib/format";
+import { addFilePath, repoSettingsPath, settingsPath } from "../../lib/format";
 import { AGENT_WORDS, CLONE_AS_AGENT, SIGN_IN_AS_YOU } from "../../lib/start";
 interface Props {
   name: string;
@@ -23,12 +23,24 @@ interface Props {
 }
 const { name, repo, url } = Astro.props;
 const writer = viewerCan(repo, "contents:write");
+// A commit from the page makes the default branch, which is still unnamed only where there are no refs
+// at all. Where a rule guards a branch, the first commit may not be anyone's to make directly.
+const canStart = writer && repo.defaultBranch === null && repo.protected.length === 0;
 const admin = viewerCan(repo, "administration:write");
 ---
 <section class="sheet start" aria-labelledby="start-h">
   <h2 id="start-h">{COPY.emptyRepo.title}</h2>
   {/* Archived, nobody can push: it says it holds nothing, without telling anyone how to push. */}
   <p class="start-lede">{repo.archived ? "It was archived before anything was pushed, so it's empty and read-only." : COPY.emptyRepo.body}</p>
+  {canStart && (
+    <div class="start-way start-readme">
+      <div>
+        <h3>Start with a README</h3>
+        <p>Say what {repo.name} is for, here in your browser. It's the first commit, and there's nothing to set up.</p>
+      </div>
+      <Button href={addFilePath(name, "", "", "README.md")} variant="primary">Add a README</Button>
+    </div>
+  )}
   <CloneUrl id="start-clone" url={url} label="Clone" size="md" class="start-clone" />
   {writer && (<>
     <Steps>
@@ -41,7 +53,7 @@ const admin = viewerCan(repo, "administration:write");
         <CloneUrl id="start-push" url={`git push ${url} HEAD:main`} label="Push command" labelHidden copyLabel="Copy the push command" size="md" />
       </Step>
     </Steps>
-    <div class="start-or">
+    <div class="start-way">
       <div>
         <h3>Or have an agent push</h3>
         <p>{AGENT_WORDS} {admin ? <>Then add it under <a href={repoSettingsPath(name, "access")}>Collaborators</a>, as a writer.</> : <>Someone who administers {repo.name} adds it as a writer.</>} {CLONE_AS_AGENT} <a href="/docs/start/agent">Quickstart for agents</a></p>
@@ -55,9 +67,10 @@ const admin = viewerCan(repo, "administration:write");
   .start h2 { margin: 0; font-size: var(--text-lg); }
   .start-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .start :global(.start-clone) { margin: var(--space-inline) 0 var(--space-parts); max-width: 42rem; }
-  /* The other way in: under the steps' own line, at the sheet's edge, since it's none of them. */
-  .start-or { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
-  .start-or > div { flex: 1 1 18rem; min-width: 0; }
-  .start-or h3 { margin: 0 0 var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); }
-  .start-or p { max-width: 42rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  /* A way in beside the steps: at the sheet's edge, under a line, since it's none of them. */
+  .start-way { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .start-way > div { flex: 1 1 18rem; min-width: 0; }
+  .start-way h3 { margin: 0 0 var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); }
+  .start-way p { max-width: 42rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .start-readme { margin-top: var(--space-inline); padding-block: var(--gap-rows); border-bottom: 1px solid var(--border-muted); }
 </style>

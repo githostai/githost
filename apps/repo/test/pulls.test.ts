@@ -777,6 +777,57 @@ describe("pulls: reviews", () => {
     expect(out.back).toEqual({ kind: "author", accounts: [AGENT] });
   });
 
+  it("reads a pull's conversation once for when a turn happens and once for whose move it is, however long it is", async () => {
+    /** Rows a reply's turn and the waiting-on after it read, beside `said` line comments by a reviewer. */
+    const replyBeside = (said: number) =>
+      withCollab((access) => {
+        const { sql } = access.context;
+        const n = open(access).number;
+        for (let i = 0; i < said; i++)
+          PullsOps.commentOnLine(
+            access,
+            owner,
+            n,
+            { path: "a.ts", line: 1, body: "Why?" },
+            T0 + 1 + i,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counting = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...values: unknown[]) => {
+                  const cursor = target.exec(query, ...values);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, key, target),
+        });
+        const counted = {
+          ...access,
+          context: { ...access.context, sql: counting },
+        };
+        const at = PullsOps.turnAt(counted, n, T0 + 1);
+        IssuesOps.commentOn(
+          access,
+          agent,
+          { number: n, body: "Answered.", mentions: [] },
+          at,
+        );
+        PullsOps.refreshWaiting(counted, n);
+        return {
+          rows: cursors.reduce((sum, c) => sum + c.rowsRead, 0),
+          waiting: PullsSql.select(sql, 1001, n)?.waitingOn,
+        };
+      });
+    const few = await replyBeside(10);
+    const many = await replyBeside(210);
+    // The author answered the reviewer's round, so the turn is theirs again.
+    expect(few.waiting).toEqual({ kind: "reviewers", accounts: [OWNER] });
+    expect(many.waiting).toEqual(few.waiting);
+    // Two reads of the conversation, a row a comment each (it was six).
+    expect((many.rows - few.rows) / 200).toBeLessThan(2.5);
+  });
+
   it("says how an author stands when they rewrite their own words, and leaves it when someone else does", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -1614,6 +1665,47 @@ describe("pulls: threads and merging", () => {
     expect(out.fresh).toBe(true);
     expect(out.pull?.mergeable).toBe("conflicting");
     expect(out.pull?.waitingOn.kind).toBe("author");
+  });
+
+  it("writes the engine's facts once, with whose move they make it, and not again while they hold", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const { sql } = access.context;
+      const facts = {
+        head: B,
+        mergeable: "conflicting",
+        rebaseable: true,
+        commits: 1,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+      } as const;
+      const at = (): number | undefined =>
+        sql
+          .exec<{ version: number }>(
+            "SELECT version FROM pulls WHERE number = ?",
+            n,
+          )
+          .toArray()[0]?.version;
+      const versions = [at()];
+      for (const f of [
+        facts,
+        facts,
+        // Only its rebase differs, which no list shows.
+        { ...facts, rebaseable: false },
+        { ...facts, mergeable: "clean", rebaseable: false } as const,
+      ]) {
+        PullsOps.recordFacts(access, n, f, T0);
+        versions.push(at());
+      }
+      return {
+        moved: versions.slice(1).map((v, i) => (v ?? 0) - (versions[i] ?? 0)),
+        pull: PullsSql.select(sql, 1001, n),
+      };
+    });
+    expect(out.moved).toEqual([1, 0, 1, 1]);
+    expect(out.pull?.mergeable).toBe("clean");
+    expect(out.pull?.waitingOn.kind).toBe("reviewers");
   });
 });
 

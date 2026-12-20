@@ -71,8 +71,8 @@ What narrows someone's authority is never left undone. An agent's grant, revocat
 
 Once a deploy has fixed what refused one, apply it again, as a site administrator:
 
-- `GET /api/v3/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
-- `POST /api/v3/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
+- `GET /api/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
+- `POST /api/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
 
 A replayed event applies as of now, after what its stream delivered since. A grant older than the agent's changes nothing, and a state event (a name, a profile, a plan, a cap, a chain, a visibility, a repository's facts) that a newer one of its kind has replaced is refused `409 superseded`, so a replay never sets one back.
 
@@ -441,6 +441,13 @@ it can only save its work.
 `stopped` clears when an org owner adopts it, which lifts that stop, and the agents below it follow.
 An owner can also start it again without adopting it, but while its creator is outside the org it still
 can do nothing there. Its creator rejoining doesn't lift the stop.
+
+### When an owner becomes a member
+
+An owner may make tokens for any of the org's agents; a member gets only the first token of an agent
+they make. So when an owner is made a member, the tokens they made for the org's agents end, typically
+within seconds, except on agents they started, or that those agents made, which keep theirs. No agent
+stops. Owning the org again doesn't bring the ended tokens back.
 
 ### Adopting an agent
 

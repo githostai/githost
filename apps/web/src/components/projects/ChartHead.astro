@@ -1,0 +1,65 @@
+---
+/**
+ * A chart's heading on Insights: its name, what it draws in words, and for a saved one a writer's
+ * Rename and Delete, each opened by the URL (`rename=1`, `confirm=delete`).
+ *
+ * @example <ChartHead id="ic-title" chart={chart} subtitle={subtitle} here={here} writer={true} url={Astro.url} />
+ */
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import type { ChartVal } from "@githost/repo/projects";
+
+interface Props {
+  /** The heading's id, which names the chart. */
+  id: string;
+  chart: ChartVal;
+  subtitle: string;
+  here: string;
+  writer: boolean;
+  url: URL;
+}
+const { id, chart, subtitle, here, writer, url } = Astro.props;
+const edits = writer && chart.number > 0;
+const deleting = edits && url.searchParams.get("confirm") === "delete";
+const renaming = edits && url.searchParams.get("rename") === "1";
+const href = `${here}?chart=${String(chart.number)}`;
+---
+<div class="pjh">
+  <div class="pjh-titles">
+    <h2 id={id} class="pjh-title">{chart.name}</h2>
+    <p class="pjh-sub small muted">{subtitle}</p>
+  </div>
+  {edits && !renaming && !deleting && (
+    <div class="pjh-acts">
+      <Button size="sm" href={`${href}&rename=1`}>Rename</Button>
+      <Button size="sm" variant="outline-danger" href={`${href}&confirm=delete`}>Delete chart…</Button>
+    </div>
+  )}
+</div>
+
+{renaming && (
+  <form method="post" action={here} class="pjh-rename">
+    <input type="hidden" name="action" value="rename" />
+    <input type="hidden" name="chart" value={String(chart.number)} />
+    <label for="pjh-name">Chart name</label>
+    <input id="pjh-name" name="name" type="text" value={chart.name} required maxlength="256" autofocus />
+    <Button type="submit" variant="primary" size="sm">Rename</Button>
+    <Button size="sm" variant="invisible" href={href}>Cancel</Button>
+  </form>
+)}
+
+{deleting && (
+  <Confirm id="delete" title={`Delete ${chart.name}?`} action={here} value="delete" confirm={`Delete ${chart.name}`} cancel={href}>
+    The chart goes for everyone. The items it counts stay as they are.
+    <input slot="fields" type="hidden" name="chart" value={String(chart.number)} />
+  </Confirm>
+)}
+<style>
+  .pjh { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); flex-wrap: wrap; }
+  .pjh-title { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  .pjh-sub { margin: var(--space-pair) 0 0; overflow-wrap: anywhere; }
+  .pjh-acts { display: flex; gap: var(--space-inline); flex-wrap: wrap; }
+  .pjh-rename { display: flex; align-items: center; gap: var(--space-inline); flex-wrap: wrap; margin: 0; }
+  .pjh-rename label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .pjh-rename input[type="text"] { flex: 1 1 14rem; }
+</style>

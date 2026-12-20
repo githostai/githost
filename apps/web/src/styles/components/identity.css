@@ -89,7 +89,7 @@
   gap: 3px; /* spacing: parts of one drawn control */
   border-color: transparent;
   background: var(--bg-neutral);
-  color: var(--fg-agent); /* the kind's ink */
+  color: var(--fg-muted); /* a kind isn't a state: neutral, as every Label */
   font-weight: var(--fw-medium);
   border-radius: var(--radius-full);
 }
@@ -196,14 +196,6 @@
 }
 [data-scheme="dark"] .mark.critter .cr-night {
   display: block;
-}
-
-/* A profile's kind label (ProfileLayout) in its kind's ink. */
-.kind-agent {
-  color: var(--fg-agent);
-}
-.kind-user {
-  color: var(--fg-person);
 }
 
 /* Who `truncate`: one line that can shrink in a flex row, a long name ending in an ellipsis. */

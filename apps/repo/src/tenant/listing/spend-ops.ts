@@ -1,4 +1,4 @@
-// Home's spend (MECHANISMS.md "Home", read 2). Each agent's own running total arrives on its listing
+// Home's spend (the wiki's What-the-main-pages-read, read 2). Each agent's own running total arrives on its listing
 // row (account/spend's own). One listing/spend message adds what arrived since the last to the quarter
 // hour of the agent, each agent above it, and the team, once per row however many below it spent. It
 // runs at once for the team's first spend in a quarter hour, so a day's first shows straight away in

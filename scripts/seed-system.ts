@@ -143,11 +143,9 @@ function commit(
 ) {
   write(dir, files);
   git(dir, "add", "-A");
-  // An identity the host reads back as its account (apps/repo record-people.ts): a person's noreply
-  // address by login, an agent's `owner/name@agents.invalid`. ("owner+name@noreply" reads as no one.)
-  const email = who.name.includes("/")
-    ? `${who.name}@agents.invalid`
-    : `${who.name}@noreply.${new URL(BASE).hostname}`;
+  // An identity the host reads back as its account (packages/directory people.ts): its noreply address
+  // by login, an agent's `/` written as `.`.
+  const email = `${who.name.replace("/", ".")}@noreply.${new URL(BASE).hostname}`;
   execFileSync(GIT, ["commit", "-qm", msg], {
     cwd: dir,
     env: {
@@ -276,7 +274,7 @@ async function repo(name: string, writers: Who[], readers: Who[]) {
       );
   }
 }
-// Provenance (docs/api/record.md "Provenance"): ines leads the launch and runs planner, builder-7,
+// Provenance (docs/api/provenance.md "Provenance"): ines leads the launch and runs planner, builder-7,
 // scout and old-indexer (revoked mid-week), so their pushes read "builder-7 for ines". She's the
 // person the shots sign in as, a site administrator, and the one the questions ask. rhea, a
 // teammate, approves ines's agents' work (the author rule stops ines approving her own agents) and
@@ -1509,9 +1507,8 @@ await api(
   { event: "APPROVE", body: "Readable at 15 now. Merge it with the release." },
   ines.token,
 );
-// ---- orbit, the program's repository, over the week. Its .githost/config names its places, so it has a
-// Record home; its projects hold their plans, statuses, issues (files, with a schema in billing;
-// a question for a person is one too) and notebooks. The week's events come in their order, so the feeds read as the team's work.
+// ---- orbit, the program's repository, over the week: plans, statuses and notebooks as
+// ordinary files, in folders. The week's events come in their order, so the feeds read as the team's work.
 SHIFT = 0;
 const ORBIT_WRITERS = [
   planner,
@@ -1853,16 +1850,14 @@ const issueOf = (key: string) =>
   ).number;
 const launch = await makeProject();
 
-// A project's files are worked on its branch (project/geocoding, once scout starts it), which the
-// record reads ahead of main for that project; main gets them by pull request (10).
+// A project's files are worked on its branch (project/geocoding, once scout starts it); main gets
+// them by pull request (10).
 // 1. planner writes the plan and the status.
 orbit(
   planner,
   "main",
   "Start the orbit program: plan and status",
   {
-    ".githost/config":
-      "status: STATUS.md\nplan: PLAN.md\nbranch: project/{name}\n",
     "AGENTS.md":
       "# Working in orbit\n\nRead the plan, then the status, then your issues. Claim an issue by assigning yourself. Work on your project's branch (project/<name>); main is merged from them by pull request.\n\nAsk a person in an issue assigned to them and labeled question, not in a message.\n",
     "PLAN.md":

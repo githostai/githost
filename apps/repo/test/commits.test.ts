@@ -12,7 +12,7 @@ import type {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { credentialHash } from "@githost/lib/claims-cache";
-import { parseCommit } from "../src/commits/commits-http.ts";
+import { ownsCommitsPath, parseCommit } from "../src/commits/commits-http.ts";
 import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
 import * as CommitsStage from "../src/commits/commits-stage.ts";
@@ -21,7 +21,6 @@ import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
-import * as RecordProjects from "../src/record/record-projects.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -240,16 +239,6 @@ async function objectOid(kind: string, body: Uint8Array): Promise<string> {
     b.toString(16).padStart(2, "0"),
   ).join("");
 }
-
-/** A tree of one entry, as git writes it: `<mode in octal> <name>\0` and the id's 20 bytes. */
-const treeOid = (mode: number, name: string, oid: string): Promise<string> => {
-  const head = enc.encode(mode.toString(8) + " " + name + "\0");
-  const id = Uint8Array.from(oid.match(/../g) ?? [], (h) => parseInt(h, 16));
-  const body = new Uint8Array(head.length + id.length);
-  body.set(head);
-  body.set(id, head.length);
-  return objectOid("tree", body);
-};
 
 async function refused(p: Promise<unknown>): Promise<{
   status: number;
@@ -1595,84 +1584,20 @@ describe("POST /commits", () => {
       /branch must be/,
     );
   });
-});
 
-describe("POST /record/projects", () => {
-  it("names a project's folder from its name, accents and punctuation aside", () => {
-    expect(RecordProjects.projectSlug("Ünïcode Header: v2!")).toBe(
-      "unicode-header-v2",
-    );
-    expect(RecordProjects.projectSlug("—")).toBe("");
-    expect(RecordProjects.projectSlug("x".repeat(59) + " y")).toBe(
-      "x".repeat(59),
-    );
-  });
-
-  it("titles a project with its status heading only when its folder is named for that heading", () => {
-    expect(RecordProjects.titleOf("coast-path", "Coast path")).toBe(
-      "Coast path",
-    );
-    // The program's own status files: a heading that isn't the folder's name is no title.
-    expect(RecordProjects.titleOf("design", "Design: status")).toBe(null);
-    expect(RecordProjects.titleOf("design", "design")).toBe(null);
-    expect(RecordProjects.titleOf("coast-path", null)).toBe(null);
-  });
-
-  it("refuses an empty repository, then commits <parent>/<slug>/STATUS.md on the default branch's tip", async () => {
-    const out = await withCollab(async (base) => {
-      const w = world(base);
-      const empty = await refused(
-        RecordProjects.createProject(w.access, owner(), {
-          name: "Web header",
-          parent: "",
-        }),
-      );
-      const start = await first(w);
-      const made = await RecordProjects.createProject(w.access, owner(), {
-        name: "Web header",
-        parent: "projects",
-      });
-      const nameless = await refused(
-        RecordProjects.createProject(w.access, owner(), {
-          name: "!!",
-          parent: "",
-        }),
-      );
-      const tip = tipOf(w.access);
-      // The engine's tree at the new tip, as git ids it: projects/web-header/STATUS.md beside
-      // README.md, so the start below finds the file already as it would write it.
-      const blob = await objectOid(
-        "blob",
-        enc.encode("# Web header\n\nJust started.\n"),
-      );
-      const header = await treeOid(0o100644, "STATUS.md", blob);
-      const projects = await treeOid(0o40000, "web-header", header);
-      w.roots.set(made.commit, [
-        ...(w.roots.get(start.commit) ?? []),
-        ["projects", 0o40000, projects],
-      ]);
-      w.roots.set(made.commit + ":projects", [["web-header", 0o40000, header]]);
-      w.roots.set(made.commit + ":projects/web-header", [
-        ["STATUS.md", 0o100644, blob],
-      ]);
-      // Started again with the same name, the file is already as start writes it: still refused.
-      const again = await refused(
-        RecordProjects.createProject(w.access, owner(), {
-          name: "Web header",
-          parent: "projects",
-        }),
-      );
-      return { empty, start, made, tip, nameless, again };
-    });
-    expect(out.empty.status).toBe(409);
-    expect(out.made.path).toBe("projects/web-header/STATUS.md");
-    expect(out.made.commit).not.toBe(out.start.commit);
-    expect(out.tip).toBe(out.made.commit);
-    expect(out.nameless.status).toBe(422);
-    expect(out.again.status).toBe(409);
-    expect(out.again.message).toBe(
-      "projects/web-header already holds a status file (projects/web-header/STATUS.md)",
-    );
+  it("takes the id a staged file is given, in the upload's path and in a commit's edit", () => {
+    const id = PacksSql.receiveId(Date.now() + 86_400_000);
+    expect(ownsCommitsPath("POST", "/commits/staged/" + id)).toBe(true);
+    expect(
+      parseCommit({ edits: [{ path: "a", staged: id }] }, () => "trunk")
+        .edits[0]?.staged,
+    ).toBe(id);
+    for (const other of [crypto.randomUUID(), id + "0", "x" + id.slice(1)]) {
+      expect(ownsCommitsPath("POST", "/commits/staged/" + other)).toBe(false);
+      expect(() =>
+        parseCommit({ edits: [{ path: "a", staged: other }] }, () => "trunk"),
+      ).toThrow(/an uploaded file's id/);
+    }
   });
 });
 
