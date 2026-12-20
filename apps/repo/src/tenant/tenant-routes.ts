@@ -111,7 +111,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "POST",
     path: "/directory/repos/by-name",
-    whileStopped: true,
     accepts: [principal, service(["repo"], "resolve")],
     subrequests: 1,
     summary: "≤100 names to repositories, ranked for the principal.",
@@ -245,7 +244,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/mentioned",
-    whileStopped: true,
     accepts: [service(["api", "web"], "reach")],
     subrequests: 0,
     summary:

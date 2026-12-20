@@ -4,12 +4,15 @@
 // wait and no retry: a collaborator removed, a role lowered, a member leaving an organization, and
 // someone taken off a team; an approval whose giver can't write any more; and the event feed, read from a cursor held from before. The
 // many-repositories case is apps/repo/test/tenant-domain.test.ts's.
-import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { deepStrictEqual, ok, rejects, strictEqual } from "node:assert/strict";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
+import { promisify } from "node:util";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -216,6 +219,138 @@ void describe("access taken away holds on the next request", () => {
     deepStrictEqual(await reads(scout, DEN), READS);
     await did(ada, "DELETE", scoutAt);
     deepStrictEqual(await reads(scout, DEN), NOTHING);
+  });
+
+  // Every door that answers with what a repository holds is read first, so each is shown to hold it.
+  void it("an agent stopped: it saves its work to ended/ and reads nothing, until it's started again", async () => {
+    const mark = "stopmark" + randomBytes(8).toString("hex");
+    await did(ada, "PUT", scoutAt, { permission: "push" });
+    const issue = await did(ada, "POST", `/api/v3/repos/${DEN}/issues`, {
+      title: mark,
+      body: `${mark} for @${AGENT}`,
+    });
+    const graphql = async (
+      credential: string,
+      query: string,
+      variables: unknown,
+    ): Promise<unknown> => {
+      const answer = await did(credential, "POST", "/api/graphql", {
+        query,
+        variables,
+      });
+      strictEqual(field(answer, "errors"), undefined, JSON.stringify(answer));
+      return field(answer, "data");
+    };
+    // The agent's own Project, with the issue on it.
+    const viewer = await graphql(scout, "{ viewer { id } }", {});
+    const made = await graphql(
+      scout,
+      "mutation($o: ID!, $t: String!) { createProjectV2(input: { ownerId: $o, title: $t }) { projectV2 { id number } } }",
+      { o: field(viewer, "viewer", "id"), t: "Stops" },
+    );
+    const project = field(made, "createProjectV2", "projectV2");
+    await graphql(
+      scout,
+      "mutation($p: ID!, $c: ID!) { addProjectV2ItemById(input: { projectId: $p, contentId: $c }) { item { id } } }",
+      { p: field(project, "id"), c: field(issue, "node_id") },
+    );
+    const doors: readonly (readonly [string, string, unknown?])[] = [
+      ["GET", `/api/v3/repos/${DEN}/issues`],
+      ["GET", `/api/v3/search/issues?q=${mark}`],
+      ["GET", "/api/v3/issues?filter=all"],
+      ["GET", "/api/v3/notifications"],
+      [
+        "GET",
+        `/api/v3/users/${encodeURIComponent(AGENT)}/projectsV2/${String(field(project, "number"))}/items`,
+      ],
+      [
+        "POST",
+        "/api/graphql",
+        {
+          query: `{ repository(owner: "${OWNER}", name: "den") { issues(first: 5) { nodes { title } } } }`,
+        },
+      ],
+      [
+        "POST",
+        "/api/graphql",
+        {
+          query: `{ search(query: "${mark}", type: ISSUE, first: 5) { nodes { ... on Issue { title } } } }`,
+        },
+      ],
+    ];
+    const holding = async (): Promise<readonly string[]> => {
+      const out: string[] = [];
+      for (const [method, path, body] of doors) {
+        const res = await call(scout, method, path, body);
+        if ((await res.text()).includes(mark))
+          out.push(path + (body === undefined ? "" : JSON.stringify(body)));
+      }
+      return out;
+    };
+    const all = doors.map(
+      ([, path, body]) =>
+        path + (body === undefined ? "" : JSON.stringify(body)),
+    );
+    // What's told is delivered a moment after the issue is opened.
+    const until = Date.now() + 60_000;
+    let before = await holding();
+    while (before.length < all.length && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 500));
+      before = await holding();
+    }
+    deepStrictEqual(before, all);
+    deepStrictEqual(await reads(scout, DEN), READS);
+
+    const suspended = `/api/v3/users/${encodeURIComponent(AGENT)}/suspended`;
+    await did(ada, "PUT", suspended, { reason: "a test" });
+    deepStrictEqual(await holding(), []);
+    deepStrictEqual(await reads(scout, DEN), { api: 403, git: 403 });
+
+    // Its work is still saved, with the same token: one new ended/ branch, and nothing else.
+    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "stopped-"));
+    try {
+      const run = promisify(execFile);
+      const inDir = async (...args: string[]): Promise<void> => {
+        await run("git", args, {
+          cwd: dir,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        });
+      };
+      await inDir("init", "-q");
+      await writeFile(join(dir, "left.txt"), "not pushed\n");
+      await inDir("add", "left.txt");
+      await inDir(
+        "-c",
+        "user.name=scout",
+        "-c",
+        "user.email=scout@example.com",
+        "commit",
+        "-qm",
+        "left",
+      );
+      const url = `${base.replace("http://", `http://x:${scout}@`)}/${DEN}.git`;
+      const saved = `refs/heads/ended/${AGENT}/20261220T0400Z`;
+      await inDir("push", "-q", url, `HEAD:${saved}`);
+      strictEqual(
+        typeof field(
+          await did(
+            ada,
+            "GET",
+            `/api/v3/repos/${DEN}/git/ref/${saved.slice("refs/".length)}`,
+          ),
+          "object",
+          "sha",
+        ),
+        "string",
+      );
+      await rejects(inDir("push", "-q", url, "HEAD:refs/heads/other"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+
+    await did(ada, "DELETE", suspended);
+    deepStrictEqual(await holding(), all);
+    deepStrictEqual(await reads(scout, DEN), READS);
   });
 
   void it("a role lowered from write to read", async () => {

@@ -848,6 +848,7 @@ class TenantDomain extends DurableObject<Env> {
       keys,
       self: "repo",
       whileStopped,
+      stopEndsReads: true,
     });
     const { route, params } = matchRoute(
       TENANT_ROUTES,
