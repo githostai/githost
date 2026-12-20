@@ -95,6 +95,7 @@ So **any code that looks at a clone has to allow for one that isn't back yet.** 
 A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`). githostd reads the clone as data and runs none of its git configuration or hooks, since the agent could have written those.
 
 - **When githost says to wait, githostd waits and asks again,** for up to five minutes over the session's repositories. What it still can't push stays in the agent's folder.
+- **What githost won't take is kept as a bundle in the agent's folder,** under `.githost-kept`, so a person can fetch from it. That covers a repository the agent may only read: the clone is compared with what it last fetched, and one with nothing new in it is left alone.
 - **The agent's person is told when work couldn't be pushed,** and whether its folder was saved. When everything was pushed, a folder that couldn't be saved is only logged.
 - **A renewal checks budget, room and disk before it ends the old session.** githost counts it only when githostd says the old session ended. Otherwise the old one carries on as it was.
 
@@ -106,6 +107,7 @@ githostd reports when something changes, with a keepalive every few minutes. Mos
 - **The harness's own words never reach people.** They're part of the transcript, which few may read, while many may read why a session is asleep. githostd sends a fixed sentence for each cause, and `packages/lib/src/failed-turn.ts` drops anything else, since a runner is a program on somebody's computer.
 - **A session asleep is `waiting`, never failed,** even with its budget spent. Funding it carries it on.
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
+- **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open.
 
@@ -123,8 +125,8 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 ## What's missing
 
-- **A computer takes agents, not workflow jobs.** Every CI job runs in githost's own containers.
-- **A start nobody takes is looked at again after 15 minutes** (`jobs/untaken-actor.ts`). It isn't offered to another of the person's computers.
+- **A computer takes agents, not workflow jobs.** Every CI job runs in githost's own containers. [#463](https://githost.ai/githost/githost/issues/463) is about that.
+- **A start nobody takes is looked at again after 15 minutes** (`jobs/untaken-actor.ts`). It isn't offered to another of the person's computers ([#237](https://githost.ai/githost/githost/issues/237)).
 - **A container is slow to wake next to a computer,** which keeps its folder. [#230](https://githost.ai/githost/githost/issues/230) is about that.
 
 ## Building and releasing githost-runner
