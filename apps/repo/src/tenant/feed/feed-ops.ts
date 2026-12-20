@@ -21,7 +21,7 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { NO_SIG, REPOS_COUNTED } from "./feed.ts";
+import { MAX_AGENTS, NO_SIG, REPOS_COUNTED } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 1000;
@@ -29,8 +29,6 @@ const MAX_SCAN = 1000;
 const MAX_RANKED = 50;
 /** Rows read per scan step. */
 const STEP = 100;
-/** The most agents one read of the agents page counts: a page of theirs (the web's and MCP's, 50). */
-const MAX_AGENTS = 50;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
