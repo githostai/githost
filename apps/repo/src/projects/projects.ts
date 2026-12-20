@@ -923,14 +923,26 @@ interface FramedStatusUpdates {
 const MAX_STATUS_UPDATE_BODY = 65_536;
 const MAX_STATUS_UPDATES_PAGE = 50;
 
+/** How a chart's Y-axis reads its number field (GitHub's Sum, Average, Minimum and Maximum). */
+type ChartMeasure = "sum" | "average" | "min" | "max";
+
+const CHART_MEASURES: readonly ChartMeasure[] = [
+  "sum",
+  "average",
+  "min",
+  "max",
+];
+
 /** A chart of the items as they stand (GitHub's current charts): a field across X, optionally one it's grouped by. */
 interface FieldChart {
   readonly kind: "field";
   readonly layout: ChartLayout;
   readonly xField: number;
   readonly groupField: number | null;
-  /** The number field summed; null counts items. */
+  /** The number field measured; null counts items. */
   readonly sumField: number | null;
+  /** How the number field is read: summed, averaged, or its least or greatest. Counting ignores it. */
+  readonly measure: ChartMeasure;
   readonly filter: string | null;
 }
 
@@ -976,6 +988,8 @@ interface InsightsQuery {
   /** `{field: null}` drops the grouping; null leaves the chart's. */
   readonly groupField: { readonly field: number | null } | null;
   readonly sumField: { readonly field: number | null } | null;
+  /** null leaves the chart's. */
+  readonly measure: ChartMeasure | null;
   /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
 }
@@ -2039,6 +2053,7 @@ export type {
   Contains,
   DraftAdd,
   ChartLayout,
+  ChartMeasure,
   ChartDrawn,
   ChartNamed,
   ChartPatch,
@@ -2143,6 +2158,7 @@ export {
   MAX_ARCHIVE_PASS,
   MAX_AUTO_ADDS,
   CHART_LAYOUTS,
+  CHART_MEASURES,
   MAX_CHARTS,
   STATUS_UPDATE_STATUSES,
   MAX_STATUS_UPDATE_BODY,

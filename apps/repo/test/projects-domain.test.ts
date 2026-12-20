@@ -6040,10 +6040,47 @@ describe("its items follow their issues", () => {
       call<Projects.Insights>(P, owner, "GET", "/insights?chart=1"),
     );
     expect(saved.charts).toEqual([
-      { number: 1, name: "Points by size", ...changed },
+      { number: 1, name: "Points by size", ...changed, measure: "sum" },
     ]);
     expect(saved.groups.map((h) => h.name)).toEqual(["Sum of Points"]);
     expect(saved.values).toEqual([[3], [3], [0], [5]]);
+    // The Y-axis reads the field four ways (GitHub's Sum, Average, Minimum and Maximum).
+    const read = async (measure: string): Promise<Projects.Insights> =>
+      ok(
+        call<Projects.Insights>(
+          P,
+          owner,
+          "GET",
+          "/insights?chart=1&measure=" + measure,
+        ),
+      );
+    const [avg, min, max] = [
+      await read("average"),
+      await read("min"),
+      await read("max"),
+    ];
+    expect([avg, min, max].map((r) => r.groups.map((h) => h.name))).toEqual([
+      ["Average of Points"],
+      ["Minimum of Points"],
+      ["Maximum of Points"],
+    ]);
+    saved.values.forEach(([sum], i) => {
+      const [a, lo, hi] = [avg, min, max].map((r) => r.values[i]?.[0] ?? NaN);
+      expect(lo).toBeLessThanOrEqual(a ?? NaN);
+      expect(a).toBeLessThanOrEqual(hi ?? NaN);
+      expect(hi).toBeLessThanOrEqual(sum ?? NaN);
+    });
+    await ok(
+      call(P, owner, "PATCH", "/charts/1", { ...changed, measure: "max" }),
+    );
+    const kept = await ok(
+      call<Projects.Insights>(P, owner, "GET", "/insights?chart=1"),
+    );
+    expect([kept.chart.measure, kept.values]).toEqual(["max", max.values]);
+    expect(
+      (await call(P, owner, "GET", "/insights?chart=1&measure=median")).status,
+    ).toBe(400);
+    await ok(call(P, owner, "PATCH", "/charts/1", changed));
     // A saved filter holds until the query gives another; an empty one takes it off.
     await ok(
       call(P, owner, "PATCH", "/charts/1", {

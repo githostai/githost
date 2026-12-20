@@ -1030,6 +1030,51 @@ function amounts(sumField: number | null): (i: Projects.ItemVal) => number {
   };
 }
 
+/** A cell's numbers so far: their sum and count, and the least and greatest. */
+interface Measured {
+  readonly sum: number;
+  readonly n: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+const measured = (): Measured => ({
+  sum: 0,
+  n: 0,
+  min: Infinity,
+  max: -Infinity,
+});
+
+const take = (m: Measured, x: number): Measured => ({
+  sum: m.sum + x,
+  n: m.n + 1,
+  min: Math.min(m.min, x),
+  max: Math.max(m.max, x),
+});
+
+/** A cell as its chart's Y-axis reads it; a cell with no number in it reads 0. */
+function readOut(m: Measured, measure: Projects.ChartMeasure): number {
+  if (m.n === 0) return 0;
+  switch (measure) {
+    case "sum":
+      return m.sum;
+    case "average":
+      return m.sum / m.n;
+    case "min":
+      return m.min;
+    case "max":
+      return m.max;
+  }
+}
+
+/** The Y-axis's words for each measure, as GitHub's menu has them. */
+const MEASURE_NAMES: Readonly<Record<Projects.ChartMeasure, string>> = {
+  sum: "Sum",
+  average: "Average",
+  min: "Minimum",
+  max: "Maximum",
+};
+
 /**
  * GitHub's Insights chart (current charts): the filter's items, counted (or a number field summed)
  * under each X value and, grouped, each group. An item with several assignees or labels counts under
@@ -1053,7 +1098,13 @@ function chart(
   const xField = fieldOf(c.xField);
   const groupField = fieldOf(c.groupField);
   const sumField = fieldOf(c.sumField);
-  const amountOf = amounts(sumField?.fieldId ?? null);
+  // Counted, every item adds 1; measured, an item adds its number, and one without a number is
+  // left out of an average, a minimum and a maximum (GitHub's), though it still shows under its X.
+  const numberOf = (i: Projects.ItemVal): number | undefined => {
+    if (sumField === undefined) return 1;
+    const v = valueOf(i, sumField.fieldId);
+    return v?.kind === "number" ? v.number : undefined;
+  };
   const keys = (
     i: Projects.ItemVal,
     f: Projects.FieldVal | undefined,
@@ -1062,27 +1113,34 @@ function chart(
     const ks = keysOf(i, f);
     return ks.length === 0 ? [NONE] : ks;
   };
-  const cells = new Map<string, number>();
-  const xTotals = new Map<string, number>();
-  const groupTotals = new Map<string, number>();
-  let total = 0;
+  const cells = new Map<string, Measured>();
+  const xTotals = new Map<string, Measured>();
+  const groupTotals = new Map<string, Measured>();
+  const add = (
+    m: Map<string, Measured>,
+    k: string,
+    n: number | undefined,
+  ): void => {
+    const was = m.get(k) ?? measured();
+    m.set(k, n === undefined ? was : take(was, n));
+  };
+  let all = measured();
   for (const i of items) {
-    const n = amountOf(i);
-    total += n;
+    const n = numberOf(i);
+    if (n !== undefined) all = take(all, n);
     const xs = keys(i, xField);
     const gs = keys(i, groupField);
-    for (const x of xs) xTotals.set(x, (xTotals.get(x) ?? 0) + n);
-    for (const g of gs) groupTotals.set(g, (groupTotals.get(g) ?? 0) + n);
-    for (const x of xs)
-      for (const g of gs) {
-        const k = x + "\u0000" + g;
-        cells.set(k, (cells.get(k) ?? 0) + n);
-      }
+    for (const x of xs) add(xTotals, x, n);
+    for (const g of gs) add(groupTotals, g, n);
+    for (const x of xs) for (const g of gs) add(cells, x + "\u0000" + g, n);
   }
+  const measure = sumField === undefined ? "sum" : c.measure;
+  const valueAt = (m: Measured | undefined): number =>
+    m === undefined ? 0 : readOut(m, measure);
   // "No <field>" only where something falls under it.
   const used = (
     hs: Projects.Heading[],
-    totals: Map<string, number>,
+    totals: Map<string, Measured>,
   ): Projects.Heading[] => hs.filter((h) => h.key !== NONE || totals.has(NONE));
   const allX =
     xField === undefined ? [] : used(headingsOf(xField, items, now), xTotals);
@@ -1091,7 +1149,9 @@ function chart(
       ? [
           heading(
             ALL,
-            sumField === undefined ? "Count" : "Sum of " + sumField.name,
+            sumField === undefined
+              ? "Count"
+              : MEASURE_NAMES[c.measure] + " of " + sumField.name,
           ),
         ]
       : used(headingsOf(groupField, items, now), groupTotals);
@@ -1101,13 +1161,13 @@ function chart(
     x,
     groups,
     values: x.map((h) =>
-      groups.map((g) => cells.get(h.key + "\u0000" + g.key) ?? 0),
+      groups.map((g) => valueAt(cells.get(h.key + "\u0000" + g.key))),
     ),
     more: {
       x: allX.length - x.length,
       groups: allGroups.length - groups.length,
     },
-    total,
+    total: valueAt(all),
     filterErrors: errors,
   };
 }
@@ -1115,6 +1175,7 @@ function chart(
 export type { ChartInput, GridInput };
 export {
   ALL,
+  MEASURE_NAMES,
   NONE,
   amounts,
   appliedOf,

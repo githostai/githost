@@ -4085,6 +4085,7 @@ function defaultChart(
       0,
     groupField: null,
     sumField: null,
+    measure: "sum",
     filter: null,
   };
 }
@@ -4208,6 +4209,7 @@ async function insights(
     xField: q.xField ?? base.xField,
     groupField: q.groupField === null ? base.groupField : q.groupField.field,
     sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    measure: q.measure ?? base.measure,
     filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
   };
   // With the iterations the drawn filter names by title (an older sprint's).

@@ -1051,6 +1051,10 @@ function spanOf(
   return { from, to };
 }
 
+const measureOf = (v: unknown): Projects.ChartMeasure =>
+  Projects.CHART_MEASURES.find((m) => m === v) ??
+  contract("measure must be " + Projects.CHART_MEASURES.join(", "));
+
 const rangeOf = (v: unknown): Projects.BurnupRange =>
   Projects.BURNUP_RANGES.find((r) => r === v) ??
   contract("range must be " + Projects.BURNUP_RANGES.join(", "));
@@ -1066,6 +1070,8 @@ function chartDrawnOf(b: Json): Projects.ChartDrawn {
       xField: id(b["xField"], "xField"),
       groupField: idOrNull(b["groupField"], "groupField"),
       sumField,
+      // Absent, the field is summed, as before there was a choice.
+      measure: b["measure"] === undefined ? "sum" : measureOf(b["measure"]),
       filter,
     };
   if (b["kind"] !== "time") return contract("kind must be field or time");
@@ -1107,7 +1113,7 @@ function parseChartPatch(b: Json): Projects.ChartPatch {
 
 /**
  * GET /insights's query: `chart` (a saved chart's number; absent, the first), and unsaved changes:
- * `layout`, `xField`, `groupField`, `sumField` and `filter` (empty: none).
+ * `layout`, `xField`, `groupField`, `sumField`, `measure` and `filter` (empty: none).
  */
 function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   const p = url.searchParams;
@@ -1123,12 +1129,14 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
   const layout = p.get("layout");
   const chart = p.get("chart");
   const filter = p.get("filter");
+  const measure = p.get("measure");
   return {
     chart: chart === null || chart === "0" ? null : id(Number(chart), "chart"),
     layout: layout === null ? null : chartLayoutOf(layout),
     xField: num("xField"),
     groupField: clearable("groupField"),
     sumField: clearable("sumField"),
+    measure: measure === null ? null : measureOf(measure),
     filter: filter === null ? null : (filterOf(filter) ?? ""),
   };
 }
