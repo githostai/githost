@@ -129,11 +129,22 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+Add item's presets (the `v` it posts) are its column's, lane's and slice's values and then what the view's
+filter names (lib/projects/filter-fills.ts): the filter is read by the Project's own parser
+(`@githost/repo/projects-filter` `parse`), so a qualifier means the same to the fill as to the view, and the page
+only decides which terms name one value. It costs no read: the view already has its fields and filter.
+
 The item panel (lib/projects/item-pane.ts) reads an issue's or pull request's last `PANE_COMMENTS` comments from its
 repository beside the text, as the caller, names their authors in one call, and renders the text and every comment in
 one `bodies` call. A comment the caller can't read leaves the panel without comments, not without the rest. Its fields
 form is the one an issue's sidebar opens (`ItemFields`, lib/projects/item-fields.ts), posting `op=fields` to the item:
 only the fields whose value changed from the one drawn are written, so a field someone else set meanwhile stays theirs.
+A comment (`op=comment`) and an edit of the title and text (`op=edit`) post to the item too, and go to the issue's
+repository as the viewer, through the same writes its own page makes (lib/repo/collab-writes.ts). An edit sends only
+what was changed, with what the panel showed (lib/edit-conflict.ts), so the repository refuses (409) a text someone
+changed since. The panel's title is the Project's copy, which reaches it by a message from the repository and can lag
+a moment behind an edit; a title edited in that moment is refused, never written over. A refused comment or edit
+draws the panel again with what was typed in its form.
 
 ## Workflows
 

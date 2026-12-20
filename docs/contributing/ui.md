@@ -72,12 +72,24 @@ A label or a ref names a value. It's never something to press.
 ### One loud button
 
 A view has one `primary` button, for what the view is for. Merge is the only green one. Anything destructive is
-`outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
+`outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address. A page that saves in
+sections, as settings do, gives each section an ordinary Save: no one section is what the page is for, and a list
+gives its rows ordinary buttons too. While something asks in place (a `Confirm`, an edit, a line comment, an agent
+out of budget), its button is the page's one loud act: whatever asks carries `data-awaits`, and button.css draws
+the page's other primary and merge buttons as default ones until it's answered, so no page has to. The UI gate's
+`loudRule` fails a page that shows two loud acts at once: primary, Merge's green and a confirmation's red all count, and
+loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
 what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
+
+Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
+button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
+sessions first", which pushes their work, with Remove still there. The confirmation keeps one loud button: beside the
+first act, the act that can't be undone is the red outline, and once there's nothing for the first act to do, it's
+filled red again.
 
 Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
 agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
@@ -111,6 +123,8 @@ Plain labels beat clever ones.
   top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
   (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
   says how to start: neither says the other's part again (Watching).
+- **Apostrophes are straight** (`it's`), and quotation marks around somebody's words are curly. `scripts/sources.ts` refuses a
+  curly apostrophe.
 - **A line under a heading is there only if it adds a fact.**
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on
   whose behalf it works, when that isn't its owner.

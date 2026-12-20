@@ -538,6 +538,39 @@ describe("Repo shell", () => {
     const long = await patch(await as(OWNER), { description: "d".repeat(351) });
     expect(long.status).toBe(422);
     expect((await long.json<Repo.Error>()).type).toBe("validation");
+
+    // Topics, as GitHub keeps them: lowercased, each once, in order; the whole list each time.
+    const topical = await patch(await as(OWNER), {
+      topics: ["Harbor", "tide-tables", "harbor", " berths "],
+    });
+    expect(topical.status).toBe(200);
+    expect((await topical.json<Repo.Val>()).topics).toEqual([
+      "harbor",
+      "tide-tables",
+      "berths",
+    ]);
+    // One GitHub wouldn't take, or a 21st, is refused and the list kept.
+    for (const topics of [
+      ["-harbor"],
+      ["tide tables"],
+      ["t".repeat(51)],
+      Array.from({ length: 21 }, (_, i) => "t" + String(i)),
+    ]) {
+      const refused = await patch(await as(OWNER), { topics });
+      expect(refused.status).toBe(422);
+      expect((await refused.json<Repo.Error>()).type).toBe("validation");
+    }
+    const kept = await stub.fetch("https://repo/", {
+      headers: await as(OWNER),
+    });
+    expect((await kept.json<Repo.View>()).repo.topics).toEqual([
+      "harbor",
+      "tide-tables",
+      "berths",
+    ]);
+    // An empty list clears them.
+    const cleared = await patch(await as(OWNER), { topics: [] });
+    expect((await cleared.json<Repo.Val>()).topics).toEqual([]);
   });
 
   it("takes a front's edit on its caller's seal, and refuses a front's claim for another purpose", async () => {
@@ -985,6 +1018,44 @@ describe("Repo shell", () => {
         () => true,
       );
     expect(aborted).toBe(true);
+  });
+
+  it("deletes a purged repository's images, release files and CI objects, and nobody else's", async () => {
+    const f = fakes();
+    const { stub, repoId } = await repo("private", f);
+    const id = String(repoId);
+    const own = [
+      ...Array.from({ length: 3 }, (_, i) => `images/${id}/i${String(i)}`),
+      `releases/${id}/7`,
+      `ci/r${id}/logs/1/parts/0`,
+      `ci/r${id}/caches/k`,
+    ];
+    const others = [
+      `images/${id}0/i`,
+      `releases/${id}0/7`,
+      `ci/r${id}0/logs/1`,
+    ];
+    for (const key of [...own, ...others]) await env.packs.put(key, "x");
+    await stub.fetch("https://repo/", {
+      method: "DELETE",
+      headers: await as(OWNER),
+    });
+    await drain(stub);
+    // Restorable through the window: nothing goes yet, as its packs don't.
+    for (const key of own)
+      expect(await env.packs.head(key), key).not.toBeNull();
+    expect(
+      (
+        await stub.fetch("https://repo/purge", {
+          method: "POST",
+          headers: await as(OWNER),
+        })
+      ).status,
+    ).toBe(202);
+    await drain(stub);
+    for (const key of own) expect(await env.packs.head(key), key).toBeNull();
+    for (const key of others)
+      expect(await env.packs.head(key), key).not.toBeNull();
   });
 
   it("is deleted for good only by an owner signed in: never an admin, an agent, a token or a connected app", async () => {

@@ -27,7 +27,7 @@ export function ruleWords(v: unknown): string {
   if (reviews !== null) {
     const n = typeof reviews["count"] === "number" ? reviews["count"] : 1;
     asks.push(`${String(n)} approving review${n === 1 ? "" : "s"}`);
-    if (reviews["codeOwners"] === true) asks.push("code owners’ review");
+    if (reviews["codeOwners"] === true) asks.push("code owners' review");
     if (reviews["dismissStale"] === true)
       asks.push("approvals dismissed by a new push");
     if (reviews["lastPush"] === true)

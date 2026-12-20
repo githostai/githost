@@ -1,0 +1,50 @@
+// Why a mirror's push didn't go, in words for whoever set it up: the reasons people meet (the host
+// refused the key, can't be written with it, has no such repository, wasn't found or didn't answer,
+// has commits this one doesn't) said plainly, and the raw text kept for a Details disclosure.
+// Matched on what the engine (crates/engine/src/push.rs) and Repo's mirror (mirror-ops.ts) record.
+
+/** A failed push as the page says it: one sentence, and what was recorded. */
+export interface PushFailure {
+  readonly said: string;
+  readonly details: string;
+}
+
+/** What was recorded, without the hops' prefixes ("not started: ", "engine: "). */
+function bare(error: string): string {
+  return error.replace(/^(?:not started: )?(?:engine: )?/, "");
+}
+
+/** `error`, a mirror's recorded failure pushing to `host`, in plain words. */
+export function pushFailure(error: string, host: string): PushFailure {
+  const details = bare(error);
+  const status = /the remote answered (\d{3}) to/.exec(details)?.[1];
+  const said = ((): string => {
+    if (/pushes only from a Container|no keys can be opened here/.test(details))
+      return "This githost doesn't push to other hosts: a mirror pushes from its engine's Container, and it runs without one.";
+    if (status === "401")
+      return `${host} refused the key. Check it's still valid there, or save a new one and give it to the mirror.`;
+    if (status === "403")
+      return `The key can't write to that repository on ${host}. Give it write access to the repository's contents there.`;
+    if (status === "404")
+      return `${host} has no repository at that path that the key can see.`;
+    if (
+      (status !== undefined && status.startsWith("5")) ||
+      /dns|resolve|connect|timed? ?out|unreachable|reset by peer/i.test(details)
+    )
+      return `${host} wasn't found, or didn't answer.`;
+    if (/not a fast-forward/.test(details))
+      return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
+    if (/has this tag at another commit/.test(details))
+      return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
+    if (/isn't public/.test(details))
+      return "It isn't public, so it isn't mirrored.";
+    if (
+      /isn't given to the mirror|given to the mirror by someone else/.test(
+        details,
+      )
+    )
+      return "Its key isn't given to the mirror now.";
+    return `${host} didn't take the push.`;
+  })();
+  return { said, details };
+}

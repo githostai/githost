@@ -7,6 +7,7 @@
  *
  * @example <SearchView kinds={KINDS} type="code" q={q} action={here} result={{ code }} … />
  */
+import Topics from "./repo/Topics.astro";
 import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
@@ -235,6 +236,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
               <div class="sr-body">
                 <h3 class="sr-title"><a href={repoPath(repoOf(r))}>{r.full_name}</a>{r.private && <> <Label size="sm">Private</Label></>}</h3>
                 {r.description && <p class="sr-desc">{r.description}</p>}
+                <Topics topics={r.topics} label={`${r.full_name}'s topics`} />
                 <p class="facts-line sr-meta">
                   {r.default_branch ? <span>default <Ref name={r.default_branch} /></span> : <span>Nothing pushed yet</span>}
                   {ms(r.pushed_at) !== null && <span>pushed <Time at={ms(r.pushed_at)!} /></span>}

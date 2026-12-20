@@ -71,7 +71,7 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
                 <input id="pfs-name" name="name" type="text" required maxlength="100" value={typed("rename", "name", field.name)} autocomplete="off" />
               </div>
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="op" value="rename">Save</Button></div>
+            <div class="set-foot"><Button type="submit" name="op" value="rename">Save</Button></div>
           </form>
         </section>
         )}

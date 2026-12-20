@@ -29,6 +29,8 @@ export const BOUNDS = {
   createUserRepo: 4,
   createOrgRepo: 5,
   editRepo: 4 + NETWORK_CALLS,
+  getTopics: 2,
+  replaceTopics: 3,
   deleteRepo: 2,
   transferRepo: 4 + NETWORK_CALLS,
 } as const;
@@ -512,6 +514,48 @@ export async function editRepo(
     { ...d, name: after.name, redirected: false },
     view,
   );
+}
+
+/** GitHub's topics answer. */
+export interface Topics {
+  readonly names: readonly string[];
+}
+
+/**
+ * `GET /repos/:owner/:repo/topics`: its topics, for whoever can read it. Calls: directory
+ * repoByName (1), the Repo's GET / (1).
+ */
+export async function getTopics(
+  deps: Deps,
+  owner: string,
+  name: string,
+): Promise<Topics> {
+  const d = await repoByName(deps.directory, owner, name);
+  if (d === undefined) throw notFound();
+  const view = await deps.repo.get({ repoId: d.id });
+  return { names: view.repo.topics };
+}
+
+/**
+ * `PUT /repos/:owner/:repo/topics {names}`: the whole list, replacing what was there, as GitHub's;
+ * an empty list clears them. The Repo edits it on the caller's seal (members:admin), lowercasing
+ * each and refusing one GitHub wouldn't take (422). Calls: directory repoByName (1), the Repo's
+ * PATCH / (2).
+ */
+export async function replaceTopics(
+  deps: Deps,
+  owner: string,
+  name: string,
+  b: Body,
+): Promise<Topics> {
+  signedIn(deps);
+  const names = b.names;
+  if (!Array.isArray(names) || !names.every((n) => typeof n === "string"))
+    throw invalid("names must be an array of strings");
+  const d = await repoByName(deps.directory, owner, name);
+  if (d === undefined) throw notFound();
+  const after = await RepoClient.edit(deps.collab, d.id, { topics: names });
+  return { names: after.topics };
 }
 
 /**

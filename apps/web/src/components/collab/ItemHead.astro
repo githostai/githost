@@ -36,7 +36,7 @@ const acts = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim()
 <header class:list={[cls, "stack"]}>
   {editing !== undefined ? (
     <Box title={`Edit ${noun} #${number}`} level={1}>
-      <form method="post" class="stack" action={editing.here}>
+      <form method="post" class="stack" action={editing.here} data-awaits>
         <input type="hidden" name="action" value="edit" />
         <input type="hidden" name="title_was" value={title} />
         <input type="hidden" name="body_was" value={editing.body} />

@@ -2464,7 +2464,7 @@ export class RepoDomain {
         folder: "roles",
         commit: oid(0xa1),
         roles: [
-          ["broken", null, "roles/broken.md isn’t UTF-8 text"],
+          ["broken", null, "roles/broken.md isn't UTF-8 text"],
           ["reviewer", "claude-haiku-5-5", null],
           ["worker", null, null],
         ].map(([role, model, wrong]) => ({
@@ -5566,6 +5566,9 @@ export class RunnerQueueDomain {
     }
     if (own !== null && key === "POST /revoke")
       return new Response(null, { status: 204 });
+    // Its person stops every session on it (githost#245): the rack's two.
+    if (own !== null && key === "POST /sessions/stop")
+      return json({ stopped: this.name === "rr2" ? 2 : 1 });
     if (own === null || key !== "GET /")
       return json({ type: "not-found", message: "Not Found" }, 404);
     return json({

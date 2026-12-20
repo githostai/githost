@@ -52,6 +52,17 @@ void test("refuses a double cast through unknown, and every lint and compiler di
     "5: a compiler directive: fix the type error",
     "6: a compiler directive: fix the type error",
   ]);
+  // A curly apostrophe is refused after a word or a value; curly quotation marks aren't.
+  const curly = "\u2019";
+  assert.deepEqual(
+    textRefusals(
+      [`It${curly}s`, `{login}${curly}s`, "“Done.”", "it's"].join("\n"),
+    ),
+    [1, 2].map(
+      (n) =>
+        `${String(n)}: a curly apostrophe: write ' (curly quotation marks around somebody's words are fine)`,
+    ),
+  );
   // A cast wrapped across lines, as a formatter may leave it, is found at the line it starts on.
   assert.deepEqual(
     textRefusals(

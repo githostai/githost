@@ -696,7 +696,13 @@ describe("a Project's backup", () => {
     const P = projectOf(id);
     const page = { columns: ["id", "login"], rows: [[OWNER, "b5801"]] };
     const people = `/restore/${restore}/tables/people`;
-    await ok(P, token, "POST", people, page);
+    // One more by a login nobody here has: left out, and said, so the restore can tell its operator (#475).
+    expect(
+      await ok(P, token, "POST", people, {
+        ...page,
+        rows: [...page.rows, [990_001, "nobody-here"]],
+      }),
+    ).toEqual({ staged: 1, unfound: 1 });
     // Its first call makes the tables, and puts no row in yet.
     expect(
       await ok(P, token, "POST", `/restore/${restore}/commit`),

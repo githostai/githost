@@ -59,6 +59,9 @@ const forgetPolicies: Queue.Policies<ForgetMessage> = {
     kind: "must-not-be-lost",
     why: "A retired agent's saved folder is deleted by nothing else. Queued so it's off the request path, and waits when its work wasn't kept.",
     cost: 1,
+    // An ask the engine takes writes nothing; one it doesn't queues its successor (2 R, 2 W, measured
+    // 2026-12-20: the row and its index), and a fifth more.
+    rows: { read: 3, written: 3 },
   },
 };
 

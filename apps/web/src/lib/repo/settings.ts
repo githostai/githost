@@ -47,15 +47,39 @@ export async function settingsBranches(
   return page.items.map((r) => r.name.slice("refs/heads/".length));
 }
 
+/** A repository's topics at most, as GitHub's (repo-messages.ts holds it too). */
+export const MAX_TOPICS = 20;
+
+/** A topic as a repository takes it: lowercase letters, digits and hyphens, from a letter or digit, 50 at most. */
+export function isTopic(t: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{0,49}$/.test(t);
+}
+
+/** The topics a person typed: split at spaces and commas, lowercased, each once, in order. */
+export function topicsOf(typed: string): string[] {
+  return [
+    ...new Set(
+      typed
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter((t) => t !== ""),
+    ),
+  ];
+}
+
 /**
- * Sets the description (null clears it) and, when given and different, the default branch. The
+ * Sets the description (null clears it), the topics (the whole list) and, when given and different, the default branch. The
  * Repo object takes any name, so a branch that doesn't exist is refused here first: a 422 naming
  * it.
  */
 export async function editAbout(
   s: Services,
   repo: { repoId: number; defaultBranch: string },
-  about: { description?: string | null; defaultBranch?: string },
+  about: {
+    description?: string | null;
+    topics?: readonly string[];
+    defaultBranch?: string;
+  },
 ): Promise<void> {
   const branch =
     about.defaultBranch !== undefined &&
@@ -77,6 +101,7 @@ export async function editAbout(
     ...(about.description === undefined
       ? {}
       : { description: about.description }),
+    ...(about.topics === undefined ? {} : { topics: about.topics }),
     ...(branch === undefined ? {} : { defaultBranch: branch }),
   };
   await onRepo(s, "repo edit", (a) => RepoClient.edit(a, repo.repoId, edit));
@@ -91,11 +116,11 @@ export function nameRefused(name: string): string | null {
   if (name.length > 100)
     return "A name is at most 100 characters. Nothing was changed.";
   if (name.startsWith("."))
-    return "A name can’t start with a dot. Nothing was changed.";
+    return "A name can't start with a dot. Nothing was changed.";
   if (!/^[A-Za-z0-9._-]+$/.test(name))
     return "A name is letters, digits, “.”, “-” and “_” only. Nothing was changed.";
   if (/\.(git|wiki)$/i.test(name))
-    return "A name can’t end in .git or .wiki. Nothing was changed.";
+    return "A name can't end in .git or .wiki. Nothing was changed.";
   return null;
 }
 
