@@ -5,16 +5,10 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { SearchSegment } from "@githost/engine/contract";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/search/0001-code.sql";
-import migration0002 from "../../migrations/search/0002-commits.sql";
-import migration0003 from "../../migrations/search/0003-walk-retry.sql";
-import migration0004 from "../../migrations/search/0004-commits-pages.sql";
+import migration0004 from "../../migrations/search/0004-tables.sql";
 
 const searchMigrations: readonly Migration[] = [
-  { aspect: "search", version: 1, name: "code", sql: migration0001 },
-  { aspect: "search", version: 2, name: "commits", sql: migration0002 },
-  { aspect: "search", version: 3, name: "walk-retry", sql: migration0003 },
-  { aspect: "search", version: 4, name: "commits-pages", sql: migration0004 },
+  { aspect: "search", version: 4, name: "tables", sql: migration0004 },
 ];
 
 /** The code index: the default branch at `indexed`, as segments; null before the first build. */
@@ -111,6 +105,11 @@ function selectStatus(sql: SqlStorage): Status {
   };
 }
 
+/** Nothing indexed, as before the first build. */
+function clear(sql: SqlStorage): void {
+  sql.exec("DELETE FROM code_index");
+}
+
 /** A query asked for a build at `at`. */
 function setAsked(sql: SqlStorage, at: number): void {
   sql.exec(
@@ -121,4 +120,11 @@ function setAsked(sql: SqlStorage, at: number): void {
 }
 
 export type { Manifest, Status };
-export { searchMigrations as migrations, select, selectStatus, setAsked, swap };
+export {
+  clear,
+  searchMigrations as migrations,
+  select,
+  selectStatus,
+  setAsked,
+  swap,
+};

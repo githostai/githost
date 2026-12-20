@@ -13,16 +13,9 @@ import type {
   RunCause,
   Schedule,
 } from "@githost/hooks/types";
-import migration0001 from "../../migrations/pushhooks/0001-pushhooks.sql";
-import migration0002 from "../../migrations/pushhooks/0002-pushed.sql";
-import migration0003 from "../../migrations/pushhooks/0003-landings.sql";
-import migration0004 from "../../migrations/pushhooks/0004-spent.sql";
-import migration0005 from "../../migrations/pushhooks/0005-starts.sql";
-import migration0006 from "../../migrations/pushhooks/0006-schedules.sql";
-import migration0007 from "../../migrations/pushhooks/0007-builtins-gone.sql";
-import migration0008 from "../../migrations/pushhooks/0008-mods-bot.sql";
-import migration0009 from "../../migrations/pushhooks/0009-wakes.sql";
-import migration0010 from "../../migrations/pushhooks/0010-bounded.sql";
+import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
+import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
+import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -34,21 +27,14 @@ import {
 } from "./pushhooks.ts";
 
 const pushhooksMigrations: readonly Migration[] = [
-  { aspect: "pushhooks", version: 1, name: "pushhooks", sql: migration0001 },
-  { aspect: "pushhooks", version: 2, name: "pushed", sql: migration0002 },
-  { aspect: "pushhooks", version: 3, name: "landings", sql: migration0003 },
-  { aspect: "pushhooks", version: 4, name: "spent", sql: migration0004 },
-  { aspect: "pushhooks", version: 5, name: "starts", sql: migration0005 },
-  { aspect: "pushhooks", version: 6, name: "schedules", sql: migration0006 },
+  { aspect: "pushhooks", version: 10, name: "tables", sql: migration0010 },
+  { aspect: "pushhooks", version: 11, name: "no-commits", sql: migration0011 },
   {
     aspect: "pushhooks",
-    version: 7,
-    name: "builtins-gone",
-    sql: migration0007,
+    version: 12,
+    name: "no-comment-file",
+    sql: migration0012,
   },
-  { aspect: "pushhooks", version: 8, name: "mods-bot", sql: migration0008 },
-  { aspect: "pushhooks", version: 9, name: "wakes", sql: migration0009 },
-  { aspect: "pushhooks", version: 10, name: "bounded", sql: migration0010 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -436,55 +422,41 @@ function countRegistering(sql: SqlStorage, now: number): void {
   sql.exec("DELETE FROM push_hook_registering WHERE day < ?", day - 7);
 }
 
-/** What has been done about one cause lately: by a hook, and the commits among it by every hook. */
-interface PushHooksSpent {
-  readonly effects: number;
-  readonly commits: number;
-  readonly everyCommit: number;
-}
-
-/** What's been done about `cause` today and yesterday (UTC). */
+/** How many things `hook` asked for about `cause` today and yesterday (UTC). */
 function selectSpent(
   sql: SqlStorage,
   cause: string,
   hook: string,
   now: number,
-): PushHooksSpent {
-  const rows = sql
-    .exec<{ hook: string; effects: number; commits: number }>(
-      "SELECT hook, effects, commits FROM push_hook_spent WHERE day IN (?, ?) AND cause = ?",
-      dayOf(now),
-      dayOf(now) - 1,
-      cause,
-    )
-    .toArray();
-  const total = (of: readonly { effects: number; commits: number }[]) => ({
-    effects: of.reduce((n, r) => n + r.effects, 0),
-    commits: of.reduce((n, r) => n + r.commits, 0),
-  });
-  return {
-    ...total(rows.filter((r) => r.hook === hook)),
-    everyCommit: total(rows).commits,
-  };
+): number {
+  return (
+    sql
+      .exec<{ n: number | null }>(
+        "SELECT sum(effects) AS n FROM push_hook_spent WHERE day IN (?, ?) AND cause = ? AND hook = ?",
+        dayOf(now),
+        dayOf(now) - 1,
+        cause,
+        hook,
+      )
+      .one().n ?? 0
+  );
 }
 
-/** Add to it, in the transaction that queues it. Drops what's before yesterday. */
+/** Add to it, in the transaction that queues them. Drops what's before yesterday. */
 function addSpent(
   sql: SqlStorage,
   cause: string,
   hook: string,
-  more: Pick<PushHooksSpent, "effects" | "commits">,
+  effects: number,
   now: number,
 ): void {
   sql.exec(
-    `INSERT INTO push_hook_spent (day, cause, hook, effects, commits) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (day, cause, hook) DO UPDATE SET effects = effects + excluded.effects,
-       commits = commits + excluded.commits`,
+    `INSERT INTO push_hook_spent (day, cause, hook, effects) VALUES (?, ?, ?, ?)
+     ON CONFLICT (day, cause, hook) DO UPDATE SET effects = effects + excluded.effects`,
     dayOf(now),
     cause,
     hook,
-    more.effects,
-    more.commits,
+    effects,
   );
   sql.exec("DELETE FROM push_hook_spent WHERE day < ?", dayOf(now) - 1);
 }
@@ -558,7 +530,6 @@ function setScheduleRun(
   );
 }
 
-export type { PushHooksSpent as Spent };
 export {
   selectSchedules,
   insertSchedule,

@@ -1,10 +1,9 @@
 // The issues aspect: issues (and the issue part of every pull request), their comments, labels,
 // milestones, assignees, reactions and timeline, and the repository's one number sequence (shared
-// by issues, pull requests and issue files). Its tables: issue_numbers, issues, labels,
+// by issues and pull requests). Its tables: issue_numbers, issues, labels,
 // issue_labels, milestones, issue_assignees, issue_mentions, issue_comments, reactions,
 // issue_events, issues_versions (migrations/issues).
 import type * as Acts from "../acts/acts.ts";
-import type { PathGate } from "../repo/path-gate.ts";
 import type { Judged } from "../repo/judged.ts";
 import type * as Repo from "../repo/repo.ts";
 import type { Role } from "../repo/actions.ts";
@@ -29,8 +28,6 @@ const MAX_TITLE = 1024;
 const MAX_BODY = 65_536;
 /** Possible duplicates: how many open issues, newest first, are looked through, and how many answered. */
 const SIMILAR_READ = 500;
-/** The newest numbers looked through for open issue files: bounds what the read costs. */
-const SIMILAR_AMONG = 1000;
 const SIMILAR_MAX = 5;
 /**
  * GitHub's sub-issue caps: sub-issues under one parent, and levels of nesting (a parent with no parent
@@ -77,7 +74,10 @@ type IssueLockReason = "off-topic" | "too heated" | "resolved" | "spam";
 
 /**
  * The author's relation to the repository when they wrote it (GitHub's author_association), kept at
- * write. Display and payloads only, never a trust decision.
+ * write, and again when the author rewrites it (issues-ops.ts `rewriting`): people gate workflows on
+ * it, so someone since removed mustn't pass on new words. Display and payloads only, never a trust
+ * decision here. An import says "contributor" for whoever it could name: git shows their commit, not the
+ * role they had.
  */
 type IssueAuthorRelation =
   | "owner"
@@ -113,11 +113,6 @@ interface IssueActingFacts {
    * token, a CI job, a connector, and wherever no can() answered (a ref write's author).
    */
   readonly full?: true | undefined;
-  /**
-   * can()'s `paths`: the caller's path limits, which the path rule holds an issue's writes to
-   * (project-items-gate.ts). Absent where no can() answered: no limit.
-   */
-  readonly paths?: PathGate | undefined;
 }
 
 interface IssueRef extends Repo.Ref {
@@ -157,7 +152,7 @@ interface IssueFile {
 }
 
 /**
- * Where an imported issue or comment came from (issues-import.ts): the commit, the identity it
+ * Where an imported issue or comment came from: the commit, the identity it
  * named, and how githost credited it. `push`: the commit's verified pusher is the account its author
  * names. `mapped`: the owner's identity mapping, committed at `mappedIn`, names the account.
  * `placeholder`: the owner's imported identity of that name. `ghost`: none of these.
@@ -170,13 +165,6 @@ interface IssueImportedFrom {
   readonly identity: string;
   readonly credit: "push" | "mapped" | "placeholder" | "ghost";
   readonly mappedIn: string | null;
-}
-
-/** A field an issue's file and the issue each changed since its import, differently: the issue's stands. */
-interface IssueImportConflict {
-  readonly field: "state" | "title" | "body" | "parent";
-  /** The file's commit that changed it. */
-  readonly sha: string;
 }
 
 interface IssueVal extends IssueDef, Repo.Versioned {
@@ -252,7 +240,7 @@ interface IssueDependencyCounts {
   readonly totalBlocking: number;
 }
 
-/** The counts of an issue with no dependencies: a pull request's and an issue file's always. */
+/** The counts of an issue with no dependencies: a pull request's always. */
 const NO_DEPENDENCIES: IssueDependencyCounts = {
   blockedBy: 0,
   blocking: 0,
@@ -271,7 +259,12 @@ interface IssueHead {
 /** GET /issues/:n/family: its parent, its sub-issues in their order, and its dependencies, as links show them. */
 interface IssueFamily extends IssueDependencies {
   readonly parent: IssueHead | null;
+  /** Its parent in another repository, as this end names it (IssueVal's `parentElsewhere`). */
+  readonly parentElsewhere: IssueElsewhere | null;
+  /** Those here. */
   readonly subIssues: readonly IssueHead[];
+  /** Every sub-issue, here or in another repository, in their one order. */
+  readonly subIssueOrder: readonly SubIssueKey[];
 }
 
 /** One end of a dependency, as the other shows it: the issue, its repository, and when it was linked. */
@@ -296,9 +289,14 @@ interface IssueDependencies {
    * to read as themselves. Absent where a read doesn't give them.
    */
   readonly away?: {
-    readonly blockedBy: readonly IssueElsewhere[];
-    readonly blocking: readonly IssueElsewhere[];
+    readonly blockedBy: readonly IssueDependencyElsewhere[];
+    readonly blocking: readonly IssueDependencyElsewhere[];
   };
+}
+
+/** The other end of a dependency in another repository, and when it was linked. */
+interface IssueDependencyElsewhere extends IssueElsewhere {
+  readonly addedAt: Repo.Millis;
 }
 
 /** An issue in another repository, as a link to it keeps it: its repository's id and its number, nothing else. */
@@ -387,27 +385,10 @@ interface SubIssueMove {
   readonly before?: SubIssueKey | undefined;
 }
 
-/**
- * Which kind an opened issue is, and why: `file`, the repository keeps its issues as files (a
- * `.githost/` folder), so it's committed there; `no-files`, it keeps none, so it's numbered;
- * `refused`, it keeps them but this one couldn't be committed for whoever opened it (no role here,
- * or a branch that takes nothing), so it's numbered, as a stranger's always was.
- */
-type IssueKept = "file" | "no-files" | "refused";
-
-/** `POST /issues`' answer: the issue, and which kind it is and why. */
-interface IssueOpened extends IssueVal {
-  readonly kept: IssueKept;
-  /** Where `refused`, why it couldn't be committed, as the refusal said it; null otherwise. */
-  readonly refused: string | null;
-}
-
 /** POST /issues. Unknown label names are created, as GitHub does. */
 interface IssueCreate {
   readonly title: string;
   readonly body?: string | undefined;
-  /** Where issues are files, the project whose folder takes it; the repository's own when left out. */
-  readonly project?: string | undefined;
   readonly labels?: readonly string[] | undefined;
   readonly assignees?: readonly Repo.AccountId[] | undefined;
   readonly milestone?: number | null | undefined;
@@ -443,16 +424,10 @@ interface IssuePromotion {
   readonly body?: string | undefined;
 }
 
-/** The issue an item became: an issue by number, or beside an issue file, a file and its commit. */
+/** The issue an item became. */
 interface IssuePromoted {
-  /** Null for a file the index hasn't numbered. */
-  readonly number: number | null;
-  readonly path: string | null;
-  readonly commit: string | null;
-  /**
-   * Why it isn't the issue's sub-issue, when it couldn't be made one; null when it is. Null for a file
-   * too, whose front matter names its parent.
-   */
+  readonly number: number;
+  /** Why it isn't the issue's sub-issue, when it couldn't be made one; null when it is. */
   readonly parentRefused: string | null;
 }
 
@@ -479,8 +454,6 @@ interface IssueQuery extends Repo.PageParams {
   readonly direction?: "asc" | "desc" | undefined;
   /** Include pull requests (GitHub's issue lists do). */
   readonly pulls?: boolean | undefined;
-  /** Include the issue files that have numbers, for a caller who may read the repository's contents. */
-  readonly files?: boolean | undefined;
 }
 
 interface CommentRef extends Repo.Ref {
@@ -663,11 +636,6 @@ type IssueEventData =
   | {
       readonly event: "referenced";
       readonly commitOid: Repo.Oid;
-      /**
-       * The commit closes it by its words, and githost left it open: why (the closer's paths don't
-       * cover a folder whose Project it's an item of, or they couldn't be known). Ours; absent else.
-       */
-      readonly heldOpen?: string;
     }
   | {
       readonly event: "cross-referenced";
@@ -825,6 +793,8 @@ interface IssueSource {
   readonly number: number;
   readonly title: string | null;
   readonly isPull: boolean | null;
+  /** Who opened it; null for one in another repository, or one the caller may not read. */
+  readonly author: Repo.AccountId | null;
   readonly state: IssueState | null;
   readonly draft: boolean | null;
   readonly mergedAt: Repo.Millis | null;
@@ -1115,7 +1085,6 @@ export type {
   IssueDef as Def,
   IssueFile as File,
   IssueImportedFrom as ImportedFrom,
-  IssueImportConflict as ImportConflict,
   IssueVal as Val,
   IssueSubIssues as SubIssues,
   IssueDependencyCounts as DependencyCounts,
@@ -1137,8 +1106,7 @@ export type {
   DependencyTell,
   DependencyPage,
   IssueElsewhere as Elsewhere,
-  IssueKept as Kept,
-  IssueOpened as Opened,
+  IssueDependencyElsewhere as DependencyElsewhere,
   IssueCreate as Create,
   IssuePatch as Patch,
   IssuePromotion as Promotion,
@@ -1199,7 +1167,6 @@ export {
   REACTIONS,
   SIMILAR_MAX,
   SIMILAR_READ,
-  SIMILAR_AMONG,
   TIMELINE_BYTES,
   parseTimelineCursor,
   TIMELINE_HEAD,

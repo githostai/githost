@@ -1,13 +1,11 @@
 // The inbox aspect's table: the entity row. Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/inbox/0001-inbox.sql";
-import migration0002 from "../../migrations/inbox/0002-retired.sql";
+import migration0002 from "../../migrations/inbox/0002-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Inbox from "./inbox.ts";
 
 const inboxMigrations: readonly Migration[] = [
-  { aspect: "inbox", version: 1, name: "inbox", sql: migration0001 },
-  { aspect: "inbox", version: 2, name: "retired", sql: migration0002 },
+  { aspect: "inbox", version: 2, name: "tables", sql: migration0002 },
 ];
 
 type InboxRow = {

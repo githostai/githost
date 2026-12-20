@@ -32,7 +32,7 @@ const { commits, href, pick = false } = Astro.props;
             <IdentityMark name={by.name} kind={by.kind} size={20} />
             <div class="grow">
               <a class="wk-msg" href={href(c.oid)}>{says}</a>
-              <p class="wk-meta"><Who name={by.name} kind={by.kind} mark={false} /> · <Time at={c.committer.at} /></p>
+              <p class="wk-meta"><Who name={by.name} kind={by.kind} mark={false} />&nbsp;· <Time at={c.committer.at} /></p>
             </div>
           </li>
         );

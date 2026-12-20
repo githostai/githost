@@ -73,7 +73,7 @@ function parseIssue(value: unknown): Goal.Issue | null {
   if (value === null) return null;
   const { repository, ...at } = isRecord(value) ? value : {};
   // A session's goal names the same places, so one reader judges both.
-  const read = Session.readNewGoal({ repo: repository, ...at });
+  const read = Session.readGoal({ repo: repository, ...at });
   const issue = read === undefined ? null : Goal.ofSession(read, null).issue;
   if (issue === null)
     throw invalid('issue: {"repository": "owner/name", "number"}, or null');
@@ -278,15 +278,14 @@ function sentenceBeyond(
   issue: Goal.Issue | null,
 ): string | null {
   if (sentence === null || issue === null) return sentence;
-  const ref = Session.goalKey(
-    "number" in issue
-      ? { repo: issue.repository, number: issue.number }
-      : { repo: issue.repository, path: issue.path },
-  ).toLowerCase();
+  const ref = Session.goalKey({
+    repo: issue.repository,
+    number: issue.number,
+  }).toLowerCase();
   const said = sentence.trim();
   if (!said.toLowerCase().startsWith(ref)) return sentence;
   const rest = said.slice(ref.length);
-  // `owner/name#3` doesn't lead `owner/name#34`, nor `owner/name:a.md` lead `owner/name:a.md.bak`.
+  // `owner/name#3` doesn't lead `owner/name#34`.
   if (rest !== "" && !/^[\s:;,.!?)\]—–-]/.test(rest)) return sentence;
   const words = rest.replace(/^[\s:;,.!?)\]—–-]+/, "").trim();
   return words === "" ? null : words;

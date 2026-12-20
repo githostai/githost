@@ -149,19 +149,16 @@ describe("merge: the gate", () => {
       },
     });
     expect(strict.blockers.map((b) => b.rule)).toEqual(["unknown"]);
-    // Behind in commits, and not in code: the base gained only issues and comments.
-    const upToDate = {
-      ...base,
-      protection: protectedBy({
-        ...Protection.MIGRATED,
-        reviews: null,
-        checks: { strict: true, contexts: [], runner: [] },
-      }),
-    };
-    expect(evaluate(upToDate).mergeableState).toBe("behind");
-    expect(evaluate({ ...upToDate, hasTipCode: true }).mergeableState).toBe(
-      "clean",
-    );
+    expect(
+      evaluate({
+        ...base,
+        protection: protectedBy({
+          ...Protection.MIGRATED,
+          reviews: null,
+          checks: { strict: true, contexts: [], runner: [] },
+        }),
+      }).mergeableState,
+    ).toBe("behind");
   });
 
   it("counts neither the author's approval nor its agent's", () => {

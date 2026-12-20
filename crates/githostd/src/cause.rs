@@ -32,6 +32,8 @@ pub enum Cause {
     ProviderAway,
     /// Asleep on a turn the model refused for good.
     TurnRefused,
+    /// Asleep: there's no model by the name it was started with, or none it can use.
+    NoModel,
     /// No sign-in for the model.
     Credential,
     /// The harness died on its own.
@@ -63,6 +65,7 @@ const ALL: &[Cause] = &[
     Cause::Limit,
     Cause::ProviderAway,
     Cause::TurnRefused,
+    Cause::NoModel,
     Cause::Credential,
     Cause::HarnessFailed,
     Cause::MachineLost,
@@ -86,6 +89,7 @@ impl Cause {
             Cause::Limit => "limit",
             Cause::ProviderAway => "provider-away",
             Cause::TurnRefused => "turn-refused",
+            Cause::NoModel => "no-model",
             Cause::Credential => "credential",
             Cause::HarnessFailed => "harness-failed",
             Cause::MachineLost => "machine-lost",
@@ -117,6 +121,7 @@ impl Cause {
             }
             Cause::ProviderAway => "The model provider kept failing: what it's sent next wakes it.",
             Cause::TurnRefused => "The model refused its last turn, and would refuse it again.",
+            Cause::NoModel => "Its model wasn't found.",
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness stopped on its own.",
             Cause::MachineLost => "Its conversation or folder is gone from the machine it ran on.",
@@ -129,6 +134,16 @@ impl Cause {
             Cause::MemoryFailed => "Its saved memory couldn't be restored or saved.",
             Cause::StartFailed => "Its session couldn't be started.",
             Cause::WakeRefused => "Its session couldn't be woken.",
+        }
+    }
+
+    /// Its sentence for a session started on `model`: a model nobody has is named, so whoever started
+    /// the agent sees the slip. The name is the one the agent was given, never the harness's words.
+    /// githost lets this one shape through by its words (packages/lib/src/failed-turn.ts).
+    pub fn sentence_on(self, model: Option<&str>) -> String {
+        match (self, model) {
+            (Cause::NoModel, Some(m)) => format!("There's no model named {m} that it can use."),
+            _ => self.sentence().to_string(),
         }
     }
 
@@ -293,6 +308,17 @@ mod tests {
             let s = c.sentence().to_lowercase();
             assert!(!s.contains("claude") && !s.contains("anthropic"), "{s}");
         }
+    }
+
+    #[test]
+    fn a_model_nobody_has_is_named() {
+        assert_eq!(
+            Cause::NoModel.sentence_on(Some("claude-opus-55")),
+            "There's no model named claude-opus-55 that it can use."
+        );
+        assert_eq!(Cause::NoModel.sentence_on(None), Cause::NoModel.sentence());
+        let refused = Cause::TurnRefused;
+        assert_eq!(refused.sentence_on(Some("x")), refused.sentence());
     }
 
     #[test]

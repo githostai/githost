@@ -311,101 +311,7 @@ export async function run(t: Helpers) {
   );
 
   await check(
-    "watches: reordering is quiet: a rank-only edit to an issue file rings no one; a move to another column rings; a rank and body edit rings",
-    async () => {
-      const B = `wt-board-${base}`;
-      const VB = `/api/v3/repos/acceptance/${B}`;
-      await t.mkRepo(B, { writers: [wa.name, wb.name] });
-      const bw = join(tmp, "wt-board");
-      await git(tmp, "init", "-q", "-b", "main", bw);
-      const bput = (f: string, s: string) => {
-        mkdirSync(join(bw, f, ".."), { recursive: true });
-        writeFileSync(join(bw, f), s);
-      };
-      const card = (state: string, rank: string, body = "") =>
-        `---\nstate: ${state}\nrank: ${rank}\n---\n# Card\n${body}`;
-      bput(
-        ".githost/config",
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n",
-      );
-      bput("STATUS.md", "# Status\n");
-      bput("issues/1.md", card("todo", "a0"));
-      bput("issues/2.md", card("todo", "a1"));
-      await git(bw, "add", ".");
-      await git(bw, "commit", "-qm", "board");
-      await git(bw, "push", "-q", remote(B, wa), "main");
-      // The issue index is built by the record pass after the push.
-      await poll(
-        () => ok<unknown[]>("GET", `${VB}/issues?state=all`, as(wa)),
-        (r) => r.length === 2,
-        "the issue files' two issues",
-      );
-      await ok("PUT", `${VB}/watches/issues`, {
-        ...as(wa),
-        body: { paths: ["issues/"] },
-      });
-      const edit = async (path: string, content: string) => {
-        const tip = (
-          await ok<{ commit: { sha: string } }>(
-            "GET",
-            `${VB}/branches/main`,
-            as(wb),
-          )
-        ).commit.sha;
-        await ok("POST", `${VB}/files`, {
-          ...as(wb),
-          body: {
-            expect: tip,
-            message: `edit ${path}`,
-            edits: [{ path, content }],
-          },
-        });
-        return tip;
-      };
-      const mine = (l: Thread[]) =>
-        l.find(
-          (x) =>
-            x.repository?.full_name === `acceptance/${B}` &&
-            x.watch?.id === "issues",
-        );
-      // A drag: card 1 moves up (rank only), then card 2 moves to doing.
-      await edit("issues/1.md", card("todo", "a2"));
-      const beforeMove = await edit("issues/2.md", card("doing", "a1"));
-      const th = mine(
-        await poll(
-          () => threads(wa),
-          (l) => mine(l) !== undefined,
-          "the column move rings",
-          NOTIFIED_MS,
-        ),
-      )!;
-      eq(
-        th.watch?.paths,
-        ["issues/2.md"],
-        "only the moved card: the reorder rang nothing",
-      );
-      eq(
-        th.watch?.before,
-        beforeMove,
-        "the ring starts at the move, not the reorder",
-      );
-      // Read, then a rank change with an edit to the text: not only a reorder, so it rings.
-      await call("PATCH", `/api/v3/notifications/threads/${th.id}`, as(wa));
-      await edit("issues/1.md", card("todo", "a3", "\nMore detail.\n"));
-      const again = mine(
-        await poll(
-          () => threads(wa),
-          (l) => mine(l)?.unread === true,
-          "a rank and body edit rings",
-          NOTIFIED_MS,
-        ),
-      )!;
-      eq(again.watch?.paths, ["issues/1.md"], "the edited card");
-    },
-  );
-
-  await check(
-    "watches: a change set back rings nothing in the end, pushed or committed here; front matter reformatted with equal values rings nothing",
+    "watches: a change set back rings nothing in the end, pushed or committed here",
     async () => {
       const N = `wt-net-${base}`;
       const VN = `/api/v3/repos/acceptance/${N}`;
@@ -418,24 +324,16 @@ export async function run(t: Helpers) {
       };
       const card = (state: string, rank: string) =>
         `---\nstate: ${state}\nrank: ${rank}\n---\n# Card\n`;
-      nput(
-        ".githost/config",
-        "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n",
-      );
+      nput(".githost/config", "status: STATUS.md\n");
       nput("STATUS.md", "# Status\n");
-      nput("issues/1.md", card("todo", "a0"));
-      nput("issues/2.md", card("todo", "a1"));
+      nput("notes/1.md", card("todo", "a0"));
+      nput("notes/2.md", card("todo", "a1"));
       await git(nw, "add", ".");
       await git(nw, "commit", "-qm", "board");
       await git(nw, "push", "-q", remote(N, wa), "main");
-      await poll(
-        () => ok<unknown[]>("GET", `${VN}/issues?state=all`, as(wa)),
-        (r) => r.length === 2,
-        "the issue files' two issues",
-      );
       await ok("PUT", `${VN}/watches/issues`, {
         ...as(wa),
-        body: { paths: ["issues/"] },
+        body: { paths: ["notes/"] },
       });
       const mine = (l: Thread[]) =>
         l.find(
@@ -466,7 +364,7 @@ export async function run(t: Helpers) {
         );
       };
       const gitEdit = async (content: string) => {
-        nput("issues/1.md", content);
+        nput("notes/1.md", content);
         await git(nw, "commit", "-qam", "edit 1");
         await git(nw, "push", "-q", remote(N, wb), "main");
       };
@@ -493,25 +391,9 @@ export async function run(t: Helpers) {
         });
       };
       await ringThenQuiet(
-        () => edit("issues/2.md", card("doing", "a1")),
-        () => edit("issues/2.md", card("todo", "a1")),
+        () => edit("notes/2.md", card("doing", "a1")),
+        () => edit("notes/2.md", card("todo", "a1")),
         "committed here",
-      );
-      // A trailing space on the state line: no value changes, so only the later real edit rings.
-      await edit("issues/1.md", card("todo ", "a0"));
-      await edit("issues/2.md", card("done", "a1"));
-      const th = mine(
-        await poll(
-          () => threads(wa),
-          (l) => mine(l)?.unread === true,
-          "the real edit rings",
-          NOTIFIED_MS,
-        ),
-      );
-      eq(
-        th?.watch?.paths,
-        ["issues/2.md"],
-        "only the edited card: the reformat rang nothing",
       );
     },
   );

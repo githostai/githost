@@ -156,45 +156,23 @@ export function heldIn(
   return line?.value ?? null;
 }
 
-/** The owner's computers, whichever: "any of" several, or the one. */
-const anyOf = (choices: readonly WhereChoice[]): string | undefined =>
-  (
-    choices.find((c) => c.value === ANY) ??
-    choices.find((c) => choiceOf(c.value)?.place === "computer")
-  )?.value;
-
 /**
- * The line a start form marks when nobody has chosen: where the viewer last started one, a computer of several as any of
- * them, so nobody ties an agent to one without meaning to; else a computer, else githost.
+ * The line both forms mark: where its next start goes, as its owner's account says it (Place.nextOf), chosen or not. Null
+ * where the viewer can't read that, it runs on a computer and there's none, or the form has no such line: the form then asks.
  */
-export function firstPick(
+export const markedIn = (
   choices: readonly WhereChoice[],
-  remembered: string | null,
-): string | null {
-  const any = anyOf(choices);
-  if (choices.some((c) => c.value === remembered))
-    return choiceOf(remembered ?? "")?.place === "computer"
-      ? (any ?? null)
-      : remembered;
-  return any ?? choices[0]?.value ?? null;
-}
+  view: Place.View | null,
+): string | null =>
+  view === null || view.next === "no-computer"
+    ? null
+    : heldIn(choices, view.next);
 
-/**
- * Where its next start goes with nobody having chosen (auth's pickRunner): back to the computer its stopped conversation
- * is on, else githost when there's a credential for it, else a computer. Null when there's nowhere.
- */
-export function nextPlace(
-  choices: readonly WhereChoice[],
-  claude: ClaudeHere | null,
-  /** It goes on with a conversation that's on a computer. */
-  onComputer: boolean,
-): string | null {
-  const any = anyOf(choices) ?? null;
-  if (onComputer && any !== null) return any;
-  const state =
-    claude?.containers === true ? claude.credential?.state : undefined;
-  return state === "kept" || state === "unsure" ? ON_GITHOST : any;
-}
+/** Said where it runs on a computer and its owner has none now: only a person sends it to githost. */
+export const noComputerWords = (view: Place.View): string =>
+  view.holds === null
+    ? "The computer it ran on was removed."
+    : "It runs on a computer, and there are none now.";
 
 /** Where it runs, after "Runs". */
 export function placeWords(

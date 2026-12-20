@@ -613,7 +613,7 @@ describe("an administrator's connectivity check (GET /api/admin/repos/:repo/chec
 
 describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:login)", () => {
   const PIN = "/api/admin/repos/" + encodeURIComponent("acceptance/pin");
-  const grant = { role: "writer", refs: ["main"], paths: ["docs"] };
+  const grant = { role: "write", refs: ["main"], paths: ["docs"] };
 
   it("restores a person's and an agent's grant with no invitation, on the Tenant's restore route", async () => {
     const w = fakeWorld();
@@ -625,8 +625,7 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
     expect(person.status).toBe(200);
     expect(person.body).toEqual({
       name: "acceptance-agents",
-      role: "writer",
-      permission: "write",
+      role: "write",
       refs: ["refs/heads/main"],
       paths: ["docs"],
       restore: true,
@@ -661,8 +660,7 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
     );
     expect(agent.body).toEqual({
       name: "acceptance-agents/w",
-      role: "writer",
-      permission: "maintain",
+      role: "maintain",
       refs: null,
       paths: null,
       restore: true,
@@ -755,6 +753,18 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
         .status,
     ).toBe(400);
     expect(w.sent.filter((s) => s.to === "tenant")).toHaveLength(sent);
+  });
+
+  it("refuses the old role names, which no backup made since the fold holds", async () => {
+    const w = fakeWorld();
+    for (const role of ["reader", "writer"]) {
+      const r = await call(w, "PUT", PIN + "/grants/mona", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { role },
+      });
+      expect([role, r.status]).toEqual([role, 400]);
+    }
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
   });
 
   it("refuses a field it would ignore, and grants nothing", async () => {
@@ -1271,6 +1281,49 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
     );
     expect(agent.status).toBe(200);
     expect(w.sent.at(-1)?.name).toBe("a" + String(2 ** 40 + 1));
+  });
+
+  it("is the same at POST /api/admin/accounts/:name/revoke, for administrators only", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const r = await call(w, "POST", "/api/admin/accounts/Mona/revoke", {
+      auth,
+    });
+    expect([r.status, r.body]).toEqual([
+      200,
+      {
+        login: "Mona",
+        organizations_without_owner: [],
+        more: false,
+        complete: true,
+      },
+    ]);
+    expect(w.sent.at(-1)?.path).toBe("/revoke");
+    const agent = await call(
+      w,
+      "POST",
+      "/api/admin/accounts/" +
+        encodeURIComponent("acceptance-agents/w") +
+        "/revoke",
+      { auth },
+    );
+    expect(agent.status).toBe(200);
+    expect(w.sent.at(-1)?.name).toBe("a" + String(2 ** 40 + 1));
+    const other = fakeWorld();
+    const refused = await call(
+      other,
+      "POST",
+      "/api/admin/accounts/mona/revoke",
+      {
+        auth: "Bearer " + other.accounts.person.token,
+      },
+    );
+    expect(refused.status).toBe(403);
+    expect(other.sent.some((s) => s.path === "/revoke")).toBe(false);
+    expect(
+      (await call(w, "GET", "/api/admin/accounts/mona/revoke", { auth }))
+        .status,
+    ).toBe(405);
   });
 
   it("answers 404 for no such account, without asking any Account", async () => {
@@ -1820,6 +1873,49 @@ describe("an account as a backup carries it (B-17..B-20)", () => {
     expect(asked()).toHaveLength(3);
   });
 
+  it("reads and sets the most an account's cloud machines may cost a month", async () => {
+    const w = fakeWorld();
+    const MACHINES = "/api/v3/admin/accounts/mona/machines";
+    const auth = "Bearer " + w.accounts.admin.token;
+    const asked = () => w.sent.filter((s) => s.path === "/usage/machines");
+    expect((await call(w, "GET", MACHINES, { auth })).body).toEqual({
+      account: "mona",
+      month: "2026-12",
+      month_ends_at: "2027-01-01T00:00:00.000Z",
+      limit_usd: 50,
+      used_usd: 12.34,
+      running: 2,
+      usd_per_hour: {
+        "standard-1": 0.1,
+        "standard-2": 0.2,
+        "standard-3": 0.3,
+        "standard-4": 0.4,
+      },
+    });
+    for (const limit_usd of [12.5, 0, null])
+      expect(
+        (await call(w, "PUT", MACHINES, { auth, body: { limit_usd } })).status,
+      ).toBe(200);
+    expect(asked().map((s) => [s.method, s.body])).toEqual([
+      ["GET", null],
+      ["PUT", { limitMicros: 12_500_000 }],
+      ["PUT", { limitMicros: 0 }],
+      ["PUT", { limitMicros: null }],
+    ]);
+    for (const body of [{}, { limit_usd: -1 }, { limit_usd: "5" }])
+      expect([
+        body,
+        (await call(w, "PUT", MACHINES, { auth, body })).status,
+      ]).toEqual([body, 422]);
+    for (const who of ["person", "agent"] as const) {
+      const other = "Bearer " + w.accounts[who].token;
+      expect((await call(w, "GET", MACHINES, { auth: other })).status).toBe(
+        404,
+      );
+    }
+    expect(asked()).toHaveLength(4);
+  });
+
   it("sets rate caps, and refuses a malformed one before asking", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
@@ -1891,34 +1987,32 @@ describe("an account as a backup carries it (B-17..B-20)", () => {
 
 describe("GET /api/instance", () => {
   it("answers main's shape on a stranger's claim, charging the address, never reading a credential", async () => {
-    for (const path of ["/api/instance", "/api/signin"]) {
-      const w = fakeWorld();
-      const r = await call(w, "GET", path, {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      expect(r.status).toBe(200);
-      expect(r.body).toEqual({
-        name: "Acme",
-        join: "invite",
-        providers: [{ id: "github", name: "GitHub" }],
-        claim: false,
-        plans: null,
-        version: null,
-      });
-      // The credential isn't verified: the sign-in info is the same for everyone.
-      expect(w.sent.map((s) => [s.method, s.path])).toEqual([
-        ["GET", "/service/signin/info"],
-      ]);
-      const info = w.sent[0];
-      if (info === undefined) throw new Error("no call");
-      expect(await claimAt(info, "auth")).toEqual({
-        iss: "api",
-        purpose: "sign-in",
-        acting: "anonymous",
-      });
-      expect(w.anon.keys).toHaveLength(1);
-      expect(w.subrequests()).toBe(2);
-    }
+    const w = fakeWorld();
+    const r = await call(w, "GET", "/api/instance", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      name: "Acme",
+      join: "invite",
+      providers: [{ id: "github", name: "GitHub" }],
+      claim: false,
+      plans: null,
+      version: null,
+    });
+    // The credential isn't verified: the sign-in info is the same for everyone.
+    expect(w.sent.map((s) => [s.method, s.path])).toEqual([
+      ["GET", "/service/signin/info"],
+    ]);
+    const info = w.sent[0];
+    if (info === undefined) throw new Error("no call");
+    expect(await claimAt(info, "auth")).toEqual({
+      iss: "api",
+      purpose: "sign-in",
+      acting: "anonymous",
+    });
+    expect(w.anon.keys).toHaveLength(1);
+    expect(w.subrequests()).toBe(2);
   });
 
   it("answers the commit the instance was deployed from as version, with no call for it", async () => {

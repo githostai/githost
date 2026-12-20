@@ -12,22 +12,22 @@ const entry = (aspect: string, version: number): Migration => ({
 });
 
 void describe("checkMigrations", () => {
-  void it("takes each aspect's versions from 1 in steps of 1, aspects interleaved", () => {
+  void it("takes each aspect's versions in steps of 1 from its first, aspects interleaved", () => {
     assert.doesNotThrow(() => {
       checkMigrations([
         entry("actor", 1),
-        entry("repo", 1),
-        entry("repo", 2),
+        entry("repo", 7),
+        entry("repo", 8),
         entry("actor", 2),
       ]);
     });
   });
 
-  void it("refuses a gap, a repeat or a start past 1: each would skip or repeat an entry", () => {
+  void it("refuses a gap, a repeat or a step back: each would skip or repeat an entry", () => {
     for (const list of [
       [entry("repo", 1), entry("repo", 3)],
       [entry("repo", 1), entry("repo", 1)],
-      [entry("repo", 2)],
+      [entry("repo", 2), entry("repo", 1)],
     ])
       assert.throws(() => {
         checkMigrations(list);

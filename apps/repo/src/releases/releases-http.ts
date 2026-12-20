@@ -84,7 +84,7 @@ function parseReserve(body: unknown): Releases.AssetReserve {
 
 /** `{parts: [{partNumber, etag}]}`; the count is the op's to bound. */
 function parseParts(body: unknown): Releases.AssetParts {
-  const raw = Parse.record(body)["parts"];
+  const { parts: raw, as } = Parse.record(body);
   if (!Array.isArray(raw))
     return Parse.contract("parts must be [{partNumber, etag}]");
   return {
@@ -95,6 +95,7 @@ function parseParts(body: unknown): Releases.AssetParts {
         return Parse.contract("partNumber must be an integer");
       return { partNumber: n, etag: Parse.str(b["etag"], "etag") };
     }),
+    as: as === undefined ? undefined : Parse.str(as, "as"),
   };
 }
 
