@@ -1,7 +1,7 @@
 /* ---- Blankslate (and .empty) */
 .blankslate,
 .empty {
-  padding: var(--space-6) var(--space-4);
+  padding: var(--gap-section) var(--gap-rows);
   text-align: center;
   color: var(--fg-muted);
   background: var(--bg-canvas);
@@ -13,11 +13,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .blankslate > .octicon {
   color: var(--fg-muted);
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-pair);
 }
 .blankslate-title {
   color: var(--fg-default);
@@ -28,7 +28,7 @@
   max-width: 40rem;
 }
 .blankslate-action {
-  margin-top: var(--space-2);
+  margin-top: var(--space-inline);
   max-width: 100%;
 }
 /* In a sheet already: no card of its own. */
@@ -46,7 +46,7 @@
   box-shadow: none;
   display: block;
   margin: 0;
-  padding: var(--space-4) var(--card-pad);
+  padding: var(--pad-sheet);
   border: 1px dashed var(--border-default);
   border-radius: 0;
   background: none;

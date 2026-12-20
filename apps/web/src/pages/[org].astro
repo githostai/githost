@@ -161,12 +161,12 @@ const repoPage: Paged<AccountRepo> | null =
 <style>
   .org-describe { margin: 0; font-size: var(--text-sm); }
   /* A row of the team: its count, which leads to the list, then the faces, then what they're on. */
-  .org-team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+  .org-team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
   .org-team-what { min-width: 7rem; }
   .org-team-what a { font-weight: var(--fw-medium); }
-  .org-faces { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; }
-  .org-faces a { display: inline-flex; border-radius: var(--radius-sm); }
-  .org-more { font-size: var(--text-sm); padding-inline-start: var(--space-1); }
+  .org-faces { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); flex: 1 1 12rem; min-width: 0; }
+  .org-faces a { display: inline-flex; border-radius: var(--radius-control); }
+  .org-more { font-size: var(--text-sm); padding-inline-start: var(--space-pair); }
   .org-team-none { flex: 1 1 12rem; font-size: var(--text-sm); color: var(--fg-muted); }
   .org-team-on { font-size: var(--text-sm); margin-inline-start: auto; }
 </style>
