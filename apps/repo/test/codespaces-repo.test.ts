@@ -9,6 +9,9 @@ import { addAccount, placeRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { sealValue } from "../src/ci/secret-seal.ts";
+import * as Codespaces from "../src/codespaces/codespaces.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
+import { declared, ownRowsOf } from "./rows-of.ts";
 
 const OWNER = 11;
 const STRANGER = 99;
@@ -437,4 +440,68 @@ describe("Repo's /codespaces", () => {
       ).status,
     ).toBeGreaterThanOrEqual(400);
   });
+});
+
+// The front's own rows, at two sizes (#220): a repository with one secret, and one at MAX_SECRETS. The
+// front reads only can()'s, and passes the call to the keys object, whose rows its own routes declare
+// (codespaces-rows.test.ts): so its own cost doesn't grow with the secrets.
+describe("rows the front costs (#220)", () => {
+  async function measured(secrets: number) {
+    const r = await repository();
+    const owner = await person(OWNER);
+    const value = await sealed(r, owner, "made-up-value");
+    for (let i = 0; i < secrets - 1; i++)
+      await call(r, owner, "PUT", "/secrets/S" + String(i), value);
+    const out: Record<
+      string,
+      { read: number; written: number; status: number }
+    > = {};
+    const at = async (
+      key: string,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await ownRowsOf(stub(r), async () => {
+        status = (await call(r, owner, method, path, body)).status;
+      });
+      out[key] = { ...used, status };
+    };
+    await at("GET /codespaces/public-key", "GET", "/public-key");
+    await at("PUT /codespaces/secrets/:name", "PUT", "/secrets/T", value);
+    await at("GET /codespaces/secrets", "GET", "/secrets?per_page=100");
+    await at("GET /codespaces/secrets/:name", "GET", "/secrets/T");
+    await at("DELETE /codespaces/secrets/:name", "DELETE", "/secrets/T");
+    return out;
+  }
+
+  it(
+    "reads can()'s rows and no more, whatever the repository's secrets",
+    { timeout: 120_000 },
+    async () => {
+      const few = await measured(1);
+      const most = await measured(Codespaces.MAX_SECRETS);
+      const routes = OBJECT_ROUTES["RepoDomain"] ?? [];
+      const floor = OBJECT_ROWS["RepoDomain"]?.request ?? {
+        read: 0,
+        written: 0,
+      };
+      for (const [key, f] of Object.entries(few)) {
+        const m = most[key];
+        console.log(`${key}: ${JSON.stringify(f)} ${JSON.stringify(m)}`);
+        const [method = "", path = ""] = key.split(" ");
+        const rows = declared(routes, method, path);
+        expect(f.status, key).toBeLessThan(300);
+        expect(m?.status, key).toBeLessThan(300);
+        expect(m?.read ?? Infinity, key).toBeLessThanOrEqual(
+          rows.read + floor.read,
+        );
+        expect(m?.written ?? Infinity, key).toBeLessThanOrEqual(
+          rows.written + floor.written,
+        );
+        expect(m?.read, key).toBe(f.read);
+      }
+    },
+  );
 });

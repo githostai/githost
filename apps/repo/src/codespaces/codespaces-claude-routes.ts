@@ -15,6 +15,8 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.RuntimeAsk: this level's CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, of those chosen for that agent, as its box: CodespacesClaude.Runtime.",
+    // Rows: 1 R / 0 W at either size (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "codespaces-claude",
@@ -44,6 +46,8 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.LoginAsk: the login and its lease, once per container start. CodespacesClaude.LoginGiven.",
+    // Rows: 11 R / 6 W beside a few starts remembered, 34 R / 12 W beside 800, half gone silent (it forgets FORGET_AT_ONCE of those at most) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 45, written: 20 },
   },
   {
     aspect: "codespaces-claude",
@@ -53,6 +57,8 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.LoginHold: the lease renewed, a refreshed pair written back. CodespacesClaude.LoginHeld.",
+    // Rows: 6 R / 3 W at either size (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 10, written: 5 },
   },
   {
     aspect: "codespaces-claude",
@@ -62,6 +68,8 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.LoginRelease: the holder lets the lease go. 204.",
+    // Rows: 4 R / 3 W at either size (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 5 },
   },
   {
     aspect: "codespaces-claude",
@@ -71,6 +79,8 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "CodespacesClaude.LoginRefuse: an agent that may no longer hold it loses its lease. 204.",
+    // Rows: 1 R / 0 W at either size, with no lease of its (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 5, written: 5 },
   },
 ];
 

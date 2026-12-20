@@ -25,8 +25,6 @@ type Row = {
   /** Set with every value (putSecret), so never null. */
   readonly shape: string;
   readonly sealed_as: string | null;
-  readonly selected_count: number;
-  readonly selected_agents_count: number;
 };
 
 /** A stored place was checked when it was written, so one that doesn't read is a damaged row. */
@@ -45,9 +43,7 @@ const secretOf = (r: Row): Codespaces.SecretVal => ({
   version: r.version,
   visibility: r.visibility,
   place: placeOf(r.place),
-  selectedCount: r.selected_count,
   agents: r.agents,
-  selectedAgentsCount: r.selected_agents_count,
 });
 
 /** A stored shape was made by keyShapeOf as the value was set; one that doesn't read says nothing of the key. */
@@ -64,15 +60,13 @@ function shapeOf(text: string): Codespaces.StandInShape {
     : Codespaces.UNKNOWN_SHAPE;
 }
 
-/** A secret's row with its selections' sizes: one indexed count each, by the selection's primary key. */
-const WITH_COUNT =
-  "SELECT s.*, (SELECT COUNT(*) FROM codespaces_selected c WHERE c.name = s.name) AS selected_count, (SELECT COUNT(*) FROM codespaces_selected_agents a WHERE a.name = s.name) AS selected_agents_count FROM codespaces_secrets s";
-
 function selectSecret(
   sql: SqlStorage,
   name: string,
 ): Codespaces.SecretVal | undefined {
-  const [row] = sql.exec<Row>(WITH_COUNT + " WHERE s.name = ?", name).toArray();
+  const [row] = sql
+    .exec<Row>("SELECT * FROM codespaces_secrets WHERE name = ?", name)
+    .toArray();
   return row === undefined ? undefined : secretOf(row);
 }
 
@@ -82,7 +76,11 @@ function selectSecrets(
   offset: number,
 ): Codespaces.SecretVal[] {
   return sql
-    .exec<Row>(WITH_COUNT + " ORDER BY s.name LIMIT ? OFFSET ?", limit, offset)
+    .exec<Row>(
+      "SELECT * FROM codespaces_secrets ORDER BY name LIMIT ? OFFSET ?",
+      limit,
+      offset,
+    )
     .toArray()
     .map(secretOf);
 }

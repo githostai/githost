@@ -98,13 +98,25 @@ function touchBoot(sql: SqlStorage, boot: string, now: number): void {
   );
 }
 
-/** Forget the starts silent since `before`. */
+/**
+ * The most starts one call forgets. A call remembers at most one start, so forgetting a few more keeps the
+ * table to the starts of BOOTS_KEPT_MS, however many went silent at once, at a fixed cost per call.
+ */
+const FORGET_AT_ONCE = 8;
+
+/** Forget the oldest starts silent since `before`, FORGET_AT_ONCE at most, by the `at` index. */
 function forgetBoots(sql: SqlStorage, before: number): void {
-  sql.exec("DELETE FROM codespaces_login_boots WHERE at < ?", before);
+  sql.exec(
+    `DELETE FROM codespaces_login_boots WHERE (boot, version) IN (
+       SELECT boot, version FROM codespaces_login_boots WHERE at < ? ORDER BY at LIMIT ?)`,
+    before,
+    FORGET_AT_ONCE,
+  );
 }
 
 export type { LeaseRow };
 export {
+  FORGET_AT_ONCE,
   bootGiven,
   deleteLease,
   forgetBoots,
