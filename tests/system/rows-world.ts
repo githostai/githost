@@ -205,7 +205,17 @@ export async function startWorld(): Promise<World> {
       field(answer, "result", "isError") === true ||
       field(answer, "error") !== undefined
     )
-      throw new Error(`${name}: ${JSON.stringify(answer).slice(0, 400)}`);
+      // With what the serve said about refusing it (the engine logs why it refused an id), which a
+      // failure that comes and goes may not show again.
+      throw new Error(
+        `${name}: ${JSON.stringify(answer).slice(0, 400)}` +
+          tail
+            .split("\n")
+            .filter((l) => /refused|failed/.test(l))
+            .slice(-5)
+            .map((l) => "\n  serve: " + l)
+            .join(""),
+      );
     return field(answer, "result", "structuredContent");
   }
 
