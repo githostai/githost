@@ -26,7 +26,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "directory");
 function fresh(): Writer {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  return { reads: reads(d1), expected: DIRECTORY_MIGRATIONS.length };
+  return { reads: reads(d1), expected: DIRECTORY_MIGRATIONS };
 }
 
 const person = async (w: Writer, login: string): Promise<number> =>
@@ -130,7 +130,7 @@ void describe("organizations' owners in the directory", () => {
     d1.migrate(MIGRATIONS);
     const w: Writer = {
       reads: reads(d1),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     };
     const [ann, ben] = [await person(w, "ann"), await person(w, "ben")];
     const acme = await org(w, "acme");
