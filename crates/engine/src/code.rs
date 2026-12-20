@@ -167,8 +167,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             "highlight" => api::highlight(cfg, &g, o)?,
             "readme" => readme(&g, o)?,
             "branches" => Out::Json(200, branches(&g, o)?),
-            // The record summary (record.rs), for the Repo DO after ref updates.
-            "record" => Out::Json(200, super::record::record(&g, o)?),
+            // `.githost/config` at a commit, parsed (config.rs): a session's start reads its settings.
+            "config" => Out::Json(200, config(&g, o)?),
             // CI's dispatch: a commit's workflow files, read here so the runner fetches nothing
             // for a push without any (LANDING #107).
             "workflows" => Out::Json(200, workflows(&g, o)?),
@@ -1370,6 +1370,27 @@ fn blobs(g: &gix::Repository, o: &Value) -> Res<Out> {
         files.push(json!({"path": path, "oid": id.to_string(), "text": b.data.to_str_lossy()}));
     }
     Ok(Out::Json(200, json!({ "files": files })))
+}
+
+/// `.githost/config`'s bytes past which it isn't read: as the push hooks' (pushhooks.rs).
+const MAX_CONFIG: usize = 64 * 1024;
+
+/// `{commit}` → `{config}`: `.githost/config` at the commit as config.rs parses it, or null where
+/// there's none. One tree lookup and one blob.
+fn config(g: &gix::Repository, o: &Value) -> Res<Value> {
+    let commit = api::oid(o, "commit")?;
+    let root = g.find_commit(commit)?.tree()?;
+    let Some(e) = root.lookup_entry_by_path(".githost/config")?.filter(|e| e.mode().is_blob()) else {
+        return Ok(json!({"config": null}));
+    };
+    if g.find_header(e.object_id())?.size() as usize > MAX_CONFIG {
+        return Ok(json!({"config": {"error": "over 64 KiB"}}));
+    }
+    let b = g.find_blob(e.object_id())?;
+    Ok(json!({"config": match std::str::from_utf8(&b.data) {
+        Ok(s) => super::config::parse(s),
+        Err(_) => json!({"error": "not UTF-8 text"}),
+    }}))
 }
 
 /// Workflow files a commit carries, at most.
