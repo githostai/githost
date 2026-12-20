@@ -10153,9 +10153,12 @@ jobs:
       const S = "/ada/moving/settings";
       const pick = await b.get(`${S}?confirm=transfer`);
       expect(
-        pick.html.includes('<option value="guild">guild</option>') &&
-          !pick.html.includes('<option value="ada">'),
-        "guild isn't offered, or ada/moving's own owner is",
+        /<option value="guild"[^>]*>guild<\/option>/.test(pick.html) &&
+          !pick.html.includes('<option value="ada"'),
+        `guild isn't offered, or ada/moving's own owner is: ${pick.status} ${
+          /<select id="move-to"[\s\S]*?<\/select>/.exec(pick.html)?.[0] ??
+          "no picker"
+        }`,
       );
       let v = await audit(`${S}?confirm=transfer`, pick.html);
       expect(v.length === 0, v.join("\n    "));

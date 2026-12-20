@@ -246,7 +246,6 @@ void describe("transferRepo", () => {
       from: HUBBER,
       to: ORG,
       toTenant: ORG,
-      generation: 0,
       reason: "user",
     });
     assert.equal(a.repository.full_name, "octo-org/web");
