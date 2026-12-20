@@ -346,9 +346,6 @@ already running keep the old one's limits until they next start, so stop those t
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
 
-Agents use the Claude Code installed on the computer, and never update it. If you don't use it there yourself, run
-`claude update` now and then.
-
 ### Take a computer off githost
 
 **To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner run` is going at a terminal,
