@@ -284,7 +284,7 @@ async function seedRestoreCases(
   return problems;
 }
 
-/** The release asset over 64 MiB, back whole on the other instance (its rows and its bytes). */
+/** The release asset over 64 MiB, back whole on the other instance, as its owner reads it. */
 async function bigAssetBack(o: ReturnType<typeof client>): Promise<string[]> {
   const res = await o.req("GET", `/api/v3/repos/hal/${CASES}/releases`, {
     ok: [200, 404],
@@ -1009,7 +1009,6 @@ export async function exportRestoreCheck({
     // nothing here would see (seedRestoreCases has what reaches the rarer ones).
     for (const x of r.unreached)
       problems.push(`restore: no request reached ${x}`);
-    problems.push(...(await bigAssetBack(o)));
     if (!r.stopped) problems.push("restore: it was never stopped partway");
     if (r.run.ended === undefined)
       problems.push(`restore: it never ended (exit ${String(r.exit)})`);
@@ -1228,6 +1227,8 @@ export async function exportRestoreCheck({
     // Read as hal, uporg's owner: an administrator who isn't a member sees no org's teams.
     const halThere = principals.hal;
     if (halThere === undefined) throw new Error("no restored principal hal");
+    // restore-cases' big asset, read as hal: the restore gave the administrator no role there.
+    problems.push(...(await bigAssetBack(client(other.base, halThere.token))));
     // The Project, read by its owner, is as it was: fields, views, items, values and draft.
     if (projectBack) {
       const is = await projectFacts(
