@@ -277,8 +277,9 @@ function itemView(
     actor: loginOf(named, item.event.actor?.accountId ?? null),
     ...viaField(item.event.actor),
     at: iso(item.event.at),
-    // The other issue of a sub-issue or dependency event.
-    ...("issue" in data ? { issue: data.issue } : {}),
+    // The other issue of a sub-issue or dependency event, and its repository when it's another: only
+    // where the caller reads it, otherwise only that it's hidden.
+    ...("issue" in data ? otherIssueView(data, sources) : {}),
     // A cross-reference's source, only where the caller reads it; otherwise only that it's hidden.
     ...(source === null
       ? {}
@@ -322,18 +323,63 @@ function elsewhereView(
   };
 }
 
+/** A sub-issue or dependency event's other issue: here by number, elsewhere by repository too. */
+function otherIssueView(
+  data: { readonly issue: number; readonly repoId?: number },
+  sources: Sources,
+): Record<string, unknown> {
+  if (data.repoId === undefined || data.repoId === sources.here.id)
+    return { issue: data.issue };
+  const repository = sources.read.get(data.repoId);
+  return repository === undefined
+    ? { issue: "in a repository you can't read" }
+    : { issue: data.issue, repository };
+}
+
+/** A family's sub-issues in other repositories, in their order. */
+function subsElsewhere(
+  family: Issues.Family,
+): { repoId: number; number: number }[] {
+  return family.subIssueOrder.flatMap((k) =>
+    k.repoId === null ? [] : [{ repoId: k.repoId, number: k.number }],
+  );
+}
+
+/** The links across a family names: its parent and sub-issues in other repositories. */
+function familyAway(
+  family: Issues.Family | null,
+): { repoId: number; number: number }[] {
+  if (family === null) return [];
+  const p = family.parentElsewhere;
+  return [...(p === null ? [] : [p]), ...subsElsewhere(family)];
+}
+
+/** Its parent: here as a head, in another repository by repository and number where the caller reads it. */
+function parentView(
+  family: Issues.Family,
+  read: ReadonlyMap<number, string>,
+): Record<string, unknown> | string | null {
+  if (family.parent !== null) return headView(family.parent);
+  const p = family.parentElsewhere;
+  if (p === null) return null;
+  const repository = read.get(p.repoId);
+  return repository === undefined
+    ? "in a repository you can't read"
+    : { repository, number: p.number };
+}
+
 function sourceRepos(
   items: readonly Issues.TimelineItem[],
   here: number,
 ): number[] {
   const ids = new Set<number>();
   for (const i of items)
-    if (
-      i.kind === "event" &&
-      i.event.source !== null &&
-      i.event.source.repoId !== here
-    )
-      ids.add(i.event.source.repoId);
+    if (i.kind === "event") {
+      if (i.event.source !== null && i.event.source.repoId !== here)
+        ids.add(i.event.source.repoId);
+      const d = i.event.data;
+      if ("issue" in d && "repoId" in d && d.repoId !== here) ids.add(d.repoId);
+    }
   return [...ids].slice(0, MAX_READABLE);
 }
 
@@ -543,7 +589,7 @@ const issue: Tool = {
   annotations: { title: "Read an issue", ...READ },
   purpose: COLLAB_PURPOSE,
   otherPurposes: [INBOX_PURPOSE, READS_PURPOSE],
-  // The directory batch, the page, its parent and sub-issues when it has any, and on a first read
+  // The directory batch, the page, its parent and sub-issues (an issue's, here or elsewhere), and on a first read
   // what agents said and the Inbox's mark; the names; which other repositories its
   // cross-references come from the caller reads (only when there are any).
   bound: 7,
@@ -563,10 +609,8 @@ const issue: Tool = {
         timelineFrom: from,
       }),
     );
-    const related =
-      !page.issue.isPull &&
-      (page.issue.parent !== null || page.issue.subIssues.total > 0);
-    const family = related
+    // Every issue's family: a sub-issue in another repository isn't in the page's counts.
+    const family = !page.issue.isPull
       ? await ctx.call("repo", (token) =>
           IssuesClient.getFamily(collab(ctx, token), repoId, number),
         )
@@ -587,7 +631,7 @@ const issue: Tool = {
     const others = [
       ...new Set([
         ...sourceRepos(items, repoId),
-        ...[...away.blockedBy, ...away.blocking]
+        ...[...away.blockedBy, ...away.blocking, ...familyAway(family)]
           .map((k) => k.repoId)
           .filter((id) => id !== repoId),
       ]),
@@ -650,10 +694,11 @@ const issue: Tool = {
         ...(family === null
           ? {}
           : {
-              parent: family.parent === null ? null : headView(family.parent),
+              parent: parentView(family, read),
               sub_issues: {
                 ...page.issue.subIssues,
                 issues: family.subIssues.map(headView),
+                ...elsewhereView(subsElsewhere(family), read),
               },
             }),
         ...(page.issue.dependencies.totalBlockedBy === 0
