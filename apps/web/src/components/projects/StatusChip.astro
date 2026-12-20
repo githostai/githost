@@ -1,0 +1,35 @@
+---
+/**
+ * A Project's newest status update in its header, GitHub's: its status and target date, linking to
+ * every update (`<base>/updates`). With none, someone who may write is offered Add status; anyone else
+ * sees nothing.
+ *
+ * @example <StatusChip status={project.status} href={`${base}/updates`} canWrite={can.write} />
+ */
+import type { StatusUpdateVal } from "@githost/repo/projects";
+import { dayWords } from "../../lib/projects/rows";
+import Icon from "../Icon.astro";
+import StatusBadge from "./StatusBadge.astro";
+
+interface Props {
+  status: StatusUpdateVal | null;
+  href: string;
+  canWrite: boolean;
+}
+const { status, href, canWrite } = Astro.props;
+---
+{status !== null ? (
+  <a class="sc" href={href}>
+    {status.status !== null ? <StatusBadge status={status.status} /> : <span class="sc-none"><Icon name="target" />Status update</span>}
+    {status.targetDate !== null && <span class="sc-date muted">Target {dayWords(status.targetDate)}</span>}
+  </a>
+) : canWrite ? (
+  <a class="btn btn-sm sc-add" href={`${href}#new`}><Icon name="plus" />Add status</a>
+) : null}
+<style>
+  .sc { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: 0 var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); color: var(--fg-default); text-decoration: none; white-space: nowrap; }
+  .sc:hover { background: var(--bg-hover); text-decoration: none; }
+  .sc-none { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: var(--fw-semibold); }
+  .sc-date { font-variant-numeric: tabular-nums; }
+  @media (pointer: coarse) { .sc, .sc-add { min-height: 44px; } }
+</style>

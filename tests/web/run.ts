@@ -2769,6 +2769,53 @@ jobs:
   );
 
   await check(
+    "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
+    async () => {
+      const ada$ = { auth: `Bearer ${ada.token}` };
+      const agent = await api<{ login: string; token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { ...ada$, body: { name: "mender" } },
+      );
+      await api("POST", `/api/v3/agents/${agent.login}/revoke`, ada$);
+      const page = `/agents/${agent.login}`;
+      const revoked = await b.get(page);
+      expect(
+        revoked.html.includes(`${page}?confirm=restore#restore`),
+        "a revoked agent's page doesn't offer Restore…",
+      );
+      const asked = await b.get(`${page}?confirm=restore`);
+      expect(
+        asked.html.includes(`action="${page}/restore"`),
+        "Restore… has no confirmation that posts to its page",
+      );
+      const restored = await b.post(`${page}/restore`, { action: "restore" });
+      const token = /id="agent-token"[^>]*value="([^"]+)"/.exec(
+        restored.html,
+      )?.[1];
+      expect(
+        restored.status === 200 &&
+          restored.html.includes("mender is restored") &&
+          token !== undefined,
+        `restore: ${restored.status}`,
+      );
+      const v = await audit(`${page}/restore`, restored.html);
+      expect(v.length === 0, v.join("\n    "));
+      const me = await fetch(`${BASE}/api/v3/user`, {
+        headers: { authorization: `Bearer ${String(token)}` },
+      });
+      expect(me.status === 200, `its new token: ${me.status}`);
+      // Asked again by address, it restores nothing: it's the agent's page's confirmation.
+      const again = await b.get(`${page}/restore`);
+      expect(
+        again.status === 303 &&
+          again.location!.endsWith(`${page}?confirm=restore#restore`),
+        `restore by address: ${again.status} ${again.location}`,
+      );
+    },
+  );
+
+  await check(
     "pull request: a comment's ⋯ menu edits and deletes it in place, marked edited; the description's offers Edit",
     async () => {
       const pr = `/acceptance/atlas/pull/${r1.number}`;
@@ -12540,7 +12587,7 @@ jobs:
     },
   );
 
-  // GitHub's Projects v2 on the web (program projects/design/projects-ux/VIEWS.md), read-only: an
+  // GitHub's Projects v2 on the web (the wiki's How-a-Projects-page-works), read-only: an
   // org's Project with drafts and issues from two of its repositories, some with a Status, a board
   // view beside its first table view; more drafts in one column than a cell's first page, so Load
   // more is the page's worst case (its cell's page beside the Grid). A person's Project too.
@@ -14506,7 +14553,7 @@ jobs:
     },
   );
 
-  // A repository's Projects tab (program projects/design/projects-ux/VIEWS.md, "Routes"): its linked
+  // A repository's Projects tab (the wiki's How-a-Projects-page-works): its linked
   // Projects as GitHub's tab lists them, recently updated first, searched by title, Open / Closed;
   // a private one only to the owner's people; the empty state where none is linked; Link a project
   // for a writer. Project folders are listed after them.

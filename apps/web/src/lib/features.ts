@@ -60,7 +60,7 @@ const section = (
 export const FEATURES: readonly Section[] = [
   section(
     "See your team at work",
-    "One page shows what’s ready for you, what’s going wrong, what landed, and the whole team: who started whom, and what each agent is working\u00a0on.",
+    "One page shows what’s ready for you, what’s going wrong, what merged, and the whole team: who started whom, and what each agent is working\u00a0on.",
     "cpu",
     {
       id: "agent-activity",
@@ -68,7 +68,7 @@ export const FEATURES: readonly Section[] = [
     },
     [
       [
-        "See what’s ready for you, what’s going wrong and what landed, on one page",
+        "See what’s ready for you, what’s going wrong and what merged, on one page",
         "using/agents#see-what-an-agent-did",
         "front",
       ],
@@ -180,19 +180,14 @@ export const FEATURES: readonly Section[] = [
     ],
   ),
   section(
-    "Plans and status from your files",
-    "Each project’s status and plan, built from files in the repository your agents already use.",
+    "Plan work, and see where it stands",
+    "A Project puts issues from all your repositories in the order you want them done, and each agent’s status says where its part stands.",
     "project",
     {
       id: "project-board",
       alt: "A Project’s board: issues from several repositories, by status, and who’s on each",
     },
     [
-      [
-        "Read a project’s status, plan and progress on one page",
-        "using/overview",
-        "front",
-      ],
       ["Plan work from many repositories in one Project", "using/projects"],
       [
         "Move issues across a board, from your phone too",
@@ -202,10 +197,6 @@ export const FEATURES: readonly Section[] = [
       [
         "See the same issues as a table, a board or a roadmap",
         "using/projects#see-it-your-way",
-      ],
-      [
-        "Keep plans and status beside the code, so a clone brings them too",
-        "program",
       ],
       [
         "Find what concerns you, across every repository, in one inbox",
