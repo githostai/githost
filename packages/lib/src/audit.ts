@@ -34,8 +34,7 @@ interface AuditThrough {
 
 /**
  * Why an authority change happened when nobody made it directly: the audited rows of the causes table
- * (causes.ts), by the same names, and the audit log's own. An entry keeps the word it was written
- * with: ones before the table have `agent-retired` and `budget-spent`, which readers still know.
+ * (causes.ts), by the same names, and the audit log's own.
  */
 type AuditWhy =
   | AuditedCause

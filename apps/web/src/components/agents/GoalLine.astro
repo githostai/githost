@@ -31,8 +31,8 @@ const { goal, viewer, links, short } = Astro.props;
 /** About one line at 1440 and two at 390: a sentence past it is cut, and shown whole when opened. */
 const CUT = 120;
 const set = goal.issue;
-const setKey = set === null ? null : refKey("number" in set ? { repo: set.repository, number: set.number } : { repo: set.repository, path: set.path });
-const setText = set === null ? null : "number" in set ? `${set.repository}#${set.number}` : `${set.repository}/${set.path}`;
+const setKey = set === null ? null : refKey({ repo: set.repository, number: set.number });
+const setText = set === null ? null : `${set.repository}#${set.number}`;
 // The issue is named only to a viewer who reads its repository (the page's one read of what it
 // names, as the viewer): naming one in a repository they can't read says it exists.
 const issue = setKey !== null && links.has(setKey) ? set : null;
