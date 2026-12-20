@@ -13,6 +13,8 @@ import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
+import * as PushHooksStartable from "./pushhooks-startable.ts";
+import { subjectOf } from "../repo/can.ts";
 import type { Landed, Landing, Listing } from "./pushhooks.ts";
 
 /** A page of runs, when per_page doesn't say (main's). */
@@ -36,11 +38,15 @@ function pageOf(url: URL): { limit: number; before: number | null } {
   return { limit, before };
 }
 
-/** How the registration landed, as its readers see it: names, never a credential. */
-function landedOf(
+/**
+ * How the registration landed, as its readers see it: names, never a credential, and how each named
+ * start stands now for this reader (PushHooksStartable: the directory 1, each owner's home ≤ 3).
+ */
+async function landedOf(
+  access: Repo.ContextAccess,
   registration: Registration | null,
   landing: Landing | null,
-): Landed | null {
+): Promise<Landed | null> {
   return landing === null || landing.act.accountId === null
     ? null
     : {
@@ -50,6 +56,12 @@ function landedOf(
           registration?.hooks.some((h) => h.start !== undefined) === true
             ? PushHooksLanding.cannotStart(landing.act)
             : null,
+        starts: await PushHooksStartable.startsOf(
+          access.context,
+          registration,
+          landing.act,
+          PushHooksStartable.readerOf(subjectOf(access)),
+        ),
       };
 }
 
@@ -77,7 +89,11 @@ async function routePushHooks(
       registration === null
         ? null
         : PushHooksLanding.permissionsOf(registration),
-    landed: landedOf(registration, PushHooksSql.selectLanding(sql)),
+    landed: await landedOf(
+      access,
+      registration,
+      PushHooksSql.selectLanding(sql),
+    ),
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),
     runs: PushHooksSql.selectRuns(sql, limit, before, writes),

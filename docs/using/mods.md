@@ -381,10 +381,36 @@ Each comment and notice names them, and so does each run.
 - **Changing only `.githost/config` isn't putting `register.ts` in place:** whoever did stays.
 
 `GET …/push-hooks` shows what the bot may do, as `registration.permissions`, and who answers for it, as
-`registration.landed`: `{by, pull_request, start_problem}`. `start_problem` says the credential it was put in
+`registration.landed`: `{by, pull_request, start_problem, starts}`. `start_problem` says the credential it was put in
 place with couldn't start an agent by hand (a fine-grained token's, or a connected app's), when a hook in it
 starts one. Then its hooks start nothing, and each run says why, until someone pushes or merges the file again signed
 in or with a full-access token.
+
+**Whether a start it names would be refused is said as it lands.** When a `git push` or `commit_files`
+puts a `register.ts` in place whose hooks start a named agent, githost asks, there and then, whether
+each start would be refused if the hook ran now, and says so for each one that would. With `git push`
+it's a `remote:` line, and with `commit_files` it's a line after the commit:
+
+```text
+remote: register.ts's hook fix won't start acme/fixer now: acme/fixer has no budget, and a mod starts only an agent with one
+```
+
+The push lands either way. An agent can be funded, or its stop lifted, a minute later, and each start
+is asked about again when the hook runs. The answer goes stale, so `registration.landed.starts` in
+`GET …/push-hooks` says how each start stands as you read it: `[{hook, agent, checked, problem}]`.
+`problem` is the same clause as the line, or null.
+
+You hear only about agents you could start by hand yourself. For any other agent, `checked` is false
+and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
+hears `you can't start acme/fixer by hand, if there's such an agent, …` either way. A reader who
+could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
+left, or whoever put the file in place couldn't start it. A hook whose `start` is `{assignee}` or
+`{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
+of at most 3 owners. Agents of any others aren't checked, and the line says so.
+
+_Not yet:_ putting the file in place by merging a pull request, the merge queue, making a branch the
+default, the refs API, the contents API or an edit on the web says nothing as it lands.
+`GET …/push-hooks` still says how each start stands.
 
 ## On a schedule
 
@@ -622,7 +648,8 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
         "catches": false }
     ],
     "permissions": { "contents": "write", "issues": "write", "pull_requests": "write" },
-    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null }
+    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null,
+                "starts": [] }
   },
   "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-20T00:00:00Z" },
   "schedules": [],

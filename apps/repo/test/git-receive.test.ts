@@ -270,6 +270,9 @@ async function repository(
             warnings: [],
           }),
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,

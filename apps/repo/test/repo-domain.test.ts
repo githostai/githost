@@ -164,6 +164,9 @@ function fakes(
           };
         },
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async (_t, id) => tenant.owners.has(id),

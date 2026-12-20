@@ -102,6 +102,7 @@ import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
+import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
 import * as Status from "./status/status.ts";
 import * as TenantAuth from "./tenant-auth.ts";
@@ -850,6 +851,14 @@ class TenantDomain extends DurableObject<Env> {
       case "feed":
         return this.feed(access, key, url);
       case "listing":
+        if (key === "POST /agents/startable")
+          return json(
+            StartableOps.startable(
+              access,
+              StartableOps.bodyOf(await readObject(request)),
+              Date.now(),
+            ),
+          );
         return key === "GET /agents/listing/rows"
           ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
           : key === "GET /agents/home"

@@ -58,6 +58,9 @@ import type * as Refs from "../refs/refs.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PushHooksJudge from "../pushhooks/pushhooks-judge.ts";
 import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
+import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
+import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
+import type { Registration } from "@githost/hooks/types";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
@@ -604,6 +607,7 @@ async function commitReceive(
   const { context } = access;
   const o = req.outcome;
   const sent = await leakedSent(access, o);
+  const before = PushHooksSql.selectRegistration(context.sql);
   const reserved = PacksSql.receiveReserved(context.sql, req.id);
   if (
     reserved === null ||
@@ -612,7 +616,7 @@ async function commitReceive(
     !o.stored ||
     o.bytes <= reserved
   )
-    return applyReceive(access, req, sent);
+    return withStarts(access, before, applyReceive(access, req, sent));
   const repo = context.entity;
   const more = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
@@ -620,8 +624,17 @@ async function commitReceive(
     use: "push",
     counted: ReplicationOps.streams(repo),
   });
-  if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
-  const report = applyReceive(access, req, sent);
+  if (!more.ok)
+    return withStarts(
+      access,
+      before,
+      applyReceive(access, req, sent, overLimitWords(more)),
+    );
+  const report = await withStarts(
+    access,
+    before,
+    applyReceive(access, req, sent),
+  );
   if (more.reservationId !== "")
     PacksActor.enqueueSettleOf(
       context.sql,
@@ -630,6 +643,31 @@ async function commitReceive(
       0,
     );
   return report;
+}
+
+/**
+ * The report, with a line for each start of a named agent that the register.ts this push put in place
+ * would have refused now (PushHooksStartable.landingLines: none when it put none in place; else the
+ * directory 1 and each owner's home ≤ 3). The push has landed whatever they say.
+ */
+async function withStarts(
+  access: Repo.ContextAccess,
+  before: Registration | null,
+  report: Report,
+): Promise<Report> {
+  const { sql } = access.context;
+  const lines = await PushHooksStartable.landingLines(
+    access,
+    before,
+    () => ({
+      registration: PushHooksSql.selectRegistration(sql),
+      landing: PushHooksSql.selectLanding(sql)?.act ?? null,
+    }),
+    PushHooksStartable.readerOf(subjectOf(access)),
+  );
+  return lines.length === 0
+    ? report
+    : { ...report, messages: [...(report.messages ?? []), ...lines] };
 }
 
 /**

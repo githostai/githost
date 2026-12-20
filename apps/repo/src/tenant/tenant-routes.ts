@@ -988,6 +988,18 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "listing",
+    method: "POST",
+    path: "/agents/startable",
+    // A repository's mods: whether a register.ts's starts of these agents would stand, for one reader.
+    accepts: [service(["repo"], "startable")],
+    subrequests: 0,
+    // For each of ≤64 agents: its account and chain, its row and up to 8 above it; the members asked once each.
+    rows: { read: 1400, written: 0 },
+    summary:
+      "{lander, reader, agents ≤64}: whether a mod that lander put in place could start each agent now (docs/contributing/mods.md), as {states}: could, lander (who put it in place couldn't start it by hand), retired, stopped, unbudgeted, spent, or unseen, where the reader (null: no one) couldn't start it by hand and is told nothing, the same as for an agent this home doesn't keep. Local SQL only; auth asks again when a hook starts it.",
+  },
+  {
+    aspect: "listing",
     method: "GET",
     path: "/agents/listing/rows",
     // auth's agent lists: their order and tree are auth's, each one's state is here.
