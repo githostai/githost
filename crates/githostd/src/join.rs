@@ -32,7 +32,8 @@ pub fn yes(question: &str) -> bool {
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
 /// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
-/// before the question, and the yes covers it (`Config::without_sandbox`): there's no second question.
+/// before the question, as a fact about the computer: agents here run without it, with nothing more to
+/// answer.
 pub fn join(
     home: &Path,
     host: &str,
@@ -88,12 +89,7 @@ pub fn join(
         changes(home, trusts)
     );
     let said = yes(&format!(
-        "Let agents from {account} work on this computer ({name}) while githost-runner runs{}?",
-        if no_sandbox.is_some() {
-            ", without Claude Code's sandbox"
-        } else {
-            ""
-        }
+        "Let agents from {account} work on this computer ({name}) while githost-runner runs?"
     ));
     let told = http.join_answer(&offer.join, &secret, said);
     if !said {
@@ -132,7 +128,6 @@ pub fn join(
         cfg.account = Some(account.clone());
         cfg.organization = offer.account_type == "Organization";
         cfg.capacity = capacity;
-        cfg.without_sandbox = no_sandbox.is_some();
         let text = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
         util::write_private(&home.join("config.json"), &text).map_err(|e| e.to_string())?;
         util::write_private(&home.join("runner-token"), token.as_bytes())
@@ -154,8 +149,8 @@ pub fn join(
     Ok(cfg)
 }
 
-/// What it means for agents here to run without Claude Code's sandbox, which can't run, said before the
-/// question so the yes covers it.
+/// What it means for agents here that Claude Code's sandbox can't run, said before the question: a fact
+/// about the computer, so the person knows it as they decide.
 fn unsandboxed(why: &str) -> String {
     let mut first = why.chars();
     let why: String = first
@@ -163,13 +158,17 @@ fn unsandboxed(why: &str) -> String {
         .map(|c| c.to_uppercase().chain(first).collect())
         .unwrap_or_default();
     format!(
-        "{why}\n\n\
-         You can still let agents work here, without the sandbox. Each would still get a folder of its own, \
-         but nothing would keep its commands in it: they could change any file you can, and reach any host \
-         on the network. Say no, and nothing here changes. Once the sandbox can start here, agents use it \
-         again by themselves, from the next time each starts or wakes.\n\n"
+        "Claude Code's sandbox can't run on this computer, so agents here run without it. {UNWALLED} \
+         Once the sandbox can start here, agents use it again by themselves, from the next time each \
+         starts or wakes.\n\n{why}\n\n"
     )
 }
+
+/// What agents without Claude Code's sandbox can reach, said as a computer joins and on its page.
+pub const UNWALLED: &str = "Each still gets a folder of its own, but nothing keeps its commands in it: they \
+                            can change any file you can, and reach any host on the network. That includes \
+                            githost-runner's own credential and the other agents' tokens, so any agent here \
+                            could act as any other.";
 
 /// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.
 fn changes(home: &Path, trusts: bool) -> String {

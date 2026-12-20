@@ -369,10 +369,6 @@ pub fn hooks(exe: &str, rules: &str) -> Value {
 /// they rest on passes over it without a word, and there'd be no wall.
 const OLDEST: [u32; 3] = [2, 1, 348];
 
-/// Why no agent starts where Claude Code's sandbox can't run, before the reason.
-const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and nothing \
-                  else would keep agents to their own files";
-
 /// Why Claude Code's sandbox can't run here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoSandbox {
@@ -388,18 +384,13 @@ impl NoSandbox {
             NoSandbox::Missing(w) | NoSandbox::Fails(w) => w,
         }
     }
-
-    /// Why no agent starts here, for a computer whose person hasn't said agents may run without it.
-    pub fn refusal(&self) -> String {
-        format!("{NO}: {}", self.why())
-    }
 }
 
-/// Whether agents can start on a person's computer: `claude` is there, new enough, and its sandbox runs
-/// in `env`. If not, why, and what to do about it.
+/// Whether agents on a person's computer start in Claude Code's sandbox: `claude` is there, new enough, and
+/// its sandbox runs in `env`. If not, why.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     claude_ready(claude, env)?;
-    sandbox_runs(env).map_err(|n| n.refusal())
+    sandbox_runs(env).map_err(|n| n.why().to_string())
 }
 
 /// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.

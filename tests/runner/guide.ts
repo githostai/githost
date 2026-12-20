@@ -742,15 +742,21 @@ async function walk(
     string,
     unknown
   >;
-  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so and asks
-  // whether agents may work without it; everywhere else, they keep it.
+  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so, and what
+  // agents without it reach, and asks nothing more; everywhere else, they keep it and it says nothing of it.
   const withoutSandbox = process.env["GUIDE_WITHOUT_SANDBOX"] === "1";
   check(
     withoutSandbox
-      ? "join: it says Claude Code's sandbox can't start here, and asks to go on without it"
+      ? "join: it says Claude Code's sandbox can't run here, and what agents reach without it"
       : "join: agents keep Claude Code's sandbox here",
-    joined.includes("without Claude Code's sandbox? [y/N]") ===
-      withoutSandbox && (cfg["without_sandbox"] === true) === withoutSandbox,
+    joined
+      .replaceAll(/\s+/g, " ")
+      .includes("so agents here run without it.") === withoutSandbox &&
+      joined
+        .replaceAll(/\s+/g, " ")
+        .includes("so any agent here could act as any other") ===
+        withoutSandbox &&
+      joined.split("[y/N]").length === 2,
     joined,
   );
   writeFileSync(

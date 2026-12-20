@@ -789,12 +789,12 @@ fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_
     }
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(&new, &link).unwrap();
-    // Its sessions run it by the same path (their guard, git's credential), so only `run` counts.
+    // Its sessions run it by the same path (their guard, git's credential), so only a bare run counts.
     let runs = || {
         std::fs::read_to_string(&ran)
             .unwrap_or_default()
             .lines()
-            .filter(|l| l.starts_with("run "))
+            .filter(|l| l.starts_with("--home "))
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
@@ -804,7 +804,7 @@ fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_
     }
     assert_eq!(
         runs(),
-        [format!("run --home {}", r.home.display())],
+        [format!("--home {}", r.home.display())],
         "{}",
         std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default()
     );
@@ -1329,66 +1329,15 @@ fn refuses_to_start_on_a_full_disk_or_past_capacity() {
     drop(r);
 }
 
+/// Where Claude Code's sandbox can't start, whether bubblewrap refuses or isn't installed, a session starts
+/// with the sandbox off and the same walls, with nothing asked, and the computer's page says so. Once the
+/// sandbox runs again, the next session is in it and the page stops saying so.
 #[cfg(target_os = "linux")]
 #[test]
-fn no_agent_starts_where_claude_codes_sandbox_cant() {
-    for (bwrap, says) in [
-        ("refuses", "uid map"),
-        ("missing", "install the packages `bubblewrap` and `socat`"),
-    ] {
-        no_agent_starts(bwrap, says, false);
-    }
-    // A yes to working without the sandbox doesn't cover what installing would put right.
-    no_agent_starts(
-        "missing",
-        "install the packages `bubblewrap` and `socat`",
-        true,
-    );
-}
-
-#[cfg(target_os = "linux")]
-fn no_agent_starts(bwrap: &str, says: &str, without_sandbox: bool) {
-    let fake = Fake::start();
-    let r = start_runner(
-        &fake,
-        json!({ "without_sandbox": without_sandbox }),
-        json!({ "bwrap": bwrap }),
-    );
-    fake.agent("ada", "unused-until-minted");
-    fake.push_job(json!({
-        "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
-        "agent": { "login": "ada", "name": "ada", "email": "1+ada@noreply.githost.test" }, "repos": []
-    }));
-    let a = ack_of(&fake, "j1", 30);
-    assert_eq!(a["ok"], false, "{a}");
-    let why = a["error"].as_str().unwrap();
-    assert!(
-        why.contains("no agent starts") && why.contains(says),
-        "{why}"
-    );
-    // Where it's installed and can't start, the way to say yes to working without it.
-    assert_eq!(why.contains("join again"), bwrap == "refuses", "{why}");
-    assert!(
-        records(&r)
-            .iter()
-            .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
-        "said as githostd starts too"
-    );
-}
-
-/// Where the sandbox is installed and can't start, and the person said yes at join to agents running
-/// without it, a session starts with Claude Code's sandbox off and the same walls, and the computer's page
-/// says so. Once the sandbox runs again, the next session is in it and the page stops saying so.
-#[cfg(target_os = "linux")]
-#[test]
-fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again() {
+fn where_the_sandbox_cant_run_agents_run_without_it_until_it_runs_again() {
     const SAYS: &str = "Agents here run without Claude Code's sandbox";
     let fake = Fake::start();
-    let r = start_runner(
-        &fake,
-        json!({ "without_sandbox": true }),
-        json!({ "bwrap": "refuses" }),
-    );
+    let r = start_runner(&fake, json!({}), json!({ "bwrap": "refuses" }));
     // A report after the first `from` that says it, or doesn't.
     let says = |from: usize, yes: bool| {
         for _ in 0..300 {
@@ -1439,6 +1388,12 @@ fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again(
     assert_eq!(within["sandbox"]["enabled"], true);
     assert_eq!(within["sandbox"]["failIfUnavailable"], true);
     says(fake.calls("/api/runner/report").len(), false);
+
+    std::fs::remove_file(r.home.join("bin/bwrap")).unwrap();
+    let from = fake.calls("/api/runner/report").len();
+    let missing = start("cal", "j3");
+    assert_eq!(missing["sandbox"], json!({ "enabled": false }));
+    says(from, true);
 }
 
 /// Without githost's plugin nothing counts what a session spends or stops it, so an agent that has
