@@ -22,6 +22,7 @@ export const READER: Abilities = {
   can_review: no,
   can_merge: no,
   can_apply_suggestion: no,
+  can_resolve: no,
 };
 export const NONE = {
   total_count: 0,
