@@ -888,6 +888,16 @@ void describe("server rendering", () => {
       team,
       /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
     );
+    // What below it needs ada, above everything else it started: helper, stopped, in /agents' own row
+    // (AgentStatus), and ledger-bot, which needs nothing, not at all.
+    assert.ok(page.indexOf('id="below-h"') < page.indexOf('id="started-h"'));
+    const needs = page.slice(
+      page.indexOf('id="below-h"'),
+      page.indexOf('id="started-h"'),
+    );
+    assert.match(needs, /class="said-row"[^>]*data-agent="ada\/helper"/);
+    assert.doesNotMatch(needs, /ledger-bot/);
+    assert.doesNotMatch(needs, /first 100/);
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (
       await get("/agents/ada/builder-1?confirm=revoke")
