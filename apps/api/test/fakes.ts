@@ -3126,6 +3126,7 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
   missing: [{ id: "9".repeat(40), root: "1".repeat(40), is_root: false }],
   set_apart_total: 0,
   set_apart: [],
+  names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
 };
 
 /** Reclaim's state as repo's GET /packs/reclaim answers it (Packs.ReclaimState). */

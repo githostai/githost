@@ -124,6 +124,10 @@ whether it has a session or not.
   session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
+**If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
+notification. It names the repositories, and says whether the work is still in the agent's folder on the
+computer it ran on, or the folder couldn't be saved and the work may be lost.
+
 **End session and Stop cover that agent only.** The agents it started carry on working,
 and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
 
