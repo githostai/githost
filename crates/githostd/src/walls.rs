@@ -388,6 +388,19 @@ pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), St
     sandbox_works(env)
 }
 
+/// Whether Claude Code says nobody is signed in to it, in the environment a session would have (`claude
+/// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
+/// over ssh), so this is told to the person and never stops an agent.
+pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
+    let args = ["auth", "status"].map(str::to_string);
+    let wait = std::time::Duration::from_secs(20);
+    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
+        return false;
+    };
+    let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+    code == 1 && said["loggedIn"] == false
+}
+
 /// Whether this Claude Code (`claude --version`) is one the walls are known to hold in.
 fn new_enough(version: &str) -> Result<(), String> {
     let said = version.split_whitespace().next().unwrap_or("");
