@@ -312,7 +312,7 @@ const unserved = (): string[] => {
 };
 
 // An agent does what the docs say, so a route they name has to be there. docs-dead-routes.tsv lists
-// the ones that were wrong when this test was written (2026-12-15), and it only gets shorter.
+// the ones that are known to be wrong, and it only gets shorter.
 void test("every /api route the docs name is one api serves", () => {
   const known = readFileSync(
     new URL("docs-dead-routes.tsv", import.meta.url),

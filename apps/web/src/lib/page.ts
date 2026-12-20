@@ -4,7 +4,7 @@ import { ApiError } from "./api-error";
 
 /**
  * Run API loads; a 404 (or "not visible to you") renders the not-found page. Signed out, a 401 is
- * a repository that is private or doesn't exist (the gateway answers both alike): not found too,
+ * a repository that is private or doesn't exist (the Repo answers both alike): not found too,
  * as on GitHub, never a hint that it's there. `what` names the read in the log when it's answered
  * so, with what refused it: a commit stored here answered 404 now and then, and nothing said why
  * (githost/program#485).
@@ -17,7 +17,7 @@ export async function load<T>(
   try {
     return await fn();
   } catch (e) {
-    // ApiError is the gateway client's; HttpError is the target clients' (lib's), read alike.
+    // ApiError is web's own refusal; HttpError is the services' clients' (lib's), read alike.
     const status =
       e instanceof ApiError || e instanceof HttpError ? e.status : undefined;
     if (what !== undefined && (status === 404 || status === 401))

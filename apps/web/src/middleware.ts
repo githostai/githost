@@ -76,14 +76,14 @@ const ASKS_WHO = new Set(["/404", ...SIGN_IN_PAGES]);
 /** First path segments that are pages of their own, never an owner (lib/nav.ts). */
 const TOP = new Set<string>(TOP_LEVEL);
 /** A repository's pages that stay behind sign-in: its people, its invitations and its settings.
- * Its search reads: scoped to one public repository it costs what its other pages do (the gateway
- * answers a stranger only when every repo: is public, under the same per-address limit). */
+ * Its search reads: scoped to one public repository it costs what its other pages do (a
+ * stranger is answered only when every repo: is public, under the same per-address limit). */
 const SIGNED_IN_REPO_PAGES = new Set(["people", "invitations", "settings"]);
 
 /**
  * Whether a signed-out request may go on to the page: a GET or HEAD of a repository's page,
  * /<owner>/<repo>/…, but its people, invitations and settings. The page itself then asks
- * the gateway, which serves a public repository to anyone and answers for a private one exactly
+ * the Repo, which serves a public repository to anyone and answers for a private one exactly
  * as for one that doesn't exist (lib/page.ts renders the not-found page).
  */
 export function repositoryRead(method: string, path: string): boolean {
@@ -274,10 +274,10 @@ const handle = async (
   // token gh presents, never a session, so no sign-in page stands in its way.
   const tunnel = path === "/-/machine/tunnel";
   // A repository's downloads (raw files, archives): bytes only, so the answer never sets, refreshes
-  // or drops a cookie, whatever the session did (plat-d1).
+  // or drops a cookie, whatever the session did.
   const download =
     /^\/[^/]+\/[^/]+\/(?:raw$|archive\/|releases\/download\/)/.test(path);
-  // A download takes any credential the API takes, as main's did: with no session cookie, the
+  // A download takes any credential the API takes: with no session cookie, the
   // token in Authorization (curl, an agent, a CI job's script), verified on `core`.
   const bearer =
     download && session === null
@@ -474,8 +474,7 @@ const handle = async (
     (ctx.request.method === "GET" || ctx.request.method === "HEAD");
   // Signed out, a repository's page, a profile or a Project: the stranger's page-view limit, by the address Cloudflare saw
   // (one call; no viewer, so locals.me stays null and pages leave out what's someone's own). The
-  // sign-in pages too: each reads auth's sign-in info, as main's /api/instance did under the same
-  // per-address limit.
+  // sign-in pages too: each reads auth's sign-in info, under the same per-address limit.
   const projects = projectRead(ctx.request.method, path);
   const read =
     ctx.locals.me === null &&

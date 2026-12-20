@@ -4,7 +4,7 @@ export type BodyPart =
   | { k: "code"; text: string; lang: string }
   | { k: "suggestion"; lines: string[] };
 
-/** Where a suggestion block stood in a body's HTML (apps/gateway/src/bodies.ts has the same). */
+/** Where a suggestion block stood in a body's HTML (packages/rest/src/bodies.ts writes it). */
 export const SUGGESTION_MARK = "<!--githost:suggestion-->";
 
 export function splitBody(text: string): BodyPart[] {
