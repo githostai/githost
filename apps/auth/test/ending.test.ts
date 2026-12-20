@@ -279,6 +279,31 @@ void describe("ending: from a session moment", () => {
     );
     assert.equal(m("started", null, null), null);
   });
+
+  void it("tells a close on its computer from a lost one, where it knows the place", () => {
+    const m = (detail: string, place: "computer" | "codespace" | null) =>
+      momentEnding({
+        moment: "ended",
+        why: "runner-lost",
+        until: null,
+        detail,
+        by: null,
+        place,
+      });
+    assert.deepEqual(
+      [
+        m("ended on its machine", "computer")?.cause,
+        m("ended on its machine", "computer")?.why,
+      ],
+      ["closed", "closed on its computer"],
+    );
+    assert.equal(
+      m("githostd stopped reporting, and its container was ended", "codespace")
+        ?.why,
+      "lost contact with its codespace",
+    );
+    assert.equal(m("ended on its machine", null)?.why, "closed on its machine");
+  });
 });
 
 void describe("ending: one cause over many agents", () => {

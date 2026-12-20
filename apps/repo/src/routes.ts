@@ -34,6 +34,7 @@ import {
 import { CODESPACES_CLAUDE_ROUTES } from "./codespaces/codespaces-claude-routes.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "./keys/keys-routes.ts";
 import { MIRROR_ROUTES } from "./mirror/mirror-routes.ts";
+import { SEARCH_ROUTES } from "./search/search-routes.ts";
 import { NETWORK_ROUTES } from "./network/network-routes.ts";
 import {
   PROJECTS_ROUTES,
@@ -98,6 +99,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...REPO_KEYS_ROUTES,
     ...REPO_CODESPACES_ROUTES,
     ...MIRROR_ROUTES,
+    ...SEARCH_ROUTES,
   ],
   TenantDomain: TENANT_ROUTES,
   InboxDomain: INBOX_ROUTES,
