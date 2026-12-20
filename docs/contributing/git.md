@@ -1,0 +1,87 @@
+---
+title: Storing and serving git
+description: "For contributors: which git work runs in a Worker and which in the engine, what a push may not lose, how clean-up knows what to keep, and what to run before changing either."
+order: 9
+---
+
+# Storing and serving git
+
+Read this before you change how githost takes a push, serves a clone, or tidies what it stores. [ARCHITECTURE.md](../../ARCHITECTURE.md#a-push) follows a push and a clone from end to end.
+
+## What runs where
+
+**A Worker streams what's already stored, and never holds more as a repository grows.** It has 128 MB of memory and a fixed number of calls. So it checks who's asking, moves refs, and passes through stored packs, archives, raw files and the ref listing, each read from R2 a piece at a time.
+
+**The engine does everything that has to compute:** receiving a push, building a pack, merging, blame, history, diffs, search, repacking and reclaiming. Its memory and disk are large but not endless, so every walk in it has a cap, and an answer that met one says so and how to ask for less.
+
+When repositories were grown one way at a time (bytes, commits, refs, files) until something failed, the number of calls never grew. What failed was memory, time and disk, nearly always for one of these reasons:
+
+- **An answer was built whole before it was sent.** 100,000 refs, or a folder of 50,000 files as JSON, filled a Worker. Stream it, or cut it at a size GitHub cuts it at.
+- **A Worker parsed what it only had to pass on.** Let the engine write the final bytes.
+- **A step started over:** reading every ref for each ref pushed, rescanning the pack folder for each object, or restarting a walk of history from its tip. Do the read once, and remember the place.
+- **Objects were looked up one at a time through their deltas.** One pass over a pack against its index does the same work hundreds of times faster.
+
+**Bytes cost CPU in every Worker they pass through.** workerd hands JavaScript a body in pieces of about 4 KiB, so code that steps once a piece can meet the CPU limit partway through a large clone, and git says only "early EOF". Read in 1 MiB slices, as `apps/git/src/sliced.ts` does. `apps/engine/test/stream-cost.test.ts` holds the largest fetch to what each Worker may spend.
+
+## Taking a push
+
+- **The pack reaches R2 before anything else is done with it** (`apps/repo/src/git/push-parts.ts`). Git can't send it twice, so a step that fails later is retried from the stored copy. The part buffers come from one fixed pool, so many pushes at once wait for each other and don't fill the Worker.
+- **The engine checks it without downloading the repository.** It needs the indexes of the packs already there, and a few objects read by range (`crates/engine/src/ranged.rs`). Filling its cache first made every push wait whenever a Container started.
+- **One transaction commits it** (`git-receive.ts`): the refs if they haven't moved, the pack, the ref log and the event, with what follows queued as [one message](queues.md). If anything before that fails, no branch has moved.
+- **The ref log is kept for good.** It's the repository's record of who moved what. A tip that a force push or a deletion replaced is kept 90 days, so the mistake can be undone.
+
+**Every name in every tree is checked before a branch moves** (`check_name` in `crates/commit`). githost refuses any spelling of `.git` that some file system reads as `.git`, a `.gitmodules` that's a symbolic link, and names that would be written outside their folder or that most file systems can't hold. Once such a tree is stored, every clone carries it to somebody's machine, so the push is the one place to stop it. Edits on the web and through the API pass the same check. Names that only Windows refuses, such as `CON`, are allowed.
+
+**Say no in a way git will show.** Git prints the body of a refused GET as `remote:` lines, but shows nothing from a refused POST except the status. So a refusal during a push is a normal git answer that names each ref and the reason, sent after reading what git is still sending. Cut the connection at once, and the person sees "Broken pipe". It's also why a signed-out clone meets its tighter rate limit at the first GET.
+
+### What a status or plan page reads
+
+A repository's status and plan are files, but no page reads git to show them. Shortly after a branch moves, one pass reads them and stores a summary (`apps/repo/src/record/`), and a burst of pushes shares it. The pass remembers which folders are projects and at which commit, and walks the tree again only when that could have changed. Keep it to one engine call, whatever the repository's size.
+
+## Serving a clone
+
+A full clone of at most 8 packs that don't overlap is streamed straight from R2, with no Container. That makes the number of packs what a clone costs, and it's why githost repacks.
+
+When the packs can't be streamed as they are, the clone gets packs the engine built ahead of time: a **base**, which is everything the default branch reached, and a **rest**, which is what the other refs add (`apps/repo/src/packs/cover-ops.ts`). A single pack of everything was tried first. On a busy repository some ref had nearly always moved before it was finished, and it couldn't be used. Nothing another branch does makes a base stale.
+
+Everything else is built as it's asked for: fetches, shallow and partial clones. The engine writes the pack to R2 in parts and the Worker reads it from there, so a deploy that restarts the engine's object doesn't cut a clone.
+
+**Heavy work waits its turn for memory.** Every build, fetch, push and background job takes a permit for what it's expected to hold, in one of three lanes, so a pull never waits behind a whole clone (`crates/engine/src/flight.rs`). Work you add that holds memory in proportion to a repository takes one too. Without permits, thirty clones after a deploy ran the Container out of memory and ended every one of them.
+
+## Repacking
+
+A repack joins small packs and removes duplicates. It never drops an object, even one nothing reaches, so a push in progress can rely on what it saw. Two limits keep its cost down:
+
+- **It copies entries and doesn't search for new deltas,** and reads at most 4 GiB. A pack over half of that is **frozen** and isn't merged again, so any two others always fit in one merge.
+- **Packs that only kept history needs are hidden from clones,** and are merged only with each other. So a merge never widens what a clone may be sent.
+
+The Container's size follows the repository's (`apps/engine/src/engine-size.ts`). Disk runs out before memory: past about 15 GB of packs, the largest size can run out of room ([#411](https://githost.ai/githost/githost/issues/411)).
+
+## Reclaiming what nothing reaches
+
+After a force push or a deletion, the engine rewrites a pack without the objects nothing needs any more. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
+
+**What to keep is whatever the roots reach.** A root is a ref, a kept tip, a pull request's head, base or merge commit, a release's target, a merge queue's entry, or an object made through the API. Each aspect lists its own in a `ROOTS` query. Reading every root for every job cost millions of rows an hour on a busy repository, so:
+
+1. **Triggers log every change to a root,** and not code in the paths that write them, so no path can forget. Moves of branches and tags are in the ref log already.
+2. **Clean-up keeps its own copy of the list** and applies the log to it, a page at a time.
+3. **The engine is given the list as an object in R2,** with what has changed since.
+
+**Four things protect what's stored:**
+
+- **The whole list is compared with the real roots before a rewrite takes effect** (`wrongRoots`). If they differ, the old pack stays and the list is built again.
+- **A missing object under a root fails the job.** The engine can't know what that object led to, so it doesn't guess.
+- **The engine reports which list it read,** and a rewrite from any other list is refused. For a few minutes after a deploy the two run different versions.
+- **The replaced pack is kept for a week,** and can be [put back by hand](../selfhost/backup.md#on-a-bad-day). When someone asked for a commit to be removed, it goes after 15 minutes instead, as a repack's inputs do.
+
+Some of it looks odd until you know why:
+
+- **The roots are read before the packs are listed.** The other way round, a push landing in between would look like a commit with nothing behind it.
+- **A delta is written out whole when its base is dropped.** Taking a secret out of a file often leaves the new version stored as a delta on the old one, and keeping the base would keep the secret.
+- **A root that moves during a rewrite doesn't start it over.** The rewrite goes on a minute later, from where it was. In a busy repository it would otherwise never finish.
+
+### Before you change it
+
+- **A new column that names a commit may be a root.** If it is, add it to its aspect's `ROOTS`, index it, and give it triggers. A migration that rebuilds such a table [makes its triggers again](storage.md#rebuilding-a-table). `apps/repo/test/roots-log.test.ts` fails if a root's table doesn't log its changes, but it can't know about a root you didn't list.
+- **Run `roots-log`, `reclaim`, `reclaim-cost` and `pack-jobs`** in `apps/repo/test`. `reclaim-cost` holds what an hour of clean-up reads and writes.
+- **Then try it for real.** Those tests use a stand-in for the engine, and some of the worst faults were in how the two fit together. Serve githost, push to it for a while with force pushes among them, wait for a rewrite to take effect, clone, and run `git fsck`. `GET /api/admin/repos/:owner%2F:repo/check` reports any object that's missing.
