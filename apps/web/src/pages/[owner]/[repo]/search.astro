@@ -19,7 +19,7 @@ import { inRepo } from "../../../lib/code/reads";
 import { commitsPath, repoParam, repoPath, repoSearchPath, searchPath } from "../../../lib/format";
 import { repoPage } from "../../../lib/repo/page";
 import { issueQuery, leftOut, searchIssues } from "../../../lib/search/read";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { wikiRepo, wikiPath } from "../../../lib/wiki";
 import { pagesFound, pagesQuery, type WikiResults } from "../../../lib/wiki-search";
 import { onRepo } from "../../../lib/repo/collab";
@@ -81,7 +81,7 @@ if (isCode && q !== "") {
     const paging = { q: asCode, page: codePage, per_page: PER_PAGE };
     // A query the index can't read (or past the last page), or a repository the viewer can't (a
     // stranger's 404 for it), is the searcher's to fix: said on the sheet.
-    const r = await load(Astro, async () => {
+    const r = await loadFound(Astro, "This search", async () => {
       try {
         return type === "code"
           ? { code: await reads.searchCode(name, paging, Astro.url.origin) }
@@ -105,7 +105,7 @@ if (inWiki !== null && inWiki.q !== null) {
   const words = inWiki.q;
   if (q.length > MAX_QUERY) error = `A search can be at most ${MAX_QUERY} characters.`;
   else {
-    const r = await load(Astro, async () => {
+    const r = await loadFound(Astro, "This wiki search", async () => {
       try {
         const { owner, name: repoName } = split(name);
         s.budget.spend("directory wiki by name");
@@ -128,7 +128,7 @@ if (inWiki !== null && inWiki.q !== null) {
 if (!isCode && !isWiki && q !== "") {
   if (q.length > MAX_QUERY) error = `A search can be at most ${MAX_QUERY} characters.`;
   else {
-    const r = await load(Astro, () => searchIssues(s, asIssues, found.repoId, cursor));
+    const r = await loadFound(Astro, "This search", () => searchIssues(s, asIssues, found.repoId, cursor));
     if (r instanceof Response) return r;
     issues = r.page;
     next = r.next;

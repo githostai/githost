@@ -5237,7 +5237,7 @@ function failure(
 
 /**
  * Where what the agent calls Claude with is put right: under Remote Control its person's login, one of their own
- * Codespaces secrets; else its person's Where agents run, with their computers and a way to the secret it runs on.
+ * Codespaces secrets; else its person's Runners, with their computers and a way to the secret it runs on.
  * An organization's only its owners may open, and whoever hears this may not be one, so for its agent it's the agent's
  * start form, which says who may set the secret.
  */
