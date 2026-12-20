@@ -1,5 +1,5 @@
-// An agent's codespace, in the page (program#394, journey 1; the frames in program's project/design,
-// projects/design/machines): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
+// An agent's codespace, in the page (program#394; the wiki's
+// How-an-agents-machine-is-a-codespace): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
 // an image shown, a log that tails), files put in and taken out, and shells of the person's own. The page
 // (pages/agents/[...name]/codespace.astro) only places it; from arriving on, every call is the page's own
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. Where the page says

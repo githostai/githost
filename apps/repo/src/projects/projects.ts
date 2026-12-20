@@ -1,4 +1,4 @@
-// The Project Domain's contract (program projects/design/idb-projects/PROJECTS-V2.md): GitHub's Projects
+// The Project Domain's contract (the wiki's How-a-Projects-page-works): GitHub's Projects
 // (v2), one object per Project, `p<id>`. A Project is owned by a person or an organization, holds its
 // fields (Title and Status built in; text, number, date, single select and iteration), and its items:
 // issues and pull requests from any repository its owner's people can read, and drafts. Each item keeps

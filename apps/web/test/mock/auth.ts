@@ -233,7 +233,7 @@ export class AccountDomain {
           sessions,
           budget,
           tokens,
-          // ada's agents, read by ada: all hers to steer, fund and revoke; giving is an agent's.
+          // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
             goal: true,
             start: true,
@@ -242,6 +242,7 @@ export class AccountDomain {
             fund: true,
             give: false,
             revoke: true,
+            restore: true,
           },
         }),
       );

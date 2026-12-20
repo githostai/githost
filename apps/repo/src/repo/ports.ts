@@ -267,7 +267,7 @@ function inboxPort(env: Env): Inbox.Port {
 function directoryPort(env: Env): Directory.Port {
   const writer = () => ({
     reads: reads(env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   });
   return {
     async claimWiki(parentId) {
@@ -461,7 +461,7 @@ function directoryPort(env: Env): Directory.Port {
         await renameRepo(
           {
             reads: reads(env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           repoId,
           name,
@@ -486,7 +486,7 @@ function directoryPort(env: Env): Directory.Port {
         await moveRepo(
           {
             reads: reads(env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           repoId,
           ownerId,

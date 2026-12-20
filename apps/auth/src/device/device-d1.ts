@@ -1,4 +1,4 @@
-// The device aspect's D1 (auth's `signin` database, migrations/d1-signin/0004-device.sql): gh's device
+// The device aspect's D1 (auth's `signin` database, migrations/d1-signin/): gh's device
 // grants, by user code. Queries built apart from running them (backend-d1's Query<T>), each by primary
 // key or the expiry index, over a bounded number of rows.
 import type { Query } from "@githost/directory/d1";

@@ -13,7 +13,9 @@ import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp, signInByLink } from "../signin/claim.ts";
 import { capture } from "../ui/capture.ts";
 
-const only = process.argv.slice(2);
+// Sections by name, as separate words or one quoted string; one that never runs fails the walk.
+const only = process.argv.slice(2).flatMap((a) => a.split(/\s+/)).filter((a) => a !== "");
+const ran = new Set<string>();
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const idp = await claimIdp(BASE, ["rhea", "ines"]);
 const code = randomBytes(24).toString("base64url");
@@ -103,6 +105,7 @@ try {
   const flash = async (p: Page) => (await p.locator("[role=status], .flash, [class*=pj-flash]").allInnerTexts()).map((t) => t.trim()).filter((t) => t !== "").slice(0, 3);
   const section = async (name: string, run: () => Promise<void>) => {
     if (only.length > 0 && !only.includes(name)) return;
+    ran.add(name);
     console.log("== " + name);
     try { await run(); } catch (e) {
       check(`${name} ran to its end`, false, String((e as Error).message).slice(0, 500));
@@ -1109,6 +1112,7 @@ try {
   serve.kill("SIGTERM");
   await idp.close().catch(() => {});
 }
+for (const name of only.filter((n) => !ran.has(n))) check(`a section named ${name} ran`, false, "no section has that name");
 console.log(bad === 0 ? "walk passed" : `walk: ${String(bad)} failed`);
 process.exitCode = bad === 0 ? 0 : 1;
 setTimeout(() => process.exit(), 8000).unref();
