@@ -1688,7 +1688,7 @@ export function overlapRule({ shrink = 0.25 } = {}): Inset[] {
   const range = document.createRange();
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
     const node = n as Text;
-    if ((node.data ?? "").trim() === "") continue;
+    if (node.data.trim() === "") continue;
     const el = node.parentElement;
     if (el === null) continue;
     if (
@@ -1733,7 +1733,7 @@ export function overlapRule({ shrink = 0.25 } = {}): Inset[] {
   boxes.sort((a, z) => a.t - z.t);
   const seen = new Set<string>();
   const label = (b: Box): string => {
-    const words = (b.node.data ?? "").trim().replace(/\s+/g, " ");
+    const words = b.node.data.trim().replace(/\s+/g, " ");
     return `${describe(b.node.parentElement as Element)} "${words.length > 30 ? `${words.slice(0, 30)}…` : words}"`;
   };
   for (let i = 0; i < boxes.length; i++) {

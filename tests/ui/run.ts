@@ -885,7 +885,7 @@ try {
     say(`overflow: every page fits its width, on ${views} page views`);
   if (baselines.length > 0) {
     console.log(
-      `\nFAIL baseline rule: ${baselines.length} inline components sit off their line (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/ui.md "Checking your page"):`,
+      `\nFAIL baseline rule: ${baselines.length} parts sit off their line, or words over other words (text more than 0.5px off its baseline, a box more than 2px off its text's middle; docs/contributing/ui.md "Checking your page"):`,
     );
     for (const b of baselines) console.log(`  ${b}`);
   } else if (RULE !== "overflow")

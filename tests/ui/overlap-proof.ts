@@ -9,7 +9,7 @@ const CSS = `<style>body { margin: 20px; font: 14px/1.5 sans-serif; width: 600px
 /** Each draws words over other words. */
 const FAULTS: Record<string, string> = {
   "a label under a button": `<div style="position:relative;height:30px">Branch name<button style="position:absolute;left:40px;top:0">Change it</button></div>`,
-  "a chip over a title": `<div style="position:relative;width:200px">Implement reverse geocoding<span style="position:absolute;right:0;top:0">draft</span></div>`,
+  "a chip over a title": `<div style="position:relative;width:200px">Implement reverse geocoding<span style="position:absolute;left:60px;top:0">draft</span></div>`,
   "a truncation that spills into the next column": `<div style="display:grid;grid-template-columns:80px 1fr;white-space:nowrap"><span>A name too long for it</span><span>Two days ago</span></div>`,
   "a heading pulled down over its paragraph": `<div><h2 style="margin:0 0 -24px">A heading</h2><p style="margin:0">What it introduces</p></div>`,
 };
