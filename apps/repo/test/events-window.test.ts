@@ -15,7 +15,8 @@ const DAY = 24 * 3600_000;
 
 const labelled = (n: number): Events.Def => ({
   type: "issues.label_created",
-  actor: null,
+  // The first by an account, so its segment names someone.
+  actor: n === 1 ? { accountId: 11, ownerId: null } : null,
   subject: { kind: "label", id: String(n) },
   payload: { name: "l" + String(n) },
 });
@@ -67,6 +68,14 @@ describe("the event log's window", () => {
       const body = await env.packs.get(segments.at(-1)?.key ?? "");
       const lines = (await body?.text())?.trim().split("\n") ?? [];
       expect(lines.at(-1)).toContain('"l3"');
+      // Who its rows name is kept beside the index, so a backup's people hold them (githost#197).
+      expect(
+        sql
+          .exec<{ id: number }>(
+            "SELECT account_id AS id FROM event_segment_people",
+          )
+          .toArray(),
+      ).toEqual([{ id: 11 }]);
       // The newest row stays, however old: the log always knows its last seq.
       ReplicationOps.forgetPending(access.context);
       await EventsWindow.moveExpired(access.context, now + 365 * DAY);

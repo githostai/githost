@@ -1,4 +1,4 @@
-// Credentials found where they leaked (program projects/platform/issues/secret-scanning.md): in a
+// Credentials found where they leaked (githost's wiki, How-a-leaked-githost-token-is-stopped): in a
 // transcript, or in a write a repository would publish. At the account they belong to, by their
 // hashes (SHA-256 hex of the text, as the Token table keeps them): each live one ends at once, and
 // its holder hears where it was found, by its name and id, never its text. A hash that names no live

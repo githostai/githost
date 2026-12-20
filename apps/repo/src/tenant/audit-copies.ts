@@ -84,8 +84,7 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
   const parsed = copies.map(parseCopy);
   countItems(parsed.length);
   context.storage.transactionSync(() => {
-    for (const copy of parsed)
-      AuditSql.insertCopy(context.sql, origin, copy, now);
+    countItems(AuditSql.insertCopies(context.sql, origin, parsed, now));
   });
 }
 

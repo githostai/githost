@@ -8,6 +8,7 @@
 // route's sum in routes.ts.
 import { HttpError } from "@githost/lib/http-error";
 import * as Notifications from "@githost/rest/notifications";
+import * as Ready from "@githost/rest/ready";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 import {
   READ_METER,
@@ -96,6 +97,23 @@ async function getNotices(call: RestCall): Promise<Response> {
     call.url,
     await Notifications.listNotices(deps, q),
   );
+}
+
+/**
+ * @route GET /api/v3/user/ready
+ * githost's own: what's ready for the caller, `?limit=&kinds=a,b&since=` (ISO 8601).
+ */
+async function getReady(call: RestCall): Promise<Response> {
+  const p = call.url.searchParams;
+  const limit = p.get("limit");
+  const kinds = p.get("kinds");
+  const since = p.get("since");
+  const q: Ready.ReadyQuery = {
+    limit: limit === null ? undefined : Number(limit),
+    kinds: kinds === null || kinds === "" ? undefined : kinds.split(","),
+    since: since === null ? undefined : timeOf(since, "since"),
+  };
+  return json(await Ready.listReady(await depsOf(call, READ_METER), q));
 }
 
 /** @route PUT /api/v3/notifications */
@@ -247,6 +265,7 @@ export {
   deleteThreadSubscription,
   getCount,
   getNotices,
+  getReady,
   getNotifications,
   getRepoNotifications,
   getThread,
