@@ -345,6 +345,33 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
     .toArray()[0]?.threadId;
 }
 
+/**
+ * A folded notice's cause is over: its line, if it has one, takes `title` and `url` (no count: what
+ * was over is the cause, not how many it reached) and is read, so it no longer counts as gone wrong
+ * (unreadNotices) but still says, where it's listed, what became of it. One marked done stays done.
+ * Its thread, or undefined when there's no such line.
+ */
+function settleNotice(
+  sql: SqlStorage,
+  w: {
+    readonly key: string;
+    readonly title: string;
+    readonly url: string;
+    readonly at: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ threadId: number }>(
+      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?), '$.many'), " +
+        "unread = 0, updated_at = MAX(updated_at, ?) WHERE key = ? RETURNING thread_id AS threadId",
+      w.title,
+      w.url,
+      w.at,
+      w.key,
+    )
+    .toArray()[0]?.threadId;
+}
+
 /** The actors a stored subject has folded; undefined when it has none or doesn't read. */
 function foldedOf(subject: string): readonly number[] | undefined {
   let v: unknown;
@@ -681,6 +708,7 @@ export {
   getThreadByKey as getByKey,
   foldNotice,
   insertNotice,
+  settleNotice,
   listThreads as list,
   moveMark,
   visit,

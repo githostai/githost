@@ -4015,7 +4015,7 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     await move(moveOf(id, 1, "running"));
     await move(
       moveOf(id, 2, "asleep", {
-        why: "machine-lost: its computer went offline",
+        why: "machine-lost: studio went offline",
       }),
     );
     await move(moveOf(id, 3, "running"));
@@ -4620,6 +4620,30 @@ describe("a session's moments, for its supervisors", () => {
         detail: "the disk is nearly full",
       },
     ]);
+    // Its computer gone past the grace with it running: the line is the computer's, naming it, one
+    // with every other agent it stopped (githost#229).
+    await move(moveOf(third, 5, "running"));
+    await move(
+      moveOf(third, 6, "asleep", {
+        why: "machine-lost: studio went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver");
+    expect(told.at(-1)?.body).toMatchObject({
+      reason: "account",
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:r1:1000",
+        title: "studio went offline: mona/scout stopped with it",
+        many: {
+          title: "studio went offline: {n} of your agents stopped with it",
+          uncounted: "studio went offline: some of your agents stopped with it",
+        },
+      },
+    });
   });
 });
 

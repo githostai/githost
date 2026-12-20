@@ -1073,7 +1073,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

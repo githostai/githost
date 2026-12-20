@@ -2318,7 +2318,7 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.sent.at(-1)).toMatchObject({
       session: "s-1",
       state: "asleep",
-      why: LinkActor.LOST_WHY,
+      why: LinkActor.lostWhy("studio"),
     });
     const told = f.sent.length;
     const stopped = async (): Promise<void> => {
