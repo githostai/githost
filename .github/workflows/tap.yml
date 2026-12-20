@@ -23,11 +23,12 @@ jobs:
         os: [macos-latest, ubuntu-latest]
     env:
       VERSION: ${{ inputs.version }}
+      LINUXBREW: /home/linuxbrew/.linuxbrew/bin/brew # paths-ok
       HOMEBREW_NO_ENV_HINTS: "1"
     steps:
       - name: The guide's command
         run: |
-          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           ! command -v githost-runner
           brew install githostai/tap/githost-runner
           said="$(githost-runner --version)"
@@ -49,7 +50,7 @@ jobs:
           fi
       - name: githost.ai refuses a code nobody made
         run: |
-          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           set +e
           said="$(githost-runner join ZZZZ-ZZZZ-ZZZZ < /dev/null 2>&1)"
           code=$?
