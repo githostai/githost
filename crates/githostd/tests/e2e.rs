@@ -207,6 +207,18 @@ fn records(r: &Runner) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The first record that `is` the one, waited for: githostd tells githost first and records it after.
+fn recorded(r: &Runner, is: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(v) = records(r).into_iter().find(&is) {
+            return v;
+        }
+        assert!(Instant::now() < until, "no such record: {:?}", records(r));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let fake = Fake::start();
@@ -375,10 +387,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     assert_eq!(row["flags"]["permissionMode"], "acceptEdits");
 
     // Asleep: what it left running was stopped, with a record.
-    let swept = records(&r)
-        .into_iter()
-        .find(|v| v["state"] == "asleep")
-        .unwrap();
+    let swept = recorded(&r, |v| v["state"] == "asleep");
     let pids: Vec<i32> = swept["swept"]
         .as_array()
         .unwrap()
@@ -918,14 +927,7 @@ fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
         row["pid"].is_null(),
         "the finished process is still there: {row}"
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !records(&r)
-        .iter()
-        .any(|x| x["session"] == "s-dora-1" && x["state"] == "asleep")
-    {
-        assert!(std::time::Instant::now() < deadline, "no asleep record");
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
+    recorded(&r, |v| v["session"] == "s-dora-1" && v["state"] == "asleep");
 }
 
 #[test]
