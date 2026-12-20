@@ -1981,6 +1981,12 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // And one that isn't among the workflows listed, with its runs.
+    const beyond = await (
+      await get("/acceptance/atlas/actions?workflow=past-the-page.yml")
+    ).text();
+    assert.match(beyond, /Past the page/);
+    assert.match(beyond, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
     const run = await (await get("/acceptance/atlas/actions/runs/11")).text();
     assert.match(run, /href="\/acceptance\/atlas\/actions\/jobs\/22"/);
     assert.match(run, /failed at Run tests/);

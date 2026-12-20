@@ -3796,8 +3796,22 @@ function fakeCi(s: Sent): Answer | undefined {
         status: 200,
         body: { items: [run], next: null, total: 1 } satisfies Ci.RunsPage,
       };
-    if (s.path.startsWith("/ci/workflows/3"))
+    if (s.path === "/ci/workflows/3" || s.path === "/ci/workflows/files/ci.yml")
       return { status: 200, body: workflow };
+    if (s.path === "/ci/workflows/files/none.yml")
+      return {
+        status: 404,
+        body: { type: "not-found", message: "workflow none.yml not found" },
+      };
+    // One past the list's first page: only asking for it finds it.
+    if (s.path === "/ci/workflows/files/past-the-page.yml")
+      return {
+        status: 200,
+        body: {
+          ...workflow,
+          path: ".github/workflows/past-the-page.yml",
+        } satisfies Ci.WorkflowVal,
+      };
     if (/^\/ci\/workflows(\?|$)/.test(s.path))
       return {
         status: 200,

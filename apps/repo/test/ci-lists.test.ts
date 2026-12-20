@@ -149,6 +149,26 @@ describe("ci workflows, runs and jobs", () => {
     );
     expect((await get(stub, "/ci/workflows/9")).status).toBe(404);
 
+    // By its file's name, wherever it falls in the list.
+    await runInDurableObject(stub, (_, state) => {
+      for (let i = 0; i < 101; i++)
+        CiRunsSql.registerWorkflow(
+          state.storage.sql,
+          1,
+          {
+            path: ".github/workflows/w" + String(i) + ".yml",
+            name: "W" + String(i),
+          },
+          AT,
+        );
+    });
+    const last = await get<Ci.WorkflowVal>(
+      stub,
+      "/ci/workflows/files/w100.yml",
+    );
+    expect(last.body.name).toBe("W100");
+    expect((await get(stub, "/ci/workflows/files/none.yml")).status).toBe(404);
+
     const all = await get<Repo.Page<Ci.RunVal>>(stub, "/ci/runs");
     expect(
       all.body.items.map((r) => [r.runId, r.workflowName, r.runNumber]),

@@ -268,14 +268,21 @@ async function listWorkflows(
   ).json<Ci.WorkflowsPage>();
 }
 
-/** `GET /ci/workflows/:id`. */
+/** `GET /ci/workflows/:id`, or `GET /ci/workflows/files/:file` by its file's name (`ci.yml`). */
 async function getWorkflow(
   access: CollabAccess,
   repoId: number,
-  workflowId: number,
+  workflow: number | string,
 ): Promise<Ci.WorkflowVal> {
   return (
-    await callRepo(access, repoId, "GET", "/ci/workflows/" + seg(workflowId))
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/ci/workflows/" +
+        (typeof workflow === "number" ? "" : "files/") +
+        seg(workflow),
+    )
   ).json<Ci.WorkflowVal>();
 }
 

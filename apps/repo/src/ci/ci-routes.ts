@@ -527,6 +527,16 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/workflows/files/:file",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "One workflow by its file's name under .github/workflows (actions:read), read by its path's index: 404 when no run or read has registered one.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/workflows/:id(\\d+)/runs",
     accepts: read,
     subrequests: 1,
