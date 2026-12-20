@@ -6104,10 +6104,21 @@ void describe("server rendering", () => {
       ),
       /done=Saved\./,
     );
+    // A form without topics saves the rest and leaves the topics as they are.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings", {
+          action: "about",
+          description: "CSV, by agents.",
+          default_branch: "main",
+        }),
+      ),
+      /done=Saved\./,
+    );
     // A form without a field it sets changes nothing: read as empty, it would clear it.
     assert.match(
       where(await post("/acceptance/atlas/settings", { action: "about" })),
-      /failed=That form had no description, topics or default branch, so nothing changed\./,
+      /failed=That form had no description or default branch, so nothing changed\./,
     );
     // Pull requests: how they merge, as atlas's settings say; at least one way stays allowed.
     assert.match(atlas, /<h2 id="pulls-h"[^>]*>Pull requests<\/h2>/);

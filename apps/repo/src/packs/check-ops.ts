@@ -46,7 +46,7 @@ function request(context: Repo.Context): Packs.CheckStarted {
         type: "conflict",
         message: "The repository is being deleted",
       });
-    if (PacksSql.select(sql).length === 0) return { id: null, empty: true };
+    if (!PacksSql.hasPacks(sql)) return { id: null, empty: true };
     const running = PacksSql.selectRunningKind(sql);
     if (running !== undefined || PacksSql.selectJobRunning(sql))
       throw new HttpError({
