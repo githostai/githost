@@ -6,6 +6,7 @@
  *
  * @example <AgentToStrangers agent={a} name="Scout" bio="" work={work} />
  */
+import Login from "../Login.astro";
 import type { DirectoryAgent } from "@githost/directory/read";
 import type { ToStrangers } from "../../lib/account/agent-to-strangers";
 import { profilePath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
@@ -40,7 +41,7 @@ const WORDS = 240;
     <IdentityMark name={a.login} kind="agent" size={48} />
     <div class="as-names">
       <h1>{name ?? a.name}{a.retiredAt !== undefined ? <> <Label>Retired</Label></> : a.revoked && <> <Label variant="danger">Revoked</Label></>}</h1>
-      <p class="as-login mono">{a.login}</p>
+      <p class="as-login mono"><Login name={a.login} /></p>
       {/* What it's for, before who answers for it: the first thing someone who has never heard of it wants. */}
       {bio !== "" && <p class="as-bio">{bio}</p>}
       <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
