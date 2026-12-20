@@ -1,8 +1,8 @@
 // Byte streams in 1 MiB slices, the git Worker's GitDeps.slices (deps.ts): workerd hands a body to JS
 // in pieces of about 4 KiB, and every hop that steps once a piece (git's Framed, its side-band
 // framing, the push's count and replay) pays per piece. Stepping a fetch's pack once a piece cost
-// git about 8 s of CPU a GiB where 1 MiB slices cost 0.5 s, and a third of the throughput (githost's wiki,
-// Why-every-request-has-a-subrequest-ceiling; 2026-12-15): past a 32 GiB stream's CPU limit
+// git about 8 s of CPU a GiB where 1 MiB slices cost 0.5 s, and a third of the throughput (docs/contributing/git.md,
+// What runs where; 2026-12-15): past a 32 GiB stream's CPU limit
 // (@githost/engine/contract MAX_STREAM_BYTES). The gateway's `sliced` (packstore.ts), ported.
 //
 // readAtLeast is workerd's own (the standard has no minimum read), so serveGit is given the slicer

@@ -1,5 +1,4 @@
-// A site administrator restores an account's pieces from a backup, at main's paths (scripts/backup.ts;
-// program tests/parity/backup.ts B-21):
+// A site administrator restores an account's pieces from a backup, as scripts/backup.ts asks:
 //
 //   POST /api/admin/accounts/:login/identities {provider, issuer, subject, email?, createdAt?, lastUsedAt?}
 //     → 201 {provider, subject, status: "linked"}, or 200 with status "already"
@@ -15,7 +14,7 @@
 // administrator check, the person by login, the identity in signin.
 //
 //   POST /api/admin/accounts/:name/revoke
-//     → 200 {login, organizations_without_owner: [{id, login}], more, complete}   (B-24)
+//     → 200 {login, organizations_without_owner: [{id, login}], more, complete}
 //
 // A site administrator revokes an account and the agents it made (main's revokeTree; backup.ts
 // restores an account that was revoked so). Administrators only, as main: siteAdmin asks auth first,
@@ -27,7 +26,7 @@
 // person's revoke leaves with no owner who can act (admin-owners.ts). Subrequests: the caller's
 // (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
 //
-//   PUT /api/admin/accounts/:login/grant {grant, chosen?} → 200 {login, grant, chosen}   (B-22)
+//   PUT /api/admin/accounts/:login/grant {grant, chosen?} → 200 {login, grant, chosen}
 //
 // A restored agent's grant, once its repositories are back (backup.ts's regrantAgents): main's
 // API shape, {permissions, repositories: "all" | ["owner/name"], refs?, paths?, expires_at?},
@@ -40,7 +39,7 @@
 // so it counts only for a person who is the agent's owner or in its chain as the restore rebuilt it
 // (its Account's GET /tree). Any other (null, gone, no person, a stranger by that name) is attributed
 // to the agent's owner when that's a person, else to the administrator restoring it, so a choice is
-// never lost to no ceiling (rev-auth). Its grant's end may have passed. Subrequests: the caller's
+// never lost to no ceiling. Its grant's end may have passed. Subrequests: the caller's
 // (CALLER_CALLS), auth's site-admin (1), the agent and the chooser on the directory's primary (1),
 // both grants' repositories in one batch (≤1), the agent's GET /tree when a chooser is found (≤1),
 // its Account's PUT /grant (1).

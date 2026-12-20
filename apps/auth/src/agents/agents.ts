@@ -329,7 +329,12 @@ type TreeStopped =
       readonly rank: Stop.Rank;
       readonly why: string;
     }
-  | { readonly reason: "creator_left"; readonly orgId: number };
+  | {
+      readonly reason: "creator_left";
+      readonly orgId: number;
+      /** The organization's stop, for a backup to carry; null until it's here. */
+      readonly stop: AgentsRestoredStop | null;
+    };
 
 /**
  * That the agent was retired: when, and who did it by login as it was then (null: auth did, for

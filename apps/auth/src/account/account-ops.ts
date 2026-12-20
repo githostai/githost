@@ -249,7 +249,7 @@ async function isSiteAdmin(access: Account.ContextAccess): Promise<boolean> {
   const principal = principalOf(access);
   if (principal === undefined || principal.kind !== "user") return false;
   // An administrator's authority goes only with a full credential: a fine-grained token of theirs
-  // is as narrow as it says, never an administrator's (rev-authority A1b).
+  // is as narrow as it says, never an administrator's.
   if (principal.token !== null) return false;
   return await isSiteAdminId(access, principal.id);
 }
@@ -288,7 +288,7 @@ async function askSiteAdmin(
 /**
  * Is the caller a site administrator, for a read: as isSiteAdmin, or api's S(api, instance-export)
  * acting `for` an administrator's id: a purpose of its own, so no other S(api, admin) api mints for
- * an id (on any credential, a fine-grained token's included) ever opens these reads (rev-auth; A1b). That claim carries no seal of theirs: api sends it for the instance's
+ * an id (on any credential, a fine-grained token's included) ever opens these reads. That claim carries no seal of theirs: api sends it for the instance's
  * scheduled backup, which holds no credential (api's admin/instance-export.ts), and for its reads
  * alone. The id is held to the same test as a person's (their Account's row, 1), never taken on
  * api's word. Only GET /, /rate, /grant and /plan/usage ask this, the reads whose rows take that

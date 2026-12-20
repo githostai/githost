@@ -2,12 +2,12 @@
 // objects staged into an empty repository, then committed in one transaction. Every route is the
 // repository's admins' (members:admin) on api's S(api, export), as the export's are.
 //
-// - start: the manifest checked (B-6), and the staging made; an earlier restore's staging it
+// - start: the manifest checked, and the staging made; an earlier restore's staging it
 //   replaces has its open uploads aborted. At most MAX_OPEN_UPLOADS subrequests.
-// - rows: a page staged with its ids rewritten (B-7); a `people` page resolves its logins here in
+// - rows: a page staged with its ids rewritten; a `people` page resolves its logins here in
 //   one directory batch.
 // - objects: an upload started (one R2 call) or completed (one), or a whole object recorded; RepoService
-//   carries the bytes (B-8..B-10). A restore holds at most MAX_OPEN_UPLOADS open.
+//   carries the bytes. A restore holds at most MAX_OPEN_UPLOADS open.
 // - commit: the bytes reserved at the payer (one Tenant call), then one transaction, then the
 //   uploads never completed aborted (at most MAX_OPEN_UPLOADS).
 // - drop, and export/restore-expire: the staging goes, its open uploads aborted (at most
@@ -88,7 +88,7 @@ function staging(context: Repo.Context, id: string): RestoreSql.Manifest {
       );
 }
 
-/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty (B-6). */
+/** Begin a restore of `body` (an export's manifest) into this repository, which must be empty. */
 async function start(
   access: Repo.ContextAccess,
   body: unknown,
@@ -115,7 +115,7 @@ async function start(
   return { id };
 }
 
-/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance (B-7). */
+/** Stage one page of `table`: {columns, rows}, its ids rewritten for this instance. */
 async function rows(
   access: Repo.ContextAccess,
   id: string,
@@ -178,7 +178,7 @@ function remapOf(context: Repo.Context, m: RestoreSql.Manifest): Remap {
   };
 }
 
-/** The R2 key a restore's object path names in this repository, or a 400 (B-5's rule). */
+/** The R2 key a restore's object path names in this repository, or a 400. */
 function keyOf(access: Repo.ContextAccess, id: string, path: string): string {
   restorer(access);
   return (
@@ -247,7 +247,7 @@ interface RestoreSegmentMap {
   readonly targetRepo: number;
 }
 
-/** An object RepoService stored whole (B-8): its bytes counted toward the commit's reservation. */
+/** An object RepoService stored whole: its bytes counted toward the commit's reservation. */
 async function stored(
   access: Repo.ContextAccess,
   id: string,
@@ -263,7 +263,7 @@ async function stored(
  */
 const MAX_OPEN_UPLOADS = 8;
 
-/** A multipart upload begun for `path` (B-9), owned by this restore until it completes or ends. */
+/** A multipart upload begun for `path`, owned by this restore until it completes or ends. */
 async function upload(
   access: Repo.ContextAccess,
   id: string,
@@ -306,7 +306,7 @@ async function abortOpen(
       });
 }
 
-/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own (B-9). */
+/** Where a part of this restore's upload `handle` goes; 404 for one it doesn't own. */
 async function part(
   access: Repo.ContextAccess,
   id: string,
@@ -320,7 +320,7 @@ async function part(
   return { key: u.key, uploadId: u.r2Upload };
 }
 
-/** The upload `handle` completed from its parts (B-10), and its bytes counted. */
+/** The upload `handle` completed from its parts, and its bytes counted. */
 async function complete(
   access: Repo.ContextAccess,
   id: string,

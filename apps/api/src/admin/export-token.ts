@@ -7,7 +7,7 @@
 // place it's taken: on the routes a backup reads, it asks auth again whether the token's person is a
 // site administrator now (checkSiteAdmin) and acts for them, so a demoted administrator's token reads
 // nothing more. Everywhere else it's refused outright, by construction rather than by each route's
-// own check (rev-auth): auth seals it for api alone, so mcp, git and the rest never take it, and api
+// own check: auth seals it for api alone, so mcp, git and the rest never take it, and api
 // refuses it where it opens the caller (exportTokenReader) on any route not a backup's. With
 // no repositories it reaches none anyway; this stops what any credential may do for its person
 // (messages, notifications, stars), which for a site administrator kept on a cron box matters.

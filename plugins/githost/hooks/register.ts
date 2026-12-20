@@ -1596,6 +1596,17 @@ export interface TurnEnd {
   waiting: readonly Pending[];
   /** Nothing is pending, and its last word to someone ran out of time unanswered. */
   unanswered?: { to: string; at: number } | undefined;
+  /** What others wait on the agent for, until it answers: it heard each when it was asked. */
+  ready?: readonly Owed[] | undefined;
+}
+
+/** A review, a run to approve or a key asked of the agent. */
+export interface Owed {
+  kind: string;
+  title: string;
+  url: string;
+  /** When it was asked, ms since the epoch; undefined where githost didn't say. */
+  since: number | undefined;
 }
 
 export interface Pending {
@@ -1607,6 +1618,24 @@ export interface Pending {
   until?: number | undefined;
   /** Whose or what it is, as githost said it, for the rest to say back. */
   what?: Obj | undefined;
+}
+
+/** What waits on the agent, of `turn_end`'s `ready`: one with nothing to open is left out. */
+function owedOf(x: unknown): Owed[] {
+  if (!Array.isArray(x)) return [];
+  const asks: readonly unknown[] = x;
+  return asks.flatMap((a) => {
+    const url = isObj(a) ? str(a, "url") : undefined;
+    if (!isObj(a) || url === undefined) return [];
+    return [
+      {
+        kind: str(a, "kind") ?? "",
+        title: str(a, "title") ?? "",
+        url,
+        since: timeOf(a, "since"),
+      },
+    ];
+  });
 }
 
 /** `turn_end`'s answer, or undefined when it isn't that shape. */
@@ -1640,6 +1669,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
     },
     waiting,
     unanswered: to === undefined || at === undefined ? undefined : { to, at },
+    ready: owedOf(x.ready),
   };
 }
 
@@ -1760,7 +1790,7 @@ export type Verdict = "continue" | "none" | Rest;
 export type Rest = "waiting" | "idle" | "stalled";
 
 /**
- * Continue or rest (MECHANISMS.md, "The goal"). Facts only: what the agent said never counts, and
+ * Continue or rest (the wiki's "An agent's account and goal"). Facts only: what the agent said never counts, and
  * whether the goal is met is its supervisor's to say. An agent waiting on something is left alone;
  * any other is nudged once, and rests if it stops again. githost keeps that it's idle, so a message
  * that needs a line, or nothing, brings no second nudge: work of its own moving does.
@@ -1785,6 +1815,7 @@ export function continueOrRest(e: Ending): Verdict {
 export function renderNudge(
   goal: NonNullable<TurnEnd["goal"]>,
   unanswered?: string,
+  asks: readonly string[] = [],
 ): string {
   const at = goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`;
   return [
@@ -1793,6 +1824,7 @@ export function renderNudge(
     ...(unanswered === undefined ? [] : [unanswered]),
     "If it's met, say so with `goal_done` and what shows it.",
     "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again about the same wait.",
+    ...(asks.length === 0 ? [] : ["This also waits on you:", ...asks]),
     "Otherwise, keep going.",
   ].join("\n");
 }
@@ -1800,6 +1832,28 @@ export function renderNudge(
 /** Its last word to someone had no answer in the time it counted. It may have been no question at all. */
 const renderUnanswered = (to: string, at: number, now: number): string =>
   `Your last word to ${flat(to, 80)} was ${ago(at, now)}, and they haven't answered. If you needed an answer, go on with your best guess, or with other work.`;
+
+const OWED_AS: Readonly<Record<string, string>> = {
+  review: "a review",
+  approval: "a run to approve",
+  key: "a key",
+};
+
+/** What waits on the agent, a line each. Titles are other people's words, so each stays on its line. */
+const renderOwed = (asks: readonly Owed[], now: number): string[] =>
+  asks.map(
+    ({ kind, title, url, since }) =>
+      `- ${OWED_AS[kind] ?? "an answer"}: ${flat(title, 120)} (${flat(url, 200)})` +
+      (since === undefined ? "" : `, asked ${ago(since, now)}`),
+  );
+
+/** The one time an agent about to rest is told what still waits on it. */
+const renderAsks = (asks: readonly string[]): string =>
+  [
+    "githost: before you stop, this still waits on you:",
+    ...asks,
+    "Answer it now, or stop and leave it for later.",
+  ].join("\n");
 
 /** What a waiting agent waits on, for githost: each kind once, and whether people alone can move it. */
 function waitingOn(
@@ -1873,6 +1927,8 @@ export class GoalCheck {
   private left: Machine = { background: false };
   private usedTool = false;
   private toolless = 0;
+  /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
+  private readonly named = new Set<string>();
   private readonly ask: (args: Obj) => Promise<unknown>;
   private readonly rest: (args: Obj) => Promise<unknown>;
 
@@ -1924,10 +1980,31 @@ export class GoalCheck {
     if (end.goal === undefined || verdict === "none") return undefined;
     if (verdict === "continue") {
       this.nudged = true;
-      return renderNudge(end.goal);
+      return renderNudge(end.goal, undefined, this.unnamed(end));
     }
+    // Said first even where it goes on for an ask: githost keeps that it's idle, so its next stop
+    // brings no second nudge to its goal.
     this.rests(end.goal.version, verdict, end, machine);
-    return undefined;
+    if (
+      verdict === "stalled" ||
+      machine.background ||
+      machine.wakeAt !== undefined
+    )
+      return undefined;
+    const asks = this.unnamed(end);
+    return asks.length === 0 ? undefined : renderAsks(asks);
+  }
+
+  /**
+   * What waits on the agent that it hasn't been told of at a stop, as lines, and now has been. Once
+   * each: one it has put off never keeps it going again. Asked afresh, it's a new one.
+   */
+  private unnamed({ ready = [] }: TurnEnd): string[] {
+    const asks = ready.filter(
+      ({ url, since }) => !this.named.has(`${url} ${since ?? ""}`),
+    );
+    for (const { url, since } of asks) this.named.add(`${url} ${since ?? ""}`);
+    return renderOwed(asks, Date.now());
   }
 
   /** Not waited for: the session has stopped whether or not githost hears why. */

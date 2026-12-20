@@ -48,7 +48,7 @@ interface AssignStartMessage {
  * (no account), a retired agent's work handed back, and anyone whose act a hook would hear only as a
  * stranger's, a mod's or a credential's that can't push start nothing. Nor does a credential that
  * couldn't start an agent by hand (a fine-grained token, a connector, however wide): it mustn't reach
- * further through an assignment than it could directly (rev-auth on githost#137).
+ * further through an assignment than it could directly (githost#137).
  */
 function recorded(
   sql: SqlStorage,
