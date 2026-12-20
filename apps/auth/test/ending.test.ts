@@ -153,7 +153,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "couldn't start",
     "restart",
   ],
-  ["ended on its machine", "closed", "closed on its machine", "none"],
+  ["ended on its machine", "closed", "closed on its computer", "none"],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
