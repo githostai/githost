@@ -16,6 +16,7 @@ import {
   imageMarkerSigner,
   importImageProxyRing,
   markerFor,
+  ownImagePath,
   safeCut,
   signImageMarkers,
   signedPath,
@@ -82,6 +83,54 @@ void describe("markers and signing", () => {
     assert.ok(!out.includes("/-/img/-/"));
     assert.equal(out.match(/\/-\/img\/k1\./g)?.length, 3);
     assert.ok(out.endsWith(`<a href="/-/img/k1">x</a>`));
+  });
+
+  void test("this instance's own images load directly, as the reader; every other link stays on the proxy", async () => {
+    const own = "https://githost.ai";
+    const id = "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e8f";
+    const image = markerFor(own + "/mona/web/images/" + id);
+    const raw = markerFor(own + "/mona/web/raw?ref=main&path=docs/a b.png");
+    const signout = markerFor(own + "/logout");
+    const other = markerFor("https://img.example/a.png");
+    const html = `<img src="${image}"><img src="${raw}"><img src="${signout}"><img src="${other}">`;
+    const out = await signImageMarkers(html, await ring(), NOW, own);
+    assert.ok(out.includes(`<img src="/mona/web/images/${id}">`));
+    assert.ok(
+      out.includes(
+        `<img src="/mona/web/raw?ref=main&amp;path=docs%2Fa+b.png">`,
+      ),
+    );
+    // The sign-out link and the other site's image are proxied, fetched as nobody.
+    assert.equal(out.match(/\/-\/img\/k1\./g)?.length, 2);
+    // Without a key, the own image still loads; the rest keep the 403.
+    const keyless = await signImageMarkers(html, await ring(""), NOW, own);
+    assert.ok(keyless.includes(`<img src="/mona/web/images/${id}">`));
+    assert.ok(keyless.includes(signout));
+  });
+
+  void test("ownImagePath takes only an image's or a raw file's exact shape on this origin", () => {
+    const own = "https://githost.ai";
+    const id = "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e8f";
+    assert.equal(
+      ownImagePath(own + "/o/r/images/" + id, own),
+      "/o/r/images/" + id,
+    );
+    for (const url of [
+      "https://elsewhere.example/o/r/images/" + id,
+      "http://githost.ai/o/r/images/" + id,
+      "https://user:pw@githost.ai/o/r/images/" + id,
+      own + "/o/r/images/" + id + "?x=1",
+      own + "/o/r/images/" + id.toUpperCase(),
+      own + "/o/r/images/not-an-id",
+      own + "/o/r/raw?ref=main&path=a.png&logout=1",
+      own + "/o/r/issues/1",
+      own + "/notifications/read",
+      own + '/o/r/raw?path="><script>',
+      "not a url",
+    ])
+      if (url.includes("script"))
+        assert.ok(!(ownImagePath(url, own) ?? "").includes('"'), url);
+      else assert.equal(ownImagePath(url, own), undefined, url);
   });
 
   void test("without a key the markers stay as they are (and get the 403)", async () => {

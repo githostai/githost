@@ -150,17 +150,18 @@ const boundEnv = (): ReturnType<typeof workerEnv> => (bound ??= workerEnv());
 /**
  * `res` with the renderer's image markers signed as it streams (lib/image-proxy/sign.ts), when it's
  * HTML or JSON: pages, and the islands' reads, which carry rendered Markdown. Signing at serve
- * time keeps every cache of rendered HTML free of MACs, so no cached copy outlives its URLs.
+ * time keeps every cache of rendered HTML free of MACs, so no cached copy outlives its URLs. An
+ * image of this instance's own (`own`, the request's origin) that its reader may read goes to its
+ * plain path instead, loaded with the reader's access (ownImagePath).
  */
-async function signImages(res: Response): Promise<Response> {
+async function signImages(res: Response, own: string): Promise<Response> {
   const type = res.headers.get("content-type") ?? "";
   if (res.body === null || !/^(text\/html|application\/json)/.test(type))
     return res;
   const ring = await importImageProxyRing((await workerEnv()).IMAGE_PROXY_KEYS);
-  if (ring.length === 0) return res;
   const body = res.body
     .pipeThrough(new TextDecoderStream())
-    .pipeThrough(imageMarkerSigner(ring, Date.now()))
+    .pipeThrough(imageMarkerSigner(ring, Date.now(), own))
     .pipeThrough(new TextEncoderStream());
   const out = new Response(body, res);
   out.headers.delete("content-length");
@@ -561,7 +562,10 @@ const handle = async (
             });
       if (forwarded !== null) {
         // Signed here, never in the kept copy (signImages); the browser keeps nothing.
-        const out = await signImages(new Response(forwarded.body, forwarded));
+        const out = await signImages(
+          new Response(forwarded.body, forwarded),
+          ctx.url.origin,
+        );
         out.headers.set("cache-control", "private, no-store");
         out.headers.set("x-githost-cache", "pages");
         const rendered = forwarded.headers.get("x-githost-web-subrequests");
@@ -668,7 +672,9 @@ const handle = async (
   // anyone's, and have no bindings to sign with.
   // Nor a cached render: the default entry signs it as it passes it on.
   const res =
-    ctx.isPrerendered || rendering ? rendered : await signImages(rendered);
+    ctx.isPrerendered || rendering
+      ? rendered
+      : await signImages(rendered, ctx.url.origin);
   // A redirect carrying a form's outcome stamps it, so the page after may show it (lib/flash.ts).
   const flashed =
     res.status >= 300 && res.status < 400

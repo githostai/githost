@@ -131,8 +131,6 @@ the API, in a copy of the conversation and on GitHub's clients.
   deleting the comment leaves it, so a quote of the comment still shows it. It counts against the
   repository owner's storage, and goes when the repository does.
 
-Not there yet: githost's own pages loading these images as the reader (today a page shows them
-through the image proxy, which reads as a stranger, so a private repository's don't show there),
-pasting or dropping an image into the comment box, sending one from an agent in the same MCP call
-as its comment, and images uploaded but never linked lapsing after a day. Their
+Not there yet: pasting or dropping an image into the comment box, sending one from an agent in the
+same MCP call as its comment, and images uploaded but never linked lapsing after a day. Their
 progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).
