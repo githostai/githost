@@ -1,0 +1,129 @@
+// Images in a comment box, signed in as mara on the seeded team (scripts/look.ts --walk): the button
+// asks for a sentence before the image goes in, a line in the text holds its place while it uploads,
+// the comment posted shows it, and a file that isn't an image is refused in the server's own words.
+// Made-up words only.
+import type { Walk } from "./look.ts";
+
+// A 1×1 PNG: real bytes, since the repository reads the type from them.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(20_000);
+  const issue = Object.values(seed.issues)[0];
+  if (issue === undefined) throw new Error("the seed has no issue");
+
+  const four = async (name: string): Promise<void> => {
+    for (const colorScheme of ["light", "dark"] as const)
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        const wide = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, wide <= 0, wide);
+        await page.locator(".md-image").first().scrollIntoViewIfNeeded();
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  await page.goto(`${base}/harbor/host/issues/${String(issue)}`);
+  const form = page.locator("form", { has: page.locator("#comment-body") });
+  const box = form.locator("#comment-body");
+  await box.fill("The kiosk's screen this morning:\n");
+  const limits = await form.locator(".md-image-add").innerText();
+  check(
+    "the limits are said beside the button",
+    limits.includes("10 MB · PNG, JPEG, GIF or WebP"),
+    limits,
+  );
+  await four("image-box");
+
+  // The button opens the file chooser; the image waits for its sentence.
+  const chooser = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Add an image" }).click();
+  await (
+    await chooser
+  ).setFiles({ name: "kiosk.png", mimeType: "image/png", buffer: PNG });
+  const sentence = form.getByRole("textbox", {
+    name: /What does kiosk\.png show\?/,
+  });
+  await sentence.waitFor();
+  check(
+    "it asks what the image shows, focused",
+    await sentence.evaluate("(e) => e === document.activeElement"),
+  );
+  check("nothing is in the text yet", !(await box.inputValue()).includes("!["));
+  await four("image-ask");
+  // Without a sentence, it asks again.
+  await form.getByRole("button", { name: "Add image", exact: true }).click();
+  check(
+    "an empty sentence is asked for again",
+    (await form.locator(".md-image-said").innerText()).includes(
+      "Say in a sentence",
+    ),
+  );
+  await sentence.fill("The kiosk's screen, blank but for the harbor's logo");
+  await sentence.press("Enter");
+  await page.waitForFunction(
+    "document.querySelector('#comment-body').value.includes('/images/')",
+  );
+  const md = await box.inputValue();
+  check(
+    "its Markdown takes the line's place",
+    /!\[The kiosk's screen, blank but for the harbor's logo\]\(https?:\/\/[^)]+\/harbor\/host\/images\/[^)]+\)/.test(
+      md,
+    ) && !md.includes("Uploading"),
+    md,
+  );
+  check(
+    "Enter added it, and didn't post the comment",
+    page.url().includes(`/issues/${String(issue)}`) && (await box.isVisible()),
+  );
+
+  // The comment posted shows the image to its reader.
+  await form.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.waitForURL(/done=|#issuecomment/);
+  const img = page
+    .locator("img[alt=\"The kiosk's screen, blank but for the harbor's logo\"]")
+    .last();
+  await img.waitFor();
+  check(
+    "the comment shows the image",
+    (await img.evaluate("(i) => i.complete && i.naturalWidth === 1")) === true,
+  );
+
+  // Something that says it's an image and isn't one: refused, in the server's words, the text kept.
+  await box.fill("Another:\n");
+  const again = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Add an image" }).click();
+  await (
+    await again
+  ).setFiles({
+    name: "notes.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not an image at all"),
+  });
+  await form
+    .getByRole("textbox", { name: /What does notes\.png show\?/ })
+    .fill("Some notes");
+  await form.getByRole("button", { name: "Add image", exact: true }).click();
+  await form.locator(".md-image-said.md-refused").waitFor();
+  const refused = await form.locator(".md-image-said").innerText();
+  check(
+    "a refusal is said in the box",
+    refused !== "" && !refused.includes("Uploading"),
+    refused,
+  );
+  check(
+    "the text is as it was",
+    (await box.inputValue()) === "Another:\n",
+    await box.inputValue(),
+  );
+  await four("image-refused");
+}
