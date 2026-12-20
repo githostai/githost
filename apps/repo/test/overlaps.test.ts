@@ -1341,7 +1341,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         access,
         "main",
         C,
-        changed(["AGENTS.md", "CODEOWNERS", "src/x.ts"], ["CLAUDE.md"]),
+        changed(["AGENTS.md", "CODEOWNERS", "src/x.ts"], ["docs/old.md"]),
         false,
         agent,
       );
@@ -1374,7 +1374,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
         T0 - Overlaps.OPEN_MS - 1,
       );
       OverlapsSql.forget(access.context.sql);
-      push(access, "main", B, changed(["CLAUDE.md"]), false, person);
+      push(access, "main", B, changed(["AGENTS.md"]), false, person);
       await drainWatched(access);
       expect(notices(access, AGENT3)).toEqual([]);
     });
@@ -1385,7 +1385,7 @@ describe("overlaps: the watch on the files every agent works by", () => {
     await withCollab(async (plain) => {
       const access = measuring(
         plain,
-        { [B]: paths("AGENTS.md", "src/a.ts"), [D]: paths("CLAUDE.md") },
+        { [B]: paths("AGENTS.md", "src/a.ts"), [D]: paths("AGENTS.md") },
         calls,
       );
       seed(access, { guide: B, "onto-nav": D });

@@ -28,6 +28,7 @@ import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as AuditMoved from "@githost/lib/audit-moved";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -17606,6 +17607,152 @@ describe("the record of who was given access", () => {
         AuditSql.ackOut(sql, 12, Number.MAX_SAFE_INTEGER);
         expect(AuditSql.drained(sql)).toBe(true);
       },
+    );
+  });
+});
+
+describe("an owner's audit log in the instance's backup", () => {
+  beforeEach(buildWorld);
+
+  const entry = (
+    over: Partial<Audit.Entry> & Pick<Audit.Entry, "at">,
+  ): Audit.Entry => ({
+    v: 1,
+    act: "act-" + String(over.at),
+    by: null,
+    admin: false,
+    through: null,
+    from: null,
+    what: "role",
+    who: null,
+    on: { kind: "repository", id: 77 },
+    before: null,
+    after: { role: "write" },
+    ...over,
+  });
+
+  it("goes back below every entry of this instance's own, each id this instance's, and the same page again changes nothing", async () => {
+    const home = tenantName("person");
+    // Its own, so the directory other tests share has it under no other name.
+    const kiosk = 9301;
+    await addRepo(env.directory, {
+      ownerId: A.person,
+      owner: "mona",
+      repoId: kiosk,
+      name: "audit-kiosk",
+    });
+    const page = {
+      top: 10,
+      entries: [
+        {
+          seq: 2,
+          entry: entry({
+            at: 20,
+            by: { kind: "user", id: 501, owner: null, chain: [] },
+            who: { kind: "account", id: 502 },
+          }),
+        },
+        {
+          seq: 5,
+          entry: entry({
+            at: 50,
+            by: { kind: "user", id: 503, owner: null, chain: [] },
+            on: { kind: "repository", id: 78 },
+          }),
+        },
+        // Written by a later githost, about something this one can't read.
+        { seq: 7, entry: { ...entry({ at: 70 }), what: "computer-time" } },
+      ],
+      names: [
+        {
+          kind: "account",
+          id: "502",
+          since: 10,
+          until: null,
+          name: "left-out",
+          goneAt: null,
+          goneWhy: null,
+        },
+      ],
+      // 502 and 503 aren't back, and nor is repository 78: no name for them.
+      named: {
+        account: { "501": "mona" },
+        repository: { "77": "mona/audit-kiosk" },
+        team: {},
+        project: {},
+      },
+    };
+    const put = (body: unknown) =>
+      ok(home, "POST", "/audit/backup", RESTORE, body);
+    expect(await put(page)).toEqual({ restored: 3, left: 1 });
+    expect(await put(page)).toEqual({ restored: 0, left: 0 + 1 });
+    for (const who of [ADMIN, as("person")]) {
+      const refused = await call(home, "POST", "/audit/backup", who, page);
+      expect(refused.status).toBe(401);
+      await refused.text();
+    }
+    const unread = await call(home, "POST", "/audit/backup", RESTORE, {
+      ...page,
+      top: 4,
+    });
+    expect(unread.status).toBe(422);
+    await unread.text();
+    // Another backup's, whose top differs: its entries would land on these ones' numbers.
+    const newer = await call(home, "POST", "/audit/backup", RESTORE, {
+      ...page,
+      top: 20,
+      entries: [{ seq: 15, entry: entry({ at: 150 }) }],
+    });
+    expect(newer.status).toBe(409);
+    await newer.text();
+
+    const log = (await ok(home, "GET", "/audit", ADMIN)) as Audit.Page;
+    const restored = log.entries.filter((l) => l.origin === "restored");
+    expect(restored.map((l) => l.seq)).toEqual([-6, -9]);
+    const [late, early] = restored;
+    // Nothing here is 502, 503 or repository 78: numbers nobody here can have, the name kept with one.
+    expect(early?.entry).toMatchObject({
+      by: { id: A.person },
+      who: { kind: "account", id: AuditMoved.absent(502) },
+      on: { kind: "repository", id: kiosk },
+    });
+    expect(early?.names).toContainEqual({
+      id: AuditMoved.absent(502),
+      name: "left-out",
+    });
+    expect(late?.entry).toMatchObject({
+      by: { id: AuditMoved.absent(503) },
+      on: { kind: "repository", id: AuditMoved.absent(78) },
+    });
+    // Paged past zero, from the restored entries on.
+    expect(
+      (
+        (await ok(home, "GET", "/audit?before=-6", ADMIN)) as Audit.Page
+      ).entries.map((l) => l.seq),
+    ).toEqual([-9]);
+
+    // A backup of this instance reads them again, oldest first, with what they name called as here.
+    const again = (await ok(home, "GET", "/audit/backup", ADMIN)) as {
+      entries: { seq: number }[];
+      named: {
+        account: Record<string, string>;
+        repository: Record<string, string>;
+      };
+      next: number | null;
+      through: number;
+    };
+    expect(again.entries.slice(0, 2).map((e) => e.seq)).toEqual([-9, -6]);
+    expect(again.named.account[String(A.person)]).toBe("mona");
+    expect(again.named.repository[String(kiosk)]).toBe("mona/audit-kiosk");
+    expect(again.next).toBeNull();
+    const names = (await ok(home, "GET", "/audit/backup/names", ADMIN)) as {
+      names: { id: string; name: string | null }[];
+    };
+    expect(names.names).toContainEqual(
+      expect.objectContaining({
+        id: String(AuditMoved.absent(502)),
+        name: "left-out",
+      }),
     );
   });
 });

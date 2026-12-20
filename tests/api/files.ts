@@ -5,7 +5,7 @@
 //   there now when they aren't; nothing is half-written;
 // - after a git push the commit still works, and a commit on top of it too;
 // - readers and outsiders are refused; concurrent commits to different files all land;
-// - the record summary (GET /api/repos/:owner/:repo/record) shows such a commit with its agent as author.
+// - GET …/commits/{sha} names such a commit's agent as its author.
 import { writeFileSync } from "node:fs";
 
 import { defaultOrder } from "./order.ts";
@@ -40,18 +40,6 @@ interface LogEntry {
   old: string;
   new: string;
 }
-/** GET /api/repos/:owner/:repo/record, the fields read here. */
-interface RecordView {
-  pending: boolean;
-  built_from: string | null;
-  activity: {
-    sha: string;
-    subject: string;
-    author: { login: string | null; kind: string };
-  }[];
-  status?: { last?: { author?: { login: string | null } } };
-}
-
 export async function run(t: Helpers): Promise<void> {
   const { check, eq, ok, git, sh, tmp, mk, bearer, remote, R: base } = t;
   const expect: Helpers["expect"] = t.expect;
@@ -494,16 +482,13 @@ export async function run(t: Helpers): Promise<void> {
   );
 
   await check(
-    "files: the record summary shows a /files commit with its agent as author",
+    "files: GET …/commits/{sha} names a /files commit's agent as its author",
     async () => {
-      // A program repository: .githost/ on the default branch gives it a record (docs/api/record.md "Record").
-      const R2 = `files-rec-${base}`;
+      const R2 = `files-author-${base}`;
       await t.mkRepo(R2, { writers: [w.name] });
-      const d2 = `${tmp}/files-rec-${base}`;
+      const d2 = `${tmp}/files-author-${base}`;
       await sh("git", ["init", "-q", "-b", "main", d2]);
-      await sh("mkdir", ["-p", `${d2}/.githost`]);
-      writeFileSync(`${d2}/.githost/config`, "status: STATUS.md\n");
-      writeFileSync(`${d2}/STATUS.md`, "# Status\n\nStarting.\n");
+      writeFileSync(`${d2}/notes.md`, "# Notes\n\nStarting.\n");
       await git(d2, "add", "-A");
       await git(d2, "commit", "-q", "-m", "seed");
       await git(d2, "push", "-q", remote(R2, w), "main");
@@ -515,49 +500,31 @@ export async function run(t: Helpers): Promise<void> {
           ...as(w),
           body: {
             expect: seed,
-            message: "Status: the board is wired",
+            message: "Notes: the board is wired",
             edits: [
               {
-                path: "STATUS.md",
-                content: "# Status\n\nThe board is wired.\n",
+                path: "notes.md",
+                content: "# Notes\n\nThe board is wired.\n",
               },
             ],
           },
         },
       );
       eq(r.status, 201, `commit (${r.text})`);
-      const made = r.json.commit.sha;
-      const t0 = Date.now();
-      let rec: RecordView | null;
-      for (;;) {
-        rec = (
-          await call<RecordView | null>(
-            "GET",
-            `/api/repos/acceptance/${R2}/record`,
-            as(w),
-          )
-        ).json;
-        if (rec !== null && !rec.pending && rec.built_from === made) break;
-        if (Date.now() - t0 > 30_000)
-          throw new Error(
-            `record not computed for ${made}: ${JSON.stringify(rec).slice(0, 300)}`,
-          );
-        await new Promise((res) => setTimeout(res, 200));
-      }
-      const row = rec.activity.find((a) => a.sha === made);
-      expect(
-        row !== undefined,
-        `activity has ${made}: ${JSON.stringify(rec.activity)}`,
+      const read = await call<{
+        sha: string;
+        commit: { message: string };
+        author: { login: string } | null;
+      }>(
+        "GET",
+        `/api/v3/repos/acceptance/${R2}/commits/${r.json.commit.sha}`,
+        as(w),
       );
+      eq(read.status, 200, `read (${read.text.slice(0, 300)})`);
       eq(
-        [row.subject, row.author.login],
-        ["Status: the board is wired", w.name],
-        "activity row",
-      );
-      eq(
-        rec.status?.last?.author?.login,
-        w.name,
-        "the status file's last author",
+        [read.json.commit.message, read.json.author?.login],
+        ["Notes: the board is wired", w.name],
+        "its message and author",
       );
     },
   );

@@ -230,11 +230,6 @@
       "written": 9,
       "why": "measured 6 R / 7 W a use in the api suite, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain message record/compute": {
-      "read": 333,
-      "written": 60,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
-    },
     "RepoDomain message refs/expire-kept": {
       "read": 192,
       "written": 12,

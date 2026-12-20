@@ -27,6 +27,7 @@ import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
+import type * as AuditBackup from "./audit-backup.ts";
 import type * as StatusBackup from "./status/status-backup.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
@@ -1235,6 +1236,49 @@ async function restoreTenantStatuses(
   ).json<{ restored: number }>();
 }
 
+/** `GET /audit/backup` (api `admin`): a page of the audit log, oldest first, for the instance's backup. */
+async function backupTenantAudit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: { readonly after: number | null; readonly through: number | null },
+): Promise<AuditBackup.EntriesPage & { readonly through: number }> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/audit/backup" + query({ after: q.after, through: q.through }),
+    )
+  ).json<AuditBackup.EntriesPage & { through: number }>();
+}
+
+/** `GET /audit/backup/names` (api `admin`): a page of the names the audit log kept. */
+async function backupTenantAuditNames(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  after: number,
+): Promise<AuditBackup.NamesPage> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/audit/backup/names" + query({ after }),
+    )
+  ).json<AuditBackup.NamesPage>();
+}
+
+/** `POST /audit/backup` (api `instance-restore`): a page of a backup's audit log put back here. */
+async function restoreTenantAudit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: unknown,
+): Promise<AuditBackup.Restored> {
+  return (
+    await callTenant(access, ref, "POST", "/audit/backup", body)
+  ).json<AuditBackup.Restored>();
+}
+
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
 async function listTenantStatuses(
   access: Tenant.DomainAccess,
@@ -1648,6 +1692,17 @@ async function tenantHome(
   return (
     await callTenant(access, ref, "GET", "/agents/home?at=" + bounds.join(","))
   ).json<Listing.Home>();
+}
+
+/** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
+async function tenantStartable(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Listing.StartableBody,
+): Promise<Listing.StartableAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/agents/startable", body)
+  ).json<Listing.StartableAnswer>();
 }
 
 /** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out. */
@@ -2224,6 +2279,7 @@ export {
   tenantKeyStanding as keyStanding,
   tenantMembersWhich as membersWhich,
   tenantTeamsWhich as teamsWhich,
+  tenantStartable as startable,
   tenantApprovers as approvers,
   tenantAssignable as assignable,
   expandTenantTeams as expandTeams,
@@ -2267,6 +2323,9 @@ export {
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,
+  backupTenantAudit as backupAudit,
+  backupTenantAuditNames as backupAuditNames,
+  restoreTenantAudit as restoreAudit,
   listTenantRefused as refused,
   replayTenantRefused as replay,
 };
