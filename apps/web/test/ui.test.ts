@@ -2156,7 +2156,8 @@ void describe("server rendering", () => {
     assert.match(heldRow, /not yet approved/);
     assert.doesNotMatch(heldRow, /danger/);
     assert.doesNotMatch(heldRow, /title="Took"/);
-    assert.match(runs, />ada\/builder-1</);
+    // ada's own agent, to ada, by its short name (lib/format.ts agentNamed).
+    assert.match(runs, /title="ada\/builder-1"[^>]*>builder-1</);
     // identify, the unread count, the repository (2), the workflows and runs, their people.
     assert.equal(list.headers.get("x-githost-web-subrequests"), "8");
     // A workflow named by its file, as GitHub's workflow URL does.
