@@ -1,5 +1,5 @@
 // repo's sender code: its service claims (and later its job claims), signed with the repo Worker's
-// own service ring (SERVICE_KEYS, secrets.md) through lib's claims-sign. Only Domain sender modules
+// own service ring (SERVICE_KEYS) through lib's claims-sign. Only Domain sender modules
 // import this one (the lint boundary). A seal is never stored: it's signed per call and lives
 // CLAIMS_MS.
 import {
@@ -41,9 +41,9 @@ async function mintRepoSeal(
   });
 }
 
-/** A request's pack grant lives this long at most: the engine refuses a longer one (repo-packs.md). */
+/** A request's pack grant lives this long at most: the engine refuses a longer one. */
 const REQUEST_GRANT_MS = 10 * 60_000;
-/** A Container job's grant lives this long (repo-packs.md): the job reads and writes through it. */
+/** A Container job's grant lives this long: the job reads and writes through it. */
 const JOB_GRANT_MS = 6 * 3600_000;
 
 interface GrantParams {

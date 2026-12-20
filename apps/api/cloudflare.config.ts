@@ -1,4 +1,4 @@
-// The api Worker (config/workers.ts; program system-design.md): its bindings come from its entry
+// The api Worker (config/workers.ts): its bindings come from its entry
 // there and its resources.ts, built by config/worker-config.ts like every Worker's.
 import { defineConfig } from "cf/config";
 import { workerConfig } from "../../config/worker-config.ts";

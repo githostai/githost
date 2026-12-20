@@ -57,7 +57,7 @@ export interface WorkerSpec {
   readonly binds: readonly Edge[];
   /**
    * Path patterns this Worker takes on the instance's own host by Cloudflare route, ahead of web's
-   * custom domain (system-design.md: auth's credential paths, as VizMode routes them). Each
+   * custom domain (auth's credential paths, as VizMode routes them). Each
    * becomes the route `<host><pattern>`; a trailing `*` takes the rest, query string included.
    * A pattern's first segment is a reserved login, or a route could swallow a user's pages
    * (auth's routes test holds it to RESERVED).
@@ -72,7 +72,7 @@ export interface WorkerSpec {
   /** It holds the instance's host and also answers `www.<host>`, redirecting in its own code. */
   readonly www?: boolean | undefined;
   /**
-   * Its named WorkerEntrypoints with Workers Caching enabled (program notebooks/edge-cache.md):
+   * Its named WorkerEntrypoints with Workers Caching enabled:
    * the default entrypoint stays uncached. Each is exported by name from the Worker's entry.
    */
   readonly cached?: readonly string[] | undefined;
@@ -116,7 +116,7 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 }
 
 /**
- * The DAG (system-design.md, "No router Worker"): web → git; {web, api, mcp, git} → {auth, repo};
+ * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
  * api → engine (the scheduled backup, for a site administrator);
  * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
  * against the order (Edge.against). web receives the
@@ -212,7 +212,7 @@ export const WORKERS: readonly WorkerSpec[] = [
   },
   {
     // A repository's push hooks, in the Worker Loader's sandbox: a leaf holding nothing, so hook
-    // code runs beside no key and no data (system-design.md). repo calls it for every ref update.
+    // code runs beside no key and no data. repo calls it for every ref update.
     role: "hooks",
     dir: "apps/hooks",
     defines: [],
@@ -258,8 +258,8 @@ export function edgesIn(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 }
 
 /**
- * Who may send to each queue, and who consumes it: the queue binding is the authority (program
- * design/secrets.md: messages between Workers go unsigned), so the check holds every Worker's
+ * Who may send to each queue, and who consumes it: the queue binding is the authority (messages
+ * between Workers go unsigned), so the check holds every Worker's
  * built queue bindings to this. A queue's consumer declares it in its resources.ts.
  */
 export const QUEUES: Readonly<
@@ -275,7 +275,7 @@ export const QUEUES: Readonly<
   "githost-pack-jobs": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },
-  // What repo tells Account (system-design.md: repo never calls auth).
+  // What repo tells Account (repo never calls auth).
   "githost-wake": { consumer: "auth", producers: ["repo"] },
   "githost-session-moved": { consumer: "auth", producers: ["repo"] },
   "githost-member-left": { consumer: "auth", producers: ["repo"] },

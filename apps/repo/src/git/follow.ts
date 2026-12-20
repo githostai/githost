@@ -1,4 +1,4 @@
-// A clone's pack, followed from R2 (program clone-via-r2.md). The engine builds the pack into a
+// A clone's pack, followed from R2. The engine builds the pack into a
 // flight and stores it in parts at `flights/<repo>/<hash>/<n>`; this reads them in order and
 // relays their bytes, so nothing a client reads passes through a Durable Object, and a reset of
 // one (a deploy, a stop) cuts nothing.
@@ -99,7 +99,7 @@ export interface Follow {
   repo: string;
   /**
    * Where the pack's parts are, `<prefix>/<n>`: a clone's flight, `flights/<repo>/<hash>`
-   * (flightPrefix), or a cover built as one, `<repo>/cover-<ms>-<uuid>` (cover-flight.md). Checked
+   * (flightPrefix), or a cover built as one, `<repo>/cover-<ms>-<uuid>`. Checked
    * as the repository's own before any read (ownPrefix): a wait line can't point a follow elsewhere.
    */
   prefix: string;
@@ -107,7 +107,7 @@ export interface Follow {
   /** Open the follow from part `from`: the engine's NDJSON events, or "unknown". */
   open: (from: number) => Promise<CfReadableStream<Uint8Array> | "unknown">;
   /**
-   * A cover's follow (cover-flight.md): an engine that still doesn't know the flight after one open
+   * A cover's follow: an engine that still doesn't know the flight after one open
    * (it waits COVER_FOLLOW_WAIT for it) isn't asked again, and anything that ends the follow before
    * the pack's first byte is NotFollowed (followAnswer), so the clone is planned again.
    */

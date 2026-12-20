@@ -7950,126 +7950,6 @@ jobs:
   );
 
   await check(
-    "a writer starts a project folder from the Projects tab: one commit, said so; again is refused; an empty repository offers no form",
-    async () => {
-      await blankRepo();
-      const { url: surl } = await api<{ url: string }>(
-        "POST",
-        "/acceptance/repos",
-        { body: { name: "starts", writers: ["builder"], readers: [] } },
-      );
-      const sw = join(tmp, "starts");
-      await git(tmp, "init", "-q", "-b", "main", sw);
-      writeFileSync(join(sw, "README.md"), "# starts\n");
-      await git(sw, "add", ".");
-      await git(sw, "commit", "-qm", "Initial commit");
-      await git(
-        sw,
-        "push",
-        "-q",
-        surl.replace("://", `://builder:${encodeURIComponent(builder.token)}@`),
-        "main",
-      );
-      const wb = browser();
-      await wb.post("/signin", {
-        name: AGENT_LOGIN("builder"),
-        token: builder.token,
-      });
-      const page = "/acceptance/starts/projects";
-      const form = await wb.get(page);
-      expect(
-        form.html.includes("New project folder"),
-        "no New project folder form for a writer",
-      );
-      const r = await wb.post(page, {
-        op: "folder",
-        name: "Field notes",
-        parent: "",
-      });
-      expect(
-        r.status === 303 &&
-          (r.location ?? "").includes("field-notes%2FSTATUS.md"),
-        `start: ${r.status} ${r.location}`,
-      );
-      const after = await wb.get(
-        new URL(r.location!, BASE).pathname + new URL(r.location!, BASE).search,
-      );
-      expect(
-        after.html.includes("Started Field notes, with field-notes/STATUS.md."),
-        "the page doesn't say the folder was started",
-      );
-      const v = await audit(page, after.html);
-      expect(v.length === 0, v.join("\n    "));
-      const again = await wb.post(page, {
-        op: "folder",
-        name: "Field notes",
-        parent: "",
-      });
-      expect(
-        again.status === 200 &&
-          shows(
-            again.html.replace(/&#39;|&#x27;/g, "'"),
-            "There's a project folder there already",
-          ) &&
-          again.html.includes("path=field-notes%2FSTATUS.md"),
-        `again: ${again.status} ${again.location}`,
-      );
-      const blank = await wb.get("/acceptance/blank/projects");
-      expect(
-        blank.status === 200 && !blank.html.includes("New project folder"),
-        "an empty repository offers a form that can't work",
-      );
-      // The folder is listed once the record has read the commit.
-      let listed = false;
-      for (let i = 0; i < 40 && !listed; i++) {
-        listed = (await wb.get(page)).html.includes(
-          'href="/acceptance/starts/projects/field-notes"',
-        );
-        if (!listed) await new Promise((ok) => setTimeout(ok, 250));
-      }
-      expect(listed, "the started project never listed");
-      // main taking changes only by pull request: a new folder goes on its own branch and opens
-      // the pull request, and the writer lands on it, never on a git command.
-      await api(
-        "PUT",
-        "/api/v3/repos/acceptance/starts/branches/main/protection",
-        {
-          body: {
-            required_status_checks: null,
-            enforce_admins: true,
-            required_pull_request_reviews: {
-              required_approving_review_count: 1,
-            },
-            restrictions: null,
-          },
-        },
-      );
-      const proposed = await wb.post(page, {
-        op: "folder",
-        name: "Coast path",
-        parent: "",
-      });
-      expect(
-        proposed.status === 303 &&
-          /^\/acceptance\/starts\/pull\/\d+\?proposed=/.test(
-            proposed.location ?? "",
-          ),
-        `start on a protected branch: ${proposed.status} ${proposed.location}`,
-      );
-      const pr = await wb.get(proposed.location!);
-      expect(
-        pr.html.includes("Project: Coast path") &&
-          pr.html.includes("project/coast-path") &&
-          pr.html.includes("Proposed.") &&
-          pr.html.includes(
-            "main takes changes by pull request, so Coast path starts here. Merge it to add the folder.",
-          ),
-        "the pull request page doesn't show the proposed project",
-      );
-    },
-  );
-
-  await check(
     "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
     async () => {
       const { url: furl } = await api<{ url: string }>(
@@ -8212,7 +8092,7 @@ jobs:
   );
 
   await check(
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home",
+    "a repository's STATUS.md and PLAN.md are ordinary files: the Overview leads with its README, and the Projects tab lists GitHub's Projects only (githost/githost#417)",
     async () => {
       const { url: rurl } = await api<{ url: string }>(
         "POST",
@@ -8225,11 +8105,10 @@ jobs:
       );
       const rw = join(tmp, "rec");
       await git(tmp, "init", "-q", "-b", "main", rw);
-      mkdirSync(join(rw, ".githost"), { recursive: true });
       mkdirSync(join(rw, "projects", "maps"), { recursive: true });
       writeFileSync(
-        join(rw, ".githost", "config"),
-        "status: STATUS.md\nplan: PLAN.md\nbranch: project/{name}\n",
+        join(rw, "README.md"),
+        "# Rec\n\nMaps that read at a glance.\n",
       );
       writeFileSync(
         join(rw, "STATUS.md"),
@@ -8240,149 +8119,38 @@ jobs:
         "# Maps\n\nTiles render in under 40 ms.\n",
       );
       writeFileSync(
-        join(rw, "projects", "maps", "notes.md"),
-        "# Tile cache notes\n\nWarm the last 4,000 tiles.\n",
-      );
-      // A project folder named board, at its own address like any other.
-      mkdirSync(join(rw, "board"), { recursive: true });
-      writeFileSync(
-        join(rw, "board", "STATUS.md"),
-        "# Board\n\nThe board folder keeps its own status.\n",
+        join(rw, "projects", "maps", "PLAN.md"),
+        "# Maps plan\n\nPrefetch along routes.\n",
       );
       await git(rw, "add", ".");
-      await git(rw, "commit", "-qm", "Start the record");
+      await git(rw, "commit", "-qm", "Start the maps");
       await git(rw, "push", "-q", rremote, "main");
-      await git(rw, "checkout", "-qb", "project/maps");
-      writeFileSync(
-        join(rw, "projects", "maps", "STATUS.md"),
-        "# Maps\n\nPrefetch along routes is in review.\n",
-      );
-      await git(rw, "commit", "-qam", "maps: prefetch in review");
-      await git(rw, "push", "-q", rremote, "project/maps");
-      // The summary is computed after ref updates: wait (bounded) until it has the project branch.
-      for (let i = 0; i < 80; i++) {
-        const s = await api<{ pending: boolean; branches: { name: string }[] }>(
-          "GET",
-          "/api/repos/acceptance/rec/record",
-        ).catch(() => null);
-        if (
-          s !== null &&
-          !s.pending &&
-          s.branches.some((x) => /project\/maps$/.test(x.name))
-        )
-          break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
       const r = await b.get("/acceptance/rec");
       expect(r.status === 200, `got ${r.status}`);
       expect(
-        r.html.includes(">Status</h2>") &&
-          r.html.includes("The maps project is live."),
-        "the status, rendered",
-      );
-      expect(
-        r.html.includes(">maps<") &&
-          r.html.includes("Prefetch along routes is in review."),
-        "the project, with its branch's status while it has work not yet on main",
-      );
-      expect(
-        r.html.includes("1 change</a> not yet on main"),
-        "what the branch has that main doesn't",
-      );
-      expect(
-        r.html.includes("Latest changes") &&
-          r.html.includes("Tile cache notes"),
-        "latest changes and recent notes",
+        r.html.includes("Maps that read at a glance.") &&
+          !r.html.includes(">Status</h2>") &&
+          !r.html.includes("The maps project is live.") &&
+          !r.html.includes("Tiles render in under 40 ms."),
+        "the Overview leads with the README, and reads no status from a file",
       );
       const v = await audit("/acceptance/rec", r.html);
       expect(v.length === 0, v.join("\n    "));
-      const p = await b.get("/acceptance/rec/projects/projects/maps");
-      expect(
-        p.status === 200 &&
-          p.html.includes("Prefetch along routes is in review."),
-        `the project's page, with its branch's status: ${p.status}`,
-      );
-      const pv = await audit("/acceptance/rec/projects/projects/maps", p.html);
-      expect(pv.length === 0, pv.join("\n    "));
-      const missing = await b.get("/acceptance/rec/projects/projects/nowhere");
-      expect(
-        missing.status === 404,
-        `a path that isn't a project: ${missing.status}`,
-      );
-      // Since you last looked: the first view moves ada's read marker (server-side, kept with her
-      // notifications: no cookie) to the newest change; a change pushed after it comes back above
-      // "Earlier", and once seen, it isn't new on her other device either.
-      expect(
-        !/githost_record_seen=/.test(r.setCookie ?? ""),
-        `no cookie: the marker is the server's: ${r.setCookie}`,
-      );
-      await new Promise((ok) => setTimeout(ok, 1500));
-      await git(rw, "checkout", "-q", "main");
-      writeFileSync(
-        join(rw, "STATUS.md"),
-        "# Status\n\nThe maps project is live; tiles warm.\n",
-      );
-      await git(rw, "commit", "-qam", "status: tiles warm");
-      await git(rw, "push", "-q", rremote, "main");
-      for (let i = 0; i < 80; i++) {
-        const s = await api<{
-          pending: boolean;
-          activity: { subject: string }[];
-        }>("GET", "/api/repos/acceptance/rec/record").catch(() => null);
-        if (
-          s !== null &&
-          !s.pending &&
-          s.activity.some((x) => x.subject === "status: tiles warm")
-        )
-          break;
-        await new Promise((ok) => setTimeout(ok, 250));
-      }
-      const again = (await b.get("/acceptance/rec")).html;
-      const since = again.indexOf("New since your last visit");
-      expect(
-        since > 0 &&
-          again.indexOf("status: tiles warm") > since &&
-          again.indexOf("Earlier") > again.indexOf("status: tiles warm"),
-        "the change since the last visit, above the earlier ones",
-      );
-      // Another device: a second session of ada's has the same marker, already past that change.
-      const other = browser();
-      await other.post("/signin", { name: "ada", token: ada.token });
-      const there = await other.get("/acceptance/rec");
-      expect(
-        there.status === 200 &&
-          !there.html.includes("New since your last visit"),
-        "the other device: nothing new, the marker is one place",
-      );
-      // A folder's older address, with /overview after it, answers 301 to the folder's page.
-      const older = await b.get(
-        "/acceptance/rec/projects/projects/maps/overview?x=1",
-      );
-      expect(
-        older.status === 301 &&
-          older.location === "/acceptance/rec/projects/projects/maps?x=1",
-        `the older /overview address: ${older.status} ${older.location}`,
-      );
-      // Projects lists the linked Projects (none here), then the folders, and the tab is current.
+      // Projects lists the linked Projects (none here), and no folder.
       const tab = await b.get("/acceptance/rec/projects");
       expect(
         tab.status === 200 &&
           shows(tab.html, "No projects linked to this repository") &&
-          tab.html.includes('href="/acceptance/rec/projects/projects/maps"') &&
+          !tab.html.includes("/acceptance/rec/projects/projects/maps") &&
+          !tab.html.includes("New project folder") &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Projects</.test(
             tab.html,
           ),
-        `the Projects tab lists linked Projects, then the folders: ${tab.status}`,
+        `the Projects tab lists GitHub's Projects only: ${tab.status}`,
       );
       const tabv = await audit("/acceptance/rec/projects", tab.html);
       expect(tabv.length === 0, tabv.join("\n    "));
-      const folder = await b.get("/acceptance/rec/projects/board");
-      expect(
-        folder.status === 200 &&
-          folder.html.includes("The board folder keeps its own status."),
-        `a folder named board: its page ${folder.status}`,
-      );
-      // A repository's root is its Overview, so Code opens at /tree, the files at the top.
+      // A repository's root is its Overview, so Code opens at /tree, its files there as files.
       expect(
         r.html.includes('href="/acceptance/rec/tree"') &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Overview</.test(
@@ -8395,7 +8163,12 @@ jobs:
         code.status === 200 &&
           code.html.includes(">STATUS.md<") &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Code</.test(code.html),
-        `Code's front page at /tree: ${code.status}`,
+        `Code's front page at /tree, STATUS.md a file in it: ${code.status}`,
+      );
+      const file = await b.get("/acceptance/rec/blob?ref=main&path=STATUS.md");
+      expect(
+        file.status === 200 && file.html.includes("The maps project is live."),
+        `STATUS.md shows as any Markdown file does: ${file.status}`,
       );
     },
   );
@@ -8543,7 +8316,7 @@ jobs:
     },
   );
 
-  // The repository whose launch/ folder is a project with a board: the board's check and the watches' read it.
+  // A repository with a launch/ folder: the watches' check and the notifications' mute read it.
   const bw = join(tmp, "brd");
   let bremote = "";
   const brd = once(async () => {
@@ -8557,50 +8330,12 @@ jobs:
       `://builder:${encodeURIComponent(builder.token)}@`,
     );
     await git(tmp, "init", "-q", "-b", "main", bw);
-    for (const d of [".githost", "launch/issues", "launch/web/issues"])
-      mkdirSync(join(bw, d), { recursive: true });
-    writeFileSync(
-      join(bw, ".githost", "config"),
-      "status: STATUS.md\nissues: issues/\nboard:\n  column: state\n  order: rank\n  columns: [todo, doing, done]\n",
-    );
-    writeFileSync(join(bw, "STATUS.md"), "# Status\n\nOne launch.\n");
+    mkdirSync(join(bw, "launch"), { recursive: true });
+    writeFileSync(join(bw, "README.md"), "# Launch\n\nOne launch.\n");
     writeFileSync(join(bw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
-    writeFileSync(join(bw, "launch", "web", "STATUS.md"), "# Web\n\nPages.\n");
-    writeFileSync(
-      join(bw, "launch", "issues", "README.md"),
-      "# Launch issues\n\nWhat stands between us and the launch.\n",
-    );
-    writeFileSync(
-      join(bw, "launch", "issues", "tiles.md"),
-      "---\nstate: doing\nrank: 1\nassignees: [ada]\nlabels: [ui]\n---\n# Warm the tiles\n",
-    );
-    writeFileSync(
-      join(bw, "launch", "issues", "copy.md"),
-      "---\nstate: todo\nrank: 2\n---\n# Write the launch copy\n",
-    );
-    writeFileSync(
-      join(bw, "launch", "issues", "old.md"),
-      "---\nstate: done\n---\n# Pick a date\n",
-    );
-    writeFileSync(
-      join(bw, "launch", "web", "issues", "nav.md"),
-      "---\nstate: todo\nrank: 1\nassignees: [builder]\n---\n# Fix the nav\n",
-    );
     await git(bw, "add", ".");
-    await git(bw, "commit", "-qm", "File four issues");
+    await git(bw, "commit", "-qm", "Start the launch");
     await git(bw, "push", "-q", bremote, "main");
-    // A git push is indexed by the record pass, after the push returns: the board reads
-    // pending until the pass has built the pushed commit. Once it hasn't, every read below
-    // (the page, the project's record) is of that pass: nothing else writes to brd meanwhile.
-    await until(
-      () =>
-        api<{ pending: boolean; status: unknown }>(
-          "GET",
-          "/api/repos/acceptance/brd/record?project=launch",
-        ),
-      (s) => !s.pending && s.status !== null,
-      "the board built from the push",
-    );
   });
   await check(
     "the Issues tab lists issues with their labels and assignees, each linked, both states counted, filters kept",
@@ -8674,7 +8409,7 @@ jobs:
   );
 
   await check(
-    "Watch: a toggle on a folder, file and project page whose glob comes from the page; Settings › Watching lists it with Unwatch",
+    "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch",
     async () => {
       await brd();
       const folder = "/acceptance/brd/tree?path=launch";
@@ -8705,11 +8440,6 @@ jobs:
       expect(
         pressed(file.html) === "false",
         `a file in it is a watch of its own: ${pressed(file.html)}`,
-      );
-      const project = await b.get("/acceptance/brd/projects/launch");
-      expect(
-        pressed(project.html) === "true",
-        `the project page is the same watch (its folder; it has no branch of its own): ${pressed(project.html)}`,
       );
       const list = await b.get("/settings/watching");
       expect(
@@ -14202,6 +13932,69 @@ jobs:
         "auto-add wasn't deleted",
       );
 
+      // Status updates: none at first; one posted, edited and deleted, each a redirect back to them.
+      const updates = `${base}/updates`;
+      const statusPost = async (
+        fields: Record<string, string>,
+      ): Promise<Page> => {
+        const r = await b.post(updates, fields);
+        expect(r.status === 303, `${fields.op}: ${r.status}`);
+        inBudget(updates, r);
+        const back = await b.get(
+          must(r.location ?? undefined, "the status updates' redirect"),
+        );
+        expect(back.status === 200, `${updates}: ${back.status}`);
+        inBudget(updates, back);
+        return back;
+      };
+      const noneYet = await b.get(updates);
+      expect(noneYet.status === 200, `${updates}: ${noneYet.status}`);
+      inBudget(updates, noneYet);
+      let told = await statusPost({
+        op: "status-post",
+        status: "AT_RISK",
+        startDate: "2027-01-04",
+        targetDate: "2027-02-01",
+        body: "Waiting on the ferry line",
+      });
+      expect(
+        shows(told.html, "Waiting on the ferry line"),
+        "the status update posted isn't shown",
+      );
+      v = await audit(updates, told.html);
+      expect(v.length === 0, v.join("\n    "));
+      const updateId = must(
+        /name="id" value="(\d+)"/.exec(told.html)?.[1],
+        "the status update's id",
+      );
+      told = await statusPost({
+        op: "status-edit",
+        id: updateId,
+        status: "ON_TRACK",
+        startDate: "",
+        targetDate: "",
+        body: "The ferry line said yes",
+      });
+      expect(
+        shows(told.html, "The ferry line said yes") &&
+          !shows(told.html, "Waiting on the ferry line"),
+        "the status update wasn't edited",
+      );
+      told = await statusPost({ op: "status-delete", id: updateId });
+      expect(
+        !shows(told.html, "The ferry line said yes"),
+        "the status update wasn't deleted",
+      );
+
+      // Export view data: the whole view as a CSV, in the same few calls whatever it holds.
+      const exported = `${base}/views/1/export`;
+      const csv = await b.get(exported);
+      expect(
+        csv.status === 200 && csv.html.includes("Title"),
+        `${exported}: ${csv.status}`,
+      );
+      inBudget(exported, csv);
+
       // Insights: it opens on the burn-up; the chart by Status; grouped and filtered from the query;
       // saved, renamed, deleted.
       const charts = `${base}/insights`;
@@ -14505,6 +14298,12 @@ jobs:
       const hw = await b.get(`${home}/workflows`);
       expect(hw.status === 200, `${home}/workflows: ${hw.status}`);
       inBudget(`${home}/workflows`, hw);
+      const hu = await b.get(`${home}/updates`);
+      expect(hu.status === 200, `${home}/updates: ${hu.status}`);
+      inBudget(`${home}/updates`, hu);
+      const hx = await b.get(`${home}/views/1/export`);
+      expect(hx.status === 200, `${home}/views/1/export: ${hx.status}`);
+      inBudget(`${home}/views/1/export`, hx);
       const hi = await b.get(`${home}/insights`);
       expect(hi.status === 200, `${home}/insights: ${hi.status}`);
       inBudget(`${home}/insights`, hi);

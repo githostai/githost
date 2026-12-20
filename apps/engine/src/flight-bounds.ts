@@ -1,4 +1,4 @@
-// What following a flight may cost one request, fixed whatever the repository (clone-via-r2.md).
+// What following a flight may cost one request, fixed whatever the repository.
 //
 // A clone's pack goes to R2 as a flight's parts, and RepoService's /git/fetch follows the build:
 // the head, one streamed follow call (reopened on a cut), and one R2 GET a part. Two platform limits
@@ -38,7 +38,7 @@ export const PART_LOOKS = 8;
 /**
  * How long one follow may wait on its build, summed over its waits (follow.ts `take`), never its
  * relay: then the band-3 error. Its `follow` grant lives as long (grants.ts), so a reopen late in a
- * long build is still let in (program cover-flight.md, "A follow past ten minutes").
+ * long build is still let in.
  */
 export const FOLLOW_CAP_MS = 60 * 60_000;
 

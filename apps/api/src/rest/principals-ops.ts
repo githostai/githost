@@ -1,4 +1,4 @@
-// Making people, organizations and agents over REST (program design/api.md: the gateway's legacy
+// Making people, organizations and agents over REST (the gateway's legacy
 // /api/principals isn't ported; these replace it):
 // - `POST /api/v3/admin/users {login, name?}` and `POST /api/v3/admin/organizations {login,
 //   profile_name?, admin?}`: GitHub Enterprise's site-administrator routes, onto auth's

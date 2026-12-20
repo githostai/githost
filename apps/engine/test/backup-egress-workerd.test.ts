@@ -3,8 +3,7 @@
 // Worker that passes each call to a local origin, which answers an export's start as githost.ai's edge does: a 25 KB manifest in many chunks with
 // pauses between, brotli-encoded when asked for it, else with its length. The answer must reach the
 // Container whole, from its first byte, and with its length to check that by (the 03:17 run's
-// `live-ci-…-other` got a manifest missing its first ~20 KB; program notebook port-backup-auth.md,
-// "The lost start").
+// `live-ci-…-other` got a manifest missing its first ~20 KB).
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
