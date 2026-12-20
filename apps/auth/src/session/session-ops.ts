@@ -210,7 +210,7 @@ function parseStartBody(body: unknown): Session.StartBody {
     runner,
     goal: parseGoal(goal),
     message: parseMessage(message),
-    role: parseRole(role),
+    ...(role === undefined ? {} : { role: parseRole(role) }),
     repos,
     fresh,
     resume,
@@ -1366,7 +1366,8 @@ async function startKey(
     body.runner,
     body.goal,
     body.message,
-    body.role,
+    // As the model below: null is no role, left out the one it had.
+    body.role === undefined ? "kept" : [body.role],
     body.repos ?? null,
     body.fresh,
     body.resume,
@@ -1452,7 +1453,7 @@ async function startAs(
   const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
   const asked =
     goalRepo === undefined ? null : await keptDays(access, goalRepo);
-  // The role asked, else the one the renewed or resumed session has, read again as its program has
+  // The role asked (null: none), else the one the renewed or resumed session has, read again as its program has
   // it now: a resumed conversation still needs its instructions after its next compaction. Whether
   // the starter may have it is asked now; the guide is read from the queue.
   const self = context.entity.accountId;
@@ -1460,7 +1461,7 @@ async function startAs(
     ? SessionSql.selectLive(context.sql, self)
     : (resumable(context.sql, self, body) ??
       leftBehind(context.sql, self, body));
-  const checked = body.role ?? held?.guide ?? null;
+  const checked = body.role === undefined ? (held?.guide ?? null) : body.role;
   // On someone's behalf there's no seal of theirs to ask on: the read from the queue, made as them,
   // is what says whether they may have it.
   if (checked !== null && onBehalf === undefined)
@@ -1558,7 +1559,10 @@ async function startAs(
     renewed === undefined
       ? undefined
       : SessionSql.selectPrepare(sql, renewed)?.role;
-  const role = body.role ?? recast ?? (renewedNow ?? current)?.guide ?? null;
+  const role =
+    body.role === undefined
+      ? (recast ?? (renewedNow ?? current)?.guide ?? null)
+      : body.role;
   // Given none, a start goes on with the goal its last session had: a renew's, a resumed
   // conversation's, or a stopped or failed one's started again (a restart from the Agents page or a
   // person's connector names none). Saying it once is enough. A role likewise, for a renew.
@@ -2455,7 +2459,6 @@ async function assignStart(
     runner: null,
     goal: { repo: m.repo.name, number: m.issue },
     message: assignLine(cause),
-    role: null,
     fresh: false,
     resume: true,
   };
@@ -2586,7 +2589,6 @@ async function modStart(
     runner: null,
     goal: m.goal === null ? null : { repo: m.repo.name, number: m.goal },
     message: modLine(cause) + (m.message === "" ? "" : "\n\n" + m.message),
-    role: null,
     fresh: false,
     resume: false,
   };
@@ -6179,7 +6181,6 @@ async function wakeCanceled(
         runner: null,
         goal: null,
         message: null,
-        role: null,
         fresh: false,
         resume: true,
       },

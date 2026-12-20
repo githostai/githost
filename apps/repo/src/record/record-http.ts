@@ -179,6 +179,8 @@ async function routeRecord(
           url.searchParams.get("role") ?? "",
         ),
       );
+    case "GET /record/roles":
+      return json(await RecordGuide.roles(access, reader));
     case "GET /record/devcontainer":
       return json(
         await RecordDevcontainer.devcontainerFor(

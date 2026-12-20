@@ -78,6 +78,62 @@ export function nextRunsOn(
   };
 }
 
+/**
+ * The same with no role, which the start form follows from as roles are picked (withRole): what a
+ * role gave its newest session says nothing about a start in another, or in none.
+ */
+export function nextWithoutRole(
+  chosen: ModelChoice,
+  newest: Ran | undefined,
+  madeByAgent: boolean,
+): NextRunsOn {
+  return nextRunsOn(
+    chosen,
+    newest === undefined
+      ? undefined
+      : {
+          model: newest.modelFrom === "role" ? null : newest.model,
+          effort: newest.effortFrom === "role" ? null : newest.effort,
+          modelFrom: newest.modelFrom,
+          effortFrom: newest.effortFrom,
+        },
+    madeByAgent,
+  );
+}
+
+/** What a start in `role` gets: what's chosen for the agent, else what the role's file names, else `base`'s. */
+export function withRole(
+  base: NextRunsOn,
+  role: ModelChoice | null,
+): NextRunsOn {
+  const one = (next: Next, given: string | null): Next =>
+    next.chosen || given === null
+      ? next
+      : { value: given, chosen: false, role: true };
+  return role === null
+    ? base
+    : {
+        model: one(base.model, role.model),
+        effort: one(base.effort, role.effort),
+      };
+}
+
+/** The same, saying nothing of a role: for a viewer who can't read its repository, who isn't told it has one. */
+export const roleUnsaid = (next: NextRunsOn): NextRunsOn => ({
+  model: { ...next.model, role: false },
+  effort: { ...next.effort, role: false },
+});
+
+/** Where the line's words come from, when that's the role: "from its role". */
+export const fromRoleWords = (next: NextRunsOn): string =>
+  next.model.role && next.effort.role
+    ? ", from its role"
+    : next.model.role
+      ? ", the model from its role"
+      : next.effort.role
+        ? ", the effort from its role"
+        : "";
+
 /** What a new agent that a person makes runs on, unless they choose. */
 export const NEW_RUNS_ON: NextRunsOn = {
   model: { value: DEFAULT_RUNS_ON.model, chosen: false, role: false },
