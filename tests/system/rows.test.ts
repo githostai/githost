@@ -303,7 +303,12 @@ void describe("rows read and written per use", () => {
         ? formatLeft(lefts[0] ?? {})
         : lefts.map(formatLeft).join(" | ");
       leftLines.push(`${name}: ${said}${same ? "" : " (run by run)"}`);
-      const types = new Set(lefts.flatMap((l) => Object.keys(l)));
+      // By type alone: the meter adds why one waits (" (overdue)", " (retrying)", …) for the line above.
+      const types = new Set(
+        lefts
+          .flatMap((l) => Object.keys(l))
+          .map((t) => t.replace(/ \(.*\)$/, "")),
+      );
       const listed = chosen[name] ?? {};
       for (const t of [...types].sort())
         if (!Object.hasOwn(listed, t))
