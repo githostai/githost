@@ -630,7 +630,9 @@ describe("images", () => {
     await again.text();
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
     expect(
-      f.calls.filter((c) => c.startsWith("settle image-gone:" + outside.imageId)),
+      f.calls.filter((c) =>
+        c.startsWith("settle image-gone:" + outside.imageId),
+      ),
     ).toEqual([]);
     // The owner's own image uncounted from the plan when it goes.
     expect(await remove(stub, OWNER, own.imageId)).toBe(204);
