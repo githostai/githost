@@ -2634,7 +2634,7 @@ jobs:
   const ci = {} as CiSeed;
 
   await check(
-    "agent page: words to an agent are a message, shown as said to it; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
       const agent = await api<{ login: string; token: string }>(
@@ -2681,6 +2681,25 @@ jobs:
         told.html.includes("Which notes are oldest?"),
         "the message isn't on the page after it was sent",
       );
+      // Everything the two have written to each other has a page of its own, with the box to write
+      // the next: a message written there lands on it, after the first.
+      const thread = `${page}/messages`;
+      const again = await b.post(thread, {
+        action: "message",
+        text: "And the newest?",
+      });
+      expect(
+        again.status === 303 && again.location!.startsWith(thread),
+        `message from its page: ${again.status} ${again.location}`,
+      );
+      const both = await b.get(thread);
+      const first = both.html.indexOf("Which notes are oldest?");
+      expect(
+        first !== -1 && both.html.indexOf("And the newest?") > first,
+        "the messages page doesn't hold both messages, oldest first",
+      );
+      const tv = await audit(thread, both.html);
+      expect(tv.length === 0, tv.join("\n    "));
       const opened = await b.post(page, {
         action: "open-issue",
         repo: repo.full_name,

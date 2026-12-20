@@ -4,7 +4,11 @@ import {
   type Config,
   type Fetch,
   GitHub,
+  BACKUP,
+  SERVING,
   act,
+  backupCheck,
+  checks,
   lasted,
   marker,
   readSince,
@@ -44,7 +48,7 @@ const quick = (fetchFn: Fetch, base = "https://githost.ai") =>
   survey({
     fetch: fetchFn,
     base,
-    repo: REPO,
+    checks: checks(REPO),
     tries: 3,
     retryMs: 0,
     timeoutMs: 1000,
@@ -224,12 +228,17 @@ void describe("act", () => {
     const gh = fakeGitHub();
     const cfg = config(gh.github);
     assert.equal(
-      (await act(cfg, await up(), "2026-12-17T17:50:00Z")).line,
+      (await act(cfg, SERVING, await up(), "2026-12-17T17:50:00Z")).line,
       "up",
     );
     assert.equal(gh.issues.length, 0);
 
-    const opened = await act(cfg, await down(), "2026-12-17T17:56:00Z");
+    const opened = await act(
+      cfg,
+      SERVING,
+      await down(),
+      "2026-12-17T17:56:00Z",
+    );
     assert.equal(opened.state, "down");
     assert.equal(gh.issues.length, 1);
     assert.equal(gh.issues[0]!.title, "githost.ai isn't serving");
@@ -237,12 +246,12 @@ void describe("act", () => {
     assert.match(gh.issues[0]!.body, /❌ \*\*repo\*\*/);
 
     assert.match(
-      (await act(cfg, await down(), "2026-12-17T18:01:00Z")).line,
-      /^still down, since 2026-12-17T17:56:00Z/,
+      (await act(cfg, SERVING, await down(), "2026-12-17T18:01:00Z")).line,
+      /^still outage, since 2026-12-17T17:56:00Z/,
     );
     assert.equal(gh.issues.length, 1);
 
-    const closed = await act(cfg, await up(), "2026-12-17T18:22:00Z");
+    const closed = await act(cfg, SERVING, await up(), "2026-12-17T18:22:00Z");
     assert.match(closed.line, /^up again: closed/);
     assert.equal(gh.issues[0]!.state, "closed");
     assert.match(
@@ -250,7 +259,7 @@ void describe("act", () => {
       /from 2026-12-17T17:56:00Z to 2026-12-17T18:22:00Z \(about 26 min/,
     );
 
-    await act(cfg, await down(), "2026-12-17T19:00:00Z");
+    await act(cfg, SERVING, await down(), "2026-12-17T19:00:00Z");
     assert.equal(gh.issues.length, 2, "a new outage is a new issue");
   });
 
@@ -260,7 +269,12 @@ void describe("act", () => {
       async () => ({ status: 404, text: async () => "not found" }),
       "https://githost.ai/watch-drill",
     );
-    await act(config(gh.github, true), failing, "2026-12-17T20:00:00Z");
+    await act(
+      config(gh.github, true),
+      SERVING,
+      failing,
+      "2026-12-17T20:00:00Z",
+    );
     assert.equal(gh.issues[0]!.title, "[drill] githost.ai isn't serving");
     assert.deepEqual(gh.issues[0]!.labels, ["outage", "drill"]);
     assert.match(gh.issues[0]!.body, /^A drill:/);
@@ -270,13 +284,13 @@ void describe("act", () => {
       "the drill's own run leaves it for the ordinary watch to close",
     );
 
-    await act(config(gh.github), await up(), "2026-12-17T20:09:59Z");
+    await act(config(gh.github), SERVING, await up(), "2026-12-17T20:09:59Z");
     assert.equal(
       gh.issues[0]!.state,
       "open",
       "long enough for whoever looks every five minutes",
     );
-    await act(config(gh.github), await up(), "2026-12-17T20:10:00Z");
+    await act(config(gh.github), SERVING, await up(), "2026-12-17T20:10:00Z");
     assert.equal(gh.issues[0]!.state, "closed");
     assert.match(gh.issues[0]!.comments[0]!, /^The drill is over/);
     assert.doesNotMatch(gh.issues[0]!.comments[0]!, /was down/);
@@ -288,8 +302,13 @@ void describe("act", () => {
       async () => ({ status: 404, text: async () => "" }),
       "https://githost.ai/watch-drill",
     );
-    await act(config(gh.github, true), failing, "2026-12-17T20:00:00Z");
-    await act(config(gh.github), await down(), "2026-12-17T20:05:00Z");
+    await act(
+      config(gh.github, true),
+      SERVING,
+      failing,
+      "2026-12-17T20:00:00Z",
+    );
+    await act(config(gh.github), SERVING, await down(), "2026-12-17T20:05:00Z");
     assert.deepEqual(
       gh.issues.map((i) => [i.title, i.state]),
       [
@@ -297,5 +316,73 @@ void describe("act", () => {
         ["githost.ai isn't serving", "open"],
       ],
     );
+  });
+});
+
+void describe("the backup's age", () => {
+  const HOUR = 3_600_000;
+  const NOW = Date.parse("2026-12-19T20:00:00Z");
+  const judge = (status: number, body: unknown, hours = 13) =>
+    backupCheck(hours, () => NOW).judge(status, JSON.stringify(body));
+
+  void it("passes one within the limit, and fails one past it, saying how old", () => {
+    assert.equal(judge(200, { at: NOW - 13 * HOUR }), undefined);
+    assert.match(
+      judge(200, { at: NOW - 13 * HOUR - 60_000 }) ?? "",
+      /made 2026-12-19T06:59:00\.000Z, 13 h 1 min ago \(the limit is 13 h\)/,
+    );
+    assert.match(judge(200, { at: NOW - 60_000 }, 0) ?? "", /the limit is 0 h/);
+  });
+
+  void it("fails an instance with none, and an answer that doesn't say", () => {
+    assert.equal(judge(200, { at: null }), "no backup has read back whole yet");
+    assert.equal(judge(200, {}), "200, but no time of a backup");
+    assert.equal(judge(404, {}), "HTTP 404");
+  });
+
+  void it("has an issue of its own beside an outage's, opened and closed", async () => {
+    const gh = fakeGitHub();
+    const cfg = config(gh.github);
+    const seen = (ok: boolean) => [
+      { name: "backup" as const, url: "u", ok, detail: "d" },
+    ];
+    await act(
+      cfg,
+      SERVING,
+      await quick(instance(new Set(["repo"]))),
+      "2026-12-19T10:00:00Z",
+    );
+    await act(cfg, BACKUP, seen(false), "2026-12-19T10:00:00Z");
+    assert.deepEqual(
+      gh.issues.map((i) => [i.title, i.labels]),
+      [
+        ["githost.ai isn't serving", ["outage"]],
+        ["githost.ai has no recent good backup", ["backup"]],
+      ],
+    );
+    await act(cfg, BACKUP, seen(true), "2026-12-19T12:00:00Z");
+    assert.deepEqual(
+      gh.issues.map((i) => i.state),
+      ["open", "closed"],
+    );
+    assert.match(gh.issues[1]!.comments[0]!, /has a recent good backup again/);
+  });
+
+  void it("is drilled as a drill, and never says backups had stopped", async () => {
+    const gh = fakeGitHub();
+    const seen = (ok: boolean) => [
+      { name: "backup" as const, url: "u", ok, detail: "d" },
+    ];
+    await act(
+      config(gh.github, true),
+      BACKUP,
+      seen(false),
+      "2026-12-19T10:00:00Z",
+    );
+    assert.deepEqual(gh.issues[0]!.labels, ["backup", "drill"]);
+    assert.match(gh.issues[0]!.body, /^A drill:/);
+    await act(config(gh.github), BACKUP, seen(true), "2026-12-19T10:10:00Z");
+    assert.equal(gh.issues[0]!.state, "closed");
+    assert.match(gh.issues[0]!.comments[0]!, /Backups hadn't stopped/);
   });
 });

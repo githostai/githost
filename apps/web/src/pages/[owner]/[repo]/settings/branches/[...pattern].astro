@@ -129,7 +129,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
             <select id="lands" name="lands" aria-describedby="lands-hint">
               {LANDS.map((l) => <option value={l.key} selected={l.key === String(lands)}>{l.label}</option>)}
             </select>
-            <span class="hint" id="lands-hint">Authors can't approve their own pull requests, so if you work here alone, choose no approval needed. Required checks hold pull requests, not pushes. githost still commits questions and issue files to the folders <code>.githost/</code> names.</span>
+            <span class="hint" id="lands-hint">Authors can't approve their own pull requests, so if you work here alone, choose no approval needed. Required checks hold pull requests, not pushes.</span>
           </div>
           <div class="mq-toggle">
             <label class="mq-on"><input type="checkbox" id="block-creations" name="block-creations" checked={blockCreations} aria-describedby="block-creations-hint" /> Refuse new branches with a name this rule covers</label>

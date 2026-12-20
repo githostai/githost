@@ -1,6 +1,6 @@
 ---
 title: Watching an instance
-description: "Knowing within minutes when your instance stops serving, from outside it: the watch on GitHub, what it checks, whom it tells, and how to turn it off."
+description: "Knowing within minutes when your instance stops serving, and within hours when its backups stop, from outside it: the watch on GitHub, what it checks, whom it tells, and how to turn it off."
 order: 6
 ---
 
@@ -28,6 +28,11 @@ A check that fails is tried twice more, 45 seconds apart, before it counts. A ch
 other than 200, on a 200 that isn't the expected answer (such as an error page or a parked domain), or
 on no answer within 20 seconds.
 
+Then, if the instance is serving, it asks `GET /api/instance/backup` when the newest backup that
+[read back whole](backup.md#scheduled-backups) was made. More than 13 hours ago is too old: that's two runs of
+the six-hourly schedule missed. One failed run is tried again by itself and isn't told. No good backup at all,
+or no answer, counts as too old. Anyone can ask that of an instance, and it answers only the time.
+
 ## What it does
 
 - **When the instance stops serving,** the watch opens one issue labeled `outage` in the GitHub
@@ -37,6 +42,8 @@ on no answer within 20 seconds.
   means githost.ai is down, unless its title starts with `[drill]`.
 - **When the instance is serving again,** the watch comments with the window (from when it first saw the
   outage to when it saw recovery) and closes the issue.
+- **When the newest good backup is too old,** it does the same with an issue of its own, labeled `backup`. The
+  instance is serving, so that isn't an outage.
 - **The run itself passes either way.** The issue is the signal.
 
 ## How soon
@@ -117,8 +124,12 @@ enough for whoever looks every five. An ordinary run has to be up for that.
 If the instance really goes down while a drill's issue is open, the watch closes the drill's issue and
 opens a real one.
 
+To drill the backup's issue instead, add `-f of=backup`. The drill asks the instance for its newest good backup
+and calls any age too old, so it opens an issue labeled `backup` and `drill`, closed the same way.
+
 ## Your own instance
 
 Mirror your instance's repository to GitHub, or copy the workflow and `scripts/watch` into any GitHub repository. Then set
 the variables `WATCH_HOST` to your instance and `WATCH_REPO` to a public repository on it, which the
-`repo` and `git` checks read.
+`repo` and `git` checks read. `WATCH_BACKUP_HOURS` sets how old its newest good backup may be; `0` turns that check
+off, for an instance that makes no scheduled backups.

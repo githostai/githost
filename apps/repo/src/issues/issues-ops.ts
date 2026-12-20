@@ -637,7 +637,7 @@ function openIssue(
   const { create } = open;
   const { title, body } = checkOpen(context, create);
   return context.storage.transactionSync(() => {
-    const number = IssuesSql.allocateNumber(context.sql, "issue", null, now);
+    const number = IssuesSql.allocateNumber(context.sql, "issue", now);
     IssuesSql.insert(context.sql, {
       repoId: context.entity.repoId,
       number,
