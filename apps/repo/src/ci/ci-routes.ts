@@ -460,6 +460,13 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's check suites, oldest first, at most MAX_COMMIT_SUITES (100) (checks:read through allows()).",
+    // Each of the commit's suites (at most 100), and each check run they add up, a few rows each:
+    // one commit's, never its history's. 825 R measured on the largest push the API suite makes.
+    rows: {
+      read: 30 + 2 * 100,
+      written: 0,
+      each: { read: 4, written: 0, most: COMMIT_CHECKS },
+    },
   },
   {
     aspect: "ci",
@@ -546,6 +553,14 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Each commit's rolled-up state over its check runs and statuses (checks:read): `oids`, 1 to 100 comma-separated commit ids. Ci.CommitState[] in their order; state null where nothing reported.",
+    // Each commit asked for (at most MAX_COMBINED, 100) found by index, and each of its newest
+    // check runs and statuses counted, and its failing ones joined for the canceled: each commit's
+    // own, never its history's.
+    rows: {
+      read: 20 + 3 * 100,
+      written: 0,
+      each: { read: 3, written: 0, most: 100 * (COMMIT_CHECKS + 1000) },
+    },
   },
   {
     aspect: "ci",

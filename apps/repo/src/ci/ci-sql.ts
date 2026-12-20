@@ -822,6 +822,8 @@ function commitStates(
             .one().n;
     const pending = byRank.get(1) ?? 0;
     const total = failing + pending + (byRank.get(2) ?? 0);
+    // Each check run and status counted is an item: one commit's at most, MAX_COMBINED commits.
+    countItems(total);
     const state: Ci.StatusState | null =
       total === 0
         ? null
@@ -1633,21 +1635,25 @@ function selectSuite(
 /** Most suites one commit's read answers (GitHub's page). */
 const MAX_COMMIT_SUITES = 100;
 
-/** The suites at commit `oid`, oldest first, at most MAX_COMMIT_SUITES (ci_suites_head's range). */
+/**
+ * The suites at commit `oid`, oldest first, at most MAX_COMMIT_SUITES (ci_suites_head's range), each
+ * with what its check runs add up to: an item for each of them, one commit's at most.
+ */
 function selectCommitSuites(
   sql: SqlStorage,
   repoId: number,
   oid: Repo.Oid,
 ): Ci.SuiteVal[] {
-  return sql
+  const rows = sql
     .exec<SuiteRow>(
       SUITE_SELECT +
         "WHERE s.head_oid = ? GROUP BY s.suite_id ORDER BY s.suite_id LIMIT ?",
       oid,
       MAX_COMMIT_SUITES,
     )
-    .toArray()
-    .map((r) => fromSuiteRow(repoId, r));
+    .toArray();
+  countItems(rows.reduce((n, r) => n + r.checks, 0));
+  return rows.map((r) => fromSuiteRow(repoId, r));
 }
 
 /** Most check runs one page of a suite's answers (GitHub's page). */

@@ -114,8 +114,6 @@
   "RepoDomain DELETE /watches/:watchId",
   "RepoDomain DELETE /webhooks/:webhook_id(\\d+)",
   "RepoDomain GET /agent-work/:agentId(\\d+)",
-  "RepoDomain GET /ci/commits/:oid/suites",
-  "RepoDomain GET /ci/states",
   "RepoDomain GET /codespaces/public-key",
   "RepoDomain GET /codespaces/secrets",
   "RepoDomain GET /codespaces/secrets/:name",
