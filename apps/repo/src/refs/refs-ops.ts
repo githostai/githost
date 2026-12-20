@@ -807,26 +807,36 @@ function protectedOf(sql: SqlStorage): (ref: string) => boolean {
 }
 
 /**
- * `GET /refs/branches`: GitHub's branch list, by name, a page of `perPage` from `page` (1-based),
- * the protected or unprotected ones only when asked. Reads the branches once, as they're iterated.
+ * `GET /refs/branches`: GitHub's branch list, by name, a page of `perPage` from `page` (1-based), and
+ * whether another follows. The whole list reads its page, one more, and those before it. Only the
+ * protected or unprotected ones reads on until it has found that many, or the branches end.
  */
 function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
   const covered = protectedOf(sql);
   const from = (q.page - 1) * q.perPage;
-  const items: Refs.Branch[] = [];
-  let total = 0;
-  for (const r of RefsSql.iterateBranches(sql)) {
-    const isProtected = covered(r.name);
-    if (q.protected !== null && q.protected !== isProtected) continue;
-    if (total >= from && items.length < q.perPage)
-      items.push({
-        name: r.name.slice(HEADS.length),
-        oid: r.oid,
-        protected: isProtected,
-      });
-    total += 1;
+  const found: Refs.Branch[] = [];
+  const pageOf = (): Refs.BranchPage => ({
+    items: found.slice(0, q.perPage),
+    more: found.length > q.perPage,
+  });
+  const shown = (r: { name: string; oid: string }): Refs.Branch => ({
+    name: r.name.slice(HEADS.length),
+    oid: r.oid,
+    protected: covered(r.name),
+  });
+  if (q.protected === null) {
+    const page = { prefix: HEADS, after: "", limit: q.perPage + 1, skip: from };
+    found.push(...RefsSql.selectMany(sql, page).map(shown));
+    return pageOf();
   }
-  return { items, total };
+  let skipped = 0;
+  for (const r of RefsSql.iterateBranches(sql)) {
+    const b = shown(r);
+    if (b.protected !== q.protected) continue;
+    if (skipped < from) skipped += 1;
+    else if (found.push(b) > q.perPage) break;
+  }
+  return pageOf();
 }
 
 /** `GET /refs/branches?name=`: one branch, or 404 "Branch not found". */

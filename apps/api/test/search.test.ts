@@ -134,6 +134,41 @@ describe("GET /api/v3/search/code", () => {
     ).toHaveLength(2);
   });
 
+  it("reads an issue search in the order sort: or the sort parameter asks, and the parameter wins", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    const orders: (string | null)[] = [];
+    for (const [q, more] of [
+      ["repo:acceptance/pin sort:created-asc", ""],
+      ["repo:acceptance/pin sort:created-asc", "&sort=created&order=desc"],
+      ["repo:acceptance/pin", "&sort=updated&order=asc"],
+      ["repo:acceptance/pin sort:updated", ""],
+      // Without a repository, created orders the results read, as comments always does.
+      ["wrap sort:created", ""],
+      ["repo:acceptance/pin sort:comments", ""],
+    ]) {
+      const r = await call(
+        w,
+        "GET",
+        "/api/v3/search/issues?q=" + encodeURIComponent(q ?? "") + (more ?? ""),
+        { auth },
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const read = w.sent.findLast((s) => s.path.startsWith("/reads/reviews?"));
+      orders.push(
+        new URL("http://x" + (read?.path ?? "")).searchParams.get("order"),
+      );
+    }
+    expect(orders).toEqual([
+      "created-asc",
+      "created-desc",
+      "updated-asc",
+      null,
+      null,
+      null,
+    ]);
+  });
+
   it("says which permission an issue search lacked, and nothing when it lacked none", async () => {
     const w = fakeWorld({
       service: (s) =>

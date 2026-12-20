@@ -2518,10 +2518,11 @@ export async function v3Checks(t: Helpers) {
       ] as const) {
         const first = await call1({});
         const tag = first.headers.etag;
-        // A repository is tagged by its version, `"<n>"` (docs/api/v3.md); the rest by their body.
+        // A repository is tagged by its version and the counts shown with it, `"<n>.<n>.<n>.<n>"`
+        // (docs/api/v3.md); the rest by their body.
         expect(
           what === "repos.get"
-            ? /^"\d+"$/.test(tag ?? "")
+            ? /^"\d+(\.\d+){3}"$/.test(tag ?? "")
             : /^W\/"[A-Za-z0-9_-]{22}"$/.test(tag ?? ""),
           `${what}: etag ${tag}`,
         );

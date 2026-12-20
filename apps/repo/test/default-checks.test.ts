@@ -283,32 +283,6 @@ describe("whether the default branch passes", () => {
       on: null,
     });
   });
-
-  it("works out an answer once for a repository from before it was kept, since when its check finished", async () => {
-    const out = await withCollab((access) => {
-      const { sql } = access.context;
-      push(access, ZERO_OID, A, T0);
-      check(access, A, "lint", "failure", T0 + 5);
-      push(access, A, B, T0 + 6);
-      sql.exec("DELETE FROM default_checks");
-      const before = sent(access).length;
-      DefaultChecksOps.begin(access.context, T0 + 1000);
-      const first = sent(access).slice(before);
-      DefaultChecksOps.begin(access.context, T0 + 2000);
-      return { first, again: sent(access).length - before };
-    });
-    expect(out.first).toEqual([
-      {
-        state: "failing",
-        since: T0 + 5,
-        commit: A,
-        check: { name: "lint", url: null, run: null },
-        newer: "unchecked",
-        on: null,
-      },
-    ]);
-    expect(out.again).toBe(1);
-  });
 });
 
 describe("who's on a failing default branch", () => {

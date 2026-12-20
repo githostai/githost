@@ -205,4 +205,4 @@ function sentenceNaming(text: string, number: number): string | undefined {
 }
 
 export type { CrossRef };
-export { crossRefsOf, ownRefsOf, prose, sentenceNaming };
+export { crossRefsOf, MAX_CROSS_REFS, ownRefsOf, prose, sentenceNaming };
