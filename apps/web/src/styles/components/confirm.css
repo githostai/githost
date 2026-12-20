@@ -44,6 +44,10 @@
   margin: 0;
   font-size: var(--text-body);
   line-height: var(--lh-body);
+}
+/* The body and its facts read as one column, at one measure. */
+.confirm-text,
+.confirm-facts {
   max-width: 44rem;
 }
 /* What happens to each kind of thing, a line each: scanned, so each leads with its outcome. */
@@ -56,7 +60,6 @@
   list-style: none;
   font-size: var(--text-body);
   line-height: var(--lh-body);
-  max-width: 44rem;
 }
 .confirm-facts strong {
   font-weight: var(--fw-semibold);

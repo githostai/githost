@@ -75,7 +75,9 @@ A view has one `primary` button, for what the view is for. Merge is the only gre
 `outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
-what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it".
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
+thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
+and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
 Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
 agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
