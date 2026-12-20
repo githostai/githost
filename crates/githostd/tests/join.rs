@@ -155,8 +155,9 @@ fn no_terminals_here() -> bool {
     true
 }
 
-/// Run it at a terminal, typing `answer` at the first question and Enter at any after it: whether it
-/// succeeded, and all it showed.
+/// Run it at a terminal, typing `answer` at the first question and Enter at any after it, and pressing
+/// Ctrl-C once githost-runner says it's running (a join goes on running): whether it succeeded, and all
+/// it showed.
 fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     let (mut ours, mut theirs) = (0, 0);
     let made = unsafe {
@@ -192,15 +193,20 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     });
     let mut keys = std::fs::File::from(ours);
     let mut answered = 0;
+    let mut stopped = false;
     let until = Instant::now() + Duration::from_secs(60);
     let ok = loop {
         if let Some(s) = child.try_wait().unwrap() {
             break s.success();
         }
         assert!(Instant::now() < until, "it never ended");
-        let asked = String::from_utf8_lossy(&shown.lock().unwrap())
-            .matches("[y/N]")
-            .count();
+        let so_far = String::from_utf8_lossy(&shown.lock().unwrap()).into_owned();
+        // Not this test's terminal's own process group, so Ctrl-C is the signal it sends.
+        if !stopped && so_far.contains("githost-runner is running.") {
+            unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
+            stopped = true;
+        }
+        let asked = so_far.matches("[y/N]").count();
         if asked > answered {
             let typed = if answered == 0 { answer } else { "" };
             keys.write_all(format!("{typed}\n").as_bytes()).unwrap();
@@ -282,7 +288,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
         let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), answer);
         assert!(!ok, "{said}");
         assert!(
-            said.contains("Let ada[2K start agents on this computer"),
+            said.contains("Let agents from ada[2K work on this computer"),
             "{said:?}"
         );
         assert!(
@@ -362,7 +368,7 @@ fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
 }
 
 #[test]
-fn both_yeses_and_it_has_joined() {
+fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     if no_terminals_here() {
         return;
     }
@@ -370,6 +376,9 @@ fn both_yeses_and_it_has_joined() {
     let (ok, said) = at_a_terminal(c.join(&g.url, "7qk2m4xd9twh"), "y");
     assert!(ok, "{said}");
     assert!(said.contains("amber otter field"), "{said}");
+    assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
+    assert!(said.contains("githost-runner is running."), "{said}");
+    assert!(said.contains("githost-runner stopped."), "{said}");
     assert!(!said.contains(TOKEN), "{said}");
 
     // One secret, 32 random bytes of it, from the offer to the credential. It's never shown.
@@ -446,8 +455,8 @@ fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
         "You can still let agents work here, without the sandbox",
         "they could change any file you can, and reach any host",
         "Once the sandbox can start here, agents use it again",
-        "start agents on this computer (",
-        "), without Claude Code's sandbox? [y/N]",
+        "work on this computer (",
+        " while githost-runner runs, without Claude Code's sandbox? [y/N]",
     ] {
         assert!(plain.contains(told), "{told}: {said}");
     }

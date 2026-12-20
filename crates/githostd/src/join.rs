@@ -76,17 +76,20 @@ pub fn join(
     let until = Instant::now() + Duration::from_secs(offer.expires_in);
 
     eprintln!(
-        "\nThis code is {account}'s, on {site}.\n\n\
-         If you say yes, agents that {account} starts can run commands on this computer as you. They can \
-         read what you can, such as your files and keys. What they do and read here is kept on \
-         {site}, in their conversations, for the people who run those agents to read.\n\n\
+        "\nThis code is for the account {account} on {site}.\n\n\
+         If you say yes, this computer joins {account}. Then, while githost-runner runs in a terminal \
+         here, agents started from {account} on {site} can work on this computer. Their commands run as \
+         your user on this computer, so they can read what you can, such as your files and keys. What \
+         they do and read here is kept on {site}, in their conversations, for the people who run those \
+         agents to read. Pressing Ctrl-C where githost-runner runs, or closing that terminal, stops \
+         githost-runner and the agents with it.\n\n\
          {}{}\n\n\
-         Say yes only if you got the code from {site} yourself.\n",
+         Say yes only if you made the code on {site} yourself.\n",
         no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
     let said = yes(&format!(
-        "Let {account} start agents on this computer ({name}){}?",
+        "Let agents from {account} work on this computer ({name}) while githost-runner runs{}?",
         if no_sandbox.is_some() {
             ", without Claude Code's sandbox"
         } else {
@@ -100,7 +103,7 @@ pub fn join(
     told.map_err(|e| format!("couldn't tell {site}: {e}. Nothing on this computer has changed"))?;
 
     eprintln!(
-        "\nNow add it on the page where you got the code. The page shows the same three words:\n\n    {words}\n\n\
+        "\nNow add this computer on the page where you got the code. The page shows the same three words:\n\n    {words}\n\n\
          If they're different, choose \"Not this computer\" there.\nWaiting for the page (Ctrl-C to give up)"
     );
     let token = loop {
@@ -145,8 +148,8 @@ pub fn join(
         )
     })?;
     println!(
-        "\nThis computer is on {site}, for {account}, as {name}. Its settings and credential are in {}. \
-         `githost-runner leave` takes it off.",
+        "\nThis computer is on {site}, for {account}, as {name}. githost-runner's settings and this \
+         computer's githost credential are in {}. `githost-runner leave` takes this computer off {site}.",
         home.display()
     );
     Ok(cfg)
@@ -174,14 +177,16 @@ fn changes(home: &Path, trusts: bool) -> String {
     let folder = trust::shown(home);
     if !trusts {
         return format!(
-            "It makes {folder}, for its settings and the agents' folders. `githost-runner leave` takes it \
-             back, and leaves the agents' folders for you to delete."
+            "Joining makes {folder}, for githost-runner's settings and the agents' folders. \
+             `githost-runner leave` removes githost-runner's settings from it, and leaves the agents' \
+             folders for you to delete."
         );
     }
     format!(
-        "It changes two things here. It makes {folder}, for its settings and the agents' folders. And in \
-         {} it marks the agents' folders as trusted, or Claude Code wouldn't start there. `githost-runner \
-         leave` takes both back, and leaves the agents' folders for you to delete.",
+        "Joining changes two things on this computer. It makes {folder}, for githost-runner's settings \
+         and the agents' folders. And in {}, Claude Code's own settings, it marks the agents' folders as \
+         trusted, which Claude Code needs before an agent can start there. `githost-runner leave` undoes \
+         both, and leaves the agents' folders for you to delete.",
         trust::shown(&trust::state_file())
     )
 }
