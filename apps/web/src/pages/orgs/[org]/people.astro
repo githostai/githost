@@ -146,7 +146,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
                     <span class="op-role">{m.public ? "Public" : "Private"}</span>
                     <form method="post" action={here}>
                       <input type="hidden" name="id" value={String(m.id)} />
-                      <Button size="sm" type="submit" name="action" value={m.public ? "private" : "public"} aria-label={m.public ? "Your membership is public: make it private" : "Your membership is private: make it public"}>{m.public ? "Make private" : "Make public"}</Button>
+                      <Button size="sm" type="submit" name="action" value={m.public ? "private" : "public"} aria-label={m.public ? "Make private: your membership is public" : "Make public: your membership is private"}>{m.public ? "Make private" : "Make public"}</Button>
                     </form>
                   </>
                 ) : <span class="op-role">{m.public ? "Public" : "Private"}</span>)}
