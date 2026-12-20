@@ -538,6 +538,13 @@ try {
     else look();
   }
   if (NATIVE) {
+    // githostd first: `leave` refuses while it runs. Then the sessions it leaves, and the folder.
+    const r = runner;
+    if (r !== undefined && r.exitCode === null) {
+      const gone = new Promise((ok) => r.once("exit", ok));
+      r.kill("SIGTERM");
+      await gone;
+    }
     try {
       execFileSync(GITHOSTD, ["leave", "--without-saving", "--home", home], {
         env: nativeEnv,
@@ -546,7 +553,6 @@ try {
     } catch (e) {
       console.error("githostd leave:", e);
     }
-    runner?.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
   }
   serve.kill("SIGTERM");
