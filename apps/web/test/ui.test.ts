@@ -3648,7 +3648,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Pull request #2/);
     assert.match(
       page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
-      /Document the parse API #2 · (?:a )?ada · \d+ d ago/,
+      /Document the parse API #2 (?:a )?ada \d+ d ago/,
     );
     assert.doesNotMatch(page, /queued by/);
     assert.equal((await get("docs")).status, 404);
@@ -4900,7 +4900,7 @@ void describe("server rendering", () => {
       /data-login="acceptance\/triage"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(
       triage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /added directly, limited to Read by its grant\s*·\s*team core's Maintain doesn't reach an organization's agents/,
+      /added directly, limited to Read by its grant\s*team core's Maintain doesn't reach an organization's agents/,
     );
     assert.ok(
       page.indexOf('id="people-read"') <
