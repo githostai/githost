@@ -1586,6 +1586,8 @@ interface Grid {
     readonly sortBy: readonly ViewSort[];
     readonly groupBy: readonly number[];
     readonly verticalGroupBy: readonly number[];
+    /** Count shows each heading's count; the fields are summed beside it. */
+    readonly fieldSums: FieldSums;
   };
   readonly filterErrors: readonly FilterError[];
   /** False when a sort applies: the web keeps drags across columns, not reordering. */
