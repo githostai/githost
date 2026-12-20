@@ -189,7 +189,8 @@ export const CEILINGS: Record<string, number> = {
   // and the caller's role too, and a cell's Load more or a group's Show more its page beside it (+1).
   // A write posts to the view (lib/projects/project-write.ts): the
   // shell's 2, the directory's number (1), then one PATCH (1); for a set the fields, which say how
-  // to read its values, and the PATCH (2); for Add item the draft and its column's values (2). Then
+  // to read its values, and the PATCH (2); for Add item the draft and its column's values (2); for
+  // Check other owners one POST (1), which a page with JavaScript makes by itself, a round at a time. Then
   // it redirects (303) to the view, a request of its own. It redirects rather
   // than drawing the view in the same answer so a reload never posts again and the POST stays under
   // the GET's ceiling: drawing it there would add the page (and a Load more's cell) to the write.
