@@ -8,7 +8,7 @@
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
-import { accountPath, agentShown } from "../../lib/format";
+import { accountPath, agentNamed, pageWhere } from "../../lib/format";
 import type { User } from "../../lib/collab";
 interface Props {
   agent: User;
@@ -18,7 +18,7 @@ interface Props {
   at: number;
 }
 const { agent, text, home, at } = Astro.props;
-const shown = agent.type === "Bot" ? agentShown(agent.login, agent.agent_owner?.login) : agent.login;
+const shown = agent.type === "Bot" ? agentNamed(agent.login, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown : agent.login;
 ---
 <div class="said">
   <IdentityMark name={agent.login} kind={agent.type} size={32} />
