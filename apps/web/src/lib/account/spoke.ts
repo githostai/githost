@@ -8,7 +8,13 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
-import type { HeldGoal, Spoke, SpokeIssue, Trouble } from "./spoke-words";
+import type {
+  HeldGoal,
+  Spoke,
+  SpokeIssue,
+  Trouble,
+  WithMe,
+} from "./spoke-words";
 
 /** Statuses a page shows. */
 export const SPOKE_PAGE = 50;
@@ -65,6 +71,26 @@ function troubleOf(a: Row): Trouble | null {
   return null;
 }
 
+const messageOf = (m: {
+  readonly body: string;
+  readonly cut: boolean;
+  readonly at: string | null;
+}) => ({ text: m.body, cut: m.cut, at: ms(m.at) ?? 0 });
+
+/** The viewer's own conversation with it, where the page asked. */
+function withMeOf(a: Row): WithMe | null {
+  const w = a.with_me;
+  if (w === undefined) return null;
+  return {
+    readers: w.readers,
+    last:
+      w.last === null
+        ? null
+        : { ...messageOf(w.last), heardAt: ms(w.last.heard_at) },
+    next: w.next === null ? null : messageOf(w.next),
+  };
+}
+
 /** Its goal, while it has one: a cleared goal is none. */
 function goalOf(a: Row): HeldGoal | null {
   const g = a.held_goal;
@@ -107,6 +133,7 @@ export function spokeOf(a: Row): Spoke {
     retired: a.retired_at !== null,
     trouble,
     goal: goalOf(a),
+    withMe: withMeOf(a),
   };
 }
 
@@ -122,7 +149,7 @@ export async function readSpoke(
       const q = { cursor: after, limit: SPOKE_PAGE };
       if (whose.kind === "all") {
         spend(s, "home statuses", Home.BOUNDS.homeStatuses);
-        const p = await Home.homeStatuses(deps, q);
+        const p = await Home.homeStatuses(deps, q, { withMe: true });
         return {
           rows: p.agents.map(spokeOf),
           next: p.next,
@@ -135,6 +162,7 @@ export async function readSpoke(
         below: null,
         readyForYou: false,
         creator: null,
+        withMe: true,
       } as const;
       spend(s, "agents by status", Agents.BOUNDS.listOrgListing);
       const p =
