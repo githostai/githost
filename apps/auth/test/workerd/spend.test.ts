@@ -1081,6 +1081,7 @@ describe("the engine's count, for an agent in githost's container", () => {
         Date.now(),
       );
     });
+    type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
     const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     /** What one call's report writes at the agent: `queued`, with its home's telling due already. */
     const written = async (
@@ -1088,14 +1089,14 @@ describe("the engine's count, for an agent in githost's container", () => {
       queued: boolean,
       numbered: object,
     ): Promise<number> => {
-      const cursors: ReturnType<Account.Context["sql"]["exec"]>[] = [];
+      const cursors: Cursor[] = [];
       await inAgent(MID, ({ sql }) => {
         LedgerSql.setToldDue(sql, MID, queued ? 1 : null);
         sql.exec("DELETE FROM actor_queue");
-        const exec = Object.getPrototypeOf(sql).exec.bind(sql);
+        const exec = sql.exec.bind(sql);
         Object.defineProperty(sql, "exec", {
           configurable: true,
-          value: (query: string, ...bindings: unknown[]) => {
+          value: (query: string, ...bindings: unknown[]): Cursor => {
             const cursor = exec(query, ...bindings);
             cursors.push(cursor);
             return cursor;
@@ -1110,6 +1111,9 @@ describe("the engine's count, for an agent in githost's container", () => {
         { ...used(name, 1), budgetId: ACCOUNTS.agent, ...numbered },
       );
       expect(answer.status).toBe(200);
+      await inAgent(MID, ({ sql }) => {
+        Reflect.deleteProperty(sql, "exec");
+      });
       return cursors.reduce((n, c) => n + c.rowsWritten, 0);
     };
     // The number adds nothing. The telling, when it isn't queued yet, adds 3: when it's due, and its message.
