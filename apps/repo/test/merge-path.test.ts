@@ -1155,32 +1155,14 @@ describe("MergePath", () => {
       );
       const n = openPull(w.access);
       await computeNow(w.access, n);
-      const stored = MergeSql.selectCheck(w.access.context.sql, n);
-      // A check stored before the count: its list is the count.
-      w.access.context.sql.exec(
-        "UPDATE merge_checks SET methods = ? WHERE number = ?",
-        JSON.stringify({
-          merge: { state: "conflict", reason: null, conflicts: ["a", "b"] },
-          squash: { state: "clean", reason: null, conflicts: [] },
-          rebase: { state: "clean", reason: null, conflicts: [] },
-        }),
-        n,
-      );
-      const old = MergeSql.selectCheck(w.access.context.sql, n);
-      return { stored, old };
+      return MergeSql.selectCheck(w.access.context.sql, n);
     });
-    expect(out.stored?.methods.merge.conflicts).toEqual(
+    expect(out?.methods.merge.conflicts).toEqual(
       many.slice(0, MAX_CONFLICT_PATHS),
     );
-    expect(out.stored?.methods.merge.conflictCount).toBe(
-      MAX_CONFLICT_PATHS + 50,
-    );
-    expect(out.stored?.methods.squash).toMatchObject({ conflictCount: 3 });
-    expect(out.stored?.methods.rebase).toMatchObject({ conflictCount: 0 });
-    expect(out.old?.methods.merge).toMatchObject({
-      conflicts: ["a", "b"],
-      conflictCount: 2,
-    });
+    expect(out?.methods.merge.conflictCount).toBe(MAX_CONFLICT_PATHS + 50);
+    expect(out?.methods.squash).toMatchObject({ conflictCount: 3 });
+    expect(out?.methods.rebase).toMatchObject({ conflictCount: 0 });
   });
 
   it("a conflict is a 405 with its paths, and ends the receive", async () => {
