@@ -3,8 +3,8 @@
 // owns the reads, the POST and what it comes to. A refused save shows the form again as it was typed,
 // never with the value: the browser sealed it, and it's asked for again beside its field.
 //
-// Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 8
-// at a person's, 6 at an organization's; a save 3, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
+// Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 9
+// at a person's, 6 at an organization's; a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
 // repository: the list 1, the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
 import type { AstroGlobal } from "astro";
 import {

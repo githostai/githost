@@ -74,7 +74,8 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // A delivery (repo's ingest), answered as the Tenant does: a batch that follows on the stream's
     // last ack is applied whole; one that doesn't is answered with where to resend from. A test may
     // make the next delivery fail (deliverFails: true, or how many), with a Retry-After
-    // (deliverRetryAfter, seconds), or move the stream's ack (ackOf).
+    // (deliverRetryAfter, seconds), move the stream's ack (ackOf), or have it stuck at a seq
+    // (stuckAt): what's before it is acked, and nothing from it on.
     if (request.method === "POST" && url.pathname === "/replication/deliver") {
       const fails = await this.ctx.storage.get<boolean | number>(
         "deliverFails",
@@ -105,10 +106,39 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         typeof e === "object" && e !== null ? Number(Reflect.get(e, "seq")) : 0,
       );
       const key = "ack:" + String(id);
+      // A later run of the stream (`epoch`) starts again at 1; an earlier one is refused.
+      const epoch = Number(Reflect.get(Object(stream), "epoch") ?? 0);
+      const held =
+        (await this.ctx.storage.get<number>("epoch:" + String(id))) ?? 0;
+      if (epoch < held)
+        return Response.json(
+          { type: "stream-superseded", message: "An older run" },
+          { status: 410 },
+        );
+      // A grant that arrived late (`lateGrant`, a version) is held by then: refused, once.
+      const late = await this.ctx.storage.get<number>("lateGrant");
+      if (epoch > held && late !== undefined) {
+        await this.ctx.storage.delete("lateGrant");
+        await this.ctx.storage.put("grantVersion", late);
+        return Response.json(
+          { type: "grant-held", message: "A newer grant is held" },
+          { status: 409 },
+        );
+      }
+      if (epoch > held) {
+        await this.ctx.storage.put("epoch:" + String(id), epoch);
+        await this.ctx.storage.put(key, 0);
+      }
       const acked = (await this.ctx.storage.get<number>(key)) ?? 0;
+      // As the Tenant answers what it has applied already: its own ack, nothing more.
+      if ((seqs.at(-1) ?? 0) <= acked && seqs.length > 0)
+        return Response.json({ acked, refused: [] });
       if (seqs[0] !== acked + 1)
         return Response.json({ resendFrom: acked + 1 });
-      const last = seqs.at(-1) ?? acked;
+      const stuckAt =
+        (await this.ctx.storage.get<number>("stuckAt")) ??
+        Number.POSITIVE_INFINITY;
+      const last = seqs.filter((s) => s < stuckAt).at(-1) ?? acked;
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }
@@ -196,6 +226,16 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const page = mine.slice(from, from + limit);
       const next = from + limit < mine.length ? String(from + limit) : null;
       return Response.json({ repos: page, next });
+    }
+    // The version of an agent's grant held here: what a test stored (`grantVersion`), or none.
+    if (request.method === "GET" && url.pathname.startsWith("/reach/grants/")) {
+      const version = await this.ctx.storage.get<number>("grantVersion");
+      return version === undefined
+        ? Response.json(
+            { type: "not-found", message: "No grant" },
+            { status: 404 },
+          )
+        : Response.json({ version, grant: null, stopped: null });
     }
     // The payer's usage, as the Tenant answers it: the limits it was last delivered, and the
     // counters a test stored (`usage`), else none used.

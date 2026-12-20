@@ -21,6 +21,7 @@ import * as PacksActor from "../packs/packs-actor.ts";
 import * as SiteAdmins from "../notify/site-admins.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { BEACON_MAX_AGE_S } from "./beacon-port.ts";
+import * as PitrOps from "./pitr-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
 import * as RepoSql from "./repo-sql.ts";
@@ -56,8 +57,15 @@ interface RepoBeaconPurgeMessage {
   readonly repoId?: number;
 }
 
+/** The streams' epoch it was found at: repo/pitr-ops.ts foundRecovered. */
+interface RepoRecoveredMessage {
+  readonly type: "repo/recovered";
+  readonly epoch: number;
+}
+
 type RepoMessage =
   | RepoBeaconPurgeMessage
+  | RepoRecoveredMessage
   | RepoDeleteMessage
   | RepoPurgeMessage
   | RepoRestoreMessage
@@ -504,6 +512,8 @@ async function receiveRepoMessage(
       return receiveRepoDelete(access.context);
     case "repo/purge":
       return receiveRepoPurge(access.context);
+    case "repo/recovered":
+      return PitrOps.foundRecovered(access.context, message.epoch);
     case "repo/restore":
       return receiveRepoRestore(access.context);
     case "repo/transfer":
@@ -528,6 +538,12 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
     kind: "must-not-be-lost",
     why: "The window's end: lost, a deleted repository is never purged, its name held and its storage kept forever.",
     cost: 0,
+  },
+  "repo/recovered": {
+    kind: "must-not-be-lost",
+    why: "A repository recovered to a moment before, whose recovery never said so: until its streams start over, its owner's Tenant and everyone's inbox take what it says next for what they had already. The next delivery finds it again.",
+    cost: 1,
+    rows: { read: 60, written: 30 },
   },
   "repo/restore": {
     kind: "must-not-be-lost",

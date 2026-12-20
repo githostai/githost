@@ -9,6 +9,7 @@
 // So the rule's SQL reads the rows as they are: no tombstones, no `present` flags.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0022 from "../../../migrations/reach/0022-tables.sql";
+import migration0023 from "../../../migrations/reach/0023-grant-in-turn.sql";
 import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
 import migration0025 from "../../../migrations/reach/0025-makers-by-repository.sql";
@@ -20,7 +21,7 @@ import type * as Reach from "./reach.ts";
 
 const reachMigrations: readonly Migration[] = [
   { aspect: "reach", version: 22, name: "tables", sql: migration0022 },
-  // 23 is grant-in-turn (deploy 41's), which comes to main in the same push as this.
+  { aspect: "reach", version: 23, name: "grant-in-turn", sql: migration0023 },
   {
     aspect: "reach",
     version: 24,
@@ -2140,15 +2141,17 @@ function putGrant(
   grant: Omit<GrantRow, "retiredAt"> & {
     /** The grant as auth sent it, when `limits` adds what the agent made; null: the same. */
     readonly given: string | null;
+    /** The last grant in turn (selectInTurn), where this one was heard early; null otherwise. */
+    readonly inTurn: string | null;
   },
 ): GrantRow {
   const { version, limits, given, stopped, stoppedBy, resumedAt, endedAt } =
     grant;
   sql
     .exec(
-      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at, in_turn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (account_id) DO UPDATE SET version = excluded.version, limits = excluded.limits, given = excluded.given, " +
-        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, " +
+        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, in_turn = excluded.in_turn, " +
         "ended_at = COALESCE(excluded.ended_at, agent_grants.ended_at) " +
         "WHERE excluded.version >= agent_grants.version RETURNING account_id",
       accountId,
@@ -2159,6 +2162,7 @@ function putGrant(
       stoppedBy,
       resumedAt,
       endedAt,
+      grant.inTurn,
     )
     .toArray();
   return grantRowOf(
@@ -2171,12 +2175,77 @@ function putGrant(
   );
 }
 
+/**
+ * The last grant of an agent's that came in turn, where a newer one was heard early: its JSON as auth
+ * sent it, "null" for no grant. Undefined where none was: then it's the one held.
+ */
+function selectInTurn(sql: SqlStorage, accountId: number): string | undefined {
+  return (
+    sql
+      .exec<{ inTurn: string | null }>(
+        "SELECT in_turn AS inTurn FROM agent_grants WHERE account_id = ?",
+        accountId,
+      )
+      .toArray()[0]?.inTurn ?? undefined
+  );
+}
+
+/** A grant's turn came while a newer one heard early stands: it's the last in turn now. */
+function setInTurn(sql: SqlStorage, accountId: number, grant: string): void {
+  sql
+    .exec(
+      "UPDATE agent_grants SET in_turn = ? WHERE account_id = ? RETURNING account_id",
+      grant,
+      accountId,
+    )
+    .toArray();
+}
+
+/**
+ * An agent's stop or end at `at`, heard after a newer grant (reach-ops.ts overtaken): what it was doing,
+ * or given, until then isn't its again. Only ever later, and the grant in force stays.
+ */
+function putOvertaken(
+  sql: SqlStorage,
+  accountId: number,
+  by: {
+    readonly at: number;
+    readonly ended: boolean;
+    readonly stoppedBy: string | null;
+  },
+): void {
+  sql
+    .exec(
+      "UPDATE agent_grants SET resumed_at = MAX(COALESCE(resumed_at, 0), ?), " +
+        "ended_at = CASE WHEN ? THEN MAX(COALESCE(ended_at, 0), ?) ELSE ended_at END, " +
+        // Whoever holds it stopped now stays named.
+        "stopped_by = CASE WHEN stopped_at IS NULL THEN ? ELSE stopped_by END " +
+        "WHERE account_id = ? RETURNING account_id",
+      by.at,
+      by.ended ? 1 : 0,
+      by.at,
+      by.stoppedBy,
+      accountId,
+    )
+    .toArray();
+}
+
 /** The agent was retired at `at` while it might still act. The first time heard stands. */
 function setRetired(sql: SqlStorage, accountId: number, at: number): void {
   sql
     .exec(
       "UPDATE agent_grants SET retired_at = ? WHERE account_id = ? AND retired_at IS NULL RETURNING account_id",
       at,
+      accountId,
+    )
+    .toArray();
+}
+
+/** The agent's grant goes to version 0, so whichever it's told next replaces it. */
+function rewindGrant(sql: SqlStorage, accountId: number): void {
+  sql
+    .exec(
+      "UPDATE agent_grants SET version = 0 WHERE account_id = ? RETURNING account_id",
       accountId,
     )
     .toArray();
@@ -2472,12 +2541,16 @@ export {
   listInvitations,
   liveInvitations,
   putGrant,
+  putOvertaken,
+  selectInTurn,
+  setInTurn,
   hasAgentKeysBelow,
   deleteAgentKeys,
   insertAgentKeys,
   selectAgentKeys,
   selectGrant,
   clearRetired,
+  rewindGrant,
   setRetired,
 };
 

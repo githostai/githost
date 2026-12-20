@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
+import migration0005 from "../../migrations/repo/0005-epoch-base.sql";
 import migration0006 from "../../migrations/repo/0006-archived-at.sql";
 import topics0001 from "../../migrations/repo-topics/0001-topics.sql";
 import * as Audit from "@githost/lib/audit";
@@ -16,6 +17,7 @@ import type * as Repo from "./repo.ts";
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
+  { aspect: "repo", version: 5, name: "epoch-base", sql: migration0005 },
   { aspect: "repo", version: 6, name: "archived-at", sql: migration0006 },
   // Its own aspect, starting at 1, so it waits on no other change to the repo aspect's numbers.
   { aspect: "repo-topics", version: 1, name: "topics", sql: topics0001 },
@@ -35,6 +37,7 @@ type RepoRow = {
   readonly defaultBranch: string;
   readonly state: Repo.State;
   readonly generation: number;
+  readonly epochBase: number;
   readonly parentId: number | null;
   readonly settings: string;
   readonly version: number;
@@ -48,7 +51,7 @@ type RepoRow = {
 
 const COLUMNS =
   "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, topics, " +
-  "visibility, default_branch AS defaultBranch, state, generation, parent_id AS parentId, settings, " +
+  "visibility, default_branch AS defaultBranch, state, generation, epoch_base AS epochBase, parent_id AS parentId, settings, " +
   "version, created_at AS createdAt, updated_at AS updatedAt, pushed_at AS pushedAt, " +
   "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId";
 
@@ -92,6 +95,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     defaultBranch: row.defaultBranch,
     state: row.state,
     generation: row.generation,
+    epoch: row.epochBase + row.generation,
     parentId: row.parentId,
     settings,
     version: String(row.version),
@@ -261,6 +265,31 @@ function updateRepoOwner(
   );
   const after = selectRepo(sql);
   if (after === undefined) throw new Error("repo row missing after transfer");
+  tellWiki(sql, after, now);
+  return after;
+}
+
+/**
+ * After a point-in-time recovery (pitr-ops.ts): the name the directory holds, the epoch its streams
+ * go on under, and a version past every one it had, which its wiki and whoever kept an answer go by.
+ */
+function recoverRepo(
+  sql: SqlStorage,
+  to: {
+    readonly name: string;
+    readonly epoch: number;
+    readonly version: number;
+  },
+  now: number,
+): Repo.Val {
+  sql.exec(
+    "UPDATE repo SET name = ?, epoch_base = ? - generation, version = ?",
+    to.name,
+    to.epoch,
+    to.version,
+  );
+  const after = selectRepo(sql);
+  if (after === undefined) throw new Error("repo row missing after recovery");
   tellWiki(sql, after, now);
   return after;
 }
@@ -695,6 +724,7 @@ export type {
   RepoTransferPart as TransferPart,
 };
 export {
+  recoverRepo as recover,
   repoMigrations as migrations,
   DEFAULT_SETTINGS,
   fromRepoRow as fromRow,

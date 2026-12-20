@@ -191,6 +191,7 @@ function fakes(
           );
         },
         audit: () => Promise.resolve(),
+        isPublic: async () => true,
         unlist: async (_t, repoId) => {
           calls.push(`unlist ${String(repoId)}`);
         },

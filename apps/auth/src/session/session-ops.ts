@@ -821,14 +821,22 @@ function retell(access: Account.ContextAccess): void {
       StreamOps.schedulePending(context, Date.now());
       return;
     }
-    relist(context);
-    recordNow(context);
-    BudgetToldOps.retell(context);
-    AgentsOps.recordChoice(context, Date.now());
-    GoalToldOps.changed(context, Date.now());
-    tellMachine(context, Date.now(), true);
+    tellListing(context, Date.now());
     AgentsOps.retellStop(context, Date.now());
   });
+}
+
+/**
+ * What the owner's listing keeps of a live agent, told its home as it stands: its run, its spend, its
+ * chosen model and effort, its goal and its machine. In a transaction.
+ */
+function tellListing(context: Account.Context, now: number): void {
+  relist(context);
+  recordNow(context);
+  BudgetToldOps.retell(context);
+  AgentsOps.recordChoice(context, now);
+  GoalToldOps.changed(context, now);
+  tellMachine(context, now, true);
 }
 
 /**
@@ -7251,6 +7259,7 @@ export {
   pluginHeard,
   heardSinceUp,
   tellListed,
+  tellListing,
   undoStart,
   wakeCheck,
   covered,

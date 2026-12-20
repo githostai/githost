@@ -157,6 +157,15 @@ function deleteRejected(
   );
 }
 
+/** Forget every kept event of a stream: it has started over, and said what stands (recovered-ops.ts). */
+function clearRejected(sql: SqlStorage, stream: Ingest.StreamRef): void {
+  sql.exec(
+    "DELETE FROM rejected WHERE stream_kind = ? AND stream_id = ?",
+    stream.kind,
+    stream.id,
+  );
+}
+
 /** Whether an event the stream sent before `seq` was refused and is kept, so replay may ask what came after. */
 function anyRejectedBefore(
   sql: SqlStorage,
@@ -228,6 +237,7 @@ export {
   anyRejected,
   anyRejectedBefore,
   clearLatest,
+  clearRejected,
   deleteRejected,
   insertRejected,
   pruneRejected,

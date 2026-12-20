@@ -131,8 +131,9 @@ them; the `member` event carries `"restore": true`. A restore uses both ([Backup
 `{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?}` → `{"object",
 "name", "bookmark", "undo"}`, plus `"packs"` and `"missing_packs"` for a repository. Point-in-time
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
-answer's `undo` reverses it). An account's answer has a `warning` when the account is recovered but
-couldn't be told to start new totals of what it spends: run the same recovery again. `"registry"` is a `400`: the directory is D1, which
+answer's `undo` reverses it). An account's answer has a `note`, saying what going back undid (a revoked
+token works again, a stop is lifted), and a `warning` when the account is recovered but hasn't finished
+telling its owner's tenant what it is now: it keeps trying, and the same recovery can be run again. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. [On a bad day](../selfhost/backup.md#on-a-bad-day).
 

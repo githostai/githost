@@ -256,6 +256,7 @@ async function repository(
         }),
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
+        isPublic: async () => true,
         unlist: async () => {},
         usage: () =>
           Promise.resolve({

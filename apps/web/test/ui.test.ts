@@ -6823,6 +6823,52 @@ void describe("server rendering", () => {
     assert.equal(login.status, 303);
   });
 
+  void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const at = "/settings/codespaces/secrets";
+    const form = await (
+      await fetch(`${base}${at}/DEPLOY_TOKEN/edit`, { headers: { cookie } })
+    ).text();
+    assert.match(form, /acceptance\/atlas/);
+    assert.doesNotMatch(form, /diary/);
+    assert.doesNotMatch(form, /name="repo" value="9"/);
+    assert.match(form, /And 1 more, past the first 100 or in a repository/);
+    const save = (path: string, more: Record<string, string>) =>
+      fetch(`${base}${at}${path}`, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          action: "save",
+          sealing: "1",
+          encrypted_value: "sealed",
+          key_id: "1",
+          agents: "all",
+          ...more,
+        }),
+      });
+    // hopper's private diary (9) and an id nothing has are refused in the same words.
+    const refused = async (id: string) => {
+      const r = await save("/new", { name: "OTHER_TOKEN", repo: id });
+      const html = await r.text();
+      assert.equal(r.status, 422);
+      assert.doesNotMatch(html, /diary/);
+      const said = new RegExp(`[^<>]*\\b${id} isn[^<>]*`).exec(html)?.[0];
+      assert.ok(said !== undefined, html.slice(0, 500));
+      return said.replace(id, "ID");
+    };
+    assert.equal(await refused("9"), await refused("424242"));
+    const read = await save("/new", { name: "OTHER_TOKEN", repo: "7" });
+    assert.equal(read.status, 303);
+    // One chosen that they can't open any more doesn't stop another change.
+    const kept = await save("/DEPLOY_TOKEN/edit", { repos_kept: "1" });
+    assert.equal(kept.status, 303);
+  });
+
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await (
