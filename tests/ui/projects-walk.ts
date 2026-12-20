@@ -294,7 +294,7 @@ try {
       const d = page.locator("details[data-pj-add]").last();
       await d.locator("summary").click();
       await d.locator("input[name=title]").fill(t);
-      await d.locator("button[type=submit]").click();
+      await d.locator("button.pj-add-go").click();
       await page.waitForTimeout(1800);
     }
     return { path, rest: "/users/rhea/projectsV2/" + path.split("/").pop() };
@@ -1057,7 +1057,7 @@ try {
       .locator("details[data-pj-add]");
     await add.locator("summary").click();
     await add.locator("input[name=title]").fill("Paint the north pier");
-    await add.locator("button[type=submit]").click();
+    await add.locator("button.pj-add-go").click();
     await page.waitForTimeout(2500);
     const address = page
       .url()
@@ -2822,7 +2822,7 @@ try {
     await page.goto(`${BASE}${p0.path}/views/1`);
     const d = page.locator("details[data-pj-add]").last();
     await d.locator("summary").click();
-    await d.locator("a.pj-add-more").click();
+    await d.locator(".pj-add-more a").click();
     await page.waitForURL(/\/add/);
     await page.waitForLoadState("load");
     check(
@@ -2953,7 +2953,7 @@ try {
       .first();
     await col.locator("summary").scrollIntoViewIfNeeded();
     await col.locator("summary").click();
-    await col.locator("a.pj-add-more").click();
+    await col.locator(".pj-add-more a").click();
     await pp.waitForURL(/\/add/);
     await pp.waitForLoadState("load");
     await pp.locator(".pjr-find input[name=repo]").fill("rhea/harbor");
@@ -3021,6 +3021,77 @@ try {
   });
 
   // The order of a Project's views: dragged, and by the tab's menu.
+  // GitHub's "Create new issue": Add item's title goes to a page that opens it in a repository and
+  // adds it to the Project, with the column's value.
+  await section("newissue", async () => {
+    const p0 = await newProject("Harbor intake", []);
+    const b = await newView(p0.path, "board");
+    await page.goto(BASE + b);
+    const d = page.locator("details[data-pj-add]").first();
+    await d.locator("summary").click();
+    await d.locator("input[name=title]").fill("Fence the fuel dock");
+    await d.locator("button.pj-add-new").click();
+    await page.waitForURL(/\/new\?/);
+    await page.waitForLoadState("load");
+    const form = page.locator("form.pjn-f");
+    check(
+      "Create new issue takes the typed title and a repository to its page",
+      (await form.locator("input[name=title]").inputValue()) ===
+        "Fence the fuel dock" &&
+        (await form.locator("input[name=in]").inputValue()) !== "",
+      [
+        await form.locator("input[name=title]").inputValue(),
+        await form.locator("input[name=in]").inputValue(),
+      ],
+    );
+    const at = new URL(page.url());
+    await four("newissue", at.pathname + at.search);
+    await form.locator("input[name=in]").fill("rhea/harbor");
+    await form
+      .locator("textarea[name=body]")
+      .fill("Before the spring sailings.");
+    await form.getByRole("button", { name: "Create" }).click();
+    await page.waitForURL((u) => u.pathname === b);
+    await page.waitForLoadState("load");
+    const said = await flash(page);
+    const made = (
+      await api<{ number: number; title: string; body: string }[]>(
+        "GET",
+        "/repos/rhea/harbor/issues?state=open&per_page=50",
+      )
+    ).find((i) => i.title === "Fence the fuel dock");
+    check(
+      "it opens the issue in that repository, with its body, and says so",
+      made !== undefined &&
+        made.body === "Before the spring sailings." &&
+        said
+          .join(" ")
+          .includes(
+            `Added new issue “Fence the fuel dock” (rhea/harbor#${String(made.number)})`,
+          ),
+      [said, made],
+    );
+    const card = page.locator(".pj-card", { hasText: "Fence the fuel dock" });
+    check(
+      "and it's on the board, in the column it was made in, as an issue",
+      (await card.count()) === 1 &&
+        (await card.locator("[aria-label*=Open], .pj-state").count()) > 0,
+      await card.count(),
+    );
+    await picture(page, "newissue-added.desk-light");
+    // A repository that isn't one is refused on the view, and nothing is added.
+    await page.goto(at.toString());
+    await form.locator("input[name=in]").fill("rhea/nowhere");
+    await form.getByRole("button", { name: "Create" }).click();
+    await page.waitForURL((u) => u.pathname === b);
+    await page.waitForLoadState("load");
+    check(
+      "a repository that isn't there is refused, in words",
+      (await flash(page)).join(" ").includes("no repository rhea/nowhere"),
+      await flash(page),
+    );
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");

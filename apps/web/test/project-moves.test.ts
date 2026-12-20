@@ -520,6 +520,70 @@ void test("Add item names an issue or pull request by owner/repo#n or its addres
   );
 });
 
+void test("Create new issue names its repository, a title and its body; a draft's form never opens one", () => {
+  assert.deepEqual(
+    writeFormOf(
+      form([
+        ["op", "add"],
+        ["in", " rhea/harbor "],
+        ["title", " Paint the north pier "],
+        ["body", "Before the spring sailings."],
+        ["field", "2"],
+        ["v", "2:ab12cd34"],
+      ]),
+    ),
+    {
+      op: "add",
+      what: {
+        issue: {
+          owner: "rhea",
+          repo: "harbor",
+          title: "Paint the north pier",
+          body: "Before the spring sailings.",
+        },
+      },
+      values: [{ fieldId: 2, key: "ab12cd34" }],
+      field: 2,
+    },
+  );
+  // A title that names an issue is the new issue's title, not an issue to add.
+  const named = writeFormOf(
+    form([
+      ["op", "add"],
+      ["in", "rhea/harbor"],
+      ["title", "harbor/host#4"],
+    ]),
+  );
+  assert.ok("what" in named && "issue" in named.what, JSON.stringify(named));
+  for (const [where, title] of [
+    ["harbor", "A title"],
+    ["rhea/harbor/x", "A title"],
+    ["rhea/harbor", " "],
+  ])
+    assert.ok(
+      "bad" in
+        writeFormOf(
+          form([
+            ["op", "add"],
+            ["in", where],
+            ["title", title],
+          ]),
+        ),
+      `${where} ${title}`,
+    );
+  assert.ok(
+    "bad" in
+      writeFormOf(
+        form([
+          ["op", "add"],
+          ["in", "rhea/harbor"],
+          ["title", "A title"],
+          ["body", "x".repeat(65_537)],
+        ]),
+      ),
+  );
+});
+
 void test("Add selected items names one repository and its numbers, each once, at most 50", () => {
   assert.deepEqual(
     writeFormOf(
