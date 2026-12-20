@@ -629,7 +629,7 @@ interface IssueOpen {
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
 
-/** What any new issue needs, in a file or here: issues turned on, a title, and text within bounds. */
+/** What any new issue needs: issues turned on, a title, and text within bounds. */
 function checkOpen(
   context: Repo.Context,
   create: Issues.Create,

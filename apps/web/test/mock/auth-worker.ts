@@ -399,7 +399,7 @@ function agents(): {
       a1: page([listed(AGENT + 2, 1, "acceptance/scout", false, "scout")]),
     },
     // builder-1 on atlas#3, which ada reads; helper on a file in a repository she doesn't, which
-    // the page leaves out, and below it one with a long name on an issue file in atlas; ledger-bot,
+    // the page leaves out, and below it one with a long name on atlas#12; ledger-bot,
     // which ada stopped, started two below the depth read.
     trees: {
       a101: {

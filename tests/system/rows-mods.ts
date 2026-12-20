@@ -126,7 +126,7 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
         await git(work, "reset", "-q", "--hard", "FETCH_HEAD");
         return await push({ [path]: text });
       } catch (e) {
-        // A hook's comment on an issue file moved it in between.
+        // main moved in between: fetched again, and pushed again.
         if (tries === 4) throw e;
       }
   };
