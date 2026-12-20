@@ -535,6 +535,9 @@ function planOf(
           ),
           argsKey,
         );
+      // A fork's head is named only to a reader of the fork: a page's forks are read together.
+      if (key === "PullRequest.headRepository")
+        chargeOnce(sourceOf("forkHeads"), "");
       // A Project item's repository asked more than its names: every item's read together, once.
       if (
         owner === "Repository" &&

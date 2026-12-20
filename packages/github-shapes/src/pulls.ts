@@ -146,6 +146,8 @@ export interface ForkNaming extends RepoNaming {
   readonly ownerId: number;
   /** Absent: shown private, as the gateway showed every head and base repository. */
   readonly private?: boolean | undefined;
+  /** The reader can't open it: the head keeps its owner and branch, and no repository. */
+  readonly unseen?: boolean | undefined;
 }
 
 /** What a pull's shape needs besides the Shaping every shape takes. */
@@ -292,7 +294,7 @@ const links = <K extends string>(to: Readonly<Record<K, string>>) =>
     Object.entries<string>(to).map(([k, href]) => [k, { href }]),
   );
 
-/** The head side: this repository's branch, or a fork's (repo null once the fork is gone). */
+/** The head side: this repository's branch, or a fork's (repo null once the fork is gone, or for a reader who can't open it). */
 function headShape(s: PullShaping, p: PullFacts) {
   const ref = short(p.head.ref);
   if (p.head.repoId === s.repo.id)
@@ -319,7 +321,7 @@ function headShape(s: PullShaping, p: PullFacts) {
     sha: p.head.oid,
     user: person(s, fork.ownerId),
     repo:
-      p.head.goneAt !== null
+      p.head.goneAt !== null || fork.unseen === true
         ? null
         : s.whole === undefined
           ? branchRepo(s.origin, fork, fork.private ?? true, true)
