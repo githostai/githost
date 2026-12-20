@@ -38,6 +38,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [service(["auth"], "construct")],
     subrequests: 1,
+    // Its first invocation constructs it, held to a first wake's allowance. Measured in repo's own
+    // tests (rows-from-units.ts) after that, answering 409: nothing past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Construct (Account's create, for a person or an org; never for an agent). 201, or 409 once constructed. The body must name this object. An org's first owner's home is told of the membership (1).",
   },
@@ -57,6 +60,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [service(["auth"], "delete")],
     subrequests: 0,
+    // deleteAll is one storage call, not rows a statement counts. Measured in repo's own tests
+    // (rows-from-units.ts): nothing past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Delete (a step of Account's deletion saga): deleteAll, which also ends the alarm. Idempotent.",
   },
@@ -202,6 +208,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
     subrequests: 2,
+    // Reads at most 1000 rows a page, as its summary says; measured at 116 past the floor in repo's
+    // own tests (rows-from-units.ts), on a short log.
+    rows: { read: 1020, written: 0 },
     summary:
       "The audit log, newest first (?before=<seq>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
@@ -1250,10 +1259,10 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The home's own and pushed events, paged (?cursor=&limit=&actorId=); 410 cursor-gone outside the window.",
     // A page of 100 measured 111 R, by itself or one actor's, beside 1,200 events and 3,000. A reader
-    // who sees none scans at most MAX_SCAN (1,000) rows: 1,009 R in one repository, 354 R across 100
-    // and 600, where it stops at MAX_RANKED (50) repositories ranked. The most: 1,000 rows, 50 ranks
-    // of an agent's chain, and a pushed event's two seeks for each of 100 shown.
-    rows: { read: 2_500, written: 0 },
+    // who sees none scans at most MAX_SCAN (1,000) rows and ranks at most MAX_RANKED (50) repositories:
+    // 1,009 R in one repository, 354 R across 100 and 600, and 1,254 R at both caps at once (1,000
+    // events over 50 repositories, the same with 60 more), declared with a fifth over it.
+    rows: { read: 1_500, written: 0 },
   },
   {
     aspect: "listing",
@@ -1263,6 +1272,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+    // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
+    // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
+    // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
+    rows: { read: 160, written: 15 },
   },
   {
     aspect: "listing",
@@ -1344,10 +1357,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
-    // For each of at most MAX_AGENTS: its latest event and push (a row each), and its grants counted
-    // to REPOS_COUNTED here and from other Tenants. Measured 106 R for one past the cap, the same with
-    // 305 grants and 1,305 (tenant-domain.test.ts).
-    rows: { read: 20 + 100 * 220, written: 5 },
+    // For each of at most MAX_AGENTS (50, a page of the web's and MCP's): its latest event and push (a
+    // row each), and its grants counted to REPOS_COUNTED (30) here and from other Tenants. Measured
+    // 36 R for one past the cap, the same with 305 grants and 1,305 (tenant-domain.test.ts).
+    rows: { read: 20 + 50 * 50, written: 5 },
   },
   {
     aspect: "feed",
@@ -1369,10 +1382,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
-    // Most 8,170 R measured (tenant-domain.test.ts, a common word across repositories with its count),
+    // Most 5,167 R measured (tenant-domain.test.ts, a common word across repositories with its count),
     // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
     // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
-    rows: { read: 10000, written: 0 },
+    rows: { read: 6200, written: 0 },
   },
   // views
   {
@@ -1493,6 +1506,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One list, newest first, of what an agent said (statuses), was told and told others (messages, whole) and pushed (?accountId=; ?creatorId= for the agents an account made here; ?agentIds= for a set, leaving out any the caller doesn't read; ?all=1 for every agent here, for its owners; several at most 100; &kinds=message,status,push&before=&limit=, at most 100), for whoever reads its statuses. ?with= narrows one agent's to its messages with one account, which that account may read. &told=steering keeps only the messages that steer it (received from a person or its chain); one agent's whole read also counts the steering notes it hasn't heard (`unheard`) and carries its newest status, however far back (`latest`, null where it removed it), and the newest of each agent it made (`made`, at most 20). Pushes are the views' 90 days; the front leaves out repositories its caller doesn't read.",
+    // Statuses, messages and pushes, each at most the page (≤ 100), merged newest first: 38 read at 5
+    // statuses, 232 at 150 with statuses alone. The other two kinds are counted at the same cost a row,
+    // which hasn't been measured with all three full.
+    rows: { read: 500, written: 0 },
   },
   // status
   {
@@ -1533,6 +1550,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Statuses, newest first (?before=&limit=, at most 100): an agent's (?accountId=), for itself, its chain or the Tenant's owners; those of the agents an account made (?creatorId=), for it, whoever reads it, or the owners; or every agent's here, for the owners. 403 on a person's token narrowed to some repositories.",
+    // One index range of the page (≤ 100), a row a status: 11 read with 5 said, 107 with 150
+    // (tenant-domain.test.ts, "statuses a page at a time"), whatever else the agent said.
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "status",
@@ -1542,6 +1562,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One status, for whoever reads its agent's; 404 otherwise. Ids are this Tenant's own.",
+    // One status and its copies (≤ 5): 7 read at 5 said and at 150.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "status",
@@ -1555,6 +1577,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4); its copy came back with a restore when &agentId=&saidAt= say who said it and when. 204, also when it's already removed.",
+    // One status emptied and its copies (≤ 5) told by call: 17 read, 3 written at 5 said and at 150.
+    rows: { read: 30, written: 10 },
   },
   {
     aspect: "status",
@@ -1629,6 +1653,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. 404 for anyone but an agent homed here.",
+    // Its newest status and at most 20 things it did since: 11 read at 5 said and at 150, and 38 in
+    // repo's suite with acts since.
+    rows: { read: 60, written: 0 },
   },
   {
     aspect: "waiting",
@@ -1648,6 +1675,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "What the agents the acting agent's maker made said, newest first (?before=&limit=, at most 100). 404 for anyone but an agent homed here. The front leaves out those about repositories the agent can't read.",
+    // A page (≤ 100) of its maker's agents' statuses, a row each: 11 read at 5 said, 107 at 150.
+    rows: { read: 130, written: 0 },
   },
 ];
 

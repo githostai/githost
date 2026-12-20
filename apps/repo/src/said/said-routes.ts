@@ -56,6 +56,8 @@ const SAID_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "One of them (issues:read): Said.Val, its words empty once it's removed. 404 when it isn't here, isn't shown to the caller, or names a repository that keeps it from them (≤5, as the list).",
+    // One status's row and its copies (≤ 5): measured in repo's own suite (2026-12-20); nothing grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "said",
@@ -65,6 +67,9 @@ const SAID_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The issues and pull requests statuses named, as they stand now: ?number=, repeated, at most 100. issues:read. 200 {issues: [Said.IssueNow]}; one that isn't here is left out. A status keeps no title, so erasing one has no copy to reach.",
+    // Measured (collab-http.test.ts): 4 R for one issue, 301 R at the 100 a call may name, about 3
+    // an issue (its row, found by number among those named); a fifth over that.
+    rows: { read: 360, written: 0 },
   },
   {
     aspect: "said",
@@ -74,6 +79,8 @@ const SAID_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Remove one, here and at the agent's home (1): its words go, and who removed it and when stay. The agent itself, or triage (whoever may delete a comment here). From the agent's home (?by=&agentId=&saidAt=), which has judged it: only here, and the copy a restore brought back of what it said then. 204, also when it's already removed.",
+    // One status's row, emptied: measured in repo's own suite (2026-12-20); nothing grows.
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "said",

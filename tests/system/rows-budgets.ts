@@ -195,9 +195,11 @@ export async function budgetActions({
       // At its costliest run: the call that queues what its home is told (budget/told), at most one
       // every five minutes, 32 R 7 W. Any other, 4 W.
       // A cold wake of the account reads its newest close and the days still open (ledger-sql.ts booksOf):
-      // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
-      // cold. Closed days aren't read, however many (githost/githost#357).
-      rows: { read: 35 + 55, written: 8 },
+      // all of this world's ledger, since it spends today only, and the round can find it cold: on main's
+      // rows suite (2026-12-20) 92 R in all, 68 at POST /budget/below/spend and 24 at POST /usage/claude.
+      // That's the size of the day this suite has spent by then, not a growth: closed days aren't read,
+      // however many (githost/githost#357).
+      rows: { read: 35 + 70, written: 8 },
       act: () => called(below.id, keeper.id),
     },
     {

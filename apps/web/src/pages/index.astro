@@ -37,7 +37,8 @@ const note = flash(Astro.url);
 const home = await readHome(services, Astro.locals.me?.name ?? null);
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
-// A few; the rest are on Notifications, one press away, never counted.
+// A few; the rest are on Notifications, one press away, never counted. With nothing waiting the section
+// isn't there, as the troubles aren't when nothing's wrong: an empty part tells a person nothing.
 const ready = home.ready;
 
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
@@ -233,6 +234,7 @@ const filling = totals?.stops.filling ?? [];
         </section>
       ); })}
 
+      {(home.readyUnread || home.readyMore || ready.length + computers.shown.length + computers.more > 0) && (
       <section aria-labelledby="ready-h" class="hm-sec">
         <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
         {home.readyUnread && <CouldntRead what="everything that's ready for you" />}
@@ -258,11 +260,10 @@ const filling = totals?.stops.filling ?? [];
               </li>
             ))}
           </ul>
-        ) : !home.readyUnread && (
-          <p class="empty">Nothing new to look at.</p>
-        )}
+        ) : null}
         {computers.more > 0 && <p class="hint ink-links">And {plural(computers.more, "more computer")} on <a href="/settings/runners">Runners</a>.</p>}
       </section>
+      )}
 
       </div>
       <div class="hm-col">

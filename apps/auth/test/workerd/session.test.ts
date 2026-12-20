@@ -35,6 +35,7 @@ import * as AgentsOps from "../../src/agents/agents-ops.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as AgentsRetellOps from "../../src/agents/agents-retell-ops.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
+import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
 import * as Money from "./money.ts";
@@ -4632,7 +4633,7 @@ describe("a session's moments, for its supervisors", () => {
           .one().n;
         // Delivered, as the queue would: the mark cleared, nothing left queued.
         c.sql.exec("DELETE FROM actor_queue WHERE type = 'stream/deliver'");
-        c.sql.exec("UPDATE StreamCursor SET dueAt = NULL, acked = lastSeq");
+        StreamSql.ackThrough(c.sql, Infinity);
         return n;
       });
     await queued();
@@ -4646,7 +4647,11 @@ describe("a session's moments, for its supervisors", () => {
     expect(await queued()).toBe(0);
     // But one kept and never delivered (as before deliveries were queued) goes at the next move.
     await inAccount(AGENT, (c) =>
-      c.sql.exec("UPDATE StreamCursor SET acked = lastSeq - 1"),
+      StreamOps.record(
+        c,
+        { type: "account/deleted", accountId: AGENT },
+        Date.now(),
+      ),
     );
     await move(moveOf(id, 3, "running"));
     expect(await queued()).toBe(1);
@@ -4933,6 +4938,74 @@ describe("what a move writes (#373)", () => {
     expect(
       await inAccount(AGENT, (c) => SessionSql.selectLastEnded(c.sql, AGENT)),
     ).not.toBeNull();
+  });
+
+  it("a runner's move between running and asleep, its whole request", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    let cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    let queries: string[] = [];
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+      (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const sql = instance.context?.sql ?? state.storage.sql;
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            queries.push(query);
+            return cursor;
+          },
+        });
+      },
+    );
+    const rowsOf = async (
+      m: Inbound.SessionMovedMessage,
+    ): Promise<{ read: number; written: number; by: string[] }> => {
+      cursors = [];
+      queries = [];
+      await move(m);
+      return {
+        read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+        by: cursors.flatMap((c, i) =>
+          c.rowsWritten > 0
+            ? [String(c.rowsWritten) + " " + (queries[i] ?? "").slice(0, 70)]
+            : [],
+        ),
+      };
+    };
+    const delivered = (): Promise<void> =>
+      inAccount(AGENT, (c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'stream/deliver'");
+        StreamSql.ackThrough(c.sql, Infinity);
+      });
+    const asleep = await rowsOf(moveOf(id, 2, "asleep"));
+    const running = await rowsOf(moveOf(id, 3, "running"));
+    await delivered();
+    const first = await rowsOf(moveOf(id, 4, "asleep"));
+    // Measured for #373: the session's row, the agent's compact state, and the event for its home; and,
+    // when no delivery waits already, the queue's message (its row and index). Before session-open/0002
+    // and stream/0004, the session's row cost 3 and the event 2 (5 with the queue's): 6 and 9.
+    const session = "1 UPDATE Session SET";
+    const state = "1 UPDATE SessionState SET";
+    const event = "1 INSERT INTO StreamEvent";
+    const starts = (by: string[]): string[] =>
+      by.map((b) => b.split(" ").slice(0, 4).join(" "));
+    expect(starts(asleep.by)).toEqual([session, state, event]);
+    expect(starts(running.by)).toEqual([session, state, event]);
+    expect(starts(first.by)).toEqual([
+      session,
+      state,
+      event,
+      "2 INSERT INTO actor_queue",
+    ]);
+    expect(first.written).toBe(5);
   });
 });
 
