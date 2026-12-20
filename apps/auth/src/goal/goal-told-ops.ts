@@ -1,4 +1,4 @@
-// The agent's goal as its home Tenant hears it (account/goal, MECHANISMS.md §1's listing row): what it
+// The agent's goal as its home Tenant hears it (account/goal, docs/contributing/agents.md#the-row-every-list-reads listing row): what it
 // is, where it stands, the claim on it and the last call. Its brief stays here, and a long sentence or reason
 // is cut to a line.
 import type * as Account from "../account/account.ts";

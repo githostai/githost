@@ -159,7 +159,8 @@ async function serviceSeal(
 /** A principal seal for one of the world's accounts. */
 async function principalSeal(
   as: FixtureAccount,
-  token: "session" | "full" | "fine-grained",
+  // `restore`: what auth makes the instance's restore, for the administrator who started it.
+  token: "session" | "full" | "fine-grained" | "restore",
   // A connector (an OAuth client) acting as this person.
   connector = false,
   // The agent's session the seal is bound to (a runner-held `a` token's), or none.
@@ -195,12 +196,14 @@ async function principalSeal(
         ? { kind: "session" }
         : token === "session"
           ? { kind: "signed-in" }
-          : {
-              kind: "token",
-              id: token === "full" ? "t-full" : "t-fine",
-              expiresAt: null,
-              ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
-            },
+          : token === "restore"
+            ? { kind: "instance-restore", restore: "run" }
+            : {
+                kind: "token",
+                id: token === "full" ? "t-full" : "t-fine",
+                expiresAt: null,
+                ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
+              },
     session,
     ...(stopped === null ? {} : { stopped }),
   };

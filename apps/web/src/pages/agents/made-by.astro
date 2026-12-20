@@ -1,0 +1,54 @@
+---
+// The agents one person made, and those their agents made, newest first, for a site administrator:
+// /agents?everyone=1&by=<login> rewrites here. Signing that person out everywhere leaves these
+// working, and whoever got into the account could have made some, so each leads to its own page's
+// credentials, where it's checked and revoked. Auth lists an owner's agents only to the owner, so
+// this reads the directory (lib/account/orgs-without-owner.ts agentsMadeBy).
+import Blankslate from "../../components/Blankslate.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import Button from "../../components/Button.astro";
+import IdentityMark from "../../components/IdentityMark.astro";
+import Label from "../../components/Label.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import Pagination from "../../components/Pagination.astro";
+import Time from "../../components/Time.astro";
+import Layout from "../../layouts/Layout.astro";
+import { agentsMadeBy, madeKey } from "../../lib/account/orgs-without-owner";
+import { agentPath, profilePath, settingsPath } from "../../lib/format";
+import { keyAt, keyLinks } from "../../lib/paging";
+
+const { services, me } = Astro.locals;
+const by = Astro.url.searchParams.get("by") ?? "";
+if (me?.admin !== true || by === "") return Astro.rewrite("/404");
+const at = keyAt(Astro.url, madeKey);
+const made = await agentsMadeBy(services, by, at.after);
+if (made === null) return Astro.rewrite("/404");
+const links = keyLinks(Astro.url, at, made.next);
+---
+<Layout title={`Agents ${made.login} made`} section="agents">
+  <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: "Everyone here", href: "/agents?everyone=1" }, { label: made.login, href: profilePath(made.login) }]} />
+  <PageHeader title={`Agents ${made.login} made`} description={`And those their agents made, newest first, ${made.login}'s own and organizations'. Open one to check its tokens or revoke it. Retired agents aren't listed: their tokens no longer work.`} />
+  {made.agents.length === 0 && at.after === null ? (
+    <Blankslate icon="cpu" title={`${made.login} hasn't made any agents`} level={2}>An agent {made.login} makes, or one of their agents makes, shows here.</Blankslate>
+  ) : (
+    <div class="set-sheet">
+      {made.agents.length === 0 ? <p class="set-empty">None on this page.</p> : (
+        <ul class="set-rows" aria-label={`Agents ${made.login} made`}>
+          {made.agents.map((a) => (
+            <li class="set-row">
+              <div class="set-who">
+                <IdentityMark name={a.login} kind="agent" size={32} />
+                <div class="set-row-main">
+                  <p class="set-row-h"><a class="set-name" href={agentPath(a.login)}>{a.login}</a>{a.revoked && <> <Label size="sm">Revoked</Label></>}</p>
+                  {a.createdAt !== null && <p class="set-row-d">Made <Time at={a.createdAt} format="words" /></p>}
+                </div>
+              </div>
+              {!a.revoked && <div class="set-row-side"><Button size="sm" href={`${settingsPath("tokens")}?${new URLSearchParams({ for: a.login })}`} aria-label={`${a.login}'s tokens`}>Tokens</Button></div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )}
+  <Pagination label="Agent pages" previous={links.previous} following={links.next} />
+</Layout>

@@ -36,6 +36,12 @@ export const SIGNIN_ERRORS: Record<string, string> = {
     "That agent's sign-in link was used already, has expired, or its session has stopped. Ask for a new one.",
 };
 
+/** The outcome (`done=`) the sign-in page is opened with by a press of Sign out everywhere. */
+export const SIGNED_OUT = "signed-out-everywhere";
+
+/** Where they go once they sign in again: their agents, with a line saying what to check there. */
+export const CHECK_AGENTS = "/settings/agents?check=1";
+
 export const errorText = (code: string | null): string | null =>
   code !== null && code !== ""
     ? (SIGNIN_ERRORS[code] ?? "Signing in didn't work. Start again.")

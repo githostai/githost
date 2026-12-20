@@ -274,6 +274,16 @@ function sessions(): Record<
       },
     ],
   };
+  const guide = (role: string, program: string): Session.Detail["guide"] => ({
+    role,
+    program,
+    commit: "a1".repeat(20),
+    text: "Work in the open.",
+    cut: false,
+    files: [`roles/${role}.md`],
+    setAt: at - 3_600_000,
+    setBy: 101,
+  });
   const s2: Session.Detail = {
     ...base,
     id: "s2",
@@ -285,6 +295,7 @@ function sessions(): Record<
     goalSetBy: 101,
     goalSetAt: at - 3_600_000,
     renews: "s1",
+    guide: guide("worker", "acceptance/atlas"),
     usage: {
       activity: "working",
       activitySince: at - 60_000,
@@ -308,6 +319,7 @@ function sessions(): Record<
     ...s2,
     id,
     renews: null,
+    guide: null,
     usage: null,
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
@@ -337,7 +349,14 @@ function sessions(): Record<
     waitsUntil: null,
   });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
-  const s5 = waiting("s5", {});
+  // In a role from a repository ada can't read.
+  const s5 = waiting("s5", {
+    guide: guide("keeper", "hopper/diary"),
+    model: "claude-sonnet-5-5",
+    effort: "high",
+    modelFrom: "role",
+    effortFrom: "role",
+  });
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {

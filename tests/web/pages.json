@@ -26,6 +26,9 @@
   "-/read/reach.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/roles.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/session.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -474,6 +477,9 @@
     "page /agents?everyone=1 renders real data and is axe-clean",
     "revoke, then rotate, an agent's token from its page, behind a confirmation",
     "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
+  ],
+  "agents/made-by.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/stopped.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
