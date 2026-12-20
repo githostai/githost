@@ -137,6 +137,7 @@ async function computeNow(
     {
       head: params.head,
       tip: params.tip,
+      base: value.size?.base ?? null,
       methods: {
         merge: methodOf(value.merge, why),
         squash: methodOf(value.squash, why),

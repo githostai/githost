@@ -5,6 +5,7 @@
 // secret costs its caller as much as a right one. Approval is never here: only web's form, on a
 // person's own session (device-service.ts), so no token can mint one.
 import { b64url } from "@githost/lib/bytes";
+import { requester } from "@githost/lib/requester";
 import { reads, write } from "@githost/directory/d1";
 import { query } from "@githost/directory/d1";
 import type { Env } from "../cloudflare.ts";
@@ -82,28 +83,6 @@ function normalizeCode(typed: string): string {
 /** The code as a person reads it: XXXX-XXXX. */
 const shownCode = (code: string): string =>
   code.slice(0, CODE_LETTERS / 2) + "-" + code.slice(CODE_LETTERS / 2);
-
-/** Where a request came from, as Cloudflare says: its address, rough place and user-agent. */
-function requester(request: Request): {
-  ip: string;
-  place: string;
-  agent: string;
-} {
-  const cf: unknown = Reflect.get(request, "cf");
-  const field = (name: string): string => {
-    const v: unknown =
-      typeof cf === "object" && cf !== null ? Reflect.get(cf, name) : undefined;
-    return typeof v === "string" ? v : "";
-  };
-  const place = [field("city"), field("region"), field("country")]
-    .filter((p) => p !== "")
-    .join(", ");
-  return {
-    ip: request.headers.get("CF-Connecting-IP") ?? "",
-    place,
-    agent: (request.headers.get("User-Agent") ?? "").slice(0, 256),
-  };
-}
 
 /** @route POST /login/device/code */
 async function code(access: FlowAccess, request: Request): Promise<Response> {

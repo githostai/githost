@@ -278,7 +278,10 @@ function applyRefs(
         access,
         MergeQueuePath.domainPath,
         branch,
-        c.new === ZERO_OID ? null : c.new,
+        {
+          from: c.old === ZERO_OID ? null : c.old,
+          tip: c.new === ZERO_OID ? null : c.new,
+        },
         now,
       );
       // Bases with pulls from this branch (a fork's) are told (forks/sync-outgoing, armed here).

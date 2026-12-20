@@ -18,6 +18,7 @@ import { fetchService } from "./service.ts";
 import { compareRoles } from "./role-compare/role-compare.ts";
 import { sweepJoins } from "./signin/signin-sweep.ts";
 import { reads, write } from "@githost/directory/d1";
+import * as JoinD1 from "./join/join-d1.ts";
 import * as DeviceD1 from "./device/device-d1.ts";
 import * as SignInD1 from "./signin/signin-d1.ts";
 
@@ -62,14 +63,17 @@ export default {
         batch.retryAll();
     }
   },
-  // resources.ts `crons`: the sweep of abandoned joins, a page of expired device grants, and the next
+  // resources.ts `crons`: the sweep of abandoned joins, a page each of expired device grants and codes for a computer, and the next
   // pages of the role rules' comparison, last, so nothing waits on it.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
     const freed = await sweepJoins(env, now);
     if (freed.length > 0)
       console.log("sweep: freed " + String(freed.length) + " abandoned joins");
-    await write(SignInD1.writer(reads(env.signin)), [DeviceD1.sweepQuery(now)]);
+    await write(SignInD1.writer(reads(env.signin)), [
+      DeviceD1.sweepQuery(now),
+      JoinD1.sweepQuery(now),
+    ]);
     await compareRoles(env, now);
   },
 } satisfies ExportedHandler<Env>;

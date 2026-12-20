@@ -26,6 +26,8 @@
     "merge-queue/1",
     "merge-queue/2",
     "merge-queue/3",
+    "merge-walk/1",
+    "check-base/1",
     "said/5",
     "said/6",
     "record/15",

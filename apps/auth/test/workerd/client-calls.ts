@@ -25,6 +25,8 @@ import * as CapsClient from "../../src/caps/caps-client.ts";
 import type * as Caps from "../../src/caps/caps.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceClient from "../../src/place/place-client.ts";
+import type * as Join from "../../src/join/join.ts";
+import * as JoinClient from "../../src/join/join-client.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import * as ClaudeClient from "../../src/claude/claude-client.ts";
 import * as RunnerClient from "../../src/runner/runner-client.ts";
@@ -239,22 +241,6 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return CredentialClient.addTokenAgent(access, ref, arg(f, 0), f.body);
-  },
-  "GET /tokens/:tokenId/runners": (f: AnyFixture, sent: Sent[]) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return CredentialClient.listTokenRunners(access, ref, arg(f, 0), {
-      after: null,
-      limit: 30,
-    });
-  },
-  "POST /tokens/:tokenId/runners": (
-    f: Fixture<Credential.TokenRunnerBody, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return CredentialClient.addTokenRunner(access, ref, arg(f, 0), f.body);
   },
   "POST /tokens/replace": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
@@ -539,11 +525,28 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.dropChild(access, ref, arg(f, 0));
   },
-  "POST /runners": (f: Fixture<Runner.CreateBody, unknown>, sent: Sent[]) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return RunnerClient.registerRunner(access, ref, f.body);
-  },
+  "POST /joins": (f: AnyFixture, sent: Sent[]) =>
+    JoinClient.make(account(f, sent), refOf(f)),
+  "GET /joins/:id": (f: AnyFixture, sent: Sent[]) =>
+    JoinClient.look(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /joins/:id/add": (
+    f: Fixture<{ readonly words: string }, unknown>,
+    sent: Sent[],
+  ) => JoinClient.add(account(f, sent), refOf(f), arg(f, 0), f.body.words),
+  "POST /joins/:id/refuse": (f: AnyFixture, sent: Sent[]) =>
+    JoinClient.refuse(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /joins/answer": (f: Fixture<Join.AnswerBody, unknown>, sent: Sent[]) =>
+    JoinClient.answer(account(f, sent), refOf(f), f.body),
+  "POST /joins/:id/said": (
+    f: Fixture<{ readonly secret: string; readonly yes: boolean }, unknown>,
+    sent: Sent[],
+  ) => JoinClient.said(account(f, sent), refOf(f), arg(f, 0), f.body),
+  "POST /joins/:id/collect": (
+    f: Fixture<{ readonly secret: string }, unknown>,
+    sent: Sent[],
+  ) => JoinClient.collect(account(f, sent), refOf(f), arg(f, 0), f.body.secret),
+  "GET /stands": (f: AnyFixture, sent: Sent[]) =>
+    JoinClient.stands(account(f, sent), refOf(f)),
   "GET /runners": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -1085,6 +1088,8 @@ const CALLS = {
       limit: num(params, "limit"),
     });
   },
+  "POST /service/join": (f: Fixture<Join.AnswerBody, unknown>, sent: Sent[]) =>
+    JoinClient.serviceJoin(service(f, sent), f.body),
   "POST /service/rate/charge": (
     f: Fixture<
       { readonly meter: Rate.Meter; readonly credential: string },
