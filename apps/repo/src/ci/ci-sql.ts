@@ -1232,15 +1232,15 @@ function headsOf(sql: SqlStorage, ids: readonly number[]): Repo.Oid[] {
 }
 
 /**
- * Whether a dispatch at `head` has registered some of its workflows and not the rest. One walk of the
- * pending dispatches, a repository's few still to plan.
+ * Whether a dispatch at `head` has registered some of its workflows and not the rest. Looked up by the
+ * commit, so it reads that commit's few dispatches however many wait.
  */
 function partlyRegistered(sql: SqlStorage, head: Repo.Oid): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM ci_dispatches d INDEXED BY ci_dispatches_due WHERE d.state = 'pending' " +
-          "AND json_extract(d.body, '$.sha') = ? " +
+        "SELECT 1 FROM ci_dispatches d INDEXED BY ci_dispatches_sha WHERE json_extract(d.body, '$.sha') = ? " +
+          "AND d.state = 'pending' " +
           "AND EXISTS (SELECT 1 FROM ci_registrations g WHERE g.dispatch_id = d.dispatch_id) LIMIT 1",
         head,
       )

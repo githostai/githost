@@ -1402,7 +1402,8 @@ function insertQueued(
 /**
  * Dispatch `d` can't be planned, for good. If some of its workflows are registered already, their
  * runs alone would make the commit look finished, so one more shows, failed, saying the rest didn't
- * start.
+ * start. The merge gate doesn't see what the rest held: a required check that passed reads as passed,
+ * though a job that never registered had its name too. The failed run is what says so on the commit.
  */
 function fail(
   access: Repo.ContextAccess,
