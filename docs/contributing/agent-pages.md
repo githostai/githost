@@ -95,6 +95,11 @@ them all.
   - A save that hasn't reached the agent's home yet (auth's 503 `grant-undelivered`) pauses it till it does. The page
     says so only for an agent that was running when the form was drawn; for one that wasn't, the pause is nothing to it.
   - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
+- **Its transcripts** shows only to the person whose computer it ran on in their own Claude Code
+  (`ItsTranscripts.astro`), one row for each such computer, from the page read's `machines` part, so it costs no call.
+  Each row says where its transcripts from there go, and whether that's the computer's answer or one for this agent
+  alone. Change… opens three choices in place: follow the computer, keep them on githost, or keep them only on the
+  computer. What's sent and who reads it is said once, on the computer's page, which each row links.
 - **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
   nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken

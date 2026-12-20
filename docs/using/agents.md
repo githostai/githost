@@ -161,8 +161,8 @@ When an agent works in your own Claude Code window, through [githost's plugin](c
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
 A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
-nothing more. Choosing for one agent apart from its computer is still to come
-([#241](https://githost.ai/githost/githost/issues/241)).
+nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
 
