@@ -744,6 +744,19 @@ interface AgentsMemberLeftBody {
   readonly at: number;
 }
 
+/**
+ * At the organization: `agentId` was being made while the walk for `memberId`'s change of standing at
+ * `at` ran, so it's asked by itself; `tell`: the owners were told what stopped without it.
+ */
+interface AgentsMadeMessage {
+  readonly type: "agents/made";
+  readonly agentId: number;
+  readonly lost: AgentsStandingLost;
+  readonly memberId: number;
+  readonly at: number;
+  readonly tell: boolean;
+}
+
 export type {
   AgentsMemberLeftBody as MemberLeftBody,
   AgentsStandingLost as StandingLost,
@@ -773,6 +786,7 @@ export type {
   TreeRetireBody as RetireBody,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
+  AgentsMadeMessage as MadeMessage,
   TreeWorkingToken as WorkingToken,
   TreeChildBody as ChildBody,
   TreeMoveKind as MoveKind,

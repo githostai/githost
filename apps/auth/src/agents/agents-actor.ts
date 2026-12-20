@@ -4,6 +4,7 @@
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Agents from "./agents.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
 import * as AgentsRetellOps from "./agents-retell-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
@@ -33,6 +34,7 @@ interface AgentsRepathMessage {
 type AgentsMessage =
   | AgentsMemberLeftMessage
   | AgentsOwnerDemotedMessage
+  | Agents.MadeMessage
   | AgentsRepathMessage
   | AgentsRetellOps.RetellMessage;
 
@@ -50,13 +52,22 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the leaving's row: nothing else ends the tokens a departed member made for the organization's agents. MemberLeft keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
     cost: AgentsLeftOps.MEMBER_LEFT_COST,
-    rows: { read: 30, written: 5 },
+    // Measured: 67 read and 7 written at most, the first step's notice included.
+    rows: { read: 90, written: 12 },
   },
   "agents/owner-demoted": {
     kind: "must-not-be-lost",
     why: "Queued with the demotion's row: nothing else ends the tokens a former owner made for agents they don't head. OwnerDemoted keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
     cost: AgentsLeftOps.MEMBER_LEFT_COST,
-    rows: { read: 30, written: 5 },
+    // Measured: 30 read and 7 written at most, a finish's cleanup included.
+    rows: { read: 45, written: 12 },
+  },
+  "agents/made": {
+    kind: "must-not-be-lost",
+    why: "Queued with the mark that an organization's agent is made, when a walk for someone it answers to ran while it was being made: the walk passed it by, and nothing else asks it. An agent that doesn't answer throws, and the drain tries it again.",
+    cost: AgentsLeftOps.MADE_COST,
+    // Measured: 26 read and 5 written, with the owners told.
+    rows: { read: 40, written: 8 },
   },
   "agents/repath": {
     kind: "must-not-be-lost",
@@ -79,6 +90,9 @@ async function receiveAgentsMessage(
       return;
     case "agents/owner-demoted":
       await AgentsLeftOps.step(access.context, "demoted", message.memberId);
+      return;
+    case "agents/made":
+      await AgentsLeftOps.askMade(access.context, message);
       return;
     case "agents/retell":
       await AgentsRetellOps.retell(access.context, message);

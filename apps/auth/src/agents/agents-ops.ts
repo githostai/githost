@@ -62,6 +62,7 @@ import * as TreeSql from "../tree/tree-sql.ts";
 import * as AgentsClient from "./agents-client.ts";
 import * as DeputyOps from "./deputy-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as AgentsLeftOps from "./agents-left-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
 import * as Agents from "./agents.ts";
 
@@ -1720,7 +1721,9 @@ async function makeOwned(
   // A person's grant is their choice (#105); an agent's child holds its maker's, if a person made one.
   let chosen = by === "person" ? choiceOf(creatorId, grant, now) : null;
   let budgetId: number | undefined;
-  let origin: Credential.Origin | null = null;
+  // Where its first token comes from: a person here, as of now, when they were found to have the standing.
+  let origin: Credential.Origin | null =
+    by === "person" ? { by: creatorId, at: now } : null;
   if (by === "agent")
     ({ chain, grantVersion, grant, chosen, budgetId, origin } =
       await startMaking(
@@ -1845,6 +1848,15 @@ async function makeOwned(
         lineage.tokenId,
         held.accountId,
         now,
+      );
+    // A walk for someone it answers to that ran meanwhile passed it by: it's asked now.
+    if (owner.type === "Organization")
+      AgentsLeftOps.made(
+        context,
+        held.accountId,
+        new Set([...chain.slice(-1), ...(origin === null ? [] : [origin.by])]),
+        now,
+        Date.now(),
       );
     return marked;
   });
