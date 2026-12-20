@@ -115,11 +115,6 @@
       "written": 5,
       "why": "measured 42 R / 0 W a use in the system suites, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain POST /git/receive/start": {
-      "read": 38,
-      "written": 10,
-      "why": "measured at most 31 R / 1 W with its class’s floor in the rows and system suites on main d3944055f2 (2026-12-20), over its own ceiling; this is that, with a quarter and a few rows more. Fix the use, or raise its ceiling with the case."
-    },
     "RepoDomain POST /issues": {
       "read": 140,
       "written": 43,
