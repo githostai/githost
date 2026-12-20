@@ -3,12 +3,8 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import {
-  chromium,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "playwright-core";
+import { type Browser, type BrowserContext, type Page } from "playwright-core";
+import { chrome } from "./chrome.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
@@ -107,7 +103,7 @@ try {
     );
   const people = { mara: mara.session };
 
-  browser = await chromium.launch({ channel: "chrome" });
+  browser = await chrome();
   const context = async (
     who: keyof typeof people,
     width: number,
