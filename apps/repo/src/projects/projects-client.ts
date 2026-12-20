@@ -461,6 +461,7 @@ function insightsParams(q: Projects.InsightsQuery): URLSearchParams {
       "sumField",
       q.sumField.field === null ? "" : String(q.sumField.field),
     );
+  if (q.measure !== null) p.set("measure", q.measure);
   if (q.filter !== null) p.set("filter", q.filter);
   return p;
 }
