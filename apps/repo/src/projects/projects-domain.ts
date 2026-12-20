@@ -426,6 +426,8 @@ class ProjectDomain extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     this.schema = new Schema(ctx.storage, MIGRATIONS, {
       apply: migrateUnderExport,
+      // A restore's commit puts its rows in a step a call, at the export's migrations: no Project yet.
+      held: () => ProjectsRestore.committing(ctx.storage.sql),
     });
   }
 
@@ -448,19 +450,10 @@ class ProjectDomain extends DurableObject<Env> {
    * again for its own time.
    * At most 3 subrequests (routes.ts ALARM_BUDGETS).
    */
-  /**
-   * Whether this object is a Project, its schema current: never while a restore's commit is putting
-   * its rows in, a step a call, at the export's migrations (projects-restore.ts commit), which the
-   * schema's check would otherwise take for a Project to bring forward.
-   */
-  private built(): boolean {
-    return !ProjectsRestore.committing(this.sql) && this.schema.built();
-  }
-
   override async alarm(): Promise<void> {
     const { env } = this;
     const { storage } = this.ctx;
-    const built = this.built();
+    const built = this.schema.built();
     if (built) {
       await ProjectsAudit.sendCopies(env, storage);
       try {
@@ -479,7 +472,7 @@ class ProjectDomain extends DurableObject<Env> {
       await ProjectsExport.expire(storage);
     }
     await ProjectsRestore.expire(env, storage, built);
-    if (this.built()) await this.schedule();
+    if (this.schema.built()) await this.schedule();
   }
 
   /**
@@ -510,20 +503,20 @@ class ProjectDomain extends DurableObject<Env> {
       requireRestoreClaims(opened);
       const answer = await this.restore(request, opened, matched);
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
-      if (this.built()) await this.schedule();
+      if (this.schema.built()) await this.schedule();
       return answer;
     }
     const constructing =
       matched.route.method === "POST" && matched.route.path === "/";
     if (constructing) this.schema.build();
-    else if (!this.built()) return notFound();
+    else if (!this.schema.built()) return notFound();
     try {
       return await this.answer(request, opened, matched);
     } finally {
       // What a change left to copy is sent from the alarm; a deleted Project has nothing left.
       if (matched.route.method !== "DELETE" || matched.route.path !== "/") {
         await ProjectsAudit.ensureSending(this.ctx.storage);
-        if (matched.route.method !== "GET" && this.built())
+        if (matched.route.method !== "GET" && this.schema.built())
           ProjectsOps.archiveSoon(this.sql, Date.now());
         await this.schedule();
       }
@@ -551,7 +544,7 @@ class ProjectDomain extends DurableObject<Env> {
             type: "wrong-project",
             message: "The body names another Project",
           });
-        if (this.built())
+        if (this.schema.built())
           throw new HttpError({
             status: 409,
             type: "constructed",
@@ -595,7 +588,7 @@ class ProjectDomain extends DurableObject<Env> {
         );
         return noContent();
       case "DELETE /restore/:restore":
-        await ProjectsRestore.drop(env, storage, id, this.built());
+        await ProjectsRestore.drop(env, storage, id, this.schema.built());
         ProjectsSql.forget(this.sql);
         return noContent();
       default:

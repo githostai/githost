@@ -413,8 +413,8 @@ const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
  * and item_values after the fields, options and iterations they name: a value whose field, option or
  * iteration the export doesn't have is left out, as it was going when the export was taken. The last
  * counts the items, drops the staging, brings the object up to this githost's migrations and writes
- * the directory's row (2). Until then the Project isn't built (built()), so nothing else reads or
- * migrates it. Answers the repositories still to be told (repository()), by id here, once done. Safe
+ * the directory's row (2). Until then the object's schema is held (lib's Schema `held`), so nothing else
+ * reads or migrates it. Answers the repositories still to be told (repository()), by id here, once done. Safe
  * to repeat: the rows go in once.
  */
 async function commit(
@@ -542,7 +542,7 @@ function valueNamesHere(
 
 /**
  * Whether a restore's commit is underway here: begun and not done. Then the object holds the export's
- * tables, partly filled, and isn't a Project yet (projects-domain.ts built()).
+ * tables, partly filled, and isn't a Project yet (projects-domain.ts's Schema `held`).
  */
 const committing = (sql: SqlStorage): boolean =>
   ProjectsRestoreSql.phaseOf(sql) === "rows";
