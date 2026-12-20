@@ -1010,7 +1010,12 @@ It's the gate's suite `ui` (`tests/ui/run.ts --rule all --every-page`), which ru
 takes the session of the story's first administrator and opens every page `scripts/ui-pages.ts` lists at 1440
 and 390, six at a time per width, by day (the checks measure geometry, which the moods share;
 axe checks contrast in both). Each must answer its expected status and pass the checks in the DOM: the overflow
-check as the page loads, then, with every `<details>` open, the line checks and the inset rule above.
+check as the page loads, then, with every `<details>` open, the line checks, the inset rule above
+and the text check: no two runs of words drawn over each other (a label under a button, a chip over a
+title, a truncation that spills). That one ignores what can't be seen, and never compares a panel (a menu, a
+dialog, anything sticky) with the page it opens over; words layered on purpose say so with
+`data-ui-layered` and a comment with the reason. `tests/ui/overlap-proof.ts` proves it on planted faults in each engine
+before the pages are measured.
 Wherever the platform gives a WebKit endpoint (`$PROGRAM_WEBKIT`), the same views run in WebKit too,
 Safari's engine and the owner's browser, beside Chromium's in the same serve and seed (the pages take
 about 400 s instead of 200 s; the seed, about 9 minutes, is shared); `--engines chromium,webkit` asks for a local Playwright WebKit where there is no
@@ -1018,7 +1023,7 @@ endpoint, `--engines chromium` leaves it out. WebKit is measured, not compared w
 WebKit view fails on its own overflow, lines, insets and headings. A failure names page, theme,
 width and the element, and `webkit` after the width when only WebKit's view failed it. It compares no pixels and takes no images, so a
 visual change costs no retake and no commit of images: look at your pages with `pnpm ui:shots`, and
-prove a refactor moves nothing with `pnpm ui:same` (below). `pnpm test:ui --plant baseline|overflow`
+prove a refactor moves nothing with `pnpm ui:same` (below). `pnpm test:ui --plant baseline|overflow|overlap`
 plants a violation in every page to see a failing run. web's `apps/web/test/ui.test.ts` runs axe
 (WCAG 2.2 AA) on its pages at 1440 and 390, light and dark.
 
