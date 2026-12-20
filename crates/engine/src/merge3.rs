@@ -195,14 +195,37 @@ pub fn merge3(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<Merge3, String>
     Ok(Merge3::Merged(out))
 }
 
-/// The action: `{base: oid | null, theirs: oid, ours: base64}` → 200 `{merged: base64}` or
+/// How many of a branch's newest commits a save's base is looked for in.
+const HISTORY_MAX: usize = 1_000;
+
+/// Whether `base` is the page's own text: the blob at `at.path` in one of the newest [`HISTORY_MAX`]
+/// commits `at.commit` (the branch's tip, the Repo DO's) reaches. Whoever may save the page may read
+/// that, so it's merged even when the check on reads by id can't vouch for it: that check goes by
+/// which pack holds an object, and a merge of packs may leave the one copy in a pack whose objects
+/// the last scan found unreachable. Asked only then.
+pub(crate) fn in_history(g: &gix::Repository, o: &Value) -> Res<bool> {
+    let id = |v: Option<&Value>| v.and_then(Value::as_str).and_then(|s| gix::ObjectId::from_hex(s.as_bytes()).ok());
+    let at = o.get("at");
+    let (Some(base), Some(tip), Some(path)) = (id(o.get("base")), id(at.and_then(|a| a.get("commit"))), at.and_then(|a| a.get("path")).and_then(Value::as_str)) else {
+        return Ok(false);
+    };
+    let newest = gix::revision::walk::Sorting::ByCommitTime(Default::default());
+    for info in g.rev_walk([tip]).sorting(newest).all()?.take(HISTORY_MAX) {
+        if info?.object()?.tree()?.lookup_entry_by_path(path)?.is_some_and(|e| e.object_id() == base) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The action: `{base: oid | null, theirs: oid, ours: base64, at?: {commit, path}}` → 200 `{merged: base64}` or
 /// `{draft: base64, passages: [{line, draftLine, draftLines, base, theirs, ours}]}`; 413 for a side over [`MAX_BYTES`] (a blob refused
 /// from its header, before it's inflated), 404 for an id that isn't a blob here, 400 for bad params.
 /// `base` null is an empty base: a page both sides added.
 ///
 /// The blobs' text comes back (in passages, or merged), so an id a client supplied must be checked
-/// as readable by the caller: listed in the request's `readable.ids` (code.rs), or resolved by the
-/// caller from the page's own history. This action reads whatever id it's given.
+/// as readable by the caller: listed in the request's `readable.ids` (code.rs), which `in_history`
+/// answers for too. This action reads whatever id it's given.
 pub(crate) fn action(g: &gix::Repository, o: &Value) -> Res<Out> {
     let bad = |m: &str| Ok(Out::Json(400, json!({"error": m})));
     let Some(ours) = o.get("ours").and_then(Value::as_str) else { return bad("ours is the saved text, in base64") };
