@@ -316,7 +316,7 @@ describe("a Project", () => {
           number,
         }),
       );
-      return item.itemId;
+      return { itemId: item.itemId, repoId: repo.id };
     };
     const content = async (itemId: number, token = owner) =>
       (
@@ -330,10 +330,14 @@ describe("a Project", () => {
         )
       ).item.content;
     // The organization OWNER owns: two private repositories, so its Tenant is asked first of the others.
-    const org = await add(ORG, "projorg", "private");
+    const { itemId: org, repoId: orgRepo } = await add(
+      ORG,
+      "projorg",
+      "private",
+    );
     await add(ORG, "projorg", "private");
-    const member = await add(MEMBER, "p4802", "public");
-    const stranger = await add(STRANGER, "p4803", "public");
+    const { itemId: member } = await add(MEMBER, "p4802", "public");
+    const { itemId: stranger } = await add(STRANGER, "p4803", "public");
     expect(await content(org)).toMatchObject({
       type: "Issue",
       facts: { title: "From projorg" },
@@ -357,9 +361,40 @@ describe("a Project", () => {
         ],
       }),
     );
-    expect(await content(org, await sealOf(MEMBER))).toEqual({
-      type: "Redacted",
-    });
+    const reader = await sealOf(MEMBER);
+    expect(await content(org, reader)).toEqual({ type: "Redacted" });
+    // Given a role there, they see it; with it taken away, on the next load, they don't: the
+    // organization's Tenant is asked each time.
+    const invited = await ok(
+      call(tenantOf(ORG), owner, "POST", "/reach/invitations", {
+        kind: "repo",
+        repoId: orgRepo,
+        inviteeId: MEMBER,
+        role: "read",
+        refs: null,
+        paths: null,
+      }),
+    );
+    await ok(
+      call(
+        tenantOf(ORG),
+        reader,
+        "POST",
+        "/reach/invitations/" +
+          String(Reflect.get(Object(invited), "inviteId")) +
+          "/accept",
+      ),
+    );
+    expect(await content(org, reader)).toMatchObject({ type: "Issue" });
+    await ok(
+      call(
+        tenantOf(ORG),
+        owner,
+        "DELETE",
+        "/reach/access/" + String(orgRepo) + "/" + String(MEMBER),
+      ),
+    );
+    expect(await content(org, reader)).toEqual({ type: "Redacted" });
   });
 
   it("lets an organization's members write, and outsiders make none there", async () => {

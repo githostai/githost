@@ -159,9 +159,18 @@ async function standingOf(
     .sort(([a, x], [b, y]) => y.length - x.length || a - b);
   const asked = others.slice(0, Projects.MAX_OWNERS_ASKED - 1);
   const own = byOwner.get(ownerId) ?? [];
+  // Another owner's Tenant failing leaves its repositories unasked; only the Project's owner's fails the read.
   const [mine, ...theirs] = await Promise.all([
     ask(ownerId, own),
-    ...asked.map(([id, ids]) => ask(id, ids)),
+    ...asked.map(([id, ids]) =>
+      ask(id, ids).catch((e: unknown) => {
+        console.error(
+          "an item owner's standing failed; its items are hidden:",
+          e instanceof Error ? e.message : String(e),
+        );
+        return undefined;
+      }),
+    ),
   ]);
   const of = (ids: readonly number[], answer: Projects.StandingAnswer) =>
     answer.readable.filter((id) => ids.includes(id));
@@ -175,7 +184,10 @@ async function standingOf(
         return answer === undefined ? [] : of(ids, answer);
       }),
     ],
-    unasked: others.slice(asked.length).flatMap(([, ids]) => ids),
+    unasked: [
+      ...asked.flatMap(([, ids], i) => (theirs[i] === undefined ? ids : [])),
+      ...others.slice(asked.length).flatMap(([, ids]) => ids),
+    ],
   };
 }
 
