@@ -34,7 +34,7 @@ import { accountIds, labelOf, milestoneOf, onRepo, people as named, issueIds, is
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { issueQuery, leftOut, searchIssues } from "../../../../lib/search/read";
-import { FILTER_MAX, OWNS, qualifier, requalify, searchRowOf, type Requalify } from "../../../../lib/search/issue-filter";
+import { FILTER_MAX, OWNS, qualifier, requalify, type Requalify } from "../../../../lib/search/issue-filter";
 
 const name = repoParam(Astro.params);
 const s = Astro.locals.services;
@@ -88,8 +88,9 @@ const PER = 50;
 // The repository (2); the logins the filters name, as ids (1, only when filtered by someone); a
 // page of issues, with both states' counts, the labels and the milestones, each its first 100 or those
 // matching what was typed in its filter (`labels_q`, …) (3, in parallel); the people the rows name (1).
-// At most 7, whatever the repository's size. For a query, search's page in place of the ids, the
-// list and the people (at most 5: lib/search/read.ts searchIssues), so at most 9.
+// At most 7, whatever the repository's size. For a query, search's page in place of the ids (at
+// most 5: lib/search/read.ts searchIssues), then its issues by number from the list (1) and their
+// people (1), so a row says the same however it was reached: at most 11, with who can be assigned.
 const menuQ = menuQuery(Astro.url);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
@@ -105,15 +106,25 @@ const menuReads = () =>
     // Milestones of either state, open ones first and soonest due, as the filter lists them.
     onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, menuQ.milestones, 100, "all")),
   ] as const;
+// A query: search's page, in its order, read again from the list so each row has what the list's
+// rows have (assignees, what blocks it). One that isn't there now (deleted since) is left out.
 const search =
   parsed === undefined
     ? undefined
     : await loadFound(Astro, "This search", async () => {
         const [r, labels, milestones] = await Promise.all([searchIssues(s, { ...parsed, sort: { by: sortBy, direction, typed: `sort:${order.key}` } }, found.repoId, cursor ?? null), ...menuReads()]);
-        return { r, labels, milestones };
+        const numbers = r.page.items.map((i) => i.number);
+        const page =
+          numbers.length === 0
+            ? { items: [], next: null }
+            : await onRepo(s, "repo issues by number", (a) => IssuesClient.list(a, found.repoId, { numbers, state: "all", limit: numbers.length }));
+        const byNumber = new Map(page.items.map((i) => [i.number, i]));
+        const items = numbers.flatMap((n) => byNumber.get(n) ?? []);
+        const who = await named(s, items.flatMap(issueIds));
+        return { r, list: { items, next: r.next, counts: undefined }, labels, milestones, who };
       });
 if (search instanceof Response) return search;
-const data = search !== undefined ? undefined : await loadFound(Astro, "This repository's issues", async () => {
+const listed = search !== undefined ? undefined : await loadFound(Astro, "This repository's issues", async () => {
   const ids = await accountIds(s, [...someone(f.author), ...someone(f.assignee)]);
   const idOf = (login: string) => ids.get(login.toLowerCase());
   // A filter naming no one matches nothing: no list call.
@@ -132,13 +143,10 @@ const data = search !== undefined ? undefined : await loadFound(Astro, "This rep
   const who = await named(s, list.items.flatMap(issueIds));
   return { list, labels, milestones, who };
 });
-if (data instanceof Response) return data;
-const both = data ?? search;
-if (both === undefined) throw new Error("issues: neither a list nor a search");
-const list =
-  data !== undefined
-    ? { rows: data.list.items.map((i) => issueRowOf(i, data.who)), next: data.list.next, counts: data.list.counts }
-    : { rows: (search?.r.page.items ?? []).map(searchRowOf), next: search?.r.next ?? null, counts: undefined };
+if (listed instanceof Response) return listed;
+const data = listed ?? search;
+if (data === undefined) throw new Error("issues: neither a list nor a search");
+const list = { rows: data.list.items.map((i) => issueRowOf(i, data.who)), next: data.list.next, counts: data.list.counts };
 // How many a query found, on its first page; the qualifiers githost can't filter by here, and the
 // people it names whom no one is.
 const foundCount = search !== undefined && cursor === undefined ? search.r.page.total_count : undefined;
@@ -146,14 +154,14 @@ const ignored = parsed === undefined ? [] : leftOut(parsed, true);
 const unknown = search?.r.unknown ?? [];
 // A menu's list as menusOf reads it: one page, with its total when repo gives one.
 const menuList = <T,>(m: { items: readonly T[]; total?: number | undefined }) => ({ items: [...m.items], page: 1, next: m.total === undefined ? 2 : null, last: 1, ...(m.total === undefined ? {} : { total: m.total }) });
-const labels = { items: both.labels.items.map(labelOf) };
-const milestones = { items: both.milestones.items.map(milestoneOf) };
+const labels = { items: data.labels.items.map(labelOf) };
+const milestones = { items: data.milestones.items.map(milestoneOf) };
 // Who can be assigned (1, lib/repo/assignable.ts): the filter's first 100 by login, or those
 // starting with what was typed in it; none for a stranger, who asks nothing.
 const assigned = await load(Astro, () => assignable(s, Astro.locals.me !== null, repo.full_name ?? name, menuQ.assignees));
 if (assigned instanceof Response) return assigned;
 const people = { items: assigned.items };
-const menus = menusOf({ labels: menuList(both.labels), milestones: menuList(both.milestones), assignees: menuList(assigned.more ? { items: assigned.items } : { items: assigned.items, total: assigned.items.length }) }, menuQ);
+const menus = menusOf({ labels: menuList(data.labels), milestones: menuList(data.milestones), assignees: menuList(assigned.more ? { items: assigned.items } : { items: assigned.items, total: assigned.items.length }) }, menuQ);
 // A menu searches the server once it has more than its first page, or while a search is in force.
 const searched = (k: keyof typeof menus, shown: number) => {
   const m = menus[k];
@@ -165,10 +173,10 @@ const sm = searched("milestones", milestones.items.length);
 const nOpen = list.counts?.open ?? null;
 const nClosed = list.counts?.closed ?? null;
 // A row's labels carry their colors when the repository defines them.
-const rowLabels = data !== undefined ? data.list.items.flatMap((i) => i.labels.map(labelOf)) : (search?.r.page.items ?? []).flatMap((i) => i.labels);
+const rowLabels = data.list.items.flatMap((i) => i.labels.map(labelOf));
 const labelNamed = (n: string) => [...rowLabels, ...labels.items].find((l) => l.name.toLowerCase() === n.toLowerCase()) ?? { name: n };
 // The rows' people, as the directory named them.
-const rowPeople = new Map(data === undefined ? [] : data.list.items.flatMap((i) => i.assignees.map((id): [string, User] => [data.who(id).login.toLowerCase(), data.who(id)])));
+const rowPeople = new Map(data.list.items.flatMap((i) => i.assignees.map((id): [string, User] => [data.who(id).login.toLowerCase(), data.who(id)])));
 const kindFor = (login: string) => {
   const u = rowPeople.get(login.toLowerCase()) ?? people.items.find((p) => p.login.toLowerCase() === login.toLowerCase());
   return u === undefined ? null : kindOf(u);

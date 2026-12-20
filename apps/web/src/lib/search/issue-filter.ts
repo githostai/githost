@@ -2,8 +2,6 @@
 // one qualifier of a typed query swapped for another, so a menu or a tab changes what was typed
 // rather than throwing it away. The query's syntax is search's (lib/search/issue-query.ts).
 
-import type { SearchIssue } from "../api";
-import type { IssueRow } from "../repo/collab";
 import { tokensOf } from "@githost/rest/search-query";
 
 /** The longest query the box takes, as the search page's. */
@@ -51,24 +49,3 @@ export const OWNS = {
   author: (k: string) => k === "author",
   sort: (k: string) => k === "sort",
 } as const;
-
-/** A search result as the list's row: search doesn't give assignees or blocking, so a row found by a query names neither. */
-export function searchRowOf(i: SearchIssue): IssueRow {
-  return {
-    number: i.number,
-    title: i.title,
-    state: i.state,
-    assignees: [],
-    labels: i.labels.map((l) => l.name),
-    author:
-      i.user === null
-        ? { login: null, name: "ghost" }
-        : {
-            login: i.user.login,
-            kind: i.user.type === "Bot" ? "agent" : "user",
-          },
-    created: i.created_at,
-    comments: i.comments,
-    blocked: false,
-  };
-}

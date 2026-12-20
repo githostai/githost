@@ -7440,6 +7440,11 @@ jobs:
         ),
         "the Closed tab doesn't rewrite is:open",
       );
+      // A row found by a query says what the list's row says: who it's assigned to.
+      expect(
+        found.html.includes("Assigned to acceptance-agents/builder"),
+        "the query's row lost its assignee",
+      );
       expect(
         found.html.includes("This list can't use sort:comments-desc"),
         "the query's unusable sort isn't said",
