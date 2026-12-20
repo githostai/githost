@@ -110,7 +110,11 @@ interface Declaring {
         readonly read: number;
         readonly written: number;
         readonly each?:
-          | { readonly read: number; readonly written: number; readonly most: number }
+          | {
+              readonly read: number;
+              readonly written: number;
+              readonly most: number;
+            }
           | undefined;
       }
     | undefined;
@@ -134,11 +138,15 @@ export function overDeclared(
   for (const [name, s] of small) {
     const l = large.get(name);
     if (l === undefined || s.status >= 300 || l.status >= 300) {
-      problems.push(`${name}: answered ${String(s.status)} and ${String(l?.status)}`);
+      problems.push(
+        `${name}: answered ${String(s.status)} and ${String(l?.status)}`,
+      );
       continue;
     }
     const [method = "", path = ""] = s.route.split(" ");
-    const rows = routes.find((r) => r.method === method && r.path === path)?.rows;
+    const rows = routes.find(
+      (r) => r.method === method && r.path === path,
+    )?.rows;
     if (rows === undefined) {
       problems.push(`${name}: ${s.route} declares no rows`);
       continue;

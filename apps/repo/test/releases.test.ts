@@ -1726,7 +1726,11 @@ describe("what the releases routes cost", () => {
     const assets: number[] = [];
     for (let i = 0; i < size; i++) assets.push(await upload("a" + String(i)));
     const onOwner = async () =>
-      repoClaim({ kind: "service", purpose: "assets", on: await sealOf(OWNER) });
+      repoClaim({
+        kind: "service",
+        purpose: "assets",
+        on: await sealOf(OWNER),
+      });
     const forOwner = () =>
       repoClaim({ kind: "service", purpose: "assets", for: OWNER });
     const out = new Map<string, Use>();
@@ -1742,7 +1746,10 @@ describe("what the releases routes cost", () => {
       });
       out.set(name, { route, items, status, ...used });
     };
-    const tags = Array.from({ length: size }, (_, i) => "tag=v" + String(i + 1));
+    const tags = Array.from(
+      { length: size },
+      (_, i) => "tag=v" + String(i + 1),
+    );
     await at("a page", "GET /releases", 2 * size, () =>
       as(stub, OWNER, "GET", "/releases?limit=100"),
     );
@@ -1768,11 +1775,17 @@ describe("what the releases routes cost", () => {
         "POST /releases/:releaseId(\\d+)/assets/reserve",
         size,
         async () => {
-          const a = await call(stub, await onOwner(), "POST", "/releases/1/assets/reserve", {
-            name: "r.bin",
-            contentType: "application/octet-stream",
-            bytes: 5,
-          });
+          const a = await call(
+            stub,
+            await onOwner(),
+            "POST",
+            "/releases/1/assets/reserve",
+            {
+              name: "r.bin",
+              contentType: "application/octet-stream",
+              bytes: 5,
+            },
+          );
           r = a.body as Releases.AssetReserved;
           return a;
         },
@@ -1785,17 +1798,29 @@ describe("what the releases routes cost", () => {
       "POST /releases/assets/:assetId(\\d+)/complete",
       0,
       async () =>
-        call(stub, await forOwner(), "POST", "/releases/assets/" + String(reserved) + "/complete", {
-          bytes: 5,
-        }),
+        call(
+          stub,
+          await forOwner(),
+          "POST",
+          "/releases/assets/" + String(reserved) + "/complete",
+          {
+            bytes: 5,
+          },
+        ),
     );
     const aborted = (
       (
-        await call(stub, await onOwner(), "POST", "/releases/1/assets/reserve", {
-          name: "x.bin",
-          contentType: "application/octet-stream",
-          bytes: 5,
-        })
+        await call(
+          stub,
+          await onOwner(),
+          "POST",
+          "/releases/1/assets/reserve",
+          {
+            name: "x.bin",
+            contentType: "application/octet-stream",
+            bytes: 5,
+          },
+        )
       ).body as Releases.AssetReserved
     ).asset.assetId;
     await at(
@@ -1803,21 +1828,42 @@ describe("what the releases routes cost", () => {
       "POST /releases/assets/:assetId(\\d+)/abort",
       0,
       async () =>
-        call(stub, await forOwner(), "POST", "/releases/assets/" + String(aborted) + "/abort", {}),
+        call(
+          stub,
+          await forOwner(),
+          "POST",
+          "/releases/assets/" + String(aborted) + "/abort",
+          {},
+        ),
     );
     const body = new TextEncoder().encode("the end");
     let begun = 0;
-    await at("begin in parts", "POST /releases/:releaseId(\\d+)/assets/uploads", size + 1, async () => {
-      const a = await as(stub, OWNER, "POST", "/releases/1/assets/uploads", {
-        name: "big.bin",
-        contentType: "application/octet-stream",
-        bytes: body.length,
-      });
-      begun = (a.body as Releases.AssetBegun).asset.assetId;
-      return a;
-    });
-    await at("a part's place", "POST /releases/assets/:assetId(\\d+)/parts", 0, async () =>
-      call(stub, await onOwner(), "POST", "/releases/assets/" + String(begun) + "/parts", {}),
+    await at(
+      "begin in parts",
+      "POST /releases/:releaseId(\\d+)/assets/uploads",
+      size + 1,
+      async () => {
+        const a = await as(stub, OWNER, "POST", "/releases/1/assets/uploads", {
+          name: "big.bin",
+          contentType: "application/octet-stream",
+          bytes: body.length,
+        });
+        begun = (a.body as Releases.AssetBegun).asset.assetId;
+        return a;
+      },
+    );
+    await at(
+      "a part's place",
+      "POST /releases/assets/:assetId(\\d+)/parts",
+      0,
+      async () =>
+        call(
+          stub,
+          await onOwner(),
+          "POST",
+          "/releases/assets/" + String(begun) + "/parts",
+          {},
+        ),
     );
     const put = await service(
       OWNER,
@@ -1831,25 +1877,52 @@ describe("what the releases routes cost", () => {
       "POST /releases/assets/:assetId(\\d+)/parts/complete",
       0,
       () =>
-        as(stub, OWNER, "POST", "/releases/assets/" + String(begun) + "/parts/complete", {
-          parts: [part],
-        }),
+        as(
+          stub,
+          OWNER,
+          "POST",
+          "/releases/assets/" + String(begun) + "/parts/complete",
+          {
+            parts: [part],
+          },
+        ),
     );
-    await at("an asset edited", "PATCH /releases/assets/:assetId(\\d+)", 0, () =>
-      as(stub, OWNER, "PATCH", "/releases/assets/" + String(reserved), { label: "R" }),
+    await at(
+      "an asset edited",
+      "PATCH /releases/assets/:assetId(\\d+)",
+      0,
+      () =>
+        as(stub, OWNER, "PATCH", "/releases/assets/" + String(reserved), {
+          label: "R",
+        }),
     );
     await at(
       "a download",
       "POST /releases/assets/:assetId(\\d+)/download",
       0,
       async () =>
-        call(stub, await onOwner(), "POST", "/releases/assets/" + String(reserved) + "/download", {}),
+        call(
+          stub,
+          await onOwner(),
+          "POST",
+          "/releases/assets/" + String(reserved) + "/download",
+          {},
+        ),
     );
-    await at("an asset deleted", "DELETE /releases/assets/:assetId(\\d+)", 0, () =>
-      as(stub, OWNER, "DELETE", "/releases/assets/" + String(reserved)),
+    await at(
+      "an asset deleted",
+      "DELETE /releases/assets/:assetId(\\d+)",
+      0,
+      () => as(stub, OWNER, "DELETE", "/releases/assets/" + String(reserved)),
     );
-    await at("assets removed", "PATCH /releases/:releaseId(\\d+)", size + 1, () =>
-      as(stub, OWNER, "PATCH", "/releases/1", { removeAssets: assets.slice(0, 2) }),
+    await at(
+      "assets removed",
+      "PATCH /releases/:releaseId(\\d+)",
+      size + 1,
+      () =>
+        as(stub, OWNER, "PATCH", "/releases/1", {
+          removeAssets: assets.slice(0, 2),
+        }),
     );
     // The rest of its assets go with it: those uploaded, less the two removed, and big.bin.
     await at("a delete", "DELETE /releases/:releaseId(\\d+)", size - 1, () =>

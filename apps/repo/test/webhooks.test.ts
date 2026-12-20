@@ -2318,14 +2318,22 @@ describe("what the webhooks routes cost", () => {
       out.set(name, { route, items: 0, status, ...used });
     };
     const hook = "/webhooks/" + String(id);
-    await at("create", "POST /webhooks", async () =>
-      (await createHook(stub, { url: HOOK_URL, events: ["push"] })).status,
+    await at(
+      "create",
+      "POST /webhooks",
+      async () =>
+        (await createHook(stub, { url: HOOK_URL, events: ["push"] })).status,
     );
-    await at("change", "PATCH /webhooks/:webhook_id(\\d+)", async () =>
-      (await as(stub, OWNER, "PATCH", hook, { events: ["*"] })).status,
+    await at(
+      "change",
+      "PATCH /webhooks/:webhook_id(\\d+)",
+      async () =>
+        (await as(stub, OWNER, "PATCH", hook, { events: ["*"] })).status,
     );
-    await at("ping", "POST /webhooks/:webhook_id(\\d+)/pings", async () =>
-      (await as(stub, OWNER, "POST", hook + "/pings")).status,
+    await at(
+      "ping",
+      "POST /webhooks/:webhook_id(\\d+)/pings",
+      async () => (await as(stub, OWNER, "POST", hook + "/pings")).status,
     );
     await at("prepare", "POST /webhooks/:webhook_id(\\d+)/prepare", () =>
       consumer(stub, m, "/prepare", m),
@@ -2343,20 +2351,36 @@ describe("what the webhooks routes cost", () => {
             stub,
             OWNER,
             "POST",
-            hook + "/deliveries/" + String(num(field(newest, "deliveryId"))) + "/attempts",
+            hook +
+              "/deliveries/" +
+              String(num(field(newest, "deliveryId"))) +
+              "/attempts",
           )
         ).status,
     );
-    const fanout = await inObject(stub, async (instance: RepoDomain, state: DurableObjectState) => {
-      const context = instance.initContext(reads(env.directory));
-      if (context === undefined) throw new Error("not constructed");
-      return rowsIn(state.storage.sql, () =>
-        WebhooksOps.fanout({ context, claims: undefined, iss: undefined }, seq),
-      );
+    const fanout = await inObject(
+      stub,
+      async (instance: RepoDomain, state: DurableObjectState) => {
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("not constructed");
+        return rowsIn(state.storage.sql, () =>
+          WebhooksOps.fanout(
+            { context, claims: undefined, iss: undefined },
+            seq,
+          ),
+        );
+      },
+    );
+    out.set("fan-out", {
+      route: "message webhooks/fanout",
+      items: 0,
+      status: 200,
+      ...fanout,
     });
-    out.set("fan-out", { route: "message webhooks/fanout", items: 0, status: 200, ...fanout });
-    await at("delete", "DELETE /webhooks/:webhook_id(\\d+)", async () =>
-      (await as(stub, OWNER, "DELETE", hook)).status,
+    await at(
+      "delete",
+      "DELETE /webhooks/:webhook_id(\\d+)",
+      async () => (await as(stub, OWNER, "DELETE", hook)).status,
     );
     return out;
   }

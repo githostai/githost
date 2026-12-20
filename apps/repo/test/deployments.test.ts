@@ -710,7 +710,13 @@ describe("what the deployments routes cost", () => {
       { state: "success" },
     );
     const page = Math.min(size + 1, 100);
-    await at("a page", "GET /deployments", page, "GET", "/deployments?limit=100");
+    await at(
+      "a page",
+      "GET /deployments",
+      page,
+      "GET",
+      "/deployments?limit=100",
+    );
     await at(
       "a numbered page",
       "GET /deployments",
@@ -739,7 +745,13 @@ describe("what the deployments routes cost", () => {
       "GET",
       "/deployments/1/statuses?limit=100",
     );
-    await at("environments", "GET /environments", 1, "GET", "/environments?limit=100");
+    await at(
+      "environments",
+      "GET /environments",
+      1,
+      "GET",
+      "/environments?limit=100",
+    );
     await at(
       "an environment",
       "GET /environments/:name",
@@ -774,7 +786,9 @@ describe("what the deployments routes cost", () => {
       await as(stub, OWNER, "POST", "/deployments/2/statuses", {
         state: "in_progress",
       });
-    await as(stub, OWNER, "POST", "/deployments/2/statuses", { state: "inactive" });
+    await as(stub, OWNER, "POST", "/deployments/2/statuses", {
+      state: "inactive",
+    });
     await at(
       "a delete with many statuses",
       "DELETE /deployments/:deploymentId(\\d+)",
