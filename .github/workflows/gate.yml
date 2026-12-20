@@ -169,6 +169,20 @@ jobs:
       # from the registry otherwise: a new Container's store is empty, and --offline fails on it.
       - name: Install
         run: pnpm install --frozen-lockfile --prefer-offline
+      # The ui suite drives Google Chrome (tests/ui/run.ts: Playwright's `chrome` channel, at
+      # /opt/google/chrome), which GitHub's runners carry and githost's job image doesn't: without it
+      # every ui part fails at launch. Only the part that runs ui, and only where it's missing.
+      - name: Chrome
+        if: contains(format(',{0},', matrix.part), ',ui,')
+        run: |
+          if [ ! -x /opt/google/chrome/chrome ]; then
+            deb="$(mktemp -d)/chrome.deb"
+            curl -fsSLo "$deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$deb"
+            rm -f "$deb"
+          fi
+          /opt/google/chrome/chrome --version
       # The crates the lockfile names, which pnpm install's postinstall fetches only without
       # GITHOST_SKIP_PREBUILD: the build runs cargo --offline, so a crate added or upgraded since the
       # cached registry was saved failed every build ("attempting to make an HTTP request, but
