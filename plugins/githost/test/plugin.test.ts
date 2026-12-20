@@ -1983,9 +1983,10 @@ void describe("metering", () => {
     assert.equal(await resend(store, report, me, () => at), 0);
   });
 
-  void test("turns githost will never take (410, too late) are settled, and the log says what was lost", async () => {
+  void test("turns githost will never take (410 too late, 404 a pruned session) are settled, and the log says what was lost", async () => {
     const logs: string[] = [];
     let status = 410;
+    let type = "too-late";
     const $ = {
       ...bareHost(),
       clock: {
@@ -1996,7 +1997,7 @@ void describe("metering", () => {
         connect: async () => ({ isConnected: true }),
         call: async () => ({
           content: [{ type: "text", text: "too late" }],
-          structuredContent: { status, error: "too late", type: "too-late" },
+          structuredContent: { status, error: "refused", type },
           isError: true,
         }),
       },
@@ -2018,8 +2019,15 @@ void describe("metering", () => {
       logs[0] ?? "",
       /1 turns used in session s1 .* dropped uncounted/,
     );
-    // A refusal that can pass later still waits.
+    status = 404;
+    type = "no-session";
+    assert.equal(await reporter($)("s1", [turn]), undefined);
+    assert.equal(logs.length, 2);
+    // A refusal that can pass later still waits: another 404, or another agent's session.
+    type = "not-found";
+    await assert.rejects(reporter($)("s1", [turn]), Refused);
     status = 403;
+    type = "forbidden";
     await assert.rejects(reporter($)("s1", [turn]), Refused);
   });
 

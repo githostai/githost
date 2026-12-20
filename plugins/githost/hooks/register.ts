@@ -2879,28 +2879,34 @@ export interface On {
 
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
-  /** The HTTP status githost refused with, where its answer says. */
+  /** The HTTP status githost refused with, and its kind (`type`), where its answer says. */
   readonly status: number | undefined;
-  constructor(message: string, status?: number) {
+  readonly type: string | undefined;
+  constructor(message: string, status?: number, type?: string) {
     super(message);
     this.status = status;
+    this.type = type;
   }
 }
 
-/** githost's answer for what it will never take: a turn reported too long after its session ended. */
-const GONE = 410;
+/**
+ * A report githost will never take, whoever sends it and however often: its session ended too long
+ * ago (410 `too-late`), or githost no longer keeps it (404 `no-session`, pruned).
+ */
+const isGone = (e: Refused): boolean =>
+  e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 async function call($: Host, tool: string, args: Obj): Promise<unknown> {
   const r = await $.mcp.call(SERVER, tool, args);
   const text = r.content.find((c) => c.type === "text")?.text ?? "";
-  if (r.isError)
+  if (r.isError) {
+    const sc = isObj(r.structuredContent) ? r.structuredContent : {};
     throw new Refused(
       `${tool}: ${text}`,
-      isObj(r.structuredContent) &&
-        typeof r.structuredContent.status === "number"
-        ? r.structuredContent.status
-        : undefined,
+      typeof sc.status === "number" ? sc.status : undefined,
+      typeof sc.type === "string" ? sc.type : undefined,
     );
+  }
   // githost's tools answer with structured content, and the same JSON as
   // text, after a lead line when there is one.
   if (isObj(r.structuredContent)) return r.structuredContent;
@@ -2960,7 +2966,7 @@ export function deskPort(
 
 /**
  * How the meter reports: githost's `report_usage`, over the session's own connection. Turns githost
- * says it will never take (GONE: too long after their session ended) are settled, as nothing would
+ * says it will never take (isGone: too long after their session ended, or pruned) are settled, as nothing would
  * ever change that, and the log says what was lost.
  */
 export const reporter =
@@ -2974,7 +2980,7 @@ export const reporter =
         await callWithin($, ANSWER_MS, USAGE, { session, turns }),
       );
     } catch (error) {
-      if (!(error instanceof Refused) || error.status !== GONE) throw error;
+      if (!(error instanceof Refused) || !isGone(error)) throw error;
       $.ui.log(
         `githost: ${String(turns.length)} turns used in session ${session} (${turns[0]?.at ?? ""} to ${turns.at(-1)?.at ?? ""}) dropped uncounted, as githost will never take them: ${error.message}`,
       );
@@ -2993,9 +2999,10 @@ const UNCOUNTED = "uncounted/";
  */
 const UNSENT = "unsent/";
 /**
- * Kept this long after its process last wrote it at most: what githost never takes in a week, it
- * won't. githost keeps what it counted of each session at least this long past the session's end,
- * so a turn sent within it counts once.
+ * Kept this long after its process last wrote it at most. githost takes a session's turns for as
+ * long after its end (its `LATE_TURNS_MS`), unless it has pruned the session sooner; past either it
+ * answers that it never will (isGone), and the turns are dropped then. Counting once doesn't rest on
+ * this: githost counts a writer's turns once for as long as it keeps their session.
  */
 export const UNSENT_DAYS = 7;
 
