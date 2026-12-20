@@ -40,7 +40,7 @@ export interface RepoFacts {
   readonly visSeq: number;
   readonly public: boolean;
   readonly description?: string | undefined;
-  /** Sent only while public, like the description. */
+  /** Sent only while public, like the description; absent keeps what the row has (none clears them: `[]`). */
   readonly topics?: readonly string[] | undefined;
   readonly defaultBranch?: string | undefined;
   readonly pushedAt?: number | undefined;
@@ -145,7 +145,7 @@ function visibilityQuery(json: string): Query<{ id: number }[]> {
       " THEN repo_facts.entry END, " +
       "topics = CASE WHEN " +
       fill +
-      " THEN c.value->>15 WHEN " +
+      " THEN coalesce(c.value->>15, repo_facts.topics) WHEN " +
       pub +
       " THEN repo_facts.topics END, " +
       "pushed_at = CASE WHEN " +
@@ -167,7 +167,7 @@ function stateQuery(json: string): Query<{ id: number }[]> {
       "default_branch = CASE WHEN repo_facts.public = 1 THEN c.value->>10 END, " +
       "description_tokens = CASE WHEN repo_facts.public = 1 THEN c.value->>13 ELSE 0 END, " +
       "entry = CASE WHEN repo_facts.public = 1 THEN c.value->>14 END, " +
-      "topics = CASE WHEN repo_facts.public = 1 THEN c.value->>15 END " +
+      "topics = CASE WHEN repo_facts.public = 1 THEN coalesce(c.value->>15, repo_facts.topics) END " +
       "FROM json_each(?) c WHERE repo_facts.id = c.value->>0 AND repo_facts.state_v < c.value->>6 " +
       "RETURNING repo_facts.id",
     params: [json],

@@ -363,6 +363,40 @@ describe("topic:", () => {
       }),
     ]);
     assert.deepEqual(ids(await leafSearch(s.w.reads, q)), [32]);
+    // A state update that leaves the topics as they were writes no index rows, and one that
+    // carries none keeps them.
+    s.d1.db.exec(
+      "CREATE TEMP TABLE topic_writes (op TEXT); " +
+        "CREATE TEMP TRIGGER tw_i AFTER INSERT ON repo_topics BEGIN INSERT INTO topic_writes VALUES ('insert'); END; " +
+        "CREATE TEMP TRIGGER tw_d AFTER DELETE ON repo_topics BEGIN INSERT INTO topic_writes VALUES ('delete'); END;",
+    );
+    const topicWrites = (): number =>
+      (
+        s.d1.db.prepare("SELECT count(*) AS n FROM topic_writes").get() as {
+          n: number;
+        }
+      ).n;
+    await indexFacts(s.w, [
+      repo(33, "cranes", "a new rota", {
+        topics: ["booking"],
+        stateV: 5,
+        visSeq: 5,
+      }),
+    ]);
+    assert.equal(topicWrites(), 0);
+    await indexFacts(s.w, [
+      repo(33, "cranes", "a newer rota", { stateV: 6, visSeq: 6 }),
+    ]);
+    assert.deepEqual(
+      ids(
+        await leafSearch(
+          s.w.reads,
+          query("", { narrow: { topic: "booking" } }),
+        ),
+      ),
+      [33, 31],
+    );
+    assert.equal(topicWrites(), 0);
     // The private one never had a row.
     const rows = s.d1.db
       .prepare("SELECT topic, id FROM repo_topics ORDER BY id, topic")
