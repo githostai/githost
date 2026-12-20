@@ -374,6 +374,13 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
     of: /^Library\/(Application Support\/(CrashReporter|com\.apple|Knowledge|CallHistory|FileProvider)|Saved Application State|Preferences\/(com\.apple|ByHost)|Metadata|HTTPStorages|Biome|DuetExpertCenter|IntelligencePlatform|Trial|Suggestions|Daemon Containers|Containers|Group Containers|Caches\/(com\.apple|GeoServices|CloudKit|FamilyCircle)|Logs\/DiagnosticReports|Assistant|Keychains|Weather|Accounts|Calendars|Messages|Safari|Cookies|Photos|Mobile Documents|Shortcuts|studentd|StatusKit|Sharing|Autosave Information|LanguageModeling|News|Spelling|UnifiedAssetFramework|ContainerManager|Application Scripts|IdentityServices|PersonalizationPortrait)/,
   },
   {
+    // Each run on a Mac finds another of its services touching its own files, so they're named by
+    // where they live rather than one by one. What would be ours is still caught: a launch agent
+    // left behind, or anything that names githost or Claude Code.
+    why: "macOS's own, in the folders it keeps for whoever is signed in",
+    of: /^(?!Library\/LaunchAgents(\/|$))(?!.*(githost|claude|anthropic))(Library|Pictures|Movies|Music)\//i,
+  },
+  {
     why: "folders that were there, with something new in them",
     of: /^(Library|Library\/Caches|Library\/Logs|\.cache|\.local|\.local\/state|\.config)$/,
   },
