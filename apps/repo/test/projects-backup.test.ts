@@ -152,7 +152,7 @@ async function copyOf(id: number, then?: () => Promise<void>): Promise<Copy> {
       after = page.next;
     }
     expect([t.name, rows.length]).toEqual([t.name, t.rows]);
-    tables[t.name] = { columns: t.columns, rows, next: null };
+    tables[t.name] = { columns: t.columns, rows, next: null, people: [] };
   }
   await ok(P, token, "DELETE", `/export/${manifest.id}`);
   return { manifest, tables };
@@ -879,6 +879,7 @@ describe("a Project's backup", () => {
               r.filter((_, i) => kept.includes(charts.columns[i] ?? "")),
             ),
           next: null,
+          people: [],
         },
       },
     };

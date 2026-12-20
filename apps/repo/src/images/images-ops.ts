@@ -26,6 +26,7 @@ import * as ImagesActor from "./images-actor.ts";
 import * as ImagesSql from "./images-sql.ts";
 import type * as Images from "./images.ts";
 import {
+  MAX_DELETABLE,
   MAX_IMAGE_BYTES,
   MAX_UPLOADS_A_DAY,
   UPLOADS_WINDOW_MS,
@@ -279,4 +280,40 @@ async function deleteImage(
   });
 }
 
-export { reserveImage, completeImage, abortImage, downloadImage, deleteImage };
+/**
+ * `POST /images/deletable {ids}`: which of `ids` the caller may delete, so a page offers deleting
+ * only those: their own, or every one here for whoever may triage. None for a caller who can read
+ * but not comment; 404 for one who can't read the repository. Ids that aren't here, or are gone,
+ * aren't answered. At most MAX_DELETABLE ids (422 past it).
+ */
+async function deletableImages(
+  access: Repo.ContextAccess,
+  ids: readonly string[],
+): Promise<string[]> {
+  if (ids.length > MAX_DELETABLE)
+    invalid("at most " + String(MAX_DELETABLE) + " ids");
+  let acting: ReturnType<typeof actingOf>;
+  try {
+    acting = actingOf(
+      access,
+      await eitherOf(access, "issues:write", "pulls:write"),
+    );
+  } catch (error) {
+    if (isRefusal(error)) return [];
+    throw error;
+  }
+  return ImagesSql.selectPresent(
+    access.context.sql,
+    ids,
+    rank(acting.role) >= rank("triage") ? undefined : acting.actor.accountId,
+  );
+}
+
+export {
+  reserveImage,
+  completeImage,
+  abortImage,
+  downloadImage,
+  deleteImage,
+  deletableImages,
+};

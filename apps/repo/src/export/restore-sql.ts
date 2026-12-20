@@ -912,8 +912,12 @@ function adjust(
     case "auto_merge":
       return undefined;
     case "release_assets":
-    case "images":
       return get("state") === "uploading" ? undefined : out;
+    case "images":
+      // A gone image's bytes were deleted; its row only held a place under the uploader's cap.
+      return get("state") === "uploading" || (get("gone_at") ?? null) !== null
+        ? undefined
+        : out;
     case "ci_checks":
       if (get("kind") === "job" && unfinished()) {
         set("status", "completed");

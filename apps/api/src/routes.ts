@@ -4049,7 +4049,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and for `people` one directory read there. 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile.",
+      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and one directory read there: `people`'s logins, or those of the people the page's JSON names that `people` doesn't list (`people` in the page, at most 500). 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile.",
   },
   {
     aspect: "rest",

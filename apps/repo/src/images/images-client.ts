@@ -66,4 +66,24 @@ async function deleteImage(
   await callRepo(access, repoId, "DELETE", imagePath(imageId));
 }
 
-export { reserveImage, completeImage, abortImage, startDownload, deleteImage };
+/** `POST /images/deletable`: which of `ids` (at most 100) the caller may delete. */
+async function deletableImages(
+  access: CollabAccess,
+  repoId: number,
+  ids: readonly string[],
+): Promise<string[]> {
+  return (
+    await (
+      await callRepo(access, repoId, "POST", "/images/deletable", { ids })
+    ).json<{ ids: string[] }>()
+  ).ids;
+}
+
+export {
+  reserveImage,
+  completeImage,
+  abortImage,
+  startDownload,
+  deleteImage,
+  deletableImages,
+};

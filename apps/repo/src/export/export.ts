@@ -169,11 +169,17 @@ function isRepositoryManifest(m: ExportSnapshot): m is ExportManifest {
   return "repo" in m;
 }
 
-/** A page of a table: `next` is the `after` of the next page, or null at the end. */
+/**
+ * A page of a table: `next` is the `after` of the next page, or null at the end. `people` are those
+ * its rows' JSON names (restore-remap.ts's shapes) that the export's `people` doesn't list, as rows
+ * of `people` ([id, login], a login of null for one the directory no longer has): a backup adds them
+ * to it, so the restore resolves them by login and not to the ghost.
+ */
 interface ExportPage {
   readonly columns: readonly string[];
   readonly rows: readonly (readonly unknown[])[];
   readonly next: number | null;
+  readonly people: readonly (readonly [number, string | null])[];
 }
 
 /** A page of objects under a prefix, in the manifest's placeholder form. */
