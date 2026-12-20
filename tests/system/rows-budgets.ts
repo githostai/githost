@@ -209,7 +209,9 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent lowers one it made, and gets it back",
-      rows: { read: 160, written: 49 },
+      // Counted by cause, at its costliest run (2026-12-20): 162 R / 49 W, with what both accounts are
+      // told and the Tenants' delivery always counted, as for handing some on.
+      rows: { read: 195, written: 59 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,
