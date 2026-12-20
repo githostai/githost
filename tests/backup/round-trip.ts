@@ -68,6 +68,10 @@ interface AccountLine {
  */
 const DIFFERS = [
   /^repos\.upa\.hooks\.\d+\.active$/,
+  // Accounts by their ids here: a commit's chain, and the app a person signed in through, whose slug
+  // holds its person's id (github-shapes' appSlug). The accounts themselves are compared by login.
+  /\.provenance\.chain_ids\.\d+$/,
+  /\.performed_via_github_app\.slug$/,
   // A saved key comes back still sealed, and says so (program#364): restoredKeys checks it.
   /^repos\.upa\.keys\.[^.]+\.restored$/,
 ];
@@ -1252,9 +1256,13 @@ export async function exportRestoreCheck({
         );
 
     // Both instances' backups, as an operator compares them after a restore: the wiki that never was
-    // one is the only thing that isn't there.
+    // one isn't there, and the claimer is each instance's own.
     problems.push(
-      ...(await comparedWhole(o, all, work, [`${named}: not there`])),
+      ...(await comparedWhole(o, all, work, [
+        `${named}: not there`,
+        // Whoever claimed each instance: there already, with that instance's sign-in.
+        `${me.login}: identities differs`,
+      ])),
     );
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts

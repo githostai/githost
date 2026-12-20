@@ -59,7 +59,18 @@ const ITS_OWN: Readonly<Record<string, ReadonlySet<string>>> = {
     "visibility",
     "epoch",
     "state",
+    // Its wiki's repository and its parent's, by their ids here, and when the wiki last heard of it.
+    "wiki_of",
+    "wiki_id",
+    "wiki_synced",
+    // How often its row has changed here, and the bytes pushed here: a restore's own count from nothing.
+    "version",
+    "pushed_bytes",
   ]),
+  // How often a pull request's row has changed here: reading it stores what it computes, which counts.
+  pulls: new Set(["version"]),
+  // The repositories a status names, by their ids here: whether each is shown is the round trip's to read.
+  said: new Set(["names"]),
   // A segment's key starts with its repository's id.
   event_segments: new Set(["key"]),
 };

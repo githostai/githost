@@ -28,6 +28,7 @@ import {
   INTERFACE_OWN,
   localPath,
   type Contents,
+  type Grants,
   verifyExport,
 } from "./backup.ts";
 import { projectDir } from "./backup-projects.ts";
@@ -202,9 +203,18 @@ async function repository(
   if (whole.length > 0)
     return { differs: whole, rows: undefined, checked: false };
   const got = refsOf(there);
+  // The acceptance interface's own accounts are left out of a restore, and so out of what it grants.
   const grants = (dir: string): unknown => {
     const file = join(dir, "grants.json");
-    return existsSync(file) ? json(file) : null;
+    if (!existsSync(file)) return null;
+    const g = json(file) as Partial<Grants>;
+    return {
+      ...g,
+      collaborators: (g.collaborators ?? []).filter(
+        (c) => !interfaces(c.login),
+      ),
+      shutOut: (g.shutOut ?? []).filter((login) => !interfaces(login)),
+    };
   };
   const held = new Set(filesOf(there));
   const lost = filesOf(here).filter((sha256) => !held.has(sha256)).length;

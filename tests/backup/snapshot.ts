@@ -645,15 +645,20 @@ export function withoutItsId(repo: Rec): Rec {
   const walk = (v: unknown, key: string): unknown => {
     if (Array.isArray(v)) return v.map((x) => walk(x, key));
     if (isRec(v)) {
-      const named = typeof v.login === "string" || typeof v.slug === "string";
+      // An account, a team or a repository: known by its login, slug or name, never its id here.
+      const named =
+        typeof v.login === "string" ||
+        typeof v.slug === "string" ||
+        typeof v.full_name === "string";
       return Object.fromEntries(
         Object.entries(v)
           .filter(([k]) => !(named && (k === "id" || k === "node_id")))
           .map(([k, x]) => [k, walk(x, k)]),
       );
     }
+    // Where a repository is named by its id alone. Another field may hold the same number for itself.
     if (typeof v === "number")
-      return v === repoId && /(^|_)id$/.test(key)
+      return v === repoId && /(^|_)repository_id$/.test(key)
         ? "<repository>"
         : (paired(v) ?? v);
     if (typeof v === "string")
@@ -720,7 +725,9 @@ export function compare(
         }
       } else {
         if (b.length < a.length)
-          out.push(`${path}: had ${a.length} elements, now ${b.length}`);
+          out.push(
+            `${path}: had ${a.length} elements, now ${b.length}: ${show(a)} → ${show(b)}`,
+          );
         a.forEach((x, i) => i < b.length && walk(x, b[i], `${path}.${i}`));
       }
       return;

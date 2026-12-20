@@ -14,7 +14,7 @@ const issue = (repoId: number, number: number, title: string) => ({
 
 /** One repository with two issues and two labels, as an instance that calls it `repoId` answers. */
 const repository = (repoId: number) => ({
-  v3: { id: repoId, name: "r" },
+  v3: { id: repoId, name: "r", full_name: "o/r" },
   issues: [issue(repoId, 1, "One"), issue(repoId, 2, "Two")],
   labels: [
     { id: 1, name: "bug" },
