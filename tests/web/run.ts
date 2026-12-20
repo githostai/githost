@@ -1066,21 +1066,14 @@ jobs:
       expect(pv.length === 0, pv.join("\n    "));
       const r = await b.get("/features");
       expect(r.status === 200, `got ${r.status} ${r.location ?? ""}`);
-      // Every line is a link into the docs, but what nobody can do yet and has no page.
+      // Every line is a link into the docs.
       const { FEATURES } = await import("../../apps/web/src/lib/features.ts");
       const lines = FEATURES.flatMap((s) => s.lines);
-      const linked = lines.filter((l) => l.docs !== undefined).length;
+      const linked = lines.length;
       const links = r.html.match(/<li[^>]*><a href="\/docs\/[^"]*"/g) ?? [];
       expect(
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
-      );
-      const soon = (
-        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
-      ).length;
-      expect(
-        soon === lines.filter((l) => l.soon).length,
-        `${soon} lines say Soon`,
       );
       // Each docs page a line opens is there.
       for (const href of new Set(

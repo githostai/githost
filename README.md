@@ -72,7 +72,6 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 
 - [GitHub Actions workflows](docs/using/ci.md), from the same files, with JavaScript and composite actions from github.com.
 - Live logs, artifacts and caches, and [rules](docs/using/access.md#protect-a-branch) that hold a merge until the checks pass.
-- **Soon:** workflows on computers of your own.
 
 **Set rules that hold**
 
