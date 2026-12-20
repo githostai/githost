@@ -6985,6 +6985,44 @@ describe("archived refs", () => {
     }
   });
 
+  it("takes a wiki, owner/name.wiki, as it takes a repository: the wiki's own object is asked", async () => {
+    const name = "refs/archive/heads/scratch/20261216T200000Z-7";
+    const calls = [
+      ["archived_refs", {}, "GET /refs/kept?limit=30"],
+      [
+        "remove_archived",
+        { archive: name },
+        "DELETE /refs/kept/7?name=" + encodeURIComponent(name),
+      ],
+    ] as const;
+    for (const [tool, args, asked] of calls) {
+      const w = fakeWorld({
+        repos: [{ id: 503, owner_id: 101, name: "kiosk.wiki" }],
+        repo: (s) =>
+          s.method === "DELETE"
+            ? {
+                status: 202,
+                body: { removed: 1 } satisfies Refs.KeptRemoved,
+              }
+            : {
+                status: 200,
+                body: {
+                  items: [kept(7)],
+                  next: null,
+                } satisfies Repo.Page<Refs.KeptVal>,
+              },
+      });
+      const r = await callTool(w, w.accounts.agent.token, tool, {
+        repo: "mona/kiosk.wiki",
+        ...args,
+      });
+      expect(at(r.body, "result", "isError") === true).toBe(false);
+      expect(repoWork(w).map((s) => [s.name, s.method + " " + s.path])).toEqual(
+        [["r503", asked]],
+      );
+    }
+  });
+
   it("refuses a name that isn't a kept tip's before sending", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const r = await callTool(w, w.accounts.agent.token, "remove_archived", {
