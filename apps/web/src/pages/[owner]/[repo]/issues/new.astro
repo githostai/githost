@@ -145,6 +145,6 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
   .narrow-form { max-width: 48rem; }
   .triage { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-4); }
   /* The island's hint, under the title; empty (and taking no room) when there's nothing like it. */
-  .field :global(.similar-h) { margin: var(--space-1) 0 0; }
-  .field :global(.similar-list) { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+  .field :global(.similar-h) { margin: var(--space-1) 0 0; } /* global: an island's markup, which carries no scope (SimilarIssues) */
+  .field :global(.similar-list) { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); } /* global: an island's markup, which carries no scope (SimilarIssues) */
 </style>

@@ -377,7 +377,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
             <MergeBox repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
-            {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
+            {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
           </div>
         </div>
         {me && <div class="gutter-item">
@@ -478,23 +478,19 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   /* A draft is no fault: the header's own Draft mark, ink on the neutral ground, not a warning's fill. */
   .station-icon.tone-draft { background: var(--bg-neutral); color: var(--fg-default); }
   .station-card { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
-  .station-card :global(> *) { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-  .station-card :global(> * + *) { border-top: 1px solid var(--border-muted); }
+  .station-card :global(> *) { border: 0; border-radius: 0; box-shadow: none; background: transparent; } /* global: reaches into MergeBox and ChecksSummary, to drop their own frames inside the station's card; waits for a variant (#392) */
+  .station-card :global(> * + *) { border-top: 1px solid var(--border-muted); } /* global: reaches into MergeBox and ChecksSummary, to drop their own frames inside the station's card; waits for a variant (#392) */
   .station-card { border-color: color-mix(in oklab, var(--station-tone, var(--fg-attention)) 30%, var(--border-default)); }
   /* The edge takes the panel's verdict: green when ready, red when blocked, violet once merged. */
-  .station-card:has(:global(.mb-ok)) { --station-tone: var(--fg-success); }
-  .station-card:has(:global(.mb-bad)), .station-card:has(:global(.merge-box.closed)) { --station-tone: var(--fg-danger); }
-  .station-card:has(:global(.merge-box.merged)) { --station-tone: var(--fg-done); }
+  .station-card:has(:global(.mb-ok)) { --station-tone: var(--fg-success); } /* global: reads MergeBox's state to tint the station's card (only reads it: draws nothing inside) */
+  .station-card:has(:global(.mb-bad)), .station-card:has(:global(.merge-box.closed)) { --station-tone: var(--fg-danger); } /* global: reads MergeBox's state to tint the station's card (only reads it: draws nothing inside) */
+  .station-card:has(:global(.merge-box.merged)) { --station-tone: var(--fg-done); } /* global: reads MergeBox's state to tint the station's card (only reads it: draws nothing inside) */
   /* Checks inside the station read as more of its requirements: an icon and a word, no pills. */
-  .station-card :global(.checks .state-sm) { background: none; border: 0; padding: 0; min-height: 0; font-size: var(--text-meta); }
-  .station-card :global(.checks-roll .state-sm) { display: none; }
   @media (max-width: 47.99rem) {
     .gutter-item > .station-icon { display: none; }
   }
   .ds-row { display: flex; align-items: baseline; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--fw-medium); }
-  .ds-row > :global(.ds-bar) { align-self: center; } /* a box among words: centered on them */
-  .ds-row :global(.adds) { color: var(--fg-success); }
-  .ds-row :global(.dels) { color: var(--fg-danger); }
+  .ds-row > :global(.ds-bar) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a bar centered on its words) */
   .ds-bar { display: inline-flex; gap: 2px; margin-left: auto; }
   .ds-b { width: 9px; height: 9px; border-radius: 2px; /* spacing: a data mark (a diff-stat block), not a corner */ background: var(--bg-neutral); }
   .ds-add.ds-b, .ds-b.ds-add { background: var(--bg-success-emphasis); }
