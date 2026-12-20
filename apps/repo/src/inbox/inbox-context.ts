@@ -8,7 +8,7 @@ import type {
   SqlStorage,
 } from "@cloudflare/workers-types";
 import type { Env } from "../cloudflare.ts";
-import type { StandIn } from "@githost/directory/read";
+import type { Reads, StandIn } from "@githost/directory/read";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Timeline from "../tenant/timeline/timeline.ts";
@@ -55,8 +55,14 @@ interface WakePort {
 
 /** The Tenant reads the Inbox makes, one subrequest each. */
 interface InboxTenantPort {
-  /** The directory: the Tenant each of these repositories is in, at most 100; one it hasn't is left out. */
-  ofRepos(repoIds: readonly number[]): Promise<ReadonlyMap<number, number>>;
+  /**
+   * The directory, through `r` (the unit of work's Reads): the Tenant each of these repositories is
+   * in, at most 100; one it hasn't is left out.
+   */
+  ofRepos(
+    r: Reads,
+    repoIds: readonly number[],
+  ): Promise<ReadonlyMap<number, number>>;
   /** An agent's grant and its version at its home Tenant; 403 `no-grant` when the home holds none (fail closed). */
   grant(homeId: number, accountId: number): Promise<Reach.GrantAnswer>;
   /**
@@ -73,10 +79,13 @@ interface InboxTenantPort {
 
 /** Who stands in for a retired agent, and their Inbox: one subrequest each. */
 interface HeirPort {
-  /** The directory's answer (standIns): the nearest active ancestor, or the person above; or null. */
-  of(accountId: number): Promise<StandIn | null>;
-  /** Who sent a message, as the directory says where they stand now; null when they're gone. */
-  sender(accountId: number): Promise<Inbox.Sender | null>;
+  /**
+   * The directory's answer through `r` (standIns): the nearest active ancestor, or the person above;
+   * or null.
+   */
+  of(r: Reads, accountId: number): Promise<StandIn | null>;
+  /** Who sent a message, as the directory (through `r`) says where they stand now; null when they're gone. */
+  sender(r: Reads, accountId: number): Promise<Inbox.Sender | null>;
   deliver(accountId: number, body: Inbox.ForwardedDeliveries): Promise<void>;
   message(
     accountId: number,
@@ -86,8 +95,11 @@ interface HeirPort {
 
 /** For a message sent while its sender's other acts are refused (held-ops.ts): one subrequest each. */
 interface HeldPort {
-  /** The directory: whether `recipient` answers for the live agent `agent` (its owner, or up its chain). */
-  answersFor(agent: number, recipient: number): Promise<boolean>;
+  /**
+   * The directory, through `r`: whether `recipient` answers for the live agent `agent` (its owner, or
+   * up its chain).
+   */
+  answersFor(r: Reads, agent: number, recipient: number): Promise<boolean>;
   /** `POST /held` at the agent's own Inbox: one more held send this hour, or HttpError 429. */
   take(agent: number): Promise<void>;
 }
@@ -101,7 +113,10 @@ interface InboxRepoPort {
   ): Promise<void>;
 }
 
-/** What the Inbox reaches outside its storage. The Worker wires the real ones; tests give fakes. */
+/**
+ * What the Inbox reaches outside its storage. The Worker wires the real ones; tests give fakes. Kept
+ * past a unit of work, so it holds no Reads: a method that reads the directory takes the unit's.
+ */
 interface InboxPorts {
   /** The clock every time the Domain writes comes from. */
   readonly now: () => number;
@@ -113,8 +128,11 @@ interface InboxPorts {
   readonly repo: InboxRepoPort;
 }
 
-/** The Domain's state for one invocation: what every aspect's ops read and write. */
-interface InboxContext {
+/**
+ * What the Domain keeps between units of work: what every aspect's ops read and write. Never a
+ * directory Reads, which would carry one unit's session into the next.
+ */
+interface InboxKept {
   readonly env: Env;
   readonly state: DurableObjectState;
   readonly storage: DurableObjectStorage;
@@ -125,23 +143,32 @@ interface InboxContext {
    * The chain and scope the agent last called with, as written (chain-sql.ts hear, hearScope), in
    * memory only: a call that brings the same writes nothing and reads nothing for them.
    */
-  chainHeard?: string;
+  chainHeard?: string | undefined;
   /** Set while a queue message runs (lib/queue.ts). */
   activeStream: AbortController | undefined;
   /**
    * When this object's last open channel last closed, in memory only (docs/contributing/events.md: presence is
    * never a row). Undefined after an eviction, which takes longer idle than a long-poll's gap.
    */
-  channelClosedAt?: number;
+  channelClosedAt?: number | undefined;
   /**
    * How many times running the judgment has found the agent still listening and judged "gone" again
    * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
    */
-  goneChecks?: number;
+  goneChecks?: number | undefined;
   /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
-  handed?: readonly Handed.Line[];
+  handed?: readonly Handed.Line[] | undefined;
   /** Reassigned on every init, so a test's fakes reach a cached context. */
   ports: InboxPorts;
+}
+
+/**
+ * One unit of work's context (a fetch, an actor-queue message, a channel's close): the kept state,
+ * and the unit's one directory Reads (packages/directory d1.ts), made as it starts and never kept
+ * past it.
+ */
+interface InboxContext extends InboxKept {
+  readonly directory: Reads;
 }
 
 /** A Context and the claims the request carried (undefined: anonymous, or queued work). */
@@ -157,6 +184,7 @@ export type {
   HeldPort,
   InboxRepoPort,
   InboxContext as Context,
+  InboxKept as Kept,
   InboxContextAccess as ContextAccess,
   InboxPorts as Ports,
   InboxTenantPort as TenantPort,

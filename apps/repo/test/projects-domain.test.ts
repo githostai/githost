@@ -18,6 +18,7 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
+import { OBJECT_ROWS } from "../src/routes.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
@@ -25,6 +26,18 @@ import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { declared, rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
+
+/** An item archived or restored, its burn-up tree written: what the ops around setArchived do. */
+function archiveOne(
+  sql: DurableObjectState["storage"]["sql"],
+  itemId: number,
+  archivedAt: number | null,
+  at: number,
+): void {
+  const tree: ProjectsSql.TreeChange[] = [];
+  ProjectsSql.setArchived(sql, itemId, archivedAt, at, tree);
+  ProjectsSql.addToTree(sql, tree);
+}
 
 const OWNER = 4801;
 const MEMBER = 4802;
@@ -2174,6 +2187,69 @@ describe("its fields and items", () => {
     ).toBe(true);
   });
 
+  it("counts an iteration offset past the kept window among every iteration (#501)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Offset sprints");
+    const P = projectOf(p.id);
+    // Week 11 is active; the window keeps Weeks 8 to 10 of those completed.
+    const week = await weekly(P, owner, 10, 4);
+    const stored = await runInDurableObject(
+      P,
+      (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ iteration_id: string; title: string }>(
+            "SELECT iteration_id, title FROM field_iterations WHERE field_id = ? AND title IN ('Week 3', 'Week 6')",
+            week.fieldId,
+          )
+          .toArray(),
+    );
+    const idOf = (title: string): string =>
+      stored.find((r) => r.title === title)?.iteration_id ?? "";
+    const made: Record<string, number> = {};
+    for (const title of ["Week 3", "Week 6"]) {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
+      );
+      await ok(
+        call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+          values: [
+            { fieldId: week.fieldId, value: { iterationId: idOf(title) } },
+          ],
+        }),
+      );
+      made[title] = item.itemId;
+    }
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      ProjectsSql.forget(state.storage.sql);
+    });
+    const found = async (filter: string): Promise<number[]> => {
+      const { view } = await ok(
+        call<Projects.FramedView>(P, owner, "POST", "/views", {
+          name: filter,
+          layout: "table",
+          filter,
+        }),
+      );
+      const { page } = await ok(
+        call<Projects.FramedViewItems>(
+          P,
+          owner,
+          "GET",
+          "/views/" + String(view.number) + "/items",
+        ),
+      );
+      return page.rows.map((r) => r.itemId);
+    };
+    // Only the items' weeks and the window are in hand: counted among them, -5 would be Week 3.
+    expect(await found("week:@current-5")).toEqual([made["Week 6"]]);
+    expect(await found("week:@current-8")).toEqual([made["Week 3"]]);
+    expect(await found("week:@current-7..@current-5")).toEqual([
+      made["Week 6"],
+    ]);
+    expect(await found("week:<@current-6")).toEqual([made["Week 3"]]);
+    expect(await found("week:@current-12")).toEqual([]);
+  });
+
   it("keeps the iterations a patch couldn't see, and items still name theirs", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Kept sprints");
@@ -4076,7 +4152,7 @@ describe("its items follow their issues", () => {
               { kind: "iteration", text: it },
               i,
             );
-          if (i % 7 === 6) ProjectsSql.setArchived(sql, id, i, i);
+          if (i % 7 === 6) archiveOne(sql, id, i, i);
         });
         // Some moved, so the order isn't the ids'.
         const all = ProjectsSql.selectLiveItems(sql).map((i) => i.itemId);
@@ -4523,7 +4599,7 @@ describe("its items follow their issues", () => {
           { kind: "text", text: "n" + String(i) },
           i,
         );
-        if (i >= open) ProjectsSql.setArchived(sql, id, i, i);
+        if (i >= open) archiveOne(sql, id, i, i);
       });
     });
     let count = 0;
@@ -4788,6 +4864,199 @@ describe("its items follow their issues", () => {
         word: "commented",
       },
     ]);
+  });
+
+  it("runs GitHub's review, linked pull request and sub-issue workflows as they happen (#504, #505, #506)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "More workflows");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const told = async (): Promise<void> => {
+      const waiting = (): Promise<number> =>
+        runInDurableObject(
+          R,
+          (_o, state: DurableObjectState) =>
+            state.storage.sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM actor_queue WHERE type IN ('project-items/facts', 'project-items/offer')",
+              )
+              .one().n,
+        );
+      for (let i = 0; i < 6 && (await waiting()) > 0; i++)
+        await runDurableObjectAlarm(R);
+      expect(await waiting()).toBe(0);
+    };
+    const invited = await ok(
+      call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
+        kind: "repo",
+        repoId: repo.id,
+        inviteeId: MEMBER,
+        role: "write",
+      }),
+    );
+    const invite = String(Reflect.get(Object(invited), "inviteId"));
+    await ok(
+      call(
+        tenantOf(OWNER),
+        await sealOf(MEMBER),
+        "POST",
+        "/reach/invitations/" + invite + "/accept",
+      ),
+    );
+    const openIssue = async (title: string): Promise<number> =>
+      (
+        await ok(
+          call<{ number: number }>(R, owner, "POST", "/issues", {
+            title,
+            body: "",
+          }),
+        )
+      ).number;
+    const openPull = async (title: string, body: string): Promise<number> =>
+      (
+        await ok(
+          call<Pulls.Stored>(R, owner, "POST", "/pulls", {
+            title,
+            body,
+            head: { ref: title, oid: "b".repeat(40), repoId: repo.id },
+            base: { ref: "main", oid: "a".repeat(40), repoId: repo.id },
+          }),
+        )
+      ).issue.number;
+    const add = async (number: number): Promise<number> =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        )
+      ).item.itemId;
+    const { fields, workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id ?? "";
+    const statusOf = async (itemId: number) => {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "GET", "/items/" + String(itemId)),
+      );
+      const v = item.values.find((x) => x.fieldId === status?.fieldId);
+      return v?.kind === "option" ? v.optionId : null;
+    };
+    const flow = (kind: Projects.WorkflowKind) =>
+      workflows.find((w) => w.kind === kind) ?? { number: 0 };
+    // GitHub's: all four off until someone turns them on; the sub-issues one sets no Status.
+    expect(
+      workflows
+        .filter((w) => w.number >= 6)
+        .map((w) => [w.kind, w.enabled, w.optionId]),
+    ).toEqual([
+      ["code_review_approved", false, option("In Progress")],
+      ["code_changes_requested", false, option("In Progress")],
+      ["pull_request_linked", false, option("In Progress")],
+      ["sub_issues_added", false, null],
+    ]);
+    const turn = (kind: Projects.WorkflowKind, patch: object) =>
+      ok(
+        call(P, owner, "PATCH", "/workflows/" + String(flow(kind).number), {
+          enabled: true,
+          optionId: null,
+          ...patch,
+        }),
+      );
+    const refused = await call(
+      P,
+      owner,
+      "PATCH",
+      "/workflows/" + String(flow("sub_issues_added").number),
+      { enabled: true, optionId: option("Done") },
+    );
+    expect(refused.status).toBe(422);
+
+    // Off, a sub-issue of an item isn't added.
+    const plan = await openIssue("Plan the harbor");
+    const planItem = await add(plan);
+    const early = await openIssue("Measure the pier");
+    await ok(
+      call(R, owner, "POST", "/issues/" + String(plan) + "/sub_issues", {
+        sub_issue_id: early,
+      }),
+    );
+    await told();
+    const itemNumbers = async () =>
+      (
+        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items?first=50"))
+      ).page.rows.flatMap((i) => {
+        const f = Projects.contentFacts(i.content);
+        return f === undefined ? [] : [f.number];
+      });
+    expect(await itemNumbers()).not.toContain(early);
+
+    await turn("pull_request_linked", {});
+    await turn("code_changes_requested", { optionId: option("Todo") });
+    await turn("code_review_approved", { optionId: option("Done") });
+    await turn("sub_issues_added", {});
+
+    // A pull request names the issue: the issue's item moves to In Progress.
+    await openPull("harbor", "Fixes #" + String(plan));
+    await told();
+    expect(await statusOf(planItem)).toBe(option("In Progress"));
+
+    // Changes asked for, then approved: the pull's item follows each verdict.
+    const pull = await openPull("pier", "");
+    const pullItem = await add(pull);
+    const reviews = "/pulls/" + String(pull) + "/reviews";
+    await ok(
+      call(R, await sealOf(MEMBER), "POST", reviews, {
+        event: "REQUEST_CHANGES",
+        body: "The units are off",
+      }),
+    );
+    await told();
+    expect(await statusOf(pullItem)).toBe(option("Todo"));
+    await ok(
+      call(R, await sealOf(MEMBER), "POST", reviews, { event: "APPROVE" }),
+    );
+    await told();
+    expect(await statusOf(pullItem)).toBe(option("Done"));
+    // A comment is no verdict: moved back by hand, it stays.
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(pullItem), {
+        values: [
+          { fieldId: status?.fieldId, value: { optionId: option("Todo") } },
+        ],
+      }),
+    );
+    await ok(
+      call(R, owner, "POST", reviews, { event: "COMMENT", body: "Thanks" }),
+    );
+    await told();
+    expect(await statusOf(pullItem)).toBe(option("Todo"));
+
+    // On, a new sub-issue of an item is added, as whoever turned it on; one of an issue elsewhere isn't.
+    const child = await openIssue("Paint the pier");
+    await ok(
+      call(R, owner, "POST", "/issues/" + String(plan) + "/sub_issues", {
+        sub_issue_id: child,
+      }),
+    );
+    const loose = await openIssue("Not in the Project");
+    const stray = await openIssue("Its sub-issue");
+    await ok(
+      call(R, owner, "POST", "/issues/" + String(loose) + "/sub_issues", {
+        sub_issue_id: stray,
+      }),
+    );
+    await told();
+    const numbers = await itemNumbers();
+    expect(numbers).toContain(child);
+    expect(numbers).not.toContain(stray);
+    expect(numbers).not.toContain(early);
   });
 
   it("keeps no copy of an issue's text: asked for it, it says what the issue says now, to who can read it", async () => {
@@ -5069,8 +5338,11 @@ describe("its items follow their issues", () => {
 
     // Spread over days: all added ten days ago, A completed five days ago, B not planned two.
     const DAY = 86_400_000;
+    // Seeded, the past is from before the log (migration 0026): the walk reads it.
     await runInDurableObject(P, (_o, state: DurableObjectState) => {
       const sql = state.storage.sql;
+      sql.exec("DELETE FROM state_log");
+      sql.exec("UPDATE item_states SET logged = 0");
       sql.exec(
         "UPDATE item_states SET at = at - ? WHERE was IS NULL",
         10 * DAY,
@@ -5203,7 +5475,9 @@ describe("its items follow their issues", () => {
     const history = (times: number) =>
       runInDurableObject(P, (_o, state: DurableObjectState) => {
         const sql = state.storage.sql;
+        // All from before the log (migration 0026), as a Project's history from before it is.
         sql.exec("DELETE FROM item_states");
+        sql.exec("DELETE FROM state_log");
         for (const id of [busy, quiet])
           sql.exec(
             "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, 'open', NULL)",
@@ -5227,6 +5501,8 @@ describe("its items follow their issues", () => {
     await history(Projects.MAX_STATE_ROWS + 1000);
     // The oldest of the changes read: 1,000 after the first.
     const oldest = added + 1001 * 600_000;
+    // Nothing logged: counting every item is cut as short, so nothing says otherwise.
+    expect((await read("range=max&filter=Quiet")).wholeWithout).toBe(false);
     for (const query of [
       "range=max",
       asked,
@@ -5261,6 +5537,261 @@ describe("its items follow their issues", () => {
     });
     const bare = await read("range=max");
     expect([bare.cut, bare.from]).toEqual([null, added]);
+  });
+
+  it("draws every day of a burn-up from the log, past the changes the walk reads, with archived and deleted items out of every day", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Logged");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const { number } = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "First",
+        body: "",
+      }),
+    );
+    await ok(
+      call(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const start = now - 150 * DAY;
+    // A history of adds, closes, reopens, archives, restores and deletes, some in the same millisecond:
+    // the first 400 changes from before the log, then more than the walk reads, logged.
+    const truth = await runInDurableObject(
+      P,
+      (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const [first] = ProjectsSql.selectLiveItems(sql);
+        if (first === undefined || first.content.type !== "Issue")
+          throw new Error("no issue");
+        const facts = first.content.facts;
+        let seed = 483;
+        const rnd = (n: number) => {
+          seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+          return Math.floor((seed / 2_147_483_648) * n);
+        };
+        // The issue added through the API is only a template: its add is logged today, and the log's
+        // times only grow, so it goes, and the log with it, before a history from the past is made.
+        ProjectsSql.deleteItem(sql, first.itemId);
+        sql.exec("DELETE FROM state_log");
+        sql.exec("DELETE FROM removed_tree");
+        const items = new Map<
+          number,
+          { facts: Projects.ContentFacts; archived: boolean }
+        >();
+        let at = start;
+        let k = 0;
+        const add = () => {
+          k += 1;
+          const f = {
+            ...facts,
+            number: 10_000 + k,
+            title: "Item " + String(k),
+          };
+          const id = ProjectsSql.insertItem(
+            sql,
+            ProjectsSql.takeItemId(sql),
+            { type: "Issue", facts: f },
+            first.creator,
+            at,
+          );
+          items.set(id, { facts: f, archived: false });
+        };
+        for (let i = 0; i < 30; i += 1) add();
+        const changes = (n: number) => {
+          for (let c = 0; c < n; c += 1) {
+            at += rnd(4) === 0 ? 0 : 1 + rnd(30 * 60_000);
+            const ids = [...items.keys()];
+            const id = ids[rnd(ids.length)] ?? 0;
+            const item = items.get(id);
+            if (item === undefined) continue;
+            const roll = rnd(100);
+            if (roll < 4) add();
+            else if (roll < 9) {
+              archiveOne(sql, id, item.archived ? null : at, at);
+              item.archived = !item.archived;
+            } else if (roll < 10 && ids.length > 5) {
+              ProjectsSql.deleteItem(sql, id);
+              items.delete(id);
+            } else {
+              const reason = ["completed", "not_planned"][rnd(2)] ?? null;
+              const f: Projects.ContentFacts =
+                item.facts.state === "open"
+                  ? { ...item.facts, state: "closed", stateReason: reason }
+                  : { ...item.facts, state: "open", stateReason: null };
+              ProjectsSql.setFacts(sql, id, f, at);
+              item.facts = f;
+            }
+          }
+        };
+        changes(400);
+        sql.exec("DELETE FROM state_log");
+        sql.exec("DELETE FROM removed_tree");
+        sql.exec("UPDATE item_states SET logged = 0");
+        at += DAY;
+        changes(Projects.MAX_STATE_ROWS + 2_000);
+        expect(at).toBeLessThan(now);
+        // What each state held at a time, from every change kept of the items counted now.
+        const live = new Set(
+          sql
+            .exec<{ item_id: number }>(
+              "SELECT item_id FROM items WHERE archived_at IS NULL",
+            )
+            .toArray()
+            .map((r) => r.item_id),
+        );
+        const rows = sql
+          .exec<{ item_id: number; at: number; state: Projects.ItemState }>(
+            "SELECT item_id, at, state FROM item_states ORDER BY at",
+          )
+          .toArray()
+          .filter((r) => live.has(r.item_id));
+        return {
+          logged: sql
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM item_states WHERE logged = 1",
+            )
+            .one().n,
+          rows,
+        };
+      },
+    );
+    expect(truth.logged).toBeGreaterThan(Projects.MAX_STATE_ROWS);
+    const expected = (t: number) => {
+      const held = new Map<number, Projects.ItemState>();
+      for (const r of truth.rows) if (r.at <= t) held.set(r.item_id, r.state);
+      const c = { open: 0, completed: 0, notPlanned: 0, closed: 0 };
+      for (const s of held.values())
+        c[s === "not_planned" ? "notPlanned" : s] += 1;
+      return { at: t, ...c };
+    };
+    const read = (query: string) =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup?" + query));
+    for (const query of [
+      "range=max",
+      "range=custom&from=" + String(start - DAY) + "&to=" + String(now),
+      "range=1m",
+      "range=3m",
+    ]) {
+      const chart = await read(query);
+      expect([query, chart.cut]).toEqual([query, null]);
+      expect(chart.points.length).toBeGreaterThan(20);
+      expect(chart.points).toEqual(chart.points.map((pt) => expected(pt.at)));
+    }
+    // A filter takes the walk, which reads too few of the changes: cut short, and said so, with
+    // whether counting every item would show every day (it would: 400 changes from before the log).
+    const filtered = await read("range=max&filter=is%3Aissue");
+    expect([filtered.cut === null, filtered.wholeWithout]).toEqual([
+      false,
+      true,
+    ]);
+    expect((await read("range=max")).wholeWithout).toBe(false);
+
+    // Within what the route declares.
+    const used = await rowsOf(P, () => read("range=max"));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/insights/burnup").read,
+    );
+    expect(used.written).toBe(0);
+  });
+
+  it("archives in bulk within what's declared, the burn-up's tree written once for all of them", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Bulk");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    const { number } = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "Template",
+        body: "",
+      }),
+    );
+    await ok(
+      call(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    const DAY = 86_400_000;
+    const now = Date.now();
+    // 600 issues over the last 30 days, each added, closed and opened again: three logged changes.
+    const ids = await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      const [first] = ProjectsSql.selectLiveItems(sql);
+      if (first === undefined || first.content.type !== "Issue")
+        throw new Error("no issue");
+      const facts = first.content.facts;
+      ProjectsSql.deleteItem(sql, first.itemId);
+      sql.exec("DELETE FROM state_log");
+      sql.exec("DELETE FROM removed_tree");
+      const made: number[] = [];
+      for (let k = 0; k < 600; k += 1) {
+        const at = now - 30 * DAY + k * 4_000_000;
+        const f = { ...facts, number: 20_000 + k, title: "Bulk " + String(k) };
+        const id = ProjectsSql.insertItem(
+          sql,
+          ProjectsSql.takeItemId(sql),
+          { type: "Issue", facts: f },
+          first.creator,
+          at,
+        );
+        ProjectsSql.setFacts(
+          sql,
+          id,
+          { ...f, state: "closed", stateReason: "completed" },
+          at + 60_000,
+        );
+        ProjectsSql.setFacts(sql, id, f, at + 120_000);
+        made.push(id);
+      }
+      return made;
+    });
+    const hundred = await rowsOf(P, () =>
+      ok(
+        call(P, owner, "POST", "/archive", {
+          items: ids.slice(0, 100),
+          archived: true,
+        }),
+      ),
+    );
+    // An auto-archive pass of MAX_ARCHIVE_PASS, as archiveDue writes it.
+    const pass = await rowsOf(P, () =>
+      runInDurableObject(P, (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const tree: ProjectsSql.TreeChange[] = [];
+        for (const id of ids.slice(100, 100 + Projects.MAX_ARCHIVE_PASS))
+          ProjectsSql.setArchived(sql, id, now, now, tree);
+        ProjectsSql.addToTree(sql, tree);
+      }),
+    );
+    expect(hundred.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "POST", "/archive").read,
+    );
+    expect(hundred.written).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "POST", "/archive").written,
+    );
+    // Measured 5,999 read and 11,605 written: the items' rows, about 2,000, and the tree's, about 6.4
+    // for each of the 1,500 changes once the levels they share are written once. Within what the
+    // Project's alarm declares for each item a pass archives.
+    const alarm = OBJECT_ROWS["ProjectDomain"]?.alarm;
+    const each = alarm?.each;
+    if (alarm === undefined || each === undefined)
+      throw new Error("no alarm rows");
+    expect(each.most).toBe(Projects.MAX_ARCHIVE_PASS);
+    expect(pass.read).toBeLessThanOrEqual(alarm.read + each.read * each.most);
+    expect(pass.written).toBeLessThanOrEqual(
+      alarm.written + each.written * each.most,
+    );
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {
@@ -5663,6 +6194,10 @@ describe("its items follow their issues", () => {
       [3, "Item closed", true],
       [4, "Pull request merged", true],
       [5, "Auto-close issue", false],
+      [6, "Code review approved", false],
+      [7, "Code changes requested", false],
+      [8, "Pull request linked to issue", false],
+      [9, "Auto-add sub-issues to project", false],
     ]);
     const status = listed.fields.find((f) => f.name === "Status");
     const option = (name: string) =>
@@ -5693,6 +6228,10 @@ describe("its items follow their issues", () => {
       true,
       false,
       true,
+      false,
+      false,
+      false,
+      false,
       false,
     ]);
     const refused = await call(

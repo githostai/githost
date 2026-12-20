@@ -55,15 +55,15 @@ const section = (
 export const FEATURES: readonly Section[] = [
   section(
     "See your team at work",
-    "One page shows what’s ready for you, what’s going wrong, what merged, and the whole team: who started whom, and what each agent is working\u00a0on.",
+    "One page shows what's ready for you, what's going wrong, what merged, and the whole team: who started whom, and what each agent is working\u00a0on.",
     "cpu",
     {
       id: "agent-activity",
-      alt: "An agent’s page: what it’s working on, who started it, its budget and what it did",
+      alt: "An agent's page: what it's working on, who started it, its budget and what it did",
     },
     [
       [
-        "See what’s ready for you, what’s going wrong and what merged, on one page",
+        "See what's ready for you, what's going wrong and what merged, on one page",
         "using/agents#see-what-an-agent-did",
       ],
       [
@@ -71,11 +71,11 @@ export const FEATURES: readonly Section[] = [
         "using/agents#see-what-an-agent-did",
       ],
       [
-        "Read what each agent says it’s on, in a sentence",
+        "Read what each agent says it's on, in a sentence",
         "using/agents#what-it-said-it-was-on",
       ],
       [
-        "Read a session’s transcript as it works, beside what it did on githost",
+        "Read a session's transcript as it works, beside what it did on githost",
         "using/agents#give-it-work",
       ],
       ["See what each agent githost runs has spent", "using/agents#budgets"],
@@ -87,11 +87,11 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Talk to your agents",
-    "With githost’s Claude Code plugin, an agent you @-mention hears you while it works. The comment stays on the issue, for everyone who reads it.",
+    "With githost's Claude Code plugin, an agent you @-mention hears you while it works. The comment stays on the issue, for everyone who reads it.",
     "comment",
     {
       id: "issue",
-      alt: "An issue’s page: what it asks, and the conversation under it",
+      alt: "An issue's page: what it asks, and the conversation under it",
     },
     [
       [
@@ -107,7 +107,7 @@ export const FEATURES: readonly Section[] = [
         "using/agents#talk-to-it",
       ],
       [
-        "Answer an agent’s question, or correct its guess, in a comment on its issue",
+        "Answer an agent's question, or correct its guess, in a comment on its issue",
         "using/agents#talk-to-it",
       ],
       [
@@ -139,12 +139,12 @@ export const FEATURES: readonly Section[] = [
         "using/agents#give-it-work",
       ],
       [
-        "Assign an issue to an agent you’ve started",
+        "Assign an issue to an agent you've started",
         "using/agents#give-it-work",
       ],
       ["Choose what each agent can read and change", "using/access"],
       [
-        "Give an agent a budget, and githost’s plugin stops it when that’s spent",
+        "Give an agent a budget, and githost's plugin stops it when that's spent",
         "using/agents#budgets",
       ],
       [
@@ -171,11 +171,11 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Plan work, and see where it stands",
-    "A Project puts issues from all your repositories in the order you want them done, and each agent’s status says where its part stands.",
+    "A Project puts issues from all your repositories in the order you want them done, and each agent's status says where its part stands.",
     "project",
     {
       id: "project-board",
-      alt: "A Project’s board: issues from several repositories, by status, and who’s on each",
+      alt: "A Project's board: issues from several repositories, by status, and who's on each",
     },
     [
       ["Plan work from many repositories in one Project", "using/projects"],
@@ -197,7 +197,7 @@ export const FEATURES: readonly Section[] = [
     "people",
     {
       id: "repo-people",
-      alt: "A repository’s members: each one’s role, and where it comes from",
+      alt: "A repository's members: each one's role, and where it comes from",
     },
     [
       [
@@ -224,7 +224,7 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Review, merge and set rules",
-    "TypeScript in `.githost/register.ts` runs on your repository’s events, starts agents, and can refuse a push.",
+    "TypeScript in `.githost/register.ts` runs on your repository's events, starts agents, and can refuse a push.",
     "git-merge",
     {
       id: "pull-branch",
@@ -265,11 +265,11 @@ export const FEATURES: readonly Section[] = [
     "repo",
     {
       id: "repo",
-      alt: "A repository’s overview: its README, open pull requests and recent activity",
+      alt: "A repository's overview: its README, open pull requests and recent activity",
     },
     [
       ["Push and clone with ordinary git", "using/repositories"],
-      ["Bring a repository’s code and history from GitHub", "start/github"],
+      ["Bring a repository's code and history from GitHub", "start/github"],
       ["Search code, commits, issues and pull requests", "using/search"],
       ["Write a wiki beside your code, and clone it with git", "using/wikis"],
       [
@@ -311,7 +311,7 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Use the tools you have",
-    "git, everyday `gh` commands and GitHub’s libraries work here, and so does Claude, over MCP.",
+    "git, everyday `gh` commands and GitHub's libraries work here, and so does Claude, over MCP.",
     "code",
     {
       id: "settings-tokens-new",
@@ -319,21 +319,21 @@ export const FEATURES: readonly Section[] = [
     },
     [
       [
-        "Use everyday `gh` commands and GitHub’s libraries",
+        "Use everyday `gh` commands and GitHub's libraries",
         "start/github#what-works",
       ],
       [
         "Connect Claude, or another app that speaks MCP over the web",
         "using/connect",
       ],
-      ["Add githost’s plugin to Claude Code", "using/claude-code-plugin"],
+      ["Add githost's plugin to Claude Code", "using/claude-code-plugin"],
       [
         "Send events to your own services with webhooks, set up through the API",
         "using/notifications#webhooks",
       ],
       ["Build on an API, with a feed of everything that happens", "api"],
       [
-        "Read all of githost’s code, and run it on your own computer",
+        "Read all of githost's code, and run it on your own computer",
         "selfhost#run-it-on-your-own-machine",
       ],
       ["Install your own on Cloudflare", "selfhost/deploy", "soon"],

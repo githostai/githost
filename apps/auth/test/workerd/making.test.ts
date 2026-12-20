@@ -1,5 +1,6 @@
 // POST /tree/making in workerd: what an agent's own Account decides when it makes another agent
 // (tree-ops startMaking): its grant, the chain's depth and its budget, judged and settled together.
+import { reads } from "@githost/directory/d1";
 import {
   env,
   runDurableObjectAlarm,
@@ -48,7 +49,10 @@ const stub = () =>
 function inMaker<R>(run: (context: Account.Context) => R): Promise<R> {
   return runInDurableObject(stub(), (instance) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     return run(context);
   });

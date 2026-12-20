@@ -36,8 +36,10 @@ interface Props {
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
   places?: Readonly<Record<string, "computer" | "codespace" | null>>;
+  /** A note it hasn't heard yet, in the "On" card's words (agent-state.ts notHeard). */
+  notHeard?: string;
 }
-const { stream, links, login, short, viewer, places = {} } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, notHeard = "Not heard yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -184,7 +186,7 @@ for (const e of stream.entries) {
           <p class="sx-text">{e.text}</p>
           <p class:list={["sx-heard", { "is-not": e.heard === null }]}>
             {e.heard === null ? (
-              <><span class="sx-dot" aria-hidden="true"></span>Not heard yet</>
+              <><span class="sx-dot" aria-hidden="true"></span>{notHeard}</>
             ) : (
               <><Icon name="check" />Heard {e.heard.session !== null && <><a href={sessionPath(login, e.heard.session)}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}

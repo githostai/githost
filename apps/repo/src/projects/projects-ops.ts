@@ -8,6 +8,7 @@ import * as Projects from "./projects.ts";
 import * as ProjectsBurnup from "./projects-burnup.ts";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as ProjectsGrid from "./projects-grid.ts";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as ProjectsSql from "./projects-sql.ts";
 import type {
   DurableObjectStorage,
@@ -651,6 +652,7 @@ function fromTemplate(
       w.enabled,
       status.some((o) => o.id === w.optionId) ? w.optionId : null,
       now,
+      creator,
     );
   if (t.autoArchive !== null)
     ProjectsSql.setAutoArchive(sql, t.autoArchive, now);
@@ -1409,11 +1411,13 @@ async function setArchived(
   );
   // Read again after the waits: another write may have come between.
   const ids: number[] = [];
+  const tree: ProjectsSql.TreeChange[] = [];
   for (const had of ProjectsSql.selectItemsById(ctx.sql, p.items)) {
     if ((had.archivedAt !== null) === p.archived) continue;
-    archiveByHand(ctx, had, p.archived);
+    archiveByHand(ctx, had, p.archived, tree);
     ids.push(had.itemId);
   }
+  ProjectsSql.addToTree(ctx.sql, tree);
   if (ids.length > 0) {
     ProjectsSql.touchProject(ctx.sql, ctx.now);
     await recount(ctx);
@@ -1871,6 +1875,21 @@ async function contentChanged(
     );
   else if (was.state === "closed" && facts.state === "open")
     runWorkflow(ctx, now.itemId, "item_reopened");
+  else if (facts.isPull && facts.state === "open") {
+    // A review just submitted: a reviewer whose word is new. Changes asked for go first, as they hold the pull back.
+    const word = (r: Projects.Reviewer): string =>
+      r.person.login + "\u0000" + r.word;
+    const had = new Set(was.reviewers.map(word));
+    const fresh = facts.reviewers.filter((r) => !had.has(word(r)));
+    if (fresh.some((r) => r.word === "changes_requested"))
+      runWorkflow(ctx, now.itemId, "code_changes_requested");
+    else if (fresh.some((r) => r.word === "approved"))
+      runWorkflow(ctx, now.itemId, "code_review_approved");
+  } else if (!facts.isPull) {
+    const had = new Set(was.linkedPulls.map((l) => l.number));
+    if (facts.linkedPulls.some((l) => !had.has(l.number)))
+      runWorkflow(ctx, now.itemId, "pull_request_linked");
+  }
   return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
 }
 
@@ -1886,7 +1905,9 @@ function workflowsOf(ctx: ProjectContext): Projects.WorkflowVal[] {
     const c = changed.get(w.kind);
     const optionId =
       c === undefined
-        ? (options.find((o) => o.name === w.status)?.id ?? null)
+        ? w.status === null
+          ? null
+          : (options.find((o) => o.name === w.status)?.id ?? null)
         : options.some((o) => o.id === c.optionId)
           ? c.optionId
           : null;
@@ -2078,7 +2099,11 @@ async function archiveDue(
       if (!still.has(id)) ProjectsSql.dropArchiveKept(sql, id);
   }
   const pass = found.slice(0, Projects.MAX_ARCHIVE_PASS);
-  for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now);
+  const tree: ProjectsSql.TreeChange[] = [];
+  for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now, tree);
+  ProjectsSql.addToTree(sql, tree);
+  // The alarm's rows are held per item archived (routes.ts OBJECT_ROWS ProjectDomain's alarm `each`).
+  countItems(pass.length);
   ProjectsSql.setArchiveNext(
     sql,
     found.length > pass.length ? now : now + Projects.ARCHIVE_EVERY,
@@ -2202,10 +2227,11 @@ async function deleteAutoAdd(
 }
 
 /**
- * PUT /items/offer, from a repository this Project adds from: the issue or pull request is added
- * when an auto-add's filter takes it, as that workflow's person, and "Item added to project" runs
- * on it. Already an item (archived too), it's that item; no filter taking it, a closed Project or a
- * full one, null. 404 when the Project is gone. The directory's logins (1) and counts (1).
+ * PUT /items/offer, from a repository: the issue or pull request is added when an auto-add's filter
+ * takes it, as that workflow's person, or, a sub-issue of an item here while "Auto-add sub-issues to
+ * project" is on, as whoever turned that on; and "Item added to project" runs on it. Already an item
+ * (archived too), it's that item; nothing taking it, a closed Project or a full one, null. 404 when
+ * the Project is gone. The directory's logins (1) and counts (1).
  */
 async function offered(
   ctx: ProjectContext,
@@ -2220,19 +2246,40 @@ async function offered(
   });
   const had = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
   if (had !== undefined) return answer(had);
+  if (project.closedAt !== null) return none;
   const rows = (): Projects.AutoAddVal[] =>
     ProjectsSql.selectAutoAdds(ctx.sql).filter(
       (a) => a.enabled && a.repoId === told.repoId,
     );
-  const [first] = rows();
-  if (first === undefined || project.closedAt !== null) return none;
+  // Its parent's item, while sub-issues are added: the item's owner is the parent's.
+  const subsBy = (): readonly [Projects.ProjectPerson, string] | undefined => {
+    const w = workflowsOf(ctx).find((x) => x.kind === "sub_issues_added");
+    const by = ProjectsSql.selectWorkflows(ctx.sql).get("sub_issues_added")?.by;
+    const parent =
+      told.issue.parent === null
+        ? undefined
+        : ProjectsSql.itemOfContent(ctx.sql, told.repoId, told.issue.parent);
+    const item =
+      parent === undefined
+        ? undefined
+        : ProjectsSql.selectItem(ctx.sql, parent);
+    const owner =
+      item === undefined
+        ? undefined
+        : Projects.contentFacts(item.content)?.owner;
+    return w?.enabled === true && by !== undefined && owner !== undefined
+      ? [by, owner]
+      : undefined;
+  };
+  const owner = rows()[0]?.owner ?? subsBy()?.[1];
+  if (owner === undefined) return none;
   const facts = await factsOf(
     ctx,
-    { repoId: told.repoId, owner: first.owner, repo: told.repo, number },
+    { repoId: told.repoId, owner, repo: told.repo, number },
     told.issue,
     told.extras,
   );
-  // As it is after the read: added by another call, or the workflow changed, meanwhile.
+  // As it is after the read: added by another call, or the workflows changed, meanwhile.
   const raced = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
   if (raced !== undefined) return answer(raced);
   const content: Projects.ItemContent = {
@@ -2261,13 +2308,11 @@ async function offered(
       })
     );
   });
-  if (
-    taken === undefined ||
-    ProjectsSql.countItems(ctx.sql) >= Projects.MAX_ITEMS
-  )
+  const by = taken?.by ?? subsBy()?.[0];
+  if (by === undefined || ProjectsSql.countItems(ctx.sql) >= Projects.MAX_ITEMS)
     return none;
   const itemId = ProjectsSql.takeItemId(ctx.sql);
-  ProjectsSql.insertItem(ctx.sql, itemId, content, taken.by, ctx.now);
+  ProjectsSql.insertItem(ctx.sql, itemId, content, by, ctx.now);
   runWorkflow(ctx, itemId, "item_added");
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   await recount(ctx);
@@ -2285,6 +2330,8 @@ async function patchWorkflow(
 ): Promise<Projects.FramedWorkflows> {
   const { role, readable } = await allowed(ctx, "admin", autoAddRepos(ctx));
   const now = workflowsOf(ctx).find((w) => w.number === number) ?? notFound();
+  if (p.optionId !== null && now.kind === "sub_issues_added")
+    invalid("Auto-add sub-issues sets no Status");
   if (p.optionId !== null) {
     const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
     const options =
@@ -2300,6 +2347,7 @@ async function patchWorkflow(
     p.enabled ?? now.enabled,
     p.optionId ?? now.optionId,
     ctx.now,
+    callerOf(ctx),
   );
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   return framedWorkflows(ctx, role, readable);
@@ -2547,17 +2595,20 @@ class ItemConflict extends Error {
 /**
  * An item archived or restored by someone, as it was (`had`). One restored while auto-archive is on is
  * kept from it, so it doesn't go straight back (archiveDue). Every write a person makes goes through here.
+ * Its logged changes go into `tree`, which the caller writes once (ProjectsSql.addToTree).
  */
 function archiveByHand(
   ctx: ProjectContext,
   had: Pick<Projects.ItemVal, "itemId" | "archivedAt">,
   archived: boolean,
+  tree: ProjectsSql.TreeChange[],
 ): void {
   ProjectsSql.setArchived(
     ctx.sql,
     had.itemId,
     archived ? (had.archivedAt ?? ctx.now) : null,
     ctx.now,
+    tree,
   );
   if (archived) ProjectsSql.dropArchiveKept(ctx.sql, had.itemId);
   else if (
@@ -2788,7 +2839,11 @@ async function patchItem(
     had = await assigned(ctx, had, readable, p.assignees);
   for (const s of sets)
     ProjectsSql.setValue(ctx.sql, itemId, s.fieldId, s.stored, ctx.now);
-  if (p.archived !== null) archiveByHand(ctx, had, p.archived);
+  if (p.archived !== null) {
+    const tree: ProjectsSql.TreeChange[] = [];
+    archiveByHand(ctx, had, p.archived, tree);
+    ProjectsSql.addToTree(ctx.sql, tree);
+  }
   if (p.draft !== null) {
     if (had.content.type !== "DraftIssue")
       invalid("only a draft's title and body are the Project's to change");
@@ -4154,11 +4209,24 @@ async function burnup(
   });
   const items = readableItems.filter(match);
   const { since, from: asked, to } = ProjectsBurnup.askedSpan(chart, ctx.now);
-  const states = ProjectsSql.selectStates(
-    ctx.sql,
-    since,
-    Projects.MAX_STATE_ROWS,
-  );
+  // A chart of every item, counted, read by someone who reads them all, is what the log keeps: from
+  // where it begins, every day is exact, and the walk reads only the changes from before it.
+  const countedFrom = ProjectsSql.logFrom(ctx.sql);
+  const logFrom =
+    (chart.filter ?? "").trim() === "" &&
+    chart.sumField === null &&
+    readableItems.length === live.length
+      ? countedFrom
+      : undefined;
+  const states =
+    logFrom === undefined
+      ? ProjectsSql.selectStates(ctx.sql, since, Projects.MAX_STATE_ROWS)
+      : ProjectsSql.selectStatesBefore(
+          ctx.sql,
+          since,
+          logFrom,
+          Projects.MAX_STATE_ROWS,
+        );
   const full = states.length >= Projects.MAX_STATE_ROWS;
   // Days before the first item have nothing to draw, so a range that reads every change starts there.
   // With more changes than it reads, that day is known only if each item's add was among them.
@@ -4175,13 +4243,23 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
-  const drawn = ProjectsBurnup.burnupPoints({
-    items,
-    amountOf: ProjectsGrid.amounts(chart.sumField),
-    states,
-    from,
-    to,
-  });
+  const drawn =
+    logFrom === undefined
+      ? ProjectsBurnup.burnupPoints({
+          items,
+          amountOf: ProjectsGrid.amounts(chart.sumField),
+          states,
+          from,
+          to,
+        })
+      : ProjectsBurnup.loggedPoints({
+          now: countsNow(items),
+          logFrom,
+          states: counted(items, states),
+          from,
+          to,
+          changesAfter: (times) => ProjectsSql.changesAfter(ctx.sql, times),
+        });
   return {
     project,
     fields,
@@ -4194,10 +4272,47 @@ async function burnup(
     to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
+    countedFrom: countedFrom ?? null,
+    // Cut short with a filter or a sum: counting every item reads only the changes from before the log.
+    wholeWithout:
+      cut !== null &&
+      logFrom === undefined &&
+      countedFrom !== undefined &&
+      readableItems.length === live.length &&
+      ProjectsSql.countStatesBefore(
+        ctx.sql,
+        since,
+        countedFrom,
+        Projects.MAX_STATE_ROWS,
+      ) < Projects.MAX_STATE_ROWS,
     total: items.length,
     unread: live.length - readableItems.length,
     filterErrors: errors,
   };
+}
+
+/** What each state holds now, of `items`. */
+function countsNow(
+  items: readonly Projects.ItemVal[],
+): ProjectsSql.StateCounts {
+  const c: ProjectsSql.StateCounts = {
+    open: 0,
+    completed: 0,
+    not_planned: 0,
+    closed: 0,
+  };
+  for (const i of items)
+    if (i.content.type !== "Redacted") c[Projects.itemStateOf(i.content)] += 1;
+  return c;
+}
+
+/** The changes of `items` alone: an archived item's rows stay, and aren't counted. */
+function counted(
+  items: readonly Projects.ItemVal[],
+  states: readonly ProjectsSql.StateRow[],
+): ProjectsSql.StateRow[] {
+  const ids = new Set(items.map((i) => i.itemId));
+  return states.filter((r) => ids.has(r.item_id));
 }
 
 /** POST /charts: a writer's, as GitHub's charts are (MAX_CHARTS at most). Returns its number. */

@@ -250,6 +250,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{reads, works} for ?repoId=&agentId=&chain= (≤8 ids), for a comment box on the viewer's seal: whether the viewer reads the repository, and whether the agent was given a role on it (a public repository's openness is none). `works` is false to a viewer who can't read it, and says no role. 400 chain-too-long.",
+    // Measured 20 read at 5 and at 120 of everything (reach-rows.test.ts): the viewer's rank and
+    // the agent's, over its chain (≤8 ids) as GET /reach/role reads it, which is 22 at the deepest chain.
+    rows: { read: 50, written: 0 },
   },
   {
     aspect: "reach",
@@ -269,6 +272,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May an agent use a repository's keys now: ?repoId=&accountId=&homeId= to Reach.KeyStanding. Its grant and every agent's above it, at its home (1 when that isn't this one), then everyone's role here.",
+    // Measured 17 read at 5 and 120 of everything, the agent homed here: its grant and its chain's,
+    // then its role over the chain. None grows with what the Tenant holds.
+    rows: { read: 25, written: 0 },
   },
   {
     aspect: "reach",
@@ -278,6 +284,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "key-standing's half at the agent's home: Reach.KeyGrant. An agent not homed here, or stopped, or with no grant or chain kept, may not.",
+    // Measured 7 read at 5 and 120 of everything: the agent, its chain and each agent's grant in it (≤8).
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "reach",
@@ -287,6 +295,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At an agent's home, for a change to a key it saved, or its being given after the agent retired: ?accountId=&above= to Reach.KeySaverAnswer, whether `above` is in its chain as kept here, or a person who owns this home, and whether it has retired. No for an account that isn't an agent homed here.",
+    // Measured 6 read at 5 and 120 of everything: the agent, its chain, and a member's row.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "reach",
@@ -296,6 +306,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the agent's home, before a person's letting it use a key is written: {repoId}. 204; 404 when it isn't homed here.",
+    // Measured 5 read and 1 written at 5 and 120 of everything: the agent's row, and the repository's on its list.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "reach",
@@ -305,6 +317,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: KEY_REPOS + 1,
     summary:
       "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), each key with when the agent last used it; the repositories and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+    // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
+    // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
+    // (about 10 rows), so 8 of them at most.
+    rows: { read: 100, written: 0 },
   },
   {
     aspect: "reach",
@@ -314,6 +330,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the agent's home: the repositories where it may have a saved key, Reach.AgentKeys, and whether an agent below it may have one. Never too few; each repository says whether it still has one.",
+    // A page of its repositories (MAX_AGENT_KEYS + 1), and whether an agent below it has a key: measured 13
+    // read with 5 keys here. That look scans every agent's saved-key rows here (reach-sql.ts
+    // hasAgentKeysBelow), 224 read with 120: tests/system/rows.json's `grows` says so.
+    rows: { read: 120, written: 0 },
   },
   {
     aspect: "reach",
@@ -343,6 +363,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The org's members by account id, paged (?after=&limit=), only owners or only members with ?role= (an index, in the read), and the total of the role asked (a trigger-kept count).",
+    // A page (≤100) and the trigger-kept total: measured 18 read with 11 members, 108 with 241, a full page.
+    rows: { read: 115, written: 0 },
   },
   {
     aspect: "reach",
@@ -363,7 +385,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
       "Change a member's role, or invite an account that isn't one (pending until it accepts; an org owner). An agent the org or the caller owns joins at once, as a member only: its owner is read from the directory when it isn't known here (≤1). An owner's demotion asks the directory whether another owner can act (1), and clears the member's source at their home in the request (1). Refuses last-owner (none of the others can act: their accounts are revoked) and not-a-user.",
-    rows: { read: 33, written: 18 },
+    // Measured 41 read and 19 written changing a role, at 5 and 120 of everything. Inviting an account
+    // counts the live invitations through invitations_live, as POST /reach/invitations does: 271 read
+    // with 240 live, and 1,000 at most.
+    rows: { read: 1_060, written: 26 },
   },
   {
     aspect: "reach",
@@ -373,6 +398,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
       "A member restored from a backup (a site administrator, whom api has asked auth about): added with the role it had, with no invitation; an open invitation to the org for them goes. An agent's owner is read from the directory (≤1), and must be a member here first. The member's home hears it in the request (1). Refuses last-owner and not-a-user.",
+    // Measured 38 read and 18 written at 5 and 120 of everything: the member, its invitation, the
+    // owners' and logins' marks, and its home's outbox.
+    rows: { read: 45, written: 22 },
   },
   {
     aspect: "reach",
@@ -382,7 +410,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
       "Remove a member (an org owner, or the member leaving), their team memberships and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
-    rows: { read: 33, written: 18 },
+    // Measured 69 read and 21 written for a member on no team at 5 and 120 of everything, 59 and 16 for an
+    // agent; the system suites' costliest was 39 and 25 past the class's floor (2026-12-19). Each team
+    // the member is on adds about 6 read and 7 written: tests/system/rows.json's `grows` says so.
+    rows: { read: 75, written: 32 },
   },
   {
     aspect: "reach",
@@ -423,6 +454,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The org's teams by id, paged, each with its member count, and the total (a trigger-kept count).",
+    // A page (≤100) and the trigger-kept total: measured 13 read with 6 teams, 107 with 121, a full page.
+    rows: { read: 115, written: 0 },
   },
   {
     aspect: "reach",
@@ -465,6 +498,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{slugs ≤10, actorId, after?} to {members ≤100, next}: whom the teams hold between them, read live, a page at a time (notify's team mentions, one call a page); none unless actorId is the org's member. 422 too-many-slugs.",
+    // A page of each team's members (MAX_TEAM_MENTION_PAGE + 1, for ≤ MAX_MENTION_TEAMS teams): measured
+    // 50 read for 5 teams of 5, 1,034 for 10 teams of 120, each a full page.
+    rows: { read: 1_050, written: 0 },
   },
   {
     aspect: "reach",
@@ -484,6 +520,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Rename a team (an org owner, or the team's maintainer); 404 for a team that isn't. 409 slug-taken as for create (the directory, 1), and for a maintainer a slug another team has had.",
+    // Measured 14 read and 9 written at 5 and 120 of everything: the team, its slug's other holders, and its new
+    // name's audit row.
+    rows: { read: 20, written: 12 },
   },
   {
     aspect: "reach",
@@ -493,6 +532,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Delete a team with its members and grants, in one transaction (an org owner; never a team maintainer).",
+    // A team and what it holds go in one transaction: measured 23 read and 5 written for a team with no
+    // members and no grants (reach-rows.test.ts). Each member and grant it has adds about 6 read and 7
+    // written (77 and 65 with 10, 1,457 and 1,560 with 240): tests/system/rows.json's `grows` says so.
+    rows: { read: 30, written: 10 },
   },
   {
     aspect: "reach",
@@ -522,6 +565,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A team's members with their roles, paged (?after=&limit=), ?role=member|maintainer|all.",
+    // A page (≤100): measured 11 read with 5 members, 105 with 120, a full page.
+    rows: { read: 115, written: 0 },
   },
   {
     aspect: "reach",
@@ -531,6 +576,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "One team by slug with its member count, and with ?account= whether that account is on it and its role there (api's team reads). A principal inside only: anyone else, and an unknown slug, 404.",
+    // Measured 6 read at 5 and 120 of everything: the team by its slug, and the account's place on it.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "reach",
@@ -540,6 +587,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Grant a team a role on a repository: an org owner, or a site administrator through api (a restore's team grants).",
+    // Measured 23 read and 12 written at 5 and 120 of everything: the repository, the team, the grant
+    // and its audit row, and the epoch.
+    rows: { read: 30, written: 15 },
   },
   {
     aspect: "reach",
@@ -548,6 +598,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1 + TOLD_AT_ONCE,
     summary: "Withdraw a team's grant. Bumps the epoch.",
+    // Measured 21 read and 10 written at 5 and 120 of everything.
+    rows: { read: 30, written: 15 },
   },
   {
     aspect: "reach",
@@ -557,6 +609,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{team, role}: the team by its slug and its role on the repository (anyone inside the org); 404 no such team, repository or grant.",
+    // Measured 7 read at 5 and 120 of everything: the repository, the team by slug, its grant.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "reach",
@@ -576,6 +630,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "As DELETE /reach/teams/:teamId/grants/:repoId, the team by its slug (an org owner). 404 no such team.",
+    // Measured 22 read and 10 written at 5 and 120 of everything.
+    rows: { read: 30, written: 15 },
   },
   {
     aspect: "reach",
@@ -585,6 +641,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A team's repositories by id (?after=<repoId>&limit= ≤100), each with its facts and the team's role (api's GET /orgs/:org/teams/:team_slug/repos). A principal inside only: anyone else, and an unknown slug, 404.",
+    // A page (≤100), each repository with its facts: measured 21 read with 4, 366 with 119, a full page.
+    rows: { read: 380, written: 0 },
   },
   {
     aspect: "reach",
@@ -595,6 +653,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the teams granted a repository, by team id (?after, ?limit ≤100), with their roles and next (a repository maintainer, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
+    // A page (≤100): measured 16 read with 5 teams granted, 205 with 120, a full page.
+    rows: { read: 220, written: 0 },
   },
   {
     aspect: "reach",
@@ -605,6 +665,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of a repository's direct grants as they hold now, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths, giverRoot}], next}, a row a live withdrawal takes left out and one it caps at its cap, for its export (a repository admin, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
+    // A page (≤100), each grant as it holds now (the marks over it): measured 61 read with 10 grants,
+    // 507 with 240, a full page.
+    rows: { read: 520, written: 0 },
   },
   {
     aspect: "reach",
@@ -615,6 +678,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A page of the agents shut out of a repository, by account id (?after, ?limit ≤100): {accountIds, next}, for its export (a repository admin, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
+    // A page (≤100): measured 10 read with 5 agents shut out, 105 with 120, a full page.
+    rows: { read: 115, written: 0 },
   },
   {
     aspect: "reach",
@@ -666,7 +731,18 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Direct grants in bulk (≤100) at once, in one transaction: acceptance's writers and readers. Another owner's agent's home is learned first, from the directory in one read (none when every one is held), so the grant reaches its lists. No invitations. Idempotent.",
-    rows: { read: 18, written: 10 },
+    // Each grant: the row, its audit row, its logins row, and the grantee's standing and grant in its
+    // home's outbox, about 24 read and 19 written: measured 36 and 20 for one, 2,412 and 1,895 for 100
+    // people, 82 and 58 for five of the organization's agents, at 5 and 120 of everything
+    // (reach-rows.test.ts). The api suite measured 189 and 113 for acceptance's (2026-12-20): one or two
+    // agents of another owner on a repository just made, which this suite doesn't reach; until that's
+    // found, the rest is what it measured.
+    rows: {
+      read: 170,
+      written: 100,
+      // most: reach.ts MAX_BULK_GRANTS (100); more is 422.
+      each: { read: 25, written: 19, most: 100 },
+    },
   },
   {
     aspect: "reach",
@@ -678,7 +754,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
       "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
-    rows: { read: 18, written: 10 },
+    // Measured 50 read and 18 written giving an organization's agent a repository, 56 and 19 changing a
+    // person's grant, at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
+    // (2026-12-19): an agent's role is judged on its makers and its person, and kept with its path.
+    rows: { read: 66, written: 40 },
   },
   {
     aspect: "reach",
@@ -688,6 +767,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: TOLD_AT_ONCE,
     summary:
       "{base, why: restored|organization-made}: an organization's base role restored from a backup, or set on one a site administrator made with no owner (a site administrator, whom api has asked auth about), with no owner asked; the audit entry follows `why`. Bumps the epoch.",
+    // Measured 15 read and 4 written at 5 and 120 of everything: the base row, its audit row, the epoch.
+    rows: { read: 20, written: 6 },
   },
   {
     aspect: "reach",
@@ -697,6 +778,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "A direct grant restored from a backup (a site administrator, whom api has asked auth about): written as it was, with no invitation for a person new to the repository or another owner's agent. An agent's home is read from the directory once (1). With `role: null`, an agent shut out again, unless it has a grant here now; 400 for a person.",
+    // Measured 40 read and 20 written restoring a person's grant at 5 and 120 of everything, 17 and 12
+    // shutting an agent out again.
+    rows: { read: 50, written: 25 },
   },
   {
     aspect: "reach",
@@ -718,7 +802,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
       "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
-    rows: { read: 18, written: 10 },
+    // Measured 47 read and 26 written taking an agent's, 60 and 21 a person's, at 5 and 120 of
+    // everything; the system suites' costliest was 47 and 32 whole (2026-12-19). From an agent it's one
+    // mark at its path, however many agents are below it; the queue deletes their rows.
+    rows: { read: 65, written: 40 },
   },
   {
     aspect: "reach",
@@ -806,6 +893,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Who an issue or pull request may be assigned to (?repoId=): ids, at most 500, for the directory to name. Empty for a reader outside the Tenant below triage: it names the org's members.",
+    // Ranks up to MAX_ASSIGNABLE_SCANNED candidates, about 13 rows each: measured 266 read with 20,
+    // 7,113 with 480, and 24,199 with 2,200, where the scan stops (reach-rows.test.ts).
+    rows: { read: 25_000, written: 0 },
   },
   {
     aspect: "reach",
@@ -835,6 +925,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The Users list (?after=&limit=), by login: the Tenant's person and agents, an org's members, and everyone with a direct grant here, each with its standing, its role on every repository, and up to 5 repositories where a grant gives more; for whoever is inside (an org's own agent too, never a member's), filtered to what a non-owner can see and to the viewer's token and grant.",
+    // Reads up to PEOPLE_WINDOW people by login, about 16 rows each for one who holds nothing here (who's
+    // passed over), fewer for one listed: measured 318 read with 21 people, 2,568 with 481, and 15,824
+    // with 1,000 who hold nothing first, where the window ends (reach-rows.test.ts).
+    rows: { read: 16_500, written: 0 },
   },
   {
     aspect: "reach",
@@ -844,6 +938,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "The Tenant's open invitations (?kind=org|repo&repoId=): an org owner sees all, a repository admin the repository's, an invitee their own, a person their agents', an owner of an org its agents'; each `answerable` or not. Invited agents' owners from the directory (1, for those not held); each other owning org asked whether the viewer owns it (1 each, at most 4: `omitted` past it).",
+    // Every live invitation, read whole through invitations_live (no lapsed one), at most MAX_INVITATIONS:
+    // measured 14 read with 10, 244 with 240, 1,003 with 998. A viewer who isn't an owner has its role
+    // judged on each repository invited to, once (about 13 rows): 12,940 read with 989 of them
+    // (reach-rows.test.ts).
+    rows: { read: 13_500, written: 0 },
   },
   {
     aspect: "reach",
@@ -853,7 +952,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Invite (an org owner, or a repository admin for a repository). `refs` or `paths` left out stays as the pending invitation, or the grant they hold, has it. An outbox item tells the invitee's home, delivered before the answer (1), so their list has it at once; another owner's agent the Tenant doesn't know has its home read from the directory first (1). A repository's invitation is told in the Inbox of whoever answers it, from the queue.",
-    rows: { read: 33, written: 18 },
+    // The live invitations counted, through invitations_live, against MAX_INVITATIONS (a row each, so 1,000
+    // at most), then the invitation and its outbox item: measured 49 read and 20 written with 10 live,
+    // 279 with 240, and 1,034 and 22 with 998 (reach-rows.test.ts). A lapsed one isn't read.
+    rows: { read: 1_060, written: 28 },
   },
   {
     aspect: "reach",
@@ -863,6 +965,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Revoke an invitation, or decline it as the invitee or whoever answers for the invited agent: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitee's home is told before the answer (1), so it's gone from their list at once.",
+    // Measured 30 read and 14 written at 5 and 120 of everything: the invitation, its audit row, and the
+    // invitee's home's outbox, delivered.
+    rows: { read: 35, written: 18 },
   },
   {
     aspect: "reach",
@@ -872,7 +977,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 4 + TOLD_AT_ONCE,
     summary:
       "Accept as the invitee, or for an agent as whoever answers for it: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitation goes and the membership or grant is the invitee's, written in one transaction; the invitee's home is told before the answer (1), so their list and reach show it at once.",
-    rows: { read: 33, written: 18 },
+    // Measured 67 read and 36 written accepting a repository's at 5 and 120 of everything, 53 and 32 the
+    // organization's; the system suites' costliest was 58 and 46 (2026-12-19).
+    rows: { read: 85, written: 57 },
   },
   // usage
   {

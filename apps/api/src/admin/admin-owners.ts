@@ -23,7 +23,6 @@ import {
 import {
   accountsByLoginsQuery,
   primary,
-  reads,
   type Reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -64,7 +63,7 @@ async function settled(
 /** @route GET /api/admin/accounts/:login/owns-alone */
 async function getOwnsAlone(call: AdminCall, login: string): Promise<Response> {
   const who = await siteAdmin(call);
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const [found] = await primary(directory, [
     accountsByLoginsQuery([login]),
   ] as const);
@@ -97,7 +96,7 @@ function cursorOf(url: URL): number | null {
 async function getOrgsWithoutOwner(call: AdminCall): Promise<Response> {
   const before = cursorOf(new URL(call.request.url));
   const who = await siteAdmin(call);
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const { organizations, more, complete } = await settled(
     call,
     who,

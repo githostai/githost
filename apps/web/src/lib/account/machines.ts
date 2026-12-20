@@ -1,0 +1,100 @@
+// A person's own computers that their agents connected from through githost's plugin, and their
+// answer for whether those agents' transcripts come to githost (auth's machine aspect, on the
+// viewer's own Account with their seal: nobody else is answered).
+//
+// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; machinesWaiting 1; answerMachine 1;
+// chooseForAgent 2 (the directory, then the agent's Account).
+import * as MachineClient from "@githost/auth/machine-client";
+import { HttpError } from "@githost/lib/http-error";
+import type * as Machine from "@githost/auth/machine";
+import type { Services } from "../services/request";
+import { viewerRef } from "./read";
+import { agentNamed, onAccount } from "./sessions";
+
+/** One of the viewer's computers by its id, or null when they have none by it. */
+export async function readMachine(
+  s: Services,
+  id: string,
+): Promise<Machine.Val | null> {
+  const list = await s.withSeal(async (on) => {
+    s.budget.spend("auth machines");
+    return MachineClient.listMachines(
+      { AccountDomain: (await s.env()).AccountDomain, token: on ?? undefined },
+      viewerRef(s),
+    );
+  });
+  return list.machines.find((m) => m.machineId === id) ?? null;
+}
+
+/** The viewer's computers still waiting for their answer, oldest asked first; none for a stranger or an agent. */
+export async function machinesWaiting(
+  s: Services,
+): Promise<readonly Machine.Val[]> {
+  return (await listMachines(s))
+    .filter((m) => m.answer === "unasked")
+    .toSorted((a, b) => a.askedAt - b.askedAt);
+}
+
+/** Every computer of the viewer's, in auth's order; none for a stranger. */
+export async function listMachines(
+  s: Services,
+): Promise<readonly Machine.Val[]> {
+  if (s.viewerId === null) return [];
+  const list = await s.withSeal(async (on) => {
+    s.budget.spend("auth machines");
+    return MachineClient.listMachines(
+      { AccountDomain: (await s.env()).AccountDomain, token: on ?? undefined },
+      viewerRef(s),
+    );
+  });
+  return list.machines;
+}
+
+/** The viewer's answer for a computer's transcripts, or null when it isn't one of theirs (auth's 404). */
+export async function answerMachine(
+  s: Services,
+  id: string,
+  answer: "githost" | "machine",
+): Promise<Machine.Val | null> {
+  try {
+    return await s.withSeal(async (on) => {
+      s.budget.spend("auth machine answer");
+      return MachineClient.answerMachine(
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
+        viewerRef(s),
+        id,
+        { answer },
+      );
+    });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/**
+ * The viewer's choice for agent `login` alone on one of their computers, in place of their answer for
+ * the computer; null follows the computer's again. Null where auth says no (404): its sessions never ran
+ * there, or it isn't the viewer's computer.
+ */
+export async function chooseForAgent(
+  s: Services,
+  login: string,
+  machineId: string,
+  answer: "githost" | "machine" | null,
+): Promise<Machine.Choice | null> {
+  const agent = await agentNamed(s, login);
+  try {
+    return await onAccount(s, "auth machine choice", (a) =>
+      MachineClient.setChoice(a, { accountId: agent.id }, machineId, {
+        answer,
+      }),
+    );
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return null;
+    throw e;
+  }
+}

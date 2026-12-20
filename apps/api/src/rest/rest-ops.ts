@@ -12,7 +12,7 @@ import { HttpError, acceptedPermissions } from "@githost/lib/http-error";
 import { recordCredential } from "./credential-http.ts";
 import { isSeal, type Principal } from "@githost/lib/claims";
 import type { Meter } from "@githost/lib/ratelimit";
-import { reads } from "@githost/directory/read";
+import { type Reads } from "@githost/directory/read";
 import * as RepoClient from "@githost/repo/repo-client";
 import type { Deps } from "@githost/rest/deps";
 import * as Orgs from "@githost/rest/orgs";
@@ -63,6 +63,8 @@ import {
 /** What a REST call needs: the bindings, the request and its URL. */
 interface RestCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
   readonly url: URL;
 }
@@ -389,7 +391,7 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
   const own = caller.job === undefined ? seal : undefined;
   return {
     origin: originOf(env, url),
-    directory: reads(env.directory),
+    directory: call.directory,
     auth: { AccountDomain: env.AccountDomain, token: own },
     tenant: { TenantDomain: env.TenantDomain, token: own },
     reads: { RepoService: env.RepoService, token: readsToken },

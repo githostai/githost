@@ -36,6 +36,11 @@ To add several at once, choose **Add from a repository…** under **Add item**. 
 search or filter its issues and pull requests, tick up to 50 and choose **Add selected items**. Added
 from a board's column or a group, they take its value.
 
+You can also start from a repository's **Issues** or **Pull requests** list, if you can triage there.
+Tick the ones you want (the box in the list's head ticks the whole page) and choose
+**Add to project…**. Choose the Project from those linked to the repository, listed first, and its
+owner's other open ones, then **Add**. You come back to the list, which says how many were added.
+
 To start the work as a real issue rather than a draft, type its title and choose **Create new issue…**
 under **Add item**. If the Project is linked to one repository, or you have only one, that repository's
 own New issue page opens. Otherwise you pick the repository first, with the linked ones listed first.
@@ -45,7 +50,12 @@ The form has the title filled in, this Project already ticked and the column or 
 given the column's or group's value it was made from.
 
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose.
+**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
+text formatted, its lists, tables and links as written.
+
+Click an issue or pull request to work on it beside the view: read its description and its last ten
+comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
+Its repository decides who may comment and edit, as on its own page. **Open issue** goes to that page.
 
 An issue stays where it was. The Project shows its title, people, labels and state as they are now, and
 closing it sets its Status to Done. To set another status then, or none, choose **Workflows** in the
@@ -56,6 +66,12 @@ another status you choose, then closes it. It's off to start with. The issue clo
 Status, and only if they could close it in its repository themselves. If they couldn't, the Status still changes, the
 issue stays open, and the Project tells them so. It never closes a pull request. **Undo**, beside the message that
 says it closed the issue, puts the card back and reopens the issue, unless someone has changed the issue since.
+
+The same page has GitHub's other workflows, each off until an admin turns it on. **Code review approved** and
+**Code changes requested** move a pull request's card when a review approves it or asks for changes.
+**Pull request linked to issue** moves an issue's card when a pull request names it. Each moves the card
+to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
+the person who turned it on. Sub-issues it had before then aren't added.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
@@ -177,6 +193,8 @@ ready for review, or a draft. Closed and merged work is never late, nor a draft 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
 how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
+Counting all of a Project's items, it shows every day exactly. With a filter, a sum, or items you can't read, a
+busy Project's chart may start later than you asked; it says so, and whether it shows every day without them.
 
 For a chart of your own, choose what goes along the bottom. With a field, such as Status or a person, it
 shows the items as they are now: choose how they're grouped, and a column, bar or line chart. With **Time**,
@@ -190,13 +208,26 @@ Insights, without signing in.
 
 The filter box takes words from a title, and fields by name:
 
-| Write                               | To see                           |
-| ----------------------------------- | -------------------------------- |
-| `is:open assignee:@me`              | Your open work                   |
-| `status:"In Progress" priority:Now` | What's being worked on first     |
-| `label:bug -label:wontfix`          | Bugs, except those you won't fix |
-| `no:assignee`                       | What nobody has taken            |
-| `repo:acme/notes is:pr`             | One repository's pull requests   |
+| Write                               | To see                                                   |
+| ----------------------------------- | -------------------------------------------------------- |
+| `is:open assignee:@me`              | Your open work                                           |
+| `status:"In Progress" priority:Now` | What's being worked on first                             |
+| `label:bug -label:wontfix`          | Bugs, except those you won't fix                         |
+| `no:assignee`                       | What nobody has taken                                    |
+| `repo:acme/notes is:pr`             | One repository's pull requests                           |
+| `reason:"not planned"`              | Issues closed as not planned                             |
+| `sprint:@current..@current+2`       | This sprint and the next two                             |
+| `sprint:<@current`                  | Sprints that are over                                    |
+| `label:*bug*` or `title:API*`       | Any label with "bug" in it, titles that start with "API" |
+| `sub-issues-progress:<50`           | Issues less than half done                               |
+| `linked-pull-requests:#12`          | The issues pull request 12 links                         |
+| `linked-pull-requests:0`            | Issues no pull request links yet                         |
+
+`reason:` takes `completed`, `"not planned"`, `duplicate` or `reopened`. An iteration can be
+`@current`, `@next` or `@previous`, moved by up to 50 with `+` or `-` (`@previous-1`), or its title.
+Compare iterations with `<`, `>`, `<=` and `>=`, or give a range with `..`. A `*` stands for any
+letters in a name or text, and as one end of a range of numbers or dates it means no limit
+(`estimate:*..5`).
 
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in

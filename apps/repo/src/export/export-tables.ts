@@ -182,6 +182,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     uploader_id: "account",
     uploader_owner_id: "account",
   },
+  // The outside images' bytes held (githost#488). Restore drops the images still uploading, so the
+  // count it carries may stand above theirs by what was in flight: it errs toward refusing.
+  images_allowance: {},
 
   // Deployments: what was deployed where, how each went, and the environments.
   environments: { repo_id: "repo" },
@@ -451,6 +454,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Watches: the watches are exported; their index, pushes in flight and marks are not.
   watch_globs: "derived: rebuilt from watches.paths, as a watch's write does",
+  watch_glob_count:
+    "derived: its triggers count watch_globs again as a restore rebuilds them",
   watch_pending: "watch notices in flight: a restore must not send them again",
   watches_marks:
     "the watches aspect's marks: restore arms the sweep for the versions it restores",

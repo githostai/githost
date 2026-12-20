@@ -16,7 +16,6 @@
 //   it: the agent's own page still says what it was set on, and the next report
 //   tells it again, so a refusal from a bug or a state that passes clears once it's fixed.
 // - Calls: the repository's id from the directory (1), then the Repo (1).
-import { reads } from "@githost/directory/d1";
 import { repoByName } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -95,11 +94,7 @@ async function repoOf(
 > {
   const target = targetOf(goal);
   if (target === undefined) return undefined;
-  const repo = await repoByName(
-    reads(context.env.directory),
-    target.owner,
-    target.name,
-  );
+  const repo = await repoByName(context.directory, target.owner, target.name);
   if (repo === undefined) return undefined;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,

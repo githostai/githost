@@ -9,6 +9,7 @@ import * as MadeSql from "../src/tenant/reach/made-sql.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   SqlStorage,
@@ -520,7 +521,7 @@ describe("the owner's listing row", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         ListingFillOps.resume(context);
       },
@@ -583,7 +584,7 @@ describe("the owner's listing row", () => {
       runInDurableObject(
         env.TenantDomain.getByName(T),
         (instance: TenantDomain, state: DurableObjectState) => {
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           if (run === "resume") ListingFillOps.resume(context);
           else ListingFillOps.step(context, ListingFillOps.FILL_PAGE);
@@ -862,7 +863,7 @@ describe("the owner's listing row", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         SpendOps.step(context, now);
       },
@@ -894,7 +895,7 @@ describe("the owner's listing row", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         SpendOps.step(context, now + quarter);
       },
@@ -926,7 +927,7 @@ describe("the owner's listing row", () => {
     const due = await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         ListingSql.insert(sql, A.person, {
@@ -996,7 +997,7 @@ describe("the owner's listing row", () => {
     const result = await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         for (const [i, id] of [x, y].entries())
@@ -1102,7 +1103,7 @@ describe("the owner's listing row", () => {
     const measured = await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         const rowsOf = (run: (sql: SqlStorage) => void) => {
@@ -1309,7 +1310,7 @@ describe("the owner's listing row", () => {
       return runInDurableObject(
         env.TenantDomain.getByName(T),
         async (instance: TenantDomain) => {
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const m = metered(context.sql);
           instance.context = { ...context, sql: m.sql };
@@ -1823,7 +1824,7 @@ describe("the owner's listing row", () => {
       await runInDurableObject(
         env.TenantDomain.getByName(T),
         (instance: TenantDomain, state: DurableObjectState) => {
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const { sql } = context;
           const REPO = 70_000;

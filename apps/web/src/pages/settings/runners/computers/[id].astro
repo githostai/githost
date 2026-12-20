@@ -1,0 +1,104 @@
+---
+// Whether transcripts from one of your computers come to githost (program's projects/design/start,
+// page 7): asked the first time one of your agents connects from it, and changed here later. The
+// facts come before the choice, and neither button leans: it asks whether something private may
+// leave the computer. On your own Account (lib/account/machines.ts); anyone else's computer is a 404.
+import Button from "../../../../components/Button.astro";
+import Flash from "../../../../components/Flash.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { answerMachine, readMachine } from "../../../../lib/account/machines";
+import { flash } from "../../../../lib/page";
+
+const { services, me } = Astro.locals;
+if (me === null || me.kind === "agent") return Astro.rewrite("/404");
+const id = Astro.params.id!;
+const here = `/settings/runners/computers/${encodeURIComponent(id)}`;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const answer = form.get("answer");
+  if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
+  const m = await answerMachine(services, id, answer);
+  if (m === null) return Astro.rewrite("/404");
+  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, including the earlier ones kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`;
+  return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
+}
+
+const m = await readMachine(services, id);
+if (m === null) return Astro.rewrite("/404");
+const note = flash(Astro.url);
+const title = `Keep transcripts from ${m.name} on githost?`;
+---
+<SettingsLayout title={title} current="runners">
+  <div class="stack-lg tr">
+    <header class="tr-head">
+      <h1 class="tr-h">{title}</h1>
+      <p class="tr-d">
+        A transcript is the conversation an agent had while it worked.
+        {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? " You chose to keep them on githost." : " You chose to keep them on the computer, so nothing more is sent."}
+      </p>
+    </header>
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
+
+    <dl class="sheet tr-facts">
+      <div>
+        <dt>What's sent</dt>
+        <dd>
+          <p>What a session's page shows: what the agent was told, what it said and thought, and what its tools read and printed, including the contents of files.</p>
+          <p>If you type a command yourself with <code>!</code>, what it prints isn't sent. Claude reads it, though, and Claude's answers are sent, so they can repeat it.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Which conversations</dt>
+        <dd><p>New ones, and earlier ones your agents had on this computer, including any from while your answer was no. A conversation Claude Code kept under a data rule never goes.</p></dd>
+      </div>
+      <div>
+        <dt>What's hidden first</dt>
+        <dd><p>Before anything leaves the computer: known kinds of keys, every email address, and your home folder's name wherever it's in a path. <strong>Another kind of secret, or your name in a file, can still get through.</strong></p></dd>
+      </div>
+      <div>
+        <dt>Who can read them</dt>
+        <dd>
+          <p>For your own agent: you, the agent, and the agents above it. For an organization's agent: the agent, the agents above it, and the person who made it; you too, while you're a member. Nobody else, even when the repository is public.</p>
+          <p>Give an agent to somebody else and they read the conversations it starts afresh from then on.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>For how long</dt>
+        <dd><p>Until you delete them. You can delete any of them for good, from its session's page.</p></dd>
+      </div>
+      <div>
+        <dt>If you say no</dt>
+        <dd><p>Nothing more is sent. What was sent already stays until it's deleted, and a later yes sends what was kept here in the meantime.</p></dd>
+      </div>
+      <div>
+        <dt>What githost has either way</dt>
+        <dd><p>When each session began and ended, and on which computer. Whatever the agent did on githost links to its session either way.</p></dd>
+      </div>
+    </dl>
+
+    <form method="post" action={here} class="tr-choose" aria-describedby="tr-after">
+      <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
+      <Button type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
+    </form>
+    <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
+  </div>
+</SettingsLayout>
+<style>
+  .tr { max-width: 45rem; }
+  .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
+  .tr-h { margin: 0; font-size: var(--text-title); overflow-wrap: anywhere; }
+  .tr-d { margin: 0; color: var(--fg-muted); }
+  /* .sheet's own margin would win over the stack's, so the sheet takes the stack's space itself. */
+  .tr-facts { margin: var(--gap-section) 0 0; }
+  .tr-facts > div { padding: var(--pad-sheet); }
+  .tr-facts > div + div { border-top: 1px solid var(--border-muted); }
+  .tr-facts dt { font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
+  .tr-facts dd { margin: var(--space-inline) 0 0; }
+  .tr-facts p { margin: 0; }
+  .tr-facts p + p { margin-top: var(--space-inline); }
+  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); margin-bottom: 0; }
+  /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
+  .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
+  .tr-choose + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

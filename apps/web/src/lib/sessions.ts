@@ -338,7 +338,7 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
 export function ranOn(s: AgentSession, runner: string | null): string {
   if (s.place === "codespace") return "githost";
   if (runner !== null) return runner;
-  if (onMachine(s.runner)) return "a person’s own computer";
+  if (onMachine(s.runner)) return "a person's own computer";
   return s.place === "computer" ? "a computer" : "its machine";
 }
 

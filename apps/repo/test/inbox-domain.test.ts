@@ -237,12 +237,12 @@ const ports: Ctx.Ports = {
     },
   },
   heir: {
-    async of(accountId) {
+    async of(_r, accountId) {
       fake.calls.push("heir");
       const id = fake.heirs.get(accountId);
       return id === undefined ? null : { id, login: LOGINS.person };
     },
-    async sender(accountId) {
+    async sender(_r, accountId) {
       fake.calls.push("sender");
       return fake.senders.get(accountId) ?? null;
     },
@@ -272,9 +272,9 @@ const ports: Ctx.Ports = {
     },
   },
   held: {
-    async answersFor(agent, recipient) {
+    async answersFor(r, agent, recipient) {
       fake.calls.push("answersFor");
-      return answersFor(reads(env.directory), agent, recipient);
+      return answersFor(r, agent, recipient);
     },
     async take(agent) {
       fake.calls.push("held");
@@ -289,7 +289,7 @@ const ports: Ctx.Ports = {
     },
   },
   tenant: {
-    async ofRepos(repoIds) {
+    async ofRepos(_r, repoIds) {
       fake.calls.push("ofRepos");
       return new Map(
         repoIds.flatMap((id): [number, number][] => {
@@ -2707,7 +2707,7 @@ describe("threads: settling, counts and reads", () => {
       });
       const one = async (): Promise<void> => {
         await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
-          const context = d.context;
+          const context = d.view(reads(env.directory));
           if (context === undefined) throw new Error("the Inbox isn't open");
           await RetentionOps.prune(
             { context },
@@ -4184,7 +4184,7 @@ describe("push: devices, the allowlist, quiet hours", () => {
     const left = await runInDurableObject(
       stubOf(name),
       async (d: InboxDomain) => {
-        const context = d.context;
+        const context = d.view(reads(env.directory));
         if (context === undefined) throw new Error("the Inbox isn't open");
         const { sql } = context;
         for (const key of ["a", "b", "c"])
@@ -4858,6 +4858,21 @@ describe("the agents' channel and the wake", () => {
       sessionId: "s-1",
       at: 0,
     });
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
+  });
+
+  it("wakes one whose session never began for a message sent after it slept (#464)", async () => {
+    const name = await fresh("agent");
+    // Started, it never answered, and its runner put it to sleep with nothing waiting.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await settle(name, 2 * 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(0);
+    // Its person sends it a message.
+    await deliver(name, delivery(1, { event: "m1" }));
     await settle(name, 35_000);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
   });
@@ -6249,7 +6264,7 @@ describe("who's asking", () => {
     // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
     const askedBy = (reach: "now" | "send"): Promise<unknown> =>
       runInDurableObject(stubOf(sent), (d: InboxDomain) => {
-        const context = d.initContext();
+        const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no context");
         return SlotsOps.addressedBy(
           context,

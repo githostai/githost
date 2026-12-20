@@ -865,7 +865,7 @@ export function deletedSaid(item: ItemVal): string {
   const c = item.content;
   if (c.type === "DraftIssue") return `Deleted the draft “${itemTitle(item)}”.`;
   if (c.type === "Redacted")
-    return "Deleted a redacted item from this project. It’s still in its repository.";
+    return "Deleted a redacted item from this project. It's still in its repository.";
   const what = c.type === "PullRequest" ? "pull request" : "issue";
   return `Deleted “${itemTitle(item)}” from this project. The ${what} is still in ${c.facts.owner}/${c.facts.repo}.`;
 }
@@ -1036,7 +1036,7 @@ async function viewWrite(
     );
     return said(
       at(view.number),
-      `Made “${view.name}”. Rename it from its tab’s menu.`,
+      `Made “${view.name}”. Rename it from its tab's menu.`,
     );
   }
   if (form.op === "view-rename") {

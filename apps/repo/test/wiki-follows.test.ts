@@ -3,6 +3,7 @@
 // log's triggers. Told nothing unless a test says so, so what holds is what the wiki asks for itself.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -78,7 +79,7 @@ function sql<T>(
 /** The Worker's own ports, but the Tenant's roles and reservations, and what passes to and from a wiki. */
 async function wire(repoId: number): Promise<void> {
   await runInDurableObject(domain(repoId), (instance: RepoDomain) => {
-    const real = portsFromEnv(env);
+    const real = portsFromEnv(env, reads(env.directory));
     const wikis = wikiPort(env);
     instance.ports = {
       ...real,
@@ -281,20 +282,12 @@ describe("a wiki follows its repository", () => {
       repoId: next++,
       name: "theirs-" + String(next),
     });
-    const moved = await call(
-      { kind: "service", purpose: "transfer", for: OWNER.id },
-      p.repoId,
-      "POST",
-      "/transfer",
-      {
-        from: OWNER.id,
-        to: OTHER.id,
-        toTenant: OTHER.id,
-        generation: 5,
-        reason: "user",
-      },
-      "api",
-    );
+    const moved = await call(OWNER, p.repoId, "POST", "/transfer", {
+      from: OWNER.id,
+      to: OTHER.id,
+      toTenant: OTHER.id,
+      reason: "user",
+    });
     expect(moved.status).toBe(200);
     await moved.body?.cancel();
     expect(await status(OWNER, p.wikiId)).toBe(404);
@@ -523,20 +516,12 @@ describe("a wiki follows its repository", () => {
     );
     expect(await status(OWNER, p.wikiId, "DELETE")).toBe(422);
     expect(await status(OWNER, p.wikiId, "POST", "/purge")).toBe(404);
-    const moved = await call(
-      { kind: "service", purpose: "transfer", for: OWNER.id },
-      p.wikiId,
-      "POST",
-      "/transfer",
-      {
-        from: OWNER.id,
-        to: OTHER.id,
-        toTenant: OTHER.id,
-        generation: 5,
-        reason: "user",
-      },
-      "api",
-    );
+    const moved = await call(OWNER, p.wikiId, "POST", "/transfer", {
+      from: OWNER.id,
+      to: OTHER.id,
+      toTenant: OTHER.id,
+      reason: "user",
+    });
     expect(moved.status).toBe(422);
     await moved.body?.cancel();
     // A stranger learns nothing from trying.
