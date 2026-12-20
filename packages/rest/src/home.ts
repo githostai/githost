@@ -1,8 +1,8 @@
-// Home's totals (MECHANISMS.md "Home"; projects/product/home.md): how the work is going for everyone
-// the signed-in person answers for, which is their own agents and those of the organizations they
-// own. Each owner's Tenant keeps its totals as things change, so a read is one call per owner, at most
-// MAX_OWNERS of them. An owner that fails, or is past the last, is named in `left_out`, and the totals
-// say they're without it. If none answers, the read fails: it never answers zero.
+// Home's totals (MECHANISMS.md "Home"; the wiki's What-the-main-pages-read): how the work is going for
+// everyone the signed-in person answers for, which is their own agents and those of the organizations
+// they own. Each owner's Tenant keeps its totals as things change, so a read is one call per owner, at
+// most MAX_OWNERS of them. An owner that fails, or is past the last, is named in `left_out`, and the
+// totals say they're without it. If none answers, the read fails: it never answers zero.
 import { accountsByIds, isAgentId, namedByIds } from "@githost/directory/read";
 import * as Ending from "@githost/auth/ending";
 import { iso } from "@githost/github-shapes/time";

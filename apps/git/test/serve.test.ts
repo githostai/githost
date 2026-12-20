@@ -539,7 +539,7 @@ describe("shedding (platform-lead: only a credential that verifies earns its own
 
   it("a refusal at the charge that isn't for the credential or the rate keeps its status: a stopped agent's push says why, never a 500", async () => {
     const why =
-      "mona stopped you at 2026-12-16T05:20:00Z. You can read, and save your work to a new branch under ended/helper/";
+      "mona stopped you at 2026-12-16T05:20:00Z. You can save your work to a new branch under ended/helper/";
     const { deps, asked } = world({
       // The first request verifies; the second is served on the cached seal, charged at auth.
       charge: () => {
@@ -1307,7 +1307,7 @@ describe("failedResponse", () => {
         status: 403,
         type: "agent-stopped",
         message:
-          "mona stopped you at 2026-12-16T05:20:00Z. You can read, and save your work to a new branch under ended/helper/",
+          "mona stopped you at 2026-12-16T05:20:00Z. You can save your work to a new branch under ended/helper/",
       }),
     );
     expect(stopped.status).toBe(403);

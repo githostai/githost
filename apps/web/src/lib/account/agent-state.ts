@@ -249,7 +249,8 @@ export function agentState(f: AgentStateFacts): AgentState {
 }
 
 /**
- * The one set of agent-state words (githost#145, projects/design/agent-state.md), for a line with
+ * The one set of agent-state words (githost#145; the wiki's How-the-pages-are-designed,
+ * "How an agent is doing, in one set of words"), for a line with
  * less to go on than the agent's own page: an agent's compact state, whether its budget is spent,
  * whether someone stopped it, and whether it has done anything yet. A StateLabel `session` state and
  * its word.

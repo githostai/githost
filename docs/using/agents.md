@@ -101,8 +101,8 @@ goal…** gives it a new one. Either works whether or not it has a session. A ru
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.
 
-While an agent has a session running, **Change goal** is at the top of its page, and the rest is under
-**More** there. Stop… is there whether it has a session or not.
+While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
+whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
@@ -113,7 +113,8 @@ While an agent has a session running, **Change goal** is at the top of its page,
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can still read: revoke its token to end that.
+  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
+  session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
 **End session and Stop cover that agent only.** The agents it started carry on working,
@@ -650,7 +651,11 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name, grants and history stay.
-  **Restore** brings back that agent only, with new tokens.
+  **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
+  only, with a new token shown once. The agents it made stay revoked, and each is restored on its
+  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  only a site administrator can undo a site administrator's revocation. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60

@@ -2152,7 +2152,12 @@ describe("a stopped agent", () => {
     expect(await sealedStop(own)).toEqual(by);
     // Its home is told why too, for its owner's listing.
     expect(await toldHome()).toEqual({ ...by, why: "" });
-    expect(await stoppedIn()).toEqual({ reason: "stopped", ...by, why: "" });
+    expect(await stoppedIn()).toEqual({
+      reason: "stopped",
+      ...by,
+      rank: "person",
+      why: "",
+    });
     const held = text(
       (
         await call(

@@ -303,6 +303,7 @@ describe("GET /page", () => {
       fund: true,
       give: false,
       revoke: true,
+      restore: true,
     };
     const none = {
       goal: false,
@@ -312,6 +313,7 @@ describe("GET /page", () => {
       fund: false,
       give: false,
       revoke: false,
+      restore: false,
     };
     const callers: readonly (readonly [string, string, Page.May])[] = [
       [
@@ -320,11 +322,11 @@ describe("GET /page", () => {
         all,
       ],
       ["itself", await sealOf(agent), none],
-      // A deputy runs it, and funds it out of its own budget, not from outside; it revokes none.
+      // A deputy runs it, and funds it out of its own budget, not from outside; it revokes and restores none.
       [
         "a deputy",
         await sealOf(deputy),
-        { ...all, fund: false, give: true, revoke: false },
+        { ...all, fund: false, give: true, revoke: false, restore: false },
       ],
       ["an agent beside it", await sealOf(sibling), none],
       ["an administrator", await principalSeal("admin", "session"), all],
@@ -339,5 +341,13 @@ describe("GET /page", () => {
     expect(await stop(await principalSeal("person", "session"))).toBeLessThan(
       300,
     );
+    // Revoked by an administrator, only an administrator may restore it: its owner no longer.
+    const admin = await principalSeal("admin", "session");
+    expect(
+      (await send(agent.id, admin, "POST", "/revoke", null)).status,
+    ).toBeLessThan(300);
+    const owner = await principalSeal("person", "session");
+    expect((await pageOf(agent.id, owner)).may.restore).toBe(false);
+    expect((await pageOf(agent.id, admin)).may.restore).toBe(true);
   });
 });

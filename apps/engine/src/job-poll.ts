@@ -6,7 +6,7 @@
 // survives an eviction, and each poll is a short call. Kept apart from engine-domain.ts, which needs
 // the Workers runtime, so node's tests can reach it.
 
-import { JOB_DEADLINE_MS, type Job, type RootsRead } from "./engine.ts";
+import type { Job, RootsRead } from "./engine.ts";
 
 /** A job EngineDomain is running for repo: the storage key's value, `job:<job id>`. */
 export interface JobRecord {
@@ -15,11 +15,8 @@ export interface JobRecord {
   readonly repo: string;
   readonly kind: Job["kind"];
   readonly startedAt: number;
-  /**
-   * When repo refuses it unreported (engine.ts `jobDeadlineMs`, from its Sizing): absent on a record
-   * stored before it was kept, whose deadline was JOB_DEADLINE_MS from its start (deadlineOf).
-   */
-  readonly deadline?: number | undefined;
+  /** When repo refuses it unreported (engine.ts `jobDeadlineMs`, from its Sizing). */
+  readonly deadline: number;
   /** The engine answered its start (202): polls may collect it. */
   readonly launched: boolean;
   readonly polls: number;
@@ -33,7 +30,7 @@ export interface JobRecord {
 
 /** When job `record` is past its deadline: repo has refused it, and the engine gives it up. */
 export function deadlineOf(record: JobRecord): number {
-  return record.deadline ?? record.startedAt + JOB_DEADLINE_MS;
+  return record.deadline;
 }
 
 /** The storage key of job `id`. */

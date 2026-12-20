@@ -86,7 +86,7 @@ async function holderOf(env: Env): Promise<Account.Ref> {
   if (found !== undefined) return { accountId: found.id };
   try {
     const made = await createAccount(
-      { reads: r, expected: DIRECTORY_MIGRATIONS.length },
+      { reads: r, expected: DIRECTORY_MIGRATIONS },
       { login: ACCEPTANCE_AGENTS, type: "User" },
     );
     return { accountId: made.id };

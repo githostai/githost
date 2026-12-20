@@ -27,8 +27,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   kept_removals: { account_id: "account", owner_id: "account" },
   commit_pushes: { agent_id: "account", owner_id: "account" },
 
-  // Events: the repository's own log, read by GET /events. Its last 90 days: older ones are in R2
-  // segments (event_segments), which an export doesn't carry. What a row has yet to send is left out
+  // Events: the repository's own log, read by GET /events. Its last 90 days in rows; older ones are in
+  // R2 segments, indexed in event_segments, whose objects travel under `{key}/events/` and are
+  // rewritten for the target's ids as they're restored (restore-segment.ts). What a row has yet to send is left out
   // (EMPTIED). Restored rows are inserted directly, not through recordEvent, so replication, notify and CI
   // don't see them and nothing is delivered again.
   // ? Its seqs are kept, but the target's create already appended its own repo.created at seq 1, so
@@ -39,6 +40,12 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     actor_owner_id: "account",
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
+
+  // The log past its window: its index. Each key is rewritten to the target's prefix (restore-sql's adjust).
+  event_segments: {},
+  // Who those segments name: so a backup's people hold them. The ghost's are dropped as they're
+  // restored (restore-sql's adjust): two the target lacks would be one row.
+  event_segment_people: { account_id: "account" },
 
   // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
@@ -296,8 +303,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   stream_behind:
     "the source's destinations behind: the target's own are its own",
   stream_held: "items held for the source's destinations behind",
-  event_segments:
-    "the source's log past its window, in R2 under the source's prefix: an export carries the window in rows, not the segments",
 
   // Forks: the fork ledger. A restore is a repository of its own.
   fork_network: "a fork network's id: a restore is a repository of its own",
@@ -433,8 +438,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Overlaps: each open branch's paths, from merge/compute (its migration: nothing is exported).
   overlap_branches:
     "derived: each open branch's paths, measured again by its pull request's next merge/compute",
-  overlaps_backfill:
-    "derived: whether this object queued its overlaps backfill",
 
   // Whether the default branch passes: worked out from checks, which aren't carried.
   default_checks: "derived: worked out again from the branch's next checks",

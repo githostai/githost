@@ -17,7 +17,6 @@ import * as CiDefaultOps from "../ci/ci-default-ops.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
-import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
@@ -127,8 +126,6 @@ function constructRepo(
         message: "Already constructed",
       });
     const made = RepoSql.insert(context.sql, def, now);
-    // Made since overlaps kept rows: nothing was open before.
-    OverlapsSql.setBackfilled(context.sql, now);
     AuditSql.entry(context.sql, {
       what: "repository",
       who: null,
@@ -606,6 +603,13 @@ async function purgeRepo(
  * here, and a held reservation lapses at its TTL), and one transaction moves the owner. `repo/transfer`
  * then settles both payers when the payer changed, and lists the row at the owner this object holds,
  * so the directory agrees with it even when two transfers raced.
+ *
+ * Its only caller is a retired agent's hand-back to its owner. A transfer between owners, when it's
+ * built, has three more things to settle here:
+ * - saved keys and workflow secrets stay behind unless the person says they go along;
+ * - a stored/settle still queued bills the old owner, whose bytes they were: stored-actor.ts bills
+ *   whoever holds the repository when it runs;
+ * - branch rules' bypassTeams are dropped, as below.
  */
 async function transferRepo(
   access: Repo.ContextAccess,
@@ -689,6 +693,9 @@ async function transferRepo(
     }
     if (renamed !== null)
       RepoSql.update(context.sql, current, { name: renamed }, now);
+    // Branch rules' bypassTeams are the old owner's teams (protection-ops.ts resolveTeams). An agent
+    // has no teams, so a retired one's hand-back holds none. A transfer from an organization drops them
+    // here, in this transaction, as GitHub drops a team's access when a repository moves.
     const after = RepoSql.updateOwner(context.sql, t, now);
     RecordEvent.event(
       context,
