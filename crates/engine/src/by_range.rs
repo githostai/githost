@@ -230,8 +230,8 @@ fn paired(old: &Entries, new: &Entries) -> Vec<(Side, Side)> {
     by.into_values().collect()
 }
 
-/// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index,
-/// the first PREFIX_HEADERS of each, and their kinds read by range, a few gets. A cold engine
+/// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index, all
+/// of them, and the kinds of at most PREFIX_HEADERS read by range, a few gets. A cold engine
 /// answered a short id's page only after filling every pack: on llvm, a download of gigabytes.
 fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
     crate::code::prefix_answer(
@@ -241,7 +241,7 @@ fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
             for p in &store.packs {
                 let mut found = 0..0;
                 p.idx.lookup_prefix(prefix, Some(&mut found));
-                ids.extend(found.take(crate::code::PREFIX_HEADERS).map(|i| p.idx.oid_at_index(i).to_owned()));
+                ids.extend(found.map(|i| p.idx.oid_at_index(i).to_owned()));
             }
             Ok(ids)
         },

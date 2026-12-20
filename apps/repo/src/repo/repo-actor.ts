@@ -1,4 +1,4 @@
-// The repo aspect's messages: the delete and transfer sagas (program notebooks/repo-domain-sagas.md).
+// The repo aspect's messages: the delete and transfer sagas.
 // Each is one message pointing at its job row, must not be lost, and never lets a throw out: a failed
 // step is recorded on the row and the message reschedules itself with backoff, doubling from 2 s up
 // to an hour. Each step's flag is set in the transaction after its call answers, so a death between

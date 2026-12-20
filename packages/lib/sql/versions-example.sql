@@ -1,4 +1,4 @@
--- The versions convention (program design/lib.md, "Versions"; src/versions.ts), for an aspect
+-- The versions convention (src/versions.ts), for an aspect
 -- named "example". An aspect that keeps prior versions copies this into its own migrations as
 -- <aspect>_versions, with exactly these columns. lib's workerd tests apply it as written.
 CREATE TABLE example_versions (

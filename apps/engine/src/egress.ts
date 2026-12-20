@@ -1,10 +1,9 @@
-// EngineEgress: the Container's only way out (apps/gateway/src/internal.ts, its engine door, copied;
-// program design/repo-packs.md, "EngineEgress"). EngineDomain registers it for each start with the
-// repository in its props, so the egress knows which repository it serves without trusting the
-// Container. Each request makes one R2 call and carries at most PART bytes; the Container drives
-// multipart loops. A multipart upload's start, completion and abort also tell the repository's
-// EngineDomain, which owns the upload until it ends and aborts it past its deadline (uploads.ts):
-// those requests make two calls.
+// EngineEgress: the Container's only way out (apps/gateway/src/internal.ts, its engine door,
+// copied). EngineDomain registers it for each start with the repository in its props, so the egress
+// knows which repository it serves without trusting the Container. Each request makes one R2 call
+// and carries at most PART bytes; the Container drives multipart loops. A multipart upload's start,
+// completion and abort also tell the repository's EngineDomain, which owns the upload until it ends
+// and aborts it past its deadline (uploads.ts): those requests make two calls.
 //   GET    /internal/imports/<repo>/<id>                 an uploaded import (one get)
 //   GET    /internal/packs/<key>                         the whole pack, streamed, or its `Range` (one get)
 //   PUT    /internal/packs/<key>                         a pack of at most PART bytes (one put)
@@ -326,7 +325,7 @@ async function flightEgress(
 
 /**
  * A part of a cover built as a flight: `<repo>/cover-<name>/<n>` (n < 40), stored at
- * `packs/<repo>/cover-<name>/<n>` (program cover-flight.md). Put only, under the call's own
+ * `packs/<repo>/cover-<name>/<n>`. Put only, under the call's own
  * repository and only by a lasting writer (`p`: the cover's job): RepoDomain lists the cover and
  * deletes its parts (POST /packs/delete-parts), never the engine. The last part says the pack's
  * length and trailer, as a flight's does, for the clones following it.

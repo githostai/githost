@@ -1,5 +1,5 @@
-// The feed aspect's contract: the Tenant's events, and the fed-views pull (program
-// org-views-design.md). A reader's Worker merges its home's answer with at most four sources'
+// The feed aspect's contract: the Tenant's events, and the fed-views pull.
+// A reader's Worker merges its home's answer with at most four sources'
 // pulls; each source ranks the page for that reader with the one rule, and answers the reader's
 // role signature and the Tenant's epoch, which key the merge's page cache.
 

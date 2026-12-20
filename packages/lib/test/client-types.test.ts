@@ -1,7 +1,7 @@
-// The client-facing modules hold to what web's pages need (design/lib.md, "Clients are typed
-// structurally"): they compile under the DOM lib with no Workers or Node types (test/dom), and no
-// module they import, however indirectly, is a server-only one, so a client bundle never reaches a
-// Response constructor or Workers' own Request and Response types.
+// The client-facing modules hold to what web's pages need: they compile under the DOM lib with no
+// Workers or Node types (test/dom), and no module they import, however indirectly, is a server-only
+// one, so a client bundle never reaches a Response constructor or Workers' own Request and Response
+// types.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-// The pack jobs' ops (design/repo-packs.md, "A Container job"; the gateway's repo.ts repack, split
+// The pack jobs' ops (the gateway's repo.ts repack, split
 // at its await): a job is one message that starts it, a job row, and one message that ends it.
 //
 // 1. A pack insert marks a repack due when repackPlan says so (noteInsert, in the insert's
@@ -57,7 +57,7 @@ type JobResult = PackJobReport["result"];
 
 /**
  * The listed packs a repack may merge: those under this repository's own prefix. A fork's borrowed
- * packs stay its owner's (forks.md, "Creation as built"): merging them would copy the parent's
+ * packs stay its owner's: merging them would copy the parent's
  * objects into the fork's prefix. A pack's key starts `r<id>/`, so a repository without borrowed
  * packs keeps them all.
  */
@@ -72,7 +72,7 @@ function ownPacks(
 }
 
 /**
- * The packs a repack may merge: its own, and none hidden (clone-carries.md, step 2), which holds
+ * The packs a repack may merge: its own, and none hidden, which holds
  * what no clone may be given and must never be merged into a pack one is.
  */
 const mergeable = (

@@ -171,7 +171,7 @@ computer and your choice, but leave it `true` unless you'd give every agent ther
 | `GET …/runners`                       | The runners, by name: `{total_count, runners, removed}`. `removed` has the ones removed in the last 30 days, newest first, each with `removed_at` and `removed_by`: `owner`, or `self` for a computer that removed itself with `leave`.                                                                      |
 | `GET …/runners/<id>`                  | One runner, with when it last reported, its free disk, its live sessions, its folders and its 20 newest jobs (`"jobs_truncated": true` when it has more). `jobs_pruned_before` is null until retention has let a done job go (it keeps the newest 200); after that it's when the newest job let go finished. |
 | `PATCH …/runners/<id>` `{"capacity"}` | Change its capacity.                                                                                                                                                                                                                                                                                         |
-| `DELETE …/runners/<id>`               | Remove it: its credential stops at once. → 204. The computer can also remove itself, [below](#the-runner-protocol).                                                                                                                                                                                          |
+| `DELETE …/runners/<id>`               | Remove it: its credential stops at once, and within seconds every session on it ends, asleep ones too, with the cause `computer-removed`. → 204. The computer can also remove itself, [below](#the-runner-protocol).                                                                                         |
 
 ### Who may start agents on it
 
@@ -549,7 +549,7 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
+  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `no-model` (there's no model by the name it was started with, or none
@@ -561,7 +561,8 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `next` is the act beside it: `restart`, `fund`, `wait` (githost wakes it itself) or `none`.
 
 The person who made the agents hears it the same way: one cause, one line. Agents a runner's report
-ends without anyone asking (`machine-lost`), and agents waiting on the same Claude limit until the
+ends without anyone asking (`machine-lost`), those on a computer that was removed
+(`computer-removed`), and agents waiting on the same Claude limit until the
 same minute (`limit`), are told as one notification that counts them ("3 of your agents
 stopped at once…") and links the agents page, rather than one line each. An agent that made agents
 still hears about each one on its own line.
