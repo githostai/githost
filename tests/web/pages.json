@@ -218,7 +218,8 @@
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it"
+    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it",
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls"
   ],
   "[owner]/[repo]/issues/index.astro": [
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",

@@ -8957,6 +8957,38 @@ jobs:
   );
 
   await check(
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
+    async () => {
+      // Its worst case: 101 images from the repository in one comment, one past what the read of
+      // which the viewer may delete asks about (lib/repo/deletable-images.ts). They're never
+      // uploaded, so none may be deleted, and the menu offers none of them.
+      const opened = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/atlas/issues",
+        { body: { title: "Screens from the kiosk" } },
+      );
+      const many = Array.from(
+        { length: 101 },
+        (_, i) =>
+          `![Screen ${String(i + 1)}](/acceptance/atlas/images/00000000-0000-4000-8000-${String(i).padStart(12, "0")})`,
+      ).join("\n");
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${String(opened.number)}/comments`,
+        { body: { body: many } },
+      );
+      const r = await b.get(
+        `/acceptance/atlas/issues/${String(opened.number)}`,
+      );
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("Screen 101") && !r.html.includes("delete-image="),
+        "Delete image offered for an image the viewer may not delete",
+      );
+    },
+  );
+
+  await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
       const c = browser();

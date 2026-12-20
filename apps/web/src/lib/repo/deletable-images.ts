@@ -6,7 +6,11 @@ import { imagesIn } from "../comment-images";
 import type { Services } from "../services/request";
 import { onRepo } from "./collab";
 
-/** The most image ids one read asks about (RepoService's own limit). */
+/**
+ * The most image ids one read asks about (RepoService's own limit). A page showing more asks about
+ * the first ones only, and its later images offer no "Delete image": nobody is offered a delete that
+ * would be refused, and the page's calls stay fixed.
+ */
 const ASKED = 100;
 
 /**
