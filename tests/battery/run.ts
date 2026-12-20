@@ -1894,7 +1894,9 @@ async function importPhase(S: State, tmp: string) {
       });
       const data = readFileSync(bundle);
       const t0 = performance.now();
-      const api = `${BASE}/api/repos/acceptance/${need(repo, "repo").name}/imports`;
+      // A real flow's repository is named owner/name already; the acceptance interface's is acceptance's.
+      const named = need(repo, "repo").name;
+      const api = `${BASE}/api/repos/${REAL ? named : `acceptance/${named}`}/imports`;
       const start = await fetch(api, {
         method: "POST",
         headers: { ...auth, "content-type": "application/json" },
