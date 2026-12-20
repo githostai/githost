@@ -322,7 +322,11 @@ A page reads one API page of a list, so a longer one says so and offers the rest
 - **A list inside a page** (a timeline, a pull request's commits): the first page and the newest stay, and a `MoreRow` stands
   for the middle. It's a link, so it works without JavaScript. Never keep only the oldest, which hides what just happened.
 - **A list whose few rows matter** (checks): the server puts those first.
-- **A menu:** past its first page, `MenuFilter` narrows it on the server.
+- **A picker** (people, labels, milestones): one design everywhere. It lists its first hundred; past eight a field narrows
+  them as you type, and past a hundred, or while a search is in force, the same field searches the server and says how much
+  is shown ("100 of 130 labels. Type to find the rest."). On a page, `MenuFilter` does it with a link-like GET. In a form
+  being filled in (New issue), `SideChoice`'s `search` does it with the form's own Find, so the draft is kept, and what's
+  ticked stays listed even when the search leaves it out. There's no second way, such as a field to type names into.
 - **A count** is the API's total, or a lower bound that says so ("100+"), never the length of one page. Where there's nothing,
   leave the number out.
 

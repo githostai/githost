@@ -3270,8 +3270,17 @@ export class RepoDomain {
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
-    if (url.pathname === "/labels")
+    if (url.pathname === "/labels") {
+      // Searched (`q`), as a Picker with its total; else a page.
+      const q = url.searchParams.get("q");
+      if (q !== null) {
+        const items = [BUG, DOCS].filter((l) =>
+          l.name.toLowerCase().includes(q.toLowerCase()),
+        );
+        return json({ items, total: items.length });
+      }
       return json({ items: [BUG, DOCS], next: null });
+    }
     if (url.pathname === "/milestones") {
       // Those of the state asked for (open by default); searched, as a Picker.
       const q = url.searchParams.get("q");
