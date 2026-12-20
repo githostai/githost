@@ -53,7 +53,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
 ---
 <Layout title={`Workflows · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: project.title, href: base }, { label: "Workflows" }]}>
   <div class="pjw">
-    <PageHeader title="Workflows" description={`What ${project.title} does by itself as its items change.`} />
+    <PageHeader title="Workflows" description={`What ${project.title} does by itself as its items change. To set a different status for some items, duplicate a workflow and give each copy a filter.`} />
     {note && !inSheet && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="pjw-flash">{note.text}</Flash>}
     {status === undefined && <p class="muted">This Project has no Status field, so its workflows have nothing to set.</p>}
     <ul class="pjw-list stack">
@@ -61,13 +61,23 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
         <li id={`workflow-${w.number}`} class="pjw-entry">
           {note && at === `workflow-${w.number}` && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
           <div class="set-sheet pjw-item">
+          {/* Duplicate posts on its own, so Enter in the card's fields is still Save. */}
+          {admin && status !== undefined && w.kind !== "sub_issues_added" && (
+            <form id={`pjw-dup-${w.number}`} method="post" action={here} hidden>
+              <input type="hidden" name="workflow" value={String(w.number)} />
+              <input type="hidden" name="op" value="duplicate" />
+            </form>
+          )}
           {admin && (status !== undefined || w.kind === "sub_issues_added") ? (
             <form method="post" action={here}>
               <input type="hidden" name="workflow" value={String(w.number)} />
               <div class="set-body pjw-body">
                 <div class="pjw-head">
                   <h2 class="pjw-name" id={`pjw-name-${w.number}`}>{w.name}</h2>
-                  <WorkflowSwitch id={`pjw-on-${w.number}`} labelledby={`pjw-name-${w.number}`} checked={w.enabled} />
+                  <div class="pjw-acts">
+                    {w.kind !== "sub_issues_added" && <button type="submit" class="btn btn-sm btn-invisible" form={`pjw-dup-${w.number}`} aria-label={`Duplicate ${w.name}`}>Duplicate</button>}
+                    <WorkflowSwitch id={`pjw-on-${w.number}`} labelledby={`pjw-name-${w.number}`} checked={w.enabled} />
+                  </div>
                 </div>
                 {!w.builtIn && (
                   <div class="pjw-set">
@@ -86,7 +96,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                   <div class="pjw-set">
                     <label for={`pjw-filter-${w.number}`} class="pjw-field">For items matching</label>
                     <input id={`pjw-filter-${w.number}`} class="input" name="filter" type="text" value={w.filter ?? ""} maxlength="1024" placeholder="Every item" autocomplete="off" spellcheck="false" aria-describedby={`pjw-filter-d-${w.number}`} />
-                    <p class="small muted pjw-hint" id={`pjw-filter-d-${w.number}`}>A view's filter, such as <code>is:pr</code>. Duplicate this workflow to set a different status for other items.</p>
+                    <p class="small muted pjw-hint" id={`pjw-filter-d-${w.number}`}>A view's filter, such as <code>is:pr</code>.</p>
                   </div>
                 )}
                 {w.kind !== "sub_issues_added" && (
@@ -99,12 +109,9 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                   </div>
                 )}
               </div>
-              <div class:list={["set-foot", "pjw-save", { "pjw-foot": w.kind !== "sub_issues_added" || !w.builtIn }]}>
+              <div class:list={["set-foot", "pjw-save", { "pjw-foot": !w.builtIn }]}>
                 <Button type="submit" data-pjw-save>Save</Button>
-                <div class="pjw-more">
-                  {w.kind !== "sub_issues_added" && <Button type="submit" name="op" value="duplicate" aria-label={`Duplicate ${w.name}`}>Duplicate</Button>}
-                  {!w.builtIn && <Button type="submit" variant="outline-danger" name="op" value="delete-workflow" aria-label={`Delete ${w.name}`}>Delete workflow</Button>}
-                </div>
+                {!w.builtIn && <Button type="submit" variant="outline-danger" name="op" value="delete-workflow" aria-label={`Delete ${w.name}`}>Delete workflow</Button>}
               </div>
             </form>
           ) : (
@@ -243,7 +250,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
   .pjw-adds form { margin: 0; }
   .pjw-adds-title { margin: 0; font-size: var(--text-lg); }
   .pjw-foot { flex-direction: row-reverse; justify-content: space-between; }
-  .pjw-more { display: flex; flex-wrap: wrap; gap: var(--space-pair); }
+  .pjw-acts { display: flex; align-items: center; gap: var(--space-inline); }
   .pjw-head { justify-content: space-between; }
   /* With JavaScript the switch saves itself, so Save shows only once a setting beside it changes;
      a footer with more than Save (Duplicate, Delete) stays. */

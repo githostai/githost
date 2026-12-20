@@ -6361,7 +6361,9 @@ describe("its items follow their issues", () => {
         "/workflows/1/duplicate",
       ),
     );
-    const copy = copied.workflows.at(-1);
+    const copy = copied.workflows.find((w) => w.number === 10);
+    // Right after the one it came from.
+    expect(copied.workflows.map((w) => w.number).slice(0, 2)).toEqual([1, 10]);
     expect(copy).toMatchObject({
       number: 10,
       kind: "item_added",
@@ -6429,7 +6431,7 @@ describe("its items follow their issues", () => {
         "/workflows/1/duplicate",
       ),
     );
-    expect(again.workflows.at(-1)?.number).toBe(11);
+    expect(again.workflows.map((w) => w.number).slice(0, 2)).toEqual([1, 11]);
     expect(
       (await call(at, owner, "PATCH", "/workflows/10", { enabled: true }))
         .status,

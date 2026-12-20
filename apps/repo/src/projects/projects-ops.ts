@@ -1975,7 +1975,11 @@ function workflowsOf(ctx: ProjectContext): Projects.WorkflowVal[] {
       builtIn: false,
       updatedAt: c.updatedAt,
     }));
-  return [...builtIns, ...copies];
+  // Each copy right after the one of its kind it came from, so the pair reads together.
+  return builtIns.flatMap((b) => [
+    b,
+    ...copies.filter((c) => c.kind === b.kind),
+  ]);
 }
 
 /**

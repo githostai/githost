@@ -87,8 +87,8 @@ to the status you choose. **Auto-add sub-issues to project** adds an issue's new
 the person who turned it on. Sub-issues it had before then aren't added.
 
 A workflow that sets a status can be narrowed with **For items matching**, a view's filter such as `is:pr`;
-it then moves only the cards that match. **Duplicate** makes another workflow of the same kind, off to start,
-with its own name, filter and status: an **Item closed** for `is:pr` that sets Shipped, beside the plain one
+it then moves only the cards that match. **Duplicate**, beside a workflow's switch, makes another of the same kind, listed under it and off
+to start, with its own name, filter and status: an **Item closed** for `is:pr` that sets Shipped, beside the plain one
 that sets Done. When several of a kind are on, each that matches runs, the ones with no filter first, so the
 narrower one's status is the one that stays. A duplicate can be renamed or deleted. GitHub's own can only be
 turned off. A Project has at most 50 workflows.

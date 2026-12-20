@@ -164,7 +164,10 @@ export async function workflowsWrite(
       );
       if (op === "delete-workflow")
         return back("done", "Deleted the workflow.");
-      const made = now.workflows.at(-1);
+      // The copy has the highest number; it's listed beside the one it came from, not last.
+      const made = now.workflows.reduce<
+        (typeof now.workflows)[number] | undefined
+      >((m, w) => (m === undefined || w.number > m.number ? w : m), undefined);
       return made === undefined
         ? back("done", "Duplicated.")
         : back(
