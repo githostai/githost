@@ -388,12 +388,21 @@ function setStopped(sql: SqlStorage, jobId: number): void {
 
 // ---- the jobs in flight ----
 
+/**
+ * The jobs in flight, by their index. SQLite uses a partial index only where the query repeats the
+ * index's own condition, so each read below starts with this and then narrows it: by `phase` alone it
+ * would read every job the repository ever ran.
+ */
+const IN_FLIGHT =
+  "FROM ci_job_plans INDEXED BY ci_job_plans_live WHERE phase IN ('place', 'starting', 'running', 'stopping')";
+
 /** The jobs holding one of the payer's places, at most `limit`. */
 function selectHolding(sql: SqlStorage, limit: number): number[] {
   return sql
     .exec<{ jobId: number }>(
-      "SELECT job_id AS jobId FROM ci_job_plans WHERE phase IN ('starting', 'running', 'stopping') " +
-        "ORDER BY job_id LIMIT ?",
+      "SELECT job_id AS jobId " +
+        IN_FLIGHT +
+        " AND phase IN ('starting', 'running', 'stopping') ORDER BY job_id LIMIT ?",
       limit,
     )
     .toArray()
@@ -404,7 +413,9 @@ function selectHolding(sql: SqlStorage, limit: number): number[] {
 function selectWanting(sql: SqlStorage, limit: number): number[] {
   return sql
     .exec<{ jobId: number }>(
-      "SELECT job_id AS jobId FROM ci_job_plans WHERE phase = 'place' ORDER BY job_id LIMIT ?",
+      "SELECT job_id AS jobId " +
+        IN_FLIGHT +
+        " AND phase = 'place' ORDER BY job_id LIMIT ?",
       limit,
     )
     .toArray()
@@ -422,7 +433,9 @@ function selectDue(
     .exec<JobRow>(
       "SELECT " +
         JOB_COLUMNS +
-        " FROM ci_job_plans WHERE phase = ? AND next_at <= ? ORDER BY next_at, job_id LIMIT ?",
+        " " +
+        IN_FLIGHT +
+        " AND phase = ? AND next_at <= ? ORDER BY next_at, job_id LIMIT ?",
       phase,
       now,
       limit,
@@ -437,7 +450,9 @@ function selectUntold(sql: SqlStorage, limit: number): Plans.Job[] {
     .exec<JobRow>(
       "SELECT " +
         JOB_COLUMNS +
-        " FROM ci_job_plans WHERE phase = 'running' AND cancel_at IS NOT NULL AND next_at IS NULL " +
+        " " +
+        IN_FLIGHT +
+        " AND phase = 'running' AND cancel_at IS NOT NULL AND next_at IS NULL " +
         "ORDER BY job_id LIMIT ?",
       limit,
     )
@@ -475,7 +490,8 @@ function selectTrouble(
   return sql
     .exec<{ jobId: number; what: Trouble }>(
       "SELECT job_id AS jobId, CASE WHEN cancel_at < ?3 THEN 'stubborn' WHEN phase = 'running' THEN 'silent' ELSE 'never' END AS what " +
-        "FROM ci_job_plans WHERE phase IN ('starting', 'running') AND (cancel_at < ?3 OR " +
+        IN_FLIGHT +
+        " AND phase IN ('starting', 'running') AND (cancel_at < ?3 OR " +
         "(phase = 'running' AND seen_at < ?1) OR (phase = 'starting' AND placed_at < ?2)) ORDER BY job_id LIMIT ?4",
       at.silent,
       at.never,
@@ -502,7 +518,7 @@ function selectNext(sql: SqlStorage): {
       "SELECT COUNT(*) AS active, MIN(CASE WHEN phase IN ('starting', 'stopping') THEN next_at END) AS due, " +
         "MIN(CASE WHEN phase IN ('starting', 'running') THEN cancel_at END) AS cancelAt, " +
         "COALESCE(SUM(phase = 'running' AND cancel_at IS NOT NULL AND next_at IS NULL), 0) AS untold " +
-        "FROM ci_job_plans WHERE phase IN ('place', 'starting', 'running', 'stopping')",
+        IN_FLIGHT,
     )
     .one();
   return {
