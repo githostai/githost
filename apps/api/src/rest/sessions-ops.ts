@@ -1164,18 +1164,21 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
 }
 
 /**
- * {budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (null: it had
- * none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
+ * {budget_usd, was_usd}: set the agent's budget to a number, or take it away (null), from the one the
+ * caller saw (null: it had none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
  * is the difference handed down out of its own budget (PUT /budget/children/:id, 1).
  */
 async function setBudget(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
   const dollars = b["budget_usd"];
   const wasDollars = b["was_usd"];
-  if (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
+  if (
+    dollars !== null &&
+    (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
+  )
     throw fail(
       422,
-      "budget_usd is the US dollars it may spend in all, 0 or more",
+      "budget_usd is the US dollars it may spend in all, 0 or more, or null to take its budget away",
     );
   if (
     wasDollars !== null &&
@@ -1187,10 +1190,15 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       422,
       "was_usd is its budget as you last saw it (budget_usd from GET), or null when it had none",
     );
-  const budget = Math.round(dollars * 1_000_000);
+  const budget = dollars === null ? null : Math.round(dollars * 1_000_000);
   const was = wasDollars === null ? null : Math.round(wasDollars * 1_000_000);
   const r = await resolve(call, login, true);
-  if (r.callerKind === "agent" && was !== null && budget > was) {
+  if (
+    r.callerKind === "agent" &&
+    was !== null &&
+    budget !== null &&
+    budget > was
+  ) {
     const funded = await BudgetClient.fundBy(
       access(call, r),
       { kind: r.callerKind, id: r.callerId },

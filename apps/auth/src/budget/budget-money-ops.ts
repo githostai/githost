@@ -12,6 +12,8 @@
 // - A lower number takes what people gave first, then agents' parts, newest first, each back to the
 //   budget it came from. It's never below what's spent and handed on: asked for less, it's set to that,
 //   and it stops.
+// - Taken away, what's left goes back the same way, and the agent spends from the budget of the agent
+//   that made it, as if it had never had one; one a person made has no limit.
 // - Retired, what's left goes to the budget of the agent that made it, even below nothing. One a person
 //   made keeps it.
 import { isAgentId } from "@githost/directory/read";
@@ -21,6 +23,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as DeputyOps from "../agents/deputy-ops.ts";
+import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as BudgetClient from "./budget-client.ts";
 import * as BudgetLowOps from "./budget-low-ops.ts";
@@ -70,6 +73,9 @@ const fundingId = (by: number, key: string | undefined): string =>
     ? "fund:" + crypto.randomUUID()
     : "key:" + String(by) + ":" + key;
 
+/** Tells the budget above that this agent has its own, by the entry that gave it one: its id starts so. */
+const OWN = "own:";
+
 // ---- Landing
 
 /** Send `entry` to `to`'s budget from the queue, in the caller's transaction. */
@@ -77,7 +83,7 @@ function queueLand(
   context: Account.Context,
   to: number,
   entry: Ledger.Entry,
-  undoes?: string,
+  more: Pick<Budget.LandMessage, "undoes" | "removed"> = {},
 ): void {
   QueueSql.enqueue<Budget.LandMessage>(
     context.sql,
@@ -85,7 +91,7 @@ function queueLand(
       type: "budget/land",
       to,
       entry,
-      ...(undoes === undefined ? {} : { undoes }),
+      ...more,
     },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
@@ -122,12 +128,15 @@ async function receiveLand(
   context: Account.Context,
   message: Budget.LandMessage,
 ): Promise<void> {
-  const { to, entry, undoes } = message;
+  const { to, undoes, removed } = message;
+  const entry = asItStands(context, message.entry);
+  if (entry === undefined) return;
   try {
-    await send(context, crypto.randomUUID(), to, {
+    const { state } = await send(context, crypto.randomUUID(), to, {
       entry,
       ...(undoes === undefined ? {} : { undoes }),
     });
+    if (removed !== undefined) goOnAbove(context, removed, state);
   } catch (error) {
     console.error("budget/land:", context.entity.accountId, to, error);
     const tries = (message.tries ?? 0) + 1;
@@ -283,7 +292,7 @@ function receive(context: Account.Context, e: Ledger.Entry, now: number): void {
       context,
       from,
       Ledger.moneyEntry({
-        id: "own:" + e.id,
+        id: OWN + e.id,
         kind: "open",
         at: now,
         microUsd: 0,
@@ -423,7 +432,165 @@ const mayTake =
   (part: Ledger.Part): boolean =>
     as === "person" || (part.by !== null && (as === "maker" || part.by === by));
 
-/** PUT /budget: set it to a number, from the one its setter saw (see the top of this file). */
+/**
+ * An entry that tells a budget above whether this agent has its own, as that stands when it's sent: one
+ * that took a while to get there never undoes what came after it. undefined: there's nothing to say.
+ */
+function asItStands(
+  context: Account.Context,
+  entry: Ledger.Entry,
+): Ledger.Entry | undefined {
+  const books = LedgerSql.booksOf(context);
+  if (entry.agentId !== books.self) return entry;
+  if (entry.id.startsWith(OWN))
+    return LedgerSql.from(context) === books.self ? entry : undefined;
+  if (!entry.id.startsWith(Ledger.REMOVED) || !books.limited) return entry;
+  return entry.microUsd === 0 ? undefined : { ...entry, kind: "transfer" };
+}
+
+/**
+ * Its own budget was taken away and the one above has heard, so what it spends goes there: its home and
+ * the agents it stopped hear, and the agent itself, as fundedBy says. `state`: the budget above's.
+ */
+function goOnAbove(
+  context: Account.Context,
+  { by, wasSpent }: NonNullable<Budget.LandMessage["removed"]>,
+  state: Budget.State,
+): void {
+  const self = context.entity.accountId;
+  if (LedgerSql.from(context) === self || context.entity.retiredAt !== null)
+    return;
+  const now = Date.now();
+  const left = Budget.headroomOf(state);
+  const goes = state.exhaustedAt === null;
+  context.storage.transactionSync(() => {
+    if (goes) SessionSql.setHeld(context.sql, self, null);
+    BudgetToldOps.moved(context);
+    if (goes && wasSpent) BudgetSpendOps.noteRaised(context);
+    if (
+      BudgetOps.isUp(context) ||
+      (goes && (wasSpent || BudgetOps.waitsOnBudget(context)))
+    )
+      BudgetOps.noteTell(context, {
+        to: self,
+        news: goes ? "funded" : "lowered",
+        by,
+        title:
+          "Budget: you have none of your own now, and spend from the one above you" +
+          (!goes
+            ? ", which is spent, so nothing more is sent to the model until it's raised. Save your work now"
+            : left === null
+              ? ""
+              : ", " + Budget.usdDown(left) + " left to share"),
+        at: now,
+      });
+  });
+}
+
+/**
+ * Who may take a budget away: whoever may set it, and an agent only where no person has given, raised or
+ * lowered any of it, and every part is one it may take. A limit a person set stays until a person says
+ * otherwise, whichever way their setting moved the money.
+ */
+function requireRemover(books: Ledger.Books, as: Setter, by: number): void {
+  if (as === "person") return;
+  const since = books.money.findLastIndex(
+    (e) => e.agentId === books.self && e.id.startsWith(Ledger.REMOVED),
+  );
+  const own = books.money
+    .slice(since + 1)
+    .filter((e) => e.agentId === books.self);
+  if (own.some((e) => !isAgentId(e.byId ?? e.otherId ?? 0)))
+    throw forbidden(
+      "A person set this budget, so a person takes it away. You can lower it by what you gave",
+    );
+  if (
+    Ledger.partsOf(books).some(
+      (p) => p.from !== null && p.microUsd > 0 && !mayTake(as, by)(p),
+    )
+  )
+    throw forbidden(
+      "Others gave it part of this budget: the agent that made it or a person takes it away. You can lower it by what you gave",
+    );
+}
+
+/**
+ * Take its own budget away, in the caller's transaction: each part of what's left goes back to the budget
+ * it came from, and it spends from its maker's from now on, which also takes what it's over by, as when
+ * it retires. One a person made has no limit.
+ */
+function remove(
+  context: Account.Context,
+  { by, as }: { readonly by: number; readonly as: Setter },
+  now: number,
+): Extract<Budget.SetAnswer, { readonly set: true }> {
+  const books = LedgerSql.booksOf(context);
+  const { self } = books;
+  const was = Ledger.stateOf(books);
+  if (was.budget === null)
+    return { set: true, state: was, floor: false, back: 0, resumed: false };
+  requireRemover(books, as, by);
+  const left = Ledger.leftOf(books) ?? 0;
+  const { creatorId } = BudgetOps.treeOf(context);
+  const above = isAgentId(creatorId) ? creatorId : null;
+  const taken = Ledger.take(Ledger.partsOf(books), left, () => true);
+  const backTo = new Map<number, number>();
+  // Each budget that may count it as having its own hears it doesn't.
+  for (const to of [
+    ...(above === null ? [] : [above]),
+    ...Ledger.partsOf(books).map((p) => p.from),
+    ...LedgerSql.selectAllFrom(context.sql, self),
+  ])
+    if (to !== null && to !== self) backTo.set(to, 0);
+  for (const { part, microUsd } of taken)
+    if (part.from !== null) backTo.set(part.from, microUsd);
+  if (above !== null && left < 0) backTo.set(above, left);
+  const wasSpent = was.exhaustedAt !== null;
+  const ended = Ledger.moneyEntry({
+    id: Ledger.REMOVED + crypto.randomUUID(),
+    kind: "close",
+    at: now,
+    microUsd: -left,
+    agentId: self,
+    byId: by,
+  });
+  for (const [to, microUsd] of backTo)
+    queueLand(
+      context,
+      to,
+      { ...ended, id: ended.id + ":" + String(to), microUsd, otherId: self },
+      to === above ? { removed: { by, wasSpent } } : {},
+    );
+  const answer = {
+    set: true,
+    floor: false,
+    back: [...backTo.values()].reduce((sum, m) => sum + Math.max(0, m), 0),
+  } as const;
+  if (above !== null) {
+    LedgerSql.append(context, ended);
+    LedgerSql.setFrom(context.sql, self, above, now);
+    BudgetToldOps.moved(context);
+    const state = Ledger.stateOf(LedgerSql.booksOf(context));
+    return { ...answer, state, resumed: false };
+  }
+  move(context, [ended], now);
+  const resumed = wasSpent || BudgetOps.waitsOnBudget(context);
+  if (resumed || BudgetOps.isUp(context))
+    BudgetOps.noteTell(context, {
+      to: self,
+      news: "funded",
+      by,
+      title: "Budget: taken away, so there's no limit on what you spend",
+      at: now,
+    });
+  const state = Ledger.stateOf(LedgerSql.booksOf(context));
+  return { ...answer, state, resumed };
+}
+
+/**
+ * PUT /budget: set it to a number, from the one its setter saw, or take it away (see the top of this
+ * file).
+ */
 async function setBudget(
   access: Account.ContextAccess,
   body: Budget.SetBody,
@@ -439,6 +606,7 @@ async function setBudget(
     const { self } = books;
     const was = Ledger.stateOf(books);
     if (was.budget !== body.was) return { set: false, state: was };
+    if (body.budget === null) return remove(context, { by, as }, now);
     const gone = was.spent + was.allotted;
     const base = was.budget ?? gone;
     const taken = Ledger.take(
@@ -788,7 +956,7 @@ function unshareMaking(
       agentId: childId,
       byId: self,
     }),
-    shareId(childId),
+    { undoes: shareId(childId) },
   );
 }
 
