@@ -272,6 +272,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the Project's GET /workflows (every workflow, with its fields)",
   ),
   S(
+    "projectStatusUpdates",
+    1,
+    "the Project's GET /status-updates (a page, newest first, with the total)",
+  ),
+  S(
     "copyProjectV2",
     2,
     "the directory's owner by id, the Project's POST /copy",
@@ -294,7 +299,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   S(
     "projectNode",
     1,
-    "the Project's GET /, or one part's (an item, a field, a view, its workflows)",
+    "the Project's GET /, or one part's (an item, a field, a view, its workflows, a status update)",
   ),
   S(
     "createProjectV2",
@@ -495,6 +500,9 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["MarkProjectV2AsTemplatePayload.projectV2", ["projectVal"]],
   ["UnmarkProjectV2AsTemplatePayload.projectV2", ["projectVal"]],
   ["ProjectV2Workflow.project", ["projectVal", "projectFields"]],
+  // A status update comes alone, so its Project is a read of its own (CALLS).
+  ["ProjectV2StatusUpdate.project", PROJECT_WHOLE],
+  ["DeleteProjectV2StatusUpdatePayload.projectV2", PROJECT_WHOLE],
   ["ProjectV2Item.project", ["projectVal", "projectFields"]],
   ["ProjectV2View.project", ["projectVal", "projectFields"]],
   ["ProjectV2Field.project", ["projectVal", "projectFields"]],
@@ -597,6 +605,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["ProjectV2.view", "projectViews"],
   ["ProjectV2.workflows", "projectWorkflows"],
   ["ProjectV2.workflow", "projectWorkflows"],
+  ["ProjectV2.statusUpdates", "projectStatusUpdates"],
+  ["ProjectV2StatusUpdate.project", "projectView"],
+  ["DeleteProjectV2StatusUpdatePayload.projectV2", "projectView"],
   ["UpdateProjectV2ItemPositionPayload.items", "projectItems"],
   ["Issue.projectItems", "issueProjectItems"],
   ["PullRequest.projectItems", "issueProjectItems"],
@@ -615,6 +626,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
     "createProjectV2View",
     "updateProjectV2View",
     "deleteProjectV2View",
+    "createProjectV2StatusUpdate",
+    "updateProjectV2StatusUpdate",
+    "deleteProjectV2StatusUpdate",
     "updateProjectV2ViewPosition",
     "addProjectV2ItemById",
     "addProjectV2DraftIssue",
