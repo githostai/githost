@@ -21,16 +21,16 @@ A report is compared with the first and written to the second. A session goes `s
 
 **Leaving a session out of a report never ends it.** An asleep session is only a process that exited, and a githostd that has just restarted doesn't list it. Left out, a running session becomes asleep. Only one reported `ended`, with a reason, ends.
 
-**A session's token still works while the session is `stopping`,** so its unpushed work can be saved to `ended/<agent>/<time>`, a branch an agent may create but never move or delete. It can't make or rotate tokens, which would outlive it. An expired one has to be answered 401, because that's when Claude Code asks its `headersHelper` for a new one.
+**A session keeps its token until it has ended,** because its unpushed work is saved with it, to `ended/<agent>/<time>`: a branch an agent may create but never move or delete. The token can't make or rotate tokens, which would outlive it. An expired one has to be answered 401, because that's when Claude Code asks its `headersHelper` for a new one.
 
 ## Where an agent runs
 
 [Choose where an agent runs](../api/runners.md#choose-where-an-agent-runs) has the rule. Two reasons behind it matter when you change it:
 
-- **githost's machines cost money,** so nothing falls back to them unless a person chose that: not when a computer is off, was removed, or won't let the starter on.
+- **githost's machines cost money,** so unless a person chose that, nothing moves to them because a computer is off, was removed, or won't let the starter on.
 - **A form never preselects another place** when it can't show the one that was chosen. "On your computer" would quietly become githost.
 
-A start asks the chosen computer's own queue whether it's online and has room, since the owner's list may be a moment old. A session is placed once, at its start, and never moved.
+When the choice is a computer or else githost, a start asks that computer's own queue whether it's online and has room, because the answer decides who pays. Otherwise it goes by the owner's list, which may be a few seconds old. The start reaches the computer either way, and only what it says about waiting can be out of date. A session is placed once, at its start, and never moved.
 
 ## Joining a computer
 
@@ -47,7 +47,7 @@ The page makes the code and the computer sends it, with a secret it just made. B
 A computer holds one WebSocket to its queue, and jobs are pushed down it. Polling would write a row at each ask and keep the Durable Object awake for the whole wait. A hibernating socket does neither. Answers are ordinary HTTP requests. A container has no socket and asks over HTTP, because its way out carries no WebSocket upgrade.
 
 - **A job is pushed once and held while the computer stays connected.** So githostd repeats an answer until githost takes or refuses it. A computer that reconnects is pushed whatever it hasn't answered, and ignores a job it's already doing.
-- **Any answer to a job is final.** githostd says nothing about a job it was stopped in the middle of, and the next one to run finishes it. Answering "not ok" to a retirement cut short would lose the agent's unpushed work.
+- **Any answer to a job is final.** githostd says nothing about a job it was stopped in the middle of, and the next one to run finishes it. Answering "not ok" to a retirement cut short would leave the agent's unpushed work only in its saved folder, which githost deletes after 30 days.
 
 **Noticing a computer has gone costs no heartbeat rows.** Cloudflare answers githostd's pings without waking the object and keeps the time of the last one. An alarm closes a socket that has gone quiet, looking more often while something is running. The account hears of a drop only once it has outlasted a grace period, so a laptop that comes and goes writes nothing there. The times are in `link/link-ops.ts` and `link/link-actor.ts`.
 
@@ -70,7 +70,7 @@ In a container there's one agent, and the container is the wall. On a person's c
 
 ## Sleeping
 
-A session sleeps once it has been idle for its timeout. The timeout belongs to the session and comes with its job. githost sends 0, never sleep, while a client it can't hear may be talking to the agent, as under Remote Control. Idle is counted from the newest write to _any_ of the session's conversation files, since Claude Code sometimes moves to a new one.
+A session sleeps once it has been idle for its timeout. The timeout belongs to the session and comes with its job. githost sends 0, never sleep, while a client it can't hear may be talking to the agent. Under Remote Control, for example, its person talks to it from the Claude app, not through githost. Idle is counted from the newest write to _any_ of the session's conversation files, since Claude Code sometimes moves to a new one.
 
 **Sleep early only if something will wake it.** A usage limit with a reset time has its wake scheduled, and funding wakes a spent budget. An outage has no such moment, so the session keeps its ordinary timeout. A failed turn counts only if it came after the last wake, or a wake with nothing to say would put the session straight back to sleep.
 
@@ -99,7 +99,7 @@ A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`
 
 ## What a runner reports
 
-githostd reports when something changes, with a keepalive every few minutes. The queue writes only what differs from what it holds, and keeps the rest in memory: when it last heard, disk space, folders. Most agents are idle most of the time, and repeated reports were once most of what githost wrote. `tests/runner/githostd-edge.ts` holds the rows each step costs.
+githostd reports when something changes, with a keepalive every few minutes. Most agents are idle most of the time, so the queue writes only what changed, and keeps the rest in memory: when it last heard, disk space, folders. `tests/runner/githostd-edge.ts` holds the rows each step costs.
 
 - **Causes are githost's, never a vendor's.** Each is a row in `packages/lib/src/causes.ts`. Claude Code's signals become causes in one place, `turn_end` in `harness.rs`.
 - **The harness's own words never reach people.** They're part of the transcript, which few may read, while many may read why a session is asleep. githostd sends a fixed sentence for each cause, and `packages/lib/src/failed-turn.ts` drops anything else, since a runner is a program on somebody's computer.
@@ -122,11 +122,13 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 ## Building and releasing githost-runner
 
-`release.yml` is started by hand for a `runner-v<version>` tag and leaves a draft for a person to publish. Before that, it installs the packed program with Homebrew on machines without Rust, and takes it from joining to leaving against a served githost.
+`release.yml` is started by hand, with a version. It installs the packed program with Homebrew on machines without Rust, and takes it from joining to leaving against a served githost. Run with `draft`, it then leaves a draft release for a person to publish. Its tag is `runner-v<version>`, because `v…` tags are the server's releases.
 
+- **A download can be checked as ours.** A release has `SHA256SUMS` and GitHub's signed record of the workflow and commit that built each archive (`gh attestation verify`). Only a release says a plain version, and any other build says `-dev`.
+- **Homebrew installs it from a tap of ours.** The formula holds the sums, and on Linux it brings what Claude Code's sandbox needs, bubblewrap and socat. A script for Linux without Homebrew is missing ([#334](https://githost.ai/githost/githost/issues/334)).
 - **githost's plugin is inside the program,** written to a folder named for a hash of its contents, so a running session keeps the plugin it began with.
 - **An upgrade mustn't break running sessions.** Their settings name the program by path and run its `guard` and `credential` commands. So it names itself by the path it was run as, not the version's folder that an upgrade deletes, and those commands' arguments have to mean the same in the next version.
 - **The service file is ours, not Homebrew's.** By default systemd kills everything in a service's group, so each restart would end every agent mid-command. Ours sets `KillMode=process`, and `AbandonProcessGroup` on a Mac. It carries only `PATH` and `CLAUDE_CONFIG_DIR`, since the rest of a shell's environment may hold secrets.
 - **It never updates itself.** Homebrew wouldn't know, and a program that fetches and runs new code unasked is a lot to trust.
-- **There's no browser download, because nothing is signed.** Signing needs an Apple Developer membership. Homebrew's formulae aren't quarantined.
+- **There's no browser download.** A Mac opens a program downloaded in a browser only if it's signed. One installed by Homebrew doesn't need to be.
 - **Windows means WSL 2.** Claude Code has no sandbox on native Windows, so half of the walls would be missing.
