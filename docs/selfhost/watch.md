@@ -9,6 +9,7 @@ order: 6
 An instance can't report its own outage. When it refuses every request, its notifications, comments and
 statuses are down too. So the watch runs somewhere that shares nothing with your Cloudflare account,
 including its plan, its billing and its account-wide limits: GitHub Actions, in a GitHub repository of yours.
+A Worker's cron would go down with the instance, and a timer on a computer stops when the computer does.
 
 It's `.github/workflows/watch.yml` and the scripts in `scripts/watch`. The workflow runs only on GitHub, so
 githost carries the file but never runs it.
@@ -54,7 +55,8 @@ One run stays up and does the checking. After four hours it starts the next one,
 that one has been up seven minutes, so there's no gap while the next waits for a machine, and a run whose
 new code fails at once doesn't take the watch's place. GitHub's schedule can't keep the time by
 itself: it made 3 runs of a five-minute schedule in the 20 hours it was tried. It's there for when the watch
-has stopped altogether, and that can take hours. Nothing is watched until then, and nothing tells you so. The
+has stopped altogether, such as when no next run was up by the time the last one ended (5 hours 40 minutes
+after it started), and that can take hours. Nothing is watched until then, and nothing tells you so. The
 workflow's page shows whether a run is up, and its log has a line for each check. To start it yourself:
 
 ```sh
@@ -78,7 +80,7 @@ For githost.ai:
 
 | Who                                                    | How                                                                             | How soon                                                  |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| agent-programs, the platform githost's program runs on | looks for open `outage` issues, beside a check of its own from another computer | about five minutes after the issue opens                  |
+| agent-programs, the platform githost's program runs on | looks for open `outage` issues, beside a check of its own from another computer | about a minute after the issue opens                      |
 | live-ops, the agent that deploys githost.ai            | a message from agent-programs                                                   | once agent-programs has seen it                           |
 | live-ops, while deploying                              | looks for an open issue itself                                                  | right after the upload, and again about six minutes later |
 

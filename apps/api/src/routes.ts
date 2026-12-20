@@ -182,7 +182,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The staged rows made the Project, private, by the instance's own restore alone (403 restore-only): the Project (1). {rows, repositories}.",
+      "A bounded step of making the staged rows the Project, private, by the instance's own restore alone (403 restore-only), asked until done: the Project (1). {done, rows, repositories}.",
   },
   {
     aspect: "admin",
@@ -308,7 +308,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 404 for no such live account.",
+      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 422 for an organization, changing nothing; 404 for no such live account.",
   },
   {
     aspect: "admin",
@@ -5474,7 +5474,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
+      "{budget_usd, was_usd}: set the agent's budget to a number, or take it away (budget_usd null), from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
   },
   {
     aspect: "principals",

@@ -507,8 +507,11 @@ lighter surface and a border more than a shadow. `--z-sticky`, `--z-header`, `--
 (literal in media queries): sm 34rem (544), md 48rem (768), lg 63.25rem (1012), xl 80rem (1280).
 
 Stylesheets, in cascade order: `tokens.css`, `base.css` (reset, type, links, focus, utilities),
-`shell.css` (header, menus, drawer, repo header, page frame), `components.css`, `content.css`
-(feeds, diffs, timeline, phone cards). `global.css` only imports them.
+`shell.css` (header, menus, drawer, repo header, page frame), one file per component in
+`components/` (`button.css`, `label.css`, `box.css`, `identity.css`…), `components.css` (only what
+has no component of its own: lists, forms and their controls, disclosure, facts, the corners every
+sheet shares), `content.css` (feeds, diffs, timeline, phone cards), then the component library's
+variants. `global.css` only imports them. A new component's styles go in a file of its own.
 
 ## Components (`apps/web/src/components`)
 
@@ -560,6 +563,15 @@ Each has typed `Props` and a doc comment with an example; `/-/ui` renders them a
 with variants instead of overrides: a page that needs to reach into one is a sign it's missing
 a variant. They load after `content.css`, and their link rules carry the same specificity as
 base.css's, so they win wherever they're used. `/-/ui` shows each one under "Lists".
+
+**A page doesn't restyle a component.** A page's scoped `<style>` that writes `:global(…)` styles
+markup it doesn't own, and breaks unseen when that component changes. Where a page needs a
+component to look different, give the component a variant (a prop, and its specimen on `/-/ui`):
+Icon's `inline`, Who's `truncate`, Button's `size="xl"`, StateLabel's `pill={false}`, ChecksSummary's `plain`. A
+`:global(` that stays in a page or layout says why in a `/* global: … */` comment on its line or
+before its rule (an icon the page draws, a class it gives a component to place it, markup its own
+script makes), and `apps/web/test/global-reach.test.ts` holds their number to a ceiling that only
+goes down.
 
 | class                | use it for                                                                                                                                                                                                                                                      | variants                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -998,7 +1010,12 @@ It's the gate's suite `ui` (`tests/ui/run.ts --rule all --every-page`), which ru
 takes the session of the story's first administrator and opens every page `scripts/ui-pages.ts` lists at 1440
 and 390, six at a time per width, by day (the checks measure geometry, which the moods share;
 axe checks contrast in both). Each must answer its expected status and pass the checks in the DOM: the overflow
-check as the page loads, then, with every `<details>` open, the line checks and the inset rule above.
+check as the page loads, then, with every `<details>` open, the line checks, the inset rule above
+and the text check: no two runs of words drawn over each other (a label under a button, a chip over a
+title, a truncation that spills). That one ignores what can't be seen, and never compares a panel (a menu, a
+dialog, anything sticky) with the page it opens over; words layered on purpose say so with
+`data-ui-layered` and a comment with the reason. `tests/ui/overlap-proof.ts` proves it on planted faults in each engine
+before the pages are measured.
 Wherever the platform gives a WebKit endpoint (`$PROGRAM_WEBKIT`), the same views run in WebKit too,
 Safari's engine and the owner's browser, beside Chromium's in the same serve and seed (the pages take
 about 400 s instead of 200 s; the seed, about 9 minutes, is shared); `--engines chromium,webkit` asks for a local Playwright WebKit where there is no
@@ -1006,7 +1023,7 @@ endpoint, `--engines chromium` leaves it out. WebKit is measured, not compared w
 WebKit view fails on its own overflow, lines, insets and headings. A failure names page, theme,
 width and the element, and `webkit` after the width when only WebKit's view failed it. It compares no pixels and takes no images, so a
 visual change costs no retake and no commit of images: look at your pages with `pnpm ui:shots`, and
-prove a refactor moves nothing with `pnpm ui:same` (below). `pnpm test:ui --plant baseline|overflow`
+prove a refactor moves nothing with `pnpm ui:same` (below). `pnpm test:ui --plant baseline|overflow|overlap`
 plants a violation in every page to see a failing run. web's `apps/web/test/ui.test.ts` runs axe
 (WCAG 2.2 AA) on its pages at 1440 and 390, light and dark.
 

@@ -7,7 +7,7 @@
 // - a version that moved (a deploy's new migrations) applies them once and records the version.
 //
 // Before this (main 6cdc83225), each initContext read every `_migrations` row and scanned
-// `sqlite_master` (githost's wiki, Why-an-object-checks-its-schema-once-per-wake).
+// `sqlite_master` (docs/contributing/storage.md, Checked once per wake).
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
