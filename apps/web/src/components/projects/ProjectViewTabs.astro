@@ -206,38 +206,38 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
 
   {/* View options: each a list of links, an unsaved change until Save. */}
   {drawn === "board" && (
-    <div id="vt-columns" class="pop-panel menu-panel vt-menu align-start" popover="auto" style="position-anchor: --vt-anchor">
-      <p class="vt-menu-head small"><strong>Column by</strong></p>
+    <div id="vt-columns" class="pop-panel menu-panel vt-menu vt-sub align-start" popover="auto" style="position-anchor: --vt-anchor">
+      <p class="vt-menu-head small"><button type="button" class="btn btn-sm btn-invisible vt-back" popovertarget="vt-columns" popovertargetaction="hide" aria-label="Back to the view's options" data-focus-on-open><Icon name="arrow-left" /></button><strong>Column by</strong></p>
       <ul class="menu-list">
         {columnable.map((f) => <li><a href={columnHref([f.fieldId])} aria-current={applied.verticalGroupBy[0] === f.fieldId ? "true" : undefined}>{f.name}{applied.verticalGroupBy[0] === f.fieldId && <Icon name="check" class="vt-check" />}</a></li>)}
       </ul>
     </div>
   )}
-  <div id="vt-group" class="pop-panel menu-panel vt-menu align-start" popover="auto" style="position-anchor: --vt-anchor">
-    <p class="vt-menu-head small"><strong>Group by</strong></p>
+  <div id="vt-group" class="pop-panel menu-panel vt-menu vt-sub align-start" popover="auto" style="position-anchor: --vt-anchor">
+    <p class="vt-menu-head small"><button type="button" class="btn btn-sm btn-invisible vt-back" popovertarget="vt-group" popovertargetaction="hide" aria-label="Back to the view's options" data-focus-on-open><Icon name="arrow-left" /></button><strong>Group by</strong></p>
     <ul class="menu-list">
       {groupable.map((f) => <li><a href={groupHref([f.fieldId])} aria-current={applied.groupBy[0] === f.fieldId ? "true" : undefined}>{f.name}{applied.groupBy[0] === f.fieldId && <Icon name="check" class="vt-check" />}</a></li>)}
       <li class="vt-sep" role="separator"></li>
       <li><a href={groupHref([])} aria-current={applied.groupBy.length === 0 ? "true" : undefined}>No grouping{applied.groupBy.length === 0 && <Icon name="check" class="vt-check" />}</a></li>
     </ul>
   </div>
-  <div id="vt-slice" class="pop-panel menu-panel vt-menu vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
-    <p class="vt-menu-head small"><strong>Slice by</strong></p>
+  <div id="vt-slice" class="pop-panel menu-panel vt-menu vt-sub vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
+    <p class="vt-menu-head small"><button type="button" class="btn btn-sm btn-invisible vt-back" popovertarget="vt-slice" popovertargetaction="hide" aria-label="Back to the view's options" data-focus-on-open><Icon name="arrow-left" /></button><strong>Slice by</strong></p>
     <ul class="menu-list">
       {sliceable.map((f) => <li><a href={sliceHref(f.fieldId)} aria-current={sliceBy === f.fieldId ? "true" : undefined}>{f.name}{sliceBy === f.fieldId && <Icon name="check" class="vt-check" />}</a></li>)}
       <li class="vt-sep" role="separator"></li>
       <li><a href={sliceHref(null)} aria-current={sliceBy === null ? "true" : undefined}>No slicing{sliceBy === null && <Icon name="check" class="vt-check" />}</a></li>
     </ul>
   </div>
-  <div id="vt-sums" class="pop-panel menu-panel vt-menu vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
-    <p class="vt-menu-head small"><strong>Field sum</strong></p>
+  <div id="vt-sums" class="pop-panel menu-panel vt-menu vt-sub vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
+    <p class="vt-menu-head small"><button type="button" class="btn btn-sm btn-invisible vt-back" popovertarget="vt-sums" popovertargetaction="hide" aria-label="Back to the view's options" data-focus-on-open><Icon name="arrow-left" /></button><strong>Field sum</strong></p>
     <ul class="menu-list">
       <li><a href={countHref} aria-current={sums.count === true ? "true" : undefined}>Count{sums.count === true && <Icon name="check" class="vt-check" />}</a></li>
       {numbers.map((f) => <li><a href={sumHref(f.fieldId)} aria-current={sums.fields.includes(f.fieldId) ? "true" : undefined}>{f.name}{sums.fields.includes(f.fieldId) && <Icon name="check" class="vt-check" />}</a></li>)}
     </ul>
   </div>
-  <div id="vt-sort" class="pop-panel menu-panel vt-menu vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
-    <p class="vt-menu-head small"><strong>Sort by</strong></p>
+  <div id="vt-sort" class="pop-panel menu-panel vt-menu vt-sub vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
+    <p class="vt-menu-head small"><button type="button" class="btn btn-sm btn-invisible vt-back" popovertarget="vt-sort" popovertargetaction="hide" aria-label="Back to the view's options" data-focus-on-open><Icon name="arrow-left" /></button><strong>Sort by</strong></p>
     <ul class="menu-list">
       {fields.map((f) => {
         const on = sort?.fieldId === f.fieldId;
@@ -281,32 +281,32 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
         ["vt-save-new", "Save changes to new view", `${view.name} (changed)`, true, "Save view"],
         ["vt-dup", "Duplicate view", `Copy of ${view.name}`, false, "Duplicate view"],
       ] as const).map(([id, title, value, changes, submit]) => (
-        <div id={id} class="pop-panel vt-form align-start" popover="auto" style="position-anchor: --vt-anchor">
+        <div id={id} class="pop-panel vt-form vt-sub align-start" popover="auto" style="position-anchor: --vt-anchor">
           <form method="post" action={action} class="vt-form-body">
             <input type="hidden" name="op" value="view-copy" />
             {changes && <input type="hidden" name="changes" value="1" />}
             <label class="vt-label" for={`${id}-name`}>{title}</label>
             <input id={`${id}-name`} class="input" name="name" required maxlength="256" autocomplete="off" value={value} data-focus-on-open />
             <p class="small muted vt-note">{changes ? `A new view with your changes; ${view.name} stays as saved.` : `Its layout, filter, fields and sort, as saved.`}</p>
-            <div class="vt-acts"><button class="btn btn-sm btn-primary" type="submit">{submit}</button></div>
+            <div class="vt-acts"><button type="button" class="btn btn-sm" popovertarget={id} popovertargetaction="hide">Back</button><button class="btn btn-sm btn-primary" type="submit">{submit}</button></div>
           </form>
         </div>
       ))}
-      <div id="vt-rename" class="pop-panel vt-form align-start" popover="auto" style="position-anchor: --vt-anchor">
+      <div id="vt-rename" class="pop-panel vt-form vt-sub align-start" popover="auto" style="position-anchor: --vt-anchor">
         <form method="post" action={action} class="vt-form-body">
           <input type="hidden" name="op" value="view-rename" />
           <label class="vt-label" for="vt-rename-name">Rename view</label>
           <input id="vt-rename-name" class="input" name="name" required maxlength="256" autocomplete="off" value={view.name} data-focus-on-open />
-          <div class="vt-acts"><button class="btn btn-sm btn-primary" type="submit">Rename</button></div>
+          <div class="vt-acts"><button type="button" class="btn btn-sm" popovertarget="vt-rename" popovertargetaction="hide">Back</button><button class="btn btn-sm btn-primary" type="submit">Rename</button></div>
         </form>
       </div>
       {!only && (
-        <div id="vt-delete" class="pop-panel vt-form align-start" popover="auto" style="position-anchor: --vt-anchor">
+        <div id="vt-delete" class="pop-panel vt-form vt-sub align-start" popover="auto" style="position-anchor: --vt-anchor">
           <form method="post" action={action} class="vt-form-body">
             <input type="hidden" name="op" value="view-delete" />
             <p class="vt-label">Delete {view.name}?</p>
             <p class="small muted vt-note">Only the view goes. Its items stay in the Project as they are.</p>
-            <div class="vt-acts"><button class="btn btn-sm btn-danger" type="submit">Delete view</button></div>
+            <div class="vt-acts"><button type="button" class="btn btn-sm" popovertarget="vt-delete" popovertargetaction="hide">Back</button><button class="btn btn-sm btn-danger" type="submit">Delete view</button></div>
           </form>
         </div>
       )}
@@ -373,10 +373,14 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
       });
     }
   }
-  // A form's field has focus, its text selected, when its popover opens.
+  // When a popover opens, focus goes in: to a form's field, its text selected, or to a choice's Back,
+  // since the menu it came from is hidden behind it.
   for (const p of document.querySelectorAll<HTMLElement>("[data-view-tabs] [popover]")) {
     p.addEventListener("toggle", (e) => {
-      if ((e as ToggleEvent).newState === "open") p.querySelector<HTMLInputElement>("[data-focus-on-open]")?.select();
+      if (!(e instanceof ToggleEvent) || e.newState !== "open") return;
+      const first = p.querySelector<HTMLElement>("[data-focus-on-open]");
+      if (first instanceof HTMLInputElement) first.select();
+      else first?.focus();
     });
   }
 </script>
@@ -395,6 +399,10 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
   .vt-new { display: flex; align-items: center; padding-inline-start: var(--space-pair); }
   .vt-new .btn { color: var(--fg-muted); white-space: nowrap; }
   .vt-menu { min-width: 14rem; }
+  /* A choice from the view's menu takes its place, with Back to it: beside it there's no room on a
+     phone, and over it, it hides what it came from. */
+  .vt:has(.vt-sub:popover-open) #vt-menu { visibility: hidden; }
+  .vt-back { margin-inline-start: calc(-1 * var(--space-pair)); }
   .vt-menu form { margin: 0; }
   .vt-menu-head { display: flex; align-items: center; gap: var(--space-pair); margin: 0 0 var(--space-pair); padding: var(--space-pair) var(--gap-rows) var(--space-inline); border-bottom: 1px solid var(--border-muted); }
   .vt-group { margin: 0; padding: var(--space-pair) var(--gap-rows) 0; }
@@ -411,7 +419,7 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
   .vt-form-body { display: grid; gap: var(--space-inline); margin: 0; }
   .vt-label { margin: 0; font-weight: var(--fw-semibold); }
   .vt-note { margin: 0; }
-  .vt-acts { display: flex; justify-content: flex-end; }
+  .vt-acts { display: flex; justify-content: flex-end; gap: var(--space-pair); }
   @media (max-width: 719.98px) {
     .vt-new-words { display: none; }
     .vt-caret { min-width: 44px; }
