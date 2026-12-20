@@ -701,6 +701,8 @@ describe("the owner's listing row", () => {
           until: null,
           agents: 3,
           login: "mona/bot-0",
+          // Named only where it stopped one.
+          agent: null,
         },
         {
           cause: "limit",
@@ -709,6 +711,7 @@ describe("the owner's listing row", () => {
           until: 2_000,
           agents: 1,
           login: null,
+          agent: "bot-3",
         },
       ],
       total: { incidents: 2, agents: 4 },
@@ -775,14 +778,15 @@ describe("the owner's listing row", () => {
       incidents: [{ cause: "budget", agents: 1, since: 100 }],
       total: { incidents: 1, agents: 1 },
     });
-    // The answer reads the same rows however many agents are stopped.
+    // The answer reads the same rows however many agents are stopped: the incident and the total,
+    // and its one agent's listing row, which names it.
     const rows = await within((raw) => {
       const m = metered(raw);
       IncidentSql.most(m.sql, 20);
       IncidentSql.total(m.sql);
       return m.rows().read;
     });
-    expect(rows).toBeLessThanOrEqual(2);
+    expect(rows).toBeLessThanOrEqual(3);
   });
 
   it("adds what each agent spent itself to it, those above it and the team, its first spend included", async () => {
