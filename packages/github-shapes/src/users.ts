@@ -51,6 +51,18 @@ export const MODS_USER: Account = {
   type: "Bot",
 };
 
+/** GraphQL's largest `Int`: it's 32-bit signed, and a value past it fails the whole query. */
+export const MAX_GRAPHQL_INT = 2 ** 31 - 1;
+
+/**
+ * An id as GraphQL's `databaseId` answers it: itself where an `Int` holds it, else null, which the
+ * nullable field allows, so the rest of the answer stands. Agents made before their ids were kept
+ * under 2^31 (directory LEGACY_AGENT_IDS) are past it; GitHub's User, Bot and Organization have no
+ * `fullDatabaseId` to carry them, and their node `id` still names them.
+ */
+export const graphqlDatabaseId = (id: number): number | null =>
+  id <= MAX_GRAPHQL_INT ? id : null;
+
 /** GitHub's REST `node_id` for an account: base64 of `<prefix>_<id>`. */
 export const accountNodeId = (type: AccountType, id: number): string =>
   btoa(
