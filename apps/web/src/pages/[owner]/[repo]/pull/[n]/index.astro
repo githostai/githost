@@ -403,7 +403,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           <section class="side-sec" aria-labelledby="side-sessions">
             <h2 id="side-sessions" class="side-h">Agent sessions</h2>
             <ul class="side-list sessions">
-              {[...sessions].reverse().map((x) => <li><Session url={x.url} />{x.pushed_by && <span class="session-by"><Who name={x.pushed_by.login} kind={x.pushed_by.kind === "agent" ? "agent" : "User"} mark={false} forWhom={owners.get(x.pushed_by.login)} /></span>}</li>)}
+              {[...sessions].reverse().map((x) => <li><Session url={x.url} />{x.pushed_by && <span class="session-by"><Who name={x.pushed_by.login} kind={x.pushed_by.login.includes("/") ? "agent" : "User"} mark={false} forWhom={owners.get(x.pushed_by.login)} /></span>}</li>)}
             </ul>
             {pull.provenance?.truncated && <p class="muted small">The newest {sessions.length} are shown.</p>}
           </section>
