@@ -1,4 +1,5 @@
 ---
+import Blankslate from "../../../components/Blankslate.astro";
 import BranchPicker from "../../../components/BranchPicker.astro";
 import Pagination from "../../../components/Pagination.astro";
 import Flash from "../../../components/Flash.astro";
@@ -69,7 +70,7 @@ const timedOut = "timedOut" in page;
       <Flash variant="attention" live title="This page of history is too far back to list.">
         Paging this deep walks too much history at once. {after && <><a href={commitsPath(name, { ref: after, path })}>List the history from <Oid oid={after} /></a>, or </>}<a href={commitsPath(name, { ref })}>{after ? "start" : "Start"} again from the newest commits</a>.
       </Flash>
-    ) : commits.length === 0 ? <p class="empty">{branches.length === 0 ? "No commits yet: nothing has been pushed to this repository." : path && next ? "No changes to this path in this stretch of history; look further back." : `No commits${path ? ` change ${path}` : ""}${paged ? " after this point" : ""}.`}</p> : <CommitTable repo={name} commits={commits} checks={checks} caption={path ? `Commits that changed ${path} on ${shown}, newest first` : `History of ${shown}, newest first`} />}
+    ) : commits.length === 0 ? branches.length === 0 ? <Blankslate icon="git-commit" level={2} title="No commits yet">Nothing has been pushed to this repository.</Blankslate> : path && next ? <Blankslate icon="git-commit" level={2} title="No changes to this path here">Not in this stretch of history. Look further back.</Blankslate> : <Blankslate icon="git-commit" level={2} title={`No commits${path ? ` change ${path}` : ""}${paged ? " before this point" : ""}`} /> : <CommitTable repo={name} commits={commits} checks={checks} caption={path ? `Commits that changed ${path} on ${shown}, newest first` : `History of ${shown}, newest first`} />}
     <Pagination label="Commit pages" newest={paged ? commitsPath(name, { ref, path, merges }) : undefined} older={next ?? undefined} />
   </div>
 </Layout>

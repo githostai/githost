@@ -156,6 +156,8 @@ fn start_program(
         .args(["run", "--home"])
         .arg(&home)
         .env("PATH", path)
+        // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
+        .env("GITHOSTD_BWRAP_PATH", &bin)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -1036,10 +1038,16 @@ fn a_session_with_a_budget_that_woke_without_the_plugin_is_stopped() {
     fake.push_job(job("d2", "wake"));
     let a = ack_of(&fake, "d2", 60);
     assert_eq!(a["ok"], true, "{a}");
-    // Stopped though it's in the middle of a turn, and not woken into the same again.
+    // Stopped though it's in the middle of a turn. Once may be a slow computer; after the same again, it
+    // isn't woken.
     fake.wait_call(90, asleep);
+    fake.state.0.lock().unwrap().calls.clear();
     fake.push_job(job("d3", "wake"));
     let a = ack_of(&fake, "d3", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(90, asleep);
+    fake.push_job(job("d4", "wake"));
+    let a = ack_of(&fake, "d4", 60);
     assert_eq!(a["ok"], false, "{a}");
     assert!(a["error"].as_str().unwrap().contains("Renew it"), "{a}");
 }
@@ -1927,6 +1935,232 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
         said["why"],
         "its last turn failed: There's no secret for its model that it can use."
     );
+}
+
+/// `ivy`, whose session does as `silent` says (fake-claude.ts), started with a message and never put to
+/// sleep for being idle, as under Remote Control: so nothing but its silence can end it.
+fn a_silent_start(fake: &Fake, silent: serde_json::Value) -> (Runner, serde_json::Value) {
+    a_silent_start_of(fake, silent, false)
+}
+
+/// The same, of an agent that may have a budget, whose session must have githost's plugin.
+fn a_silent_start_of(
+    fake: &Fake,
+    silent: serde_json::Value,
+    budget: bool,
+) -> (Runner, serde_json::Value) {
+    fake.agent("ivy", "x");
+    let r = start_runner(
+        fake,
+        json!({ "begin_secs": 4, "begin_most_secs": 60, "plugin_dir": plugin(), "wake_check_secs": 2 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
+    std::fs::write(
+        r.home.join("agents/ivy/.fake-claude.json"),
+        json!({ "silent": silent, "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test",
+        "budget": budget });
+    fake.push_job(
+        json!({ "id": "i1", "kind": "start", "agent": agent, "session": "s-ivy-1",
+        "message": "Water the ferns", "idle_timeout_minutes": 0 }),
+    );
+    assert_eq!(ack_of(fake, "i1", 60)["ok"], true);
+    (r, agent)
+}
+
+/// Each conversation ivy has, whole, once one has an answer.
+fn ivys_answered(r: &Runner) -> Vec<String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        let all: Vec<String> = std::fs::read_dir(r.home.join("claude/projects"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten())
+            .filter_map(|f| std::fs::read_to_string(f.path()).ok())
+            .collect();
+        if all.iter().any(|c| c.contains("\"assistant\"")) {
+            return all;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "it never answered: {:?}",
+            records(r)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+fn never_began(r: &Runner) -> Vec<serde_json::Value> {
+    let began = |x: &serde_json::Value| x["never_began"].clone();
+    let all = records(r);
+    all.iter().map(began).filter(|x| !x.is_null()).collect()
+}
+
+fn said_asleep(fake: &Fake) -> Vec<serde_json::Value> {
+    let calls = fake.calls("/api/runner/sessions/s-ivy-1/state");
+    let said = calls.into_iter().map(|c| c.2);
+    said.filter(|b| b["state"] == "asleep").collect()
+}
+
+/// Started, and nothing of it ever in its conversation, whatever Claude Code lists it as: it's stopped
+/// and given the same words again, and nobody needs to hear of it.
+#[test]
+fn a_session_that_never_begins_is_given_the_same_words_again() {
+    for status in ["idle", "busy"] {
+        let fake = Fake::start();
+        let (r, _) = a_silent_start(&fake, json!({ "launches": 1, "status": status }));
+        let all = ivys_answered(&r);
+        assert_eq!(all.len(), 1, "{status}: {all:?}");
+        assert!(all[0].contains("Water the ferns"), "{status}: {all:?}");
+        let tries = never_began(&r);
+        assert_eq!(tries.len(), 1, "{status}: {tries:?}");
+        assert_eq!(tries[0]["listed"], status);
+        assert_eq!(said_asleep(&fake), Vec::<serde_json::Value>::new());
+    }
+}
+
+/// Its conversation has what it was told, and its model was never asked: it goes on in the same one.
+#[test]
+fn a_session_told_and_never_asking_its_model_goes_on_in_its_conversation() {
+    let fake = Fake::start();
+    let (r, _) = a_silent_start(&fake, json!({ "launches": 1, "told": true }));
+    let all = ivys_answered(&r);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains("so here it is again"), "{all:?}");
+    assert_eq!(all[0].matches("Water the ferns").count(), 2, "{all:?}");
+    assert_eq!(never_began(&r)[0]["told"], true);
+}
+
+/// With a budget and no sign of its plugin in time, a session is stopped, since nothing may be counting
+/// what it spends. Once may only be a slow computer, so it wakes; twice in a row, it's refused.
+#[test]
+fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_second_time() {
+    let fake = Fake::start();
+    fake.agent("olive", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 3 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/olive")).unwrap();
+    std::fs::create_dir_all(r.home.join("claude/fake")).unwrap();
+    let asks = |yes: bool| {
+        std::fs::write(
+            r.home.join("claude/fake/knobs.json"),
+            json!({ "skipMcp": !yes }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            r.home.join("agents/olive/.fake-claude.json"),
+            json!({ "idleMs": if yes { 500 } else { 60_000 } }).to_string(),
+        )
+        .unwrap();
+    };
+    let mut slept = 0;
+    let mut run = |id: &str, kind: &str| {
+        fake.push_job(json!({ "id": id, "kind": kind,
+            "agent": { "login": "olive", "budget": true }, "session": "s-olive-1" }));
+        let a = ack_of(&fake, id, 60);
+        if a["ok"] == true {
+            slept += 1;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+            let asleep = || {
+                let calls = fake.calls("/api/runner/sessions/s-olive-1/state");
+                calls.iter().filter(|c| c.2["state"] == "asleep").count()
+            };
+            while asleep() < slept {
+                assert!(std::time::Instant::now() < deadline, "{id}: never asleep");
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+        a
+    };
+    asks(false);
+    assert_eq!(run("o1", "start")["ok"], true);
+    asks(true);
+    let a = run("o2", "wake");
+    assert_eq!(a["ok"], true, "slow once, and refused: {a}");
+    asks(false);
+    for id in ["o3", "o4"] {
+        let a = run(id, "wake");
+        assert_eq!(a["ok"], true, "{id}: {a}");
+    }
+    let a = run("o5", "wake");
+    assert_eq!(a["ok"], false, "{a}");
+    let said = a["error"].as_str().unwrap();
+    assert!(
+        said.contains("came up twice without githost's plugin"),
+        "{a}"
+    );
+}
+
+/// Silent for longer than a session has to ask for its token, it isn't taken for one without the plugin,
+/// which an agent with a budget would be stopped for and never woken: it has spent nothing.
+#[test]
+fn a_silent_session_with_a_budget_is_tried_again_and_still_wakes() {
+    let fake = Fake::start();
+    let (r, agent) = a_silent_start_of(&fake, json!({ "launches": 2, "told": true }), true);
+    let (_, _, said) = fake.wait_call(90, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "unanswered", "{said}");
+    assert_eq!(never_began(&r).len(), 2);
+    fake.push_job(
+        json!({ "id": "i2", "kind": "wake", "agent": agent, "session": "s-ivy-1",
+        "idle_timeout_minutes": 0 }),
+    );
+    let a = ack_of(&fake, "i2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let all = ivys_answered(&r);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].contains("Water the ferns"), "{all:?}");
+}
+
+/// Its process went before it began.
+#[test]
+fn a_session_gone_before_it_began_is_started_again() {
+    let fake = Fake::start();
+    let (r, _) = a_silent_start(&fake, json!({ "launches": 1, "gone": true }));
+    assert!(ivys_answered(&r)[0].contains("Water the ferns"));
+    assert_eq!(never_began(&r)[0]["alive"], false);
+    assert_eq!(said_asleep(&fake), Vec::<serde_json::Value>::new());
+}
+
+/// One that's only slow, still writing to its conversation as it gets ready, is left to it.
+#[test]
+fn a_session_slow_to_begin_isnt_cut_off() {
+    let fake = Fake::start();
+    let (r, _) = a_silent_start(&fake, json!({ "launches": 1, "readyMs": 6500 }));
+    ivys_answered(&r);
+    assert_eq!(never_began(&r), Vec::<serde_json::Value>::new());
+}
+
+/// Silent again, it sleeps and githost hears why, once. Woken, it's given the words it never had.
+#[test]
+fn a_session_silent_twice_sleeps_and_says_so_and_a_wake_gives_it_its_words() {
+    let fake = Fake::start();
+    let (r, agent) = a_silent_start(&fake, json!({ "launches": 2 }));
+    let (_, _, said) = fake.wait_call(90, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "unanswered", "{said}");
+    assert_eq!(said["status"], "waiting", "{said}");
+    let sentence = "It hasn't answered since it was last started, though it was tried again.";
+    assert_eq!(said["message"], sentence, "{said}");
+    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
+    assert_eq!(never_began(&r).len(), 2);
+    fake.push_job(
+        json!({ "id": "i2", "kind": "wake", "agent": agent, "session": "s-ivy-1",
+        "idle_timeout_minutes": 0 }),
+    );
+    let a = ack_of(&fake, "i2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(ivys_answered(&r)[0].contains("Water the ferns"));
+    assert_eq!(said_asleep(&fake).len(), 1);
 }
 
 /// An agent started on a model nobody has: whoever started it hears which name there's no model for,

@@ -34,6 +34,9 @@ const UPLOADS_WINDOW_MS = 24 * 3600_000;
  */
 const STALE_UPLOAD_MS = 3600_000;
 
+/** The most image ids one ask of which may be deleted carries: a page's worth. */
+const MAX_DELETABLE = 100;
+
 interface ImageRef {
   readonly repoId: number;
   /** A random UUID: unguessable, so the address says nothing of the repository's other images. */
@@ -131,6 +134,7 @@ export {
   MAX_UPLOADS_A_DAY,
   SNIFF_BYTES,
   STALE_UPLOAD_MS,
+  MAX_DELETABLE,
   UPLOADS_WINDOW_MS,
   imageKey,
   isImageId,

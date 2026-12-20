@@ -222,6 +222,12 @@ jobs:
           bwrap --ro-bind / / --dev /dev --unshare-net --unshare-pid --proc /proc -- /bin/sh -c 'exec unshare --user --map-root-user true' || true
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
+          # GitHub's image has Ubuntu's own bubblewrap too, whose profile went above. githost-runner checks
+          # every bubblewrap an agent could reach, so it's let run the same way: this is a computer where
+          # the sandbox works, as walls.yml's is.
+          if [ -x /usr/bin/bwrap ]; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap-system /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap-system
+          fi
           sudo systemctl reload apparmor
           docker run -d --name relay --add-host host.docker.internal:host-gateway node:24-trixie-slim node -e '
             const net = require("node:net");
@@ -247,9 +253,78 @@ jobs:
           fi
           node tests/runner/service.ts
 
+  # The guide, followed on a machine nothing else here has touched, by somebody who already uses Claude
+  # Code: every difference left in their home folder has to have a reason (tests/runner/guide.ts).
+  walk:
+    name: the guide (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: trials-${{ runner.os }}
+          path: ${{ runner.temp }}/in
+      - name: A tap on this machine, with the formula to publish
+        run: |
+          mkdir -p "$RUNNER_TEMP/trials" && tar -C "$RUNNER_TEMP/trials" -xzf "$RUNNER_TEMP/in/trials.tar.gz"
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
+          (cd dist && exec nohup python3 -m http.server 8099 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1) &
+          tap="$(brew --repository)/Library/Taps/githostai/homebrew-tap"
+          mkdir -p "$tap/Formula"
+          node scripts/release/formula.ts "$PROGRAM" "$VERSION" dist http://127.0.0.1:8099 > "$tap/Formula/$PROGRAM.rb"
+          git -C "$tap" init -q; git -C "$tap" add .
+          git -C "$tap" -c user.name=trial -c user.email=trial@example.invalid commit -qm one
+      - run: pnpm install --frozen-lockfile
+      - name: A Linux the guide says agents work on
+        if: runner.os == 'Linux'
+        run: |
+          # As Debian and Fedora come, since the guide says agents don't work on Ubuntu 24.04 and later yet: without
+          # Ubuntu's restriction on user namespaces, which GitHub's machines have on, and without Ubuntu's own
+          # AppArmor profile for bubblewrap, which takes away what Claude Code's sandbox needs inside it whichever
+          # way the restriction is set.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for p in /etc/apparmor.d/*bwrap-userns-restrict*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
+          sudo systemctl reload apparmor
+          type -a bwrap
+          # Nobody is signed in here, whose sign-in would start their services.
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: The guide, from its first command to its last
+        run: |
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
+          GITHOST_PREBUILT="$RUNNER_TEMP/trials/githost" node tests/runner/guide.ts "$RUNNER_TEMP/walk"
+      - name: What was printed, and every difference
+        if: "!cancelled()"
+        uses: actions/upload-artifact@v7
+        with:
+          name: walk-${{ runner.os }}
+          path: ${{ runner.temp }}/walk
+
   release:
     name: sums and formula
-    needs: [build, try]
+    needs: [build, try, walk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

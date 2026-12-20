@@ -37,6 +37,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, "..");
 const require = createRequire(import.meta.url);
 const playwright = () => require("playwright-core") as typeof Playwright;
+/** A page with each login and path read as its text: Path's parts (components/Path.astro) joined again. */
+const pathsAsText = (html: string): string =>
+  html
+    .replaceAll("<wbr>", "")
+    .replace(/<span class="path-part">([^<]*)<\/span>/g, "$1");
 
 // What page.evaluate() callbacks run against: the page's own globals (this tsconfig has no DOM lib).
 interface PageElement {
@@ -2145,7 +2150,7 @@ void describe("server rendering", () => {
       });
     const list = await get("/acceptance/atlas/actions");
     assert.equal(list.status, 200);
-    const runs = await list.text();
+    const runs = pathsAsText(await list.text());
     assert.match(runs, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
     // A run held for approval waits on someone: attention, not danger, and no time taken.
     const fixAt = runs.indexOf("Fix the docs link");
@@ -4413,7 +4418,7 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
-    const mine = await get("/settings/agents");
+    const mine = pathsAsText(await get("/settings/agents"));
     assert.match(mine, /ada\/builder-1/);
     assert.match(mine, /Builder/);
     assert.match(mine, /ada\/old-bot/);
@@ -4523,7 +4528,7 @@ void describe("server rendering", () => {
         },
         redirect: "manual",
       });
-    const page = await get("/settings/tokens/ending");
+    const page = pathsAsText(await get("/settings/tokens/ending"));
     // One group for each day they end on: yesterday's, paused, then the rest.
     assert.match(page, /x-sync(?:'|&#39;)s token ended on/);
     assert.match(page, /The tokens of 10 agents end on/);
@@ -4808,7 +4813,9 @@ void describe("server rendering", () => {
       agents: "choose",
     });
     assert.match(choose.headers.get("location") ?? "", /agents=t3/);
-    const theirs = await (await get("/settings/tokens?agents=t3")).text();
+    const theirs = pathsAsText(
+      await (await get("/settings/tokens?agents=t3")).text(),
+    );
     const rows = theirs.split('id="agents-h"')[1]?.split("</section>")[0] ?? "";
     assert.match(rows, /acceptance\/scout/);
     assert.match(rows, /type="checkbox"[^>]* disabled/);
@@ -5302,6 +5309,12 @@ void describe("server rendering", () => {
     ] as const) {
       const waiting = await (await get(path)).text();
       assert.match(waiting, new RegExp(word));
+      // Not getting messages, starting it again is the way out (#470), and it says what that keeps.
+      if (path.endsWith("/s4"))
+        assert.match(
+          waiting,
+          /Restarting it ends this session, its work kept, and starts a fresh one from its record\./,
+        );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
         // Asleep reads as done for now, with what wakes it.

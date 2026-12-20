@@ -40,6 +40,17 @@ function parseReserve(body: unknown): Images.Reserve {
   };
 }
 
+function parseDeletable(body: unknown): string[] {
+  const ids = Parse.record(body)["ids"];
+  if (!Array.isArray(ids))
+    return Parse.contract("ids must be a list of image ids");
+  return ids.map((id: unknown) =>
+    typeof id === "string" && isImageId(id)
+      ? id
+      : Parse.contract("ids must be a list of image ids"),
+  );
+}
+
 function parseComplete(body: unknown): Images.Complete {
   return { bytes: bytesOf(Parse.record(body)["bytes"]) };
 }
@@ -93,6 +104,13 @@ async function routeImages(
       return new Response(null, { status: 204 });
     case "POST " + IMAGE_PATH + "/download":
       return json(await ImagesOps.downloadImage(access, imageId()));
+    case "POST /images/deletable":
+      return json({
+        ids: await ImagesOps.deletableImages(
+          access,
+          parseDeletable(await readBody(request)),
+        ),
+      });
     case "DELETE " + IMAGE_PATH:
       await ImagesOps.deleteImage(access, imageId(), now);
       return new Response(null, { status: 204 });

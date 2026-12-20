@@ -143,11 +143,10 @@ export async function imageResponse(
     { RepoService: e.RepoService, token: await s.claim("repo", "collab") },
     repo.repoId,
     id,
+    ifNoneMatch ?? undefined,
   );
   const etag = answer.headers.get("ETag");
   const headers: Record<string, string> = {
-    "content-type":
-      answer.headers.get("Content-Type") ?? "application/octet-stream",
     "x-content-type-options": "nosniff",
     "content-security-policy": RAW_CSP,
     "cross-origin-resource-policy": "same-origin",
@@ -155,13 +154,15 @@ export async function imageResponse(
     vary: "Cookie, Authorization",
     ...(etag === null ? {} : { etag }),
   };
-  if (etag !== null && ifNoneMatch === etag) {
-    await answer.body?.cancel();
+  // R2 found the ETag unchanged and read no bytes. No content-type: a 304's headers replace the
+  // browser's stored ones, and the stored image keeps its own.
+  if (answer.status === 304)
     return new Response(null, { status: 304, headers });
-  }
   return new Response(answer.body === null ? null : bodyOf(answer.body), {
     headers: {
       ...headers,
+      "content-type":
+        answer.headers.get("Content-Type") ?? "application/octet-stream",
       "content-length": answer.headers.get("Content-Length") ?? "",
     },
   });

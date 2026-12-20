@@ -16,6 +16,7 @@ import * as MachineTimeOps from "../machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "../machine-time/machine-time-sql.ts";
 import * as PlacesOps from "../places/places-ops.ts";
 import * as PlacesSql from "../places/places-sql.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import { isInt, isObject, type Json } from "../tenant-parse.ts";
 import type * as SettingsBackup from "./settings-backup.ts";
@@ -25,8 +26,9 @@ const invalid = (message: string): never => {
 };
 
 /** `GET /settings/backup`. */
-function read({ sql, entity }: Tenant.Context): SettingsBackup.Settings {
+function read({ sql, entity }: Tenant.Context): SettingsBackup.Read {
   return {
+    base: entity.kind === "Organization" ? ReachSql.selectBase(sql) : null,
     issueTypes:
       entity.kind === "Organization"
         ? {
