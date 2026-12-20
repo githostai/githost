@@ -747,7 +747,8 @@ function recordRun(
         ),
         look: reason === null,
         admin: false,
-        reach: null,
+        // A run a stranger's push asked for waits for its approvers' next turn, as anything they do does.
+        reach: choiceFor(event, accountId),
         at: event.at,
       },
     });
@@ -1003,7 +1004,7 @@ function deliver(
               NotifyState.UNCHANGED,
               "approval_requested",
             ),
-            reach: null,
+            reach: choiceFor(event, accountId),
           },
         });
   // The actor's own change is a look: their thread on the item is read up to it. Not a reference

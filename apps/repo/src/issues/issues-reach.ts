@@ -1,7 +1,11 @@
-// Reaching an agent from a comment. There's no choice to make: whoever writes it, a comment asks each
-// agent it mentions to look now, so one that's running hears it after the step it's on, and one that's
-// asleep wakes for it. Judged at submit, from what the request already knows, with no call of its own:
+// Reaching an agent from a comment. There's no choice to make: a comment by someone who can write here
+// asks each agent it mentions to look now, so one that's running hears it after the step it's on, and
+// one that's asleep wakes for it. Judged at submit, from what the request already knows, with no call
+// of its own:
 //
+// - Only a writer's comment asks anyone (docs/contributing/access.md, "A mention wakes only from a
+//   writer"). Anyone else's is delivered and waits for the agent's next turn: anyone may write to an
+//   agent, and mustn't start its work, or spend its budget, by that.
 // - Only accounts the comment mentions count, the first MAX_REACH of them. A mention past them is
 //   ready for its agent all the same (github-shapes' tiers); only the mark leaves it out.
 // - A mod's comment waits for everyone but the agents its hook may still wake (waitingReach).
@@ -16,9 +20,16 @@ const MAX_REACH = 5;
 /** An account id as stored: a positive integer's digits. */
 const ID = /^[1-9][0-9]{0,15}$/;
 
-/** Who a comment asks to look now: the first MAX_REACH accounts it mentions, in mention order. */
-function judgeReach(mentions: readonly Repo.AccountId[]): Issues.ReachChoices {
+/**
+ * Who a comment asks to look now: the first MAX_REACH accounts it mentions, in mention order, where its
+ * writer can write here (`writes`); else no one.
+ */
+function judgeReach(
+  mentions: readonly Repo.AccountId[],
+  writes: boolean,
+): Issues.ReachChoices {
   const out = new Map<Repo.AccountId, Issues.ReachChoice>();
+  if (!writes) return out;
   for (const id of [...new Set(mentions)].slice(0, MAX_REACH))
     out.set(id, "now");
   return out;
