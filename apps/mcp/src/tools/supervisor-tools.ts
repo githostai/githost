@@ -1,4 +1,4 @@
-// A supervisor's tools (program design/mcp.md, "Supervising"; the gateway's supervise.ts): what a
+// A supervisor's tools (docs/contributing/mcp.md): what a
 // lead does with its reports from its own session, onto the report's own Account in auth. Its
 // sessions (S(mcp, session)), its transcript, its budget (S(mcp, budget)), and the owner's list of
 // agents (S(mcp, agents)). Each Account decides whether the caller may: its person owner or its
@@ -401,7 +401,7 @@ function messageOf(a: ToolArgs): string | undefined | { readonly bad: string } {
   return m;
 }
 
-/** The role argument with its program: null for none given, or the message why it isn't one. */
+/** The role argument with its program: undefined for none given (it keeps the one it had), or the message why it isn't one. */
 function roleOf(
   a: ToolArgs,
   goal: Session.Goal | null | undefined,
@@ -411,7 +411,7 @@ function roleOf(
     str(a, "program") ??
     (goal === null || goal === undefined ? undefined : Session.goalRepo(goal));
   if (role === undefined) {
-    return a.program === undefined ? null : "program goes with a role";
+    return a.program === undefined ? undefined : "program goes with a role";
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(role))
     return "role is a file name under roles/";
@@ -438,6 +438,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    queued: s.queued,
     exhausted: false,
     by: loginOf(named, s.endedBy),
     place: s.place,

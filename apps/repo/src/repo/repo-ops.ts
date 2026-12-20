@@ -612,8 +612,9 @@ async function purgeRepo(
  * Its only caller is a retired agent's hand-back to its owner. A transfer between owners, when it's
  * built, has three more things to settle here:
  * - saved keys and workflow secrets stay behind unless the person says they go along;
- * - a stored/settle still queued bills the old owner, whose bytes they were: stored-actor.ts bills
- *   whoever holds the repository when it runs;
+ * - a stored/settle still queued, for up to an hour, is the old owner's to hear, before the move:
+ *   stored-actor.ts tells whoever holds the repository when it runs, and bytes freed that the new
+ *   payer never counted would leave its total low for good;
  * - branch rules' bypassTeams are dropped, as below.
  */
 async function transferRepo(
@@ -720,6 +721,10 @@ async function transferRepo(
       now,
       { act: Acts.NOBODY },
     );
+    // The new owner's lists and search hear its labels, milestones, issues and pull requests, a page at
+    // a time from the queue; the old one's dropped them on repo/removed. A transfer before the last
+    // one's telling is done starts it again, for whoever owns it then.
+    ReplicationOps.retell(context);
     enqueueTransfer(
       context,
       {

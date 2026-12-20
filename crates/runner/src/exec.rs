@@ -1,7 +1,7 @@
 //! Running a step's process: its own process group (so a timeout or cancel kills everything it
 //! started), resource limits, a clean environment, and an OS sandbox where one is available.
 //!
-//! What holds where (the wiki's When-a-CI-job-stops, "A job run without isolation"):
+//! What holds where (docs/contributing/ci-runner.md, "A runner without a container"):
 //! - macOS: `sandbox-exec` with a profile that denies writes outside the job's directory, reads
 //!   of home directories and the runner's data, and network beyond loopback. Refused when the
 //!   runner itself runs inside a sandbox (as agents' sessions do): then there's no OS sandbox.

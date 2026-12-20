@@ -78,19 +78,6 @@ const REPO_ROUTES: readonly Route[] = [
   },
   {
     aspect: "repo",
-    method: "POST",
-    path: "/facts/backfill",
-    accepts: [service(["repo"], "facts-backfill")],
-    subrequests: 0,
-    summary:
-      "The owner's Tenant's backfill (directory 0011, 0012): an archived repository records its facts for the Tenant again, so its review lists learn it's archived, and one that hasn't worked out whether its default branch passes does, and sends it. 204.",
-    // The facts (a few rows) and, for a repository with no answer yet, its default branch worked out: the
-    // ref, up to 20 tips with their code commits, each tip's checks by the rank indexes, and when the
-    // deciding one finished. Written: the answer and the two sends.
-    rows: { read: 300, written: 12 },
-  },
-  {
-    aspect: "repo",
     method: "GET",
     path: "/agent-work/:agentId(\\d+)",
     accepts: [service(["repo"], "agent-work")],
@@ -204,7 +191,13 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "GET",
     path: "/log",
-    accepts: [anonymous, principal, service(["api"], "acceptance"), COLLAB],
+    accepts: [
+      anonymous,
+      principal,
+      job,
+      service(["api"], "acceptance"),
+      COLLAB,
+    ],
     subrequests: 2,
     summary:
       "The ref log: `?before=` newest first (contents:read), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1).",
@@ -234,7 +227,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "GET",
     path: "/refs/branches",
-    accepts: [anonymous, principal, COLLAB],
+    accepts: [anonymous, principal, job, COLLAB],
     subrequests: 1,
     summary:
       "GitHub's branches, by name, each with whether a protection rule covers it (contents:read): `?name=` one (404 Branch not found), else a page `?page=&per_page=` (≤100) and whether another follows (`more`), `?protected=true|false` only those.",
@@ -253,7 +246,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "GET",
     path: "/refs/kept",
-    accepts: [anonymous, principal, COLLAB],
+    accepts: [anonymous, principal, job, COLLAB],
     subrequests: 1,
     summary:
       "Kept tips, newest first: what deletions and force pushes replaced, for 90 days. `?ref=` one ref's, `?deleted=1` deleted refs only; paged by `before` (contents:write: it lists what was taken back).",
@@ -263,7 +256,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "refs",
     method: "GET",
     path: "/refs/kept/removed",
-    accepts: [anonymous, principal, COLLAB],
+    accepts: [anonymous, principal, job, COLLAB],
     subrequests: 1,
     summary:
       "Removals of kept tips before they expired, newest first: who, when, and which ref's (null: every one's), never the ids. Paged by `before` (contents:write).",

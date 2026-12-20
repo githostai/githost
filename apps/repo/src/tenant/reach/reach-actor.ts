@@ -3,7 +3,10 @@
 // the credentials they made for the organization's agents end; and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts).
 import { MAX_LOOKUP } from "@githost/directory/read";
-import type { MemberLeftMessage } from "@githost/lib/inbound";
+import type {
+  MemberLeftMessage,
+  OwnerDemotedMessage,
+} from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as AuditNames from "../audit-names.ts";
 import type * as Tenant from "../tenant.ts";
@@ -26,6 +29,13 @@ interface ReachMemberLeftMessage {
   readonly at: number;
 }
 
+/** An owner became a member at `at`: auth hears it on `githost-member-left`. Queued with the change. */
+interface ReachOwnerDemotedMessage {
+  readonly type: "reach/owner-demoted";
+  readonly memberId: number;
+  readonly at: number;
+}
+
 /** A role changed: the repositories holding an older answer are told, a page a message. */
 interface ReachForgetMessage {
   readonly type: "reach/forget";
@@ -40,6 +50,7 @@ type ReachMessage =
   | ReachLoginsMessage
   | AuditNames.Message
   | ReachMemberLeftMessage
+  | ReachOwnerDemotedMessage
   | ReachForgetMessage
   | AccessSetOps.WithdrawnMessage
   | AccessSetOps.MadeCopyMessage
@@ -76,6 +87,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/member-left": {
     kind: "must-not-be-lost",
     why: "Queued in the removal's transaction: the only way auth hears that the tokens this member made for the organization's agents must end. A failed send throws, and the drain tries it again.",
+    cost: 1,
+    rows: { read: 20, written: 4 },
+  },
+  "reach/owner-demoted": {
+    kind: "must-not-be-lost",
+    why: "Queued in the role change's transaction: the only way auth hears that the tokens this owner made for the organization's agents must end. A failed send throws, and the drain tries it again.",
     cost: 1,
     rows: { read: 20, written: 4 },
   },
@@ -190,6 +207,17 @@ async function receiveReachMessage(
       const { context } = access;
       const sent: MemberLeftMessage = {
         kind: "member-left",
+        orgId: context.entity.tenantId,
+        memberId: message.memberId,
+        at: message.at,
+      };
+      await context.env.MemberLeftQueue.send(sent);
+      return;
+    }
+    case "reach/owner-demoted": {
+      const { context } = access;
+      const sent: OwnerDemotedMessage = {
+        kind: "owner-demoted",
         orgId: context.entity.tenantId,
         memberId: message.memberId,
         at: message.at,

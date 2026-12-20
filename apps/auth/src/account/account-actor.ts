@@ -53,6 +53,7 @@ async function receiveAccountMessage(
 ): Promise<void> {
   switch (message.type) {
     case "agents/member-left":
+    case "agents/owner-demoted":
     case "agents/repath":
     case "agents/retell":
       return await AgentsActor.receive(access, message);
