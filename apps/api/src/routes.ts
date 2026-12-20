@@ -1884,7 +1884,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{repo, type: Issue|PullRequest, number} or {repo, type: File, path}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
+      "{repo, type: Issue|PullRequest, number}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
   },
   {
     aspect: "rest",
