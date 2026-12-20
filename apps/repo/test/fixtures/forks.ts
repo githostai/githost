@@ -1,4 +1,4 @@
-// The forks aspect's contract fixtures (forks.md). The list is replayed against the Domain in
+// The forks aspect's contract fixtures. The list is replayed against the Domain in
 // collab.ts's world (collab-http.test.ts), where personRepo has no forks; the create is RepoService's
 // and stands for its answer's shape (forks.test.ts drives it end to end).
 import type * as Forks from "../../src/forks/forks.ts";

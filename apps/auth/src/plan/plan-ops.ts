@@ -1,8 +1,8 @@
 // The plan aspect's ops: a payer's plan (a person's or an organization's; an agent's is its
 // owner's), its limits sent on the Account stream to the payer's Tenant (`account/plan`), and its
 // usage read back from there for display. Ported from gateway's plans-ops.ts, behavior kept: the
-// counters, admission and refusals moved to the Tenant (design/account.md, "plan, billing,
-// notice"); Account keeps the plan and the agents limit.
+// counters, admission and refusals moved to the Tenant; Account keeps the plan and the agents
+// limit.
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountOps from "../account/account-ops.ts";

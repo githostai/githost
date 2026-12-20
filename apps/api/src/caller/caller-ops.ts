@@ -1,4 +1,4 @@
-// Authenticating a request, once (program design/api.md; system-design.md "Claims on a call"):
+// Authenticating a request, once:
 // - a bearer with a cached seal is charged to its own bucket and opened from the cache;
 // - any other is charged to its address's verify bucket first (shed.ts chargeVerify: anonymous
 //   requests don't drain it, so agents behind one NAT or CI box still verify), then verified at auth's
@@ -7,7 +7,7 @@
 // - a cached seal auth answers 401 `grant-stale` (its agent's grant changed since) is forgotten, and
 //   the credential verified once more, so the request goes on with what the agent may do now.
 // The cache holds identity only. A revoked credential still works until its seal goes, within the
-// seal's 60 s, as system-design.md accepts.
+// seal's 60 s, which is accepted.
 import type { Verified } from "@githost/auth/credential";
 import { endedAgentMessage } from "@githost/auth/credential";
 import { verifyCredential } from "@githost/auth/service-client";

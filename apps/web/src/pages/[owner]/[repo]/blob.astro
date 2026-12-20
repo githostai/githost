@@ -133,7 +133,7 @@ const note = flash(Astro.url);
   addEventListener("hashchange", mark);
 </script>
 <style>
-  table.code tr:target td, table.code tr:global(.line-named) td { background: var(--bg-attention-subtle); }
+  table.code tr:target td, table.code tr:global(.line-named) td { background: var(--bg-attention-subtle); } /* global: markup this page's own script makes, which carries no scope (the named lines) */
   /* An image file, at its size up to the column, on a quiet ground (transparency reads against it). */
   .image-view { display: grid; place-items: center; padding: var(--space-5) var(--sheet-inset); background: var(--bg-inset); }
   .image-view img { max-width: 100%; height: auto; }

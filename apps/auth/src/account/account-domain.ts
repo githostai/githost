@@ -1,5 +1,5 @@
 // The Account Domain's Durable Object (backend-domain): one object per account, `a<accountId>`,
-// users, organizations and agents alike (design/account.md). Its routes are routes.ts's
+// users, organizations and agents alike. Its routes are routes.ts's
 // ACCOUNT_ROUTES, and that table drives the edge.
 //
 // The edge, in order: match the route; read the caller once (a raw credential on the exchange
@@ -653,7 +653,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /budget/used":
         return BudgetDomain.getUsed(access, url);
       case "POST /budget/ask":
-        return await BudgetDomain.postAsk(access);
+        return await BudgetDomain.postAsk(access, request);
       case "POST /budget/below/ask":
         return await BudgetDomain.postBelowAsk(access, request);
       case "POST /budget/below/spend":
@@ -898,15 +898,31 @@ class AccountDomain extends DurableObject<Env> {
     );
   }
 
-  /** The account itself changes its profile. */
+  /**
+   * The account itself changes its profile. An agent's is its bio alone, what it's for: the agent
+   * itself, in a session too, since a bio gives nothing to anyone; an owner of its organization; or
+   * whoever may set its goal. Its name isn't changed here: one can pass for somebody else's.
+   */
   async patchAccount(
     access: Account.ContextAccess,
     request: Request,
   ): Promise<Response> {
-    await AccountOps.requireProfileEditor(access);
+    if (access.context.entity.type !== "Bot")
+      await AccountOps.requireProfileEditor(access);
+    else {
+      AccountOps.requireFullCredential(access);
+      if (!AccountOps.isSelf(access) && !(await AccountOps.isOrgOwner(access)))
+        await SessionOps.requireMayRun(access, "change the bio of", Date.now());
+    }
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );
+    if (access.context.entity.type === "Bot" && change.name !== undefined)
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message: "An agent's name can't be changed here. Its bio can",
+      });
     const context = this.initContext();
     if (context === undefined) throw notFound();
     const entity = AccountOps.setProfile(context, change);

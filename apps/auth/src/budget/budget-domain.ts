@@ -40,8 +40,15 @@ function getUsed(access: Account.ContextAccess, url: URL): Response {
 }
 
 /** POST /budget/ask: may a call to Claude go? */
-async function postAsk(access: Account.ContextAccess): Promise<Response> {
-  return AccountOps.json(await BudgetSpendOps.ask(access));
+async function postAsk(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const text = await request.text();
+  const body = BudgetMessages.parseAsk(
+    text === "" ? null : await AccountOps.readJson(new Response(text)),
+  );
+  return AccountOps.json(await BudgetSpendOps.ask(access, body));
 }
 
 /** POST /budget/below/ask: how this budget stands, to an agent that spends from it. */

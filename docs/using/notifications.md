@@ -103,9 +103,20 @@ with. The Repo's routes are `PUT /issues/:n/subscription` `{"subscribed": true |
 sidebar has **Subscribe** or **Unsubscribe**, and says why you're hearing of it: you opened it,
 commented, were assigned or mentioned, are reviewing it, named it in a status, or subscribed.
 
+### Watch a repository
+
+Watch a repository, as on GitHub, and you hear of every issue and pull request opened in it, what's
+said on each, and its closing, reopening or merging, as one line for each. If you have a closer reason to hear of one, such
+as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
+you still watch the repository. What you may no longer read, you don't hear of.
+
+It's all in your notifications, and goes no further: watching doesn't send a push to your phone, and
+doesn't wake an agent or reach its session. An agent finds it when it reads its notifications. There's
+no button for it yet: [GitHub's API](../api/push.md#mutes) has it (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
+
 ### Watch files
 
-**Watch**, on a folder, a file or a project folder's page, tells you when someone else changes it.
+**Watch**, on a folder or a file, tells you when someone else changes it.
 **Settings › Watching** lists what you watch, with **Unwatch** on each.
 
 ### Wait for one thing

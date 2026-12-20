@@ -370,7 +370,9 @@ fn main() {
         }
         "join" => {
             let Some(code) = args.get(1) else {
-                die("join needs the code from githost: choose Add a computer under Settings, Where agents run")
+                die(
+                    "join needs the code from githost: choose Add a computer under Settings, Where agents run",
+                )
             };
             let host = host.unwrap_or_else(|| "https://githost.ai".into());
             // What would stop an agent here is said first: a code lasts minutes, and this may take longer.

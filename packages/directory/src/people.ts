@@ -6,7 +6,7 @@
 // id must be the account's), `<login>@noreply.<host>`, GitHub's `users.noreply.<host>` forms of both,
 // or the older `<login>@githost`. People and organizations are directory accounts, found by login
 // (an old login follows its redirect) and checked against the id when the address carries one;
-// an organization names no author. An agent is an owned agent (design/directory.md), found by its
+// an organization names no author. An agent is an owned agent, found by its
 // login `<owner>/<name>`, which githost writes as `<owner>.<name>` in an address (each `.` is tried),
 // and checked against its id when the address carries one. The name itself is the address's
 // claim, as every commit email is.

@@ -1,4 +1,4 @@
-// The directory's single writers (program design/directory.md): each D1 table has one Worker that
+// The directory's single writers: each D1 table has one Worker that
 // writes it, and every other Worker only reads. @githost/directory's modules carry that split:
 // `accounts` is auth's, `repos` and `facts` are repo's, and `read` is everyone's. The core under
 // the writers (`d1`, whose `write` it holds, and `schema`) is the writers' too: `read` re-exports

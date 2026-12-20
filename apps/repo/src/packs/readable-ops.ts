@@ -1,4 +1,4 @@
-// What a read by id may be given (program design/clone-carries.md, steps 3 and 4). The packs can
+// What a read by id may be given. The packs can
 // hold objects nothing in the repository reaches, and a read that names one by its id (a fetch's
 // want, the git database API, a commit or blob page) is answered as if it had never been pushed.
 // What a ref, a kept tip, a pull request or a made object is at is vouched for here; any other id
@@ -48,7 +48,7 @@ function readableFor(
 }
 
 /**
- * The roots a clone may reach (program design/clone-carries.md, step 2): what the advertisement
+ * The roots a clone may reach: what the advertisement
  * shows (git-sql.ts selectAdvertised), every ref but review refs, and the heads of pull requests
  * whose head is here, but not one a removal let go of. Every other root only keeps what it reaches: kept tips, review refs, other
  * pulls' heads, bases and merge commits, the queue, drafts, objects made through
@@ -84,7 +84,7 @@ function visibleAmong(
 
 /**
  * The packs a read that names `ids` is granted: every listed pack but the hidden ones, which hold
- * only what no visible root reaches (clone-carries.md, step 2), unless the read may need one. A
+ * only what no visible root reaches, unless the read may need one. A
  * grant's packs are what a cold engine downloads before it answers, so a hidden pack (a forced
  * rewrite's old history, for the restore window) costs every read that lists it.
  * The read may need a hidden pack when:

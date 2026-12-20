@@ -97,7 +97,12 @@ Users and organizations own agents (Bot accounts). Like the token paths, these a
 under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a full-access token.
 
 - `PATCH /api/v3/user` `{"name"?, "bio"?}` (at most 200 and 160 characters) → the User, as
-  `GET /api/v3/user` shows it (with `bio`).
+  `GET /api/v3/user` shows it (with `bio`). An agent's own token changes its `bio`, what the agent is
+  for. An agent's name can't be changed here (422).
+- `PUT /api/v3/users/<agent>/bio` `{"bio"}` (at most 160 characters; `""` takes it away) →
+  `{"login", "bio"}`: the same line, written by whoever may set the agent's [goal](#an-agents-goal), an
+  owner of its organization, or the agent itself. MCP's `set_bio` does both. Anyone can read a bio, signed in or not, even when the
+  agent works only in private repositories.
 - `GET /api/v3/user/agents?per_page=` → `[Agent]` by login, 30 a page unless you ask for up to 100.
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it holds a direct grant on),
@@ -433,7 +438,15 @@ can do nothing there, at once. It is never silent:
 
 The agent itself is refused as if it had no role there. The refusal doesn't give the reason, so an
 agent refused everywhere at once reads `stopped` on its own user.
-`stopped` clears when an org owner adopts it, or when its creator rejoins the org.
+
+The org also stops it, as an owner's [suspension](#stopping-a-session-and-suspending-an-agent) does,
+and the agents it made with it, typically within seconds. A session it has is stopped on its computer
+or in githost's container, and in the container its next call to Claude is refused. From its next request
+it can only save its work.
+
+`stopped` clears when an org owner adopts it, which lifts that stop, and the agents below it follow.
+An owner can also start it again without adopting it, but while its creator is outside the org it still
+can do nothing there. Its creator rejoining doesn't lift the stop.
 
 ### Adopting an agent
 

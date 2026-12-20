@@ -5,6 +5,7 @@
 import { MAX_LOOKUP } from "@githost/directory/read";
 import type { MemberLeftMessage } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
+import * as AuditNames from "../audit-names.ts";
 import type * as Tenant from "../tenant.ts";
 import { TOLD_AT_ONCE } from "./reach-askers.ts";
 import * as OwnersOps from "./owners-ops.ts";
@@ -36,6 +37,7 @@ interface ReachOwnersMessage {
 
 type ReachMessage =
   | ReachLoginsMessage
+  | AuditNames.Message
   | ReachMemberLeftMessage
   | ReachForgetMessage
   | ReachOwnersMessage
@@ -51,6 +53,17 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
       read: 18,
       written: 8,
       each: { read: 6, written: 3, most: ReachLoginsOps.LOGINS_STEP },
+    },
+  },
+  "reach/audit-names": {
+    kind: "must-not-be-lost",
+    why: "The only way a deleted account's name leaves the audit log when the account was never a member here. A failed directory read throws, and the drain tries it again; the last page queues the next day's walk.",
+    cost: 1,
+    // Its items are the names it checks: 1 read each, and a renamed or deleted one's rows besides.
+    rows: {
+      read: 12,
+      written: 6,
+      each: { read: 4, written: 3, most: AuditNames.NAMES_STEP },
     },
   },
   "reach/member-left": {
@@ -107,6 +120,9 @@ async function receiveReachMessage(
   switch (message.type) {
     case "reach/logins":
       await ReachLoginsOps.step(access.context, Date.now());
+      return;
+    case "reach/audit-names":
+      await AuditNames.step(access.context, message.after, Date.now());
       return;
     case "reach/forget":
       await ReachAskersOps.tellQueued(access.context);

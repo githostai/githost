@@ -1,4 +1,4 @@
-// The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
+// The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
 // watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
@@ -83,8 +83,16 @@ interface Subject {
   /**
    * An account notice that folds (it has an `id`): its title once it counts more than one actor,
    * with `{n}` for how many ("{n} of your agents stopped at once"), and the page for them all.
+   * `uncounted`: the same without the number, for a push, which is sent once and can't count on as
+   * the line does.
    */
-  readonly many?: { readonly title: string; readonly url: string } | undefined;
+  readonly many?:
+    | {
+        readonly title: string;
+        readonly url: string;
+        readonly uncounted?: string | undefined;
+      }
+    | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -272,12 +280,14 @@ interface Delivery {
 
 /**
  * How a mentioned agent hears a comment, as the Repo judged it (issues-reach.ts): `now` interrupts
- * or wakes it; `send` waits for its next pause and never wakes it.
+ * or wakes it; `send` waits for its next pause and never wakes it. `list` is no comment's choice: it's
+ * how someone watching a repository hears what nothing addresses to them, in their notifications only,
+ * never handed to a session or pushed to a phone.
  */
-type ReachChoice = "now" | "send";
+type ReachChoice = "now" | "send" | "list";
 
 /**
- * Who's asking (design/inbox.md): the line's actor as the agent whose Inbox this is sees them. The
+ * Who's asking: the line's actor as the agent whose Inbox this is sees them. The
  * agent's own person; an agent above it in its chain; someone who, like the agent, can write the
  * repository; or anyone else who reads it.
  */
@@ -322,7 +332,7 @@ interface Thread {
   readonly retiredMentionId: number | null;
   readonly watch: WatchMatch | null;
   /** How its unread change asked to be heard: `now` if any part did, `send` if every part did. */
-  readonly reach: ReachChoice | null;
+  readonly reach: "now" | "send" | null;
   /** Null once read. */
   readonly change: NetChange | null;
   /** A message's whole text. */

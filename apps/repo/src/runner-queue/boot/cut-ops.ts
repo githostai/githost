@@ -106,8 +106,7 @@ function cut(
     s.id,
     now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
   );
-  const wakes =
-    JobsSql.selectAgent(sql, s.id) !== undefined && cuts < MAX_CUTS;
+  const wakes = JobsSql.selectAgent(sql, s.id) !== undefined && cuts < MAX_CUTS;
   return SessionsOps.moveSession(
     context,
     s.id,

@@ -267,6 +267,8 @@ export const ACCEPTANCE = "acceptance";
 /** `/<owner>/<repo>`. A bare name is acceptance's. */
 export const repoPath = (repo: string) =>
   `/${repoSeg(repo.includes("/") ? repo : `${ACCEPTANCE}/${repo}`)}`;
+/** A repository's Projects tab. */
+export const projectsPath = (repo: string) => `${repoPath(repo)}/projects`;
 /** The repository handle a `/<owner>/<repo>/…` page is for: the API's name for it. */
 export const repoParam = (p: Record<string, string | undefined>) =>
   p.owner === ACCEPTANCE ? p.repo! : `${p.owner}/${p.repo}`;

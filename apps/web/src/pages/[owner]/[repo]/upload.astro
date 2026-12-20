@@ -289,5 +289,5 @@ const parts = dir === "" ? [] : dir.split("/");
   .up-path a:hover { text-decoration: underline; }
   .up-in { color: var(--fg-muted); font-size: var(--text-sm); }
   /* Made by the script, so outside this page's scoped styles. */
-  :global(.up-blocked) { font-size: var(--text-sm); color: var(--fg-danger); align-self: center; }
+  :global(.up-blocked) { font-size: var(--text-sm); color: var(--fg-danger); align-self: center; } /* global: markup this page's own script makes, which carries no scope (the blocked note) */
 </style>

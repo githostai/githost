@@ -4,52 +4,20 @@
 //! resolver (to blob, tree and raw URLs). Heading ids and fragment links get the
 //! `user-content-` prefix, as on GitHub, so they can't clobber the page's own ids.
 //!
-//! External images never reach a viewer's browser directly: each becomes a signed URL on the
-//! host's image proxy (`/-/img/<mac>/<url>`, apps/gateway/src/imageproxy.ts), which only this
-//! renderer can mint, so a README can't log its readers' addresses or plant tracking pixels.
+//! External images never reach a viewer's browser directly: each becomes an unsigned marker on the
+//! host's image proxy (`/-/img/-/<b64url(url)>`). Whoever serves the HTML signs the markers as it
+//! goes out (apps/web/src/lib/image-proxy/sign.ts), and the proxy refuses one nobody signed. So the
+//! renderer holds no key, and HTML kept in a cache never outlives its images' URLs.
 
-use hmac::{Hmac, KeyInit, Mac};
 use crate::highlight;
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd, html};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// The image proxy's path prefix; the gateway serves it (apps/gateway/src/imageproxy.ts).
-pub const PROXY_PREFIX: &str = "/-/img/";
-/// The proxy's key is HMAC-SHA-256(INTERNAL_SECRET, this label): the gateway derives it, and hands
-/// it to the engine (GITHOST_PROXY_KEY) in place of the secret. Rotating the secret rotates it.
-#[cfg(test)]
-const PROXY_LABEL: &str = "githost/image-proxy/v1";
-static PROXY_KEY: OnceLock<[u8; 32]> = OnceLock::new();
-
-fn hmac256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut m = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes a key of any length");
-    m.update(msg);
-    m.finalize().into_bytes().into()
-}
-
-/// Sets the image proxy's key (64 hex digits, GITHOST_PROXY_KEY), once at start. Until it's set,
-/// external images are dropped: nothing reaches a viewer unproxied.
-pub fn init_proxy(hex: &str) -> Result<(), String> {
-    let b = hex.as_bytes();
-    if b.len() != 64 {
-        return Err("the proxy key is 64 hex digits".into());
-    }
-    let nib = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
-    let mut key = [0u8; 32];
-    for (i, k) in key.iter_mut().enumerate() {
-        *k = nib(b[2 * i]).zip(nib(b[2 * i + 1])).map(|(h, l)| h << 4 | l).ok_or("the proxy key is 64 hex digits")?;
-    }
-    PROXY_KEY.get_or_init(|| key);
-    Ok(())
-}
-
-/// The key the gateway derives from `secret`, as hex (tests).
-#[cfg(test)]
-fn proxy_key_hex(secret: &str) -> String {
-    hmac256(secret.as_bytes(), PROXY_LABEL.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-}
+/// The marker's path prefix, before the URL in base64url. `-` is where a signed path has its
+/// signature (MARKER in apps/web/src/lib/image-proxy/sign.ts, whose test holds the same vector).
+pub const IMAGE_MARKER: &str = "/-/img/-/";
 
 fn b64url(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -64,10 +32,8 @@ fn b64url(data: &[u8]) -> String {
     s
 }
 
-/// An external image URL → its signed proxy path, or None (not http(s), unparseable, or no key).
-/// The MAC (128 bits of HMAC-SHA-256) covers the URL exactly as the path carries it.
+/// An external image URL → its marker on the image proxy, or None (not http(s), or unparseable).
 pub fn proxied(url: &str) -> Option<String> {
-    let key = PROXY_KEY.get()?;
     let abs = match url.strip_prefix("//") {
         Some(rest) => Cow::Owned(format!("https://{rest}")),
         None => Cow::Borrowed(url),
@@ -76,9 +42,7 @@ pub fn proxied(url: &str) -> Option<String> {
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none_or(str::is_empty) {
         return None;
     }
-    let canonical = parsed.as_str();
-    let mac = hmac256(key, canonical.as_bytes());
-    Some(format!("{PROXY_PREFIX}{}/{}", b64url(&mac[..16]), b64url(canonical.as_bytes())))
+    Some(format!("{IMAGE_MARKER}{}", b64url(parsed.as_str().as_bytes())))
 }
 
 /// What a relative URL in the document points at.
@@ -728,7 +692,7 @@ const MATH_ATTRS: &[&str] = &[
 ];
 
 /// The sanitizer: GitHub's allowlist (html-pipeline's current defaults, which GitHub's own
-/// started from: projects/platform/notebooks/markdown.md has the comparison), plus what this
+/// started from; githost's wiki, How-Markdown-is-rendered, has the comparison), plus what this
 /// renderer writes (task-list checkboxes, footnotes, alerts, highlighted code, MathML). `url` says
 /// what becomes of an `a href`, `img src` and each `srcset` candidate (after ammonia's scheme check).
 fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia::Builder<'static> {
@@ -897,16 +861,6 @@ pub fn encode_path(p: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The image proxy checks this MAC in TypeScript: it's `openssl dgst -sha256 -hmac key` of the
-    /// same message, so a hash or MAC crate that changed a byte fails here, not as every README image
-    /// refused.
-    #[test]
-    fn hmac_sha256_is_the_standard_one() {
-        let hex: String =
-            hmac256(b"key", b"The quick brown fox jumps over the lazy dog").iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(hex, "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
-    }
-
     fn res(p: &str, k: Target) -> Option<String> {
         let path = join("docs", p);
         Some(match k {
@@ -933,20 +887,18 @@ mod tests {
 
     #[test]
     fn external_images_go_through_the_proxy() {
-        init_proxy(&proxy_key_hex("s")).unwrap();
         let html = render("![a](https://img.example/a.png?x=1) ![b](//img.example/b.svg) ![c](ftp://img.example/c.png) ![d](local.png)\n\n<img src=\"http://img.example/d.gif\" width=\"20\">\n\n[l](https://x.org/)\n", &res);
         assert!(!html.contains("img.example/"), "no external image URL reaches the page: {html}");
         let a = proxied("https://img.example/a.png?x=1").unwrap();
-        assert!(a.starts_with(PROXY_PREFIX), "{a}");
+        assert!(a.starts_with(IMAGE_MARKER), "{a}");
         assert!(html.contains(&format!(r#"src="{a}""#)), "{html}");
         assert!(html.contains(&format!(r#"src="{}""#, proxied("https://img.example/b.svg").unwrap())), "protocol-relative is https: {html}");
         assert!(html.contains(r#"<img alt="c">"#), "a scheme the proxy can't fetch loses its src: {html}");
         assert!(html.contains(r#"src="/raw?path=docs/local.png""#), "{html}");
         assert!(html.contains(r#"width="20""#), "{html}");
         assert!(html.contains(r#"<a href="https://x.org/" rel="nofollow ugc noopener">"#), "{html}");
-        // The gateway checks this: HMAC-SHA-256 under HMAC-SHA-256("s", label), first 16 bytes, base64url;
-        // apps/gateway/test/imageproxy.test.ts holds the same vector.
-        assert_eq!(proxied("https://img.example/a.png").unwrap(), "/-/img/EPOaq1Y7k63ZCm6Rt5tDYQ/aHR0cHM6Ly9pbWcuZXhhbXBsZS9hLnBuZw");
+        // What web signs: apps/web/test/image-proxy.test.ts holds the same vector.
+        assert_eq!(proxied("https://img.example/a.png").unwrap(), "/-/img/-/aHR0cHM6Ly9pbWcuZXhhbXBsZS9hLnBuZw");
         assert_eq!(b64url(b"ab"), "YWI");
         assert_eq!(b64url(b"abc"), "YWJj");
     }
@@ -1004,7 +956,6 @@ mod tests {
 
     #[test]
     fn githubs_allowlist() {
-        init_proxy(&proxy_key_hex("s")).unwrap();
         let html = render("<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://img.example/d.png 2x, dark.png\"><img src=\"light.png\" alt=\"logo\" width=\"200\"></picture>\n\n<div align=\"center\"><h1 align=\"center\">T</h1><p align=\"right\">r</p></div>\n\n<table><tr><td width=\"50%\" valign=\"top\" style=\"color:red\">c</td></tr></table>\n\n<a name=\"top\"></a><details open><summary>S</summary>D</details>\n\n<ol start=\"3\" type=\"a\"><li value=\"7\">x</li></ol><kbd>K</kbd><sub>s</sub><ins>i</ins><abbr title=\"t\">a</abbr><ruby>r<rt>t</rt></ruby>\n\n<div align=\"evil\" onclick=\"x()\" style=\"x\" class=\"y\">z</div>\n", &res);
         let dark = proxied("https://img.example/d.png").unwrap();
         assert!(html.contains(&format!(r#"<source media="(prefers-color-scheme: dark)" srcset="{dark} 2x, /raw?path=docs/dark.png">"#)), "{html}");

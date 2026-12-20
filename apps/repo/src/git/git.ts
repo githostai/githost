@@ -77,7 +77,7 @@ type EngineCall = {
 };
 
 /**
- * Where a waiting clone follows its cover as the engine writes it (program cover-flight.md): the
+ * Where a waiting clone follows its cover as the engine writes it: the
  * parts' prefix, `<repo>/cover-<ms>-<uuid>`, each part `<prefix>/<n>`, and the flight plan the
  * cover is written to. Followed as a clone's flight is (follow.ts), through EngineDomain.
  */
@@ -134,7 +134,7 @@ interface ReceiveStart {
 }
 
 /**
- * A push's pack outgrew what RepoService holds (push-via-r2.md): the receive's upload, asked for
+ * A push's pack outgrew what RepoService holds: the receive's upload, asked for
  * once RepoService has seen that, whatever git declared. Answered `{uploadId}`.
  */
 interface ReceiveStage {
@@ -255,7 +255,7 @@ interface ReceiveCommit {
    */
   readonly repoPath: string | null;
   /**
-   * The pack was written to R2 at the receive's key before the engine saw it (push-via-r2.md): it's
+   * The pack was written to R2 at the receive's key before the engine saw it: it's
    * there whatever the engine answered, so it's garbage unless this commit lists it.
    */
   readonly staged: boolean;

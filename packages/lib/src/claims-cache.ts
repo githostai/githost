@@ -1,4 +1,4 @@
-// The claims caches (system-design.md, "Claims on a call"): per isolate, bounded in size, and each
+// The claims caches: per isolate, bounded in size, and each
 // entry good until CACHE_MARGIN_MS before its claim's `exp`, so what a cache hands out still has
 // that long to cross a call and be opened.
 // - A front caches the principal seal auth answered for a credential, keyed by the credential's

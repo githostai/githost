@@ -1,4 +1,4 @@
-// The RunnerQueue Domain's contract (program design/runner-queue.md, ../runner-queue-domain.md):
+// The RunnerQueue Domain's contract:
 // one per registered runner, holding the runner row, its jobs and their leases, its view of the
 // sessions on it, the folders it last reported, and the outbox of session moves for Account.
 //
@@ -123,6 +123,8 @@ interface JobAgent {
   /** The model its session runs on and its effort, in its harness's own words. Absent: the runner's own setting. */
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
+  readonly small_model?: string | undefined;
 }
 
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */

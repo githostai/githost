@@ -1,4 +1,4 @@
-// Which reader builds a fetch (src/git/readers.ts; design/engine-reads.md §2).
+// Which reader builds a fetch (src/git/readers.ts).
 import { describe, expect, it } from "vitest";
 import { holdUpTo, readerChoices, readerCount } from "../src/git/readers.ts";
 

@@ -1,4 +1,4 @@
--- The forks aspect (forks.md): this repository's network, and its direct forks.
+-- The forks aspect: this repository's network, and its direct forks.
 
 -- The network this repository is in: one row once it has a parent or a fork. Its id is the
 -- network's root repository's id, which names the ledger (NetworkDomain `n<id>`).
@@ -15,8 +15,9 @@ CREATE TABLE forks (
   name TEXT NOT NULL,
   visibility TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  -- Who made each fork (forks.md): the account that asked, an agent or a person. A private fork is listed to its
-  -- owner and to its maker, so an agent sees the fork it made, which its person owns, and no other of its person's.
+  -- Who made each fork: the account that asked, an agent or a person. A private fork is listed to
+  -- its owner and to its maker, so an agent sees the fork it made, which its person owns, and no
+  -- other of its person's.
   made_by INTEGER,
   -- How many of this repository's direct forks are public and not deleted: GitHub's forks_count, kept in
   -- the same transaction as the row it counts, so reading it is one row. A fork deleted (forks/head-gone,
@@ -26,7 +27,7 @@ CREATE TABLE forks (
 
 CREATE INDEX forks_created ON forks (created_at DESC, repo_id DESC);
 
--- The bases that have pulls from this repository's branches (forks.md, "Synchronize"): one row per
+-- The bases that have pulls from this repository's branches: one row per
 -- (branch, base), written by the base's loan when it opens a pull from the branch, dropped when a
 -- synchronize finds no open pull there any longer. A push to the branch tells each.
 CREATE TABLE fork_outgoing (

@@ -159,13 +159,14 @@ async function setBudget(
 async function ask(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  asks: Budget.AskBody,
 ): Promise<Budget.Asked> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/budget/ask",
-    null,
+    { json: asks },
   );
   return response.json<Budget.Asked>();
 }
