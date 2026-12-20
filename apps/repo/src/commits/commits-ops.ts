@@ -850,7 +850,7 @@ function hold(
 ): PacksSql.Receive {
   const exp = now + REQUEST_GRANT_MS;
   const receive: PacksSql.Receive = {
-    id: crypto.randomUUID(),
+    id: PacksSql.receiveId(exp),
     packKey: key,
     reservation,
     exp,

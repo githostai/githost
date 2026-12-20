@@ -3,6 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0011 from "../../../migrations/reviews/0011-tables.sql";
 import migration0012 from "../../../migrations/reviews/0012-people-waiting.sql";
 import migration0013 from "../../../migrations/reviews/0013-repo-updated.sql";
+import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
@@ -16,6 +17,7 @@ const reviewsMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "reviews", version: 13, name: "repo-updated", sql: migration0013 },
+  { aspect: "reviews", version: 14, name: "milestones", sql: migration0014 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -102,6 +104,42 @@ function putLabel(sql: SqlStorage, repoId: number, l: Reviews.Label): void {
   );
 }
 
+function putMilestone(
+  sql: SqlStorage,
+  repoId: number,
+  m: Reviews.Milestone,
+): void {
+  sql.exec(
+    "INSERT INTO repo_milestones (repo_id, number, title, title_lc, deleted) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (repo_id, number) DO UPDATE SET title = excluded.title, title_lc = excluded.title_lc, " +
+      "deleted = excluded.deleted",
+    repoId,
+    m.number,
+    m.title,
+    m.title.toLowerCase(),
+    m.deleted ? 1 : 0,
+  );
+}
+
+/** Whether a live milestone has this title, in one repository or in any: one index row. */
+function hasMilestone(
+  sql: SqlStorage,
+  repoId: number | null,
+  title: string,
+): boolean {
+  const titled =
+    "SELECT 1 FROM repo_milestones WHERE title_lc = ? AND deleted = 0";
+  const rows =
+    repoId === null
+      ? sql.exec(titled + " LIMIT 1", title.toLowerCase())
+      : sql.exec(
+          titled + " AND repo_id = ? LIMIT 1",
+          title.toLowerCase(),
+          repoId,
+        );
+  return rows.toArray().length > 0;
+}
+
 /** An entry's columns in `reviews` beside its key, as they're stored. */
 type EntryColumns = Readonly<Record<string, string | number | null>>;
 
@@ -131,6 +169,7 @@ function putEntry(
     merged_at: e.mergedAt,
     parent: e.parent,
     type_id: e.typeId,
+    milestone: e.milestone,
   };
   const names = Object.keys(next);
   const held = sql
@@ -342,6 +381,7 @@ function removeRepoReviews(sql: SqlStorage, repoId: number): void {
     "review_labels",
     "review_queue",
     "repo_labels",
+    "repo_milestones",
   ])
     sql.exec("DELETE FROM " + table + " WHERE repo_id = ?", repoId);
   sql.exec("DELETE FROM review_verdicts WHERE repo_id = ?", repoId);
@@ -388,7 +428,7 @@ type ReviewRow = {
 
 /**
  * Where a page resumes: past the last row's (key, repoId, number), its key the order's
- * (updatedAt newest first, or waitingSince oldest first).
+ * (updatedAt, waitingSince, or in the created orders the number).
  */
 interface ReviewKeyset {
   readonly key: number;
@@ -396,8 +436,20 @@ interface ReviewKeyset {
   readonly number: number;
 }
 
-/** A review list's order: newest update first, or the longest waiting first. */
-type ReviewOrder = "updated" | "waiting";
+/** A review list's order: newest update first, the longest waiting first, or a search's own. */
+type ReviewOrder = "updated" | "waiting" | Reviews.SearchOrder;
+
+/** What an order's keyset starts with, and whether it goes down. */
+const ORDERS: Readonly<
+  Record<ReviewOrder, { readonly column: string; readonly desc: boolean }>
+> = {
+  updated: { column: "updated_at", desc: true },
+  "updated-asc": { column: "updated_at", desc: false },
+  waiting: { column: "waiting_since", desc: false },
+  // One repository's, so the table's own key walks it.
+  "created-desc": { column: "number", desc: true },
+  "created-asc": { column: "number", desc: false },
+};
 
 /** What a review list keeps: its filters, as reviewsWhere writes them. */
 interface ReviewFilters {
@@ -427,6 +479,17 @@ const PERSON =
 const LIVE_LABELS =
   "review_labels rl JOIN repo_labels l ON l.repo_id = rl.repo_id AND l.label_id = rl.label_id " +
   "WHERE rl.repo_id = v.repo_id AND rl.number = v.number AND l.deleted = 0";
+
+/** An entry's milestone that isn't deleted, found by its number. */
+const LIVE_MILESTONE =
+  "repo_milestones m WHERE m.repo_id = v.repo_id AND m.number = v.milestone AND m.deleted = 0";
+
+/** An entry's rolled-up checks, by status:'s words for them. */
+const CHECKS = {
+  pending: "pending",
+  success: "passing",
+  failure: "failing",
+} as const;
 
 function reviewsWhere(q: ReviewFilters): {
   readonly where: string[];
@@ -517,8 +580,24 @@ function reviewsWhere(q: ReviewFilters): {
     );
     args.push(JSON.stringify(group.map(labelKey)));
   }
+  for (const group of n.notLabels ?? []) {
+    where.push(
+      "NOT EXISTS (SELECT 1 FROM " +
+        LIVE_LABELS +
+        " AND l.name_lc IN (SELECT value FROM json_each(?)))",
+    );
+    args.push(JSON.stringify(group.map(labelKey)));
+  }
   if (n.noLabel === true)
     where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_LABELS + ")");
+  if (n.milestone !== undefined) {
+    where.push(
+      "EXISTS (SELECT 1 FROM " + LIVE_MILESTONE + " AND m.title_lc = ?)",
+    );
+    args.push(n.milestone.toLowerCase());
+  }
+  if (n.noMilestone === true)
+    where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_MILESTONE + ")");
   if (n.parent !== undefined) {
     where.push("v.parent = ?");
     args.push(n.parent);
@@ -548,6 +627,15 @@ function reviewsWhere(q: ReviewFilters): {
   if (n.merged === false) where.push("v.state = 'closed'");
   if (n.draft !== undefined)
     where.push("json_extract(v.pull, '$.draft') = " + (n.draft ? "1" : "0"));
+  for (const [path, value] of [
+    ["$.baseRef", n.base],
+    ["$.reviewState", n.review],
+    ["$.checks", n.status === undefined ? undefined : CHECKS[n.status]],
+  ] as const) {
+    if (value === undefined) continue;
+    where.push("json_extract(v.pull, '" + path + "') = ?");
+    args.push(value);
+  }
   // Once only: said twice, SQLite passes over an author's own index (reviews_author_open).
   if (pullsOnly(n) && q.kind !== "pull") where.push("v.kind = 'pull'");
   rangeWhere(where, args, "v.comments", n.comments);
@@ -570,6 +658,9 @@ function reviewsWhere(q: ReviewFilters): {
 const pullsOnly = (n: Reviews.Narrow): boolean =>
   n.merged !== undefined ||
   n.draft !== undefined ||
+  n.base !== undefined ||
+  n.review !== undefined ||
+  n.status !== undefined ||
   n.requestedId !== undefined;
 
 function rangeWhere(
@@ -671,23 +762,43 @@ interface ReviewPage extends ReviewFilters {
   readonly limit: number;
 }
 
+/** An order's columns, after `row` ("v.", or a walk's own), as ORDER BY takes them. */
+const orderBy = (order: ReviewOrder, row: string): string => {
+  const { column, desc } = ORDERS[order];
+  return (column === "number" ? [column] : [column, "repo_id", "number"])
+    .map((c) => row + c + (desc ? " DESC" : ""))
+    .join(", ");
+};
+
 /**
- * What keeps a list in the update order past `after`. In one repository its id settles no tie, and
- * naming it would keep the number out of the index's range.
+ * What keeps a list past `after` in its order. In one repository its id settles no tie, and naming it
+ * would keep the number out of the index's range.
  */
-function pastUpdated(
-  q: ReviewFilters,
+function pastKeyset(
+  q: Pick<ReviewPage, "repoId" | "order">,
   after: ReviewKeyset,
+  row: string,
 ): { readonly where: string; readonly args: readonly number[] } {
-  return q.repoId === null
-    ? {
-        where: "(v.updated_at, v.repo_id, v.number) < (?, ?, ?)",
-        args: [after.key, after.repoId, after.number],
-      }
-    : {
-        where: "(v.updated_at, v.number) < (?, ?)",
-        args: [after.key, after.number],
-      };
+  const { column, desc } = ORDERS[q.order];
+  const keys: [string, number][] =
+    column === "number"
+      ? [[column, after.number]]
+      : [
+          [column, after.key],
+          ...(q.repoId === null
+            ? [["repo_id", after.repoId] satisfies [string, number]]
+            : []),
+          ["number", after.number],
+        ];
+  return {
+    where:
+      "(" +
+      keys.map(([c]) => row + c).join(", ") +
+      (desc ? ") < (" : ") > (") +
+      keys.map(() => "?").join(", ") +
+      ")",
+    args: keys.map(([, value]) => value),
+  };
 }
 
 /**
@@ -695,7 +806,7 @@ function pastUpdated(
  * index of its own that finds its few entries: words or a type across repositories, or a parent.
  */
 const walksBoth = (q: ReviewPage): boolean =>
-  q.order === "updated" &&
+  ORDERS[q.order].column === "updated_at" &&
   q.kind === null &&
   q.narrow.parent === undefined &&
   q.narrow.hasParent !== true &&
@@ -719,7 +830,7 @@ function bothKinds(q: ReviewPage): {
     args.push(q.repoId);
   }
   if (q.after !== null) {
-    const past = pastUpdated(q, q.after);
+    const past = pastKeyset(q, q.after, "v.");
     where.push(past.where);
     args.push(...past.args);
   }
@@ -730,16 +841,13 @@ function bothKinds(q: ReviewPage): {
   return {
     from:
       `FROM (${walk("issue")} UNION ALL ${walk("pull")} ` +
-      "ORDER BY updated_at DESC, repo_id DESC, number DESC LIMIT -1) AS k " +
+      `ORDER BY ${orderBy(q.order, "")} LIMIT -1) AS k ` +
       "CROSS JOIN reviews AS v ON v.rowid = k.id ",
     args: [...args, ...args],
   };
 }
 
-/**
- * A page of reviews, newest update first or longest waiting first, filtered in SQL, each with the
- * reader's rank.
- */
+/** A page of reviews in its order, filtered in SQL, each with the reader's rank. */
 function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
   const waiting = q.order === "waiting";
   // The longest waiting of one person's: walked from their own rows, so a page reads a page and
@@ -749,18 +857,13 @@ function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
   const both = walksBoth(q) ? bothKinds(q) : null;
   const from =
     both?.from ?? (person === null ? "FROM reviews AS v " : PERSON_FROM);
-  const order = person === null ? "v" : "p";
+  const row = both !== null ? "k." : person !== null ? "p." : "v.";
   if (person !== null) {
     where.unshift(...PERSON_WHERE);
     args.unshift(person.accountId, person.roles);
   }
   if (q.after !== null && both === null) {
-    const past = waiting
-      ? {
-          where: `(${order}.waiting_since, ${order}.repo_id, ${order}.number) > (?, ?, ?)`,
-          args: [q.after.key, q.after.repoId, q.after.number],
-        }
-      : pastUpdated(q, q.after);
+    const past = pastKeyset(q, q.after, row);
     where.push(past.where);
     args.push(...past.args);
   }
@@ -770,17 +873,7 @@ function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
         from +
         LISTED_JOINS +
         (where.length === 0 ? "" : " WHERE " + where.join(" AND ")) +
-        (waiting
-          ? " ORDER BY " +
-            order +
-            ".waiting_since, " +
-            order +
-            ".repo_id, " +
-            order +
-            ".number LIMIT ?"
-          : both === null
-            ? " ORDER BY v.updated_at DESC, v.repo_id DESC, v.number DESC LIMIT ?"
-            : " ORDER BY k.updated_at DESC, k.repo_id DESC, k.number DESC LIMIT ?"),
+        ` ORDER BY ${orderBy(q.order, row)} LIMIT ?`,
       ...q.rank.args,
       ...(both?.args ?? []),
       q.self ?? 0,
@@ -945,17 +1038,27 @@ function matchOf(q: string, prefix = false, inTitle = false): string | null {
 
 const MAX_WORDS = 16;
 
-/** Prune closed and merged entries last updated before `cutoff`, at most `limit`. How many went. */
+/**
+ * Prune closed and merged entries last updated before `cutoff`, at most `limit`. How many went. They're
+ * chosen once, then deleted by key: choosing reads every open entry that old too.
+ */
 function pruneClosed(sql: SqlStorage, cutoff: number, limit: number): number {
-  // The same rows both times (ordered to the rowid), the index entries first: one kind's, then the
-  // other's, as reviews_kind_updated has them.
-  const chosen =
-    "SELECT rowid FROM reviews WHERE kind IN ('issue', 'pull') AND updated_at < ? AND state IN ('closed', 'merged') " +
-    "ORDER BY kind, updated_at, rowid LIMIT ?";
+  // One kind's, then the other's, as reviews_kind_updated has them.
+  const chosen = sql
+    .exec<{ id: number; repoId: number; number: number }>(
+      "SELECT rowid AS id, repo_id AS repoId, number FROM reviews " +
+        "WHERE kind IN ('issue', 'pull') AND updated_at < ? AND state IN ('closed', 'merged') " +
+        "ORDER BY kind, updated_at LIMIT ?",
+      cutoff,
+      limit,
+    )
+    .toArray();
+  if (chosen.length === 0) return 0;
+  const ids = JSON.stringify(chosen.map((r) => r.id));
+  const keys = JSON.stringify(chosen.map((r) => [r.repoId, r.number]));
   sql.exec(
-    "DELETE FROM reviews_fts WHERE rowid IN (" + chosen + ")",
-    cutoff,
-    limit,
+    "DELETE FROM reviews_fts WHERE rowid IN (SELECT value FROM json_each(?))",
+    ids,
   );
   for (const table of [
     "review_verdicts",
@@ -966,19 +1069,14 @@ function pruneClosed(sql: SqlStorage, cutoff: number, limit: number): number {
     sql.exec(
       "DELETE FROM " +
         table +
-        " WHERE (repo_id, number) IN (SELECT repo_id, number FROM reviews WHERE rowid IN (" +
-        chosen +
-        "))",
-      cutoff,
-      limit,
+        " WHERE (repo_id, number) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))",
+      keys,
     );
-  return sql
-    .exec(
-      "DELETE FROM reviews WHERE rowid IN (" + chosen + ") RETURNING number",
-      cutoff,
-      limit,
-    )
-    .toArray().length;
+  sql.exec(
+    "DELETE FROM reviews WHERE rowid IN (SELECT value FROM json_each(?))",
+    ids,
+  );
+  return chosen.length;
 }
 
 /** Whether any closed or merged entry is held. */
@@ -1001,6 +1099,8 @@ export {
   addedPeople,
   keptPeople,
   putLabel,
+  putMilestone,
+  hasMilestone,
   reviewsMigrations as migrations,
   anyClosed,
   matchOf,

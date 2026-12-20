@@ -6817,6 +6817,7 @@ function endOnMachine(
 }
 
 export {
+  chainOf,
   enqueueLine,
   enqueueRestedWake,
   chosen,

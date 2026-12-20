@@ -1,4 +1,4 @@
-// The auth Worker (system-design.md): the Account Domain, and its service scope. Requests under
+// The auth Worker: the Account Domain, and its service scope. Requests under
 // /service/ are the service scope's (service.ts); the rest are the apex routes (public.ts, routes.ts
 // PUBLIC_ROUTES: sign-in, OAuth, billing). Its cron runs the sweep of abandoned joins; its queue
 // handler takes what repo tells Account (lib's Inbound), each queue to its consumer.

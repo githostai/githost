@@ -132,9 +132,14 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
         if let Some(r) = Readable::of(&o)?
             && let Some(id) = Judge::of(cfg, repo, &view, &r)?.refused(&r.ids)
         {
-            let stored = ObjectId::from_hex(id.as_bytes()).is_ok_and(|id| api::open(view.dir()).is_ok_and(|g| g.has_object(id)));
-            eprintln!("code {repo} {action}: {id} refused, {}", r.says(stored));
-            return Ok(Out::Json(404, json!({"error": readable::absent(id)})));
+            let says = r.says(ObjectId::from_hex(id.as_bytes()).ok().and_then(|id| view.holder(&id)));
+            // A save's base that's the page's own text, in its branch's history, is the saver's to read
+            // whichever pack holds it (merge3.rs `in_history`).
+            if action != "merge3" || r.ids.len() != 1 || !super::merge3::in_history(&api::open(view.dir())?, &o)? {
+                eprintln!("code {repo} {action}: {id} refused, {says}");
+                return Ok(Out::Json(404, json!({"error": readable::absent(id)})));
+            }
+            eprintln!("code {repo} {action}: {id} read from its page's history, {says}");
         }
         let g = api::open(view.dir())?;
         let o = &o;
