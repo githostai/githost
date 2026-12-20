@@ -286,10 +286,16 @@ async function seedRestoreCases(
 
 /** The release asset over 64 MiB, back whole on the other instance (its rows and its bytes). */
 async function bigAssetBack(o: ReturnType<typeof client>): Promise<string[]> {
-  const rels = await o.json<{ assets: { name: string; size: number }[] }[]>(
-    "GET",
-    `/api/v3/repos/hal/${CASES}/releases`,
-  );
+  const res = await o.req("GET", `/api/v3/repos/hal/${CASES}/releases`, {
+    ok: [200, 404],
+  });
+  if (res.status !== 200) {
+    await res.arrayBuffer();
+    return [`restore: ${CASES} isn't there to read its release from`];
+  }
+  const rels = (await res.json()) as {
+    assets: { name: string; size: number }[];
+  }[];
   const big = rels.flatMap((r) => r.assets).find((a) => a.name === "big.bin");
   return big?.size === BIG
     ? []
