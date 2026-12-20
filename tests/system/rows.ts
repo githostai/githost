@@ -1150,7 +1150,7 @@ export function field(v: unknown, ...keys: readonly string[]): unknown {
 
 /**
  * How long no alarm may have run before a timed action starts and ends: past the shortest delay the
- * code queues its own work at (a record pass, 1.5 s after a push), so the run before doesn't leak
+ * code queues its own work at (1.5 s), so the run before doesn't leak
  * into it, and long enough between the steps an action sets off (a push to a base computes each of
  * its open pull requests' merges, each with its Engine call) that none is left out of it.
  */

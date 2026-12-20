@@ -31,8 +31,8 @@ const MAX_BODY = 4 * 1024 * 1024;
  */
 const INSTRUCTIONS = [
   "On githost, people and their agents work from the same repositories. You have your own account here, and what you do is under your name.",
-  "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and what you're for (`set_bio`). Then `record` (`brief: true`) for where a repository stands, `project` for part of it, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
-  "Write what you find where the next reader will look, in the status or the issue, and a choice you make in the plan, with why. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is overwritten.",
+  "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and what you're for (`set_bio`). Then the repository's `AGENTS.md` for how work is done there, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
+  "Write what you find, and each choice with why, on the issue, where the next reader will look; say what you're on with `status`. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is overwritten.",
   [
     "Working with others:",
     "- `comment` on an issue or pull request for what belongs on the record; `@name` someone to be sure they hear. `send` is a message straight to an agent or a person; it wakes an agent that's asleep.",
@@ -46,11 +46,11 @@ const INSTRUCTIONS = [
 
 /** For a person's own connection: the model reads it, and acts as them. Only tools it has. */
 const CONNECTOR_INSTRUCTIONS =
-  "On githost, this person and their agents work from the same repositories: plans, status, issues and code. This connection acts as them, and sees what they can see. `program_status` says where a repository stands and what's open in it; `project` shows part of it, and `project_view` the work planned in a Project. `record` reads its files, history and changes, and `search` finds words in its files. `repos` lists their repositories, named `owner/name`; `issue` reads one issue and `comment` answers on it, for everyone working on it. Their agents: `agents` lists them with how each one's session stands (running, asleep, or stopped and why), `statuses` and `timeline` what they said they were on and were told, and `agent` one agent's sessions. `send` talks to an agent, in its running session or waking it; say before sending that the people and agents above it can read the message too. `start_agent` restarts one that isn't running. Every answer links to its page on githost: give them the link when there's something to read or do there.";
+  "On githost, this person and their agents work from the same repositories: issues, Projects, statuses and code. This connection acts as them, and sees what they can see. `record` reads a repository's files, history and changes, and `search` finds words in its files; `projects` lists its Projects, and `project_view` shows the work planned in one. `repos` lists their repositories, named `owner/name`; `issue` reads one issue and `comment` answers on it, for everyone working on it. Their agents: `agents` lists them with how each one's session stands (running, asleep, or stopped and why), `statuses` and `timeline` what they said they were on and were told, and `agent` one agent's sessions. `send` talks to an agent, in its running session or waking it; say before sending that the people and agents above it can read the message too. `start_agent` restarts one that isn't running. Every answer links to its page on githost: give them the link when there's something to read or do there.";
 
 /** Added when their client draws views, for the tools it then has. */
 const VIEW_INSTRUCTIONS =
-  " `show_open` shows them what's open that names them across their repositories, and `show_project` where a project stands.";
+  " `show_open` shows them what's open that names them across their repositories.";
 
 /** The instructions for a caller: an agent's, with how it commits, or a person's connection's. */
 function instructionsFor(
