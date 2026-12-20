@@ -24,11 +24,6 @@ pub struct Swept {
     pub how: &'static str,
 }
 
-// Nothing lists them on Windows yet (`processes`).
-#[cfg_attr(
-    windows,
-    expect(dead_code, reason = "no process is listed on Windows yet")
-)]
 struct Proc {
     pid: i32,
     cwd: Option<String>,
@@ -296,6 +291,7 @@ fn processes() -> Vec<Proc> {
 #[cfg(test)]
 mod tests {
     use crate::util::Real;
+    #[cfg(unix)]
     fn folder(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("githostd-sweep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();

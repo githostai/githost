@@ -48,7 +48,7 @@ const fn same(a: &str, b: &str) -> bool {
 }
 
 use std::ffi::OsStr;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub fn now() -> i64 {
@@ -59,10 +59,9 @@ pub fn now() -> i64 {
 }
 
 pub fn rand_bytes<const N: usize>() -> [u8; N] {
+    // The system's own source, as /dev/urandom is on a Mac and Linux, on Windows too.
     let mut b = [0u8; N];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut b))
-        .expect("/dev/urandom");
+    rand::fill(&mut b);
     b
 }
 

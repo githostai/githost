@@ -123,7 +123,7 @@ impl Walls {
         let [home, root, projects, claudes @ ..] = &self.hidden[..] else {
             return Vec::new();
         };
-        let at = |p: &Path| literal(&p.display().to_string());
+        let at = |p: &Path| literal(&rule_path(p));
         let mut out: Vec<String> = KEPT_FILES.iter().map(|n| at(&home.join(n))).collect();
         out.extend(claudes.iter().map(|p| at(p)));
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
@@ -715,6 +715,27 @@ fn is_git(c: Component) -> bool {
     c.as_os_str().eq_ignore_ascii_case(".git")
 }
 
+/// An absolute path as Claude Code's `Read` and `Edit` rules match it, without the rule's own `/`
+/// before it: as it is on a Mac and Linux; on Windows in POSIX form, as Claude Code turns every path
+/// before matching (`C:\Users\a` is `/c/Users/a`, so its rule is `Read(//c/Users/a)`).
+pub fn rule_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if !cfg!(windows) {
+        return s;
+    }
+    let s = s.replace('\\', "/");
+    match s.as_bytes() {
+        [d, b':', rest @ ..] if d.is_ascii_alphabetic() => {
+            format!(
+                "/{}{}",
+                (*d as char).to_ascii_lowercase(),
+                String::from_utf8_lossy(rest)
+            )
+        }
+        _ => s,
+    }
+}
+
 /// The name of Claude Code's folder for the sessions that work in `workdir`.
 pub fn project(workdir: &Path) -> String {
     workdir
@@ -957,6 +978,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_sandbox_gives_back_the_sessions_own_with_its_gits_way_to_githostd() {
         let c = computer("sandbox");
@@ -1036,7 +1058,7 @@ mod tests {
         let c = computer("rules");
         let rules = c.walls.rules();
         let covered = |p: &str| {
-            let p = c.at(p);
+            let p = rule_path(Path::new(&c.at(p)));
             rules.iter().any(|r| {
                 let r = r.strip_prefix("Read(/").unwrap().strip_suffix(')').unwrap();
                 // A rule covers what it names and all beneath it.

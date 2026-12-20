@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -17,16 +17,11 @@ pub fn tmp(tag: &str) -> PathBuf {
         rand()
     ));
     std::fs::create_dir_all(&d).unwrap();
-    d.canonicalize().unwrap()
+    githostd::util::Real::real(&d).unwrap()
 }
 
 fn rand() -> u64 {
-    let mut b = [0u8; 8];
-    std::fs::File::open("/dev/urandom")
-        .unwrap()
-        .read_exact(&mut b)
-        .unwrap();
-    u64::from_le_bytes(b)
+    u64::from_le_bytes(githostd::util::rand_bytes::<8>())
 }
 
 /// Run git in `dir` with no global or system config; panics with stderr on failure.

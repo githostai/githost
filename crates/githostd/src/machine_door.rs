@@ -86,6 +86,8 @@ const SKIP: &[&str] = &[".git", "node_modules", "target"];
 pub struct Door {
     key: String,
     folder: Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>,
+    // For the shell and the tunnels, which only Linux's containers serve.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "no shell or tunnel on Windows"))]
     env: Box<dyn Fn() -> Vec<(String, String)> + Send + Sync>,
     last: Mutex<Instant>,
     shells: AtomicUsize,
@@ -127,6 +129,7 @@ impl Door {
     }
 
     /// The environment a shell from the door gets.
+    #[cfg(unix)]
     pub(crate) fn env(&self) -> Vec<(String, String)> {
         let mut env = (self.env)();
         env.retain(|(k, _)| k != KEY_ENV);
@@ -134,6 +137,7 @@ impl Door {
     }
 
     /// Count something open on the door as a shell is counted, until the guard is dropped.
+    #[cfg(unix)]
     pub(crate) fn hold(self: &Arc<Self>) -> Held {
         self.shells.fetch_add(1, Ordering::SeqCst);
         self.touch();
@@ -142,8 +146,10 @@ impl Door {
 }
 
 /// Something open on the door (a tunnel): it keeps the machine up as an open shell does.
+#[cfg(unix)]
 pub(crate) struct Held(Arc<Door>);
 
+#[cfg(unix)]
 impl Drop for Held {
     fn drop(&mut self) {
         self.0.shells.fetch_sub(1, Ordering::SeqCst);

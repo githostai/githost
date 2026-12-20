@@ -1139,7 +1139,7 @@ pub fn remote_control_denies(
     githostd: &Path,
     doors: &[&str],
 ) -> Vec<String> {
-    let abs = |p: &Path| format!("/{}", p.display());
+    let abs = |p: &Path| format!("/{}", crate::walls::rule_path(p));
     let login = abs(&crate::claude_login::file(person));
     let work = abs(workdir);
     let mut rules = vec![
@@ -7233,6 +7233,7 @@ mod tests {
     /// In a container the agent's folder and its temporary one are inside githostd's: githostd's own
     /// entries are kept from the session's tools, never those two (a deny on the whole of githostd's
     /// folder left the first live session unable to write anywhere).
+    #[cfg(unix)]
     #[test]
     fn a_remote_control_session_writes_its_folders_inside_githostds() {
         let d = std::env::temp_dir().join(format!("githostd-own-{}", std::process::id()));
@@ -7248,7 +7249,7 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         std::fs::create_dir_all(home.join("tmp").join("s0")).unwrap();
         let deny = remote_control_denies(&d, &work, &tmp, &home, &[]);
-        let abs = |p: &Path| format!("/{}", p.display());
+        let abs = |p: &Path| format!("/{}", crate::walls::rule_path(p));
         let (h, w, t) = (abs(&home), abs(&work), abs(&tmp));
         for rule in [
             format!("Edit({h}/state.json)"),
@@ -7299,6 +7300,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_remote_control_session_keeps_the_login_and_the_doors_from_its_tools() {
         let person = Path::new("/srv/person");
@@ -7490,6 +7492,7 @@ mod tests {
     /// and everything outside its home gone, as a sleep leaves it: its setup runs again, so what
     /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
     /// that failed on a later wake is tried again at the next, without keeping the session from starting.
+    #[cfg(unix)]
     #[test]
     fn a_codespace_in_a_new_container_is_set_up_again() {
         let d = std::env::temp_dir().join(format!("githostd-rebuild-{}", std::process::id()));

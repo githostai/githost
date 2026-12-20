@@ -140,6 +140,7 @@ pub fn vars(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn every_variable_is_the_sessions_own_or_the_persons_or_blank() {
         let d = std::env::temp_dir().join(format!("githostd-env-{}", std::process::id()));

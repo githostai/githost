@@ -1403,8 +1403,10 @@ mod tests {
     #[test]
     fn every_link_cause_is_in_githosts_list() {
         let list = include_str!("../../../packages/lib/src/remote-control.ts");
+        // Line by line: a checkout on Windows may end its lines with \r\n.
         for c in LINK_CAUSES {
-            assert!(list.contains(&format!("  \"{c}\",\n")), "{c}");
+            let line = format!("  \"{c}\",");
+            assert!(list.lines().any(|l| l.trim_end() == line), "{c}");
         }
         for (_, c) in SAID {
             assert!(LINK_CAUSES.contains(c), "{c}");
@@ -1457,6 +1459,7 @@ mod tests {
 
     /// `claude --bg` exits at once, and what it started may hold its output open for as long as
     /// the container lives: a start on githost.ai waited on that for ever, its session "starting".
+    #[cfg(unix)]
     #[test]
     fn a_child_that_leaves_its_pipes_held_is_answered_when_it_exits() {
         let began = Instant::now();
