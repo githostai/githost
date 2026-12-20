@@ -266,14 +266,8 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues?state=closed", "Issues"],
   ["/acceptance/atlas/issues/new", "New issue"],
   ["/acceptance/atlas/queue/main", "Merge queue for main"],
-  // A decision file's page is gone.
-  ["/acceptance/atlas/decisions/release.md", "Page not found"],
-  // Issues aren't files: a file's old address has no page.
-  ["/acceptance/atlas/issues/roadmap.md", "Page not found"],
-  ["/acceptance/atlas/issues/csv/quoting.md", "Page not found"],
   // The Projects tab lists the repository's linked Projects, then its project folders.
   ["/acceptance/atlas/projects", "Projects"],
-  ["/acceptance/atlas/projects/csv", "csv"],
   ["/acceptance/atlas/projects/nope", "Page not found"],
   ["/acceptance/atlas/issues/5", "Empty input crashes parse()"],
   ["/acceptance/empty-repo/issues", "Issues"],
@@ -2397,7 +2391,7 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // The README rendered, under the description, with no record roll-up.
+    // The README rendered, under the description.
     assert.match(page, /id="readme"/);
     assert.match(
       page,
@@ -2412,19 +2406,19 @@ void describe("server rendering", () => {
     );
     // Its log is empty: no pushes listed.
     assert.match(page, /No pushes yet\./);
-    // identify, the unread count, the repository (2), refs (2), log, pulls, README, record, who is
-    // added directly: no one to name, so no directory batch.
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "11");
+    // identify, the unread count, the repository (2), refs (2), log, pulls, README, who is added
+    // directly: no one to name, so no directory batch.
+    assert.equal(res.headers.get("x-githost-web-subrequests"), "10");
   });
 
-  void test("the Overview of a repository holding projects rolls them up beside the README, its pushes and pulls", async () => {
+  void test("the Overview of a repository leads with its README, beside its pushes and pulls", async () => {
     const res = await fetch(`${base}/acceptance/atlas`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // The record's project, and the README after it.
-    assert.match(page, /href="\/acceptance\/atlas\/projects\/csv[^"]*"/);
+    // Its README leads; its projects folder is an ordinary folder, never a Status section.
+    assert.doesNotMatch(page, /href="\/acceptance\/atlas\/projects\/csv[^"]*"/);
     assert.match(page, /<h1 aria-level="2">atlas<\/h1>/);
     // Recent activity from repo's ref log, newest first, its agent named for its owner.
     const activity = page.slice(page.indexOf('id="activity-h"'));
@@ -2450,9 +2444,8 @@ void describe("server rendering", () => {
       /title="ada\/builder-1"[^>]*>builder-1<\/span>(<span[^>]*> \(agent\)<\/span>)?<\/span> into/,
     );
     // identify, the unread count, the repository (2), refs (2) and their counts, log, pulls, README,
-    // record, people, who is added directly, the read marker and the watches (the root has no
-    // status file).
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "15");
+    // who is added directly, the read marker and the watches: 15 with the status read from files.
+    assert.equal(res.headers.get("x-githost-web-subrequests"), "12");
   });
 
   void test("Releases lists atlas's releases newest first, and a release's page links its asset and source", async () => {
@@ -3683,49 +3676,17 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("the Projects tab lists project folders, a folder's page is its status and plan, and New project folder commits one", async () => {
-    const get = (p: string, session = SESSION) =>
+  void test("the Projects tab lists GitHub's Projects only: no folder, no New project folder, and a folder has no project page (githost/githost#417)", async () => {
+    const get = (p: string) =>
       fetch(`${base}/acceptance/atlas/projects${p}`, {
-        headers: { cookie: `githost_session=${session}` },
+        headers: { cookie: `githost_session=${SESSION}` },
         redirect: "manual",
       });
-    const text = (html: string) =>
-      html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const tab = await (await get("")).text();
-    assert.match(tab, /href="\/acceptance\/atlas\/projects\/csv"/);
-    assert.match(text(tab), /Folders .* csv .*Quoting is next\./);
-    assert.match(tab, /New project folder/);
-    // A reader (builder-1 reads atlas) sees the folders without the form.
-    const read = await (await get("", AGENT_SESSION)).text();
-    assert.match(read, /href="\/acceptance\/atlas\/projects\/csv"/);
-    assert.doesNotMatch(read, /New project folder/);
-    const page = text(await (await get("/csv")).text());
-    assert.match(page, /Quoting is next: quote-aware fields, then escapes\./);
-    assert.match(page, /csv: quoting is next/);
-    assert.equal((await get("/nope")).status, 404);
-    const older = await get("/csv/overview");
-    assert.equal(older.status, 301);
-    assert.equal(
-      older.headers.get("location"),
-      "/acceptance/atlas/projects/csv",
-    );
-    const started = await fetch(`${base}/acceptance/atlas/projects`, {
-      method: "POST",
-      body: new URLSearchParams({ op: "folder", name: "parsers", parent: "" }),
-      headers: {
-        origin: base,
-        "content-type": "application/x-www-form-urlencoded",
-        cookie: `githost_session=${SESSION}`,
-      },
-      redirect: "manual",
-    });
-    assert.equal(started.status, 303);
-    assert.match(
-      new URL(started.headers.get("location") ?? "/", base).searchParams.get(
-        "done",
-      ) ?? "",
-      /^Started parsers, with parsers\/status\.md\./,
-    );
+    assert.doesNotMatch(tab, /href="\/acceptance\/atlas\/projects\/csv"/);
+    assert.doesNotMatch(tab, /New project folder/);
+    assert.doesNotMatch(tab, /Quoting is next/);
+    assert.equal((await get("/csv")).status, 404);
   });
 
   void test("New issue opens one on repo and goes to it", async () => {
@@ -4101,7 +4062,10 @@ void describe("server rendering", () => {
     assert.equal(sized.headers.get("x-githost-web-subrequests"), "4");
     // Who may start agents on it: whoever registered it adds and takes off, by name and by id.
     assert.match(one, /Who can start agents on it/);
-    assert.match(one, /Whoever you add reads, in their agents’ conversations, whatever those agents read here/);
+    assert.match(
+      one,
+      /Whoever you add reads, in their agents’ conversations, whatever those agents read here/,
+    );
     assert.match(one, /aria-label="Remove ada\/builder-1"/);
     assert.match(one, /value="allow"/);
     const asked = await get(
@@ -4144,8 +4108,27 @@ void describe("server rendering", () => {
     const leaving = (await get("/settings/runners/r1?confirm=remove"))
       .replace(/<[^>]+>/g, "")
       .replace(/\s+/g, " ");
-    assert.match(leaving, /acceptance\/scout has a session on it now\./);
-    assert.match(leaving, /work they haven’t pushed is only there/);
+    assert.match(leaving, /acceptance\/scout has a session on this computer\./);
+    // It last reported an hour ago, so nothing can be saved from here.
+    assert.match(
+      leaving,
+      /This computer is offline, so githost can’t save its/,
+    );
+    assert.doesNotMatch(leaving, /To save it first/);
+    assert.match(
+      leaving,
+      /githost-runner stops it on the computer as soon as it hears, once the computer is on again/,
+    );
+    assert.match(leaving, /can be started on another computer/);
+    // One that's online offers both ways to save the work, and counts a sleeping agent.
+    const rack = (
+      await get("/orgs/acceptance/settings/runners/r2?confirm=remove")
+    )
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ");
+    assert.match(rack, /have sessions on this computer\./);
+    assert.match(rack, /To save it first, stop the sessions here\./);
+    assert.doesNotMatch(rack, /This computer is offline/);
     assert.match(
       leaving,
       /couldn’t be pushed when a session ended: ada\/builder-1 in acceptance\/atlas\./,

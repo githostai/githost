@@ -1,4 +1,4 @@
-// The facts aspect's ops (search-ranking.md, "Writes"): the Tenant's public repositories' search
+// The facts aspect's ops: the Tenant's public repositories' search
 // facts, written to the fact store it records, from its own queue. Ingest marks a repository when
 // a repo event changes what search shows (its name, visibility, description, branch, push, or its
 // listing), and marks all an owner's repositories to rewrite when its account arrives, is renamed or

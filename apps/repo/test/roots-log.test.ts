@@ -1,4 +1,4 @@
-// Reclaim's roots log (step 2b, projects/platform/notebooks/pack-upkeep.md in the program repository):
+// Reclaim's roots log (step 2b, githost's wiki, How-storage-clean-up-works):
 // each table a root query reads logs its changes by trigger into pack_roots_changed, and reclaim folds
 // the log into pack_roots rather than reading every root. A table whose triggers went missing would
 // leave its roots out of what the engine walks from, and their objects would be collected. So:

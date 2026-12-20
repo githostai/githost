@@ -1,4 +1,4 @@
-// What web's entry decides before Astro runs (program system-design.md, "No router Worker"):
+// What web's entry decides before Astro runs:
 // githost.ai serves pages and git on one host, with git's smart HTTP paths infix
 // (`/<owner>/<repo>.git/info/refs`), so no zone route can split them from the pages at
 // `/<owner>/<repo>`, and web's entry does. Pure: a URL in, a decision out.

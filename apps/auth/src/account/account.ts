@@ -1,5 +1,5 @@
 // The Account Domain's composing aspect: the account, one object per account, addressed by the id
-// the directory issued (program projects/platform/notebooks/design/account.md). Users,
+// the directory issued (ARCHITECTURE.md, "Who owns which data"). Users,
 // organizations and agents are one Domain with a kind. An organization's membership, teams, base
 // role and invitations are its Tenant's, never this Domain's.
 //

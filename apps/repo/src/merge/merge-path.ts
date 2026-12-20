@@ -483,7 +483,7 @@ async function engineMerge(
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     // A fork's head not stored here: the grant borrows its packs (forks/lend), and `carry` puts what the head
     // has and the base lacks into the merge's pack, so the base holds every object it now
-    // references (forks.md, "Merge"; past the class's object limit, a 422 before any write).
+    // references (past the class's object limit, a 422 before any write).
     await grantWith(context, merger, "push", borrowed),
     "merge",
     {

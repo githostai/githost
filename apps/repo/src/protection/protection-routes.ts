@@ -64,7 +64,10 @@ const PROTECTION_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Unprotect the pattern (rules:admin). 204; 404 when it isn't protected.",
-    rows: { read: 28, written: 14 },
+    // Most 34 R and 23 W past its request's floor (2026-12-19), and a fifth: an administrator's rare
+    // change, none of it growing. 9 W are the rule's row, its two indexes and its audit entry; the rest
+    // its event, its act, and the steps it queues.
+    rows: { read: 40, written: 28 },
   },
 ];
 

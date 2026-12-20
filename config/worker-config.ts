@@ -260,7 +260,7 @@ export function workerConfig(
       // reachable from inside. engine also needs it for a CI runner's calls to the instance's host.
       compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
       exports: {
-        // Its cache-enabled entrypoints (edge-cache.md); the default stays uncached.
+        // Its cache-enabled entrypoints; the default stays uncached.
         ...Object.fromEntries(
           (spec.cached ?? []).map((e) => [
             e,

@@ -1,4 +1,4 @@
-// follow.ts: a clone's pack followed from R2 (program clone-via-r2.md), against the test's own R2.
+// follow.ts: a clone's pack followed from R2, against the test's own R2.
 // The engine's follow is faked as NDJSON streams; the parts are real objects in the packs bucket.
 import { env } from "cloudflare:workers";
 import type { ReadableStream as CfReadableStream } from "@cloudflare/workers-types";

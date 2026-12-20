@@ -10,7 +10,7 @@
 // where mac is the first 16 bytes of HMAC-SHA-256(key[kid], "<exp>.<b64url(url)>") and exp is when
 // the URL stops being served, in seconds since the epoch. Only web's `/-/img/` verifies. A marker
 // that nobody signed is refused, so this isn't an open proxy: a URL nobody's Markdown named gets a
-// 403 (program projects/platform/notebooks/design/secrets.md, "Image proxy").
+// 403.
 //
 // exp is the end of the UTC day eight days on, so every page served on one day carries the same
 // URL for an image (browsers and the edge cache keep it), and each URL lasts 7 to 8 days. Rotating
@@ -47,7 +47,7 @@ const rings = new Map<string, Promise<ImageProxyRing>>();
 
 /**
  * IMAGE_PROXY_KEYS, a JSON list of `{kid, key}` with key base64 or base64url of at least 32 bytes
- * (the shape of every symmetric ring, secrets.md), as a ring. Entries that aren't well formed are
+ * (the shape of every symmetric ring), as a ring. Entries that aren't well formed are
  * left out, so a malformed secret signs nothing rather than signing with a weak key. Cached per
  * string.
  */

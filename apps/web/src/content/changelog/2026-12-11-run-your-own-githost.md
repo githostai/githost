@@ -8,4 +8,4 @@ docs:
 ---
 
 One command, `pnpm selfhost`, sets githost up on your own Cloudflare account and upgrades it later.
-Back up and restore a whole instance, or export a single repository.
+You can export a single repository whole, too.

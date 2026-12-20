@@ -16,7 +16,7 @@ CREATE TABLE AgentGrant (
 -- The agents aspect at an owner's object (a person's or an organization's): the owner's agents, by
 -- name, and the block of ids they're numbered from. An owned agent has no directory row: its name is
 -- unique here among the owner's live agents, and its id comes from a block the owner took from the
--- directory (design/directory.md, id_blocks).
+-- directory (id_blocks).
 CREATE TABLE OwnedAgent (
   accountId INTEGER PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,

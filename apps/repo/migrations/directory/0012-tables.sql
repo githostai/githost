@@ -10,7 +10,7 @@ CREATE TABLE repos (
   -- at any size and never an offset. created_at comes from repo/created's `at`.
   created_at INTEGER NOT NULL DEFAULT 0,
   name_lc TEXT GENERATED ALWAYS AS (lower(name)) VIRTUAL,
-  -- The directory's repository facts (event-path.md, piece B), from Repo's repo/facts: what a listing
+  -- The directory's repository facts, from Repo's repo/facts: what a listing
   -- shows beyond the name, and GitHub's `updated` and `pushed` orders. pushed_at is 0 until the first
   -- push (the entry answers null), so its keyset never compares a null.
   description TEXT,

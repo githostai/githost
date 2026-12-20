@@ -1,4 +1,4 @@
-// The places aspect's contract (program notebooks/what-runs.md, "The cap"): how much runs at once for
+// The places aspect's contract: how much runs at once for
 // one payer, jobs and agents' sessions counted apart. Nothing is refused for being over the number:
 // it waits, and asks again when it's told a place is free, or on its own a few minutes later.
 
