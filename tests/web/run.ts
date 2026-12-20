@@ -9065,10 +9065,14 @@ jobs:
       );
       expect(repo.archived, "not archived over the API");
       const page = await b.get("/ada/shelf");
+      // The banner says the day it was archived: just now.
+      const since =
+        /This repository was archived by the owner on\s+<time datetime="([^"]+)"[^>]*>[A-Z][a-z]+ \d{1,2}, \d{4}<\/time>\. It is now read-only\./.exec(
+          page.html,
+        )?.[1];
       expect(
-        page.html.includes(
-          "This repository has been archived by the owner. It is now read-only.",
-        ) &&
+        since !== undefined &&
+          Math.abs(Date.now() - Date.parse(since)) < 60_000 &&
           page.html.includes("Private archive") &&
           !page.html.includes("Add file"),
         "the archived repository's page doesn't say so, or offers a write",
@@ -10296,7 +10300,7 @@ jobs:
   );
 
   await check(
-    "Where agents run says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
+    "Runners says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
       const me = browser(adaClaimed.session);
@@ -11934,8 +11938,8 @@ jobs:
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);
         expect(
-          r.html.includes(">Where agents run<"),
-          `${path}: no Where agents run in the settings nav`,
+          r.html.includes(">Runners<"),
+          `${path}: no Runners in the settings nav`,
         );
         const v = await audit(path, r.html);
         expect(v.length === 0, `${path}: ${v.join("\n    ")}`);
@@ -14526,6 +14530,35 @@ jobs:
         "a saved chart's new filter doesn't read as a change",
       );
       landed = await chartPost({
+        action: "new",
+        name: "Over a month",
+        xField: "time",
+        range: "1m",
+        filter: "is:issue",
+      });
+      expect(
+        shows(landed.html, "Saved Over a month.") &&
+          shows(landed.html, "Items by state, over 1 month") &&
+          !shows(landed.html, "This chart has changes"),
+        "a chart over time didn't open as it was saved",
+      );
+      for (const [q, want] of [
+        ["xField=time&range=2w", "Items by state, over 2 weeks"],
+        [`xField=${statusId}`, "Items by Status"],
+      ] as const) {
+        const at = `${charts}?chart=2&${q}`;
+        const other = await b.get(at);
+        expect(
+          other.status === 200 &&
+            shows(other.html, want) &&
+            shows(other.html, "This chart has changes"),
+          `${at}: ${other.status}`,
+        );
+        inBudget(at, other);
+        v = await audit(at, other.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      landed = await chartPost({
         action: "rename",
         chart: "1",
         name: "Where it stands",
@@ -15818,6 +15851,8 @@ jobs:
       await asked(`/-/read/transcript?${sid}&from=0`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
+      // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
+      await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its

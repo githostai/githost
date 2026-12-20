@@ -1,0 +1,49 @@
+---
+/**
+ * Under a chart's configuration on Insights, while what's drawn isn't what's saved: says so, and lets
+ * a writer save it to the chart or to a new one.
+ *
+ * @example <ChartUnsaved chart={chart} here={here} writer={true} back={here} fields={{ xField: "time", range: "1m" }} />
+ */
+import Button from "../Button.astro";
+import type { ChartVal } from "@githost/repo/projects";
+
+interface Props {
+  chart: ChartVal;
+  here: string;
+  writer: boolean;
+  /** Where Discard changes goes: the chart as it was. */
+  back: string;
+  /** What the chart draws, as the page's form posts it (lib/projects/project-insights.ts insightsWrite). */
+  fields: Readonly<Record<string, string>>;
+}
+const { chart, here, writer, back, fields } = Astro.props;
+const saved = chart.number > 0;
+---
+<div class="pju" role="status">
+  <span class="small">{saved ? "This chart has changes that aren't saved." : "This chart isn't saved yet."}</span>
+  {writer && (
+    <div class="pju-save">
+      {saved && (
+        <form method="post" action={here}>
+          <input type="hidden" name="action" value="save" />
+          <input type="hidden" name="chart" value={String(chart.number)} />
+          {Object.entries(fields).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+          <Button type="submit" variant="primary" size="sm">Save changes</Button>
+        </form>
+      )}
+      <form method="post" action={here}>
+        <input type="hidden" name="action" value="new" />
+        <input type="hidden" name="name" value={saved ? `${chart.name} (copy)` : chart.name} />
+        {Object.entries(fields).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+        <Button type="submit" variant={saved ? "default" : "primary"} size="sm">{saved ? "Save to new chart" : "Save chart"}</Button>
+      </form>
+      <Button size="sm" variant="invisible" href={back}>Discard changes</Button>
+    </div>
+  )}
+</div>
+<style>
+  .pju { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--space-parts); flex-wrap: wrap; padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-subtle); }
+  .pju-save { display: flex; gap: var(--space-inline); flex-wrap: wrap; align-items: center; }
+  .pju-save form { margin: 0; }
+</style>

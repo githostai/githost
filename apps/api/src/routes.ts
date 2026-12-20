@@ -5943,7 +5943,8 @@ const RUNNER_ROUTES: readonly Route[] = [
     path: "/api/runner/ci/jobs/:repoId/:jobId/caches/:cacheId",
     accepts: [report],
     subrequests: 1,
-    summary: "A ready entry's bytes, streamed from RepoService (1).",
+    summary:
+      "A ready entry's bytes, or the part its Range asks for, streamed from RepoService (1).",
   },
   {
     aspect: "runner",

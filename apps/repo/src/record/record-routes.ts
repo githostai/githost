@@ -52,6 +52,16 @@ const RECORD_ROUTES: readonly Route[] = [
   {
     aspect: "record",
     method: "GET",
+    path: "/record/roles",
+    accepts: read,
+    subrequests: 3,
+    summary:
+      "The roles a start could name here (contents:read, 1): the roles folder's Markdown files at the default branch's tip, by name, ≤50, each with the `model` and `effort` its front matter names and `wrong`, why a start in it would be refused (the engine's tree and blobs, 2). None where there's no folder, or no commit. 422 for a config that doesn't parse. Record.Roles.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "record",
+    method: "GET",
     path: "/record/devcontainer",
     accepts: [service(["auth"], "session")],
     subrequests: 5,
