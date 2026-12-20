@@ -55,7 +55,7 @@ function undefinedReads(root: string): Map<string, string[]> {
   return new Map([...readBy].filter(([n]) => !defined.has(n)));
 }
 
-test("every custom property the app reads is defined somewhere", () => {
+void test("every custom property the app reads is defined somewhere", () => {
   const missing = undefinedReads(SRC);
   assert.deepEqual(
     [...missing].map(([n, fs]) => `${n} (read in ${fs.join(", ")})`),
@@ -64,7 +64,7 @@ test("every custom property the app reads is defined somewhere", () => {
   );
 });
 
-test("the check sees what it's for", () => {
+void test("the check sees what it's for", () => {
   // Read with no fallback, and with one: both undefined.
   const p = properties(
     ".a { border: 1px solid var(--border-attention); color: var(--fg-x, red); }",

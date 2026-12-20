@@ -62,7 +62,7 @@ const all = [
   ...astro(join(SRC, "layouts")),
 ].flatMap((p) => reaches(readFileSync(p, "utf8"), relative(SRC, p)));
 
-test("pages and layouts reach into components no more than they did", () => {
+void test("pages and layouts reach into components no more than they did", () => {
   assert.ok(
     all.length <= CEILING,
     `${all.length} :global( in pages and layouts, over the ceiling of ${CEILING}: give the component a variant instead`,
@@ -74,7 +74,7 @@ test("pages and layouts reach into components no more than they did", () => {
   );
 });
 
-test("each reach that stays says why", () => {
+void test("each reach that stays says why", () => {
   assert.deepEqual(
     all.filter((r) => !r.reason).map((r) => `${r.file}:${r.line}`),
     [],
@@ -82,7 +82,7 @@ test("each reach that stays says why", () => {
   );
 });
 
-test("the check sees what it's for", () => {
+void test("the check sees what it's for", () => {
   const page = `<div/>
 <style>
   .a :global(.btn) { color: red; }
