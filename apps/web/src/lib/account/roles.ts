@@ -74,8 +74,8 @@ async function listed(
     return rolesUnread(
       repo.name,
       e.status === 422
-        ? `${repo.name}’s roles can’t be read: ${e.message.replace(/\.$/, "")}.`
-        : `${repo.name}’s roles couldn’t be read just now. Try again in a moment.`,
+        ? `${repo.name}'s roles can't be read: ${e.message.replace(/\.$/, "")}.`
+        : `${repo.name}'s roles couldn't be read just now. Try again in a moment.`,
     );
   }
 }

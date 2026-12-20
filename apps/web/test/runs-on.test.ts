@@ -52,7 +52,7 @@ void test("what's next: what was chosen, else what it last got from its role or 
   assert.deepEqual(nextRunsOn(none, undefined, false), NEW_RUNS_ON);
   assert.equal(
     runsOnWords(nextRunsOn(none, undefined, true)),
-    "as its creator’s",
+    "as its creator's",
   );
 });
 
@@ -131,11 +131,11 @@ void test("the line says what's picked: an option's label, a model typed by name
   );
   assert.equal(
     pickedWords(
-      { value: "", label: "Its creator’s" },
-      { value: "", label: "Its creator’s" },
+      { value: "", label: "Its creator's" },
+      { value: "", label: "Its creator's" },
       "",
     ),
-    "Its creator’s, its creator’s effort",
+    "Its creator's, its creator's effort",
   );
 });
 
