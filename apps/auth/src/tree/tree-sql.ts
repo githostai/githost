@@ -2,34 +2,14 @@
 // revocation still owes its listing and its children), one row made by the migration.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/tree/0001-initial.sql";
-import migration0002 from "../../migrations/tree/0002-retire.sql";
-import migration0003 from "../../migrations/tree/0003-revoked-by-admin.sql";
-import migration0004 from "../../migrations/tree/0004-rechain.sql";
-import migration0005 from "../../migrations/tree/0005-narrow.sql";
-import migration0006 from "../../migrations/tree/0006-heard.sql";
-import migration0007 from "../../migrations/tree/0007-work.sql";
-import migration0008 from "../../migrations/tree/0008-retired-by.sql";
-import migration0009 from "../../migrations/tree/0009-retire-gen.sql";
-import migration0010 from "../../migrations/tree/0010-move.sql";
-import migration0011 from "../../migrations/tree/0011-pass-gone.sql";
+import migration0011 from "../../migrations/tree/0011-tables.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import * as Audit from "@githost/lib/audit";
 import * as Agents from "../agents/agents.ts";
 
 /** The tree aspect's migrations, with its hand-back's, spread into the Domain's list. Append only. */
 const treeMigrations: readonly Migration[] = [
-  { aspect: "tree", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "tree", version: 2, name: "retire", sql: migration0002 },
-  { aspect: "tree", version: 3, name: "revoked-by-admin", sql: migration0003 },
-  { aspect: "tree", version: 4, name: "rechain", sql: migration0004 },
-  { aspect: "tree", version: 5, name: "narrow", sql: migration0005 },
-  { aspect: "tree", version: 6, name: "heard", sql: migration0006 },
-  { aspect: "tree", version: 7, name: "work", sql: migration0007 },
-  { aspect: "tree", version: 8, name: "retired-by", sql: migration0008 },
-  { aspect: "tree", version: 9, name: "retire-gen", sql: migration0009 },
-  { aspect: "tree", version: 10, name: "move", sql: migration0010 },
-  { aspect: "tree", version: 11, name: "pass-gone", sql: migration0011 },
+  { aspect: "tree", version: 11, name: "tables", sql: migration0011 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
 ];
 

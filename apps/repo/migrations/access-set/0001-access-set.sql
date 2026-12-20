@@ -1,4 +1,4 @@
--- The access set, version 1 (an aspect of its own, after reach and role-givers, whose `access` it adds
+-- The access set, version 1 (an aspect of its own, after reach, whose `access` it adds
 -- to; MECHANISMS.md §2). An agent works where it's a collaborator, or
 -- through one "all of <owner>'s repositories" row at a role, and nowhere else: never through teams,
 -- the base role, membership or the agents above it. Each agent's row carries its creator path
@@ -12,7 +12,7 @@
 -- later withdraws.
 ALTER TABLE access ADD COLUMN creator_path TEXT;
 ALTER TABLE access ADD COLUMN given_at INTEGER NOT NULL DEFAULT 0;
--- What an agent is given as it's made is its maker's, so its `giver_root` (role-givers) is the first agent
+-- What an agent is given as it's made is its maker's, so its `giver_root` (in reach's `access`) is the first agent
 -- of its own tree: it counts as its maker until someone outside gives it a role (RoleAnswer.countsAs).
 -- A subtree's rows, one range in path order (the cascade's pages, by cursor).
 CREATE INDEX access_below ON access (creator_path, repo_id) WHERE creator_path IS NOT NULL;

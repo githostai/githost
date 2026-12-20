@@ -3,12 +3,10 @@
 // (so its migrations apply after the reviews aspect's), and the timeline.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/waiting/0001-mention-asked.sql";
-import migration0002 from "../../../migrations/waiting/0002-author-open.sql";
+import migration0002 from "../../../migrations/waiting/0002-tables.sql";
 
 const waitingMigrations: readonly Migration[] = [
-  { aspect: "waiting", version: 1, name: "mention-asked", sql: migration0001 },
-  { aspect: "waiting", version: 2, name: "author-open", sql: migration0002 },
+  { aspect: "waiting", version: 2, name: "tables", sql: migration0002 },
 ];
 
 /** An agent mentioned `ids` on an issue or pull request: each again from `at`. */

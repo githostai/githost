@@ -1174,12 +1174,12 @@ jobs:
   if (!selected(signIn))
     await b.post("/signin", { name: "ada", token: ada.token });
   await check(signIn, async () => {
-    const r = await b.post("/signin?next=%2Freviews", {
+    const r = await b.post("/signin?next=%2Fpulls", {
       name: "ada",
       token: ada.token,
     });
     expect(
-      r.status === 303 && r.location === "/reviews",
+      r.status === 303 && r.location === "/pulls",
       `got ${r.status} ${r.location}`,
     );
     expect(
@@ -5205,9 +5205,6 @@ jobs:
 
       // Remove a commit: asking only starts a look, so the repository is left as it was.
       const removals = "/acceptance/keep/activity/removals";
-      // Where it used to be, which pushes' messages and comments link to: sent on.
-      const was = await b.get("/acceptance/keep/log/removals");
-      expect(was.status === 301, `the old address: ${was.status}`);
       const form = await b.get(removals);
       expect(
         form.status === 200 && form.html.includes("First, change the secret"),
@@ -6750,46 +6747,6 @@ jobs:
   );
 
   await check(
-    "old review URLs redirect to the pull request pages; old form posts still land",
-    async () => {
-      let r = await b.get(`/acceptance/atlas/reviews/${r2.number}`);
-      expect(
-        r.status === 301 &&
-          r.location?.endsWith(`/acceptance/atlas/pull/${r2.number}`) === true,
-        `got ${r.status} ${r.location}`,
-      );
-      r = await b.get("/reviews?state=all");
-      expect(
-        r.status === 301 && r.location?.endsWith("/pulls?state=all") === true,
-        `got ${r.status} ${r.location}`,
-      );
-      r = await b.get("/acceptance/atlas/reviews?state=merged");
-      expect(
-        r.status === 301 &&
-          r.location?.endsWith("/acceptance/atlas/pulls?state=closed") === true,
-        `got ${r.status} ${r.location}`,
-      );
-      const res = await fetch(`${BASE}/acceptance/atlas/reviews/${r2.number}`, {
-        method: "POST",
-        body: new URLSearchParams({ action: "comment", body: "x" }),
-        headers: {
-          origin: BASE,
-          "content-type": "application/x-www-form-urlencoded",
-          cookie: b.cookie,
-        },
-        redirect: "manual",
-      });
-      expect(
-        res.status === 308 &&
-          res.headers
-            .get("location")
-            ?.endsWith(`/acceptance/atlas/pull/${r2.number}`) === true,
-        `POST got ${res.status}`,
-      );
-    },
-  );
-
-  await check(
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
     async () => {
       // ada's own agent pushes a branch for her; the prompt offers it to ada (on_behalf_of), never to the reader.
@@ -8317,25 +8274,15 @@ jobs:
           !there.html.includes("New since your last visit"),
         "the other device: nothing new, the marker is one place",
       );
-      // Where the pages under /record and /board were: each answers 301 to where it is now.
-      for (const [from, to] of [
-        ["/acceptance/wide/record", "/acceptance/wide"],
-        ["/acceptance/rec/record", "/acceptance/rec"],
-        [
-          "/acceptance/rec/record/projects/maps?x=1",
-          "/acceptance/rec/projects/projects/maps?x=1",
-        ],
-        [
-          "/acceptance/rec/projects/projects/maps/overview?x=1",
-          "/acceptance/rec/projects/projects/maps?x=1",
-        ],
-      ] as const) {
-        const moved = await b.get(from);
-        expect(
-          moved.status === 301 && moved.location === to,
-          `${from}: ${moved.status} ${moved.location} (wanted 301 ${to})`,
-        );
-      }
+      // A folder's older address, with /overview after it, answers 301 to the folder's page.
+      const older = await b.get(
+        "/acceptance/rec/projects/projects/maps/overview?x=1",
+      );
+      expect(
+        older.status === 301 &&
+          older.location === "/acceptance/rec/projects/projects/maps?x=1",
+        `the older /overview address: ${older.status} ${older.location}`,
+      );
       // Projects lists the linked Projects (none here), then the folders, and the tab is current.
       const tab = await b.get("/acceptance/rec/projects");
       expect(
@@ -9041,28 +8988,6 @@ jobs:
     }
     return { status: r.status, chain };
   }
-
-  await check(
-    "URLs: /r/<name>/… redirects to /acceptance/<name>/… keeping path and query",
-    async () => {
-      const moved: [from: string, to: string][] = [
-        ["/r/atlas", "/acceptance/atlas"],
-        ["/r/atlas/pulls?state=closed", "/acceptance/atlas/pulls?state=closed"],
-        [
-          "/r/atlas/blame?ref=main&path=README.md",
-          "/acceptance/atlas/blame?ref=main&path=README.md",
-        ],
-        ["/r/atlas/compare", "/acceptance/atlas/compare"],
-      ];
-      for (const [from, to] of moved) {
-        const r = await b.get(from);
-        expect(
-          r.status === 301 && r.location === to,
-          `${from}: ${r.status} ${r.location}`,
-        );
-      }
-    },
-  );
 
   await check(
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",

@@ -58,6 +58,7 @@ async function receiveTenantMessage(
     case "reach/moved":
     case "reach/owners":
     case "told/invited":
+    case "told/role":
       return ReachActor.receive(access, message);
     case "retention/prune":
       return RetentionActor.receive(access, message);

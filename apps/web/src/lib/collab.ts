@@ -9,7 +9,7 @@ export interface User {
   login: string;
   type: "Bot" | "User" | "Organization";
   site_admin?: boolean;
-  /** A Bot's owner, whom it acts for; older rows have none, and type null where it wasn't kept. */
+  /** A Bot's owner, whom it acts for; none for githost's own (a job's token), and type null where the read doesn't say. */
   agent_owner?: AgentOwner | null;
   /**
    * An imported identity: a placeholder agent for someone who wrote before githost (the directory's

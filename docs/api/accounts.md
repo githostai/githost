@@ -33,7 +33,7 @@ leave an organization with nobody to run it. A site administrator's part, on the
 
 - `GET /api/admin/accounts/:login/owns-alone` → `{"organizations": [{"id", "login"}], "more",
   "complete"}`: what revoking this person would leave without an owner. The revoke's own answer
-  ([`DELETE /api/principals/:name/token`](auth.md#delete-apiprincipalsnametoken-admin)) says it too.
+  ([`POST /api/admin/accounts/:name/revoke`](auth.md#post-apiadminaccountsnamerevoke-admin)) says it too.
 - `GET /api/admin/orgs/without-owner?cursor=` → `{"organizations": [{"id", "login"}], "next",
   "complete"}`: every organization that has none, newest first, 100 a page.
 - `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin"}` names an owner. They own it at
@@ -62,6 +62,19 @@ answered. A change across many repositories (a member, a team, a base role) reac
 by then and the rest in the moments after. A write always asks the owner. If a repository can't be
 reached, githost keeps trying, and what it kept lapses within the minute. Revoking a token or an
 account takes effect at once.
+
+### Events an account's home refused
+
+An account's home (its Tenant) takes what happens elsewhere as streams of events: its account's changes from auth, each repository's from the repository. An event the home can't apply (one a newer version wrote that this one doesn't know, or one that throws, such as a row a CHECK refuses) is refused, acked past and kept whole for 90 days, so the events behind it still arrive. The log says `tenant t<id>: refused <stream> seq <n> (<type>: <why>)`.
+
+What narrows someone's authority is never left undone. An agent's grant, revocation, retirement or deletion that throws denies the agent at its home: every repository refuses it (`no-grant`) until a grant applies again. A lowered repository cap, an agent's chain, or a repository made private, deleted or removed, that throws stalls its stream instead, as before: the sender retries it until it applies, and `stream: delivery failed` says why.
+
+Once a deploy has fixed what refused one, apply it again, as a site administrator:
+
+- `GET /api/v3/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
+- `POST /api/v3/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
+
+A replayed event applies as of now, after what its stream delivered since. A grant older than the agent's changes nothing, and a state event (a name, a profile, a plan, a cap, a chain, a visibility, a repository's facts) that a newer one of its kind has replaced is refused `409 superseded`, so a replay never sets one back.
 
 ### An organization's audit log
 
@@ -181,8 +194,7 @@ grant's list at its home, and stays when the grant is set again, while it says
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
 one of its owners, since an agent does at most what its creator can: after that, `403`, until an owner
-adopts it. Agents an administrator makes (`/acceptance/agents`,
-`/api/principals`) keep a bare login, with or without `owner`, unless the name is given in full as
+adopts it. Agents an administrator makes for tests (`/acceptance/agents`) keep a bare login, with or without `owner`, unless the name is given in full as
 `owner/name` (its owner part matching `owner`). A retired agent's name stays
 taken.
 

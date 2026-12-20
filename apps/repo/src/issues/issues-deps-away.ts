@@ -1,5 +1,5 @@
 // Dependencies with an issue in another repository (GitHub's issue dependencies; githost/githost#187).
-// Each repository keeps its own end (migrations/issue-links/0002), as for sub-issues (issues-subs.ts):
+// Each repository keeps its own end, as for sub-issues (issues-subs.ts):
 // triage on each writes that repository's end, so a link takes triage on both, and either end may drop
 // it alone, the other end told (issues/dep-tell). Unlike a sub-issue's, an end is counted where it's
 // kept (blocked_by_open, …): "Blocked" is one fact for every reader, a blocker they can't open

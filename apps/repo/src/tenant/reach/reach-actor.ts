@@ -12,6 +12,7 @@ import * as OwnersOps from "./owners-ops.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
+import * as ReachToldOps from "./reach-told-ops.ts";
 
 interface ReachLoginsMessage {
   readonly type: "reach/logins";
@@ -43,7 +44,8 @@ type ReachMessage =
   | AccessSetOps.LimitedMessage
   | AccessSetOps.MovedMessage
   | ReachOwnersMessage
-  | ReachInvitedOps.InvitedMessage;
+  | ReachInvitedOps.InvitedMessage
+  | ReachToldOps.ToldMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -122,6 +124,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/role": {
+    kind: "must-not-be-lost",
+    why: "Queued in a direct grant's transaction: the only way the repository's webhooks hear that a collaborator was added, changed or removed. A failed call throws, and the drain tries it again; the repository records one.",
+    cost: 1,
+    // One call, with what to say in the message: the Tenant's own tables aren't read.
+    rows: { read: 5, written: 2 },
+  },
 };
 
 async function receiveReachMessage(
@@ -153,6 +162,9 @@ async function receiveReachMessage(
     case "reach/invited":
     case "told/invited":
       await ReachInvitedOps.tell(access.context, message);
+      return;
+    case "told/role":
+      await ReachToldOps.tell(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;
