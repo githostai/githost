@@ -1632,6 +1632,17 @@ describe("starting", () => {
     );
     expect(old).toMatchObject({ state: "ended" });
     expect(old?.endedWhy).toContain("didn't come back within a day");
+    // Its person hears where the work it hadn't pushed is: its stop still waits on laptop, but with its
+    // token ended, githostd keeps the folder there and pushes nothing.
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((x) => x.path === "/deliver");
+    expect(told.at(-1)?.body).toMatchObject({
+      subject: {
+        title:
+          "mona/scout's session on laptop ended without pushing what it hadn't pushed, since laptop didn't come back within a day: that work is only in the agent's folder there",
+      },
+    });
   });
 
   it("an agent asleep on a computer that's gone, with nowhere else it may go, waits there and says so; back, it's busy as ever", async () => {
