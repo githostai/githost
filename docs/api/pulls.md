@@ -131,9 +131,7 @@ reports the names in its summary and its line comments together.
 #### `GET /api/v3/repos/:owner/:repo/issues?state=open|closed|all&labels=a,b&assignee=<login>|none|*&creator=&mentioned=&milestone=<n>|none|*&since=<iso>&sort=created|updated|comments&direction=desc|asc`
 
 Issues and pull requests, newest first. `sort=created` orders by number, which follows when each was
-opened, except among issues that were imported from issue files: those were numbered in the order
-they were imported, so a few from the same hours are slightly out of time order. Their `created_at`
-is when the file was written.
+opened.
 
 #### `POST /api/v3/repos/:owner/:repo/issues`
 
