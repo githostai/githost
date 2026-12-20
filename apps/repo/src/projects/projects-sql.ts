@@ -2,6 +2,7 @@
 // statement reads or writes one Project's rows by key, or a page of them by an index; nothing here
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type { StatusFacts } from "@githost/directory/projects";
 import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
@@ -1253,8 +1254,8 @@ function selectContained(
 }
 
 /**
- * The repositories of the archived items (drafts have none), at most as many as one standing call
- * takes: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
+ * The repositories of the archived items (drafts have none), at most one more than one standing call
+ * takes, so a caller can tell there are more: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
  * entry a repository, in repository order: grouping every archived item would read them all, and
  * sort them besides.
  */
@@ -1269,8 +1270,7 @@ function selectArchivedRepos(sql: SqlStorage): number[] {
       Projects.MAX_STANDING_REPOS + 1,
     )
     .toArray()
-    .map((r) => r.repo_id)
-    .slice(0, Projects.MAX_STANDING_REPOS);
+    .map((r) => r.repo_id);
 }
 
 /**
@@ -2550,6 +2550,15 @@ function selectStatusUpdate(
   return row === undefined ? undefined : statusUpdateOf(row);
 }
 
+/** What the lists of Projects show of the newest status update: its status and target date. */
+function newestStatus(sql: SqlStorage): StatusFacts {
+  const newest = selectStatusUpdates(sql, 1, null).updates[0];
+  return {
+    status: newest?.status ?? undefined,
+    targetDate: newest?.targetDate ?? undefined,
+  };
+}
+
 function countStatusUpdates(sql: SqlStorage): number {
   return sql
     .exec<{ n: number }>("SELECT count(*) AS n FROM status_updates")
@@ -2959,6 +2968,7 @@ export {
   selectStatusUpdates,
   selectStatusUpdate,
   countStatusUpdates,
+  newestStatus,
   insertStatusUpdate,
   updateStatusUpdate,
   deleteStatusUpdate,
