@@ -258,7 +258,7 @@ void test("an agent suspended, retired, restored or moved is a sentence with no 
   );
 });
 
-test("a Project is named by its title, and by its number only when nothing has its name", () => {
+void test("a Project is named by its title, and by its number only when nothing has its name", () => {
   const on = { kind: "project", id: 5 } as const;
   const def = {
     on,
