@@ -40,7 +40,7 @@ import { diffView, withView } from "../../../../../lib/diff-view";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../../lib/page";
-import { bodies, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds } from "../../../../../lib/repo/collab";
+import { bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pullChanges } from "../../../../../lib/repo/pull-changes";
@@ -139,16 +139,18 @@ const data = await load(Astro, async () => {
     ]);
     const lines = ts.items.flatMap((t) => t.comments);
     const drafts = page.pending?.comments ?? [];
-    const [who, html] = await Promise.all([
+    const [who, html, owners] = await Promise.all([
       named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
       bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
+      // Whose fork the head is in, for the header's owner:branch (none from this repository).
+      headOwners(s, page.pull),
     ]);
-    return { page, ts, who, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
+    return { page, ts, who, owners, changes, notes, html: { lines: new Map(lines.map((c, i): [number, string | undefined] => [c.commentId, html[i]])), drafts: drafts.map((_, i) => html[lines.length + i]) } };
   });
 });
 if (data instanceof Response) return data;
 const { page, who } = data;
-const pull = { ...pullOf(page.pull, who), viewer: pullViewerOf(page.viewer, page.pull) };
+const pull = { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), viewer: pullViewerOf(page.viewer, page.pull) };
 const drafted = page.pending === null ? null : pendingOf(page.pending, who, Date.now());
 // Each comment's Markdown as HTML, as the conversation draws it.
 const withHtml = <T extends { body_html?: string | undefined }>(x: T, h: string | undefined): T => (h === undefined ? x : { ...x, body_html: h });

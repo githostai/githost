@@ -935,14 +935,15 @@ function selectFamily(
       readonly title: string;
       readonly state: string;
       readonly stateReason: string | null;
+      readonly position: number;
     }>(
       "SELECT NULL AS repoId, number, title, state, state_reason AS stateReason, sub_position AS position " +
         "FROM issues WHERE parent = ?1 UNION ALL " +
-        "SELECT repo_id, number, '', '', NULL, position FROM sub_issues_elsewhere WHERE parent = ?1 " +
-        "ORDER BY position, repoId NULLS FIRST, number",
+        "SELECT repo_id, number, '', '', NULL, position FROM sub_issues_elsewhere WHERE parent = ?1",
       number,
     )
-    .toArray();
+    .toArray()
+    .sort(bySubPosition);
   const head = (r: (typeof parents)[number]): Issues.Head => ({
     number: r.number,
     title: r.title,
@@ -1430,14 +1431,40 @@ function selectDependencyIssues(
  */
 function selectSubKeys(sql: SqlStorage, parent: number): Issues.SubIssueKey[] {
   return sql
-    .exec<{ readonly repoId: number | null; readonly number: number }>(
+    .exec<{
+      readonly repoId: number | null;
+      readonly number: number;
+      readonly position: number;
+    }>(
       "SELECT NULL AS repoId, number, sub_position AS position FROM issues WHERE parent = ?1 " +
-        "UNION ALL SELECT repo_id, number, position FROM sub_issues_elsewhere WHERE parent = ?1 " +
-        "ORDER BY position, repoId NULLS FIRST, number",
+        "UNION ALL SELECT repo_id, number, position FROM sub_issues_elsewhere WHERE parent = ?1",
       parent,
     )
     .toArray()
+    .sort(bySubPosition)
     .map((r) => ({ repoId: r.repoId, number: r.number }));
+}
+
+/**
+ * One list of sub-issues, here and elsewhere, in their order: by position, those here first, then by
+ * repository and number. In memory, not SQL's ORDER BY: no one index orders a UNION ALL of two tables,
+ * and a parent has at most Issues.MAX_SUB_ISSUES (MECHANISMS.md rule 4).
+ */
+function bySubPosition(
+  a: {
+    readonly repoId: number | null;
+    readonly number: number;
+    readonly position: number;
+  },
+  b: {
+    readonly repoId: number | null;
+    readonly number: number;
+    readonly position: number;
+  },
+): number {
+  if (a.position !== b.position) return a.position - b.position;
+  const repo = (a.repoId ?? -1) - (b.repoId ?? -1);
+  return repo !== 0 ? repo : a.number - b.number;
 }
 
 /** Whether two sub-issue keys name the same issue. */
