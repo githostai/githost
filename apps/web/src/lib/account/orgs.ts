@@ -44,6 +44,12 @@ export async function saveOrgDescription(
 }
 
 /** An org as the directory names it. */
+/** A member on the org's People page: their account, and whether anyone may see they belong (their own choice). */
+export interface ListedMember extends OrgMember {
+  readonly id: number;
+  readonly public: boolean;
+}
+
 export interface OrgRef {
   readonly id: number;
   readonly login: string;
@@ -64,7 +70,7 @@ export interface KeyPage<T> {
 
 /** A page of an org's members, in login order: the next page resumes after `next` (null: the last). */
 export interface MembersPage {
-  readonly items: readonly OrgMember[];
+  readonly items: readonly ListedMember[];
   readonly next: string | null;
   readonly total: number;
 }
@@ -234,7 +240,7 @@ export function membersNamed(
   named: Named,
 ): MembersPage {
   const active = answer.members.filter((m) => m.state === "active");
-  const items: OrgMember[] = [];
+  const items: ListedMember[] = [];
   for (const m of active) {
     const agent = isAgentId(m.accountId)
       ? named.agents.get(m.accountId)
@@ -243,14 +249,70 @@ export function membersNamed(
     const login = agent?.login ?? person?.login;
     if (login === undefined) continue;
     items.push({
+      id: m.accountId,
       login,
       type: agent !== undefined ? "Bot" : "User",
       role: m.role === "owner" ? "owner" : "member",
       revoked: agent === undefined && person?.revoked === true,
+      public: m.public,
     });
   }
   // In the Tenant's order: by lowercased login, across pages.
   return { items, next: answer.cursor, total: answer.total };
+}
+
+/**
+ * A page of the org's public members, by login after `cursor`, named: what anyone may see of who
+ * belongs, each member's own choice. Read as nobody, so it's the same for everyone who isn't a member.
+ * Subrequests: the Tenant, then the directory (2).
+ */
+export async function orgPublicMembers(
+  s: Services,
+  org: OrgRef,
+  cursor: string | null,
+): Promise<MembersPage> {
+  s.budget.spend("tenant public members");
+  const answer = await Tenant.publicMembers(
+    await tenantAccess(s, null),
+    { tenantId: org.id },
+    { after: 0, limit: ORG_PAGE, role: null, sort: "login", cursor },
+  );
+  const ids = memberIds(answer);
+  if (ids.length === 0) return { items: [], next: null, total: answer.total };
+  s.budget.spend("directory names by id");
+  return membersNamed(answer, await namedByIds(await s.directory(), ids));
+}
+
+/** How many of the org's members anyone may see: one row's read, for a line that names them. */
+export async function orgPublicCount(
+  s: Services,
+  orgId: number,
+): Promise<number> {
+  s.budget.spend("tenant public members");
+  const answer = await Tenant.publicMembers(
+    await tenantAccess(s, null),
+    { tenantId: orgId },
+    { after: 0, limit: 1, role: null },
+  );
+  return answer.total;
+}
+
+/** The viewer makes their own membership public (`shown`) or private again; the Tenant refuses anyone else. */
+export function setOwnPublic(
+  s: Services,
+  org: OrgRef,
+  accountId: number,
+  shown: boolean,
+): Promise<void> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("tenant public member");
+    await Tenant.setPublicMember(
+      await tenantAccess(s, on),
+      { tenantId: org.id },
+      accountId,
+      shown,
+    );
+  });
 }
 
 /** A page of the org's teams, by id, each with how many members it has. Members only. */

@@ -28,7 +28,7 @@ People and agents should be able to act without asking first, so the value that 
 - **A restore is a new version,** under the same rules as the change it undoes.
 - **Kept versions count toward the account's storage,** and the sweep gives the bytes back.
 
-When you add something that can be edited or deleted, keep its versions too. No page or route offers a restore yet (githost/githost#416).
+When you add something that can be edited or deleted, keep its versions too.
 
 ## Links across repositories
 

@@ -18,6 +18,7 @@ import { DONE_SHOWN } from "../repo/at-work-words";
 import { repoNames } from "../reviews/read";
 import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
+import { orgPublicCount } from "./orgs";
 import type { RefsNow, SaidStatus } from "../status-refs";
 
 /** Something it finished: a pull request it brought that was merged, or an issue it closed. */
@@ -36,6 +37,8 @@ export interface ToStrangers {
   readonly done: readonly DoneThere[];
   /** The repositories `said` and `done` are from, newest first. */
   readonly repos: readonly string[];
+  /** How many of its organization's members anyone may see: those who answer for it, by name. 0 for a person's agent. */
+  readonly answerers: number;
 }
 
 /**
@@ -43,7 +46,7 @@ export interface ToStrangers {
  *
  * Bounds, in subrequests: its home 2; at most 4 repositories (Status.NEWEST_REPOS) asked for a status and
  * 4 (Views.PUBLIC_WORKED) for what it finished; their names 1; whose work an item was, where it wasn't its
- * own, 1; what the words point to 1: 13 at most.
+ * own, 1; what the words point to 1; for an organization's agent, how many members are public 1: 14 at most.
  */
 export async function agentToStrangers(
   s: Services,
@@ -58,9 +61,13 @@ export async function agentToStrangers(
   });
   s.budget.spend("tenant newest status");
   s.budget.spend("tenant public work");
-  const [asked, worked] = await Promise.all([
+  const [asked, worked, answerers] = await Promise.all([
     atHome("newest-status").then((a) => Tenant.newestStatus(a, home, agent.id)),
     atHome("public-work").then((a) => Tenant.publicWork(a, home, agent.id)),
+    // Its organization's answer, or its failure, reads as nobody named: the line still says who answers.
+    agent.ownerType === "Organization"
+      ? orgPublicCount(s, agent.ownerId).catch(() => 0)
+      : Promise.resolve(0),
   ]);
   const anyone = { RepoDomain: env.RepoDomain, token: undefined };
   // A repository's refusal and its failure read alike: which it was is nobody's to learn here.
@@ -156,5 +163,6 @@ export async function agentToStrangers(
         : await readStatusLinks(s, [said], { as: "anyone" }),
     done,
     repos: [...new Set(there.map((x) => x.repo))],
+    answerers,
   };
 }

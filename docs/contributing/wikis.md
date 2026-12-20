@@ -43,7 +43,8 @@ before the directory forgets which wiki it was.
 - **An image's path** is read from the page's own folder, then from the top of the wiki, where GitHub reads it
   (`imageFile` in `lib/wiki.ts`).
 - **An old name leads to the page.** Renaming one on the web adds a line to `_Renamed.md` in the same commit. History
-  could say the same, but reading it has to stop somewhere. A rename made with git isn't recorded.
+  could say the same, but reading it has to stop somewhere. `_Renamed.md` is a file like the rest, so a rename made
+  with git leads from the old name when the push adds its line.
 
 ## What its pages are like
 

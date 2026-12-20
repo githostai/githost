@@ -371,9 +371,53 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "The org's members by account id, paged (?after=&limit=), only owners or only members with ?role= (an index, in the read), and the total of the role asked (a trigger-kept count).",
+      "The org's members by account id, paged (?after=&limit=), only owners or only members with ?role= (an index, in the read), each saying whether its membership is public, and the total of the role asked (a trigger-kept count).",
     // A page (≤100) and the trigger-kept total: measured 18 read with 11 members, 108 with 241, a full page.
     rows: { read: 115, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/public-members",
+    accepts: [anonymous, principal],
+    subrequests: 1,
+    summary:
+      "The org's public members (GitHub's public_members), to anyone, a stranger too: paged as GET /reach/members is (?after=&limit=&skip=, or ?sort=login&cursor=; ?role=), each public, through their own indexes (members_public, members_public_by_role) and never the private ones; the total of the role asked is a trigger-kept count (reach 0029).",
+    // A page (≤100) and the trigger-kept total, as GET /reach/members: measured 106 read with 118 public.
+    rows: { read: 115, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/public-members/:accountId",
+    accepts: [anonymous, principal],
+    subrequests: 1,
+    summary:
+      "{public}: whether that account's membership here is public, to anyone: its row by its key. An agent's never is.",
+    // Measured 4 read at 5 and 120 of everything.
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/public-members/:accountId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The caller makes their own membership public (GitHub's publicize): only that member, anyone else 403 (an owner too). 422 not-a-user for an agent, whose membership is never public; 403 not-a-member.",
+    // The member's row, its two partial indexes and the trigger-kept count: measured 8 read and 4 written.
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "reach",
+    method: "DELETE",
+    path: "/reach/public-members/:accountId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The caller makes their own membership private again (GitHub's conceal), as PUT's rule: only that member.",
+    // Measured 8 read and 2 written.
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "reach",

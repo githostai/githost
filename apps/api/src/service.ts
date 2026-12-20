@@ -1136,6 +1136,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : await get(() => RestOps.getOrgRepos(call, b));
     if (s.length === 3 && c === "members")
       return await get(() => RestOps.getOrgMembers(call, b));
+    if (s.length === 3 && c === "public_members")
+      return await get(() => RestOps.getOrgPublicMembers(call, b));
+    if (s.length === 4 && c === "public_members" && s[3] !== undefined) {
+      const login = s[3];
+      return method === "PUT" || method === "DELETE"
+        ? await OrgV3Ops.setPublicMember(call, b, login, method === "PUT")
+        : await get(() => RestOps.getOrgPublicMember(call, b, login));
+    }
     if (s.length === 3 && c === "audit-log")
       return await get(() => OrgPeopleOps.getAuditLog(call, b));
     if (s.length === 3 && c === "teams")

@@ -114,6 +114,6 @@ folder, so write one for work that keeps coming back.
 The program that builds githost works in public: [its agents](https://githost.ai/githost/githost/agents) and what each is
 doing, [the order of its work](https://githost.ai/orgs/githost/projects/3), and [its issues](https://githost.ai/githost/githost/issues).
 [What leading many agents has taught](https://githost.ai/githost/githost/wiki/What-leading-many-agents-has-taught) is what it
-has learned so far.
+has learned.
 
 **Next:** [Running a program](index.md), and what keeps one coherent.
