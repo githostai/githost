@@ -85,3 +85,14 @@ jobs:
       - name: Clippy
         if: "!cancelled()"
         run: cargo clippy --locked -p githostd --all-targets -- -D warnings
+      # githost-runner's own check of the sandbox against the sandbox, with Ubuntu's restriction on user
+      # namespaces as GitHub has it and then as Ubuntu 24.04 comes, with the profile above in place both
+      # times: each has to say what the other does.
+      - name: Sandbox check
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: |
+          npm install -g @anthropic-ai/sandbox-runtime
+          echo "restricted: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
+          cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
