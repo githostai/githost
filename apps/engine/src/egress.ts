@@ -264,9 +264,9 @@ function lastPart(req: Request): Record<string, string> | undefined {
 
 /**
  * A flight's part: `flights/<repo>/<hash>/<n>` (n < 40), `…/failed`, or `…/end` (the pack's
- * total and trailer, for a flight whose last part couldn't say them: built in memory) (program
- * projects/platform/notebooks/clone-via-r2.md). Put and deleted, never read here (the Worker reads
- * them from R2 itself), and only under the call's own repository: a reader's token names the
+ * total and trailer, for a flight whose last part couldn't say them: built in memory). Put and
+ * deleted, never read here (the Worker reads them from R2 itself), and only under the call's own
+ * repository: a reader's token names the
  * repository it serves, a writer's its own. Not lasting (no `p` needed): nothing a repository lists,
  * and R2's lifecycle rule on `flights/` takes what's left. A part past PART (they grow with the
  * pack, flight.rs part_size) is a multipart upload of pieces, owned as any (uploads.ts): still one

@@ -628,7 +628,7 @@ const idp = await claimIdp(BASE, [
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
-// returns (MODEL.md §5): wait for it to catch up before reading pages built from it.
+// returns: wait for it to catch up before reading pages built from it.
 async function until<T>(
   f: () => Promise<T>,
   okf: (v: T) => boolean,

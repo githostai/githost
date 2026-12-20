@@ -1,5 +1,5 @@
 //! A server-side commit: file edits (a path with new content, or a delete) on a parent commit,
-//! as git objects (program projects/platform/notebooks/conversations.md, "W as a product").
+//! as git objects.
 //!
 //! Input: the entries of every directory on the edited paths, as the Repo DO's tree mirror holds
 //! them, or a large directory's cached tree bytes (`raw`), the edits, the parent and the

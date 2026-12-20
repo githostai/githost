@@ -386,6 +386,14 @@ function carriedBy(v: unknown, commits: unknown): readonly number[] | null {
   return v as number[];
 }
 
+/** `POST /git/still-reads`'s body: whom the clone reads for, as its plan said. */
+function parseReader(body: unknown): Acts.Def {
+  return (
+    Acts.parse(Reflect.get(Object(body), "reader")) ??
+    contract("reader must be the plan's, as it came")
+  );
+}
+
 function parseReceiveCommit(body: unknown): ReceiveCommit {
   if (!isRecord(body)) return contract("Body must be an object");
   return {
@@ -421,6 +429,7 @@ function proposeOptions(v: unknown): ProposeOptions {
 export {
   isRecord,
   outcome as parseOutcome,
+  parseReader,
   parseFetchHead,
   parseReceiveCommit,
   parseReceiveHead,

@@ -1,5 +1,5 @@
 // Frames of a Markdown fixture on githost beside a GitHub-style reference, for judging the
-// renderer (program repository, projects/platform/notebooks/markdown.md). Each frame is the
+// renderer (githost's wiki, How-Markdown-is-rendered). Each frame is the
 // repository page's README box on githost, left, and the same document in GitHub's README box
 // styled with github-markdown-css, right, at a width and in a theme.
 //

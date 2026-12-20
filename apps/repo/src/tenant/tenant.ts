@@ -1,6 +1,6 @@
 // The Tenant Domain's entity (backend-types): an owner's hub, one per User or Organization, named
 // `t<accountId>`. Agents have no Tenant: an agent's home, and the Tenant of the repositories it
-// owns, is its owner's (program projects/platform/notebooks/design/tenant.md).
+// owns, is its owner's (ARCHITECTURE.md, "Who owns which data").
 
 import type {
   DurableObjectStorage,
