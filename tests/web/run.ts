@@ -12959,7 +12959,7 @@ jobs:
       expect(v.length === 0, v.join("\n    "));
       // Create new issue: which repository (the Project, the viewer's recent ones and its links), then
       // the repository's own New issue, carrying the title and the Project (one read of it).
-      const asking = await b.get(`${base}/views/1/new?title=Fence`);
+      const asking = await b.get(`${base}/views/1/new?choose=1&title=Fence`);
       expect(
         asking.status === 200 && shows(asking.html, "Create new issue"),
         `${base}/views/1/new: ${asking.status}`,
@@ -13950,7 +13950,7 @@ jobs:
       const choose = await b.get(`${home}/views/1/add`);
       expect(choose.status === 200, `${home}/views/1/add: ${choose.status}`);
       inBudget(`${home}/views/1/add`, choose);
-      const askingMine = await b.get(`${home}/views/1/new`);
+      const askingMine = await b.get(`${home}/views/1/new?choose=1`);
       expect(
         askingMine.status === 200,
         `${home}/views/1/new: ${askingMine.status}`,
