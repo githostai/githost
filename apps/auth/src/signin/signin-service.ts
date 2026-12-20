@@ -4,6 +4,7 @@
 // route-guard's personActedFor); an administrator's route
 // asks that person's own Account whether they're one (the seal never says), then reads or writes D1.
 import * as BillingStripe from "../billing/billing-stripe.ts";
+import * as Claude from "../claude/claude.ts";
 import * as PlanConfig from "../plan/plan-config.ts";
 import { Conflict, Refused, reads } from "@githost/directory/d1";
 import { isUpgrading } from "../error-response.ts";
@@ -164,6 +165,7 @@ async function getInfo(access: SignInAccess): Promise<Response> {
     claimOpen: settings.claimed === null,
     plans: PlanConfig.publicPlans(access.env),
     billing: BillingStripe.stripeConfig(access.env) !== undefined,
+    machines: Claude.containersOn(access.env.AGENT_CONTAINERS),
   };
   return AccountOps.json(info);
 }

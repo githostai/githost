@@ -130,6 +130,7 @@ function runnerWorld(): FakeWorld {
               folders: [],
               jobs: [],
               openJobs: 0,
+              limitedAt: null,
               jobsPrunedBefore: null,
             },
           }
@@ -3015,6 +3016,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "PUT",
+    route: "/api/admin/accounts/:name",
+    name: "a site administrator's person, an administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/admin/accounts/octocat", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { admin: true },
+      });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/accounts/:name/revoke",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/accounts/mona/revoke", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
     method: "DELETE",
     route: "/api/principals/:name/token",
     name: "a site administrator not yet verified",
@@ -3144,6 +3172,19 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "GET",
+    route: "/api/instance/backup",
+    name: "a stranger",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { at: null } }),
+      });
+      await call(w, "GET", "/api/instance/backup");
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/admin/instance",
     name: "a caller not yet verified",
@@ -3268,6 +3309,33 @@ const CASES: readonly Case[] = [
       await call(w, "PUT", "/api/v3/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { jobs: 100, sessions: 100 },
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/v3/admin/accounts/:login/machines",
+    name: "a site administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/v3/admin/accounts/mona/machines", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/v3/admin/accounts/:login/machines",
+    name: "a site administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/v3/admin/accounts/mona/machines", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: { limit_usd: 50 },
       });
       return w;
     },
@@ -3829,6 +3897,36 @@ const CASES: readonly Case[] = [
       },
     }),
   ),
+  {
+    method: "POST",
+    route: "/api/runner/limited",
+    name: "the engine's word that a container stops: auth, its runner, and its agent's Account",
+    exact: true,
+    async run() {
+      const claim = "Bearer v2.engine-claim.signature";
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/container" && s.authorization === claim
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : s.path === "/session/limited"
+              ? { status: 204, body: null }
+              : undefined,
+        runnerQueue: (s) =>
+          s.method === "GET"
+            ? { status: 200, body: { runner: { agentId: 77 } } }
+            : undefined,
+      });
+      await call(w, "POST", "/api/runner/limited", {
+        auth: claim,
+        headers: { "x-githost-owner": "9" },
+        body: { ends_at: 600_000 },
+      });
+      return w;
+    },
+  },
   {
     method: "POST",
     route: "/api/runner/secrets",
@@ -5483,6 +5581,7 @@ describe("each route's subrequest bound", () => {
         3 + AdminOrgs.ROUTE_CALLS.restoreMember,
       "POST /api/admin/accounts/:login/identities": 4,
       "DELETE /api/principals/:name/token": 6,
+      "POST /api/admin/accounts/:name/revoke": 6,
       "GET /api/admin/orgs/without-owner": 4 + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
         5 + AdminOwners.BOUNDS.settled,
@@ -5491,6 +5590,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/accounts/:login/statuses": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
       "POST /api/principals": 6,
+      "PUT /api/admin/accounts/:name": 6,
       "POST /api/admin/pitr": 9,
       "GET /api/admin/backup": 5,
       "GET /api/admin/projects": 5,
@@ -5513,6 +5613,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/signin": 4,
       "POST /api/admin/signin/invites": 5,
       "GET /api/instance": 2,
+      "GET /api/instance/backup": 2,
       "GET /api/v3": 3,
       "GET /api/me": 3 + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4,
@@ -5557,6 +5658,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/report": 2,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
+      "POST /api/runner/limited": 3,
       "GET /api/runner/keys": 10,
       "POST /api/runner/keys/use": 1,
       "POST /api/runner/sessions/:id/token": 3,

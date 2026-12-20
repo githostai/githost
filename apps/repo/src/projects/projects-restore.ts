@@ -452,10 +452,9 @@ async function commit(
         const put = RestoreSql.putRows(sql, tables);
         if (ProjectsSql.selectProject(sql) === undefined)
           return invalid(409, "the export has no Project row");
-        // An export with migration 0011 brought its counts, and its items went in through the
-        // triggers that count them too: set them from the items. One without it gets them when
-        // `build` runs 0011, which fills them the same way.
-        if (had.has("projects/11")) ProjectsSql.recountItems(sql);
+        // The export brought its counts, and its items went in through the triggers that count them
+        // too: set them from the items.
+        ProjectsSql.recountItems(sql);
         ProjectsSql.dropGoneValues(sql);
         ProjectsRestoreSql.dropRows(sql);
         return put;

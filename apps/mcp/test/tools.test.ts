@@ -636,6 +636,8 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
   stop: null,
   changedAt: 0,
   readyForYou: false,
+  spendWithheld: false,
+  budgetSpentAt: null,
   path: "",
   created: 0,
   depth: 1,
@@ -1011,6 +1013,16 @@ function issuePage(path: string): Issues.PageRead {
   };
 }
 
+/** An issue with no parent, sub-issues or dependencies, as GET /issues/:n/family answers it. */
+const NO_FAMILY: Issues.Family = {
+  parent: null,
+  parentElsewhere: null,
+  subIssues: [],
+  subIssueOrder: [],
+  blockedBy: [],
+  blocking: [],
+};
+
 function repoAnswer(s: Sent): Answer {
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
   if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
@@ -1328,6 +1340,8 @@ function repoAnswer(s: Sent): Answer {
       } satisfies Issues.Val,
     };
   if (s.path === "/issues/7") return { status: 200, body: ISSUE };
+  if (/^\/issues\/\d+\/family$/.test(s.path))
+    return { status: 200, body: NO_FAMILY };
   if (s.path === "/issues/9" && s.method === "GET")
     return {
       status: 200,
@@ -2775,11 +2789,12 @@ describe("the issue tools", () => {
       ["directory", "", "BATCH"],
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
+      ["repo", "r501", "GET"],
       ["directory", "", "BATCH"],
       ["inbox", "i101", "POST"],
     ]);
-    expect(w.repoCalls()[4]?.body).toEqual({
-      subjects: [{ repoId: 501, type: "Issue", number: 7, path: null }],
+    expect(w.repoCalls()[5]?.body).toEqual({
+      subjects: [{ repoId: 501, type: "Issue", number: 7 }],
     });
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "issue", "author")).toBe("mona");
@@ -2805,6 +2820,7 @@ describe("the issue tools", () => {
     });
     expect(later.repoCalls().map((s) => s.to)).toEqual([
       "directory",
+      "repo",
       "repo",
       "directory",
       "inbox",
@@ -3001,6 +3017,107 @@ describe("the issue tools", () => {
       },
     });
   }
+
+  it("issue shows a parent and sub-issues in another repository, and its events' other end, where the caller reads it", async () => {
+    const linked = (
+      eventId: number,
+      event: "sub_issue_added" | "parent_issue_added",
+      repoId: number,
+      issue: number,
+    ): Issues.TimelineItem => ({
+      kind: "event",
+      event: {
+        eventId,
+        issue: 7,
+        actor: null,
+        at: Date.UTC(2026, 11, 2),
+        data: { event, issue, repoId },
+        source: null,
+      },
+    });
+    const items = [
+      linked(1, "parent_issue_added", 502, 3),
+      linked(2, "sub_issue_added", 502, 4),
+      linked(3, "sub_issue_added", 999, 5),
+    ];
+    const w = fakeWorld({
+      repo: (s) => {
+        if (s.path === "/issues/7/family")
+          return {
+            status: 200,
+            body: {
+              ...NO_FAMILY,
+              parentElsewhere: { repoId: 502, number: 3 },
+              subIssueOrder: [
+                { repoId: 502, number: 4 },
+                { repoId: 999, number: 5 },
+              ],
+            } satisfies Issues.Family,
+          };
+        if (s.path !== "/issues/7/page") return repoAnswer(s);
+        return {
+          status: 200,
+          body: {
+            ...issuePage(s.path),
+            timeline: {
+              total: items.length,
+              head: items,
+              headNext: null,
+              middle: null,
+              tailFrom: items.length,
+              tail: [],
+            },
+          } satisfies Issues.PageRead,
+        };
+      },
+      reads: (s) =>
+        s.path === "/reads/readable"
+          ? {
+              status: 200,
+              body: {
+                ...ALL_READ,
+                found: [
+                  {
+                    asked: "hubot/kiosk",
+                    repo: {
+                      ...KIOSK,
+                      repoId: 502,
+                      ownerId: 102,
+                      ownerLogin: "hubot",
+                      role: "read",
+                    },
+                  },
+                ],
+              } satisfies Reads.ReadableAnswer,
+            }
+          : answerFor(s),
+    });
+    const r = await callTool(w, w.accounts.person.token, "issue", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    const sent = w.repoCalls().filter((c) => c.path === "/reads/readable");
+    expect(sent.map((c) => at(c.body, "ids"))).toEqual([[502, 999]]);
+    const out = at(r.body, "result", "structuredContent");
+    expect(at(out, "issue", "parent")).toEqual({
+      repository: "hubot/kiosk",
+      number: 3,
+    });
+    expect(at(out, "issue", "sub_issues", "elsewhere")).toEqual([
+      { repository: "hubot/kiosk", number: 4 },
+    ]);
+    expect(at(out, "issue", "sub_issues", "not_shown")).toBe(1);
+    expect(
+      (at(out, "timeline", "items") as unknown[]).map((i) => [
+        at(i, "issue"),
+        at(i, "repository"),
+      ]),
+    ).toEqual([
+      [3, "hubot/kiosk"],
+      [4, "hubot/kiosk"],
+      ["in a repository you can't read", undefined],
+    ]);
+  });
 
   it("issue says when the agents a comment mentioned heard it: to a reader who isn't its author, only their own (program#379)", async () => {
     const w = mentionedWorld();
@@ -7026,8 +7143,8 @@ describe("promote, overlaps, session", () => {
     ]);
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "truncated")).toBe(true);
-    // Older branches weren't compared, so it says where the whole answer is.
-    expect(at(out, "note")).toContain("overlaps check compares every one");
+    // Older branches weren't compared, and it says so.
+    expect(at(out, "note")).toContain("older ones, which weren't compared");
     expect(arrayAt(at(out, "overlaps"))[0]).toMatchObject({
       agent: "mona/scout",
       owner: "mona",

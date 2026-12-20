@@ -199,6 +199,11 @@ function remapRow(
     // Another repository's issue, by the old instance's id for it.
     if (at("first") >= 0) out[at("first")] = null;
   }
+  // A collaborator's change is about an account, by its id there.
+  if (table === "repo_events" && out[at("subject_kind")] === "member") {
+    const id = Number(row[at("subject_id")]);
+    out[at("subject_id")] = Number.isSafeInteger(id) ? r.account(id) : GHOST_ID;
+  }
   // What an event sent was the source's to send, under its payer: never this repository's.
   if (table === "repo_events") {
     for (const [column, none] of [

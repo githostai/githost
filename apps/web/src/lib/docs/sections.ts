@@ -19,44 +19,15 @@ export const SECTIONS: readonly Section[] = [
 ];
 
 /**
- * Pages that moved, old id → where they went (a page id, with a #fragment where the old page became
- * a section of another). Every /docs address ever published keeps working: a moved page is no
- * longer prerendered, so its address reaches the middleware, which answers 301 here instead of the
- * docs 404. A fragment on the old address carries over (browsers keep it across a redirect whose
- * Location has none), and sections moved whole keep their headings, so deep links still land.
- * test/docs.test.ts checks that every target exists and no old id is a page again.
+ * Where a /docs path that names a page's file goes, or undefined: `/docs/using/mods.md` goes to the
+ * page, since it's what the page's footer names and what people coming from GitHub write (`index.md`
+ * is its folder's page).
  */
-export const MOVED: Readonly<Record<string, string>> = {
-  // The MCP guide and its reference, one page beside the API's other interfaces (2026-12-13).
-  "using/mcp": "api/mcp",
-  // The operator's errors, a section of the one Troubleshooting page (2026-12-13).
-  "selfhost/troubleshooting": "using/troubleshooting#running-your-own-instance",
-  // A human's account is a user, so the quickstart is for users (2026-12-14).
-  "start/person": "start/user",
-  // Every repository's Overview, no longer a "program's record" a config switches on (2026-12-14).
-  "using/record": "using/overview",
-  // A repository's mod and its hooks, named for what a mod is rather than one thing a hook does (2026-12-16).
-  "using/hooks": "using/mods",
-  // Decision files gone: an agent asks on the issue, and a person answers in a comment (2026-12-16).
-  "program/decisions": "using/agents#talk-to-it",
-  // Issues kept as files gone: an issue is a conversation on the Issues tab, and a Project arranges them.
-  "program/issues": "using/issues",
-};
-
-/**
- * Where a /docs path that isn't a page goes instead, or undefined. A page that moved goes where it
- * went. A page's file name, `/docs/using/mods.md`, goes to the page: it's what the page's footer
- * names and what people coming from GitHub write (`index.md` is its folder's page).
- */
-export function movedTo(path: string): string | undefined {
+export function pageOfFile(path: string): string | undefined {
   const bare = path.replace(/^\/docs\/?/, "").replace(/(?:\.html|\/)$/, "");
-  const file = /\.md$/i.test(bare);
-  const folder = bare.replace(/\.md$/i, "").replace(/(?:^|\/)index$/i, "");
-  const id = !file ? bare : folder === "" ? "index" : folder;
-  const to = MOVED[id];
-  if (to === undefined) return file ? docsHref(id) : undefined;
-  const [page = "", fragment] = to.split("#");
-  return docsHref(page) + (fragment === undefined ? "" : `#${fragment}`);
+  if (!/\.md$/i.test(bare)) return undefined;
+  const id = bare.replace(/\.md$/i, "").replace(/(?:^|\/)index$/i, "");
+  return docsHref(id === "" ? "index" : id);
 }
 
 /** A page id's section: its folder, or undefined for docs/index.md and pages at the root. */

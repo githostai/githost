@@ -60,18 +60,11 @@ interface AgentReach {
   /** The agent's whole name, `owner/name`, however the comment named it. */
   readonly login: string;
   readonly state: ReachState;
-  readonly goal:
-    | {
-        readonly repo: string;
-        readonly number: number;
-        readonly title: string | null;
-      }
-    | {
-        readonly repo: string;
-        readonly path: string;
-        readonly title: string | null;
-      }
-    | null;
+  readonly goal: {
+    readonly repo: string;
+    readonly number: number;
+    readonly title: string | null;
+  } | null;
   readonly owner: string;
   readonly funder: string;
   readonly manage: boolean;
@@ -177,15 +170,11 @@ async function agentReach(
   let goal: AgentReach["goal"] = null;
   // A goal in words isn't shown here: its words are for those who answer for the agent.
   if (g !== null && "repo" in g && lc(g.repo) === lc(full)) {
-    if ("number" in g) {
-      const title = await IssuesClient.get(deps.collab, repo.id, g.number).then(
-        (issue) => issue.title,
-        () => null,
-      );
-      goal = { repo: g.repo, number: g.number, title };
-    } else
-      // An issue file's title by path isn't one of repo's reads yet: named without it.
-      goal = { repo: g.repo, path: g.path, title: null };
+    const title = await IssuesClient.get(deps.collab, repo.id, g.number).then(
+      (issue) => issue.title,
+      () => null,
+    );
+    goal = { repo: g.repo, number: g.number, title };
   }
 
   const creator =

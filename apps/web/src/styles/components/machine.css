@@ -78,6 +78,9 @@
   border-radius: 50%;
   background: var(--fg-success);
 }
+.mc-dot.off {
+  background: var(--fg-muted);
+}
 .mc-seg,
 .mc-fseg {
   display: inline-flex;
@@ -114,6 +117,10 @@
   color: var(--fg-muted);
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-muted);
+}
+/* What the visitor has to act on before it stops, in ink. */
+.mc-note.mc-limit {
+  color: var(--fg-default);
 }
 
 /* Files: the tree beside the view. */

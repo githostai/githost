@@ -19,6 +19,9 @@ const R = "/api/repos/acme/web";
 
 void test("every request restoreAll and restore-run.ts make is a restore's", () => {
   for (const [m, p] of [
+    ["PUT", "/api/admin/accounts/ada"],
+    ["PUT", "/api/admin/accounts/acme%2Fbot"],
+    ["POST", "/api/admin/accounts/ada/revoke"],
     ["POST", "/api/principals"],
     ["DELETE", "/api/principals/ada/token"],
     ["POST", "/api/admin/orgs"],

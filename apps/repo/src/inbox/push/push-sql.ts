@@ -1,16 +1,14 @@
 // The push aspect's tables (devices, push_queue, viewing, stats, push_state). Only this module
 // writes them; slots' settle calls `queue` and `count`, mutes calls `dropKey` and `dropRepo`.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/push/0001-push.sql";
-import migration0002 from "../../../migrations/push/0002-stats-counts.sql";
+import migration0002 from "../../../migrations/push/0002-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { Push, PushAddress } from "../inbox-context.ts";
 import type { MarkSpec } from "../inbox-marks.ts";
 import type * as Inbox from "../inbox.ts";
 
 const pushMigrations: readonly Migration[] = [
-  { aspect: "push", version: 1, name: "push", sql: migration0001 },
-  { aspect: "push", version: 2, name: "stats-counts", sql: migration0002 },
+  { aspect: "push", version: 2, name: "tables", sql: migration0002 },
 ];
 
 /** push/drain's mark. */

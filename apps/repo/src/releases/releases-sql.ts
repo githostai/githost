@@ -3,9 +3,7 @@
 // in one query. Every write to a release or its assets
 // bumps the release's version.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/releases/0001-releases.sql";
-import migration0002 from "../../migrations/releases/0002-latest.sql";
-import migration0003 from "../../migrations/releases/0003-parts.sql";
+import migration0003 from "../../migrations/releases/0003-tables.sql";
 import migration0004 from "../../migrations/releases/0004-roots-log.sql";
 import migration0005 from "../../migrations/releases/0005-roots-by-index.sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -14,9 +12,7 @@ import type * as Releases from "./releases.ts";
 import { LISTED_ASSETS } from "./releases.ts";
 
 const releasesMigrations: readonly Migration[] = [
-  { aspect: "releases", version: 1, name: "releases", sql: migration0001 },
-  { aspect: "releases", version: 2, name: "latest", sql: migration0002 },
-  { aspect: "releases", version: 3, name: "parts", sql: migration0003 },
+  { aspect: "releases", version: 3, name: "tables", sql: migration0003 },
   { aspect: "releases", version: 4, name: "roots-log", sql: migration0004 },
   {
     aspect: "releases",
@@ -267,7 +263,7 @@ interface ReleaseInsert {
   readonly author: Repo.Actor;
   readonly createdAt: number;
   readonly publishedAt: number | null;
-  /** latest_at (0002-latest.sql). */
+  /** latest_at. */
   readonly latestAt: number | null;
 }
 
@@ -305,7 +301,7 @@ interface ReleaseUpdate {
   readonly draft?: boolean | undefined;
   readonly prerelease?: boolean | undefined;
   readonly publishedAt?: number | null | undefined;
-  /** latest_at (0002-latest.sql). */
+  /** latest_at. */
   readonly latestAt?: number | null | undefined;
 }
 
@@ -533,7 +529,7 @@ function deleteAsset(
 }
 
 /**
- * An asset's R2 multipart upload id (0003-parts.sql): null for one uploaded in a single request,
+ * An asset's R2 multipart upload id: null for one uploaded in a single request,
  * undefined when the asset is gone.
  */
 function selectUploadId(

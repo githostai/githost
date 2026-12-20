@@ -290,6 +290,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/claude"],
       ["POST", "/api/runner/claude/used"],
       ["POST", "/api/runner/ended"],
+      ["POST", "/api/runner/limited"],
       ["POST", "/api/runner/report/../ended"],
       ["POST", "/api/runner/%65nded"],
       ["POST", "/api/runner/ci/dispatches/d/runs"],
@@ -532,10 +533,13 @@ void describe("ContainerEgress", () => {
       status: 400,
       body: JSON.stringify({
         type: "error",
-        error: { type: "invalid_request_error", message: "Give a key" },
+        error: {
+          type: "no_key_error",
+          message: "This agent has no Claude secret it can use. Give a key",
+        },
       }),
     });
-    // A spent budget is typed, so the runner reads its cause and not its words.
+    // So is a spent budget: the runner reads the cause from the type.
     spend = {
       status: 200,
       body: JSON.stringify({ may: false, why: "budget", message: "Spent" }),

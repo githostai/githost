@@ -462,6 +462,15 @@ account. A site administrator changes either with
 `PUT /api/v3/admin/accounts/<login>/places {"jobs": 100, "sessions": 100}`
 ([Billing in the API](../api/billing.md)).
 
+**What cloud machines may cost** is separate too, and there's no limit until you set one. A site
+administrator sets the most an account's agents and codespaces may cost a month with
+`PUT /api/v3/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
+the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
+`MACHINE_RATES` on the `repo` Worker, in dollars an hour:
+`{"standard-1": 0.08, "standard-2": 0.14, "standard-3": 0.24, "standard-4": 0.44}`. Nothing here
+charges anyone.
+
 ## Billing with Stripe (optional)
 
 Three things together turn billing on, all in the `auth` Worker, with your own Stripe account:

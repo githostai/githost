@@ -28,6 +28,7 @@ import type * as Status from "./status/status.ts";
 import type * as StatusBackup from "./status/status-backup.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
+import type * as MachineTime from "./machine-time/machine-time.ts";
 import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
 import type * as Stops from "./stops/stops.ts";
@@ -1331,13 +1332,16 @@ async function settleTenantUsage(
   await callTenant(access, ref, "POST", "/usage/settle", body);
 }
 
-/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start. */
+/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
 async function admitTenantMinutes(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
+  runnerId: string,
 ): Promise<Usage.CiAdmitAnswer> {
   return (
-    await callTenant(access, ref, "POST", "/usage/minutes/admit", {})
+    await callTenant(access, ref, "POST", "/usage/minutes/admit", {
+      runnerId,
+    })
   ).json<Usage.CiAdmitAnswer>();
 }
 
@@ -1389,6 +1393,27 @@ async function chargeTenantCi(
   body: Usage.CiChargeBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/usage/ci/charge", body);
+}
+
+/** `GET /usage/machines` (api or auth `usage`, or a principal): what cloud machines cost this month. */
+async function getTenantMachines(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<MachineTime.State> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/machines")
+  ).json<MachineTime.State>();
+}
+
+/** `PUT /usage/machines` (api `places`): the most they may cost a month. */
+async function setTenantMachineLimit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: MachineTime.LimitSet,
+): Promise<MachineTime.State> {
+  return (
+    await callTenant(access, ref, "PUT", "/usage/machines", body)
+  ).json<MachineTime.State>();
 }
 
 /** `POST /usage/engine` (repo `usage`). */
@@ -1960,7 +1985,9 @@ export {
   admitTenantCi as admitCi,
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
+  getTenantMachines as machines,
   getTenantPlaces as places,
+  setTenantMachineLimit as setMachineLimit,
   setTenantPlaces as setPlaces,
   chargeTenantCi as chargeCi,
   createTenant as create,

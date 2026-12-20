@@ -4,7 +4,7 @@
 // issue sidebar, shown only to whoever may read the agent's budget. And that the budget was used up,
 // for the repository's hooks.
 //
-// - Only a goal that names an issue or issue file goes (goalKey `owner/name#12` or `owner/name:path`);
+// - Only a goal that names an issue goes (goalKey `owner/name#12`);
 //   words alone and "not said" stay here.
 // - The message is the goal and the agent. An agent's first spend there is told at once, so the issue
 //   never says nothing was spent; after that it runs Ledger.SPEND_EVERY_MS after the first spend it
@@ -31,7 +31,7 @@ import { signService } from "../sign.ts";
 /** usage/goal: tell this goal's repository what an agent has spent on it from this budget so far. */
 interface UsageGoalMessage {
   readonly type: "usage/goal";
-  /** goalKey: `owner/name#12` or `owner/name:path`. */
+  /** goalKey: `owner/name#12`. */
   readonly goal: string;
   readonly agentId: number;
   /** The agent's chain, its maker first. */
@@ -41,8 +41,7 @@ interface UsageGoalMessage {
 /** Calls a usage/goal message makes: the directory, then the Repo. */
 const GOAL_COST = 2;
 
-const GOAL_KEY =
-  /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)(?:#([1-9][0-9]*)|:(.+))$/;
+const GOAL_KEY = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)#([1-9][0-9]*)$/;
 
 /** The repository and issue a goal key names, or undefined for words, "not said", or no key. */
 function targetOf(
@@ -50,14 +49,13 @@ function targetOf(
 ): { owner: string; name: string; issue: Spend.Issue } | undefined {
   const m = GOAL_KEY.exec(goal);
   if (m === null) return undefined;
-  const [, owner, name, number, path] = m;
-  if (owner === undefined || name === undefined) return undefined;
-  if (number !== undefined)
-    return { owner, name, issue: { number: Number(number) } };
-  return path === undefined ? undefined : { owner, name, issue: { path } };
+  const [, owner, name, number] = m;
+  if (owner === undefined || name === undefined || number === undefined)
+    return undefined;
+  return { owner, name, issue: { number: Number(number) } };
 }
 
-/** Whether a goal is told to a repository: one naming an issue or issue file. */
+/** Whether a goal is told to a repository: one naming an issue. */
 const isTold = (goal: string): boolean => targetOf(goal) !== undefined;
 
 /**

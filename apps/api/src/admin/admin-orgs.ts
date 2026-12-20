@@ -32,7 +32,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { onlyFields } from "@githost/rest/body";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { optText, takenAs409, text } from "../rest/legacy-accounts-ops.ts";
+import { optText, takenAs409, text } from "./admin-restored-accounts.ts";
 import { adminTenant, orgAnd } from "../rest/org-people-ops.ts";
 import { bodyOf, type RestCall } from "../rest/rest-ops.ts";
 import { siteAdmin } from "./admin-ops.ts";
