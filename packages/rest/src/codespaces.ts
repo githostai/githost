@@ -4,7 +4,7 @@
 // list|view|stop` and `gh api …/start` read them as they read GitHub's.
 //
 // - `GET /user/codespaces` and `GET /repos/{owner}/{repo}/codespaces`: the caller's agents' machines, from
-//   their home Tenant's listing (MECHANISMS.md §8), those last started for that repository for the
+//   their home Tenant's listing (docs/contributing/runners.md), those last started for that repository for the
 //   second. A person's own agents, leaving out one on someone else's Claude login, as only that person
 //   may open it. An organization's agents whose chain the reader heads aren't listed yet (one call per
 //   organization); each opens by its name.
@@ -89,7 +89,8 @@ export function stateOf(
 ): MachineState {
   if (session.state === "stopping") return "ShuttingDown";
   if (machine === "Available") return machine;
-  if (session.state === "starting") return "Starting";
+  if (session.state === "starting")
+    return machine === "Queued" ? machine : "Starting";
   if (session.state === "running" || session.state === "unheard")
     return machine === "ShuttingDown" ? machine : "Available";
   return machine;

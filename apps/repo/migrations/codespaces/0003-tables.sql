@@ -18,7 +18,7 @@ CREATE TABLE codespaces_secrets (
   updated_at INTEGER NOT NULL,
   updated_by INTEGER NOT NULL,
   -- Which of a person's agents use their secret, and a held-back secret's stand-in shape
-  -- (MECHANISMS.md §9; product's access.md §5, "Which secrets it may use"; program
+  -- (the wiki's How-an-agent-uses-a-key-it-never-sees; product's access.md §5, "Which secrets it may use"; program
   -- projects/keys/notebooks/secrets-held.md).
   --
   -- `agents` is a person's own secret's only (at a user's account): 'all' of the agents they answer for, or

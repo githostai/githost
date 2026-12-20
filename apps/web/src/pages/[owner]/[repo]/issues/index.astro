@@ -22,7 +22,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { kindOf, ms } from "../../../../lib/collab";
 import { viewerCan } from "../../../../lib/can";
 import { issuePath, newIssuePath, repoIssuesPath, type ListFilter, repoParam } from "../../../../lib/format";
-import { flash, load } from "../../../../lib/page";
+import { flash, load, loadFound } from "../../../../lib/page";
 import { menuQuery, menusOf } from "../../../../lib/paging";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import type { User } from "../../../../lib/collab";
@@ -69,7 +69,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const someone = (x: string | undefined) => (x !== undefined && x !== "none" && x !== "*" ? [x] : []);
-const data = await load(Astro, async () => {
+const data = await loadFound(Astro, "This repository's issues", async () => {
   const ids = await accountIds(s, [...someone(f.author), ...someone(f.assignee)]);
   const idOf = (login: string) => ids.get(login.toLowerCase());
   // A filter naming no one matches nothing: no list call.

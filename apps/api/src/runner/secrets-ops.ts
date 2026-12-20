@@ -190,7 +190,7 @@ interface UseQuestion {
  * and place, judged afresh by the start's own rule (resolve's three calls, then the one level's keys object, 4
  * in all). A level this start doesn't read, a secret deleted, deselected for its repository or agent, or no
  * longer held back: refused, in a sentence its person can act on. The door caches an answer for at most
- * SecretUse's 10 s, so a revocation applies within seconds (MECHANISMS.md §9).
+ * SecretUse's 10 s, so a revocation applies within seconds (the wiki's How-an-agent-uses-a-key-it-never-sees).
  */
 async function useSecret(
   call: SecretsCall,

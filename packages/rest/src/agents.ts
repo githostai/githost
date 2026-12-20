@@ -400,7 +400,7 @@ export async function placeOwnAgent(
   return placeShape(key.login, view);
 }
 
-// ---- The listing (MECHANISMS.md §1, "Reading agents as a team")
+// ---- The listing (docs/contributing/agents.md#the-row-every-list-reads)
 
 /**
  * What a listing page asks, from `?sort=tree|changed|status&below=&creator=&ready_for_you=true`: the
@@ -482,7 +482,7 @@ export function listingAskOf(params: URLSearchParams): ListingAsk | null {
 /** Micro-dollars as US dollars. */
 const usd = (micro: number): number => micro / 1_000_000;
 
-/** GitHub's run statuses, for an agent's session (agent-life's shape, MECHANISMS.md §7). */
+/** GitHub's run statuses, for an agent's session (agent-life's shape, docs/contributing/runners.md). */
 const RUN_STATUS = {
   starting: "queued",
   running: "in_progress",
@@ -684,7 +684,7 @@ export function listedShape(
             until: iso(a.incident.until),
           },
     unreachable: unreachableOf(a.run),
-    // Its codespace (MECHANISMS.md §8): GitHub's state, and the name GET /user/codespaces/{name} opens it
+    // Its codespace (docs/contributing/runners.md): GitHub's state, and the name GET /user/codespaces/{name} opens it
     // by; null while it has none.
     machine:
       a.machine === null

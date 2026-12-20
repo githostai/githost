@@ -5,7 +5,7 @@
 // enqueue synchronously, in the transaction of the change that causes the work; the alarm is the
 // only consumer, one message at a time, so queued work never interleaves with other queued work.
 //
-// Queued work coalesces (MECHANISMS.md rule 6): one row waits per message, its type and payload, not
+// Queued work coalesces (the wiki's What-githost-may-cost, rule 6): one row waits per message, its type and payload, not
 // one per trigger, so a trigger while one like it waits writes nothing (enqueue keeps the latest time
 // asked for, and the message runs again then if it ran before it). A trigger while one like it runs
 // runs it again after. The alarm is the queue's only consumer, so a claim is in memory: a message

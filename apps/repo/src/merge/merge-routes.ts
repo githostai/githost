@@ -12,7 +12,7 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
-const read = [anonymous, principal, job];
+const read = [anonymous, principal, job, service(FRONTS, "collab")];
 /** The fronts' merge (mcp's merge_pull_request and cancel_merge, the web's merge button) on the caller's seal. */
 const merging = [principal, job, service(FRONTS, "collab")];
 
