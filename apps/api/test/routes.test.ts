@@ -4398,7 +4398,7 @@ const CASES: readonly Case[] = [
       expect(r.body).toEqual(
         path.endsWith("latest")
           ? [{ agent: "mona/scout", status: SAID }]
-          : [SAID],
+          : [SAID, { ...SAID, id: 3, text: "In the vault", issue: null }],
       );
       return w;
     },

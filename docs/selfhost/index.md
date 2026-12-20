@@ -29,6 +29,10 @@ says what hasn't been tried.
 You can try githost locally, with no Cloudflare account. [Try it](../../README.md#try-it) in the
 README has the commands.
 
+A githost on your own machine is for trying it, not for hosting others. Its outbound requests,
+webhooks included, go out from that machine and can reach anything on its network, where on
+Cloudflare they can reach only the public internet.
+
 ## The other pages here
 
 Some of these still describe githost as it was before it was split into its eight Workers. Those

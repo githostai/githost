@@ -595,10 +595,7 @@ async function end(
 ): Promise<void> {
   const open = context.storage.transactionSync(() => {
     const p = RestoreSql.progress(context.sql, id);
-    if (p === undefined) {
-      RestoreSql.dropStale(context.sql);
-      return [];
-    }
+    if (p === undefined) return [];
     if (!asked && p.until > Date.now()) return [];
     if (p.phase === "done") {
       RestoreSql.drop(context.sql);

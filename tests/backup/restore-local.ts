@@ -104,8 +104,8 @@ export interface LocalRestore {
 /**
  * Restore the backup in folder `dir` (backupAll's) onto the instance at `base`, as administrator
  * `admin` starts it there, the way its Container would. `engineKeys` is that instance's engine
- * SERVICE_KEYS. `stopAfter`: stop the process after that many repositories are back and start it
- * again, as a deploy would its Container, so the run goes on from there.
+ * SERVICE_KEYS. `stopAfter`: once that many repositories are back, stop the process as it says the next
+ * one is begun, and start it again, as a deploy would its Container, so the run goes on from there.
  */
 /** A restore started on the instance, which the caller drives itself: its id, who started it, and a client as it. */
 export interface RestoreSession {
@@ -248,9 +248,11 @@ export async function restoreLocally({
   let stop: (() => void) | undefined;
   const progress = (b: RestoreProgressBody): boolean => {
     if (run.ended !== undefined) return false;
+    let begunHere = false;
     for (const [n, st] of Object.entries(b.repos ?? {})) {
       repos[n] = st;
       if (st.state === "done") doneSince++;
+      if (st.state === "begun" && st.committing !== true) begunHere = true;
     }
     made.push(...(b.made ?? []));
     if (b.later !== undefined) later = b.later;
@@ -264,7 +266,14 @@ export async function restoreLocally({
         ? { ended: { at: Date.now(), ...b.ended } }
         : {}),
     };
-    if (stopAfter !== undefined && doneSince >= stopAfter && !stopped) {
+    // Stopped with a repository begun and not yet committing, before its answer: started again, the
+    // run abandons that restore (DELETE …/restore/:id) and begins it again.
+    if (
+      stopAfter !== undefined &&
+      doneSince >= stopAfter &&
+      begunHere &&
+      !stopped
+    ) {
       stopped = true;
       stop?.();
     }
