@@ -2517,6 +2517,17 @@ function selectShows(sql: SqlStorage, oid: string): boolean {
   );
 }
 
+/** Which of `oids` (a JSON array) a merged pull request has as its head: a seek each (pulls_head_oid). */
+function selectMergedHeads(sql: SqlStorage, oids: string): string[] {
+  return sql
+    .exec<{ oid: string }>(
+      "SELECT DISTINCT head_oid AS oid FROM pulls WHERE head_oid IN (SELECT value FROM json_each(?)) AND merged_at IS NOT NULL",
+      oids,
+    )
+    .toArray()
+    .map((r) => r.oid);
+}
+
 /** A pull merged by one of `oids`: its number, merger and body (pulls_merged_oid). */
 type MergedByRow = {
   readonly number: number;
@@ -2772,6 +2783,7 @@ function selectOpenAt(
 }
 
 export {
+  selectMergedHeads,
   selectOpenAt,
   rebuildVerdicts,
   selectOpenRequestsOf,

@@ -249,7 +249,11 @@ async function removeSaidFromHome(
   access: CollabAccess,
   repoId: number,
   ref: Said.Ref,
-  who: { readonly by: number; readonly agentId: number },
+  who: {
+    readonly by: number;
+    readonly agentId: number;
+    readonly saidAt: number;
+  },
 ): Promise<void> {
   await callRepo(
     access,

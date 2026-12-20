@@ -1,11 +1,14 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany, causeWords } from "../src/lib/account/cause-words.ts";
+import { causeOfMany } from "../src/lib/account/cause-words.ts";
 import {
   actOf,
   mentionOf,
   type Spoke,
+  unheardYet,
+  whenRead,
+  wordsStay,
 } from "../src/lib/account/spoke-words.ts";
 
 const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
@@ -20,6 +23,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   retired: false,
   trouble: null,
   goal: null,
+  withMe: null,
 });
 const of = spoke(1, "harbor/index-builder", 10, "On it.");
 
@@ -55,10 +59,8 @@ void test("a longer name isn't it, and a name that's an ordinary word needs its 
 
 void test("a spent budget is funded, anything else started again, and one that goes on by itself left", () => {
   assert.equal(actOf("budget", null), "fund");
-  assert.equal(actOf("budget-spent", null), "fund");
   assert.equal(actOf("runner-lost", null), "start");
   assert.equal(actOf("limit", 99), "wait");
-  assert.equal(causeWords("budget-spent"), causeWords("budget"));
 });
 
 void test("what stopped several agents is said of them all", () => {
@@ -71,4 +73,62 @@ void test("what stopped several agents is said of them all", () => {
     "there's no Claude secret for them to use",
   );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
+});
+
+void test("the viewer's words stay until the agent heard them and spoke again, and a day at least", () => {
+  const H = 3_600_000;
+  const told = (
+    heardAt: number | null,
+    nextAt: number | null,
+    saidAt: number,
+  ) => ({
+    ...spoke(1, "harbor/maps", saidAt, "On it."),
+    withMe: {
+      readers: ["ines"],
+      last: { text: "Not that one.", cut: false, at: 10 * H, heardAt },
+      next:
+        nextAt === null
+          ? null
+          : { text: "Understood.", cut: false, at: nextAt },
+    },
+  });
+  assert.equal(wordsStay(spoke(1, "harbor/maps", 1, "On it."), 0), false);
+  // Not heard: however long ago, and whatever it has said since.
+  assert.equal(wordsStay(told(null, null, 12 * H), 900 * H), true);
+  // Heard, and nothing said since.
+  assert.equal(wordsStay(told(11 * H, null, 9 * H), 900 * H), true);
+  // Heard, and it has spoken since: a day.
+  assert.equal(wordsStay(told(11 * H, null, 12 * H), 34 * H), true);
+  assert.equal(wordsStay(told(11 * H, null, 12 * H), 36 * H), false);
+  // It wrote back, so it heard, whoever took the message in.
+  assert.equal(unheardYet(told(null, 11 * H, 12 * H).withMe), false);
+  assert.equal(unheardYet(told(null, null, 12 * H).withMe), true);
+});
+
+void test("the box says when the agent reads it, by what it's doing", () => {
+  const a = spoke(1, "harbor/maps", 1, "On it.");
+  const at = { since: null, until: null };
+  assert.equal(
+    whenRead({ ...a, working: true }),
+    "It reads this after the step it's on.",
+  );
+  assert.equal(whenRead({ ...a, asleep: true }), "It's asleep. This wakes it.");
+  assert.match(
+    whenRead({ ...a, trouble: { kind: "fault", cause: "budget", ...at } }),
+    /once it's funded/,
+  );
+  assert.match(
+    whenRead({
+      ...a,
+      trouble: { kind: "chosen", by: "ines", why: null, since: null },
+    }),
+    /^Stopped by ines\. .*started again/,
+  );
+  assert.match(
+    whenRead({
+      ...a,
+      trouble: { kind: "fault", cause: "limit", since: null, until: 9 },
+    }),
+    /when it goes on/,
+  );
 });

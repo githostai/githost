@@ -89,6 +89,8 @@ interface StatusRemoved {
 /** A removal judged by a repository that has a copy. */
 interface StatusRemovedFrom extends StatusRemoved {
   readonly repoId: number;
+  /** Set when the copy came back with a restore, whose number isn't the status's: who said it, and when. */
+  readonly said?: { readonly agentId: number; readonly at: number };
 }
 
 /** A status as kept. Its words never change; removed, they're gone and the rest stays. */

@@ -547,7 +547,7 @@ async function emptyCopies(
         { RepoDomain: context.env.RepoDomain, token },
         repoId,
         { homeId: context.entity.tenantId, statusId: status.id },
-        { by, agentId: status.agentId },
+        { by, agentId: status.agentId, saidAt: status.at },
       ),
     ),
   );
@@ -594,9 +594,13 @@ async function remove(
  */
 async function removeFrom(
   context: Tenant.Context,
-  id: number,
+  copy: number,
   from: Status.RemovedFrom,
 ): Promise<void> {
+  const id =
+    from.said === undefined
+      ? copy
+      : (StatusSql.selectSaidAt(context.sql, from.said) ?? copy);
   const status = StatusSql.select(context.sql, id);
   if (
     status === undefined ||
@@ -616,6 +620,7 @@ export {
   inside,
   latest,
   list,
+  listedOf,
   newest,
   parseBody,
   parseUserBody,

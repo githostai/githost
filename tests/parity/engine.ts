@@ -435,8 +435,7 @@ const ANCHORS: Readonly<Record<string, string>> = {
   "E-47": "options.enableInternet = plan.internet;",
   "E-50": "export function classFor(",
   "E-51": "const needs = countOf(res.headers.get(NEEDS_OBJECTS));",
-  "E-52":
-    "if (c.running && this.ingested.settle() >= restartAfter(this.running()))",
+  "E-52": "if (this.ingested.settle(limit / 16) >= limit) this.restart(c);",
   "E-53": "export const MAX_CODE_JSON_BYTES = 16 * 1024 * 1024;",
   "E-54": "const SEND = 1 + 3 + HEALTH_TRIES;",
   "E-64": "const rewritten = PacksSql.selectRewritten(sql);",

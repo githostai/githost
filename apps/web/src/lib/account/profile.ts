@@ -940,6 +940,7 @@ export async function agentProfile(
               incident: null,
               below: null,
               ready: false,
+              withMe: false,
               creator: agent.id,
               repo: null,
               after: null,

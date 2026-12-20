@@ -39,7 +39,7 @@ ref is outside them. Push to a branch inside your scope, or propose the change:
 The branch has a rule that takes changes only through a pull request. Run the command in the
 message. [Pull requests](pull-requests.md#open-a-pull-request)
 
-### `protected: creating it is not allowed`
+### `protected: new branches named <pattern> aren't allowed here (use another name, or ask an administrator)`
 
 A rule covers the new branch's name and refuses creating one (`block_creations`). Push to a name the rule
 doesn't cover, or ask an admin to create the branch or to turn that off. [Access](access.md#protect-a-branch)

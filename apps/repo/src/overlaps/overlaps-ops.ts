@@ -8,9 +8,11 @@
 //   measured by its merge/compute, merge-base(base tip, head)..head, from the mergeability call it
 //   makes anyway (+0 subrequests): `measured` writes it, only when it changed. Any other branch's
 //   row is rewritten by its own push (`refMoved`), from the paths the push's engine call answered.
-// - The default branch moving queues the sweep, which measures every other branch whole against it,
-//   SWEEP_PAGE per engine call: work it took in, by merge, squash or cherry-pick, stops showing, and a
-//   branch with no row gets one.
+// - The default branch moving can take a branch's work in (by merge, squash or cherry-pick), and that
+//   work stops showing. So a push to it measures again, SWEEP_PAGE per engine call, those of the PAGE
+//   most recently pushed branches that change a file the push changed (`requestTouched`), usually none:
+//   a branch it changed no file of holds what it held. Where the push doesn't say all it changed, or
+//   wrote the branch over, the sweep measures every branch, and gives one with no row its row.
 // - A push's answer (`pushLines`) reads the PAGE most recently pushed branches, since nobody waits
 //   for more than a page, and says when there were more.
 // - The check is computed right after (`measured`, same transaction), and again when another pull
@@ -82,14 +84,23 @@ interface CheckMessage {
 }
 
 /**
- * overlaps/sweep: the default branch moved, so each branch that isn't a pull request's is measured
+ * overlaps/moved: the default branch moved and its write doesn't say which files that changed (a
+ * merge's doesn't), so the engine is asked (one call), and only the branches that change one of them are
+ * measured again. overlaps/sweep: what that can't tell (a rewrite, or more files than it lists), so each branch that isn't a pull request's is measured
  * again against it, SWEEP_PAGE per step (one engine call), from ref `after`; a branch whose work the
- * default branch now holds loses its row. overlaps/measure: one branch measured whole (a force-push,
- * or a push whose paths weren't known). overlaps/pulls: the backfill's page of open pull requests,
+ * default branch now holds loses its row. overlaps/touched: the same for `refs` alone, at most
+ * SWEEP_PAGE of them, whose files the move changed. overlaps/measure: one branch measured whole (a
+ * force-push, or a push whose paths weren't known). overlaps/pulls: the backfill's page of open pull requests,
  * after pull request `after`.
  */
 type SweepMessage =
   | { readonly type: "overlaps/sweep"; readonly after: string }
+  | {
+      readonly type: "overlaps/moved";
+      readonly from: string;
+      readonly to: string;
+    }
+  | { readonly type: "overlaps/touched"; readonly refs: readonly string[] }
   | { readonly type: "overlaps/pulls"; readonly after: number }
   | {
       readonly type: "overlaps/measure";
@@ -536,6 +547,36 @@ function requestSweep(context: Repo.Context, now: number): void {
 }
 
 /**
+ * The default branch moved and changed `paths`, every one it changed: the branches among the PAGE
+ * most recently pushed that change one of them are measured again (coalesced), none when none does.
+ * A pull request's branch is its merge/compute's to measure. A branch that isn't on the page keeps
+ * what it held until it's pushed again: nothing is read past the page. So does one that shared no
+ * history with the default branch and was then merged into it: its row lists no files to match, and
+ * measuring it at every push would cost an engine call each, for good, beside a gh-pages branch.
+ * And so does one merged with none of its changes kept (`git merge -s ours`): the push changed no file
+ * of its, so it's listed as changing them until it's pushed or the default branch changes one.
+ */
+function requestTouched(
+  context: Repo.Context,
+  paths: ReadonlySet<string>,
+  now: number,
+): void {
+  const refs = sharing(recentOf(context), null, paths)
+    .filter(({ row }) => row.pull === null)
+    .map(({ row }) => row.ref)
+    .toSorted();
+  for (let i = 0; i < refs.length; i += Overlaps.SWEEP_PAGE)
+    QueueSql.ensure(
+      context.sql,
+      {
+        type: "overlaps/touched",
+        refs: refs.slice(i, i + Overlaps.SWEEP_PAGE),
+      } satisfies SweepMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
+}
+
+/**
  * What a branch changes once `command` moved it, as far as its push says: a new branch's paths are
  * the engine's whole set already (overlap.rs `fork`); an update's are what this push changed,
  * joined to what its row held, less what it set back to its base's version. Pure.
@@ -566,8 +607,9 @@ function joined(
  * A ref moved (RefsOps.apply, in its transaction; O(1), local SQL). A branch's push rewrites only
  * its own row, against its merge base with the default branch (`joined`). A force-push, or a push
  * whose paths aren't known, is measured whole in a queued step. A pull request's branch is its
- * merge/compute's to measure. A deleted branch's row goes. The default branch moving queues the
- * sweep, which drops the branches whose work it now holds.
+ * merge/compute's to measure. A deleted branch's row goes. The default branch moving measures again
+ * the branches whose files it changed, which the engine says where the write doesn't
+ * (overlaps/moved), or every one where it was written over, which can bring back work it had taken in.
  */
 function refMoved(
   access: Repo.ContextAccess,
@@ -580,9 +622,28 @@ function refMoved(
   const ref = command.name;
   if (ref === HEADS + context.entity.defaultBranch) {
     if (command.new === ZERO_OID) return;
-    if (othersOpen(context)) requestSweep(context, now);
-    // A merge's write doesn't say what it changed: pullMerged tells of those.
     const changed = command.changed ?? null;
+    const forward = command.forced === false && command.old !== ZERO_OID;
+    if (forward && changed !== null && !changed.truncated)
+      requestTouched(
+        context,
+        new Set([...changed.paths, ...changed.reverted]),
+        now,
+      );
+    else if (othersOpen(context)) {
+      if (forward)
+        QueueSql.ensure(
+          sql,
+          {
+            type: "overlaps/moved",
+            from: command.old,
+            to: command.new,
+          } satisfies SweepMessage,
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        );
+      else requestSweep(context, now);
+    }
+    // A merge's write doesn't say what it changed: pullMerged tells of those.
     if (changed !== null) {
       const reverted = new Set(changed.reverted);
       requestWatched(
@@ -1235,8 +1296,38 @@ const headsPull = (context: Repo.Context, ref: string): boolean =>
     1,
   ).length > 0;
 
+/** Files one move of the default branch is asked for; past it every branch is measured again. */
+const MOVED_PATHS = 3000;
+
 /**
- * One step of overlaps/sweep or overlaps/measure: a page of ≤ SWEEP_PAGE branch refs and their rows
+ * overlaps/moved: one engine call for what the default branch's move changed, then the branches it
+ * touched are asked for. Every branch where that can't be told: the move was no step forward, changed
+ * more than MOVED_PATHS files, or the engine refuses it.
+ */
+async function movedStep(
+  context: Repo.Context,
+  move: { readonly from: string; readonly to: string },
+  now: number,
+): Promise<void> {
+  const a = await context.ports.engine.code<
+    CodeActions["base-moved"]["answer"]
+  >(await codeGrant(context, null), "base-moved", {
+    from: move.from,
+    to: move.to,
+    heads: [],
+    paths: MOVED_PATHS,
+  });
+  if (!a.ok && a.status >= 500)
+    throw new Error("base-moved answered " + String(a.status));
+  context.storage.transactionSync(() => {
+    if (a.ok && a.value.forward && !a.value.truncated)
+      requestTouched(context, new Set(a.value.paths), now);
+    else requestSweep(context, now);
+  });
+}
+
+/**
+ * One step of overlaps/sweep, overlaps/touched or overlaps/measure: a page of ≤ SWEEP_PAGE branch refs and their rows
  * read (one row for a measure), one engine call (none when nothing is asked), then each answer
  * applied in a transaction and the sweep's next page queued. The sweep walks the branches, not the
  * rows, so it also makes the rows of branches that have none (the backfill and a restore
@@ -1252,6 +1343,8 @@ async function sweepStep(
     return;
   }
   const { context } = access;
+  if (message.type === "overlaps/moved")
+    return movedStep(context, message, now);
   const { sql } = context;
   const tip = RefsSql.select(sql, HEADS + context.entity.defaultBranch)?.oid;
   if (tip === undefined) return;
@@ -1263,6 +1356,13 @@ async function sweepStep(
       row === undefined || row.headOid !== message.head || row.pull !== null
         ? []
         : [{ ref: row.ref, head: row.headOid, had: true }];
+  } else if (message.type === "overlaps/touched") {
+    asked = message.refs.flatMap((ref) => {
+      const row = OverlapsSql.selectBranch(sql, ref);
+      return row === undefined || row.pull !== null
+        ? []
+        : [{ ref, head: row.headOid, had: true }];
+    });
   } else {
     // A page of the branches themselves, so one with no row yet gets one (the backfill).
     const refs = RefsSql.selectMany(sql, {

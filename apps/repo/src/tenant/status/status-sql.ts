@@ -6,6 +6,8 @@ import migration0007 from "../../../migrations/status/0007-tables.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
+  // status.issue_path is read by nothing: a status names its issue by number. Whoever folds status next
+  // drops the column and loosens its CHECK to match, once it reads 0 stored.
   { aspect: "status", version: 7, name: "tables", sql: migration0007 },
 ];
 
@@ -153,6 +155,19 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
 }
+
+/** The number of what an agent said at one moment; undefined for nothing. One range of status_agent. */
+const selectSaidAt = (
+  sql: SqlStorage,
+  said: { readonly agentId: number; readonly at: number },
+): number | undefined =>
+  sql
+    .exec<{ seq: number }>(
+      "SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+      said.agentId,
+      said.at,
+    )
+    .toArray()[0]?.seq;
 
 /** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
 function selectCopies(sql: SqlStorage, id: number): readonly number[] {
@@ -384,6 +399,7 @@ export {
   selectLatest,
   selectMadeNow,
   selectRecent,
+  selectSaidAt,
   selectNow,
   selectUser,
   clearNow as clear,

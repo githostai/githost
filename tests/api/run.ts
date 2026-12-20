@@ -737,12 +737,13 @@ async function main() {
       },
     );
     await check(
-      "author cannot approve; reader cannot; scoped writer cannot judge main",
+      "author cannot approve; a reader's approval is kept but doesn't count; scoped writer cannot judge main",
       async () => {
-        // GitHub's answers: the author's own review is unprocessable (422); the others aren't permitted.
+        // GitHub's answers: the author's own review is unprocessable (422); a reader's is taken; a
+        // writer limited to other branches isn't permitted.
         for (const [a, want] of [
           [alice, 422],
-          [rita, 403],
+          [rita, 200],
           [bob, 403],
         ] as const) {
           const r = await call("POST", `${V}/pulls/${rid}/reviews`, {
@@ -758,12 +759,18 @@ async function main() {
         eq(rc.status, 403, "scoped writer requests changes");
         eq(
           (
-            await ok<Review[]>("GET", `${V}/pulls/${rid}/reviews`, {
-              auth: bearer(rita),
-            })
-          ).length,
-          0,
-          "no review recorded",
+            await ok<{ state: string; user: { login: string } }[]>(
+              "GET",
+              `${V}/pulls/${rid}/reviews`,
+              { auth: bearer(rita) },
+            )
+          ).map((r) => [r.user.login, r.state]),
+          [[rita.name, "APPROVED"]],
+          "only the reader's review recorded",
+        );
+        expect(
+          (await pullOf(rid)).review_state !== "approved",
+          "the reader's approval doesn't approve it",
         );
       },
     );
@@ -2664,13 +2671,7 @@ async function main() {
             `outsider sees ${repo}, which must be public`,
           );
         // The web's pages, signed in: each within the web's own budget.
-        for (const path of [
-          "/",
-          "/pulls",
-          "/repos",
-          "/activity",
-          "/agents",
-        ]) {
+        for (const path of ["/", "/pulls", "/repos", "/activity", "/agents"]) {
           const r = await ui(path);
           expect(r.status === 200, `UI ${path} → ${r.status}`);
           const n = r.headers.get("x-githost-web-subrequests");

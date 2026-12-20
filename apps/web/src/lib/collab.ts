@@ -134,9 +134,9 @@ export interface GroupCheck {
   check_run_id: number | null;
   workflow: boolean;
   url: string | null;
-  /** The source the rule wants: 15368, githost's runner, or null, any (absent from an older gateway). */
-  app_id?: number | null;
-  reported_by?: string | null;
+  /** The source the rule wants: 15368, githost's runner, or null, any. */
+  app_id: number | null;
+  reported_by: string | null;
 }
 
 /** GitHub Actions' app id: a required check that asks for it counts only githost's own run of the job. */

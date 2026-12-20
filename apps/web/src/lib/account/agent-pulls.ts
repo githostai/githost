@@ -100,13 +100,12 @@ export function troubles(p: AgentPull): readonly string[] {
 
 /**
  * What a merged pull went in without, in a few words each: what a person checking on a merge looks
- * for, so its row says it and never leaves it to be noticed. Checks are "on record" because an entry
- * from before checks were carried reads the same as one where none reported.
+ * for, so its row says it and never leaves it to be noticed.
  */
 export function mergedWithout(p: AgentPull): readonly string[] {
   if (p.state !== "merged") return [];
   return [
-    ...(p.checks === undefined ? ["no checks on record"] : []),
+    ...(p.checks === undefined ? ["no checks"] : []),
     ...(p.review === "none" ? ["no review"] : []),
     ...(p.review === "commented" ? ["reviewed, not approved"] : []),
     ...(p.review === "changes_requested" ? ["changes were requested"] : []),
