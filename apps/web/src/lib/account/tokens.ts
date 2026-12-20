@@ -170,7 +170,7 @@ function row(
     madeBy:
       t.madeBy === null || t.madeBy === t.accountId
         ? null
-        : (logins.get(t.madeBy) ?? null),
+        : (logins.get(t.madeBy) ?? "an account that's gone"),
   };
 }
 

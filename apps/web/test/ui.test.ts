@@ -4371,7 +4371,7 @@ void describe("server rendering", () => {
     // The org's agent: ada owns the org, so auth lets her manage its tokens.
     assert.match(
       await (await get("/settings/tokens?for=acceptance/scout")).text(),
-      /scout-ci/,
+      /scout-ci[\s\S]*?Made by<\/dt><dd[^>]*>an account that(?:'|&#39;)s gone<\/dd>/,
     );
     // An agent nobody has: the page isn't found.
     assert.equal(
