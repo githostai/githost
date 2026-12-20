@@ -41,7 +41,7 @@ A request that succeeds logs nothing, in the gateway or the engine, except an MC
 
 `node scripts/gate.ts` (`pnpm gate:quick`) checks your change and no more, in a couple of minutes on an ordinary day. Landing a branch and opening a pull request run the same thing. It compares with `GATE_BASE`, otherwise `origin/main`, and counts what you haven't committed. `node scripts/check.ts --list` shows what it would run.
 
-- **Format and lint** of the files you touched, and **types** of the packages they're in and of the packages that import them.
+- **Format** of the files you touched, **lint** over the whole tree, since a changed type can break a file you didn't touch, and **types** of the packages they're in and of the packages that import them.
 - **The tests that bear on it** (`scripts/bearing.ts`). For each file you changed, that's the test files nearest to it by imports, and those named for its part of the code: `apps/repo/src/merge/` has `merge.test.ts` and `merge-path.test.ts`. A file that more than 12 test files are equally near to is a shared helper, so only the tests named for it run, and the output says so.
 - A change to styles, words or docs runs no tests.
 - **Where a miss would reach stored data, or stop everyone's build, a little more:** `apps/repo` brings its alarm budgets and its export's list of tables, a migration brings the queries run on the real schema, and `crates/` brings clippy and the crate's own tests.

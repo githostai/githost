@@ -677,7 +677,7 @@ function noteExpired(sql: SqlStorage, now: number): void {
   noteMarked(sql, now);
   // A clone's cover outlives a deletion (cover-ops keptCounts): it may hold what only the kept tips
   // taken out reached, which no reader may be given now, and no ref_log row says which. Dropped,
-  // before the next clone could stream it (rev-auth).
+  // before the next clone could stream it.
   CoverOps.dropAll(sql, "kept tips taken out for good", now);
 }
 
@@ -877,7 +877,7 @@ function olderThan(packs: readonly PacksSql.Val[], pick: string): string[] {
  * Why a rewrite's stored output can't replace its pack, or undefined when it still can. The engine
  * left out of it every reachable object a pack listed before the pick held; a repack that merged
  * one of those packs since left out of its output what the pick still held (a kept pack), so
- * swapping the rewrite in would drop the object from every pack (rev-engine's E1). So the output
+ * swapping the rewrite in would drop the object from every pack. So the output
  * is good only while its pack and every pack older than it at planning are still listed.
  */
 function staleOf(
@@ -1259,7 +1259,7 @@ function swapRewrite(
     PacksSql.replaceInPlace(sql, pick, value, kept !== null);
     if (unsplit) {
       PacksSql.markUnknown(sql, "all");
-      // In doubt what the output holds: no cover vouches for it either (rev-auth).
+      // In doubt what the output holds: no cover vouches for it either.
       CoverOps.dropAll(sql, "a rewrite in doubt of what it kept", now);
     }
   } else {
