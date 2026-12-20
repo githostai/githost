@@ -28,7 +28,8 @@ const { said, links, done, repos } = work;
 const gone = a.retiredAt !== undefined || a.revoked;
 const org = a.ownerType === "Organization";
 const brought = (repo: string) => repoSearchPath(repo, `author:${a.login}`, "pulls");
-const several = new Set(done.map((d) => d.repo)).size > 1;
+/** Whether a bare "#6" could be in more than one of the places this page names. */
+const several = repos.length > 1;
 /** Its pull requests are worth a press only where it brought one that was merged. */
 const merged = new Set(done.filter((d) => d.isPull).map((d) => d.repo));
 /** How much of its closing words a row shows: two or three lines on a wide page. */
