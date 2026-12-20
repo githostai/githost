@@ -66,8 +66,10 @@ async function searchStores(
   body: SearchBody,
 ): Promise<RankAnswer> {
   const { query, from, to } = body;
-  // No terms, no matches: nothing to ask a store or a child.
-  if (termsOf(query.q).length === 0) return EMPTY;
+  // No terms and no topic, no matches: nothing to ask a store or a child. A topic alone is the
+  // stores' topic index (rank.ts leafSearch).
+  if (termsOf(query.q).length === 0 && query.narrow.topic === undefined)
+    return EMPTY;
   const answers: Promise<RankAnswer>[] = [];
   if (to - from <= FANOUT)
     for (let i = from; i < to; i++)
