@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import type * as Ci from "../src/ci/ci.ts";
 import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiRetentionOps from "../src/ci/ci-retention-ops.ts";
+import { CI_ROUTES } from "../src/ci/ci-routes.ts";
 import { rowsOf } from "./rows-of.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
@@ -495,5 +496,34 @@ describe("ci/prune's rows", () => {
         ceiling.written + ceiling.each.written * 2 * n,
       );
     }
+  });
+});
+
+describe("setting the retention's rows", () => {
+  it("are the same however many logs and ZIPs are kept", async () => {
+    const out: { read: number; written: number }[] = [];
+    for (const n of [50, 200]) {
+      const repoId = await repository({ deletes: [], down: false });
+      const old = Date.now() - 10 * DAY;
+      await seed(repoId, (sql) => {
+        const r = runWithLogs(sql, repoId, n, old);
+        for (let i = 0; i < n; i++)
+          sql.exec(
+            "INSERT INTO ci_logs_zips (run_id, attempt, state, token, started_at, bytes, built_at) VALUES (?, ?, 'built', 't', ?, 99, ?)",
+            r.runId,
+            i + 1,
+            old,
+            old,
+          );
+      });
+      const r = await rowsOf(stub(repoId), () => putDays(repoId, 3));
+      out.push(r);
+    }
+    expect(out[1]).toEqual(out[0]);
+    const ceiling = CI_ROUTES.find(
+      (r) => r.method === "PUT" && r.path === "/ci/retention",
+    )?.rows;
+    expect(out[0]?.read).toBeLessThanOrEqual(ceiling?.read ?? 0);
+    expect(out[0]?.written).toBeLessThanOrEqual(ceiling?.written ?? 0);
   });
 });

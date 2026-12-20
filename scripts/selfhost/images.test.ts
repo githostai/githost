@@ -1,0 +1,91 @@
+// How a stage on a moving base is named (images.ts): the base's linux/amd64 image from MCR's list, and
+// the tag the deploy and CI both give it, this commit's layer and that image.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { amd64Of, newestBuilt, onBase, type RegistryClient } from "./images.ts";
+
+function fake(
+  images: Record<string, { digest: string; created?: number }>,
+): RegistryClient {
+  return {
+    manifest: (_repo, ref) =>
+      Promise.resolve(
+        images[ref] === undefined ? null : { digest: images[ref].digest },
+      ),
+    tags: () => Promise.resolve(Object.keys(images)),
+    created: (_repo, ref) => Promise.resolve(images[ref]?.created),
+  };
+}
+
+void describe("a devcontainer base's image", () => {
+  void it("is the list's linux/amd64 one", () => {
+    const index = {
+      manifests: [
+        {
+          digest: "sha256:arm",
+          platform: { architecture: "arm64", os: "linux" },
+        },
+        {
+          digest: "sha256:amd",
+          platform: { architecture: "amd64", os: "linux" },
+        },
+        {
+          digest: "sha256:att",
+          platform: { architecture: "unknown", os: "unknown" },
+        },
+      ],
+    };
+    assert.equal(amd64Of("devcontainers/rust", index), "sha256:amd");
+    assert.throws(
+      () => amd64Of("devcontainers/rust", { manifests: [] }),
+      /devcontainers\/rust: MCR lists no linux\/amd64 image/,
+    );
+    assert.throws(() => amd64Of("devcontainers/rust", null), /no linux\/amd64/);
+  });
+
+  void it("names the tag after the layer and twelve hex of the base's digest", () => {
+    assert.equal(
+      onBase("src-0123456789abcdef01234567", `sha256:${"ab".repeat(32)}`),
+      "src-0123456789abcdef01234567-abababababab",
+    );
+  });
+});
+
+void describe("newestBuilt", () => {
+  void it("takes the tag made last among this layer's, whatever its base digest", async () => {
+    const reg = fake({
+      "src-aaa-111111111111": { digest: "sha256:old", created: 1_000 },
+      "src-aaa-222222222222": { digest: "sha256:new", created: 2_000 },
+      "src-bbb-333333333333": { digest: "sha256:other layer", created: 3_000 },
+      "src-aaa": { digest: "sha256:no base", created: 4_000 },
+    });
+    assert.deepEqual(
+      await newestBuilt(reg, "acct/githost-dc-rust", "src-aaa"),
+      {
+        tag: "src-aaa-222222222222",
+        digest: "sha256:new",
+      },
+    );
+  });
+
+  void it("refuses to guess among several tags none of which says when it was made", async () => {
+    const reg = fake({
+      "src-aaa-111111111111": { digest: "sha256:a" },
+      "src-aaa-222222222222": { digest: "sha256:b" },
+    });
+    await assert.rejects(
+      newestBuilt(reg, "acct/githost-dc-rust", "src-aaa"),
+      /2 tags of src-aaa have no creation time/,
+    );
+  });
+
+  void it("is undefined when CI has pushed none for this layer", async () => {
+    const reg = fake({
+      "src-bbb-333333333333": { digest: "sha256:x", created: 1 },
+    });
+    assert.equal(
+      await newestBuilt(reg, "acct/githost-dc-rust", "src-aaa"),
+      undefined,
+    );
+  });
+});

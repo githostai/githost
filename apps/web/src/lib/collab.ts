@@ -89,7 +89,9 @@ export type Ability =
   | "can_label"
   | "can_review"
   | "can_merge"
-  | "can_apply_suggestion";
+  | "can_apply_suggestion"
+  /** Resolve or unresolve a review thread: the pull's author, or anyone who can write here. */
+  | "can_resolve";
 /** On a merge queue base only: "Merge when ready" and "Remove from queue". */
 export type QueueAbility = "can_enqueue" | "can_dequeue";
 export interface Viewer extends Partial<
@@ -730,6 +732,7 @@ const SIGNED_OUT: Abilities = {
   can_review: no("Sign in to review."),
   can_merge: no("Sign in to merge."),
   can_apply_suggestion: no("Sign in to apply suggestions."),
+  can_resolve: no("Sign in to resolve conversations."),
 };
 
 /** An archived repository (GitHub's): read-only for everyone, said once on every control. */
@@ -742,6 +745,7 @@ const ARCHIVED: Abilities = {
   can_review: no(READ_ONLY),
   can_merge: no(READ_ONLY),
   can_apply_suggestion: no(READ_ONLY),
+  can_resolve: no(READ_ONLY),
 };
 
 function roleRules(
@@ -814,6 +818,14 @@ function roleRules(
             ? "Only the author and people with write access can apply suggestions to an open pull request."
             : "Not a pull request.",
         );
+  const resolve =
+    pull !== null && (author || writer)
+      ? yes
+      : no(
+          pull !== null
+            ? "Only the author and people with write access can resolve conversations."
+            : "Not a pull request.",
+        );
   return {
     can_comment: comment,
     can_edit: edit,
@@ -822,6 +834,7 @@ function roleRules(
     can_review: review,
     can_merge: merge,
     can_apply_suggestion: apply,
+    can_resolve: resolve,
   };
 }
 

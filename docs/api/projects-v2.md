@@ -36,7 +36,7 @@ Where githost differs:
 - **`q` on items** isn't served yet; a view's items are filtered by its filter. Pages go forward with
   `after`; `before` isn't served.
 - **A view's filter** takes what a person types on GitHub:
-  - free text, matched in the title;
+  - free text, matched where a word starts in the title or a text field;
   - `-` to negate, `a,b` for either, and quotes;
   - `is:open|closed|merged|draft|issue|pr`;
   - `assignee:`, `author:` and `reviewers:`, with `@me`;
