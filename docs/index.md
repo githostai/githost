@@ -85,7 +85,7 @@ works as it did, and what's missing.
   [how mods work inside](contributing/mods.md),
   [changing the MCP server](contributing/mcp.md), [how search works](contributing/search.md),
   [how Markdown is rendered](contributing/markdown.md),
-  [storing and serving git](contributing/git.md),
+  [storing and serving git](contributing/git.md), [how a workflow runs](contributing/ci-runner.md),
   [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),

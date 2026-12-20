@@ -110,5 +110,4 @@ What `actions/cache` saved ([CI and workflows](../using/ci.md), _Caches_). A cac
 - `GET …/actions/cache/usage-policy` → `{repo_cache_size_limit_in_gb, repo_cache_size_limit_in_bytes}`; `PATCH` with either (bytes is ours, for limits under a GB; 1 byte..10 GiB) → 204. Default 10 GiB. A lower limit takes effect at the next save, which evicts down to it.
 - `GET …/actions/permissions/artifact-and-log-retention` → `{days, maximum_allowed_days}`. `PUT` `{"days"}` (1..90, admins: `settings:write`) → 204. As on GitHub, this is how long the repository keeps job logs (from each job's `completed_at`) and annotations (from when the last were added), and the default and maximum `retention-days` for new artifacts. Default 90. A shorter setting expires older logs at the next pass.
 
-githost's own runner talks to the host through internal endpoints no caller can use; they're
-documented for contributors in [Runner endpoints](../contributing/ci-runner.md).
+githost's own runner reports through endpoints only a running job can use. [How a workflow runs](../contributing/ci-runner.md) explains them for contributors.
