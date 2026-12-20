@@ -6,6 +6,7 @@
  * Calls: the repository (2), then its branches and tags (2). A post saves (1) or renders a preview (3)
  * first, and is done unless it's refused.
  */
+import Blankslate from "../../../../components/Blankslate.astro";
 import ReleaseForm from "../../../../components/repo/ReleaseForm.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Layout from "../../../../layouts/Layout.astro";
@@ -37,7 +38,7 @@ const tags = refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shor
 <Layout title={`New release · ${name}`} repo={{ name, tab: "code", code: "releases", detail: repo, openPulls: found.openPulls }}>
   <PageHeader title="New release" />
   {branches.length === 0 ? (
-    <p class="blankslate inline">A release names a commit, and there are none here yet. Push one first.</p>
+    <Blankslate icon="tag" level={2} title="Nothing to release yet">A release names a commit, and there are none here yet. Push one first.</Blankslate>
   ) : (
     <ReleaseForm {...state} branches={branches} tags={tags} cancel={releasesPath(name)} posted={posted} send={`${releasesPath(name)}/assets`} />
   )}

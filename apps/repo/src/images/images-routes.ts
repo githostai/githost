@@ -3,7 +3,7 @@
 // and R2 so they never pass through the object.
 //
 // Bounds: the reserve makes 2 calls (can()'s Tenant call and the storage plan's reserve); the
-// download and the delete 1 (can()'s); the complete and the abort none. The upload is 3 calls (the
+// download, the delete and the deletable ask 1 (can()'s); the complete and the abort none. The upload is 3 calls (the
 // object's reserve, R2's put, the object's complete); the download 2 (the object, R2's get).
 import {
   FRONTS,
@@ -69,6 +69,17 @@ const IMAGES_ROUTES: readonly Route[] = [
     summary:
       "RepoService only, on the caller's seal: issues:read or pulls:read → {key, type, bytes}. 404 for no such uploaded image and for every refusal alike.",
     rows: { read: 1, written: 0 },
+  },
+  {
+    aspect: "images",
+    method: "POST",
+    path: "/images/deletable",
+    accepts: callers,
+    subrequests: 1,
+    summary:
+      "{ids} (at most 100 image ids) → {ids}: those the caller may delete, their own or, with triage, every one here; none for a caller who can read but not comment. Ids not here, or gone, aren't answered. 422 past 100.",
+    // Each id's row, by its key.
+    rows: { read: 100, written: 0 },
   },
   {
     aspect: "images",

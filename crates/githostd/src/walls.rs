@@ -504,20 +504,30 @@ fn sandbox_works_in(
     ))
 }
 
-/// Every bubblewrap an agent's shell could run: each `bwrap` on `env`'s PATH, and the system's, each once
-/// by where its links lead.
+/// Where a system's own programs are, whatever an agent's PATH says.
+#[cfg(target_os = "linux")]
+const SYSTEM_BIN: [&str; 3] = ["/usr/bin", "/bin", "/usr/local/bin"];
+
+/// Every bubblewrap an agent's shell could run: each `bwrap` on `env`'s PATH, and the system's in
+/// [`SYSTEM_BIN`], each once by where its links lead. GITHOSTD_BWRAP_PATH, when set, is where to look in
+/// place of all of those. It exists for githost-runner's own tests (tests/e2e.rs), whose stand-in
+/// bubblewrap would otherwise be checked beside the test machine's own. It narrows what the check looks
+/// at, so nothing of githost's sets it anywhere else: not the installer, not a container, not a guide.
 #[cfg(target_os = "linux")]
 fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
-    let on_path = env
-        .iter()
-        .find(|(k, _)| k == "PATH")
-        .map(|(_, path)| std::env::split_paths(path).collect::<Vec<_>>())
-        .unwrap_or_default();
+    let dirs: Vec<PathBuf> = match std::env::var_os("GITHOSTD_BWRAP_PATH") {
+        Some(dirs) => std::env::split_paths(&dirs).collect(),
+        None => env
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, path)| std::env::split_paths(path).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .chain(SYSTEM_BIN.map(PathBuf::from))
+            .collect(),
+    };
     let mut found: Vec<PathBuf> = Vec::new();
-    for dir in on_path
-        .into_iter()
-        .chain(["/usr/bin", "/bin", "/usr/local/bin"].map(PathBuf::from))
-    {
+    for dir in dirs {
         let p = dir.join("bwrap");
         if let Ok(real) = p.canonicalize()
             && real.is_file()
