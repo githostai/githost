@@ -10575,7 +10575,10 @@ jobs:
         expect(v.length === 0, v.join("\n    "));
       };
       const text = (html: string) =>
-        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
       const empty = await get(list);
       expect(
         empty.status === 200 && empty.html.includes("No keys yet."),
@@ -10829,7 +10832,7 @@ jobs:
       );
       expect(
         text(one.html).includes("Workflows in this repository") &&
-          text(one.html).includes("A fork’s pull request can’t use it") &&
+          text(one.html).includes("A fork's pull request can't use it") &&
           one.html.includes("confirm=workflows"),
         "the key's page doesn't offer its workflows",
       );
@@ -10908,7 +10911,7 @@ jobs:
       expect(
         text(withAsk.html).includes("asks for CLOUDFLARE_API_TOKEN") &&
           text(withAsk.html).includes("To purge the cache after a deploy.") &&
-          text(withAsk.html).includes("Not Cloudflare’s address"),
+          text(withAsk.html).includes("Not Cloudflare's address"),
         "the list doesn't show the ask, or that its host isn't Cloudflare's",
       );
       const askPage = `${list}/asks/${String(asked.id)}`;
