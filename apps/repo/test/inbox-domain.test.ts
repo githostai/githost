@@ -1589,6 +1589,52 @@ describe("the Inbox's edge", () => {
     expect(w?.kind === "wake" ? w.authors : null).toEqual([A.agent]);
   });
 
+  it("counts Home's since from the start of the visit before, a visit starting after 30 minutes away (githost#157)", async () => {
+    const name = await fresh("stranger");
+    // Over the wire: a first look has nothing to count from.
+    const res = await call(name, "POST", "/visit", as("stranger"));
+    expect(await res.json()).toEqual({ since: null });
+    const MIN = 60_000;
+    await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec("DELETE FROM marks WHERE thing LIKE 'visit:%'");
+        const t0 = 1_000 * MIN;
+        expect(ThreadsSql.visit(sql, t0)).toBeNull();
+        // Looking around holds still: still nothing before the first visit.
+        expect(ThreadsSql.visit(sql, t0 + 10 * MIN)).toBeNull();
+        expect(ThreadsSql.visit(sql, t0 + 35 * MIN)).toBeNull();
+        // 31 minutes away: a new visit, counted from the first one's start, and it holds while it lasts.
+        const t1 = t0 + 66 * MIN;
+        expect(ThreadsSql.visit(sql, t1)).toBe(t0);
+        expect(ThreadsSql.visit(sql, t1 + 20 * MIN)).toBe(t0);
+        // Away again: from the start of the visit before, not from its last look.
+        expect(ThreadsSql.visit(sql, t1 + 90 * MIN)).toBe(t1);
+        // Someone who had pressed "I'm caught up" keeps that place on their first visit, and through it.
+        sql.exec("DELETE FROM marks WHERE thing LIKE 'visit:%'");
+        ThreadsSql.moveMark(sql, "caught-up", t0);
+        expect(ThreadsSql.visit(sql, t1)).toBe(t0);
+        expect(ThreadsSql.visit(sql, t1 + 10 * MIN)).toBe(t0);
+        expect(ThreadsSql.visit(sql, t1 + 90 * MIN)).toBe(t1);
+        // A load within the minute writes nothing.
+        const before = sql
+          .exec<{ at: number }>(
+            "SELECT at FROM marks WHERE thing = 'visit:last'",
+          )
+          .one().at;
+        ThreadsSql.visit(sql, before + 30_000);
+        expect(
+          sql
+            .exec<{ at: number }>(
+              "SELECT at FROM marks WHERE thing = 'visit:last'",
+            )
+            .one().at,
+        ).toBe(before);
+      },
+    );
+  });
+
   it("names a read marker as main did: slashes and up to 300 characters, never a control character", async () => {
     const name = await fresh("stranger");
     const mark = (thing: string, at: number) =>

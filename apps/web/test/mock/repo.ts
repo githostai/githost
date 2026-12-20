@@ -5395,6 +5395,9 @@ export class InboxDomain {
         until: null,
       });
     if (path.startsWith("/marks/")) return json({ previous: null });
+    // A look at Home (lib/inbox/read.ts visitSince): a first visit, with nothing to count from.
+    if (request.method === "POST" && path === "/visit")
+      return json({ since: null });
     // The viewer's watches, by watch id: atlas's src/ on main, its whole on no branch, and one in a
     // repository the directory no longer has (left out of the page).
     if (request.method === "GET" && path === "/watches")

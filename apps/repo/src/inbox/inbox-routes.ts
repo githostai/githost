@@ -228,6 +228,18 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: { read: 5, written: 5 },
   },
   {
+    aspect: "threads",
+    method: "POST",
+    path: "/visit",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 1,
+    summary:
+      'A look at Home: where "since" counts from, the start of the visit before this one (null on a first). A visit starts after 30 minutes away and holds still while it lasts, on every device; within one, it writes at most once a minute.',
+    // The visit's three markers and the old caught-up one by key, and at most three upserts with
+    // their index entries.
+    rows: { read: 5, written: 8 },
+  },
+  {
     aspect: "slots",
     method: "POST",
     path: "/deliveries/take",
