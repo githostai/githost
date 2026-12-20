@@ -22,6 +22,8 @@ import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
+import { chooseForAgent } from "../../lib/account/machines";
 import WaitingWhy from "../../components/agents/WaitingWhy.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
@@ -163,6 +165,17 @@ if (Astro.request.method === "POST") {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
+  }
+  // Where its transcripts from one of the viewer's computers go, for it alone (components/agents/ItsTranscripts.astro).
+  if (action === "transcripts") {
+    const machine = field("machine");
+    const choice = field("transcripts");
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#tr-h`, 303);
+    if (machine === "" || (choice !== "follow" && choice !== "githost" && choice !== "machine")) return backTo({ failed: "Choose where its transcripts go." });
+    const short = name.slice(name.indexOf("/") + 1);
+    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice);
+    if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
+    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name} follow what you chose for that computer again.` : choice === "githost" ? `${short}'s transcripts from ${m.name} go to githost, whatever you choose for the computer.` : `Nothing more of ${short}'s from ${m.name} is sent, whatever you choose for the computer. What was sent already stays until it's deleted.` });
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro), on the version its reader saw.
   if (action === "starts") {
@@ -440,7 +453,7 @@ const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (start
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
 // Whether a form on the page is open: its button is the page's one primary, and the message box's goes quiet.
-const formOpen = sessionForm !== null || giveForm || fundForm || unbudget || (tab === "overview" && (Astro.url.searchParams.get("starts") !== null || Astro.url.searchParams.get("goal") === "1"));
+const formOpen = sessionForm !== null || giveForm || fundForm || unbudget || (tab === "overview" && (Astro.url.searchParams.get("starts") !== null || Astro.url.searchParams.get("transcripts") !== null || Astro.url.searchParams.get("goal") === "1"));
 const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
@@ -767,6 +780,12 @@ const haltRunner = live === undefined ? null : (() => {
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
           <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} />
+        </section>
+      )}
+      {retired === null && a.transcripts.length > 0 && (
+        <section aria-labelledby="tr-h" class="pf-sec">
+          <div class="pf-head"><h2 id="tr-h">Its transcripts</h2></div>
+          <ItsTranscripts {short} labelledby="tr-h" machines={a.transcripts} page={here} open={Astro.url.searchParams.get("transcripts")} />
         </section>
       )}
       {a.started.length > 0 && (
