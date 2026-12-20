@@ -1,5 +1,5 @@
 // An administrator's sign-in settings, at main's paths (the gateway's signin/api.ts), as
-// scripts/backup.ts exports and restores them (B-14..B-16):
+// scripts/backup.ts exports and restores them:
 // - `GET /api/admin/signin` → {name, join, domains, verifiedEmail, invites, providers}: invites name
 //   who invited and who used each by login, so a backup moves between instances;
 // - `PUT /api/admin/signin {join, domains, verifiedEmail}` → the policy;
@@ -97,7 +97,7 @@ async function putSignIn(call: AdminCall): Promise<Response> {
     if (typeof d !== "string") return invalid("domains must be a list");
     named.push(d);
   }
-  // Omitted keeps the current setting, as main's did (B-14).
+  // Omitted keeps the current setting.
   if (verifiedEmail !== undefined && typeof verifiedEmail !== "boolean")
     return invalid("verifiedEmail must be true or false");
   const policy: SignInPolicyChange =

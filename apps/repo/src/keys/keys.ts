@@ -302,7 +302,7 @@ interface Use extends KeyPlace.Request {
 
 /**
  * A person told of an ask (Repo's askFor), by id and their login as it was then. `chain`: they answer for the agent,
- * so the agent may hear it was them; false for a saver who doesn't, whom the agent never learns of (rev-auth: an
+ * so the agent may hear it was them; false for a saver who doesn't, whom the agent never learns of (an
  * agent's ask mustn't probe which keys a repository has, or who saved them).
  */
 interface Told {
