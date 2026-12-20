@@ -29,6 +29,7 @@ import {
   WRITE_METER,
   callerOf,
   type RestCall,
+  type RestCaller,
 } from "./rest-ops.ts";
 import { json } from "./rest-http.ts";
 
@@ -49,6 +50,7 @@ interface Resolved {
   readonly login: string;
   readonly type: "User" | "Organization";
   readonly seal: string;
+  readonly caller: RestCaller & { readonly seal: string };
 }
 
 async function resolve(
@@ -69,6 +71,7 @@ async function resolve(
       login: caller.principal.login,
       type: "User",
       seal: caller.seal,
+      caller: { ...caller, seal: caller.seal },
     };
   const org = await accountByLogin(reads(call.env.directory), owner.login);
   if (org === undefined || org.type !== "Organization") throw notFound();
@@ -77,6 +80,7 @@ async function resolve(
     login: org.login,
     type: "Organization",
     seal: caller.seal,
+    caller: { ...caller, seal: caller.seal },
   };
 }
 

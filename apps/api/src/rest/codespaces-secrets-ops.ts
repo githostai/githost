@@ -22,6 +22,7 @@ import {
   reads,
   repoByName,
   reposByIds,
+  type DirectoryRepo,
 } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { paging, linkHeader, PagingError } from "@githost/github-shapes/paging";
@@ -33,10 +34,12 @@ import { signedIn } from "@githost/rest/names";
 import {
   checkSelections,
   heldBackPlace,
+  type ReadableIds,
   type SecretOwner,
 } from "@githost/rest/secrets";
 import { json } from "./rest-http.ts";
 import { WRITE_METER, bodyOf, depsOf, type RestCall } from "./rest-ops.ts";
+import { readableOf } from "./limits.ts";
 import { resolve, type Owner } from "./runners-ops.ts";
 
 const notFound = (): never => {
@@ -74,17 +77,30 @@ function paged(
   return json(body, 200, link === undefined ? {} : { Link: link });
 }
 
-/** A page of the repositories selected, as GitHub answers them: the directory's rows (1). */
+/**
+ * A page of the repositories selected, as GitHub answers them: named only where the caller reads it now,
+ * since they may have lost it since they chose it. The total still counts every one chosen. A page is at
+ * most 100, as one read takes: the directory's rows (1) and the read (1), side by side, none for none.
+ */
 async function repositoriesPage(
   call: RestCall,
+  readable: ReadableIds,
   p: { page: number; perPage: number },
   r: Codespaces.Selected,
 ): Promise<Response> {
-  const repos = await reposByIds(reads(call.env.directory), r.repoIds);
+  const [named, readableNow] =
+    r.repoIds.length === 0
+      ? [new Map<number, DirectoryRepo>(), undefined]
+      : await Promise.all([
+          reposByIds(reads(call.env.directory), r.repoIds),
+          readable(r.repoIds),
+        ]);
+  const read = new Set(readableNow?.found.map((f) => f.repo.repoId));
+  const repos = [...named.values()].filter((x) => read.has(x.id));
   const origin = new URL(call.url).origin;
   return paged(call, p, r.totalCount, {
     total_count: r.totalCount,
-    repositories: [...repos.values()].map((x) => ({
+    repositories: repos.map((x) => ({
       id: x.id,
       name: x.name,
       full_name: x.owner + "/" + x.name,
@@ -228,6 +244,8 @@ async function accountRoute(
     return notAllowed();
   const write = method !== "GET";
   const o = await resolve(call, owner, write);
+  const readable: ReadableIds = async (ids) =>
+    await readableOf(call, o.caller, { names: [], ids });
   const secretName =
     name === undefined || name === "public-key"
       ? undefined
@@ -319,6 +337,7 @@ async function accountRoute(
     // One directory batch for both selections, so a PUT stays at its three calls.
     await checkSelections(
       reads(call.env.directory),
+      readable,
       o,
       selected ?? [],
       selectedAgents ?? [],
@@ -343,7 +362,7 @@ async function accountRoute(
     return done.created ? json({}, 201) : noContent();
   }
   if (sub === "agents")
-    return await agentsRoute(call, o, keys, scope, n, repoIdText);
+    return await agentsRoute(call, o, readable, keys, scope, n, repoIdText);
   if (repoIdText === undefined) {
     if (method === "GET") {
       const p = pageOf(call);
@@ -354,19 +373,19 @@ async function accountRoute(
         p.perPage,
         (p.page - 1) * p.perPage,
       );
-      return await repositoriesPage(call, p, r);
+      return await repositoriesPage(call, readable, p, r);
     }
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
     const ids = idsOf(body["selected_repository_ids"]);
-    await checkSelections(reads(call.env.directory), o, ids, []);
+    await checkSelections(reads(call.env.directory), readable, o, ids, []);
     await CodespacesClient.setSelected(keys, scope, n, ids);
     return noContent();
   }
   const repoId = Number(repoIdText);
   if (!isId(repoId)) return notFound();
   if (method === "PUT") {
-    await checkSelections(reads(call.env.directory), o, [repoId], []);
+    await checkSelections(reads(call.env.directory), readable, o, [repoId], []);
     await CodespacesClient.addSelected(keys, scope, n, repoId);
     return noContent();
   }
@@ -388,6 +407,7 @@ async function accountRoute(
 async function agentsRoute(
   call: RestCall,
   o: SecretOwner,
+  readable: ReadableIds,
   keys: CodespacesClient.Access,
   scope: Codespaces.Scope,
   n: string,
@@ -416,14 +436,20 @@ async function agentsRoute(
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
     const ids = agentIdsOf(body["selected_agent_ids"]);
-    await checkSelections(reads(call.env.directory), o, [], ids);
+    await checkSelections(reads(call.env.directory), readable, o, [], ids);
     await CodespacesClient.setSelectedAgents(keys, scope, n, ids);
     return noContent();
   }
   const agentId = Number(agentIdText);
   if (!isId(agentId) || !isAgentId(agentId)) return notFound();
   if (method === "PUT") {
-    await checkSelections(reads(call.env.directory), o, [], [agentId]);
+    await checkSelections(
+      reads(call.env.directory),
+      readable,
+      o,
+      [],
+      [agentId],
+    );
     await CodespacesClient.addSelectedAgent(keys, scope, n, agentId);
     return noContent();
   }
