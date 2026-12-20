@@ -391,8 +391,10 @@ You can also remove a computer you no longer have: choose **Remove runner** on i
 saying its computer was removed. They keep their goals and budgets, and you can start them on another
 computer, where each begins a new conversation.
 
-- To save their work, stop the sessions first, since each then pushes what it hadn't. If you can still
-  use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
+- To save their work, stop the sessions first, since each then pushes what it hadn't. While the computer
+  is online, **Remove runner** offers **Stop 2 sessions first** (with the real count), which stops
+  them all and brings you back to Remove once they're on their way out; each agent's person sees who
+  stopped it. If you can still use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
   agents' folders there.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.

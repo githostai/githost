@@ -205,6 +205,12 @@ interface InboundSessionMovedMessage {
    * Absent for any other move.
    */
   readonly cut?: string | undefined;
+  /**
+   * Who asked for a stopping move, where a person asked its runner for it rather than the agent's own
+   * Account (the computer's owner stopping every session on it, githost#245): the Account records it
+   * as it does a stop asked of the agent. Absent for any other move.
+   */
+  readonly by?: number | undefined;
 }
 
 /**
@@ -693,7 +699,8 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["cut"] === undefined ||
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
-        v["cut"].length <= INCIDENT_MAX))
+        v["cut"].length <= INCIDENT_MAX)) &&
+    (v["by"] === undefined || isId(v["by"]))
   );
 }
 

@@ -1748,6 +1748,32 @@ describe("starting", () => {
 });
 
 describe("stopping", () => {
+  it("takes its runner's stopping, with who asked, when that person stopped everything on its computer (githost#245)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "stopping", { by: ACCOUNTS.person }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "stopping",
+      endedBy: ACCOUNTS.person,
+    });
+    // Its end, its work pushed: stopped by that person, as a stop on its own page says.
+    await move(moveOf(id, 3, "ended", { why: "stopped" }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "ended",
+      endedBy: ACCOUNTS.person,
+    });
+  });
+
+  it("takes a running move's `by` as nothing: only a stopping move says who asked", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running", { by: ACCOUNTS.person }));
+    expect(await newest()).toMatchObject({ id, state: "running", endedBy: null });
+  });
+
   it("ends the session alone, the agent unsuspended: it queues the runner's stop; a runner with nothing to stop ends it", async () => {
     await world();
     const id = await started();
