@@ -576,7 +576,10 @@ export function touchRule(): Unseen[] {
     const cls = [...e.classList].slice(0, 2).join(".");
     out.push({
       selector: `${e.parentElement?.className.toString().split(" ")[0] ?? ""} > ${tag}${cls === "" ? "" : `.${cls}`}`,
-      text: (e.textContent ?? e.getAttribute("aria-label") ?? "")
+      text: (e.textContent.trim() !== ""
+        ? e.textContent
+        : (e.getAttribute("aria-label") ?? "")
+      )
         .trim()
         .slice(0, 24),
     });
