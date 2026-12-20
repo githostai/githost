@@ -2,7 +2,7 @@
 // export the seeded repository `upa` with scripts/backup.ts, verify the files, restore them into a
 // new repository on the same instance, back up the whole instance (accounts too), and restore the
 // backup onto a second, empty instance; then read each copy as the original was read (snapshot.ts)
-// and compare, and compare the accounts. Returns problems as readable lines.
+// and compare, and compare the accounts. Says problems as readable lines.
 import { STRAY, STRAY_ROWS } from "./stray.ts";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -773,6 +773,7 @@ export async function exportRestoreCheck({
   work,
   engineKeys,
   serveEmpty,
+  problems,
 }: {
   base: string;
   admin: string;
@@ -791,8 +792,9 @@ export async function exportRestoreCheck({
     acceptance: string;
     stop: () => Promise<void>;
   }>;
-}): Promise<string[]> {
-  const problems: string[] = [];
+  /** What it finds goes here as it's found, so a step that throws doesn't lose what came before it. */
+  problems: string[];
+}): Promise<void> {
   const c = client(base, admin);
   // Restores into names of the test's own go through the restore's door, as the Container's do: an
   // administrator's own token is refused there. The whole-instance restore below is another instance's.
@@ -860,7 +862,10 @@ export async function exportRestoreCheck({
   for (const b of await verifyExport(repeat))
     problems.push(`the repeat export isn't whole: ${b}`);
   const bad = await verifyExport(dir);
-  if (bad.length > 0) return [`the export isn't whole: ${bad.join("; ")}`];
+  if (bad.length > 0) {
+    problems.push(`the export isn't whole: ${bad.join("; ")}`);
+    return;
+  }
 
   // The same instance, a new name.
   // As restoreAll does: an administrator's restore makes the repository with no role for them, and
@@ -1337,7 +1342,12 @@ export async function exportRestoreCheck({
     );
     for (const [key, p] of entries) {
       if (p.revoked === true) {
-        principals[key] = { ...p, token: "ghp_none" }; // revoked there too: no token works, as here
+        // Revoked there too: no token works, as here.
+        principals[key] = {
+          ...p,
+          token: "ghp_none",
+          absent: leftOut.has(p.name),
+        };
         continue;
       }
       let token: string;
@@ -1434,5 +1444,4 @@ export async function exportRestoreCheck({
   } finally {
     await other.stop();
   }
-  return problems;
 }

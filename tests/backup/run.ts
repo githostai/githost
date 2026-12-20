@@ -92,8 +92,8 @@ async function main(): Promise<void> {
     );
     const empty = join(work, "empty-state");
     mkdirSync(empty, { recursive: true });
-    check(
-      "an export restores whole, here and on another instance",
+    const problems: string[] = [];
+    try {
       await exportRestoreCheck({
         base: host.base,
         admin: host.admin,
@@ -104,8 +104,11 @@ async function main(): Promise<void> {
           ...(await serve(empty, "empty")),
           engineKeys: keysIn(join(empty, "keys.json")).service.engine ?? "",
         }),
-      }),
-    );
+        problems,
+      });
+    } finally {
+      check("an export restores whole, here and on another instance", problems);
+    }
   } finally {
     await host.stop();
   }

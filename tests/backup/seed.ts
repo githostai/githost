@@ -66,6 +66,8 @@ export interface SeedPrincipal {
   owner?: string;
   oldToken?: string;
   revoked?: boolean | undefined;
+  /** Not on the instance read: the acceptance interface's own, which a restore leaves out. */
+  absent?: boolean | undefined;
   fineGrained?: { id: number; token: string; name: string } | undefined;
 }
 

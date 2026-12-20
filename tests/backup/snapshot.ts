@@ -152,7 +152,11 @@ export async function snapshot({
   for (const [name, p] of Object.entries(P)) {
     const e: Rec = (s.principals[name] = {});
     if (p.revoked !== true) e.user = await must("/api/v3/user", p.token);
-    e.public = await must(`/api/v3/users/${encodeURIComponent(p.name)}`, admin);
+    if (p.absent !== true)
+      e.public = await must(
+        `/api/v3/users/${encodeURIComponent(p.name)}`,
+        admin,
+      );
     if (p.fineGrained !== undefined)
       e.fineGrainedUser = await must("/api/v3/user", p.fineGrained.token);
   }
