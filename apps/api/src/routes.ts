@@ -281,7 +281,16 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{statuses}, at most 20 of a backup's: put back under the numbers they had. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {restored}; the same again restores 0; 409 when the account has newer statuses of its own.",
+      "{statuses}, at most 20 of a backup's: put back under the numbers they had, by the instance's restore alone (403 for anyone else). After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {restored}; the same again restores 0; 409 when the account has newer statuses of its own.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/settings",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{limits: {caps, jobs, sessions, machineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
   },
   {
     aspect: "admin",
@@ -571,7 +580,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",

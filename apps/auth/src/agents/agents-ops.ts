@@ -1372,6 +1372,11 @@ interface Maker extends Lineage {
   readonly tokenEnd: number | null;
   /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
   readonly stop?: Stop.Mark | undefined;
+  /**
+   * A restore's: it was the owner's already, so the most agents an owner may have, or its plan allows,
+   * doesn't refuse it. Either can have been set below what the owner had. Absent: a new agent.
+   */
+  readonly restored?: true | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1645,7 +1650,10 @@ async function makeOwned(
   const inserted = held === undefined;
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
-    if (AgentsSql.selectLiveCount(context.sql) >= most)
+    if (
+      lineage.restored !== true &&
+      AgentsSql.selectLiveCount(context.sql) >= most
+    )
       throw new HttpError({
         status: 422,
         type: "too_many_agents",
@@ -1665,7 +1673,7 @@ async function makeOwned(
           login +
           " was a retired agent's name: a name isn't given to another agent",
       });
-    PlanOps.requireAgentRoom(context);
+    if (lineage.restored !== true) PlanOps.requireAgentRoom(context);
     if (owner.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the await: the name may have been taken meanwhile.
@@ -2028,6 +2036,7 @@ async function restoreOwned(
       ...lineage,
       tokenId: null,
       tokenEnd: null,
+      restored: true,
       ...(body.stopped === null
         ? {}
         : {

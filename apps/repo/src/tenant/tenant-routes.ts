@@ -962,6 +962,27 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The issue type deleted (an owner of the organization): an issue that carried it carries none. 204.",
   },
+  // settings: what someone set here, for the instance's backup
+  {
+    aspect: "settings",
+    method: "GET",
+    path: "/settings/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "The instance's backup: {issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+    rows: { read: 40, written: 0 },
+  },
+  {
+    aspect: "settings",
+    method: "POST",
+    path: "/settings/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 0,
+    summary:
+      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, and each limit. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
+    rows: { read: 150, written: 150 },
+  },
   // places
   {
     aspect: "places",
@@ -1242,7 +1263,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "POST",
     path: "/statuses/backup",
-    accepts: [service(["api"], "admin")],
+    accepts: [service(["api"], "instance-restore")],
     subrequests: 3,
     summary:
       "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 3): one that isn't here is the ghost, or no repository here, and so is a speaker that isn't this owner or one of its agents; who made an agent is its chain's here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",

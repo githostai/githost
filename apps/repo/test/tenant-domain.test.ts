@@ -246,6 +246,13 @@ const ADMIN: Caller = {
   purpose: "admin",
   for: "person",
 };
+/** The instance's own restore, for the site administrator who started it. */
+const RESTORE: Caller = {
+  kind: "service",
+  iss: "api",
+  purpose: "instance-restore",
+  for: "person",
+};
 
 /**
  * A person's first grant on a repository, the only way one comes: the person (who administers
@@ -1625,6 +1632,104 @@ describe("issue types", () => {
   });
 });
 
+describe("what someone set, in a backup and back", () => {
+  beforeEach(buildWorld);
+  const PATH = "/settings/backup";
+  const at = { createdAt: 5, updatedAt: 6 };
+  const type = (typeId: number, name: string) => ({
+    typeId,
+    name,
+    description: null,
+    color: "red",
+    isEnabled: true,
+    ...at,
+  });
+  const none = { jobs: null, sessions: null, machineMicros: null };
+  /** An organization with nothing in it yet, as a restore has just made one. */
+  const emptied = (home: string) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE repo_counts SET total = 0, public = 0");
+      },
+    );
+
+  it("puts issue types back in place of the ones here, numbers and all, and gives no deleted one's number out again", async () => {
+    const home = tenantName("org");
+    await emptied(home);
+    // Two names swapped, the default Feature deleted, and 5 given once and deleted since.
+    const issueTypes = {
+      last: 5,
+      types: [type(1, "Bug"), type(2, "Task"), type(4, "Epic")],
+    };
+    const limits = { jobs: 30, sessions: 0, machineMicros: 25_000_000 };
+    const saved = { issueTypes, limits };
+    for (const _time of ["first", "again"])
+      expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+    expect(
+      await ok(home, "POST", "/issue-types", as("person"), {
+        name: "Spike",
+        is_enabled: true,
+      }),
+    ).toMatchObject({ typeId: 6 });
+  });
+
+  it("takes the same again once the organization has a repository, as a restore that went on sends it, and nothing else", async () => {
+    const home = tenantName("org");
+    const here = (await ok(home, "GET", PATH, ADMIN)) as {
+      readonly issueTypes: { readonly last: number };
+    };
+    const saved = { ...here, limits: { ...none, jobs: 30 } };
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    const other = await call(home, "POST", PATH, RESTORE, {
+      ...saved,
+      issueTypes: { ...here.issueTypes, last: here.issueTypes.last + 1 },
+    });
+    expect(other.status).toBe(409);
+    await other.text();
+  });
+
+  it("leaves an organization that has a repository its own issue types, and none of it changes", async () => {
+    const home = tenantName("org");
+    const before = await ok(home, "GET", PATH, ADMIN);
+    const refused = await call(home, "POST", PATH, RESTORE, {
+      issueTypes: { last: 9, types: [type(9, "Other")] },
+      limits: { ...none, jobs: 30 },
+    });
+    expect(refused.status).toBe(409);
+    await refused.text();
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(before);
+  });
+
+  it("says a person's has no issue types, takes back its limits, and is the restore's alone to write", async () => {
+    const home = tenantName("person");
+    const saved = { issueTypes: null, limits: { ...none, sessions: 50 } };
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+    for (const who of [ADMIN, as("person"), repoSvc("places")]) {
+      const refused = await call(home, "POST", PATH, who, saved);
+      expect([401, 403]).toContain(refused.status);
+      await refused.text();
+    }
+    for (const bad of [
+      { issueTypes: { last: 1, types: [] }, limits: none },
+      { issueTypes: null, limits: { ...none, jobs: -1 } },
+      { issueTypes: null },
+    ]) {
+      const refused = await call(home, "POST", PATH, RESTORE, bad);
+      expect(refused.status).toBe(422);
+      await refused.text();
+    }
+    const twice = await call(tenantName("org"), "POST", PATH, RESTORE, {
+      issueTypes: { last: 2, types: [type(1, "Bug"), type(2, "bug")] },
+      limits: none,
+    });
+    expect(twice.status).toBe(422);
+    await twice.text();
+  });
+});
+
 describe("membership", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
@@ -2444,6 +2549,20 @@ describe("the instance's repository cap", () => {
     const raised = await reserve();
     expect(raised.status).toBe(200);
     await raised.text();
+    // At its cap again: one it had, which a restore puts back, isn't refused for it, and a new one
+    // still is (githost/githost#197).
+    expect(
+      await ok(t, "POST", "/usage/reserve", repoSvc("admit"), {
+        repoId: REPOS.orgRepo,
+        bytes: 0,
+        use: "push",
+        repo: true,
+        restored: true,
+      }),
+    ).toHaveProperty("reservationId");
+    const past = await reserve();
+    expect(past.status).toBe(422);
+    await past.text();
   });
 });
 
@@ -8080,7 +8199,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       { ...plain, id: 12, at: 120, text: "Testing the pump" },
     ];
     const put = (list: unknown) =>
-      call(home, "POST", "/statuses/backup", ADMIN, { statuses: list });
+      call(home, "POST", "/statuses/backup", RESTORE, { statuses: list });
     const restored = async (list: unknown): Promise<unknown> => {
       const res = await put(list);
       return [res.status, await res.json()];

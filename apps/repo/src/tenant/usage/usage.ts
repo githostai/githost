@@ -50,6 +50,11 @@ interface ReserveBody {
    */
   readonly counted?: boolean | undefined;
   /**
+   * With `repo`, a site administrator makes it, as a restore does: how many the account may have
+   * doesn't refuse it, since that can have been set below what it had. Storage is judged as ever.
+   */
+  readonly restored?: boolean | undefined;
+  /**
    * A create by someone other than the owner (an org's member making a repository in it): the
    * Tenant refuses, 403 `forbidden`, unless they may create here. Absent: the owner's own create.
    */

@@ -1713,6 +1713,9 @@ describe("an account as a backup carries it", () => {
           lastUsedAt: 2,
         },
       ],
+      // What an administrator set for her: no cap, and jobs at once.
+      limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
+      issueTypes: null,
     });
   });
 

@@ -19,6 +19,7 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
 import * as DirectoryNarrow from "./directory/directory-narrow.ts";
@@ -1190,6 +1191,27 @@ async function removeTenantStatusFrom(
   );
 }
 
+/** `GET /settings/backup` (api `admin`): what someone set at this home. */
+async function backupTenantSettings(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<SettingsBackup.Settings> {
+  return (
+    await callTenant(access, ref, "GET", "/settings/backup")
+  ).json<SettingsBackup.Settings>();
+}
+
+/** `POST /settings/backup` (api `instance-restore`): a backup's put back here. */
+async function restoreTenantSettings(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: unknown,
+): Promise<SettingsBackup.Settings> {
+  return (
+    await callTenant(access, ref, "POST", "/settings/backup", body)
+  ).json<SettingsBackup.Settings>();
+}
+
 /** `GET /statuses/backup` (api `admin`): a page of every status at this home, whole. */
 async function backupTenantStatuses(
   access: Tenant.DomainAccess,
@@ -1201,7 +1223,7 @@ async function backupTenantStatuses(
   ).json<StatusBackup.SavedPage>();
 }
 
-/** `POST /statuses/backup` (api `admin`): a page of a backup's put back here. */
+/** `POST /statuses/backup` (api `instance-restore`): a page of a backup's put back here. */
 async function restoreTenantStatuses(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -2155,6 +2177,8 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  backupTenantSettings as backupSettings,
+  restoreTenantSettings as restoreSettings,
   backupTenantStatuses as backupStatuses,
   restoreTenantStatuses as restoreStatuses,
   removeTenantStatus as removeStatus,

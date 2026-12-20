@@ -71,6 +71,7 @@ import {
   keyUseSeal,
   update,
   type FakeWorld,
+  instanceExportSeal,
 } from "./fakes.ts";
 import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
@@ -1879,12 +1880,6 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
       undefined,
     ],
     [
-      "POST",
-      "/api/admin/accounts/:login/statuses",
-      "/api/admin/accounts/mona/statuses",
-      { statuses: [] },
-    ],
-    [
       "GET",
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
@@ -1900,6 +1895,49 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     const w = fakeWorld();
     await call(w, method, path, {
       auth: "Bearer " + w.accounts.admin.token,
+      body,
+    });
+    return w;
+  },
+}));
+
+/** What the instance's restore alone may write, asked as it asks: anyone else is refused before the calls these count. */
+const RESTORE_CASES: readonly Case[] = (
+  [
+    ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
+    [
+      "/accounts/:login/settings",
+      "/accounts/mona/settings",
+      {
+        limits: {
+          caps: { agents: 900 },
+          jobs: null,
+          sessions: null,
+          machineMicros: null,
+        },
+        issueTypes: null,
+      },
+    ],
+  ] as const
+).map(([route, path, body]): Case => ({
+  method: "POST",
+  route: "/api/admin" + route,
+  name: "the instance's restore",
+  // auth confirmed the administrator as it made the restore's seal, so that call isn't made again.
+  exact: false,
+  async run() {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    await call(w, "POST", "/api/admin" + path, {
+      auth: "Bearer " + seal,
       body,
     });
     return w;
@@ -2301,6 +2339,7 @@ const TUNNEL_CASES: readonly Case[] = (
 
 const CASES: readonly Case[] = [
   ...ORG_PEOPLE_CASES,
+  ...RESTORE_CASES,
   ...TUNNEL_CASES,
   ...PROJECTS.map(([method, route, path, body]): Case => ({
     method,
@@ -5759,6 +5798,7 @@ describe("each route's subrequest bound", () => {
       // The caller's, auth's site-admin, the directory, the Tenant.
       "GET /api/admin/accounts/:login/statuses": 6,
       "POST /api/admin/accounts/:login/statuses": 6,
+      "POST /api/admin/accounts/:login/settings": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
       "PUT /api/admin/accounts/:name": 6,
       "POST /api/admin/pitr": 9,

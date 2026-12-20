@@ -45,6 +45,12 @@ void test("the administrator who starts a restore keeps their id and site role",
   const dir = mkdtempSync(join(tmpdir(), "restore-accounts-"));
   try {
     const file = join(dir, "accounts.jsonl");
+    const limits = {
+      caps: { agents: 900 },
+      jobs: null,
+      sessions: null,
+      machineMicros: null,
+    };
     const lines = [
       {
         format: 3,
@@ -65,14 +71,23 @@ void test("the administrator who starts a restore keeps their id and site role",
         plan: { plan: "free" },
         rateLimit: 1,
         identities: [{ provider: "github", issuer: "x", subject: "1" }],
+        limits,
       },
-      { login: "bob", type: "User", siteAdmin: true, revoked: true },
+      { login: "bob", type: "User", siteAdmin: true, revoked: true, limits },
+      { login: "bob/scout", type: "Bot", owner: "bob", stopped: null },
     ];
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
     const { c, calls } = recording();
     const out = await restoreAccounts(c, file);
     assert.deepEqual(out.existing, [STARTER]);
-    assert.deepEqual(out.made, ["bob"]);
+    assert.deepEqual(out.made, ["bob", "bob/scout"]);
+    assert.deepEqual(out.failed, []);
+    // The limits before the agents are made, which they count against (#197).
+    const set = calls.indexOf(
+      `POST /api/admin/accounts/bob/settings ${JSON.stringify({ limits, issueTypes: null })}`,
+    );
+    const scout = calls.findIndex((l) => l.includes("bob%2Fscout"));
+    assert.ok(set !== -1 && set < scout, calls.join("\n"));
     const aboutStarter = calls.filter((l) => l.includes(STARTER));
     // One call names them: the create, refused as taken. No token revoked, no identity, no plan.
     assert.equal(aboutStarter.length, 1, aboutStarter.join("\n"));

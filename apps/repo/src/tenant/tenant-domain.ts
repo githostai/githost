@@ -129,6 +129,7 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as SettingsBackupOps from "./settings/settings-backup-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time/machine-time-sql.ts";
@@ -485,6 +486,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("counted must be a boolean");
   if (body.creator !== undefined && !isInt(body.creator))
     return contract("creator must be an id");
+  if (body.restored !== undefined && typeof body.restored !== "boolean")
+    return contract("restored must be a boolean");
   return {
     repoId: body.repoId,
     bytes: body.bytes,
@@ -492,6 +495,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     repo: body.repo,
     deletes: body.deletes,
     counted: body.counted,
+    restored: body.restored,
     creator: body.creator,
     agent: body.agent === undefined ? undefined : makingAgentOf(body.agent),
   };
@@ -849,6 +853,15 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "settings":
+        return json(
+          key === "GET /settings/backup"
+            ? SettingsBackupOps.read(context)
+            : SettingsBackupOps.restore(
+                access,
+                SettingsBackupOps.parse(await readObject(request)),
+              ),
+        );
       case "projects":
         if (key === "POST /projects/standing")
           return json(

@@ -3151,6 +3151,11 @@ const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
 };
+/** What someone set at an account's home, as its Tenant answers a backup. */
+export const SETTINGS = {
+  issueTypes: null,
+  limits: { jobs: 40, sessions: null, machineMicros: null },
+};
 /** What a payer's cloud machines cost, as its Tenant answers it. */
 const MACHINES_STATE: MachineTime.State = {
   period: "2026-12",
@@ -5675,21 +5680,27 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             sent,
             async (s) =>
               options.tenant?.(s) ??
-              (s.path === "/places"
-                ? { status: 200, body: PLACES_STATE }
-                : s.path === "/usage/machines"
-                  ? { status: 200, body: MACHINES_STATE }
-                  : s.path === "/reach/roles"
-                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                    : s.path.startsWith("/reach/mentioned?")
-                      ? await fakeTenantMentioned(
-                          s,
-                          options.reach ?? REACH_DEFAULT,
-                        )
-                      : ((options.orgReads === true
-                          ? await fakeOrgReach(s)
-                          : undefined) ??
-                        (await fakeTenant(s, grantFailures, options.granted)))),
+              (s.path === "/settings/backup"
+                ? { status: 200, body: SETTINGS }
+                : s.path === "/places"
+                  ? { status: 200, body: PLACES_STATE }
+                  : s.path === "/usage/machines"
+                    ? { status: 200, body: MACHINES_STATE }
+                    : s.path === "/reach/roles"
+                      ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                      : s.path.startsWith("/reach/mentioned?")
+                        ? await fakeTenantMentioned(
+                            s,
+                            options.reach ?? REACH_DEFAULT,
+                          )
+                        : ((options.orgReads === true
+                            ? await fakeOrgReach(s)
+                            : undefined) ??
+                          (await fakeTenant(
+                            s,
+                            grantFailures,
+                            options.granted,
+                          )))),
           ),
       },
       RepoDomain: {

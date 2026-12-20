@@ -181,6 +181,12 @@ interface Account {
    * Absent: a backup from before stops were carried, which can't say.
    */
   stopped?: unknown;
+  /**
+   * What someone set for a person or an organization (#197): the limits a site administrator did, and
+   * an organization's issue types. Absent: an agent, or a backup from before they were carried.
+   */
+  limits?: unknown;
+  issueTypes?: unknown;
   plan?: { plan: string } | null;
   members?: Member[];
   teams?: Team[];
@@ -1807,6 +1813,20 @@ export async function restoreAccounts(
               },
             );
       if (ok !== null) fresh.add(a.login);
+      // At once: its agents, then its repositories, are counted against its limits, and its issues
+      // name its types by number (#197).
+      if (ok !== null && a.limits !== undefined)
+        await step(a, "limits and issue types", () =>
+          c.req(
+            "POST",
+            `/api/admin/accounts/${encodeURIComponent(a.login)}/settings`,
+            {
+              body: { limits: a.limits, issueTypes: a.issueTypes ?? null },
+              ok: [204],
+              again: true,
+            },
+          ),
+        );
       // A backup from before stops were kept can't say whether one stood (#197): said, not guessed.
       if (ok !== null && a.type === "Bot" && !("stopped" in a))
         failed.push({
@@ -1828,6 +1848,18 @@ export async function restoreAccounts(
           grant: a.grant,
           chosen: a.chosen ?? null,
         });
+    });
+  // A backup from before these were kept (#197): said once, for the whole of it.
+  if (
+    order.some(
+      (a) => a.type !== "Bot" && fresh.has(a.login) && a.limits === undefined,
+    )
+  )
+    failed.push({
+      login: "(every account)",
+      step: "limits and issue types",
+      error:
+        "this backup is from before they were kept: each organization starts with githost's own issue types, which its issues then carry by number, and each account with the default limits",
     });
   const agents = new Set(
     all.filter((a) => a.type === "Bot").map((a) => a.login.toLowerCase()),

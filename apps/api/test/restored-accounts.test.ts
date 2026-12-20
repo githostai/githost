@@ -372,3 +372,86 @@ describe("PUT /api/admin/accounts/:name", () => {
     expect(r.status).toBe(405);
   });
 });
+
+describe("POST /api/admin/accounts/:login/settings", () => {
+  const limits = {
+    caps: { agents: 2_000 },
+    jobs: 40,
+    sessions: null,
+    machineMicros: null,
+  };
+  const issueTypes = { last: 3, types: [] };
+  const running = () =>
+    fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+  const restore = () =>
+    instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+
+  it("puts back an account's caps at its Account, and the rest at its Tenant, for the restore", async () => {
+    const w = running();
+    const r = await call(w, "POST", PATH + "acceptance/settings", {
+      auth: "Bearer " + (await restore()),
+      body: { limits, issueTypes },
+    });
+    expect(r.status).toBe(204);
+    const sent = w.sent.filter((s) => s.to === "account" || s.to === "tenant");
+    expect(sent.map((s) => [s.to, s.method, s.path, s.body])).toEqual([
+      [
+        "account",
+        "PUT",
+        "/caps",
+        { caps: limits.caps, reason: "Restored from a backup" },
+      ],
+      [
+        "tenant",
+        "POST",
+        "/settings/backup",
+        {
+          issueTypes,
+          limits: { jobs: 40, sessions: null, machineMicros: null },
+        },
+      ],
+    ]);
+    const tenant = sent[1];
+    if (tenant === undefined) throw new Error("no call to the Tenant");
+    expect(await claimAt(tenant, "repo")).toEqual({
+      iss: "api",
+      purpose: "instance-restore",
+      acting: "for",
+    });
+  });
+
+  it("asks the Account nothing when no cap was set, and refuses an agent's", async () => {
+    const w = running();
+    const auth = "Bearer " + (await restore());
+    const body = { limits: { ...limits, caps: {} }, issueTypes: null };
+    expect(
+      (await call(w, "POST", PATH + "mona/settings", { auth, body })).status,
+    ).toBe(204);
+    expect(w.sent.some((s) => s.path === "/caps")).toBe(false);
+    expect(
+      (await call(w, "POST", PATH + "mona%2Fscout/settings", { auth, body }))
+        .status,
+    ).toBe(422);
+  });
+
+  it("is the restore's alone, as the statuses' is: an administrator's own token is refused", async () => {
+    const w = running();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const [path, body] of [
+      ["mona/settings", { limits, issueTypes: null }],
+      ["mona/statuses", { statuses: [] }],
+    ] as const) {
+      const r = await call(w, "POST", PATH + path, { auth, body });
+      expect([path, r.status]).toEqual([path, 403]);
+    }
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(false);
+  });
+});

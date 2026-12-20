@@ -91,6 +91,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
     "PUT",
     new RegExp("^/api/admin/accounts/" + NAME + "/agents/" + NAME + "/all$"),
   ],
+  // Its limits and, an organization's, issue types (admin-settings.ts), as it's made.
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/settings$")],
   // The instance's name, its join policy and invitations.
   ["PUT", /^\/api\/admin\/instance$/],
   ["PUT", /^\/api\/admin\/signin$/],

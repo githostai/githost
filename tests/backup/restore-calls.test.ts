@@ -31,6 +31,7 @@ void test("every request restoreAll and restore-run.ts make is a restore's", () 
     ["POST", "/api/admin/accounts/ada/identities"],
     ["PUT", "/api/admin/accounts/acme%2Fbot/grant"],
     ["PUT", "/api/admin/accounts/acme/agents/acme%2Fbot/all"],
+    ["POST", "/api/admin/accounts/acme/settings"],
     ["PUT", "/api/admin/instance"],
     ["PUT", "/api/admin/signin"],
     ["POST", "/api/admin/signin/invites"],
