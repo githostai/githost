@@ -5,8 +5,10 @@
 //
 // Two things stay. When the agent's work last ended or began again (agent_grants ended_at and
 // resumed_at) only moves later, so nothing from before an end comes back with it. And what this
-// Tenant itself took away as it retired (its place among members and teams, the repositories it
-// made) isn't the account's to give back: a person does.
+// Tenant itself took away as it retired (its place among members and teams, its access to the
+// owner's repositories, the repositories it made) isn't the account's to give back: a person does.
+// A page of that access still queued takes no more of it (AccessSetOps.retiredStep). One that was
+// only revoked kept its rows, and has them again with its grant.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectorySql from "../directory/directory-sql.ts";

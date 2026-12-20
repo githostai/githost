@@ -1427,8 +1427,12 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
   );
 }
 
-/** `reach/retired`: the next page of them. */
+/**
+ * `reach/retired`: the next page of them. None where its account was recovered since to before it
+ * retired (RecoveredOps.startedOver): the rows it has now are its own, and may have been given since.
+ */
 function retiredStep(context: Tenant.Context, m: RetiredMessage): void {
+  if (DirectorySql.selectRetiredAt(context.sql, m.accountId) === null) return;
   retirePage(context, m, CASCADE_PAGE);
 }
 

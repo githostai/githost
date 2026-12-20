@@ -779,6 +779,132 @@ describe("an organization's agent's grant, heard before its turn", () => {
   });
 });
 
+describe("an organization's agent whose account is recovered", () => {
+  /** Its stream from the start, as it says what it is now: `version` is past the one held. */
+  const startOver = async (
+    id: number,
+    version: number,
+    grant: Reach.AgentGrant,
+    epoch = 1_000,
+  ): Promise<void> => {
+    await ok(
+      await service("auth", "replication"),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "account", id, epoch },
+        events: [
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: id,
+            login: "octo-org/a" + String(id),
+            kind: "Bot",
+            ownerId: ORG,
+            name: "an agent",
+          },
+          {
+            type: "account/chain",
+            seq: 2,
+            at: 0,
+            accountId: id,
+            chain: [...(CHAINS.get(id) ?? [])],
+          },
+          {
+            type: "account/grant",
+            seq: 3,
+            at: 0,
+            accountId: id,
+            version,
+            grant,
+            stopped: null,
+          },
+        ],
+      },
+    );
+  };
+  const reached = (id: number): Promise<unknown[]> =>
+    rows(
+      "SELECT repo_id AS repoId, role FROM access WHERE account_id = " +
+        String(id) +
+        " ORDER BY repo_id",
+    );
+
+  it("has what a newer grant heard before its turn left standing, and no more than it's given now", async () => {
+    await made(MAKER, grantOf([R1, R2]));
+    // Its stream stuck at 4, with one that narrows it at 5.
+    await ok(
+      await service("auth", "replication"),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "account", id: MAKER },
+        events: [
+          { type: "account/newer", seq: 4, at: 0 },
+          {
+            type: "account/grant",
+            seq: 5,
+            at: 0,
+            accountId: MAKER,
+            version: 5,
+            grant: grantOf([R3], "read"),
+            stopped: null,
+          },
+        ],
+      },
+    );
+    expect(
+      await rows("SELECT 1 FROM agent_grants WHERE in_turn IS NOT NULL"),
+    ).toHaveLength(1);
+    await startOver(MAKER, 6, grantOf([R1, R2]));
+    await drain();
+    expect(await reached(MAKER)).toEqual([
+      { repoId: R1, role: "write" },
+      { repoId: R2, role: "write" },
+    ]);
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(await role(MAKER, R3)).toBe(null);
+    expect(
+      await rows("SELECT 1 FROM agent_grants WHERE in_turn IS NOT NULL"),
+    ).toEqual([]);
+  });
+
+  it("has again what a narrower grant took from it since", async () => {
+    await made(MAKER, grantOf([R1, R2]));
+    await granted(MAKER, grantOf([R2], "read"));
+    await drain();
+    expect(await role(MAKER, R1)).toBe(null);
+    await startOver(MAKER, 5, grantOf([R1, R2]));
+    await drain();
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(await role(MAKER, R2)).toBe("write");
+  });
+
+  it("from before it retired, keeps what a person gives it again", async () => {
+    await made(MAKER, grantOf("all"));
+    // More than the few that go as the news of its retirement arrives.
+    const many = Array.from({ length: 9 }, (_, i) => 7600 + i);
+    for (const repoId of many)
+      await put(
+        `INSERT INTO access (repo_id, account_id, role) VALUES (${String(repoId)}, ${String(MAKER)}, 'write')`,
+      );
+    await deliver({ kind: "account", id: MAKER }, [
+      { type: "account/retired", seq: 4, at: 5, accountId: MAKER },
+    ]);
+    expect(
+      await rows("SELECT 1 FROM actor_queue WHERE type = 'reach/retired'"),
+    ).toHaveLength(1);
+    await startOver(MAKER, 5, grantOf("all"));
+    await give(MAKER, R1, "write");
+    const before = await reached(MAKER);
+    expect(before).toContainEqual({ repoId: R1, role: "write" });
+    await drain();
+    expect(await reached(MAKER)).toEqual(before);
+    expect(await role(MAKER, R1)).toBe("write");
+  });
+});
+
 describe("an organization's agent's grant, cleared or first set", () => {
   const base = async (to: Reach.Role | null): Promise<unknown> =>
     ok(await owner(), "PUT", "/reach/base", { base: to });
