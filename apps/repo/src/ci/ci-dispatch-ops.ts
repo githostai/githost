@@ -49,8 +49,9 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
  * Dispatches planned per step. Each is a Tenant admission, an engine read of its workflow files, a
  * pull's GitHub body named (eventBodyOf) and a planning call; for a fork's pull, whether its author
  * writes here, the loan of its head's packs and whom its held run tells, and for any other, the
- * default branch's files to compare its own with (ownFiles); with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room for a
- * webhook's send beside them; a full batch arms the next step at once.
+ * default branch's files to compare its own with (ownFiles) and, where a file names `vars`, the
+ * organization's; with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room
+ * for a webhook's send beside them; a full batch arms the next step at once.
  */
 const DISPATCH_BATCH = 2;
 /**
@@ -230,6 +231,12 @@ function forkAuthorOf(
   return ActsSql.select(sql, PullsSql.selectAct(sql, pr.number));
 }
 
+/** A fork's pull: its runs get no secret, and no variable of the organization's, approved or not. */
+const fromFork = (
+  body: Dispatch.Body,
+): body is Dispatch.Body & { readonly pr: NonNullable<Dispatch.Body["pr"]> } =>
+  body.pr?.fork === true && !isTarget(body);
+
 /** Which of a commit's workflow files run as the repository's own, with its secrets. */
 interface Own {
   readonly paths: ReadonlySet<string>;
@@ -269,7 +276,7 @@ interface Judged {
 
 function judgedBy(context: Repo.Context, body: Dispatch.Body): Judged | null {
   const { sql, entity } = context;
-  if (body.pr?.fork === true && !isTarget(body)) return null;
+  if (fromFork(body)) return null;
   const tip = RefsSql.select(sql, "refs/heads/" + entity.defaultBranch)?.oid;
   const act = broughtBy(sql, body);
   const scopes = Acts.pathScopesOf(act);
@@ -346,7 +353,7 @@ function noSecretsWhy(
   own: Own,
   run: Pick<Ci.RunVal, "approved"> | undefined,
 ): string | null {
-  if (body.pr?.fork === true && !isTarget(body))
+  if (fromFork(body))
     return "Pull request #" + String(body.pr.number) + " comes from a fork";
   if (run !== undefined && run.approved !== null)
     return "This run needed approval to start";
@@ -528,10 +535,10 @@ function armDispatch(sql: Repo.Context["sql"], due: number): void {
  * One ci/dispatch step: plan what's due, at most DISPATCH_BATCH, and arm the next. Subrequests: one
  * directory read for the logins, then each dispatch's own (planOne).
  *
- * A dispatch with more than STEP_JOBS jobs takes several steps, and the ones after it wait: a newer
- * push's run registered before an older one's would be taken for the older in their concurrency group,
- * and cancelled. That order isn't a promise: a dispatch that couldn't be planned is tried again later,
- * and newer ones go ahead of it meanwhile, so that one that keeps failing holds up no other.
+ * A dispatch with more than STEP_JOBS jobs takes several steps, and the ones after it wait. That order
+ * isn't a promise: a dispatch that couldn't be planned is tried again later, and newer ones go ahead of
+ * it meanwhile, so that one that keeps failing holds up no other. Its run gives way to a newer one's in
+ * their concurrency group then (CiConcurrencyOps.acquireRun).
  */
 async function sendDue(context: Repo.Context, now: number): Promise<void> {
   const { sql, ports, storage } = context;
@@ -661,11 +668,11 @@ async function eventBodyOf(
 }
 
 /**
- * Plan one dispatch and register its runs. Subrequests, at most six: the Tenant's admission, for a
- * fork's pull whether its author writes here and the loan of its head's packs, the engine's read of
- * the workflow files, for any other the default branch's (ownFiles), a pull's or release's GitHub body named
- * (eventBodyOf), and the planner. A throw is tried
- * again later.
+ * Plan one dispatch and register its runs. Subrequests, at most seven: the Tenant's admission, the
+ * engine's read of the workflow files, a pull's or release's GitHub body named (eventBodyOf) and the
+ * planner; for a fork's pull, whether its author writes here, the loan of its head's packs and whom its
+ * held run tells; for any other, the default branch's files (ownFiles) and, when a file names `vars`, the
+ * organization's variables (orgVarsFor). A throw is tried again later.
  */
 async function planOne(
   access: Repo.ContextAccess,
@@ -714,10 +721,16 @@ async function planOne(
   );
   const own = await ownFiles(context, asks, admitted.ok ? asked : [], changed);
   let runs: readonly Plan.Run[];
+  let orgVars: Plans.Run["orgVars"] = {};
   let others: Plan.Started["others"] = [];
   if (truncated) runs = [cantRun(WORKFLOWS_DIR, TOO_BIG)];
   else if (asked.length === 0) runs = [];
   else {
+    if (
+      !fromFork(d.body) &&
+      asked.some((f) => CiSecretsOps.namesVars(f.content))
+    )
+      orgVars = await CiSecretsOps.orgVarsFor(context);
     const payload = d.body.payload ?? (await eventBodyOf(context, d));
     const answer = await ports.planner.start({
       files: asked,
@@ -733,7 +746,7 @@ async function planOne(
         mergeGroup: d.body.mergeGroup,
         inputs: d.body.inputs,
         payload: payload as Plan.Event["payload"],
-        vars: CiSecretsOps.varsOf(context),
+        vars: CiSecretsOps.varsOf(context, orgVars),
         runAttempt: attemptOf(sql, repoId, d.body),
         serverUrl: context.env.PUBLIC_ORIGIN.replace(/\/+$/, ""),
         defaultBranch: context.entity.defaultBranch,
@@ -825,6 +838,7 @@ async function planOne(
         d,
         r,
         sources.get(r.path) ?? "",
+        orgVars,
         own,
         { forkWaits, approvers },
         at,
@@ -928,6 +942,7 @@ function registerRun(
   d: Dispatch.Val,
   answer: Plan.Run,
   source: string,
+  orgVars: Plans.Run["orgVars"],
   own: Own,
   approval: {
     readonly forkWaits: boolean;
@@ -1021,13 +1036,7 @@ function registerRun(
   const place =
     group === undefined || group.group.trim() === ""
       ? "running"
-      : CiConcurrencyOps.acquire(
-          access,
-          { kind: "run", id: runId },
-          runId,
-          group,
-          now,
-        );
+      : CiConcurrencyOps.acquireRun(access, d, runId, group, now);
   CiPlansSql.putRun(sql, {
     runId,
     attempt,
@@ -1035,6 +1044,7 @@ function registerRun(
     source,
     github: isRecord(planned.github) ? planned.github : {},
     inputs: planned.inputs,
+    orgVars: CiSecretsOps.namesVars(source) ? orgVars : {},
     // The branch a job's checkout stays on: a tag's, or a pull's, is checked out detached.
     branch:
       d.body.pr === undefined || isTarget(d.body) ? branchOf(d.body.ref) : null,
@@ -1073,7 +1083,9 @@ function registerRun(
       now,
     );
   }
-  CiPlansSql.armStep(sql, runId, now);
+  if (typeof place === "object" && group !== undefined) {
+    CiConcurrencyOps.giveWay(access, runId, group, place, now);
+  } else CiPlansSql.armStep(sql, runId, now);
   return true;
 }
 

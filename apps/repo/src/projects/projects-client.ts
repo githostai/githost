@@ -218,6 +218,7 @@ async function listItems(
   });
   if (q.after !== undefined) params.set("after", q.after);
   if (q.texts) params.set("texts", "1");
+  if (q.whole) params.set("whole", "1");
   return (
     await callProject(access, projectId, "GET", "/items?" + params.toString())
   ).json<Projects.FramedItems>();
@@ -273,13 +274,52 @@ async function contains(
 }
 
 /** GET /archive: the archived items, the latest archived first, by words of their titles. */
-async function listArchive(
+function listArchive(
   access: Projects.ProjectAccess,
   projectId: number,
   q: {
     readonly query: string;
     readonly first: number;
     readonly after: string | undefined;
+    readonly whole: boolean;
+  },
+): Promise<Projects.FramedArchive> {
+  return q.whole
+    ? checking(q.after ?? null, (after) =>
+        archivePage(access, projectId, { ...q, after: after ?? undefined }),
+      )
+    : archivePage(access, projectId, q);
+}
+
+/** The most calls one `checking` read makes. */
+const CHECKING_CALLS = 3;
+
+/**
+ * A `whole` read that may answer it's still checking the items' owners (FramedItems.unasked): asked
+ * on from its cursor, CHECKING_CALLS at most, so a Project of ten owners or fewer answers at once.
+ */
+async function checking<T extends Projects.FramedItems>(
+  after: string | null,
+  read: (after: string | null) => Promise<T>,
+): Promise<T> {
+  let got = await read(after);
+  for (
+    let calls = 1;
+    calls < CHECKING_CALLS && got.unasked && got.page.after !== null;
+    calls++
+  )
+    got = await read(got.page.after);
+  return got;
+}
+
+async function archivePage(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  q: {
+    readonly query: string;
+    readonly first: number;
+    readonly after: string | undefined;
+    readonly whole: boolean;
   },
 ): Promise<Projects.FramedArchive> {
   const params = new URLSearchParams({
@@ -287,6 +327,7 @@ async function listArchive(
     first: String(q.first),
   });
   if (q.after !== undefined) params.set("after", q.after);
+  if (q.whole) params.set("whole", "1");
   return (
     await callProject(access, projectId, "GET", "/archive?" + params.toString())
   ).json<Projects.FramedArchive>();
@@ -860,7 +901,20 @@ async function roadmapOf(
 }
 
 /** GitHub's view items (GET /views/:n/items): a page. */
-async function viewItems(
+function viewItems(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+  q: Projects.ViewItemsQuery,
+): Promise<Projects.FramedViewItems> {
+  return q.whole
+    ? checking(q.after, (after) =>
+        viewItemsPage(access, projectId, number, { ...q, after }),
+      )
+    : viewItemsPage(access, projectId, number, q);
+}
+
+async function viewItemsPage(
   access: Projects.ProjectAccess,
   projectId: number,
   number: number,
@@ -869,6 +923,7 @@ async function viewItems(
   const p = new URLSearchParams({ first: String(q.first) });
   if (q.after !== null) p.set("after", q.after);
   if (q.texts) p.set("texts", "1");
+  if (q.whole) p.set("whole", "1");
   return (
     await callProject(
       access,

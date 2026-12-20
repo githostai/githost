@@ -205,7 +205,7 @@ async function answer(
   const { context } = access;
   const codeHash = await Credential.hash(body.code);
   const secretHash = await Credential.hash(body.secret);
-  const { login } = RunnerOps.requireLiveOwner(context);
+  const { login, type } = RunnerOps.requireLiveOwner(context);
   const words = pickWords();
   const row = JoinSql.answer(context.sql, codeHash, {
     secretHash,
@@ -221,6 +221,7 @@ async function answer(
   return {
     join: row.id,
     account: login,
+    accountType: type === "Organization" ? "Organization" : "User",
     words: words.split(" "),
     expiresIn: Math.floor((row.expiresAt - now) / 1000),
   };

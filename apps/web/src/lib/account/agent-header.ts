@@ -54,7 +54,10 @@ export interface AgentHead {
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
+  /** Fund… is offered: they add money to it, or, an agent, give it some of the budget they spend from. */
   readonly canFund: boolean;
+  /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
+  readonly fundsFromOwn: boolean;
   readonly halted: boolean;
   readonly revoked: boolean;
   readonly retired: boolean;
@@ -164,7 +167,8 @@ export function headerOf(
     labels: a.siteAdmin ? [{ text: "administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
-    canFund: acts && may.fund,
+    canFund: acts && (may.fund || may.give),
+    fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
     revoked: a.revoked,
     retired,

@@ -28,8 +28,8 @@ const { id, color } = Astro.props;
 </fieldset>
 <style>
   .fc { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .fc legend { padding: 0; margin-bottom: var(--space-1); font-size: var(--text-sm); font-weight: var(--fw-medium); }
-  .fc-row { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .fc legend { padding: 0; margin-bottom: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .fc-row { display: flex; flex-wrap: wrap; gap: var(--space-pair); }
   .fc label { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid transparent; border-radius: var(--radius-control); cursor: pointer; }
   .fc label:hover { background: var(--bg-hover); }
   .fc label:has(:checked) { border-color: var(--border-control); background: var(--bg-selected); }

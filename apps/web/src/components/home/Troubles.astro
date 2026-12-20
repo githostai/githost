@@ -94,20 +94,20 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
   {more > 0 && <p class="hint ink-links">And {more} more, on <a href="/agents">Agents</a>.</p>}
 </section>
 <style>
-  .tr { display: flex; flex-direction: column; gap: var(--space-3); }
-  .tr-one { display: flex; gap: var(--space-3); padding: var(--space-4) var(--card-pad); min-width: 0; }
+  .tr { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .tr-one { display: flex; gap: var(--space-parts); padding: var(--pad-sheet); min-width: 0; }
   .tr-one + .tr-one { border-top: 1px solid var(--border-muted); }
   .tr-tile { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-control); background: var(--bg-danger-subtle); color: var(--fg-danger); }
   .tr-tile.quiet { background: var(--bg-neutral); color: var(--fg-muted); }
-  .tr-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .tr-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .tr-main h3 { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; }
   .tr-main p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .tr-why::first-letter { text-transform: uppercase; }
   .tr-main .tr-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
   .tr-said a { font-weight: var(--fw-medium); }
-  .tr-main .tr-act { margin-top: var(--space-2); }
-  .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-1); }
-  .tr-more > .tr-list { margin-top: var(--space-2); }
+  .tr-main .tr-act { margin-top: var(--space-inline); }
+  .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
+  .tr-more > .tr-list { margin-top: var(--space-inline); }
   @media (min-width: 64rem) {
     .tr-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .tr-list.n1 { grid-template-columns: minmax(0, 1fr); }
