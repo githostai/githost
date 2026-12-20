@@ -3,6 +3,7 @@
 -- members are its Tenant's: the standing call answers which of these teams the caller is in
 -- (projects-ops.ts roleOf). A team that's deleted leaves its row here granting nothing, since a team
 -- id is never given out again, and the access page lists only the organization's teams that exist.
+-- Such rows stay among the Project's at most MAX_TEAM_COLLABORATORS: nothing here grows with teams.
 CREATE TABLE team_collaborators (
   team_id INTEGER PRIMARY KEY,
   role TEXT NOT NULL CHECK (role IN ('read', 'write', 'admin')),

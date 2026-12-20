@@ -2,7 +2,8 @@
 -- changes them (projects-ops.ts updateTeamCollaborators), so a team's page lists its Projects in one
 -- read. The Project holds the grant and judges access by its own copy; this one only lists. Team ids
 -- are the organization's own, so the key carries the owner. A deleted team's rows list nothing,
--- since its page is gone, and a deleted Project's go with it (releaseProject).
+-- since its page is gone, and stay among each Project's at most 100; a deleted Project's go with it
+-- (releaseProject).
 CREATE TABLE project_teams (
   owner_id INTEGER NOT NULL,
   team_id INTEGER NOT NULL,
