@@ -695,6 +695,22 @@ function parseEvent(v: unknown): StreamEvent | null {
         text: v.text.slice(0, SEARCH_TEXT),
       };
     }
+    case "review/people":
+      return isInt(v.repoId) &&
+        isInt(v.number) &&
+        isIds(v.mentioned) &&
+        v.mentioned.length <= Ingest.MAX_PEOPLE &&
+        isIds(v.commenters) &&
+        v.commenters.length <= Ingest.MAX_PEOPLE
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            number: v.number,
+            mentioned: v.mentioned,
+            commenters: v.commenters,
+          }
+        : null;
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
         ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
@@ -813,6 +829,7 @@ function applyEvent(
     case "repo/tags-replaced":
     case "feed/event":
     case "feed/reworded":
+    case "review/people":
     case "review/removed":
     case "wiki/page":
     case "wiki/page-removed":
@@ -1166,6 +1183,9 @@ function applyEvent(
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
       RetentionOps.written(context, Date.now());
       return true;
+    case "review/people":
+      ReviewsSql.keptPeople(sql, e.repoId, e.number, e.mentioned, e.commenters);
+      return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
       WaitingOps.closed(context, e.repoId, e.number);
@@ -1267,6 +1287,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "feed/event",
   "feed/reworded",
   "review/upsert",
+  "review/people",
   "review/removed",
   "wiki/page",
   "wiki/page-removed",

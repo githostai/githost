@@ -25,7 +25,11 @@ const INTERNAL = {
   sqlite_sequence: "SQLite's own: the last id of each AUTOINCREMENT table",
 } as const;
 
-/** The audit log's tables (lib's audit.ts), in the Tenant and the Project alike. */
+/**
+ * The audit log's tables (lib's audit.ts), in the Tenant and the Project alike. Whoever exports
+ * `audit_log` must move its ids too: a restore writes entries of its own before the export's rows are
+ * in, and a row put in under the same id would replace one.
+ */
 const AUDIT = {
   missing: {
     audit_log:

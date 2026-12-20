@@ -116,7 +116,12 @@ interface RestoreStatus {
   readonly failed: readonly RestoreFailure[];
   /** Repositories the backup had public, back whole: each made public again by name, once looked at. */
   readonly wasPublic: readonly string[];
+  /** Who could join by the backup's policy, when that was more than people invited, whom a restore leaves it at. */
+  readonly joinWas: JoinWas | null;
 }
+
+/** A join policy wider than by invitation: anyone, or anyone with an email at a listed domain. */
+type JoinWas = "open" | "domains";
 
 /** An administrator's start (POST /api/admin/restore). */
 interface RestoreStartBody {
@@ -172,6 +177,7 @@ interface RestoreProgressBody {
   /** Failures to add. */
   readonly failed?: readonly RestoreFailure[] | undefined;
   readonly wasPublic?: readonly string[] | undefined;
+  readonly joinWas?: JoinWas | undefined;
   /** The run's end, as the Container sees it: whether all came back, and a sentence. */
   readonly ended?: { readonly ok: boolean; readonly why: string } | undefined;
 }
@@ -265,7 +271,17 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
   const out: {
     -readonly [K in keyof RestoreProgressBody]: RestoreProgressBody[K];
   } = {};
-  const { step, counts, repos, made, later, failed, wasPublic, ended } = v;
+  const {
+    step,
+    counts,
+    repos,
+    made,
+    later,
+    failed,
+    wasPublic,
+    joinWas,
+    ended,
+  } = v;
   if (step !== undefined) {
     if (!isStep(step)) return undefined;
     out.step = step;
@@ -329,6 +345,10 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
     if (!isNames(wasPublic)) return undefined;
     out.wasPublic = wasPublic;
   }
+  if (joinWas !== undefined) {
+    if (joinWas !== "open" && joinWas !== "domains") return undefined;
+    out.joinWas = joinWas;
+  }
   if (ended !== undefined) {
     if (
       !isRecord(ended) ||
@@ -358,6 +378,7 @@ function parseStart(v: unknown): RestoreStartBody | undefined {
 }
 
 export type {
+  JoinWas,
   RestoreCounts,
   RestoreFailure,
   RestoreLater,

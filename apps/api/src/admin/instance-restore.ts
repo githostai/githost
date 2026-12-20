@@ -126,6 +126,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
       "^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/repos/" + NAME + "$",
     ),
   ],
+  // Which repositories its statuses name, once every one is back (admin-restored-names.ts).
+  ["POST", new RegExp("^/api/admin/repos/" + REPO + "/statuses/names$")],
   // Projects, after the repositories their items are issues of (scripts/backup-projects.ts).
   ["POST", /^\/api\/admin\/projects\/restore$/],
   [
