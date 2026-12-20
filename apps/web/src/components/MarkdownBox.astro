@@ -1,0 +1,37 @@
+---
+/**
+ * Write and Preview over a box of Markdown: the box itself is the slot, with its own name, label and
+ * hint, and the preview is drawn in its place as the page will show it once it's posted
+ * (pages/[owner]/[repo]/preview.astro), without leaving the page or losing a word. Without
+ * JavaScript it's the box alone.
+ *
+ * @example <MarkdownBox><textarea name="body" …></textarea></MarkdownBox>
+ */
+// Drawn by the preview's answer, so its styles have to be on the page that shows it.
+import "./collab/Body.astro";
+import { repoParam, repoPath } from "../lib/format";
+interface Props {
+  /** On a line's comment, the lines a suggestion would replace. */
+  original?: string | undefined;
+}
+const { original } = Astro.props;
+// The repository its page is of, which says what #12 means; on a page of none, it's the box alone.
+const at = Astro.params.repo === undefined ? undefined : `${repoPath(repoParam(Astro.params))}/preview`;
+---
+<div class="md-box" data-md-box={at} data-original={original}>
+  <div class="view-tabs md-tabs" role="group" aria-label="View" hidden>
+    <button type="button" class="view-tab" data-md-view="write" aria-pressed="true">Write</button>
+    <button type="button" class="view-tab" data-md-view="preview" aria-pressed="false">Preview</button>
+  </div>
+  <slot />
+  <div class="md-preview" role="region" aria-label="Preview" aria-live="polite" tabindex="-1" hidden></div>
+</div>
+<style>
+  .md-tabs { margin-block-end: var(--space-2); }
+  .md-preview { padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); overflow-wrap: anywhere; }
+  .md-preview:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -1px; }
+</style>
+<script>
+  import { previewBoxes } from "../lib/markdown-box";
+  previewBoxes(document);
+</script>

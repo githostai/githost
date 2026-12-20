@@ -117,6 +117,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/[n].astro": 13, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 11,
   "[owner]/[repo]/issues/new.astro": 8,
+  "[owner]/[repo]/preview.astro": 7, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's 2
   "[owner]/[repo]/activity.astro": 8, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 5, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
   "[owner]/[repo]/activity/removals/[id].astro": 6, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)

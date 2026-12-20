@@ -7,6 +7,7 @@
  *
  * @example <Composer noun="issue" state={issue.state} can={can} />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Abilities } from "../../lib/collab";
 import Button from "../Button.astro";
 import IdentityMark from "../IdentityMark.astro";
@@ -48,7 +49,7 @@ const Wrap = gutter ? "div" : Fragment;
       <slot />
       <div class="field">
         <label for="comment-body" class="sr-only">Comment</label>
-        <textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea>
+        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea></MarkdownBox>
         <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
       </div>
       {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}

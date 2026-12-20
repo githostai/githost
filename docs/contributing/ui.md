@@ -164,6 +164,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
   (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
+- **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
+  `pages/[owner]/[repo]/preview.astro` with the component a posted comment uses, and the text area stays in its form. Give it
+  `original`, the lines a suggestion would replace, on a line's comment.
 - **Two people may be editing it.** Send what the form was based on as `<field>_was`. The object that stores the text compares
   it in its own transaction and answers 409, and the page shows both versions (`lib/edit-conflict.ts`).
 - **Focus the outcome** when the page comes back: `Flash focus`.

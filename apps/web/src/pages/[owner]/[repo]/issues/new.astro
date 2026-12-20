@@ -2,6 +2,7 @@
 // Open an issue: a title and text, for anyone who can read the repository; labels, assignees and a
 // milestone too for those who may triage (the API drops them for others, so they aren't offered). As
 // the title is typed, an island lists open issues like it; without JavaScript the form files the same.
+import MarkdownBox from "../../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../../lib/mentions";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -94,7 +95,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
         </div>
         <div class="field">
           <label for="body">Description</label>
-          <textarea id="body" name="body" data-keep="body" rows="10" aria-describedby="body-hint">{values.body}</textarea>
+          <MarkdownBox><textarea id="body" name="body" data-keep="body" rows="10" aria-describedby="body-hint">{values.body}</textarea></MarkdownBox>
           <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
         </div>
         {can.can_label.ok ? (

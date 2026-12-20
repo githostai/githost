@@ -13,6 +13,7 @@
  *   <Fragment slot="meta"><IssueState state="open" /><span>…</span></Fragment>
  * </ItemHead>
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import Box from "../Box.astro";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -40,7 +41,7 @@ const acts = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim()
         <input type="hidden" name="title_was" value={title} />
         <input type="hidden" name="body_was" value={editing.body} />
         <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" data-keep="edit-title" type="text" required value={title} maxlength="1024" /></div>
-        <div class="field"><label for="edit-body">Description</label><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{editing.body}</textarea></div>
+        <div class="field"><label for="edit-body">Description</label><MarkdownBox><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{editing.body}</textarea></MarkdownBox></div>
         <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={editing.here} data-keep-cancel="">Cancel</Button></div>
       </form>
     </Box>

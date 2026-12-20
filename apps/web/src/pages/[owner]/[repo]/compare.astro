@@ -22,6 +22,7 @@
 // (1). A post that opens one 4: the repository (2), the body's @mentions (one directory batch, 1,
 // only when it names someone) and the opening (1), then the redirect; a refused one 10: those 4,
 // then the GET's 6 past the repository.
+import MarkdownBox from "../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../lib/mentions";
 import Button from "../../../components/Button.astro";
 import CloneUrl from "../../../components/CloneUrl.astro";
@@ -265,7 +266,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
           </div>
           <div class="field">
             <label for="pr-body">Description</label>
-            <textarea id="pr-body" name="body" data-keep={`body:${refName(base)}...${refName(head)}`} rows="8" aria-describedby="pr-body-hint">{defaults.body}</textarea>
+            <MarkdownBox><textarea id="pr-body" name="body" data-keep={`body:${refName(base)}...${refName(head)}`} rows="8" aria-describedby="pr-body-hint">{defaults.body}</textarea></MarkdownBox>
             <span class="hint" id="pr-body-hint">Markdown. Say what changes and why; mention someone with @name to notify them; "Fixes #12" closes that issue on merge.</span>
           </div>
           <div class="propose-actions">

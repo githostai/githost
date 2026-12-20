@@ -5,6 +5,7 @@
  *
  * @example <LineForm at={{ side: "RIGHT", num: 12, text: "let x = 1;" }} path="src/a.ts" index={0} here={url} head={sha} pending={null} />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 
@@ -33,7 +34,7 @@ const { at, path, index, here, head, pending, reach } = Astro.props;
   <input type="hidden" name="head" value={head} />
   {pending !== null && <input type="hidden" name="pending" value={String(pending)} />}
   <label for={`lc-${index}`}>Comment on {at.side === "LEFT" ? "old" : "new"} line {at.num}</label>
-  <textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at.side}${at.num}`} rows={at.side === "RIGHT" ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ suggest: at.side === "RIGHT" }]} required aria-describedby={`lc-${index}-hint`} data-focus-on-load>{at.side === "RIGHT" ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea>
+  <MarkdownBox original={at.text}><textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at.side}${at.num}`} rows={at.side === "RIGHT" ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ suggest: at.side === "RIGHT" }]} required aria-describedby={`lc-${index}-hint`} data-focus-on-load>{at.side === "RIGHT" ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea></MarkdownBox>
   <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={at.side === "RIGHT"}>{at.side === "RIGHT" ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>
   {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
   <div class="btn-group">
