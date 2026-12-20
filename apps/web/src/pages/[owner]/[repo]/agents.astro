@@ -24,7 +24,7 @@ import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { accountPath, agentShown, issuePath, plural, pullPath, repoParam, repoSearchPath, repoSettingsPath, settingsPath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { readAtWork } from "../../../lib/repo/at-work";
 import { ownersOf, saidFirst } from "../../../lib/repo/at-work-words";
 import { repoPage } from "../../../lib/repo/page";
@@ -34,7 +34,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 if (repo.agents_page !== true) return Astro.rewrite("/404");
-const work = await load(Astro, () => readAtWork(Astro.locals.services, found, Date.now()));
+const work = await loadFound(Astro, "Who is at work here", () => readAtWork(Astro.locals.services, found, Date.now()));
 if (work instanceof Response) return work;
 
 const { said, links, mentioned, done, today, orgs } = work;

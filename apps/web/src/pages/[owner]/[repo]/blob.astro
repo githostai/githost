@@ -12,6 +12,7 @@ import { editPath, newBranchPath, shortRef, tagsPath } from "../../../lib/format
 import { indentStyle } from "../../../lib/diff";
 import { blobPath, branchesPath, bytes, commitsPath, rawPath, refName, treePath, repoParam } from "../../../lib/format";
 import { frontMatter, outline, splitTitle } from "../../../lib/doc";
+import { alreadyFound } from "../../../lib/already-found";
 import { flash, load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 import { readRefs } from "../../../lib/repo/read";
@@ -39,7 +40,7 @@ const repo = found.detail;
 const code = await Astro.locals.services.code();
 const data = await load(Astro, () => Promise.all([
   // The branch picker's branches and tags, as a folder's page has them.
-  readRefs(Astro.locals.services, found),
+  alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(Astro.locals.services, found)),
   code.blob(name, { ref: ref || undefined, path }),
   code.history(name, { ref: ref || undefined, path, limit: 1 }).catch(() => null),
   markdown && !plain ? code.readme(name, { ref: ref || undefined, path }).catch(() => null) : Promise.resolve(null),

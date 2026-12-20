@@ -10,6 +10,7 @@ import type * as Record_ from "@githost/repo/record";
 import * as WatchesClient from "@githost/repo/watches-client";
 import { markSeen } from "../inbox/read";
 import type { Services } from "../services/request";
+import { alreadyFound } from "../already-found";
 import { load } from "../page";
 import { recordPath, shortRef } from "../record";
 import { onRepo, people, type People } from "./collab";
@@ -57,8 +58,11 @@ export async function projectOverview(
     );
     const activity = summary.projectActivity;
     const newest = Math.max(0, ...activity.map((a) => a.at));
+    // The project is there: naming its people failing is an error to try again, never "Not found".
     const [who, statusHtml, planHtml, seenAt, watches] = await Promise.all([
-      people(s, recordPeople(summary)),
+      alreadyFound(signedIn, "This project's people", () =>
+        people(s, recordPeople(summary)),
+      ),
       summary.status === null
         ? null
         : code

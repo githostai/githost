@@ -27,7 +27,7 @@ import { viewerCan } from "../../../lib/can";
 import { missingDefault, sideIds, sideOf, sideReads } from "../../../lib/code-home";
 import NoDefault from "../../../components/repo/NoDefault.astro";
 import { cloneUrl, refName, repoParam, treePath } from "../../../lib/format";
-import { flash, load } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { recentPushes } from "../../../lib/propose";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -46,7 +46,7 @@ const empty = found.view.empty;
 const code = await s.code();
 // One fixed set of reads, side by side: refs, the ref log, open pull requests, the README, and the
 // root's record (its status and projects, where there are any). A ref without a README: null.
-const reads = await load(Astro, () =>
+const reads = await loadFound(Astro, "This repository's front page", () =>
   Promise.all([
     sideReads(s, found),
     empty ? null : code.readme(name, {}),

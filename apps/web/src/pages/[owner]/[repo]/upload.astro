@@ -22,7 +22,7 @@ import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
 import { blobPath, comparePath, repoParam, treePath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -125,7 +125,7 @@ if (posted) {
     }
   }
 }
-const now = await load(Astro, async () => {
+const now = await loadFound(Astro, "This branch's files", async () => {
   const tip = await tipOf(s, found.repoId, branch);
   return { tip, folder: tip === undefined ? undefined : await folderAt(tip) };
 });

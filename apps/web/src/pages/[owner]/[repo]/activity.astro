@@ -26,7 +26,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { repoActivityPath, refName, repoParam, short } from "../../../lib/format";
 import { formText } from "../../../lib/form";
-import { load, flash } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { people } from "../../../lib/repo/collab";
 import { removeKeptTip, repoRestore } from "../../../lib/repo/kept";
 import { repoPage } from "../../../lib/repo/page";
@@ -72,7 +72,7 @@ if (Astro.request.method === "POST") {
   refusal = r.refusal;
 }
 
-const read = await load(Astro, async () => {
+const read = await loadFound(Astro, "This repository's activity", async () => {
   const page = await readLogPage(s, found.repoId, { limit: PAGE, before, ...(ref !== null ? { ref } : { work: !all }) });
   const who = await people(s, logIds(page.items));
   return { log: page.items.map((u) => logEntryOf(u, who)), next: page.next };

@@ -57,6 +57,7 @@ import {
   type Viewer,
   type WaitingOn,
 } from "../collab";
+import { alreadyFound } from "../already-found";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
@@ -1131,17 +1132,21 @@ export async function readPull(
   s: Services,
   repoId: number,
   number: number,
+  signedIn: boolean,
 ): Promise<{ stored: Pulls.Val; pull: Pull; who: People }> {
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const [who, owners] = await Promise.all([
-    people(s, [
-      ...pullIds(stored),
-      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  // The pull request is there: a read that fails from here on is an error, never "Not found".
+  const [who, owners] = await alreadyFound(signedIn, "This pull request", () =>
+    Promise.all([
+      people(s, [
+        ...pullIds(stored),
+        ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+      ]),
+      headOwners(s, stored),
     ]),
-    headOwners(s, stored),
-  ]);
+  );
   return {
     stored,
     pull: withHeadOwner(

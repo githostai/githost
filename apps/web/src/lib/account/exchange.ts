@@ -3,6 +3,8 @@
 // as a conversation is read. Its home decides who reads it (timeline-ops.ts readersOf).
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
+import type { DirectoryAgent } from "@githost/directory/read";
+import { alreadyFound } from "../already-found";
 import { peopleStanding } from "../repo/collab";
 import { namedOf } from "../reviews/read";
 import type { Services } from "../services/request";
@@ -48,8 +50,20 @@ export async function exchange(
   login: string,
   viewer: number,
   before: string | null,
+  signedIn: boolean,
 ): Promise<Exchange> {
   const agent = await agentNamed(s, login, "retired-too");
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "Your messages with this agent", () => exchangeWith(s, agent, viewer, before));
+}
+
+/** exchange, with the agent found. */
+async function exchangeWith(
+  s: Services,
+  agent: DirectoryAgent,
+  viewer: number,
+  before: string | null,
+): Promise<Exchange> {
   const env = await s.env();
   const ask = (at: string | null) =>
     s.withSeal(async (on) => {

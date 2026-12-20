@@ -26,7 +26,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import { viewerCan } from "../can";
 import { failure } from "../collab-forms";
 import { cursorAt, type CursorAt } from "../cursor-trail";
-import { load } from "../page";
+import { loadFound } from "../page";
 import { onRepo } from "../repo/collab";
 import { repoPage, type FoundRepo } from "../repo/page";
 import { projectsPath } from "../record";
@@ -224,7 +224,7 @@ export async function repoProjectsTab(
   const at = cursorAt(url);
   const linkQ = (url.searchParams.get("link_q") ?? "").trim().slice(0, 100);
   const ownerId = found.view.repo.ownerId;
-  const data = await load(Astro, async () => {
+  const data = await loadFound(Astro, "This repository's Projects", async () => {
     const dir = await s.directory();
     const [page, record] = await Promise.all([
       seenBy(s, ownerId).then(async (seen) => {

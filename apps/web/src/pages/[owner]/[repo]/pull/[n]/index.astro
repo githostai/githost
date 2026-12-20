@@ -47,6 +47,7 @@ import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, p
 import { pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
+import { alreadyFound } from "../../../../../lib/already-found";
 import { flash, load } from "../../../../../lib/page";
 import { laterReplies, threads, withMore } from "../../../../../lib/threads";
 
@@ -99,60 +100,63 @@ const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER))
 // there are any). At most 16 here, the shell's 2 included; 18 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter }));
-  const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
-  const [box, byLabel, byOther, whole, overlaps, checksRead] = await Promise.all([
-    onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
-    narrowed(menuQ.labels),
-    menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
-    onRepo(s, "repo pull", (a) => PullsClient.get(a, found.repoId, num)),
-    // Who else is changing its files is for people signed in: repo answers no stranger.
-    me === null ? { groups: [], more: false } : onRepo(s, "repo overlaps", (a) => OverlapsClient.overlapsOfPull(a, found.repoId, num)),
-    // The head's checks; none shown to a viewer who may not read them.
-    readChecks(s, found.repoId, page.pull.head.oid, undefined).catch((e: unknown) => {
-      if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
-      throw e;
-    }),
-  ]);
-  const sessions = whole.sessions ?? [];
-  const lineComments = page.threads.items.flatMap((t) => t.comments);
-  const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-  const [who, html, readable, owners] = await Promise.all([
-    nameAll(s, [
-      ...pullIds(page.pull),
-      ...timelineIds(page.timeline),
-      ...reviewerIds(page.reviews, page.threads.items, page.pending),
-      ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
-      ...(checksRead?.people ?? []),
-      ...sessions.map((x) => x.agentId),
-      ...page.verdicts.items.map((r) => r.author.accountId),
-      ...overlapIds(overlaps),
-      ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
-    ]),
-    bodies(s, place, [page.pull.issue.body, ...comments.map((c) => c.body), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
-    readableNames(s, sourceRepoIds(page.timeline, found.repoId)),
-    headOwners(s, page.pull),
-  ]);
-  return {
-    page,
-    box,
-    headChecks: checksRead?.drawn(who) ?? null,
-    sessions,
-    overlaps,
-    sessionsTotal: whole.sessionsTotal ?? sessions.length,
-    queue: { required: whole.queueRequired, queued: whole.queue !== null },
-    whole,
-    who,
-    readable,
-    owners,
-    labels: byLabel?.labels ?? page.labels,
-    milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
-    html: {
-      body: html[0],
-      comments: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[1 + i]])),
-      reviews: new Map(page.reviews.map((r, i): [number, string | undefined] => [r.reviewId, html[1 + comments.length + i]])),
-      lines: new Map(lineComments.map((c, i): [number, string | undefined] => [c.commentId, html[1 + comments.length + page.reviews.length + i]])),
-    },
-  };
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(me !== null, "This pull request's conversation", async () => {
+    const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
+    const [box, byLabel, byOther, whole, overlaps, checksRead] = await Promise.all([
+      onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
+      narrowed(menuQ.labels),
+      menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
+      onRepo(s, "repo pull", (a) => PullsClient.get(a, found.repoId, num)),
+      // Who else is changing its files is for people signed in: repo answers no stranger.
+      me === null ? { groups: [], more: false } : onRepo(s, "repo overlaps", (a) => OverlapsClient.overlapsOfPull(a, found.repoId, num)),
+      // The head's checks; none shown to a viewer who may not read them.
+      readChecks(s, found.repoId, page.pull.head.oid, undefined).catch((e: unknown) => {
+        if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
+        throw e;
+      }),
+    ]);
+    const sessions = whole.sessions ?? [];
+    const lineComments = page.threads.items.flatMap((t) => t.comments);
+    const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
+    const [who, html, readable, owners] = await Promise.all([
+      nameAll(s, [
+        ...pullIds(page.pull),
+        ...timelineIds(page.timeline),
+        ...reviewerIds(page.reviews, page.threads.items, page.pending),
+        ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
+        ...(checksRead?.people ?? []),
+        ...sessions.map((x) => x.agentId),
+        ...page.verdicts.items.map((r) => r.author.accountId),
+        ...overlapIds(overlaps),
+        ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
+      ]),
+      bodies(s, place, [page.pull.issue.body, ...comments.map((c) => c.body), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
+      readableNames(s, sourceRepoIds(page.timeline, found.repoId)),
+      headOwners(s, page.pull),
+    ]);
+    return {
+      page,
+      box,
+      headChecks: checksRead?.drawn(who) ?? null,
+      sessions,
+      overlaps,
+      sessionsTotal: whole.sessionsTotal ?? sessions.length,
+      queue: { required: whole.queueRequired, queued: whole.queue !== null },
+      whole,
+      who,
+      readable,
+      owners,
+      labels: byLabel?.labels ?? page.labels,
+      milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
+      html: {
+        body: html[0],
+        comments: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[1 + i]])),
+        reviews: new Map(page.reviews.map((r, i): [number, string | undefined] => [r.reviewId, html[1 + comments.length + i]])),
+        lines: new Map(lineComments.map((c, i): [number, string | undefined] => [c.commentId, html[1 + comments.length + page.reviews.length + i]])),
+      },
+    };
+  });
 });
 if (data instanceof Response) return data;
 const { page, who } = data;

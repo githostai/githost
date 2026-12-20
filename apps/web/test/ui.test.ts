@@ -2464,6 +2464,13 @@ void describe("server rendering", () => {
     // The same, and the tag's commit.
     assert.equal(one.headers.get("x-githost-web-subrequests"), "8");
     assert.equal((await get("/releases/tag/v9")).status, 404);
+    // A read that fails once the page has found atlas is the error page with Try again, never
+    // "Page not found", which would tell its reader atlas is gone (githost#393).
+    const failing = await get("/releases?before=404");
+    assert.equal(failing.status, 500);
+    const failed = await failing.text();
+    assert.match(failed, />Try again</);
+    assert.doesNotMatch(failed, /Page not found/);
 
     const asset = await get("/releases/download/v0.1/atlas.tar.gz");
     assert.equal(asset.status, 200);
