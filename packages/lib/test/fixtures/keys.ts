@@ -1,7 +1,7 @@
 // TEST-ONLY claims keys. Ed25519 pairs made once with node:crypto (generateKeyPairSync("ed25519"))
 // for tests and fixtures, and committed so a fixture's signature stays the same bytes run after run.
 // Their private halves are public by being here: nothing but a test may ever list them. serve and
-// selfhost make real ones (scripts/claims-keys.ts). The shapes are design/secrets.md's: a private
+// selfhost make real ones (scripts/claims-keys.ts). The shapes: a private
 // ring `[{kid, privateJwk}]`, first signs; PRINCIPAL_PUBLIC_KEYS `{kid: publicJwk}`;
 // SERVICE_PUBLIC_KEYS `{issuer: {kid: publicJwk}}`.
 import type { IssuerName } from "../../src/claims.ts";

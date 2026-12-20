@@ -1,4 +1,4 @@
-// A restore's id remap (design/export-restore.md, point 4): an export's rows name accounts and
+// A restore's id remap: an export's rows name accounts and
 // repositories by the source instance's ids, which mean someone else, or nothing, here. Each staged
 // row is rewritten before it's kept, so the commit only moves rows:
 // - an account id goes through the restore's people map (its login, resolved here), and to the

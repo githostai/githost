@@ -1,11 +1,11 @@
 // The tree aspect's ops: revocation and its cascade, an agent's restore, and the creator's child
-// records (design/account.md, "tree"; ported from the gateway's accounts/cascade.ts and Account's
+// records (ported from the gateway's accounts/cascade.ts and Account's
 // revokeAll, revokeTree and restore).
 //
 // A retirement (POST /retire, an agent only) ends its credentials for good and runs the same saga:
 // its listing (the owner frees the name, after the directory's mark), then its children move up to
 // its creator a page at a time (moveChild), then the
-// repositories it owns go to its owner, a Tenant page at a time (design/account.md, Q3).
+// repositories it owns go to its owner, a Tenant page at a time.
 //
 // A reassign (POST /tree/children/:id/reassign) hands one of this account's agents to another of
 // them: a move of the child's creator, as a retirement's, written first as a TreeMove, then carried

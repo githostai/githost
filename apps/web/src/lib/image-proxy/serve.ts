@@ -6,7 +6,7 @@
 // checked) and one KV write. Cloudflare counts every redirect hop as a subrequest, so each is
 // spent here.
 //
-// The cache is web's KV `assets` (system-design.md, "Storage"), keyed by the image's URL, not by
+// The cache is web's KV `assets`, keyed by the image's URL, not by
 // the signed path, so the URLs signed on different days share one entry. An entry lives as long as
 // the image's own max-age, within MIN_AGE_S and MAX_AGE_S.
 //

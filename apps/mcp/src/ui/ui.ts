@@ -1,4 +1,4 @@
-// The MCP Apps views' pages (program design/mcp.md, "Views (MCP Apps)"): one ui:// resource, a
+// The MCP Apps views' pages: one ui:// resource, a
 // self-contained page that views/build.ts bundles. Static, the same for everyone, and
 // listed only to a person's connection whose client draws views. Moved as they were: the mime, and
 // a CSP that lets a view fetch nothing itself (everything comes from its tool's result or the

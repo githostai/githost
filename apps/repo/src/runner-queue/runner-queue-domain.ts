@@ -1,5 +1,5 @@
 // The RunnerQueue Domain's Durable Object (backend-domain): one per registered runner, `r<runnerId>`.
-// Program design: design/runner-queue.md; its routes are runner-queue-routes.ts, which drive the
+// Its routes are runner-queue-routes.ts, which drive the
 // edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route and check

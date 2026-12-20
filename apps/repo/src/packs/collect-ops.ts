@@ -1,4 +1,4 @@
-// Collect (design/repo-packs.md, "Collect"): garbage packs leave R2 once their grace has passed. A
+// Collect: garbage packs leave R2 once their grace has passed. A
 // repack's inputs, a rewrite's old pack, a refused job's output, a push never committed: each is a
 // pack_garbage row, and every row arms the `collect` mark (PacksSql.insertGarbage), so none is left
 // behind. packs/collect, must-not-be-lost, takes a page of at most COLLECT_PAGE keys past their

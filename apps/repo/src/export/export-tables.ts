@@ -1,4 +1,4 @@
-// Every RepoDomain table, classified for export (design/export-restore.md, point 3): exported, with
+// Every RepoDomain table, classified for export: exported, with
 // the columns that hold ids another instance doesn't share, or left out with why. export.test.ts holds
 // that every table the migrations make is in one, so none is left out by accident; an export
 // that finds another says so in its manifest, and marks or leaves out its rows (export-sql.ts snapshot). The `?` comments are

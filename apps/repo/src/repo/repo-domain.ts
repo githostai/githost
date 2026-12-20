@@ -1,5 +1,5 @@
 // The Repo Domain's Durable Object (backend-domain): the edge every route passes, the dispatch tree,
-// and the alarm that drains the actor queue. Program design: design/repo.md.
+// and the alarm that drains the actor queue.
 //
 // The edge, in order: read the claims once (addressed to `r<repoId>`); route; on a constructed Repo,
 // the gate answers not-found to a deleting or missing repository on every route but `POST /`;
@@ -177,7 +177,7 @@ type AspectRouter = (
 ) => Promise<Response>;
 
 /**
- * Aspects by their first path segment (design/repo.md, "Routes"). collab's aspects (issues,
+ * Aspects by their first path segment. collab's aspects (issues,
  * comments, labels, milestones, pulls, reviews, threads, merge-queue, projects,
  * watches, overlaps) and the shell's (ci, push-hooks, webhooks, deliveries, provenance, tree,
  * search, exports, releases, assets, forks, network, git, packs) add their entries as they land.

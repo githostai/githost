@@ -103,7 +103,7 @@ export interface ReceiveHead extends Granted, Sizing {
   /** A path-limited writer's scopes (pathgrant.rs Spec: `{s: paths[][], n: paths[]}`), for one only. */
   pathGrant: { s: string[][]; n?: string[] } | null;
   /**
-   * The pack is already in R2 at `key` (push-via-r2.md): the body holds only the commands, and the
+   * The pack is already in R2 at `key`: the body holds only the commands, and the
    * engine reads the pack from there, writes only its index, and answers the same when asked again.
    * Absent: false, the pack follows in the body.
    */
@@ -321,8 +321,8 @@ export interface UploadPackHead extends Granted {
   /** The wants repo couldn't vouch for, checked before any is served (main.rs upload_pack). */
   readable?: Readable;
   /**
-   * The pack goes to R2 as a flight, which the caller follows (`x-githost-follow: 1`,
-   * clone-via-r2.md); absent or false, it streams in the answer.
+   * The pack goes to R2 as a flight, which the caller follows (`x-githost-follow: 1`);
+   * absent or false, it streams in the answer.
    */
   follow?: boolean | undefined;
   /**
@@ -350,8 +350,8 @@ export type UploadPackResult =
     }
   | {
       /**
-       * The pack goes to R2 as the engine builds it, in parts, and the caller follows it there
-       * (program clone-via-r2.md): the answer ends after the protocol lines, so a reset of the
+       * The pack goes to R2 as the engine builds it, in parts, and the caller follows it there:
+       * the answer ends after the protocol lines, so a reset of the
        * Durable Object between cuts nothing a client is reading.
        */
       kind: "flight";
@@ -410,7 +410,7 @@ export interface FollowRequest {
   hash: string;
   from: number;
   /**
-   * A cover's follow (program cover-flight.md), opened as its clone is told to wait, perhaps before
+   * A cover's follow, opened as its clone is told to wait, perhaps before
    * its job reaches the engine: the engine holds it open, saying `{}`, until the flight is known, and
    * ends it with nothing said after a minute, to be opened again. Absent: unknown is a 404 at once.
    */
@@ -1462,8 +1462,8 @@ export interface CodeStreams {
 }
 
 /**
- * What a clone may be given, of a reclaim job's roots and packs (program design/clone-carries.md,
- * step 2). Absent: every root is visible and no pack hidden, as before it.
+ * What a clone may be given, of a reclaim job's roots and packs. Absent: every root is visible and
+ * no pack hidden, as before it.
  */
 /**
  * A job's roots as a change from the roots object at its `rootsKey` (repo's reclaim-ops.ts
@@ -1601,7 +1601,7 @@ export type Job =
    */
   | { kind: "reaches"; rootsKey: string; commit: string; files: boolean }
   /**
-   * A clone's cover (cover.rs; program design/clone-cover.md, design/cover-base.md): one pack of what
+   * A clone's cover (cover.rs): one pack of what
    * the roots at `rootsKey` reach, stored at `key` (`<repo>/cover-<name>.pack`) for full clones to
    * stream when the live packs can't be. A base (`index`) has its pack index stored beside it; a rest
    * (`beyond`) leaves out what the base at `beyond.key` holds and what `beyond.tip` reaches, so the
@@ -1614,7 +1614,7 @@ export type Job =
       index?: true;
       beyond?: { key: string; tip: string };
       /**
-       * A whole cover built as a flight (program cover-flight.md): its parts at `<prefix>/<n>`,
+       * A whole cover built as a flight: its parts at `<prefix>/<n>`,
        * each after part 0 (PART0) `size` bytes, so the clones waiting for it follow it as it's
        * written. Its flight's hash is sha256 of `<prefix>\nr2`. Never with `index` or `beyond`.
        * `sources`: re-headed from these stored packs, oldest first, each with its length (the
@@ -1946,7 +1946,6 @@ export function jobDeadlineMs(bytes: number): number {
  * The largest engine disk (standard-4, a reader's too; engine-size.ts ENGINE_DISK says it from
  * here): a repository whose packs are larger can't be filled onto any engine, so RepoDomain never
  * sends its clone there (the engine refuses one at its first range anyway: main.rs `Room`).
- * Program cover-flight.md, "the disk ceiling".
  */
 export const LARGEST_ENGINE_DISK = 20e9;
 
@@ -2026,7 +2025,7 @@ export interface ImportResult extends ReceiveResult {
 
 /**
  * A pack stored in parts, `<prefix>/<n>` for n below `parts`, `total` bytes together: a cover
- * written as a flight (program cover-flight.md). Its prefix is the scope's key for it.
+ * written as a flight. Its prefix is the scope's key for it.
  */
 export interface PartedPack {
   prefix: string;
@@ -2202,7 +2201,7 @@ export interface ListRequest extends Granted {
   /**
    * What it lists under the grant's write prefix: its packs (absent), its code search segments,
    * whose keys come back whole (`search/<repo>/<name>.seg`, as delete takes them), or its flights'
-   * parts (`flights/<repo>/<flight>/<part>`, whole too: clone-via-r2.md).
+   * parts (`flights/<repo>/<flight>/<part>`, whole too).
    */
   area?: "search" | "flights" | undefined;
 }
@@ -2214,8 +2213,8 @@ export interface ListPage {
 // --- The pack-job report (Workers Queue githost-pack-jobs, engine → repo) ---
 
 /**
- * What the Container reports when a job ends, sent unsigned (the queue binding authenticates it;
- * plat-d1, design/secrets.md). repo's consumer rechecks `job_id` against its pack_jobs row.
+ * What the Container reports when a job ends, sent unsigned (the queue binding authenticates it).
+ * repo's consumer rechecks `job_id` against its pack_jobs row.
  */
 export interface PackJobReport {
   /** The repository's storage key, which names its RepoDomain. */

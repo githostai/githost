@@ -116,7 +116,7 @@ struct Cfg {
     wait: std::time::Duration,
 }
 
-/// Whether this process is a reader (`GITHOST_ENGINE_READER=1`, program design/engine-reads.md): it serves
+/// Whether this process is a reader (`GITHOST_ENGINE_READER=1`): it serves
 /// upload-pack, its flights, forget and health, and nothing else, whatever it's asked.
 static READER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
@@ -194,7 +194,7 @@ fn body_grants(cfg: &Cfg, body: &[u8]) -> Cfg {
     }
 }
 
-/// A framed head (`x-githost-framed: 1`, the engine Worker's calls; program design/repo-packs.md):
+/// A framed head (`x-githost-framed: 1`, the engine Worker's calls):
 /// the body opens with a 4-byte big-endian length and that much JSON, then the request's own bytes.
 /// It carries what outgrows a header: the live packs, and the call's egress grants.
 #[derive(serde::Deserialize, Default)]
@@ -2039,7 +2039,7 @@ fn adopt_local(cfg: &Cfg, repo: &str, keys: &[String]) -> Res<()> {
 /// packs already cached, claimed as each pack's length becomes known (its first range). A fill that
 /// can never fit is refused at its first claim past the limit, before its packs are downloaded:
 /// a repository larger than the disk evicted every other repository, filled until ENOSPC and failed
-/// minutes in (program cover-flight.md, "the disk ceiling"). Room is made (eviction) at the first
+/// minutes in. Room is made (eviction) at the first
 /// claim that fits, so a single pack too large for the disk evicts nothing.
 pub(crate) struct Room<'a> {
     cfg: &'a Cfg,
@@ -2246,7 +2246,7 @@ struct ReceiveReq {
     /// FramedHead's `tokens_allow` and `tokens_report`: bypassed tokens, and push protection turned off.
     tokens_allow: Vec<String>,
     tokens_report: bool,
-    /// The pack is already in R2 at `key` (`x-githost-stored: 1`, program push-via-r2.md): read from
+    /// The pack is already in R2 at `key` (`x-githost-stored: 1`): read from
     /// there, never uploaded, never deleted here (the Repo marks a pack no ref took as garbage), and
     /// the same answer however often it's asked, so a call cut short is retried from R2.
     stored: bool,
@@ -2728,7 +2728,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let mut client = BufReader::with_capacity(1 << 20, body);
     std::io::copy(&mut (&mut client).take(r.skip), &mut std::io::sink())?;
     // One receive of a key at a time, and each from nothing: a key is one push's, so a second
-    // receive of it is a retry after a cut (push-via-r2.md), which waits for the cut one still
+    // receive of it is a retry after a cut, which waits for the cut one still
     // running here and then answers as it would have.
     let _turn = valid_key(&r.key, repo).then(|| {
         let turn = ReceiveTurn::take(&r.key);
@@ -3890,8 +3890,8 @@ pub(crate) struct Written {
 /// slower.
 ///
 /// One entry at a time, in this thread, each made just before it's written: an entry carries its
-/// object's compressed bytes, so memory holds about the largest object, whatever the pack's size
-/// (program notebooks/engine-memory.md). gix's `iter_from_counts` does the same work per entry, but
+/// object's compressed bytes, so memory holds about the largest object, whatever the pack's size.
+/// gix's `iter_from_counts` does the same work per entry, but
 /// in chunks it sizes itself from the count (`optimize_chunk_size_and_thread_limit` ignores the
 /// chunk size asked for once it knows how many there are: up to 1000 entries), on every core,
 /// with finished chunks held in order behind a slow one. A clone of a 1 GiB repository peaked at
@@ -4756,7 +4756,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     if plan.fetch && prebuilt.is_none() {
         built.admitted = Some((plan.weight, cfg.wait));
     }
-    // Followed from R2 (program clone-via-r2.md): the parts are planned from the estimate, with no
+    // Followed from R2: the parts are planned from the estimate, with no
     // ceiling (flight.rs part_size): a pack of any size is 40 parts at most.
     let size = flight::part_size(plan.bytes);
     // A flight's file needs its pack's bytes on the disk beside the cache: other repositories'
@@ -5035,7 +5035,7 @@ fn view_packs(pack_dir: &Path) -> Vec<String> {
     entries.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".pack")).map(str::to_owned)).collect()
 }
 
-/// An R2 flight's answer (flight.rs, program clone-via-r2.md): the protocol lines, with the flight's
+/// An R2 flight's answer (flight.rs): the protocol lines, with the flight's
 /// hash and part plan in headers, then the response ends; the pack is read from R2. Leading, this
 /// request's thread then builds it into the flight's file while its part writer stores the parts.
 #[allow(clippy::too_many_arguments)]
@@ -5066,7 +5066,7 @@ fn fly(cfg: &Cfg, start: flight::Start, head: &[u8], max: usize, size: u64, req:
 /// flight's file; the last says the pack's total and trailer.
 /// A cover's (`cover`, its prefix `<repo>/cover-<name>`) go to `/internal/packs/<prefix>/<n>`
 /// instead, lasting: never deleted here, nor failed-marked, since its job reports how it ended and
-/// RepoDomain owns its parts (program cover-flight.md).
+/// RepoDomain owns its parts.
 pub(crate) struct GatewayParts<'a>(pub(crate) &'a Cfg, pub(crate) Option<&'a str>);
 
 impl GatewayParts<'_> {
@@ -5781,7 +5781,7 @@ mod drop_merged_tests {
     }
 
     /// A reader's last choice queues until its `x-githost-wait-until`, within bounds; any other
-    /// request, or a writer's, waits the cap (program design/engine-reads.md).
+    /// request, or a writer's, waits the cap.
     #[test]
     fn a_readers_last_choice_waits_until_it_is_told() {
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);

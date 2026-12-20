@@ -154,7 +154,7 @@ function applyRefs(
         : [],
     ),
   );
-  // What a clone may be given changed (clone-carries.md, step 2): a kept tip's commits, or a ref
+  // What a clone may be given changed: a kept tip's commits, or a ref
   // that may now reach into a hidden pack. A push's check never sees a hidden pack.
   ReclaimOps.noteHidden(
     access.context.sql,

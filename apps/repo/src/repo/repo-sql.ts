@@ -325,7 +325,7 @@ function setRepoState(sql: SqlStorage, state: Repo.State, now: number): void {
   if (after !== undefined) tellWiki(sql, after, now);
 }
 
-/** The delete saga's job row (program notebooks/repo-domain-sagas.md). */
+/** The delete saga's job row. */
 interface RepoDeletion {
   readonly repoId: number;
   readonly startedAt: number;

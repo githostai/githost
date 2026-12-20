@@ -67,9 +67,8 @@ struct ScanReq {
     reach: Option<String>,
 }
 
-/// What a clone may be given, of a scan's or rewrite's roots and packs (program
-/// design/clone-carries.md, step 2). Absent (a caller from before it): every root is visible and no
-/// pack is hidden, as before.
+/// What a clone may be given, of a scan's or rewrite's roots and packs. Absent (a caller from
+/// before it): every root is visible and no pack is hidden, as before.
 #[derive(serde::Deserialize, Clone, Default)]
 struct Split {
     /// How many of `roots`, from the first, a clone or fetch may reach (refs, pull request heads).

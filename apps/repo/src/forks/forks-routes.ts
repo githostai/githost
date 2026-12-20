@@ -1,4 +1,4 @@
-// The forks aspect's routes (forks.md). Object routes are within the Repo DO: the parent's snapshot
+// The forks aspect's routes. Object routes are within the Repo DO: the parent's snapshot
 // and refs page (repo's own calls) and its list. The service route is RepoService's create.
 import {
   anonymous,

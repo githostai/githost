@@ -1,4 +1,4 @@
-// The git Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's list").
+// The git Worker's resources (config/resources.ts).
 // It sheds as api and mcp do (@githost/lib/shed): what hasn't verified by address, a verified
 // credential by its own key. web hands it git's paths on githost.ai's host, unshed.
 import {

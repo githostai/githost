@@ -1,4 +1,4 @@
-// whoami (program design/mcp.md, "Sessions, budget"): who you are and what you're for, from auth's
+// whoami: who you are and what you're for, from auth's
 // Account `GET /whoami`, the account, its current session and its budget in one read
 // (S(mcp, profile)), with the people it names in one directory batch and a goal issue's title from
 // its Repo. report_usage: the plugin's per-turn usage, onto the Account's POST /session/usage
