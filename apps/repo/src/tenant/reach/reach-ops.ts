@@ -9,6 +9,7 @@ import type * as Usage from "../usage/usage.ts";
 import { excessOfToken } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
+import { countItems } from "@githost/lib/row-meter-part";
 import { reads } from "@githost/directory/d1";
 import {
   AGENT_IDS,
@@ -626,6 +627,8 @@ async function bulkAccess(
       "too-many-grants",
       "At most " + String(MAX_BULK_GRANTS) + " grants",
     );
+  // Held per grant it carries (the route's `each`).
+  countItems(grants.length);
   const unknown = grants
     .map((g) => g.id)
     .filter(
@@ -3097,22 +3100,12 @@ async function invitations(
     TenantAuth.isOwner(access, p) &&
     TenantAuth.refusalWithin(access, p, null, "administration", "write") ===
       null;
-  const rows: ReachSql.InvitationRow[] = [];
-  let after = 0;
-  while (rows.length < MAX_INVITATIONS) {
-    const page = ReachSql.listInvitations(
-      sql,
-      q.repoId ?? null,
-      q.kind ?? null,
-      now,
-      after,
-      INVITATIONS_LISTED,
-    );
-    rows.push(...page);
-    const last = page.at(-1);
-    if (last === undefined || page.length < INVITATIONS_LISTED) break;
-    after = last.inviteId;
-  }
+  const rows = ReachSql.liveInvitations(
+    sql,
+    q.repoId ?? null,
+    q.kind ?? null,
+    now,
+  ).slice(0, MAX_INVITATIONS);
   const agents = [
     ...new Set(
       rows.map((r) => r.inviteeId).filter((id) => isAgentId(id) && id !== p.id),
