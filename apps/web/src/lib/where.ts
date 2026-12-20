@@ -198,7 +198,7 @@ export const overflowWords = (
   computer = false,
 ): string =>
   computer
-    ? "because the computer it last ran on was offline"
+    ? "in a new conversation, because the computer its last one is on was offline"
     : short === "offline"
       ? "because its computer was offline"
       : "because its computer was full";

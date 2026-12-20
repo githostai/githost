@@ -1531,6 +1531,121 @@ describe("starting", () => {
     });
   });
 
+  /** r1 gone a day and its queue saying offline; desk, r3, on now when `desk`. */
+  const laptopGone = async (desk: boolean): Promise<void> => {
+    await inAccount(ACCOUNTS.person, (context) => {
+      const { person } = ACCOUNTS;
+      RunnerSql.touch(
+        context.sql,
+        { accountId: person, id: "r1" },
+        Date.now() - 24 * 3600_000,
+      );
+      if (!desk) return;
+      RunnerSql.insert(context.sql, {
+        accountId: person,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: person,
+      });
+      RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
+    });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("rr1"),
+      async (_i, state) => {
+        await state.storage.put("placement", { online: false, room: 2 });
+      },
+    );
+  };
+
+  /** A session started on r1 by the person, running, then asleep as its computer went offline. */
+  const lostOnLaptop = async (): Promise<string> => {
+    const id = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "machine-lost: laptop went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    return id;
+  };
+
+  it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    const next = await start({});
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({
+      runner: "r3",
+      resumes: null,
+      overflowed: "offline",
+    });
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      guide: { role: "lead", program: "mona/program" },
+      goal: { repo: "mona/site", number: 7 },
+    });
+    const old = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(old).toMatchObject({ state: "stopping" });
+    // Its stop waits in the gone computer's queue, so what it hadn't pushed goes when it's back.
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: lost },
+    });
+  });
+
+  it("an agent asleep on a computer that's gone, with nowhere else it may go, waits there and says so; back, it's busy as ever", async () => {
+    await world();
+    await lostOnLaptop();
+    await laptopGone(false);
+    const waits = await start({});
+    expect(waits.status).toBe(409);
+    expect(waits.body).toMatchObject({ type: "waits-for-computer" });
+    expect(text(waits.body, "message")).toContain("laptop");
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("rr1"),
+      async (_i, state) => {
+        await state.storage.put("placement", { online: true, room: 2 });
+      },
+    );
+    const back = await start({});
+    expect(back.status).toBe(409);
+    expect(back.body).toMatchObject({ type: "busy" });
+  });
+
+  it("a message to an agent asleep on a computer that's gone starts it on another, as whoever started it (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      overflowed: "offline",
+      startedBy: ACCOUNTS.person,
+    });
+    const old = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(old).toMatchObject({ state: "stopping" });
+  });
+
+  it("a message to an agent asleep on a computer that's gone, with nowhere else, wakes it there", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(false);
+    expect(await wakeCheck({})).toMatchObject({ wake: true, runner: "r1" });
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+  });
+
   it("a stopped session's computer removed since is passed over, unless it's the one asked for", async () => {
     await world();
     const first = await started({
