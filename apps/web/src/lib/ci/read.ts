@@ -32,6 +32,7 @@ import type {
   CommitCheckState,
   CommitStatus,
 } from "../api";
+import { alreadyFound } from "../already-found";
 import { ApiError } from "../api-error";
 import type { CiConclusion } from "../ci";
 import { checkPath, jobPath, settledSteps } from "../format";
@@ -321,6 +322,7 @@ export async function runPage(
   runId: number,
   attempt: number | undefined,
   cursor: string | undefined,
+  signedIn: boolean,
 ): Promise<{
   run: CiRun;
   jobs: CiJob[];
@@ -341,23 +343,28 @@ export async function runPage(
     attempt !== undefined && attempt >= 1 && attempt < run.attempt
       ? attempt
       : undefined;
-  const [jobs, artifacts, who] = await Promise.all([
-    onRepo(s, "repo ci jobs", (a) =>
-      CiClient.listJobs(a, repoId, runId, {
-        attempt: asked,
-        cursor,
-        limit: JOBS_LISTED,
-      }),
-    ),
-    onRepo(s, "repo ci artifacts", (a) =>
-      CiClient.listArtifacts(a, repoId, {
-        runId,
-        perPage: ARTIFACTS_LISTED,
-        page: 1,
-      }),
-    ),
-    people(s, runIds(run)),
-  ]);
+  const [jobs, artifacts, who] = await alreadyFound(
+    signedIn,
+    "This run's jobs",
+    () =>
+      Promise.all([
+        onRepo(s, "repo ci jobs", (a) =>
+          CiClient.listJobs(a, repoId, runId, {
+            attempt: asked,
+            cursor,
+            limit: JOBS_LISTED,
+          }),
+        ),
+        onRepo(s, "repo ci artifacts", (a) =>
+          CiClient.listArtifacts(a, repoId, {
+            runId,
+            perPage: ARTIFACTS_LISTED,
+            page: 1,
+          }),
+        ),
+        people(s, runIds(run)),
+      ]),
+  );
   return {
     run: runOf(run, who),
     jobs: jobs.items.map(jobOf),
@@ -427,17 +434,21 @@ export async function jobPage(
   s: Services,
   repoId: number,
   jobId: number,
+  signedIn: boolean,
 ): Promise<{ job: CiJob; run: CiRun | null }> {
   const job = await onRepo(s, "repo ci job", (a) =>
     CiClient.getJob(a, repoId, jobId),
   );
   const runId = job.runId;
   if (runId === null) return { job: jobOf(job), run: null };
-  const run = await onRepo(s, "repo ci run", (a) =>
-    CiClient.getRun(a, repoId, runId),
-  );
-  const who = await people(s, runIds(run));
-  return { job: jobOf(job), run: runOf(run, who) };
+  // The job is there: its run failing to read is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "This job's run", async () => {
+    const run = await onRepo(s, "repo ci run", (a) =>
+      CiClient.getRun(a, repoId, runId),
+    );
+    const who = await people(s, runIds(run));
+    return { job: jobOf(job), run: runOf(run, who) };
+  });
 }
 
 /** repo's check run as a commit's checks draw it; a workflow job's carries its run. */
@@ -490,6 +501,7 @@ export async function checkPage(
   repo: { readonly repoId: number; readonly full: string },
   checkId: number,
   after: string | null,
+  signedIn: boolean,
 ): Promise<CheckPage | { readonly job: true }> {
   const c = await onRepo(s, "repo ci check", (a) =>
     CiClient.getCheck(a, repo.repoId, checkId),
@@ -497,20 +509,25 @@ export async function checkPage(
   // A workflow job's page is the Actions job page.
   if (c.kind === "job") return { job: true };
   const stored = c.output.annotations > 0 && c.annotationsExpiredAt === null;
-  const [found, who, [summaryHtml, textHtml]] = await Promise.all([
-    stored
-      ? onRepo(s, "repo ci check annotations", (a) =>
-          CiClient.listCheckAnnotations(a, repo.repoId, checkId, {
-            cursor: after ?? undefined,
-            limit: CHECK_ANNOTATIONS_PAGE,
-          }),
-        )
-      : null,
-    people(s, [c.creator.accountId]),
-    (c.output.summary ?? "") !== "" || (c.output.text ?? "") !== ""
-      ? bodies(s, repo, [c.output.summary, c.output.text])
-      : [undefined, undefined],
-  ]);
+  const [found, who, [summaryHtml, textHtml]] = await alreadyFound(
+    signedIn,
+    "This check's annotations",
+    () =>
+      Promise.all([
+        stored
+          ? onRepo(s, "repo ci check annotations", (a) =>
+              CiClient.listCheckAnnotations(a, repo.repoId, checkId, {
+                cursor: after ?? undefined,
+                limit: CHECK_ANNOTATIONS_PAGE,
+              }),
+            )
+          : null,
+        people(s, [c.creator.accountId]),
+        (c.output.summary ?? "") !== "" || (c.output.text ?? "") !== ""
+          ? bodies(s, repo, [c.output.summary, c.output.text])
+          : [undefined, undefined],
+      ]),
+  );
   const check = checkRunOf(c, who);
   return {
     job: false,

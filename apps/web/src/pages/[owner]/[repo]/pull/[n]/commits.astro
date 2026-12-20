@@ -43,7 +43,7 @@ const code = await s.code();
 const PER = PULL_COMMITS_PAGE;
 const at = pageParam(Astro.url, "commits_page");
 const data = await load(Astro, async () => {
-  const { stored, pull } = await readPull(s, found.repoId, num);
+  const { stored, pull } = await readPull(s, found.repoId, num, Astro.locals.me !== null);
   let brought = 0;
   const head = stored.head.oid;
   const changes = await pullChanges(

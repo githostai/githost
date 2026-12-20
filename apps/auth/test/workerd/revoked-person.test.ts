@@ -219,7 +219,6 @@ async function startSession(
     runner: null,
     goal: null,
     message: null,
-    role: null,
     fresh: false,
     resume: false,
   });

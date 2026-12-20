@@ -110,7 +110,6 @@ describe("GET /session/reach", () => {
         runner: null,
         goal: { repo: "mona/site", number: 7 },
         message: null,
-        role: null,
         fresh: false,
         resume: false,
       },
