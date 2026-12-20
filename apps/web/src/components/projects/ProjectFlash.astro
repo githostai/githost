@@ -38,7 +38,7 @@ const title = o?.kind === "conflict" ? (o.item === undefined ? undefined : "Some
 ---
 <div class="pj-flash" data-pj-flash>
   {o !== undefined && (
-    <Flash variant={variant} title={title} focus class={quiet ? "sr-only" : undefined}>
+    <Flash variant={variant} title={title} focus {...(quiet ? { class: "sr-only" } : {})}>
       {o.said}
       {o.undo !== undefined && o.item !== undefined && (
         <form slot="actions" method="post" action={action} class="pj-undo" data-pj-op="move">
