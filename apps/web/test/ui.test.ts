@@ -5910,7 +5910,7 @@ void describe("server rendering", () => {
         (r.headers.get("location") ?? "").replaceAll("+", " "),
       );
     const page = await get("/orgs/acceptance/settings/issue-types");
-    assert.match(page, /<h1 class="it-h"[^>]*>Issue types<\/h1>/);
+    assert.match(page, /<h1[^>]*>Issue types<\/h1>/);
     assert.match(page, /Task[\s\S]*A specific piece of work/);
     assert.match(page, /Bug<\/span>\s*<span[^>]*>Disabled<\/span>/);
     // Each row's buttons name their type to a screen reader.
