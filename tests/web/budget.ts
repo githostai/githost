@@ -58,6 +58,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/events.ts": 6, // the tail (3)
   "-/read/pick.ts": 5, // Add item's # picker by words: the repository and whether the viewer may read it (2), then its issues, plus the shell's 2
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
+  "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
@@ -173,8 +174,8 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/index.astro": 10, // the org, its runners, whether githost runs containers, plus the shell's (a code adds one write)
   "orgs/[org]/settings/runners/[id].astro": 10, // the org, the runner, who may start agents on it, plus the shell's
   "settings/runners/index.astro": 7, // the runners, whether githost runs containers, plus the shell's (a code adds one write)
-  "settings/runners/join/[id].astro": 5, // the join, and a press's one write, plus the shell's
-  "orgs/[org]/settings/runners/join/[id].astro": 8, // the org, the join, and a press's one write, plus the shell's
+  "settings/runners/join/[id].astro": 7, // the join, or a press's one write and who it names (2), plus the shell's
+  "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
   "settings/runners/[id].astro": 7, // the runner, who may start agents on it, plus the shell's (a write redirects before it)
   "index.astro": 21, // web's whole budget, by design (lib/budget.ts BUDGET): the shell's 2; the review index three ways (open, requesting your review, mentioning you), when your last visit was, and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people and repositories named (2) and which of the ones agents name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,

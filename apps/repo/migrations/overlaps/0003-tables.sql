@@ -1,4 +1,4 @@
--- The overlaps aspect (MECHANISMS.md §5, "Overlaps, redesigned"): one row per open branch holding
+-- The overlaps aspect (docs/contributing/pull-requests.md#overlaps): one row per open branch holding
 -- the paths it changes against its base, read by the `overlaps` check run on pull requests (and,
 -- by §5, by a push's response).
 --
@@ -18,7 +18,7 @@ CREATE TABLE overlap_branches (
   wide TEXT,
   pull INTEGER,
   listed TEXT NOT NULL DEFAULT '[]',
-  -- Pushes write their branch's row (MECHANISMS.md §5): pushed_at is when its branch last moved, and
+  -- Pushes write their branch's row (docs/contributing/git.md): pushed_at is when its branch last moved, and
   -- the synchronous reads (a push's `remote:` line, commit_files, the overlaps tool, a hook's e.work)
   -- read the PAGE most recently pushed open branches through overlap_branches_pushed. The check run
   -- still pages through every row by ref.

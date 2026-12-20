@@ -230,6 +230,7 @@ function review(
     ),
     parent: row.parent,
     typeId: row.typeId,
+    milestone: row.milestone,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     closedAt: row.closedAt,
@@ -262,6 +263,28 @@ function label(sql: SqlStorage, repoId: number, labelId: number): Outgoing[] {
             labelId,
             name: row.name,
             color: row.color,
+            deleted: row.deletedAt !== null,
+          },
+        },
+      ];
+}
+
+/** A milestone as it stands after its event, as `label` says a label. */
+function milestone(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): Outgoing[] {
+  const row = IssuesSql.selectMilestoneRow(sql, number);
+  return row === undefined
+    ? []
+    : [
+        {
+          type: "repo/milestone",
+          repoId,
+          milestone: {
+            number,
+            title: row.title,
             deleted: row.deletedAt !== null,
           },
         },
@@ -388,14 +411,15 @@ function translate(
         ? (event.actor?.accountId ?? null)
         : null,
   };
-  const labelId = Number(event.subject.id);
+  const subjectId = Number(event.subject.id);
+  const named = Number.isSafeInteger(subjectId) && subjectId > 0;
   const out: Outgoing[] = about
     ? [feed, review(sql, repoId, number, added)]
-    : event.subject.kind === "label" &&
-        Number.isSafeInteger(labelId) &&
-        labelId > 0
-      ? [feed, ...label(sql, repoId, labelId)]
-      : [feed];
+    : event.subject.kind === "label" && named
+      ? [feed, ...label(sql, repoId, subjectId)]
+      : event.subject.kind === "milestone" && named
+        ? [feed, ...milestone(sql, repoId, subjectId)]
+        : [feed];
   if (OPEN_PULL_EVENTS.has(event.type)) out.push(facts(sql, repo));
   if (wrote === "changed" && words !== undefined)
     out.unshift({
@@ -416,6 +440,7 @@ export {
   facts,
   feedRef,
   label,
+  milestone,
   review,
   translate,
 };

@@ -6,6 +6,7 @@
 // Each test builds its world through the Domain's own routes. The ports are fakes on the instance
 // (as RepoDomain's tests set theirs): the clock, which a test moves past a settle window; the push
 // service; the wake queue; and the Tenant reads. The actor queue runs by calling the alarm.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
@@ -36,6 +37,7 @@ import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import { armMark } from "../src/inbox/inbox-marks.ts";
 import * as RetentionOps from "../src/inbox/retention/retention-ops.ts";
+import * as SlotsSql from "../src/inbox/slots/slots-sql.ts";
 import {
   DEVICES_FULL_MESSAGE,
   MAX_DEVICES,
@@ -2485,6 +2487,110 @@ describe("threads: settling, counts and reads", () => {
     expect(left.map((t) => t.subject.title)).toEqual(["Issue 3"]);
   });
 
+  it("forgets old slots a page at a time, keeps what's newer or due, and walks them again a week on", async () => {
+    const name = await fresh("stranger");
+    const page = RetentionOps.PRUNE_PAGE;
+    const inObject = <T>(f: (sql: SqlStorage) => T): Promise<T> =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) =>
+        f(state.storage.sql),
+      );
+    const slots = (): Promise<readonly string[]> =>
+      inObject((sql) =>
+        sql
+          .exec<{ key: string }>("SELECT key FROM slots ORDER BY key")
+          .toArray()
+          .map((r) => r.key),
+      );
+    /** `n` slots that settled at `at`, named so they sort by `prefix`. */
+    const put = (prefix: string, n: number, at: number): Promise<unknown> =>
+      inObject((sql) =>
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) " +
+              "SELECT ? || printf('%05d', n), '{}', 'mention', '{}', '{}', ?, ? FROM i RETURNING key",
+            n,
+            prefix,
+            at,
+            at,
+          )
+          .toArray(),
+      );
+    await deliver(name, delivery(1, { event: "arms" }));
+    await settle(name);
+    const start = now();
+    await put("a", page + 10, start);
+    await put("b", 1, start + RetentionOps.KEEP_MS);
+    await put("c", page, start);
+    await put("d", 1, start);
+    await inObject((sql) =>
+      sql.exec("UPDATE slots SET due = 9e15 WHERE key = 'd00001'").toArray(),
+    );
+    fake.skew += RetentionOps.KEEP_MS + 3_600_000;
+    await runQueue(name);
+    expect(await slots()).toEqual(["b00001", "d00001"]);
+    // Old again, but the walk has only just ended: the next delivery's prune leaves it.
+    await put("e", 1, start);
+    await deliver(name, delivery(2, { event: "again", at: now() }));
+    await settle(name);
+    expect(await slots()).toContain("e00001");
+    fake.skew += RetentionOps.KEEP_MS + 3_600_000;
+    await runQueue(name);
+    expect(await slots()).toEqual(["d00001"]);
+  });
+
+  it("forgets old slots by the page: a turn reads no more from an Inbox that holds twice as many", async () => {
+    const costOf = async (slots: number): Promise<number> => {
+      const name = await fresh("stranger");
+      const start = now();
+      await deliver(name, delivery(1, { event: "arms" }));
+      await settle(name);
+      fake.skew += RetentionOps.KEEP_MS + 3_600_000;
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) " +
+              "SELECT printf('a%05d', n), '{}', 'mention', '{}', '{}', 1, iif(n <= 10, ?, ?) FROM i RETURNING key",
+            slots,
+            start,
+            now(),
+          )
+          .toArray();
+        sql
+          .exec(
+            "INSERT INTO asks (key, pending) SELECT key, '[]' FROM slots WHERE key LIKE 'a%' RETURNING key",
+          )
+          .toArray();
+      });
+      const one = async (): Promise<void> => {
+        await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
+          const context = d.context;
+          if (context === undefined) throw new Error("the Inbox isn't open");
+          await RetentionOps.prune(
+            { context },
+            { type: "retention/prune", bit: 1 },
+          );
+        });
+      };
+      const { read } = await rowsOf(stubOf(name), one);
+      const asks = await runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM asks")
+            .one().n,
+      );
+      expect(asks).toBe(slots - 10);
+      return read;
+    };
+    const page = RetentionOps.PRUNE_PAGE;
+    const once = await costOf(page + 500);
+    expect(await costOf(2 * (page + 500))).toBe(once);
+    expect(once).toBeLessThanOrEqual(page + 150);
+  });
+
   it("marks read up to a time, in one repository only when it names one", async () => {
     const name = await fresh("stranger");
     const other: Inbox.RepoRef = { ...personRepo, repoId: 601 };
@@ -2507,6 +2613,111 @@ describe("threads: settling, counts and reads", () => {
     expect(
       (await threadsOf(name, "stranger")).threads.map((t) => t.updatedAt),
     ).toEqual([3000]);
+  });
+
+  it("hears a message once however often it comes, without keeping its event", async () => {
+    const name = await fresh("stranger");
+    const message = delivery(0, {
+      event: "message:aa",
+      repo: null,
+      subject: { type: "Message", id: "aa", title: "Hi.", url: "/x" },
+      reason: "message",
+      state: { v: 1, now: { message: "Hi." }, was: { message: "" } },
+    });
+    // Again while it settles, once it has, and once it's read.
+    await deliver(name, message);
+    await deliver(name, message);
+    await settle(name);
+    await deliver(name, message);
+    await settle(name);
+    const [thread, ...more] = (await threadsOf(name, "stranger")).threads;
+    expect(thread?.text).toBe("Hi.");
+    expect(more).toEqual([]);
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(thread?.threadId) + "/read",
+      as("stranger"),
+    );
+    await deliver(name, message);
+    await settle(name);
+    expect((await threadsOf(name, "stranger")).threads).toEqual([]);
+    const kept = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) =>
+        state.storage.sql.exec("SELECT event FROM seen").toArray(),
+    );
+    expect(kept).toEqual([]);
+  });
+
+  it("skips to a page by number at a row a thread passed over, and lists what a cursor would", async () => {
+    const name = await fresh("stranger");
+    const got = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        // Three to each time, so a page ends among threads of one time.
+        for (let i = 1; i <= 400; i++) {
+          sql.exec(
+            "INSERT INTO threads (key, subject, reason, updated_at) VALUES (?, ?, 'mention', ?)",
+            "0|Issue|" + String(i),
+            JSON.stringify({ type: "Issue", title: String(i), url: "/" }),
+            Math.floor(i / 3),
+          );
+          sql.exec(
+            "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) VALUES (?, '{}', 'mention', '{}', '{}', 1, 1)",
+            "0|Issue|" + String(i),
+          );
+        }
+        const cursors: { readonly rowsRead: number }[] = [];
+        const metered = new Proxy(sql, {
+          get: (target, p): unknown =>
+            p === "exec"
+              ? (...args: Parameters<SqlStorage["exec"]>) => {
+                  const cursor = target.exec(...args);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, p),
+        });
+        const page = (skip: number, limit: number) => {
+          cursors.length = 0;
+          const answer = ThreadsSql.list(
+            metered,
+            {
+              all: true,
+              participating: false,
+              since: null,
+              before: null,
+              repoId: null,
+              cursor: null,
+              limit,
+              skip,
+            },
+            null,
+            null,
+          );
+          return {
+            titles: answer.threads.map((t) => t.subject.title),
+            next: answer.next,
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        };
+        return {
+          all: page(0, 400).titles,
+          first: page(0, 10),
+          far: page(300, 10),
+          end: page(395, 10),
+          past: page(400, 10),
+        };
+      },
+    );
+    expect(got.all).toHaveLength(400);
+    expect(got.first.titles).toEqual(got.all.slice(0, 10));
+    expect(got.far.titles).toEqual(got.all.slice(300, 310));
+    expect(got.end.titles).toEqual(got.all.slice(395));
+    expect(got.past).toMatchObject({ titles: [], next: null });
+    expect(got.far.read - got.first.read).toBeLessThanOrEqual(310);
   });
 
   it("pages past a thread it can't show: a short page still says where the next begins", async () => {
@@ -3710,6 +3921,50 @@ describe("push: devices, the allowlist, quiet hours", () => {
       "https://push.example.test/loud",
       "https://push.example.test/quiet",
     ]);
+  });
+
+  it("reads a push's own thread before it goes, and none of the others the Inbox keeps", async () => {
+    const costOf = async (threads: number): Promise<number> => {
+      const name = await fresh("stranger");
+      await (await put(name, "p", "https://push.example.test/p")).text();
+      const at = now();
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO threads (thread_id, key, subject, reason, unread, updated_at) " +
+              "SELECT n, 't' || n, '{}', 'mention', n = 1, n FROM i RETURNING key",
+            threads,
+          )
+          .toArray();
+        for (const threadId of [1, 2])
+          PushSql.queuePush(
+            sql,
+            "p",
+            null,
+            {
+              key: "t" + String(threadId),
+              title: "Issue " + String(threadId),
+              body: "",
+              url: "/",
+              threadId,
+              at,
+            },
+            at,
+            at + 3_600_000,
+          );
+        const message: PushOps.DrainMessage = { type: "push/drain", bit: 1 };
+        armMark(sql, PushSql.DRAIN_MARK, at, message.bit, message);
+      });
+      fake.pushes = [];
+      const { read } = await rowsOf(stubOf(name), () => runQueue(name));
+      // The second was read before it went.
+      expect(fake.pushes.map((p) => p.push.title)).toEqual(["Issue 1"]);
+      return read;
+    };
+    const few = await costOf(100);
+    expect(await costOf(2_000)).toBe(few);
   });
 
   it("sends what a drain cut off between two pushes had left, and not what it had sent", async () => {
@@ -5162,11 +5417,10 @@ describe("a retired agent", () => {
       "Issue 2 assigned to you " + String(A.agent),
       "Issue 3 mentioned you " + String(A.agent),
     ]);
-    expect(await ok(agent, "GET", "/threads/count", as("agent"))).toMatchObject(
-      {
-        unread: 0,
-      },
-    );
+    // What was handed on is read. What it had heard is as it left it: acknowledged, and never opened.
+    expect(
+      (await threadsOf(agent, "agent")).threads.map((t) => t.subject.title),
+    ).toEqual(["Issue 1"]);
   });
 
   it("hands on more than a page, and each once when a call fails", async () => {
@@ -5181,6 +5435,110 @@ describe("a retired agent", () => {
     const got = await threadsOf(heir, "person", "?limit=100");
     expect(got.threads).toHaveLength(45);
     expect(new Set(got.threads.map((t) => t.subject.number)).size).toBe(45);
+  });
+
+  it("hands on messages in the order they came, whatever their ids", async () => {
+    const { agent } = await working();
+    const ids = ["f1", "07", "c3", "2a", "b0"];
+    for (const [i, id] of ids.entries())
+      await deliver(
+        agent,
+        delivery(0, {
+          event: "message:" + id,
+          at: 1_000 + i,
+          repo: null,
+          subject: { type: "Message", id, title: "Hi.", url: "/x" },
+          reason: "message",
+          actor: { accountId: A.stranger, kind: "User", ownerId: null },
+          state: { v: 1, now: { message: "Hi." }, was: { message: "" } },
+        }),
+      );
+    // Two of them settle first; the rest are still settling when it's retired.
+    await settle(agent);
+    await deliver(
+      agent,
+      issue(9, 9, { mention: "m" }, { mention: "" }, { at: 2_000 }),
+    );
+    const order = await runInDurableObject(
+      stubOf(agent),
+      (_: InboxDomain, state) => {
+        const got: string[] = [];
+        let after: SlotsSql.UnheardAfter | undefined;
+        for (;;) {
+          const row = SlotsSql.unheard(state.storage.sql, after, 1)[0];
+          if (row === undefined) return got;
+          after = { at: row.at, key: row.key };
+          got.push(row.key);
+        }
+      },
+    );
+    expect(order.map((k) => k.split("|").at(-1))).toEqual([...ids, "9"]);
+  });
+
+  it("reads each unheard line about once in all, however much the Inbox holds", async () => {
+    const { agent } = await working();
+    const read = await runInDurableObject(
+      stubOf(agent),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        // 5,000 heard long ago, 1,000 that rang and nobody acknowledged, 30 still settling.
+        const put = (
+          n: number,
+          prefix: string,
+          seen: string,
+          fired: string | null,
+          delivered: string | null,
+          due: number | null,
+        ): unknown =>
+          sql
+            .exec(
+              "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+                "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, fired, delivered, due, at, updated_at) " +
+                "SELECT ? || n, '{}', 'mention', ?, '{}', ?, ?, ?, n, n FROM i RETURNING key",
+              n,
+              prefix,
+              seen,
+              fired,
+              delivered,
+              due,
+            )
+            .toArray();
+        put(5_000, "heard", "{}", "1:a", "1:a", null);
+        put(1_000, "rang", "", "1:a", null, null);
+        put(30, "due", "", null, null, 5);
+        let lines = 0;
+        let after: SlotsSql.UnheardAfter | undefined;
+        const cursors: { readonly rowsRead: number }[] = [];
+        const metered = new Proxy(sql, {
+          get: (target, p): unknown =>
+            p === "exec"
+              ? (...args: Parameters<SqlStorage["exec"]>) => {
+                  const cursor = target.exec(...args);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, p),
+        });
+        for (;;) {
+          const page = SlotsSql.unheard(metered, after, 20);
+          const last = page.at(-1);
+          if (last === undefined) {
+            const read = cursors.map((c) => c.rowsRead);
+            return {
+              lines,
+              most: Math.max(...read),
+              all: read.reduce((x, y) => x + y, 0),
+            };
+          }
+          after = { at: last.at, key: last.key };
+          lines += page.length;
+        }
+      },
+    );
+    expect(read.lines).toBe(1_030);
+    // A page of each index (the lines settling are sorted), and none of what was heard.
+    expect(read.most).toBeLessThanOrEqual(150);
+    expect(read.all).toBeLessThanOrEqual(5_000);
   });
 
   it("hands on a message as it was sent, whoever sent it, but the heir's own", async () => {
@@ -7516,7 +7874,7 @@ describe("what's ready (GET /ready)", () => {
       Array.from({ length: 17 }, (_, i) => 9001 + i),
     );
     expect(got.more).toBe(true);
-    // MECHANISMS.md's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
+    // The design's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
     // ask's own writes, against main before asks (rows read / written): a review request delivered
     // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
     // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.

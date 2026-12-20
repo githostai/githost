@@ -206,6 +206,7 @@ async function reportAndSwap(
   repoId: number,
   req: JobRequest,
   result: PackJobReport["result"],
+  ownStep = false,
 ): Promise<void> {
   const report: PackJobReport = {
     repo: "r" + String(repoId),
@@ -217,6 +218,9 @@ async function reportAndSwap(
   expect((await post(repoId, req.job_id, report)).status).toBe(200);
   await inRepo(repoId, async (c) => {
     await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    // A test that takes the next step itself (step) after changing something: the object's own
+    // alarm, which the swap armed, would otherwise take it between visits, before the change.
+    if (ownStep) await c.storage.deleteAlarm();
   });
 }
 
@@ -290,8 +294,11 @@ describe("reclaim and repack", () => {
     await step(9266);
     expect(started.map((r) => r.job.kind)).toEqual(["scan"]);
     started.length = 0;
-    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn.
-    await inRepo(9266, (c) => {
+    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn. In one
+    // visit, with the object's own alarm off: between two, it could take the repack first, and reclaim
+    // would rightly go.
+    await inRepo(9266, async (c) => {
+      await c.storage.deleteAlarm();
       c.sql.exec("DELETE FROM pack_jobs");
       ended(c.sql, "s-1", "scan", 1);
       QueueSql.enqueue(
@@ -299,8 +306,9 @@ describe("reclaim and repack", () => {
         { type: "packs/repack" },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
+      ReclaimOps.markReclaim(c.sql, Date.now());
+      await ReclaimOps.reclaim(c);
     });
-    await step(9266);
     expect(started).toEqual([]);
     // The repack went (here, as one that ended): reclaim goes now.
     await inRepo(9266, (c) => {
@@ -556,16 +564,21 @@ describe("reclaim", () => {
       hidden: 0,
       duplicates: 0,
     });
-    await reportAndSwap(9250, scan, {
-      ok: true,
-      kind: "scan",
-      value: {
-        packs: [live(p0, 0), live(p1, 400)],
-        reachable: 25,
-        missing: 0,
-        reach,
+    await reportAndSwap(
+      9250,
+      scan,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [live(p0, 0), live(p1, 400)],
+          reachable: 25,
+          missing: 0,
+          reach,
+        },
       },
-    });
+      true,
+    );
     await inRepo(9250, (c) => {
       expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
       expect(garbageAll(c.sql)).not.toContain(reach);

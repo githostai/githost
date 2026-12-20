@@ -181,6 +181,9 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
     kind: "must-not-be-lost",
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version and tombstone past the window, counted against the payer.",
     cost: 0,
+    // A page of versions and review comments, with SWEEP_ATTACHED reactions: measured at 4,899 read and
+    // 1,302 written when every page is full.
+    rows: { read: 6_000, written: 1_600 },
   },
   "pulls/outdate": {
     kind: "must-not-be-lost",

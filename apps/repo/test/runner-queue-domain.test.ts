@@ -2045,7 +2045,7 @@ describe("the channel", () => {
   });
 });
 
-describe("a computer's socket (MECHANISMS.md §8)", () => {
+describe("a computer's socket (docs/contributing/runners.md)", () => {
   /** A socket opened as the runner, with each frame it's sent, parsed. */
   async function connect(): Promise<{
     readonly ws: WebSocket;
@@ -4524,6 +4524,57 @@ describe("a container runner", () => {
       machine: { state: "Shutdown" },
     });
     expect(wrong.status).toBe(400);
+  });
+
+  it("says it's queued, once, while it waits for a place, and starting when it has one", async () => {
+    const f = await fresh(CN);
+    const said = (): string[] => f.machines.map((m) => m.state);
+    f.placesFull = true;
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    for (let i = 0; i < 5; i++) await later(60_000);
+    expect(said()).toEqual(["Queued"]);
+    // A report of the container before this one, arriving late, doesn't count.
+    const report = () =>
+      ok(CN, "POST", "/report", seal, {
+        sessions: [],
+        folders: [],
+        machine: { state: "Available", since: 1, idle_timeout_minutes: 10 },
+      });
+    await report();
+    expect(said()).toEqual(["Queued"]);
+    f.placesFull = false;
+    await later(60_000);
+    expect(said()).toEqual(["Queued", "Starting"]);
+    await answered();
+    await report();
+    expect(said()).toEqual(["Queued", "Starting", "Available"]);
+  });
+
+  it("doesn't say it's queued while it's up, though its place has lapsed and none is free", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    await answered();
+    await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
+    f.placesFull = true;
+    await later(16 * 60_000);
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...firstJob("c-1"),
+      spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
+    });
+    await later(0);
+    expect(f.machines.map((m) => m.state)).toEqual(["Starting", "Available"]);
+  });
+
+  it("isn't queued any more once it's revoked as it waits for a place", async () => {
+    const f = await fresh(CN);
+    f.placesFull = true;
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await later(0);
+    await ok(CN, "POST", "/revoke", person);
+    await later(60_000);
+    expect(f.machines.map((m) => m.state)).toEqual(["Queued", "Shutdown"]);
   });
 
   it("takes no report once its container is gone, until it's asked up again", async () => {

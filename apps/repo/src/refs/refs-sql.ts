@@ -535,10 +535,7 @@ type RefLogRow = {
 const LOG_COLUMNS =
   "l.seq AS seq, l.ref AS ref, l.old AS old, l.new AS new, l.agent_id AS agentId, " +
   "l.agent_owner_id AS agentOwnerId, l.act AS act, l.reason AS reason, l.session AS session, " +
-  "l.at AS at, k.seq IS NOT NULL AS kept, l.replaced AS replaced";
-
-/** The log joined to what it kept: one primary-key probe of kept_tips per row. */
-const LOG_FROM = "ref_log l LEFT JOIN kept_tips k ON k.seq = l.seq";
+  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced";
 /** Branches and tags, as ranges on ref_log_ref's leading column (`0` follows `/`). */
 const WORK_REFS =
   "((l.ref >= 'refs/heads/' AND l.ref < 'refs/heads0') OR (l.ref >= 'refs/tags/' AND l.ref < 'refs/tags0'))";
@@ -567,33 +564,36 @@ function fromRefLogRow(
   };
 }
 
-/** A page of the ref log: oldest first after `after`, or newest first before `before`. */
+/**
+ * A page of the ref log: oldest first after `after`, or newest first before `before`. Whether a tip is
+ * still kept is a probe for each row shown, so a row skipped is one row read.
+ */
 function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
   const before = "after" in q ? 0 : (q.before ?? Number.MAX_SAFE_INTEGER);
   const rows =
     "after" in q
       ? sql.exec<RefLogRow>(
-          `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.seq > ? ORDER BY l.seq LIMIT ? OFFSET ?`,
+          `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.seq > ? ORDER BY l.seq LIMIT ? OFFSET ?`,
           q.after,
           q.limit,
           q.skip ?? 0,
         )
       : q.ref === undefined && q.work === true
         ? sql.exec<RefLogRow>(
-            `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE ${WORK_REFS} AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+            `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE ${WORK_REFS} AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
             before,
             q.limit,
             q.skip ?? 0,
           )
         : q.ref === undefined
           ? sql.exec<RefLogRow>(
-              `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+              `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
               before,
               q.limit,
               q.skip ?? 0,
             )
           : sql.exec<RefLogRow>(
-              `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.ref = ? AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+              `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.ref = ? AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
               q.ref,
               before,
               q.limit,

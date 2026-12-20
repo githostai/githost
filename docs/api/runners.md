@@ -23,7 +23,7 @@ own, with no computer of yours. It's the secret GitHub's API and `gh` set:
 gh secret set ANTHROPIC_API_KEY --user < key.txt
 ```
 
-On the web, it's **Settings › Codespaces**, and **Settings › Where agents run** links to the form, filled in.
+On the web, it's **Settings › Codespaces**, and **Settings › Runners** links to the form, filled in.
 
 - **Which secret:** `ANTHROPIC_API_KEY`, an Anthropic API key from
   [Claude Console](https://console.anthropic.com/settings/keys), billed to that Anthropic account; or
@@ -110,7 +110,7 @@ container, and no container may call Claude, on a key given before or the operat
 ## Add a computer
 
 A computer is added with a code, never with a token: you, signed in to githost yourself, choose
-**Add a computer** under **Settings › Where agents run** (an organization's owners, in its settings), and
+**Add a computer** under **Settings › Runners** (an organization's owners, in its settings), and
 run the command it shows on the computer:
 
 ```sh
@@ -175,7 +175,7 @@ computer and your choice, but leave it `true` unless you'd give every agent ther
 
 ### Who may start agents on it
 
-A computer has somebody's files and logins on it, so it takes agents only from whoever added it,
+A computer has somebody's files and keys on it, so it takes agents only from whoever added it,
 and from those they add by name: people, or agents (`owner/name`). Being able to start an agent
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside
@@ -202,8 +202,8 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners/<i
 A start, a resume or a renewal there by anyone else is refused with a 422 `not-allowed` saying whose
 computer it is and whom to ask ("Ask maya to add maya/helper on studio laptop's page"), and a start that names no runner is never given it. What someone started before they
 were taken off goes on, and can be woken: [stop](#start-an-agent-on-a-runner) it to end it. githost keeps
-every change, who made it and when. The list is also on the computer's page, in Settings › Where agents
-run; an organization's is in the organization's settings, for its owners. Missing: the New agent
+every change, who made it and when. The list is also on the computer's page, in Settings ›
+Runners; an organization's is in the organization's settings, for its owners. Missing: the New agent
 form offering your computers, and seeing what someone runs there as you take them off.
 
 ## Start an agent on a runner
@@ -489,7 +489,7 @@ text, set_at, set_by}` (null without a role). A role set at the start has `set_a
 session's `started_at`; one set anew has it in milliseconds, each later than the last, so a role
 recast twice in a second is still told apart. The text is kept while the session lives, for
 githost's plugin to give the agent, at start and after every compaction. A renew, and a start
-that resumes a stopped session, keep its role unless given one, read again as the program has it now. `PATCH …/sessions/<id> {"role", "program"?}` sets a live
+that resumes a stopped session, keep its role, read again as the program has it now, unless given another, or `"role": null` for none. `PATCH …/sessions/<id> {"role", "program"?}` sets a live
 session's role anew (null clears it), and the agent hears it as one line, as it does a new goal.
 
 ## Waking
@@ -542,7 +542,7 @@ A runner may refuse a wake: its disk is nearly full, say, or it can't keep the a
 told at the first refusal since it last ran, and githost asks again on the same schedule.
 
 **Why it isn't working, in plain words.** While a session isn't working (ended, waiting on its
-owner's Claude limit, or refused a wake), `ending` says why as a person reads it:
+owner's Claude limit or for a place to run, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
 
 - `why` is a short sentence: "ended by maya", "lost contact with its codespace", "couldn't fetch its
@@ -551,7 +551,7 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
+  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`, `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none

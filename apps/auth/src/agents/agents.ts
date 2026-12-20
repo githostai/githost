@@ -402,11 +402,21 @@ interface TreeCreatorBody {
   readonly creatorId: number;
 }
 
-/** PUT /creator's answer: the agent's new creator, and the chain it now heads. */
+/** PUT /creator's answer: the agent's new creator, the chain it now heads, and its working tokens. */
 interface TreeAdopted {
   readonly accountId: number;
   readonly creatorId: number;
   readonly chain: readonly number[];
+  /** They go on working whoever adopts it, so whoever does is told who may hold one. Newest first. */
+  readonly tokens: readonly TreeWorkingToken[];
+}
+
+/** A personal token of an agent's that works now. */
+interface TreeWorkingToken {
+  readonly name: string;
+  /** Who made it; null: nobody named. */
+  readonly madeBy: number | null;
+  readonly expiresAt: number | null;
 }
 
 /**
@@ -446,6 +456,8 @@ interface TreeMakingBody {
   /** The child's grant; null: the maker's own, whatever it is (#105). */
   readonly grant: AgentsGrant | null;
   readonly budget: number | null;
+  /** The maker's own token making it; null: none did. */
+  readonly tokenId: string | null;
 }
 
 /** POST /tree/making's answer: what the child is constructed with. */
@@ -460,6 +472,8 @@ interface TreeMaking {
   readonly chosen: AgentsChosen | null;
   /** The budget the maker spends from, which the child's comes out of, or which it spends from too. */
   readonly budgetId: number;
+  /** Where the maker's token came from, which the child's first token comes from too; null: nowhere else. */
+  readonly origin: Credential.Origin | null;
 }
 
 /**
@@ -713,7 +727,14 @@ function decodeChosen(text: string): AgentsChosen {
   return { by, at, grant };
 }
 
-/** POST /agents/member-left: who left the organization, and when (its Tenant's clock). */
+/** What became of someone's standing in an organization: they left it, or an owner became a member. */
+type AgentsStandingLost = "left" | "demoted";
+
+/**
+ * POST /agents/member-left and /agents/owner-demoted, and what their walks ask each agent: who lost
+ * their standing, and when (the organization's Tenant's clock). The path says which standing, so an
+ * Account on older code refuses one it doesn't know rather than take a demotion for a leaving.
+ */
 interface AgentsMemberLeftBody {
   readonly memberId: number;
   readonly at: number;
@@ -721,6 +742,7 @@ interface AgentsMemberLeftBody {
 
 export type {
   AgentsMemberLeftBody as MemberLeftBody,
+  AgentsStandingLost as StandingLost,
   AgentsKey as Key,
   AgentsGrant as Grant,
   AgentsChosen as Chosen,
@@ -747,6 +769,7 @@ export type {
   TreeRetireBody as RetireBody,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
+  TreeWorkingToken as WorkingToken,
   TreeChildBody as ChildBody,
   TreeMoveKind as MoveKind,
   TreeRechainMove as RechainMove,

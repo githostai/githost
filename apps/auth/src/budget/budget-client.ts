@@ -74,6 +74,21 @@ async function getSpare(
   return response.json<Budget.Spare>();
 }
 
+/** `GET /budget/above`: the budget this agent spends from with none of its own, for who may set its budget. */
+async function getAbove(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Budget.NextAnswer> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/budget/above",
+    null,
+  );
+  return response.json<Budget.NextAnswer>();
+}
+
 /** `PUT /budget/children/:id`: hand an agent some of the budget this one spends from. */
 async function allotBudget(
   access: Client.AccountAccess,
@@ -293,6 +308,7 @@ export {
   getBudget,
   getReader,
   getReaders,
+  getAbove,
   getSpare,
   getUsed,
   give,

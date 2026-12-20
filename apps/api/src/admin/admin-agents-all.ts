@@ -1,4 +1,4 @@
-// "All of <owner>'s repositories" (MECHANISMS.md §2's agent_all row), read for a site administrator's
+// "All of <owner>'s repositories" (docs/contributing/access.md agent_all row), read for a site administrator's
 // backup and given back by a restore (scripts/backup.ts, each owner's account line):
 //
 //   GET /api/admin/accounts/<owner>/agents-all?after=n

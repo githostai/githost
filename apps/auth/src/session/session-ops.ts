@@ -210,7 +210,7 @@ function parseStartBody(body: unknown): Session.StartBody {
     runner,
     goal: parseGoal(goal),
     message: parseMessage(message),
-    role: parseRole(role),
+    ...(role === undefined ? {} : { role: parseRole(role) }),
     repos,
     fresh,
     resume,
@@ -605,7 +605,7 @@ function computerAt(
 /**
  * What stopped the agent that nobody chose, and what it's about, or null while it works, rests with
  * nothing against it, or was stopped by someone. Its home counts the agents stopped by one thing
- * together, so `about` is the one thing that would put it right (MECHANISMS.md "Home"). A budget
+ * together, so `about` is the one thing that would put it right (the wiki's What-the-main-pages-read). A budget
  * above it is known spent here by what it refused: its last turn, or a wake (`heldAt`). Its own being
  * spent is enough by itself, with a session still open or none yet: no call of its goes until it's funded.
  */
@@ -1366,7 +1366,8 @@ async function startKey(
     body.runner,
     body.goal,
     body.message,
-    body.role,
+    // As the model below: null is no role, left out the one it had.
+    body.role === undefined ? "kept" : [body.role],
     body.repos ?? null,
     body.fresh,
     body.resume,
@@ -1452,7 +1453,7 @@ async function startAs(
   const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
   const asked =
     goalRepo === undefined ? null : await keptDays(access, goalRepo);
-  // The role asked, else the one the renewed or resumed session has, read again as its program has
+  // The role asked (null: none), else the one the renewed or resumed session has, read again as its program has
   // it now: a resumed conversation still needs its instructions after its next compaction. Whether
   // the starter may have it is asked now; the guide is read from the queue.
   const self = context.entity.accountId;
@@ -1460,7 +1461,7 @@ async function startAs(
     ? SessionSql.selectLive(context.sql, self)
     : (resumable(context.sql, self, body) ??
       leftBehind(context.sql, self, body));
-  const checked = body.role ?? held?.guide ?? null;
+  const checked = body.role === undefined ? (held?.guide ?? null) : body.role;
   // On someone's behalf there's no seal of theirs to ask on: the read from the queue, made as them,
   // is what says whether they may have it.
   if (checked !== null && onBehalf === undefined)
@@ -1558,7 +1559,10 @@ async function startAs(
     renewed === undefined
       ? undefined
       : SessionSql.selectPrepare(sql, renewed)?.role;
-  const role = body.role ?? recast ?? (renewedNow ?? current)?.guide ?? null;
+  const role =
+    body.role === undefined
+      ? (recast ?? (renewedNow ?? current)?.guide ?? null)
+      : body.role;
   // Given none, a start goes on with the goal its last session had: a renew's, a resumed
   // conversation's, or a stopped or failed one's started again (a restart from the Agents page or a
   // person's connector names none). Saying it once is enough. A role likewise, for a renew.
@@ -2455,7 +2459,6 @@ async function assignStart(
     runner: null,
     goal: { repo: m.repo.name, number: m.issue },
     message: assignLine(cause),
-    role: null,
     fresh: false,
     resume: true,
   };
@@ -2586,7 +2589,6 @@ async function modStart(
     runner: null,
     goal: m.goal === null ? null : { repo: m.repo.name, number: m.goal },
     message: modLine(cause) + (m.message === "" ? "" : "\n\n" + m.message),
-    role: null,
     fresh: false,
     resume: false,
   };
@@ -3931,13 +3933,17 @@ function noteMachine(
     recordMachine(context, said, Date.now());
 }
 
-/** Its machine was asked up: Starting, unless it's up already. Its runner says when it answers. */
+/**
+ * Its machine was asked up: Starting, unless it's up already, or asked for before and still waiting for a
+ * place. Its runner says when it answers.
+ */
 function machineStarting(context: Account.Context, at: number): void {
   const { state, idleMinutes } = SessionSql.selectMachine(
     context.sql,
     context.entity.accountId,
   );
-  if (state !== "Available") noteMachine(context, "Starting", at, idleMinutes);
+  if (state !== "Available" && state !== "Queued")
+    noteMachine(context, "Starting", at, idleMinutes);
 }
 
 /**
@@ -4153,7 +4159,7 @@ function recordMachine(
 
 /**
  * Tell the agent's home its machine where it changed (account/machine): the listing row's copy, which
- * GitHub's codespace lists read (MECHANISMS.md §8). What was told last is kept, so each change is told
+ * GitHub's codespace lists read (docs/contributing/runners.md). What was told last is kept, so each change is told
  * once whichever write made it; `again` tells it as it stands (the owner's retell). Call it in the
  * transaction of the change.
  */
@@ -4508,7 +4514,16 @@ function viewFor(
   access: Account.ContextAccess,
   session: Session.Val,
 ): Session.View {
-  const view = Session.viewOf(session);
+  const { sql, entity } = access.context;
+  // Its place in githost's container: one started since on a computer waits for none.
+  const queued =
+    session.place === "codespace" &&
+    (session.state === "starting" || session.state === "asleep") &&
+    SessionSql.selectMachine(sql, entity.accountId).state === "Queued";
+  const view: Session.View = {
+    ...Session.viewOf(session),
+    ...(queued ? { queued } : {}),
+  };
   return readsBrief(access, session.goalSetBy, session.goalSetAt)
     ? view
     : { ...view, message: null };
@@ -5237,7 +5252,7 @@ function failure(
 
 /**
  * Where what the agent calls Claude with is put right: under Remote Control its person's login, one of their own
- * Codespaces secrets; else its person's Where agents run, with their computers and a way to the secret it runs on.
+ * Codespaces secrets; else its person's Runners, with their computers and a way to the secret it runs on.
  * An organization's only its owners may open, and whoever hears this may not be one, so for its agent it's the agent's
  * start form, which says who may set the secret.
  */
@@ -6166,7 +6181,6 @@ async function wakeCanceled(
         runner: null,
         goal: null,
         message: null,
-        role: null,
         fresh: false,
         resume: true,
       },
@@ -6686,7 +6700,7 @@ function endMachineSession(
 
 /**
  * POST /session/machine: the agent itself, from githost's plugin, as a Claude Code session starts on
- * a person's own machine with no runner. Its run (MECHANISMS §7): started by hand by the agent's
+ * a person's own machine with no runner. Its run (docs/contributing/runners.md): started by hand by the agent's
  * person, on that machine, idempotent there on Claude Code's session id, so a resumed conversation is the
  * same run, woken if it was asleep. Another conversation of the agent's on a machine ends the one
  * before it, renewed. A live session on a runner refuses (409 busy): that one's runner holds it.
@@ -6817,6 +6831,7 @@ function endOnMachine(
 }
 
 export {
+  chainOf,
   enqueueLine,
   enqueueRestedWake,
   chosen,

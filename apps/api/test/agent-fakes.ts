@@ -154,6 +154,10 @@ function agentAccount(s: Sent): Answer | undefined {
         accountId: 2 ** 40 + 77,
         creatorId: 101,
         chain: [101],
+        tokens: [
+          { name: "first", madeBy: 101, expiresAt: null },
+          { name: "ci", madeBy: null, expiresAt: 1_800_000_000_000 },
+        ],
       } satisfies Agents.Adopted,
     };
   return undefined;
