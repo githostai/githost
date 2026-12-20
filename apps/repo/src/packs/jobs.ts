@@ -1,4 +1,4 @@
-// The pack aspect's Container jobs (githost's wiki, How-storage-clean-up-works):
+// The pack aspect's Container jobs (docs/contributing/git.md, Reclaiming what nothing reaches):
 // what the Repo DO starts on EngineDomain (a repack, reclaim's scan and rewrite,
 // and code search's index build), and how the engine's report comes back. The engine binds nothing of repo's: it
 // sends the report (engine.ts's PackJobReport) on the Workers Queue githost-pack-jobs, which repo

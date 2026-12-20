@@ -43,15 +43,16 @@ To retire a type, stop queuing it first, and remove its handler a deploy later w
 - **May be dropped:** losing it costs nothing the next cause won't redo, such as a pointer to rows behind a cursor. Its handler may throw.
 - **Must not be lost:** its handler never lets a throw out. It records the failure in its own rows and arranges what comes next: a message scheduled for later, or moving past an item it records as refused.
 
-**A throw is consent to be dropped.** A malformed payload or one bad item in a batch fails the same way every time, so check for it. The engine being down, or another object refusing, is something to expect and record. That leaves bugs, and a bug doesn't fix itself in an hour, so the attempts end after about two minutes: six of them, from two seconds and doubling.
+**A throw is consent to be dropped.** A malformed payload or one bad item in a batch fails the same way every time, so check for it. The engine being down, or another object refusing, is something to expect and record. That leaves bugs, and a bug doesn't fix itself in an hour, so the attempts end after about a minute: six of them, the waits doubling from two seconds. A type whose work is worth a longer wait, such as a bill's, sets its own `retry` and says why.
 
-| What happened                                                                | What the queue does                                                                                              |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| A handler throws                                                             | Its lane waits with it: every message of the same aspect, the part of the type before the `/`. Other lanes go on |
-| Its last attempt fails, and it may be dropped                                | It's dropped, and logged `DROPPED`                                                                               |
-| Its last attempt fails, and it must not be lost                              | It's kept, stops holding its lane, and is tried every six hours and logged `STUCK` until a deploy fixes it       |
-| The object dies while running it                                             | That counts as an attempt, so a message that runs out of memory every time is bounded too                        |
-| The running code doesn't know its type, or its cost is over the whole budget | It's kept, and logged `NEVER RUNS`, until code that can run it is deployed                                       |
+| What happened                                   | What the queue does                                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A handler throws                                | Its lane waits with it: every message of the same aspect, the part of the type before the `/`. Other lanes go on   |
+| Its last attempt fails, and it may be dropped   | It's dropped, and logged `DROPPED`. If it was asked for again since it first failed, it runs again for that        |
+| Its last attempt fails, and it must not be lost | It's kept, stops holding its lane, and is tried every six hours and logged `STUCK` until a deploy fixes it         |
+| The object dies while running it                | That counts as an attempt, so a message that runs out of memory every time is bounded too                          |
+| The running code doesn't know its type          | It's kept, stops holding its lane, and is logged `NEVER RUNS` every six hours until code that knows it is deployed |
+| Its cost is over the alarm's whole budget       | It's kept and logged `NEVER RUNS`, and its lane waits with it until a deploy fixes the cost                        |
 
 **Order holds within an aspect, never between two.** A handler that needs another aspect's work done reads it again, or is queued by it. Don't loosen this by letting later messages pass a failed one, or by asking each type to say whether its order matters. Both were tried. The answer depends on what every other handler reads, and a wrong one passes the tests and corrupts state only when something fails in production.
 

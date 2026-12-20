@@ -1,10 +1,10 @@
 // Repository webhooks in the Workers runtime: the Repo object's routes with a fake Tenant (roles
 // from a map) and a fake webhooks port that records each send and name lookup, and the
 // githost-hook-deliveries consumer with a fake send. Every call outside the object is counted
-// against the route's or the consumer's bound. Covers main's checks (tests/parity/git.ts
-// G-497..G-515): hooks:admin or 404, the hook's fields, the SSRF guard at create and before each
-// send, the secret sealed and masked, MAX_HOOKS, the fan-out, signed delivery, retries and their
-// backoff, the response excerpt, redelivery and its 422, and the log's caps.
+// against the route's or the consumer's bound. Covers hooks:admin or 404, the hook's fields, the
+// SSRF guard at create and before each send, the secret sealed and masked, MAX_HOOKS, the fan-out,
+// signed delivery, retries and their backoff, the response excerpt, redelivery and its 422, and the
+// log's caps.
 import { issueOf } from "@githost/github-shapes/ids";
 import * as MembersOps from "../src/repo/members-ops.ts";
 import * as Members from "../src/repo/members.ts";
@@ -452,7 +452,7 @@ async function deliveries(stub: Stub, webhookId: number): Promise<unknown[]> {
   return list(field(a.body, "items"));
 }
 
-describe("who may see a repository's hooks (G-497, G-498)", () => {
+describe("who may see a repository's hooks", () => {
   it("is hooks:admin; a writer, a stranger and a signed-out caller get Not Found", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL });
@@ -482,7 +482,7 @@ describe("who may see a repository's hooks (G-497, G-498)", () => {
     expect(calls.log).toEqual(["role " + String(ADMIN)]);
   });
 
-  it("answers 404 for a hook id that isn't a positive integer (G-509)", async () => {
+  it("answers 404 for a hook id that isn't a positive integer", async () => {
     const { stub } = await repository();
     for (const id of ["0", "abc", "-1", "1.5", "99999999999999999999"])
       expect((await as(stub, OWNER, "GET", "/webhooks/" + id)).status).toBe(
@@ -501,8 +501,8 @@ describe("who may see a repository's hooks (G-497, G-498)", () => {
   });
 });
 
-describe("a hook's fields (G-500..G-507)", () => {
-  it("refuses a URL that isn't public http(s), at create and on change (G-500..G-503)", async () => {
+describe("a hook's fields", () => {
+  it("refuses a URL that isn't public http(s), at create and on change", async () => {
     const { stub } = await repository();
     const refused: [string, string][] = [
       ["not a url", "config.url is not a URL"],
@@ -602,7 +602,7 @@ describe("a hook's fields (G-500..G-507)", () => {
     });
   });
 
-  it("never answers the secret, and keeps it sealed at rest (G-506)", async () => {
+  it("never answers the secret, and keeps it sealed at rest", async () => {
     const { stub } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, secret: SECRET });
     for (const path of ["/webhooks", "/webhooks/" + String(id)]) {
@@ -682,7 +682,7 @@ describe("a hook's fields (G-500..G-507)", () => {
     expect(text).not.toContain(SECRET);
   });
 
-  it("holds at most MAX_HOOKS hooks (G-508)", async () => {
+  it("holds at most MAX_HOOKS hooks", async () => {
     const { stub } = await repository();
     for (let i = 0; i < MAX_HOOKS; i++)
       expect(
@@ -777,7 +777,7 @@ describe("fan-out", () => {
   });
 });
 
-describe("delivery (G-512..G-515)", () => {
+describe("delivery", () => {
   it("signs the body with the hook's secret, sends it, and logs it; 3 subrequests a message", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, {
@@ -849,7 +849,7 @@ describe("delivery (G-512..G-515)", () => {
     });
   });
 
-  it("checks the URL again before each send: a stored private one is refused, logged, not retried (G-512)", async () => {
+  it("checks the URL again before each send: a stored private one is refused, logged, not retried", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
     await inObject(stub, (_i: RepoDomain, state: DurableObjectState) => {
@@ -869,7 +869,7 @@ describe("delivery (G-512..G-515)", () => {
     expect(field(d, "status")).toBe("refused: the URL is not a public address");
   });
 
-  it("withholds a failure's detail, and retries no response and 5xx with backoff, then gives up (G-513, G-515)", async () => {
+  it("withholds a failure's detail, and retries no response and 5xx with backoff, then gives up", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
     calls.sent.length = 0;
@@ -918,7 +918,7 @@ describe("delivery (G-512..G-515)", () => {
     );
   });
 
-  it("keeps at most RESPONSE_EXCERPT characters of a response (G-514)", async () => {
+  it("keeps at most RESPONSE_EXCERPT characters of a response", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
     calls.sent.length = 0;
@@ -983,7 +983,7 @@ describe("delivery (G-512..G-515)", () => {
   });
 });
 
-describe("redelivery (G-511)", () => {
+describe("redelivery", () => {
   it("sends the logged body again under its guid, and refuses one cut whose event has gone", async () => {
     const { stub, calls } = await repository();
     const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
@@ -1128,7 +1128,7 @@ describe("what keeps a hook from sending at will", () => {
   });
 });
 
-describe("the delivery log's caps (G-510, G-514)", () => {
+describe("the delivery log's caps", () => {
   it("keeps each hook's newest KEEP_DELIVERIES, none older than 30 days, and pages them", async () => {
     const { stub, repoId } = await repository();
     const a = await hookId(stub, { url: HOOK_URL, active: false });

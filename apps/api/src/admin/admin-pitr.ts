@@ -1,6 +1,5 @@
-// Point-in-time recovery of one repository's or account's Durable Object (the gateway's
-// `POST /api/admin/pitr`; docs/selfhost/backup.md, "On a bad day"; program tests/parity/engine.ts
-// E-21..E-25):
+// Point-in-time recovery of one repository's or account's Durable Object
+// (docs/selfhost/backup.md, "On a bad day"):
 //
 //   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark}
 //     → 200 {object, name, bookmark, undo}

@@ -21,7 +21,7 @@ const RANKS: readonly Stop.Rank[] = ["agent", "person", "owner"];
  * same owner outside its chain with agents: write (DeputyOps.deputyOf, 2) stops and starts it,
  * whatever its own grant holds (#105).
  * 404 for anyone else, the agent included, as if there were no such agent. Never on a fine-grained
- * token (rev-authority A1b).
+ * token.
  */
 async function standingOf(
   access: Account.ContextAccess,
@@ -322,11 +322,33 @@ function requireSameStop(
     });
 }
 
+/**
+ * GET /stop/standing: whether this agent may use its saved keys now, from its own rows. On the engine's claim
+ * for it alone: any other agent's is 404, as if this one weren't here.
+ */
+function keyStanding(access: Account.ContextAccess): Stop.KeyStanding {
+  const { caller, context } = access;
+  const { entity } = context;
+  const asked =
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (entity.type !== "Bot" || asked !== entity.accountId) throw notFound();
+  if (entity.revokedAt !== null || entity.retiredAt !== null)
+    return { may: false, why: "agent" };
+  return markOf(context) === undefined
+    ? { may: true }
+    : { may: false, why: "stopped" };
+}
+
 export {
   construct,
   factOf,
   homeFactOf,
   isCreatorLeft,
+  keyStanding,
   lift,
   liftCreatorLeft,
   markOf,

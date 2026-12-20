@@ -3,8 +3,7 @@
 // - the commit is git's (fetch, fsck --strict), its author and the log's agent are the caller;
 // - a commit on a tip that moved lands when its files are unchanged, and is refused with what's
 //   there now when they aren't; nothing is half-written;
-// - after a git push the commit still works, and a commit on top of it too (the old tree mirror's
-//   catching up is retired: the system has no such mirror, parity A-116);
+// - after a git push the commit still works, and a commit on top of it too;
 // - readers and outsiders are refused; concurrent commits to different files all land;
 // - the record summary (GET /api/repos/:owner/:repo/record) shows such a commit with its agent as author.
 import { writeFileSync } from "node:fs";

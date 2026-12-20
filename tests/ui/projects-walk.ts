@@ -56,6 +56,37 @@ if (!ready) {
   process.exit(1);
 }
 
+/** The API's answers, as far as the walk reads them. */
+interface Option {
+  readonly id: string;
+  readonly name: string | { readonly raw: string };
+  readonly color: string;
+  readonly description?: unknown;
+}
+interface Field {
+  readonly id: number;
+  readonly name: string;
+  readonly data_type: string;
+  readonly options?: readonly Option[];
+}
+interface Item {
+  readonly id: number;
+  readonly content_type: string;
+  readonly content?: { readonly number?: number } | null;
+  readonly fields?: unknown;
+}
+interface Issue {
+  readonly id: number;
+  readonly assignees: readonly { readonly login: string }[];
+}
+interface Ref {
+  readonly object: { readonly sha: string };
+}
+const nameIs = (o: Option) =>
+  typeof o.name === "string" ? o.name : o.name.raw;
+const optionOf = (f: Field, name: string): Option | undefined =>
+  f.options?.find((o) => nameIs(o) === name);
+
 let bad = 0;
 const check = (what: string, ok: boolean, saw?: unknown) => {
   if (!ok) bad++;
@@ -75,12 +106,12 @@ const pages: Page[] = [];
 
 try {
   const { token, session } = await claimFirstAdminSession(BASE, code, "rhea");
-  const call = async (
+  const call = async <T>(
     as: string,
     m: string,
     p: string,
     body?: unknown,
-  ): Promise<any> => {
+  ): Promise<T> => {
     let r!: Response;
     // githost's limit on writes stands for a walk too: wait as long as it says, then go on.
     for (let i = 0; i < 12; i++) {
@@ -103,15 +134,32 @@ try {
     }
     const t = await r.text();
     if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${t.slice(0, 300)}`);
-    return t === "" ? null : JSON.parse(t);
+    return JSON.parse(t === "" ? "null" : t) as T;
   };
-  const api = (m: string, p: string, body?: unknown) =>
-    call(token, m, "/api/v3" + p, body);
+  const api = <T = unknown>(m: string, p: string, body?: unknown) =>
+    call<T>(token, m, "/api/v3" + p, body);
+  const fieldsOf = (p: { readonly rest: string }) =>
+    api<Field[]>("GET", p.rest + "/fields");
+  const itemsOf = (p: { readonly rest: string }) =>
+    api<Item[]>("GET", p.rest + "/items?per_page=50");
+  const fieldOf = async (
+    p: { readonly rest: string },
+    name: string,
+  ): Promise<Field> => {
+    const found = (await fieldsOf(p)).find((x) => x.name === name);
+    if (found === undefined) throw new Error("no field " + name);
+    return found;
+  };
+  const issueOf = (n: number) =>
+    api<Issue>("GET", "/repos/rhea/harbor/issues/" + String(n));
   await api("POST", "/admin/users", { login: "ines" });
-  const link = await call(session, "POST", "/api/admin/signin/links", {
-    login: "ines",
-  });
-  const ines = await signInByLink(BASE, String(link.url), "ines", "ines");
+  const link = await call<{ url: string }>(
+    session,
+    "POST",
+    "/api/admin/signin/links",
+    { login: "ines" },
+  );
+  const ines = await signInByLink(BASE, link.url, "ines", "ines");
 
   await api("POST", "/user/repos", {
     name: "harbor",
@@ -136,8 +184,8 @@ try {
     const phone = o.width === 390;
     const ctx = await chrome.newContext({
       viewport: { width: o.width ?? 1440, height: phone ? 844 : 900 },
-      colorScheme: o.dark ? "dark" : "light",
-      ...(o.touch ? { hasTouch: true, isMobile: true } : {}),
+      colorScheme: o.dark === true ? "dark" : "light",
+      ...(o.touch === true ? { hasTouch: true, isMobile: true } : {}),
     });
     if (who !== null)
       await ctx.addCookies([
@@ -281,11 +329,11 @@ try {
     ...ISSUES.map((_, i) => `rhea/harbor#${String(i + 1)}`),
     "Print the pilot guide",
   ]);
-  const items = await api("GET", main.rest + "/items");
+  const items = await itemsOf(main);
   check(
     "Add item took six issues by name and a draft",
     items.length === 7,
-    items.map((i: any) => i.content_type),
+    items.map((i) => i.content_type),
   );
   const bars = (p: Page) =>
     p.locator("[data-bar]").evaluateAll((bs) =>
@@ -320,9 +368,9 @@ try {
     check(
       "and adds both at once",
       same(
-        (await api("GET", main.rest + "/fields"))
-          .filter((f: any) => f.data_type === "date")
-          .map((f: any) => f.name),
+        (await fieldsOf(main))
+          .filter((f) => f.data_type === "date")
+          .map((f) => f.name),
         ["Start date", "Target date"],
       ),
       await flash(page),
@@ -441,9 +489,7 @@ try {
     await page.waitForLoadState("load");
     check(
       "leaving the start empty makes only the target",
-      (await api("GET", one.rest + "/fields")).filter(
-        (f: any) => f.data_type === "date",
-      ).length === 1,
+      (await fieldsOf(one)).filter((f) => f.data_type === "date").length === 1,
       await flash(page),
     );
     const day = (n: number) =>
@@ -571,9 +617,8 @@ try {
     await p.waitForLoadState("load");
     check(
       "dates set by touch are saved",
-      JSON.stringify(
-        await api("GET", main.rest + "/items?per_page=50"),
-      ).includes(day(9)) || (await bars(p)).length === 4,
+      JSON.stringify(await itemsOf(main)).includes(day(9)) ||
+        (await bars(p)).length === 4,
       [name, await flash(p)],
     );
     await picture(p, "touch-after.phone-light");
@@ -886,7 +931,7 @@ try {
       "Delete view takes only the view",
       !(await page.locator(".vt-tab").allInnerTexts()).some((t) =>
         t.includes("Copy of"),
-      ) && (await api("GET", main.rest + "/items?per_page=50")).length === 7,
+      ) && (await itemsOf(main)).length === 7,
       await flash(page),
     );
     await page.goto(BASE + table);
@@ -992,11 +1037,7 @@ try {
     await four("board-priority", address);
     await save(page);
     // A limit on a column and lanes together: a phone's strip of column heads mustn't widen the page.
-    const statusId = String(
-      (await api("GET", main.rest + "/fields")).find(
-        (f: any) => f.name === "Status",
-      ).id,
-    );
+    const statusId = String((await fieldOf(main, "Status")).id);
     await page.goto(BASE + board);
     await page.waitForLoadState("load");
     const last = page.locator(".pj-col-top").last();
@@ -1024,13 +1065,7 @@ try {
     await four("board-lanes-limit", limited);
     await four(
       "board-lanes",
-      board +
-        "?group=" +
-        String(
-          (await api("GET", main.rest + "/fields")).find(
-            (f: any) => f.name === "Status",
-          ).id,
-        ),
+      board + "?group=" + String((await fieldOf(main, "Status")).id),
     );
   });
 
@@ -1060,9 +1095,7 @@ try {
     await choose(page, "vt-group", "Assignees");
     await save(page);
     const on = async (n: number): Promise<string[]> =>
-      (
-        await api("GET", `/repos/rhea/harbor/issues/${String(n)}`)
-      ).assignees.map((a: any) => a.login);
+      (await issueOf(n)).assignees.map((a) => a.login);
     const lane = (who: string) =>
       page
         .locator(".pj-lane")
@@ -1143,7 +1176,7 @@ try {
     await api("POST", "/repos/rhea/harbor/issues/4/assignees", {
       assignees: ["rhea"],
     });
-    const sub = await api("GET", "/repos/rhea/harbor/issues/5");
+    const sub = await issueOf(5);
     await api("POST", "/repos/rhea/harbor/issues/6/sub_issues", {
       sub_issue_id: sub.id,
     });
@@ -1170,28 +1203,24 @@ try {
     const mine = await seen(page);
     const real: number[] = [];
     for (let n = 1; n <= ISSUES.length; n++)
-      if (
-        (
-          await api("GET", `/repos/rhea/harbor/issues/${String(n)}`)
-        ).assignees.some((x: any) => x.login === "rhea")
-      )
+      if ((await issueOf(n)).assignees.some((x) => x.login === "rhea"))
         real.push(n);
     check(
       "assignee:@me shows what's assigned to whoever is looking, and nothing else",
-      mine.length > 0 && same([...mine].sort(), real),
+      mine.length > 0 &&
+        same(
+          [...mine].sort((a, b) => Number(a) - Number(b)),
+          real,
+        ),
       [mine, real],
     );
     // On a phone, a board the filter has left a card or two opens on a column holding one, not on an empty first.
     // Their cards in Done, so the columns before it are empty under the filter.
-    const st = (await api("GET", main.rest + "/fields")).find(
-      (f: any) => f.name === "Status",
-    );
-    const doneId = st.options.find(
-      (o: any) => (o.name?.raw ?? o.name) === "Done",
-    ).id;
-    for (const it of (
-      await api("GET", main.rest + "/items?per_page=50")
-    ).filter((i: any) => real.includes(i.content?.number)))
+    const st = await fieldOf(main, "Status");
+    const doneId = optionOf(st, "Done")?.id;
+    for (const it of (await itemsOf(main)).filter((i) =>
+      real.includes(i.content?.number ?? 0),
+    ))
       await api("PATCH", `${main.rest}/items/${String(it.id)}`, {
         fields: [{ id: st.id, value: doneId }],
       });
@@ -1263,10 +1292,7 @@ try {
       await menu
         .locator(".menu-item[aria-pressed]")
         .evaluateAll((bs) =>
-          bs.map((b) => [
-            b.textContent?.trim(),
-            b.getAttribute("aria-pressed"),
-          ]),
+          bs.map((b) => [b.textContent.trim(), b.getAttribute("aria-pressed")]),
         );
     check(
       "the + lists every column of the field, each pressed while it's shown",
@@ -1332,12 +1358,8 @@ try {
       (await heads()).at(-1) === "Blocked",
       [await heads(), await flash(page)],
     );
-    const status = (await api("GET", main.rest + "/fields")).find(
-      (f: any) => f.name === "Status",
-    );
-    const blocked = status.options.find(
-      (o: any) => (o.name?.raw ?? o.name) === "Blocked",
-    );
+    const status = await fieldOf(main, "Status");
+    const blocked = optionOf(status, "Blocked");
     check(
       "as an option of Status, with its color and description",
       blocked !== undefined &&
@@ -1373,18 +1395,370 @@ try {
   });
 
   // A column's menu: Archive all (what the view shows in it, with Undo), and Delete (its option, from the field).
-  await section("colmenu", async () => {
-    const st = (await api("GET", main.rest + "/fields")).find(
-      (f: any) => f.name === "Status",
+  // A table edited as a spreadsheet (TableKeys): after roadmap and table, whose fields and values it uses.
+  await section("keys", async () => {
+    const table = main.path + "/views/1";
+    await page.goto(BASE + table);
+    const cell = (row: number, field: string) =>
+      page
+        .locator(".pj-row")
+        .nth(row)
+        .getByLabel(new RegExp("^" + field + " of"));
+    const active = () =>
+      page.evaluate(() => {
+        const a = document.activeElement;
+        const td = a?.closest("td, th");
+        return {
+          tag: a?.tagName ?? "",
+          label:
+            td?.querySelector("[aria-label]")?.getAttribute("aria-label") ?? "",
+          chosen: document.querySelectorAll("[aria-selected=true]").length,
+        };
+      });
+    const priorities = () =>
+      page
+        .locator(".pj-row")
+        .evaluateAll((rs) =>
+          rs
+            .slice(0, 5)
+            .map(
+              (r) =>
+                r.querySelector<HTMLSelectElement>(
+                  "select[aria-label^=Priority]",
+                )?.selectedOptions[0]?.text ?? "",
+            ),
+        );
+    const estimates = () =>
+      page
+        .locator(".pj-row")
+        .evaluateAll((rs) =>
+          rs
+            .slice(0, 5)
+            .map(
+              (r) =>
+                r.querySelector<HTMLInputElement>("input[aria-label^=Estimate]")
+                  ?.value ?? "",
+            ),
+        );
+    const settle = async (said: RegExp) => {
+      await page
+        .locator("[data-pj-flash]")
+        .filter({ hasText: said })
+        .waitFor({ timeout: 15000 });
+      await page.waitForTimeout(400);
+    };
+    const before = await priorities();
+    const was = await estimates();
+
+    // One tab stop: Tab reaches the first row's title, and the arrows go from cell to cell.
+    await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
+    for (
+      let i = 0;
+      i < 12 && !(await active()).label.startsWith("Priority");
+      i++
+    )
+      await page.keyboard.press("ArrowRight");
+    const onCell = await active();
+    check(
+      "the arrow keys move from cell to cell, onto a cell and not into its control",
+      onCell.label.startsWith("Priority") && onCell.tag === "TD",
+      onCell,
     );
-    const optId = (n: string) =>
-      st.options.find((o: any) => (o.name?.raw ?? o.name) === n)?.id as string;
-    const live = async () =>
-      (await api("GET", main.rest + "/items?per_page=50")) as any[];
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    check(
+      "and down and back up",
+      (await active()).label === onCell.label,
+      await active(),
+    );
+
+    // Enter edits it, Escape gives the cell back.
+    await page.keyboard.press("Enter");
+    const editing = await active();
+    // The first Escape closes the list, the browser's own; the arrows are the table's again either way.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    check(
+      "Enter goes into the cell's control, and after Escape the arrows move between cells and change nothing",
+      editing.tag === "SELECT" &&
+        (await active()).tag === "TD" &&
+        (await active()).label === onCell.label &&
+        same(await priorities(), before),
+      [editing, await active(), await priorities()],
+    );
+
+    // Copy, then Shift and the arrows choose down the column; a paste sets all of them in one write.
+    const copied = await page.evaluate(() => {
+      const dt = new DataTransfer();
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent("copy", {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return dt.getData("text/plain");
+    });
+    check("copy takes the cell's value as it reads", copied === before[0], [
+      copied,
+      before[0],
+    ]);
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    check(
+      "Shift and an arrow choose three cells down the column",
+      (await active()).chosen === 3,
+      await active(),
+    );
+    await picture(page, "keys-chosen.desk-light");
+    const paste = (text: string) =>
+      page.evaluate((t) => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", t);
+        document.activeElement?.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }, text);
+    await paste("low");
+    await settle(/Set Priority to Low on 3 items/);
+    const pasted = await priorities();
+    check(
+      "a pasted name sets the three chosen cells, in one write",
+      same(pasted.slice(0, 3), ["Low", "Low", "Low"]) &&
+        same(pasted.slice(3), before.slice(3)),
+      [pasted, await flash(page)],
+    );
+    check(
+      "and the keys are back on the table",
+      ["TD", "A"].includes((await active()).tag),
+      await active(),
+    );
+    await picture(page, "keys-pasted.desk-light");
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Priority back on 3 items/);
+    check(
+      "Undo puts back what each cell held",
+      same(await priorities(), before),
+      await priorities(),
+    );
+
+    // Someone changes one of them between a paste and its Undo: Undo leaves theirs alone, and says so.
+    const toPriority = async () => {
+      await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
+      for (
+        let i = 0;
+        i < 12 && !(await active()).label.startsWith("Priority");
+        i++
+      )
+        await page.keyboard.press("ArrowRight");
+    };
+    const pf = await fieldOf(main, "Priority");
+    const theirs = async (row: number, name: string) => {
+      const id = await page
+        .locator(".pj-row")
+        .nth(row)
+        .getAttribute("data-item");
+      await api("PATCH", `${main.rest}/items/${String(id)}`, {
+        fields: [{ id: pf.id, value: optionOf(pf, name)?.id }],
+      });
+    };
+    await toPriority();
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await paste("low");
+    await settle(/Set Priority to Low on 3 items/);
+    // Neither what the paste set nor what its Undo would put back, whichever sections ran before.
+    const changed = before[1] === "Medium" ? "High" : "Medium";
+    await theirs(1, changed);
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Priority back on 2 items/);
+    check(
+      "Undo leaves what someone changed since the paste, and says so",
+      same((await priorities()).slice(0, 3), [before[0], changed, before[2]]) &&
+        (await flash(page)).some((t) =>
+          /1 item left as it is: changed since you saw it/.test(t),
+        ),
+      [await priorities(), await flash(page)],
+    );
+    await picture(page, "keys-undo-left.desk-light");
+    // The page as drawn, and a change it hasn't seen: a paste doesn't write over that either.
+    await theirs(0, "Low");
+    await toPriority();
+    await paste("Medium");
+    await settle(/1 item left as it is: changed since you saw it/);
+    check(
+      "a paste leaves a cell someone changed since the page was drawn, and shows theirs",
+      (await priorities())[0] === "Low",
+      [await priorities(), await flash(page)],
+    );
+    // Cells chosen, and what a paste says, as a person sees them at each width and theme.
+    const choose = async (p: Page) => {
+      await p.locator(".pj-row").first().locator(".pj-t-title a").focus();
+      for (
+        let i = 0;
+        i < 12 &&
+        !(
+          await p.evaluate(
+            () =>
+              document.activeElement
+                ?.closest("td")
+                ?.querySelector("[aria-label]")
+                ?.getAttribute("aria-label") ?? "",
+          )
+        ).startsWith("Priority");
+        i++
+      )
+        await p.keyboard.press("ArrowRight");
+      await p.keyboard.press("Shift+ArrowDown");
+    };
+    await four("keys-cells", table, session, choose);
+    let turn = 0;
+    await four("keys-said", table, session, async (p) => {
+      await choose(p);
+      await p.evaluate(
+        (t) => {
+          const dt = new DataTransfer();
+          dt.setData("text/plain", t);
+          document.activeElement?.dispatchEvent(
+            new ClipboardEvent("paste", {
+              clipboardData: dt,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        },
+        turn++ % 2 === 0 ? "High" : "Low",
+      );
+      await p
+        .locator("[data-pj-flash]")
+        .filter({ hasText: /Set Priority/ })
+        .waitFor({ timeout: 15000 });
+      await p.waitForTimeout(400);
+    });
+    for (const row of [0, 1]) await theirs(row, before[row] ?? "");
+    await page.goto(BASE + table);
+
+    // A name that isn't an option pastes nothing.
+    await toPriority();
+    await paste("Someday");
+    await page.waitForTimeout(800);
+    check(
+      "a value that isn't the field's pastes nothing, and says why",
+      same(await priorities(), before) &&
+        /isn't one of Priority's options/.test(
+          await page.locator("#pj-live").innerText(),
+        ),
+      await page.locator("#pj-live").innerText(),
+    );
+
+    // Several lines fill down; Delete clears the chosen cells.
+    await page.keyboard.press("ArrowRight");
+    check(
+      "the next column is Estimate",
+      (await active()).label.startsWith("Estimate"),
+      await active(),
+    );
+    await paste("13\n21\n");
+    await settle(/Set Estimate on 2 items/);
+    check(
+      "lines pasted fill down from the cell, one a row",
+      same((await estimates()).slice(0, 2), ["13", "21"]),
+      await estimates(),
+    );
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Delete");
+    await settle(/Cleared Estimate on 2 items/);
+    check(
+      "Delete clears the chosen cells together",
+      same((await estimates()).slice(0, 2), ["", ""]),
+      await estimates(),
+    );
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Estimate back on 2 items/);
+    check(
+      "and Undo brings back what they held before it",
+      same((await estimates()).slice(0, 2), ["13", "21"]),
+      await estimates(),
+    );
+
+    // Typing into a number cell starts editing it; Enter saves.
+    await page.keyboard.press("5");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1800);
+    const typed = await estimates();
+    check(
+      "typing on a cell edits it, and Enter keeps it",
+      typed.slice(0, 2).includes("5"),
+      typed,
+    );
+    // The first rows back as the table section left them, for the sections after this one.
+    for (const [i, n] of was.slice(0, 2).entries()) {
+      await cell(i, "Estimate").fill(n);
+      await cell(i, "Estimate").press("Tab");
+      await page.waitForTimeout(1500);
+    }
+
+    // A heading dragged along the row reorders the columns, unsaved.
+    await page.goto(BASE + table);
+    const heads = async () =>
+      (await page.locator(".pj-table thead th").allInnerTexts())
+        .map((t) => t.trim())
+        .filter((t) => t !== "");
+    const order = await heads();
+    const from = page
+      .locator(".pj-table thead th[data-field]", { hasText: "Estimate" })
+      .locator(".hm-b");
+    const onto = page.locator(".pj-table thead th[data-field]", {
+      hasText: "Priority",
+    });
+    const a = await from.boundingBox(),
+      b = await onto.boundingBox();
+    if (a !== null && b !== null) {
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(a.x - 20, a.y + a.height / 2, { steps: 4 });
+      await page.mouse.move(b.x + 4, b.y + b.height / 2, { steps: 6 });
+      await picture(page, "keys-heading-drag.desk-light");
+      await page.mouse.up();
+      await page.waitForURL(/fields=/);
+      await page.waitForLoadState("load");
+    }
+    const now = await heads();
+    check(
+      "a heading dragged before another moves its column there, as an unsaved change",
+      now.indexOf("Estimate") === now.indexOf("Priority") - 1 &&
+        order.indexOf("Estimate") > order.indexOf("Priority") &&
+        (await page.locator(".pj-unsaved").count()) > 0,
+      [order, now],
+    );
+    check(
+      "and its menu didn't open on the way",
+      (await page.locator(".pj-table thead [popover]:popover-open").count()) ===
+        0,
+    );
+  });
+
+  await section("colmenu", async () => {
+    const st = await fieldOf(main, "Status");
+    const optId = (n: string) => optionOf(st, n)?.id;
+    const live = () => itemsOf(main);
     const two = (await live()).slice(0, 2);
-    for (const it of two)
+    // Only these two there, whatever the sections before left in it.
+    for (const it of await live())
       await api("PATCH", `${main.rest}/items/${String(it.id)}`, {
-        fields: [{ id: st.id, value: optId("In Progress") }],
+        fields: [
+          {
+            id: st.id,
+            value: two.some((t) => t.id === it.id)
+              ? optId("In Progress")
+              : optId("Todo"),
+          },
+        ],
       });
     const board = await newView(main.path, "board");
     const col = (name: string) =>
@@ -1424,11 +1798,11 @@ try {
     });
     await archive.click();
     await page.waitForLoadState("load");
-    const left = (await live()).map((i: any) => i.id);
+    const left = (await live()).map((i) => i.id);
     check(
       "Archive all archives the column's items, and says so",
       (await cards("In Progress")) === 0 &&
-        two.every((i: any) => !left.includes(i.id)) &&
+        two.every((i) => !left.includes(i.id)) &&
         (await flash(page)).some((t) =>
           /Archived 2 items from “In Progress”/.test(t),
         ),
@@ -1443,11 +1817,11 @@ try {
     await page.waitForTimeout(2500);
     await page.goto(BASE + board);
     await page.waitForLoadState("load");
-    const restored = (await live()).map((i: any) => i.id);
+    const restored = (await live()).map((i) => i.id);
     check(
       "Undo brings them back to the column",
       (await cards("In Progress")) === 2 &&
-        two.every((i: any) => restored.includes(i.id)),
+        two.every((i) => restored.includes(i.id)),
       [await cards("In Progress"), restored.length],
     );
     // Delete: Status loses the option in every view, and its items have no Status.
@@ -1463,10 +1837,8 @@ try {
     });
     await page.getByRole("button", { name: "Delete column" }).click();
     await page.waitForLoadState("load");
-    const after = (await api("GET", main.rest + "/fields")).find(
-      (f: any) => f.name === "Status",
-    );
-    const names = after.options.map((o: any) => o.name?.raw ?? o.name);
+    const after = await fieldOf(main, "Status");
+    const names = (after.options ?? []).map(nameIs);
     check(
       "Delete takes the option out of Status, and the column off the board",
       !names.includes("In Progress") &&
@@ -1476,16 +1848,14 @@ try {
         ),
       [names, await flash(page)],
     );
-    const back = (await live()).filter((i: any) =>
-      two.some((t: any) => t.id === i.id),
-    );
+    const back = (await live()).filter((i) => two.some((t) => t.id === i.id));
     check(
       "and its items have no Status now",
       back.length === 2 &&
         back.every(
-          (i: any) => !JSON.stringify(i.fields ?? []).includes("In Progress"),
+          (i) => !JSON.stringify(i.fields ?? []).includes("In Progress"),
         ),
-      back.map((i: any) => i.fields),
+      back.map((i) => i.fields),
     );
     await four("column-deleted", board);
   });
@@ -1534,8 +1904,8 @@ try {
         got.headers()["content-disposition"],
       ],
     );
-    const items = (await api("GET", main.rest + "/items?per_page=50")).filter(
-      (i: any) => i.content_type === "Issue",
+    const items = (await itemsOf(main)).filter(
+      (i) => i.content_type === "Issue",
     );
     check(
       "a heading, then each issue the filter shows, and no draft",
@@ -1558,8 +1928,8 @@ try {
 
   // A group folds to its heading, in a table and in a board's lanes, and stays folded through a reload.
   await section("fold", async () => {
-    const fs = await api("GET", main.rest + "/fields");
-    const id = (n: string) => String(fs.find((f: any) => f.name === n).id);
+    const fs = await fieldsOf(main);
+    const id = (n: string) => String(fs.find((f) => f.name === n)?.id);
     const t = (await newView(main.path, "table")) + `?group=${id("Status")}`;
     await page.goto(BASE + t);
     await page.waitForLoadState("load");
@@ -1715,9 +2085,9 @@ try {
       "Everything the harbor has to have done before the winter ferries start running again",
       ["Set the mooring fees"],
     );
-    const me = await api("GET", "/user");
+    const me = await api<{ id: number }>("GET", "/user");
     const add = async (name: string, type: string, options?: unknown[]) =>
-      api("POST", big.rest + "/fields", {
+      api<Field>("POST", big.rest + "/fields", {
         name,
         data_type: type,
         ...(options === undefined ? {} : { single_select_options: options }),
@@ -1740,12 +2110,12 @@ try {
       new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
     const LONG =
       "Replace every lamp on the breakwater, including the three that were already replaced in spring and failed again in the storm, and write down which ones they were";
-    const crews = team.options.map((o: any) => o.id as string);
+    const crews = (team.options ?? []).map((o) => o.id);
     for (let i = 0; i < 150; i += 10)
       await Promise.all(
         Array.from({ length: 10 }, async (_, k) => {
           const n = i + k;
-          const made = await api(
+          const made = await api<{ id: number }>(
             "POST",
             `/user/${String(me.id)}/projectsV2/${big.path.split("/").pop()}/drafts`,
             {
@@ -1786,7 +2156,7 @@ try {
       );
     await new Promise((go) => setTimeout(go, 61_000)); // the page's own writes start with a fresh minute
     const shown = [team, hours, notes, start, target]
-      .map((f: any) => String(f.id))
+      .map((f) => String(f.id))
       .join(",");
     const t = `${big.path}/views/1?fields=${shown}`;
     await four("messy-table", t);
@@ -1830,7 +2200,7 @@ try {
     )
       .toISOString()
       .slice(0, 10);
-    const sprint = await api("POST", big.rest + "/fields", {
+    const sprint = await api<Field>("POST", big.rest + "/fields", {
       name: "Sprint",
       data_type: "iteration",
       iteration_configuration: {
@@ -1890,11 +2260,11 @@ try {
                 c.querySelector(".pj-card-blocked [aria-label=Blocked]") !==
                 null,
             )
-            .map((c) => c.querySelector(".pj-card-t")?.textContent?.trim()),
+            .map((c) => c.querySelector(".pj-card-t")?.textContent.trim()),
         );
     const b = await newView(main.path, "board");
     check("no card is blocked to begin with", (await seen()).length === 0);
-    const other = await api("GET", "/repos/rhea/harbor/issues/2");
+    const other = await issueOf(2);
     await api("POST", "/repos/rhea/harbor/issues/1/dependencies/blocked_by", {
       issue_id: other.id,
     });
@@ -1967,11 +2337,11 @@ try {
     await d.locator(".pj-pick [role=option]").first().waitFor();
     await field.press("Enter");
     await page.waitForTimeout(2500);
-    const items = await api("GET", p0.rest + "/items");
+    const items = await itemsOf(p0);
     check(
       "Enter adds the issue, not a draft",
-      items.length === 1 && items[0].content_type === "Issue",
-      items.map((i: any) => i.content_type),
+      items.length === 1 && items[0]?.content_type === "Issue",
+      items.map((i) => i.content_type),
     );
     await page.goto(`${BASE}${p0.path}/views/1`);
     const d2 = page.locator("details[data-pj-add]").last();
@@ -1988,10 +2358,7 @@ try {
     );
     await d2.locator(".pj-pick [role=option]").first().click();
     await page.waitForTimeout(2500);
-    check(
-      "a click adds it",
-      (await api("GET", p0.rest + "/items")).length === 2,
-    );
+    check("a click adds it", (await itemsOf(p0)).length === 2);
     await d2
       .locator("summary")
       .click()
@@ -2013,9 +2380,7 @@ try {
     await page.waitForTimeout(2500);
     check(
       "a title without # is still a draft",
-      (await api("GET", p0.rest + "/items")).some(
-        (i: any) => i.content_type === "DraftIssue",
-      ),
+      (await itemsOf(p0)).some((i) => i.content_type === "DraftIssue"),
     );
     await four("pick-open", `${p0.path}/views/1`, session, async (p) => {
       const dd = p.locator("details[data-pj-add]").last();
@@ -2030,7 +2395,7 @@ try {
   // Add item from repository: several of a repository's issues at once, from a table and a board's column.
   await section("addrepo", async () => {
     // A draft pull request beside the issues, so the chooser shows that kind too (#7, newest first).
-    const tip = (await api("GET", "/repos/rhea/harbor/git/ref/heads/main"))
+    const tip = (await api<Ref>("GET", "/repos/rhea/harbor/git/ref/heads/main"))
       .object.sha;
     await api("POST", "/repos/rhea/harbor/git/refs", {
       ref: "refs/heads/manifest",
@@ -2128,7 +2493,7 @@ try {
     await page.waitForLoadState("load");
     check(
       "Add selected items adds them all, and says so on the view",
-      (await api("GET", p0.rest + "/items")).length === 3 &&
+      (await itemsOf(p0)).length === 3 &&
         /Added 3 items/.test((await flash(page)).join(" ")),
       await flash(page),
     );
@@ -2163,7 +2528,7 @@ try {
     await page.waitForLoadState("load");
     check(
       "one more is added, and nothing is said of the others",
-      (await api("GET", p0.rest + "/items")).length === 4 &&
+      (await itemsOf(p0)).length === 4 &&
         /^Added 1 item\.$/.test((await flash(page))[0] ?? ""),
       await flash(page),
     );
@@ -2199,12 +2564,10 @@ try {
     await pp.waitForURL(/done=/);
     await pp.waitForLoadState("load");
     await pp.waitForTimeout(300);
-    const ids = (await api("GET", p0.rest + "/fields"))
-      .map((f: any) => f.id)
-      .join(",");
-    const status = (await api("GET", p0.rest + "/items?fields=" + ids)).find(
-      (i: any) => /Tide alerts by text/.test(JSON.stringify(i)),
-    );
+    const ids = (await fieldsOf(p0)).map((f) => f.id).join(",");
+    const status = (
+      await api<Item[]>("GET", p0.rest + "/items?fields=" + ids)
+    ).find((i) => /Tide alerts by text/.test(JSON.stringify(i)));
     check(
       "from a board's column, the items take its value",
       /Done/.test(JSON.stringify(status ?? {})),
@@ -2223,7 +2586,7 @@ try {
       };
       const head =
         [...document.querySelectorAll(".pj-col-h")].find((h) =>
-          /Done/.test(h.textContent ?? ""),
+          /Done/.test(h.textContent),
         ) ?? null;
       return {
         column: inView(head),
@@ -2232,7 +2595,7 @@ try {
         text:
           document
             .querySelector("[data-pj-flash]")
-            ?.textContent?.trim()
+            ?.textContent.trim()
             .replace(/\s+/g, " ") ?? "",
       };
     });
@@ -2304,9 +2667,9 @@ try {
   // More groups than a page holds: 130 works of one item each, every one reachable in each layout.
   await section("groups", async () => {
     const many = await newProject("Harbor works", []);
-    const me = await api("GET", "/user");
+    const me = await api<{ id: number }>("GET", "/user");
     const add = async (name: string, type: string) =>
-      api("POST", many.rest + "/fields", { name, data_type: type });
+      api<Field>("POST", many.rest + "/fields", { name, data_type: type });
     const work = await add("Work", "text"),
       start = await add("Start date", "date"),
       target = await add("Target date", "date");
@@ -2318,7 +2681,7 @@ try {
       await Promise.all(
         Array.from({ length: 10 }, async (_, k) => {
           const n = i + k;
-          const made = await api(
+          const made = await api<{ id: number }>(
             "POST",
             `/user/${String(me.id)}/projectsV2/${many.path.split("/").pop()}/drafts`,
             { title: `Step for work ${String(n)}` },
