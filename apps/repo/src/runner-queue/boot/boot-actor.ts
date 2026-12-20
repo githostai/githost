@@ -1,5 +1,5 @@
 // The boot aspect's message: `boot/ask`, which asks the engine to have a `container` runner's
-// container up while a job waits for it (program projects/runner/notebooks/hosted.md).
+// container up while a job waits for it (the wiki's What-we-learned-about-Cloudflare-Containers).
 //
 // One ask isn't enough, because nothing here can see the container: it may have been exiting when it
 // was asked for, or die before it takes the job. So while a job waits the message queues its

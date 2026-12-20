@@ -1,7 +1,7 @@
 // An agent's own words about its work, at its home Tenant (S(mcp, status)). `status`: what it's on,
-// in a sentence, indexed by the first issue it names. `statuses`: what an agent said,
-// or the agents under it, newest first. The descriptions do the asking: nothing else tells an agent
-// to use these, so their words are the product (program projects/product/notebooks/status.md has
+// in a sentence, indexed by the first issue it names. `statuses`: what an agent said, or the agents
+// under it, newest first. The descriptions do the asking: nothing else tells an agent to use these,
+// so their words are the product (the wiki's What-weve-tried-with-agents-and-what-it-showed has
 // what real agents wrote with them).
 import {
   accountsByLogins,

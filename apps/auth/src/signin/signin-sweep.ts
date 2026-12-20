@@ -27,7 +27,7 @@ async function sweepJoins(env: Env, now: number): Promise<number[]> {
   ]);
   if (stale.length === 0) return [];
   return await releaseJoinClaims(
-    { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS.length },
+    { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
     stale.map((row) => row.join_key),
   );
 }

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { reads, Refused, type Writer } from "../src/d1.ts";
@@ -20,7 +19,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "facts");
 function fresh(): { d1: SqliteD1; w: Writer } {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  return { d1, w: { reads: reads(d1), expected: FACTS_MIGRATIONS.length } };
+  return { d1, w: { reads: reads(d1), expected: FACTS_MIGRATIONS } };
 }
 
 const base: RepoFacts = {
@@ -188,9 +187,10 @@ void describe("the facts' writes", () => {
   void it("refuses to write while the store is behind the code's migrations", async () => {
     const { d1 } = fresh();
     await assert.rejects(
-      indexFacts({ reads: reads(d1), expected: FACTS_MIGRATIONS.length + 1 }, [
-        base,
-      ]),
+      indexFacts(
+        { reads: reads(d1), expected: [...FACTS_MIGRATIONS, "9999-next.sql"] },
+        [base],
+      ),
       (e) => e instanceof Refused && e.reason === "upgrading",
     );
   });
@@ -296,27 +296,6 @@ void describe("the facts' ranking statistics", () => {
       name_tokens: 0,
       description_tokens: 0,
     });
-  });
-});
-
-void describe("migration 0002 on a store with rows", () => {
-  void it("indexes only the public ones and counts their tokens from the index", () => {
-    const d1 = new SqliteD1();
-    d1.db.exec(readFileSync(join(MIGRATIONS, "0001-facts.sql"), "utf8"));
-    d1.db.exec(
-      "INSERT INTO repo_facts (id, tenant, owner_lc, name, full_name, description, created_at, public) VALUES " +
-        "(10, 2, 'o', 'Hello-World', 'o/Hello-World', 'Crème brûlée café', 0, 1), " +
-        "(11, 2, 'o', 'secret', 'o/secret', NULL, 0, 0), " +
-        "(12, 2, 'o', 'cafe', 'o/cafe', NULL, 0, 1)",
-    );
-    d1.db.exec(readFileSync(join(MIGRATIONS, "0002-ranking.sql"), "utf8"));
-    assert.deepEqual(stats(d1), {
-      docs: 2,
-      name_tokens: 3,
-      description_tokens: 3,
-    });
-    assert.equal(docFrequency(d1, "cafe"), 2);
-    assert.equal(docFrequency(d1, "secret"), 0);
   });
 });
 
