@@ -6076,10 +6076,10 @@ void describe("server rendering", () => {
       /label-attention[^>]*>no access<\/span> <a href="\/hopper"[^>]*>hopper<\/a> has none here/,
     );
     assert.doesNotMatch(page, /Limited to what/);
-    // An agent scout made acts with scout's role, and says so; another is shut out, to let back in.
+    // An agent scout made says so; another is shut out, to let back in.
     assert.match(
       page,
-      /Through <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a>, which made it/,
+      /Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a>/,
     );
     assert.match(page, /aria-label="Remove acceptance\/lookout’s access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
@@ -6090,16 +6090,15 @@ void describe("server rendering", () => {
     const shutting = await get(
       "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout",
     );
-    assert.match(shutting, /acceptance\/scout keeps its own/);
+    assert.match(shutting, /any agent it made lose access here at once/);
     assert.match(
       where(
         await post({
           action: "remove",
           login: "acceptance/lookout",
-          maker: "acceptance/scout",
         }),
       ),
-      /done=acceptance\/lookout no longer has access here\./,
+      /done=acceptance\/lookout no longer has direct access\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),

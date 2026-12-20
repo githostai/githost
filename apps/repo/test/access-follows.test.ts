@@ -509,6 +509,19 @@ describe("a role given by hand to an organization's agent", () => {
   });
 });
 
+it("a repository's people say who made each agent, a person or an agent", async () => {
+  await made(MAKER, grantOf("all"));
+  await made(CHILD, grantOf([R1]));
+  const { people } = (await ok(
+    await owner(),
+    "GET",
+    `/reach/people?repoId=${String(R1)}&affiliation=all&limit=100`,
+  )) as { people: readonly Reach.Person[] };
+  expect(Object.fromEntries(people.map((p) => [p.accountId, p.maker]))).toEqual(
+    { [PERSON]: undefined, [MAKER]: PERSON, [CHILD]: MAKER },
+  );
+});
+
 describe("a role an administrator raises", () => {
   it("is worth what the person at the top of the agent's chain has, and ends with theirs", async () => {
     await addAccount(env.directory, { id: PLAIN, login: "hubot" });

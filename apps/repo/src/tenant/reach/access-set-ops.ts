@@ -784,6 +784,23 @@ const ROLE_AT: readonly Reach.Role[] = [
 const roleAt = (rank: number): Reach.Role | null =>
   rank <= 0 ? null : (ROLE_AT[Math.min(rank, 5) - 1] ?? null);
 
+/**
+ * Who made an agent, a person or an agent: as its home's copy of its tree has it, else, for another
+ * owner's, as its rows here carry its path. Undefined where neither says yet.
+ */
+function makerOf(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): number | undefined {
+  const lineage = AccessSetSql.selectLineage(sql, accountId);
+  if (lineage !== undefined) return lineage.chain[0];
+  const path = AccessSetSql.heldPaths(sql, repoId, accountId).find(
+    (p) => p !== null,
+  );
+  return path == null ? undefined : AccessSetSql.pathIds(path).at(-2);
+}
+
 /** What an agent's own rows give it, a public repository's read left out. */
 const HELD = { public: false, direct: true } as const;
 
@@ -1421,6 +1438,7 @@ export {
   grantCap,
   grantRank,
   left,
+  makerOf,
   limitBelow,
   limited,
   madeRole,

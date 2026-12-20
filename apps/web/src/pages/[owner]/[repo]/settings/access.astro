@@ -80,8 +80,7 @@ if (Astro.request.method === "POST" && manage) {
       return Astro.redirect(withQ({ done: `${login}'s invitation is canceled.` }), 303);
     } else if (action === "remove") {
       await removeAccess(services, found, login);
-      const shut = form.get("maker") !== null;
-      return Astro.redirect(withQ({ done: shut ? `${login} no longer has access here.` : `${login} no longer has direct access.` }), 303);
+      return Astro.redirect(withQ({ done: `${login} no longer has direct access.` }), 303);
     } else if (action === "add-team") {
       const team = String(form.get("team") ?? "");
       await grantTeam(services, found, team, permission);
@@ -140,7 +139,7 @@ const editing = !manage
   ? undefined
   : (collaborators.find((c) => c.login === editLogin) ?? (readmit && { login: readmit.login, permission: "push" as Permission, refPatterns: null, paths: null }));
 // An agent here only through its maker has no access of its own yet for the form to start from.
-const given = collaborators.some((c) => c.login === editing?.login && c.direct);
+const given = collaborators.some((c) => c.login === editing?.login);
 const adding = manage && !editing && (q.get("add") === "1" || (formError !== null && (failed === "add" || changedMeanwhile)));
 const removing = manage && q.get("confirm") === "remove" ? collaborators.find((c) => c.login === q.get("login")) : undefined;
 const canceling = manage && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
@@ -239,7 +238,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                         {c.paths?.length && writes(c.permission) ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
                       </p>
                       {c.maker !== null && (
-                        <p class="set-row-d">Through <a href={accountPath(c.maker, "Bot")}>{c.maker}</a>, which made it: its role here follows that agent's.</p>
+                        <p class="set-row-d">Made by <a href={accountPath(c.maker.login, c.maker.type)}>{c.maker.login}</a></p>
                       )}
                       {c.limitedBy && c.limitedBy.permission !== null && (
                         <p class="set-row-d ac-limited">
@@ -255,14 +254,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     </div>
                   )}
                 </div>
-                {removing === c && c.maker !== null && (
-                  <Confirm id="remove" title={`Remove ${c.login}’s access?`} action={back} value="remove" confirm="Yes, remove access" cancel={back}>
-                    {c.login} and any agent it made lose access here at once: git and the API alike. {c.maker} keeps its own. What a public repository shows everyone stays.
-                    <input slot="fields" type="hidden" name="login" value={c.login} />
-                    <input slot="fields" type="hidden" name="maker" value={c.maker} />
-                  </Confirm>
-                )}
-                {removing === c && c.maker === null && (
+                {removing === c && (
                   <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm="Yes, remove access" cancel={back}>
                     {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
                     <input slot="fields" type="hidden" name="login" value={c.login} />
@@ -291,7 +283,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     <IdentityMark name={a.login} kind="Bot" size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h"><a href={accountPath(a.login, "Bot")} class="set-name">{a.login}</a> <span class="set-kind">agent</span></p>
-                      <p class="set-row-d">Made by <a href={accountPath(a.maker, "Bot")}>{a.maker}</a>. It keeps the owner's other repositories, and so do the agents it made.</p>
+                      <p class="set-row-d">Made by <a href={accountPath(a.maker.login, a.maker.type)}>{a.maker.login}</a>. It keeps the owner's other repositories, and so do the agents it made.</p>
                     </div>
                   </div>
                   {manage && <div class="set-row-side"><Button size="sm" href={`${withQ({ edit: a.login })}#grant`} ><span>Let back in…<span class="sr-only"> {a.login}</span></span></Button></div>}

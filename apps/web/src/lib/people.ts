@@ -11,7 +11,6 @@ export type SourceKind =
   | "org"
   | "team"
   | "direct"
-  | "maker"
   | "grant"
   /** An agent given a role on all of its owner's repositories. */
   | "all";
@@ -21,8 +20,6 @@ export interface PersonSource {
   team?: string;
   /** The role this source gives; absent from servers that send only the highest. */
   role?: ExactRole;
-  /** For `maker`: the login of the agent that made it, whose role it acts with. */
-  maker?: string | undefined;
 }
 export interface Person {
   login: string;
@@ -33,6 +30,8 @@ export interface Person {
   role: ExactRole | null;
   /** For an agent: who above it holds less here, and so caps its role. */
   cappedBy?: string | undefined;
+  /** For an agent: the login of the person or agent that made it. */
+  maker?: string | undefined;
   /** Highest role first. */
   sources: PersonSource[];
   /** A direct grant's ref patterns; undefined for every ref. */

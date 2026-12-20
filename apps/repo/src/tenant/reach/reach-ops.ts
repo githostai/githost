@@ -2296,7 +2296,7 @@ function agentHere(
             ? {
                 accountId,
                 maker:
-                  AccessSetSql.selectLineage(sql, accountId)?.chain[0] ??
+                  AccessSetOps.makerOf(sql, repoId, accountId) ??
                   context.entity.tenantId,
               }
             : null,
@@ -2318,7 +2318,9 @@ function agentHere(
   )
     .filter((x) => ReachSql.rankOf(x.role) > ReachSql.rankOf(role))
     .sort((a, b) => ReachSql.rankOf(b.role) - ReachSql.rankOf(a.role))[0];
+  const maker = AccessSetOps.makerOf(sql, repoId, accountId);
   return {
+    ...(maker === undefined ? {} : { maker }),
     ...(above === undefined
       ? {}
       : { teamAbove: { team: above.slug, role: above.role } }),

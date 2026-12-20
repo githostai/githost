@@ -4198,7 +4198,8 @@ const TENANTS: Record<
           {
             accountId: LOOKOUT,
             role: "write",
-            sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
+            sources: [{ kind: "direct", role: "write" }],
+            maker: SCOUT,
             refs: null,
             paths: null,
           },
@@ -4218,7 +4219,7 @@ const TENANTS: Record<
           .filter(
             (p) =>
               url.searchParams.get("affiliation") !== "direct" ||
-              p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+              p.sources.some((x) => x.kind === "direct"),
           ),
         shutOut: [{ accountId: COURIER, maker: SCOUT }],
         next: null,

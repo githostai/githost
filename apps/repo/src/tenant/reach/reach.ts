@@ -514,22 +514,12 @@ interface Invitation extends InvitationCreate {
  */
 interface Source {
   /**
-   * `maker`: an agent another agent made, acting with that agent's role (docs/using/agents.md).
    * `grant`: an organization's agent in one of its repositories, whose grant is its role.
    * `all`: an agent given "all of <owner>'s repositories" at a role (MECHANISMS.md §2).
    */
-  readonly kind:
-    | "owner"
-    | "org"
-    | "team"
-    | "direct"
-    | "maker"
-    | "grant"
-    | "all";
+  readonly kind: "owner" | "org" | "team" | "direct" | "grant" | "all";
   /** The team's slug, for `team` only. */
   readonly team?: string;
-  /** The agent that made it, for `maker` only. */
-  readonly maker?: number;
   readonly role: Role;
 }
 
@@ -542,6 +532,8 @@ interface Person {
   readonly accountId: number;
   readonly role: Role | null;
   readonly sources: readonly Source[];
+  /** For an agent: the person or agent that made it. Absent for a person, or where no one here knows. */
+  readonly maker?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;

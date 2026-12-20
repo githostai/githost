@@ -55,10 +55,13 @@ export interface AccessInvite {
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
 export interface AccessView {
   readonly collaborators: Collaborator[];
-  /** Agents of this page that would act with their maker's role here, but are shut out. */
+  /** Agents given all of the owner's repositories, but shut out of this one. */
   readonly shutOut: readonly {
     readonly login: string;
-    readonly maker: string;
+    readonly maker: {
+      readonly login: string;
+      readonly type: "User" | "Bot";
+    };
   }[];
   /** The Tenant's cursor the next page of direct grants starts after; null on the last. */
   readonly next: string | null;
@@ -131,7 +134,7 @@ export async function accessView(
   const [people, invitations, repoTeams, orgTeams, which] = read;
   const invites = invitations?.invitations ?? [];
   const direct = people.people.filter((p) =>
-    p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+    p.sources.some((x) => x.kind === "direct"),
   );
   s.budget.spend("directory names by id");
   const n = await namedByIds(await s.directory(), [
@@ -139,7 +142,7 @@ export async function accessView(
       ...direct.flatMap((p) => [
         p.accountId,
         ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
-        ...p.sources.flatMap((x) => (x.maker === undefined ? [] : [x.maker])),
+        ...(p.maker === undefined ? [] : [p.maker]),
       ]),
       ...people.shutOut.flatMap((a) => [a.accountId, a.maker]),
       ...invites.flatMap((i) => [i.inviteeId, i.invitedBy]),
@@ -155,28 +158,22 @@ export async function accessView(
     const a = n.agents.get(id);
     return a === undefined ? undefined : { login: a.login, type: "Bot" };
   };
-  // One an agent made away from here is kept a while after it retires: never shown.
+  // A retired agent reaches nothing again, and its rows here go in pages: never shown.
   const retired = (id: number): boolean =>
     n.agents.get(id)?.retiredAt !== undefined;
   const granted = new Set((repoTeams?.teams ?? []).map((t) => t.slug));
   return {
     collaborators: direct.flatMap((p): Collaborator[] => {
       const who = named(p.accountId);
-      const source =
-        p.sources.find((x) => x.kind === "direct") ??
-        p.sources.find((x) => x.kind === "maker");
-      const maker = source?.maker;
-      return who === undefined || (maker !== undefined && retired(p.accountId))
+      const source = p.sources.find((x) => x.kind === "direct");
+      const maker = p.maker === undefined ? undefined : named(p.maker);
+      return who === undefined || retired(p.accountId)
         ? []
         : [
             {
               login: who.login,
               type: who.type,
-              maker:
-                maker === undefined
-                  ? null
-                  : (named(maker)?.login ?? `account ${String(maker)}`),
-              direct: source?.kind === "direct",
+              maker: maker ?? null,
               // The direct grant's own role, which the row changes; the highest is People's.
               permission: PERMISSION[source?.role ?? p.role ?? "read"],
               refPatterns: p.refs === null ? null : [...p.refs],
@@ -205,7 +202,10 @@ export async function accessView(
         : [
             {
               login: who.login,
-              maker: named(a.maker)?.login ?? `account ${String(a.maker)}`,
+              maker: named(a.maker) ?? {
+                login: `account ${String(a.maker)}`,
+                type: isAgentId(a.maker) ? "Bot" : "User",
+              },
             },
           ];
     }),
