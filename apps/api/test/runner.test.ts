@@ -215,6 +215,35 @@ describe("the runner protocol's calls", () => {
     warned.mockRestore();
   });
 
+  it("passes on whether a session's Remote Control link is live", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === "/report"
+          ? { status: 200, body: { stop: [], unknown: [] } }
+          : undefined,
+    });
+    const link = { live: false, since: 1_000, cause: "disconnected" };
+    const r = await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: {
+        sessions: [
+          {
+            session: "s-1",
+            agent: "ann",
+            state: "running",
+            remote_control_link: link,
+          },
+        ],
+        folders: [],
+      },
+    });
+    expect(r.status).toBe(200);
+    expect(w.sent.find((s) => s.path === "/report")?.body).toMatchObject({
+      sessions: [{ remote_control_link: link }],
+    });
+  });
+
   it("names the repository a kept branch went to, from the URL its runner pushed to", async () => {
     const w = fakeWorld({
       account: account(),
