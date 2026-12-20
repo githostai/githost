@@ -24,6 +24,16 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 
+# The hashes, optimized in test builds too: unoptimized, they're many times slower on a large body.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.md-5]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
+[profile.dev.package.block-buffer]
+opt-level = 3
+
 [profile.release.package.githost-wire]
 opt-level = "s"
 

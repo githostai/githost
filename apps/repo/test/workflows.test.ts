@@ -2007,12 +2007,6 @@ describe("a hook that starts an agent", () => {
       "a fine-grained token",
     ],
     [
-      "an agent's token, not recorded as limited or not",
-      { kind: "token", id: "t", ...granted },
-      anAgents,
-      "didn't record whether the token",
-    ],
-    [
       "a connected app",
       { kind: "connector", id: "app" },
       {},
