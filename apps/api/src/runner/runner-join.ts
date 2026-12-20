@@ -1,5 +1,5 @@
-// Joining a computer with a code, from the computer's side (the wiki's
-// How-a-persons-computer-runs-agents, "Joining with a code"; crates/githostd/src/join.rs speaks it).
+// Joining a computer with a code, from the computer's side
+// (docs/contributing/runners.md, "Joining a computer"; crates/githostd/src/join.rs speaks it).
 // The computer has no credential yet: it has the code a person got from their page, and a secret it
 // made.
 //

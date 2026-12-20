@@ -4,8 +4,8 @@
 /**
  * When a memory restart (restartAfter) wanted while jobs run goes: when they end, or at the first
  * of their deadlines (job-poll.ts `deadlineOf`), past which repo has refused that job anyway. A job runs as a call in
- * flight, and the stop's STOP_WAIT_MS would end it, its work lost and done again (rev-engine's
- * E2). → the time to stop at regardless, or undefined to stop now (no job, or one past it).
+ * flight, and the stop's STOP_WAIT_MS would end it, its work lost and done again.
+ * → the time to stop at regardless, or undefined to stop now (no job, or one past it).
  */
 export function restartAt(
   deadlines: Iterable<number>,

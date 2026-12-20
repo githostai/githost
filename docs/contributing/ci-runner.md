@@ -1,22 +1,78 @@
 ---
-title: Runner endpoints
-description: "For contributors: the internal endpoints githost's own CI runner calls, for checkout, runs, logs, artifacts and summaries."
-order: 4
+title: How a workflow runs
+description: "For contributors: how an event becomes a run, why each job gets a container of its own, what a job may reach, and every way one can end without finishing."
+order: 13
 ---
 
-# Runner endpoints
+# How a workflow runs
 
-This page is for whoever works on githost's CI. Callers use the GitHub-shaped endpoints in
-[Actions API](../api/ci.md); what follows is the other side, which only githost's
-own runner can reach.
+Read this before you change `apps/repo/src/ci/`, the engine's job containers or `crates/runner`. [Actions](../using/ci.md) is for people writing workflows, and [the Actions API](../api/ci.md) is GitHub's.
 
-`/internal/ci/*`, behind `x-githost-secret`, is the side of the contract that githost's own runner calls; nothing else can call it. It covers read-only upload-pack for checkout (`/internal/ci/git/:owner/:repo`), run registration, job updates and log parts (each answered `{"cancel"}`), and whole logs. Live parts are stored at `ci/live/<key>/<job>/<n>` in R2 (expired after 7 days by a lifecycle rule), whole logs at `ci/<key>/logs/<job>` (`<key>` is the repository's storage key, `r<id>`). A run whose runner reports nothing for 10 minutes is ended by the repository's alarm: its unfinished jobs fail (or end `cancelled` if a cancel was asked for).
+## From an event to a job
 
-Artifacts and summaries, each call at most 3 subrequests whatever the size:
-- `POST /internal/ci/artifacts/:owner/:repo/:job_id` `{"name", "size", "digest", "retentionDays", "overwrite"}` → 201 `{"artifactId", "uploadId", "partSize", "url", "expiresAt"}`, starting an R2 multipart upload at `ci/r<id>/artifacts/<id>.zip` (the repository's storage key). `uploadId` is opaque: it carries the R2 key and upload id with a MAC binding them to this repository, artifact and job, so parts, complete and abort make no Repo DO call; echo it unchanged. 409 `{"error"}` if the name is taken in this attempt (without `overwrite`), the run holds 500 artifacts, or the job isn't in the run's current attempt; 400 for a bad name or size.
-- `PUT …/:job_id/:artifact_id/parts/:n` with `x-githost-upload-id` and a body of at most `partSize` (64 MiB) bytes → `{"partNumber", "etag"}`. All parts but the last are `partSize` long; the runner sends them one request at a time.
-- `POST …/:job_id/:artifact_id/complete` `{"uploadId", "parts": [{"partNumber", "etag"}]}` → `{"id", "size"}`. The stored size must equal the declared one (else 400, and nothing is kept). With `overwrite`, older artifacts of that name in the run are deleted now.
-- `POST …/:job_id/:artifact_id/abort` `{"uploadId"}` → `{"ok": true}`.
-- `GET /internal/ci/artifacts/:owner/:repo/runs/:run_id` → `{"artifacts": [{"id", "name", "size", "digest"}]}`: per name, the newest of any attempt, for download-artifact.
-- `GET /internal/ci/artifacts/:owner/:repo/zip/:id` → the zip, streamed.
-- `PUT /internal/ci/summaries/:owner/:repo/:job_id` (markdown, at most 1 MiB, content-length required) → 201; stored at `ci/r<id>/summaries/<job>`.
+1. **The event makes a dispatch,** in the transaction that records it (`ci-dispatch-ops.ts`). It's keyed by the event, so recording one twice runs nothing twice.
+2. **`ci/dispatch` plans it.** The paying account's Tenant admits it first, so an account over its minutes starts nothing. The planner then says which workflows the event starts, and those are the runs.
+3. **`ci/step` says what goes next,** whenever something of a run changes: a job ended, a concurrency group let it go, it was cancelled. One call gives the planner the jobs as they stand. It answers which are ready, which end without running, and which matrix can be worked out now, and all of that is applied in one transaction (`ci-step-ops.ts`).
+4. **`ci/pump` starts jobs, watches them and stops them,** a few at a time (`ci-pump-ops.ts`).
+5. **The job's last report** closes its check, gives its place back and queues the next step.
+
+Each is one message on [the repository's queue](queues.md), with a fixed number of calls however many jobs a run has. A job that's waiting holds no container. **Nothing in a step or a pump throws:** a message that throws is held, and holds up everything behind it, so a call that fails is made again later.
+
+## The planner
+
+`crates/workflow` reads workflow files: the YAML, the expressions, the matrices. The engine's Worker runs it as wasm to plan, and the runner links the same crate, so a file can't mean one thing to githost and another to its job. It's a pure function, and no secret's value goes in.
+
+- **Not in a Container,** which would cost a start on every push.
+- **Not in the repository's object,** which does one thing at a time, so one hostile file would hold up everything there.
+- **Its answer isn't trusted.** The repository holds it to its own limits, caps the permissions, and decides which secrets a run may have.
+
+## One container for each job
+
+A job gets a container that nothing else runs in, before or after. The job may be root there, so **anything in the container is something the job can read.** It's given its own files, its own secrets and its own token, and nothing of githost's.
+
+- **Its reports are trusted by something it never holds.** Each call goes out through the job's object, which adds that job's credential on the way (`apps/engine/src/runner-egress.ts`). The calls open to it are that job's checkout, report, log, artifacts and caches.
+- **Secrets are opened as the job is sent,** and never stored or queued in the open. The job's object holds them in memory until the runner has them. If it restarts first, the repository hears no report and sends the job again.
+- **A job that's over is always stopped, and never sent again,** whoever said it was over (`apps/engine/src/job-domain.ts`).
+- **Places are leased.** An account has a number of places for jobs and as many for awake agent sessions, counted apart so that agents can't leave CI none. The repository renews a place while the job reports, so a container that dies costs the account its place for a while and never for good. Repositories take turns, so one with a large matrix doesn't shut out another (`apps/repo/src/tenant/places/`).
+
+Two rules come from what workflows can do to each other. **An action comes from github.com,** never from a githost repository of the same name, or anyone could register `actions` here and run their code in other people's jobs. **An action's own file sees only the contexts GitHub gives it,** not the workflow's.
+
+## A fork's pull request
+
+When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.
+
+A fork's commit isn't in the base repository, so each read of it for the run borrows the fork's packs for that one read. A `pull_request_target` run borrows nothing for its checkout, so it can't reach the fork's code (`ci-checkout.ts`).
+
+## How a job ends without finishing
+
+Each says why on the check run.
+
+| What happened                                      | How it's noticed                                                                       | Cause           |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------- |
+| The runner is alive and its work makes no progress | The runner's own pulse is silent for 20 minutes (`GITHOST_RUNNER_STUCK_SECS`)          | `machine-stuck` |
+| The container ended first                          | Its object reports it at once, with the exit code. On 137 it suggests a larger machine | `machine-lost`  |
+| Nothing is heard at all                            | The repository has had no report for 15 minutes (`SILENT_MS`)                          | `machine-lost`  |
+
+**The pulse beats as bytes move, not only as steps end.** Otherwise a long checkout or a slow cache download would count as stuck, since neither reports while it works. If you add work the runner does itself, have it beat the pulse. `tests/system/stuck-job.test.ts` stalls a checkout to check this.
+
+**A deploy doesn't stop a job.** Cloudflare's rollouts replace instances only under its default scheduling policy, and githost's Containers use `durable-object` (`config/worker-config.ts`).
+
+## A runner without a container
+
+In development and tests the same runner runs as a native process and takes many jobs, so it puts each in an operating-system sandbox (`sandbox-exec` on macOS, `bwrap` on Linux). Where neither works, it runs no jobs and their logs say why, because a job could otherwise read the others' files. `sandbox-exec` can't be nested, so a runner started inside another macOS sandbox has none.
+
+`GITHOST_RUNNER_ALLOW_UNISOLATED=1` runs them anyway, for a machine where every workflow is trusted. Such a job can do whatever the runner's user can. The head of `crates/runner/src/exec.rs` says what still holds.
+
+## Logs, artifacts and caches
+
+- **A log is stored whole when the job ends,** and read a range at a time. Until then it's kept in parts, which is also what's shown for a job whose runner died.
+- **An artifact is one object in R2,** not one for each part, because GitHub's download is one ZIP and reading parts would make the calls grow with its size.
+- **The bytes go between the runner and R2 through the repository's Worker,** never through the repository's object, which decides and keeps the rows. `ci-service.ts`, `ci-artifacts-service.ts` and `ci-cache-service.ts` list the routes and what each costs.
+- **They're stored under `ci/`,** apart from `packs/`, so the clean-up that deletes packs can't reach them.
+
+## Before you change it
+
+- **Write the state before the call that makes it true elsewhere.** The runner once took a job and asked for its files before the repository had recorded sending it, and got a 404 it treats as final, so whether a job ran depended on timing.
+- **Show a run as soon as it exists.** An empty list looks like broken CI.
+- **An island on a page can't use `/api/v3`,** which takes only a token, and a browser has a cookie. A live log once never updated for that reason, with no error.
+- **A new call in a pump has to fit the alarm's budget,** or the queue never runs it: `apps/repo/test/alarms.test.ts`.

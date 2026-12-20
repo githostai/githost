@@ -452,9 +452,9 @@ async function reportSeal(repoId: number, job: number): Promise<string> {
   });
 }
 
-/** The engine's claim for one of its containers' agents, or another issuer's or purpose's like it. */
+/** The engine's claim for one of its containers' agents (or naming none), or another issuer's or purpose's like it. */
 async function keyUseSeal(
-  agentId: number,
+  agentId: number | undefined,
   {
     iss = "engine",
     purpose = "key",
@@ -465,8 +465,11 @@ async function keyUseSeal(
     ring: "service",
   });
   return await signClaims(key, {
-    sub: { kind: "service", purpose, for: agentId },
-    aud: ["api", "repo"],
+    sub:
+      agentId === undefined
+        ? { kind: "service", purpose, anonymous: true }
+        : { kind: "service", purpose, for: agentId },
+    aud: ["api", "auth", "repo"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
   });
@@ -3123,6 +3126,7 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
   missing: [{ id: "9".repeat(40), root: "1".repeat(40), is_root: false }],
   set_apart_total: 0,
   set_apart: [],
+  names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
 };
 
 /** Reclaim's state as repo's GET /packs/reclaim answers it (Packs.ReclaimState). */
@@ -3796,8 +3800,22 @@ function fakeCi(s: Sent): Answer | undefined {
         status: 200,
         body: { items: [run], next: null, total: 1 } satisfies Ci.RunsPage,
       };
-    if (s.path.startsWith("/ci/workflows/3"))
+    if (s.path === "/ci/workflows/3" || s.path === "/ci/workflows/files/ci.yml")
       return { status: 200, body: workflow };
+    if (s.path === "/ci/workflows/files/none.yml")
+      return {
+        status: 404,
+        body: { type: "not-found", message: "workflow none.yml not found" },
+      };
+    // One past the list's first page: only asking for it finds it.
+    if (s.path === "/ci/workflows/files/past-the-page.yml")
+      return {
+        status: 200,
+        body: {
+          ...workflow,
+          path: ".github/workflows/past-the-page.yml",
+        } satisfies Ci.WorkflowVal,
+      };
     if (/^\/ci\/workflows(\?|$)/.test(s.path))
       return {
         status: 200,
@@ -3838,6 +3856,8 @@ function fakeCi(s: Sent): Answer | undefined {
       status: 200,
       body: { runId: 8, attempt: 2, dispatchId: "d-8" } satisfies Ci.Rerun,
     };
+  if (s.method === "DELETE" && s.path === "/ci/runs/8")
+    return { status: 204, body: null };
   if (s.method === "POST" && s.path === "/ci/runs/8/cancel")
     return { status: 202, body: run };
   // Job 7, running, its log live in three parts; any other id is a check run, not a job.

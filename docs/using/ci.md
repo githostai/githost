@@ -743,6 +743,8 @@ within 6 hours fails, saying why.
   the rest keep their results and logs. **Re-run this job**, on a job's page, does the same for
   that one job. As on GitHub, a run can be re-run for 30 days after it was made, and not while its
   workflow is disabled.
+- **Delete** a run that has finished with `gh run delete <id>`, or with the [API](../api/ci.md): its logs and
+  artifacts go with it, and it can't be undone. It takes write access, as re-running does. There's no button for it yet.
 - **Cancel** ends at once the jobs that haven't started. One that's running has 5 minutes for its
   `always()` steps, as on GitHub, and then its container is stopped.
 - **When an agent's act started a run**, its jobs that haven't started yet ask whether that agent may

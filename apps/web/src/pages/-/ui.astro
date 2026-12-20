@@ -10,6 +10,7 @@ import Box from "../../components/Box.astro";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import Button from "../../components/Button.astro";
 import CommitTable from "../../components/CommitTable.astro";
+import ChecksSummary from "../../components/ChecksSummary.astro";
 import CloneUrl from "../../components/CloneUrl.astro";
 import Confirm from "../../components/Confirm.astro";
 import InvitationForm from "../../components/InvitationForm.astro";
@@ -52,7 +53,7 @@ import MergeBox from "../../components/collab/MergeBox.astro";
 import PeopleSheet from "../../components/collab/PeopleSheet.astro";
 import ReviewForm from "../../components/collab/ReviewForm.astro";
 import Layout from "../../layouts/Layout.astro";
-import type { Commit, DiffFile, GitEvent, LogEntry, RepoDetail } from "../../lib/api";
+import type { CheckRun, Commit, DiffFile, GitEvent, LogEntry, RepoDetail } from "../../lib/api";
 import { commitPath, repoPath } from "../../lib/format";
 import { builder, events, foldedPushes, merges, peopleGroups, pull, reactions, reader, rhea, sam, writer } from "../../lib/ui-samples";
 import { roadmapSample } from "../../lib/ui-samples-roadmap";
@@ -145,11 +146,16 @@ const markdownSample = [
   '<hr>',
   '<div class="footnote-definition" id="user-content-fn-1"><sup class="footnote-definition-label">1</sup><p>RFC 4180, with the common extensions.</p></div>',
 ].join("\n");
+const plainChecks = (["gate", "web"] as const).map((name, i): CheckRun => ({
+  id: i + 1, name, status: "completed", conclusion: i === 0 ? "success" : "failure",
+  started_at: new Date(now - 10 * 60_000).toISOString(), completed_at: new Date(now - 4 * 60_000).toISOString(), details_url: null,
+  output: { title: null, summary: null, text: null, annotations_count: 0 }, creator: { login: "builder-7", type: "Bot" }, workflow_run_id: null,
+}));
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
 const iconNames = Object.keys(ICONS) as IconName[];
 ---
 <Layout title="Component library">
-  <PageHeader title="Component library" description="Every component on main, in every variant and state, light and dark side by side. What each is for and its props: docs/contributing/ui.md." />
+  <PageHeader title="Component library" description="Every component on main, in every variant and state, light and dark side by side. Each component's file opens with what it's for and its props." />
   <nav aria-label="Library sections" class="ui-toc">
     <ul>{sections.map((s) => <li><a href={`#${slug(s)}`}>{s}</a></li>)}</ul>
   </nav>
@@ -240,8 +246,9 @@ const iconNames = Object.keys(ICONS) as IconName[];
 
     <section id="navigation" aria-labelledby="navigation-h">
       <h2 id="navigation-h">Navigation</h2>
-      <Specimen title="UnderlineNav" note="tabs move between pages: the repository, its Code views, a profile; underlined, flush on the divider; chevrons over a side with more" wide>
+      <Specimen title="UnderlineNav" note="tabs move between pages: the repository, its Code views, a profile; underlined, flush on the divider; chevrons over a side with more; ruled draws the divider where no header does" wide>
         <UnderlineNav label="Example tabs" items={[{ label: "Code", href: "#navigation", icon: "code", current: true }, { label: "Issues", href: "#navigation", icon: "issue-opened", count: 12, countLabel: "open" }, { label: "Pull requests", href: "#navigation", icon: "git-pull-request", count: 3, countLabel: "open" }, { label: "Actions", href: "#navigation", icon: "play" }, { label: "Settings", href: "#navigation", icon: "gear" }]} />
+        <UnderlineNav label="Example ruled tabs" ruled items={[{ label: "Overview", href: "#navigation", current: true }, { label: "Activity", href: "#navigation" }]} />
       </Specimen>
       <Specimen title="The current-item bar" note="one rule for every selected tab: a flat 2px clay bar; the header's sections use it too">
         <div class="row ui-bar-demo">
@@ -288,6 +295,14 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <div class="menus-demo">
           <Menu label="Sort" caret shown>
             <ul class="menu-list"><li><a href="#navigation" aria-current="page"><Icon name="check" />Recently updated</a></li><li><a href="#navigation"><Icon name="clock" />Least recently updated</a></li></ul>
+          </Menu>
+        </div>
+      </Specimen>
+      <Specimen title="Menu, wide" note="for items that are names: room for a long one before it's cut">
+        <div class="menus-demo">
+          <Menu label="Link a project" caret wide shown>
+            <p class="menu-head">Link a project to this repository</p>
+            <ul class="menu-list"><li><a href="#navigation">Move every region to the new tile servers</a></li><li><a href="#navigation">Roadmap</a></li></ul>
           </Menu>
         </div>
       </Specimen>
@@ -444,12 +459,19 @@ const iconNames = Object.keys(ICONS) as IconName[];
 
     <section id="data" aria-labelledby="data-h">
       <h2 id="data-h">Data</h2>
-      <Specimen title="DataTable" note="tables of records; on phones every row becomes a card; LogTable and CommitTable are built on it" wide scope="t">
+      <Specimen title="DataTable" note="tables of records; on phones every row becomes a card; LogTable and CommitTable are built on it. tallLinks: 24px targets in a table of links; on a card, td.nil hides a cell with nothing to say and td.corner sets a row's buttons at the top right" wide scope="t">
         <DataTable caption="A plain DataTable">
           <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col" class="num">Pushes</th></tr></thead>
           <tbody>
             <tr><th scope="row"><Who name="builder-7" kind="agent" /></th><td><Label size="sm">writer</Label></td><td class="num">1,204</td></tr>
             <tr><th scope="row"><Who name="rhea" kind="user" /></th><td><Label size="sm">admin</Label></td><td class="num">17</td></tr>
+          </tbody>
+        </DataTable>
+        <DataTable caption="With tallLinks, and buttons in the corner of a card" tallLinks>
+          <thead><tr><th scope="col">Tag</th><th scope="col">Release</th><th scope="col"><span class="sr-only">Compare</span></th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="#data">v1.2.0</a></th><td data-label="Release"><a href="#data">Atlas 1.2</a></td><td class="actions corner"><Button variant="invisible" size="sm" icon="git-compare" href="#data" aria-label="Compare v1.2.0" /></td></tr>
+            <tr><th scope="row"><a href="#data">v1.1.0</a></th><td class="nil" data-label="Release"><span class="sr-only">no release</span></td><td class="actions corner"><Button variant="invisible" size="sm" icon="git-compare" href="#data" aria-label="Compare v1.1.0" /></td></tr>
           </tbody>
         </DataTable>
         <LogTable repo={repo} entries={log} caption="LogTable: created, updated and deleted refs; push, pull request and merge" />
@@ -458,11 +480,12 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <Specimen title="RoadmapLayout" note="a Project view's roadmap: rows in the view's groups, bars from its start to its target field (dates or iterations), one date as a day, undated rows set dates on their track; Date fields, Markers, Zoom, Today; milestone, iteration and date markers; an agenda below 720px" wide scope="rm">
         <RoadmapLayout project={roadmap.read.project} view={roadmap.read.view} read={roadmap.read} href={roadmapHref} can={{ write: true, admin: false }} gap={undefined} marked={undefined} today={new Date(now).toISOString().slice(0, 10)} />
       </Specimen>
-      <Specimen title="Facts and inline values" note="dl.facts; Time (absolute in its title), Oid, Ref (middle-shortened), the kind, a diff stat">
+      <Specimen title="Facts and inline values" note="dl.facts; Time (absolute in its title), Oid (quiet among facts), Ref (middle-shortened; wrap where it's the fact itself), an Icon inline among words, the kind, a diff stat">
         <dl class="facts">
           <dt>Time</dt><dd><Time at={now - 30_000} />, <Time at={now - 3 * H} />, <Time at={now - 50 * H} /></dd>
-          <dt>Oid</dt><dd><Oid oid={oid("3c4d")} href={commitPath(repo, oid("3c4d"))} />, <Oid oid={oid("9e9e")} />, <Oid oid={null} /></dd>
-          <dt>Ref</dt><dd><Ref name="refs/heads/main" />, <Ref name="refs/tags/v1.2.0" />, <Ref name="refs/heads/agents/migration/billing-regions-and-currency-rounding" /></dd>
+          <dt>Oid</dt><dd><Oid oid={oid("3c4d")} href={commitPath(repo, oid("3c4d"))} />, <Oid oid={oid("3c4d")} href={commitPath(repo, oid("3c4d"))} quiet />, <Oid oid={oid("9e9e")} />, <Oid oid={null} /></dd>
+          <dt>Ref</dt><dd><Ref name="refs/heads/main" />, <Ref name="refs/tags/v1.2.0" />, <Ref name="refs/heads/agents/migration/billing-regions-and-currency-rounding" />, <Ref name="refs/heads/agents/migration/billing-regions-and-currency-rounding" max={0} wrap /></dd>
+          <dt>Icon</dt><dd><Icon name="shield-check" size={12} inline />verified</dd>
           <dt>Kind</dt><dd><span class="kind">agent</span> <span class="kind">human</span></dd>
           <dt>Diff stat</dt><dd><span class="adds">+12</span> <span class="dels">−3</span></dd>
         </dl>
@@ -498,6 +521,9 @@ const iconNames = Object.keys(ICONS) as IconName[];
           <div class="ui-merge"><MergeBox repo={repo} pull={m.pull} reviews={m.reviews} can={m.can} canComment overlaps={m.overlaps ?? []} /></div>
         </Specimen>
       ))}
+      <Specimen title="In a card that frames them" note="MergeBox framed={false} and ChecksSummary plain: a closed pull request's station draws one frame, and what it holds gives up its own" wide scope="fr">
+        <div class="ui-station"><MergeBox framed={false} repo={repo} pull={merges()[0]!.pull} reviews={[]} can={merges()[0]!.can} /><ChecksSummary plain repo={repo} level={3} checks={plainChecks} statuses={[]} /></div>
+      </Specimen>
       <Specimen title="PeopleSheet" note="a repository's people: Admin / Write / Read with counts, the exact role at the side, where it comes from under the name" wide scope="pp">
         <PeopleSheet owner="acme" groups={peopleGroups} />
       </Specimen>
@@ -564,7 +590,8 @@ const iconNames = Object.keys(ICONS) as IconName[];
   .menus-demo { min-height: 7.5rem; }
   .bpick-demo { min-height: 26rem; }
   .ui-select { width: auto; }
-  .ui-merge { width: 100%; }
+  .ui-merge, .ui-station { width: 100%; }
+  .ui-station { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); overflow: hidden; }
   .clone-demo { width: 100%; max-width: 24rem; }
   .repo-demo { overflow: hidden; }
 </style>
