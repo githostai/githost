@@ -388,6 +388,27 @@ pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), St
     sandbox_works(env)
 }
 
+/// The version `claude --version` says, in the environment a session would have, if it says one.
+pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> {
+    let out = std::process::Command::new(claude)
+        .arg("--version")
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    out.status
+        .success()
+        .then(|| {
+            said.split_whitespace()
+                .next()
+                .and_then(crate::util::a_version)
+        })
+        .flatten()
+}
+
 /// Whether Claude Code says nobody is signed in to it, in the environment a session would have (`claude
 /// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
 /// over ssh), so this is told to the person and never stops an agent.

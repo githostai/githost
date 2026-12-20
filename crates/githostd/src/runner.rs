@@ -635,6 +635,46 @@ const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
+/// The version last switched to (`read_versions`), in the runner's home.
+const UPGRADED_TO: &str = "upgraded-to";
+
+/// The versions a report says, so a computer's page can tell its person when one is out of date:
+/// this program's, the one now installed where it was run from (another, after an upgrade, until it
+/// switches to it), and Claude Code's. Each is absent when it can't be read.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Versions {
+    pub running: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude: Option<String>,
+}
+
+impl Versions {
+    fn running() -> Versions {
+        Versions {
+            running: crate::util::version().to_string(),
+            installed: None,
+            claude: None,
+        }
+    }
+}
+
+/// The version a githost-runner at `exe` says it is (`--version`), if it's one.
+fn program_version(exe: &Path) -> Option<String> {
+    let out = std::process::Command::new(exe)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    let mut words = said.split_whitespace();
+    (out.status.success() && words.next() == Some("githost-runner"))
+        .then(|| words.next().and_then(crate::util::a_version))
+        .flatten()
+}
+
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
@@ -670,6 +710,11 @@ pub struct Runner {
     pub stopping: AtomicBool,
     /// githost refused this computer's own credential (401): it was removed there.
     removed: AtomicBool,
+    /// The versions a report says (`Versions`), and when they were last read.
+    versions: Mutex<(Versions, i64)>,
+    /// Another version is installed where this program was run from: the loop ends as soon as no job
+    /// is in flight, and `main` runs that one in its place (`switch_to`).
+    switching: Mutex<Option<PathBuf>>,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -1600,6 +1645,8 @@ impl Runner {
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
             removed: AtomicBool::new(false),
+            versions: Mutex::new((Versions::running(), 0)),
+            switching: Mutex::new(None),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -3355,6 +3402,59 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(job);
         self.say_answer(job, v);
+    }
+
+    /// Read what's installed and which Claude Code is here, at most once a keepalive (`report_secs`):
+    /// each is a process run. On a person's computer, another version of this program installed where it was
+    /// run from is switched to (`switching`), unless it's stopping anyway.
+    fn read_versions(&self) {
+        {
+            let mut v = self.versions.lock().unwrap();
+            if now() - v.1 < self.cfg.report_secs as i64 {
+                return;
+            }
+            v.1 = now();
+        }
+        let ours = self.cfg.container.is_none();
+        let installed = ours.then(|| program_version(&self.exe)).flatten();
+        let claude = crate::walls::claude_version(&self.cfg.claude, &self.base_env());
+        let versions = Versions {
+            installed: installed.clone(),
+            claude,
+            ..Versions::running()
+        };
+        self.versions.lock().unwrap().0 = versions.clone();
+        let Some(to) = installed.filter(|i| *i != versions.running) else {
+            return;
+        };
+        let mut s = self.switching.lock().unwrap();
+        if s.is_some() {
+            return;
+        }
+        // Once for each version installed: one that, run, says it's another (a half-written upgrade,
+        // a copy whose `--version` lies) isn't run again and again, and its computer's page says
+        // which version is installed and which runs.
+        let tried = self.home.join(UPGRADED_TO);
+        if std::fs::read_to_string(&tried).is_ok_and(|t| t == to) {
+            return;
+        }
+        if let Err(e) = std::fs::write(&tried, &to) {
+            record(
+                &self.home,
+                json!({ "warning": format!("{}: {e}", tried.display()) }),
+            );
+            return;
+        }
+        record(
+            &self.home,
+            json!({ "upgraded": { "running": versions.running, "installed": to, "at": self.exe } }),
+        );
+        *s = Some(self.exe.clone());
+    }
+
+    /// The program to run in this one's place, when another version is installed (`read_versions`).
+    pub fn switch_to(&self) -> Option<PathBuf> {
+        self.switching.lock().unwrap().clone()
     }
 
     fn owes_answers(&self) -> bool {
@@ -5143,6 +5243,7 @@ impl Runner {
 
     pub fn tick(&self) {
         self.keep_login();
+        self.read_versions();
         for s in self.sessions() {
             if s.agent.remote_control && s.state == "running" && s.remote_control_url.is_none() {
                 self.note_remote_url(&s.session, Duration::ZERO);
@@ -5564,6 +5665,7 @@ impl Runner {
             "capacity": self.cfg.capacity,
             "budgets": self.budget_plugin().is_ok(),
             "conditions": self.conditions.lock().unwrap().clone(),
+            "versions": self.versions.lock().unwrap().0,
         })
     }
 
@@ -5605,7 +5707,7 @@ impl Runner {
                 ));
             }
         }
-        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"] });
+        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
         match self.api.report(&body) {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
@@ -6374,6 +6476,11 @@ impl Runner {
                 }
             }
             jobs.retain(|j| !j.is_finished());
+            // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
+            // new version adopts them as any restart does.
+            if jobs.is_empty() && !self.owes_answers() && self.switch_to().is_some() {
+                break;
+            }
             // Taken off githost: its sessions there are over, so nothing here goes on in their name.
             if self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none() {
                 break;
@@ -6539,7 +6646,7 @@ impl Runner {
         }
         record(
             &self.home,
-            json!({ "stopped": if removed { "removed" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
+            json!({ "stopped": if removed { "removed" } else if self.switch_to().is_some() { "upgraded" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
         );
         if !saved {
             return Err("the agent's memory couldn't be saved before its container ended".into());
