@@ -150,6 +150,14 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       sums: { fields: ["Points"], count: true },
       after: 0,
     },
+    project_status_updates: { owner: "mona", number: 1, limit: 5 },
+    project_save_status_update: {
+      owner: "mona",
+      number: 1,
+      status: "AT_RISK",
+      target: "2027-01-15",
+      body: "The ferry slip is late.",
+    },
     notifications: { reason: "watch", all: true },
     read_notification: { id: "7" },
     ack_delivery: { id: "0123456789ab" },
@@ -464,6 +472,7 @@ const WHO: Account.WhoAmI = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -529,6 +538,7 @@ const SCOUT_SESSION: Session.View = {
   waitsUntil: null,
   remoteControl: false,
   remoteControlUrl: null,
+  remoteControlLink: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -6288,6 +6298,7 @@ describe("turn_end and turn_rest", () => {
     turn: object | null,
     waiting: { status: number; body: unknown },
     watch: object | null = { repoId: 8, thing: "run/41", until },
+    ready: object = { groups: [], more: false },
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
@@ -6298,7 +6309,53 @@ describe("turn_end and turn_rest", () => {
     inbox: (s: { path: string }) =>
       s.path === "/watches/waiting"
         ? { status: 200, body: { waiting: watch } }
-        : NO_CONTENT,
+        : s.path.startsWith("/ready")
+          ? { status: 200, body: ready }
+          : NO_CONTENT,
+    reads: (s: Sent) => ({
+      status: 200,
+      body: {
+        asOf: 0,
+        unread: { names: [], ids: [9] },
+        found: ids(s).flatMap((repoId) =>
+          repoId === 8
+            ? [
+                {
+                  asked: "mona/kiosk",
+                  repo: {
+                    repoId,
+                    name: "kiosk",
+                    ownerLogin: "mona",
+                    visibility: "private",
+                    archived: false,
+                  },
+                },
+              ]
+            : [],
+        ),
+      },
+    }),
+  });
+  const ids = (s: Sent): readonly number[] =>
+    (s.body as { readonly ids: readonly number[] }).ids;
+  const review = (repoId: number, title: string) => ({
+    kind: "review",
+    repoId,
+    asks: [
+      {
+        kind: "review",
+        key: "pr|" + String(repoId),
+        repo: { repoId, tenantId: 1, visibility: "private" },
+        subject: {
+          type: "PullRequest",
+          title,
+          url: "/repos/" + String(repoId) + "/pulls/4",
+        },
+        reason: "review_requested",
+        at: until,
+      },
+    ],
+    more: false,
   });
 
   it("gives the goal with its page and what the agent waits on, and counts a nudge", async () => {
@@ -6345,8 +6402,60 @@ describe("turn_end and turn_rest", () => {
       ["account", "POST", "/goal/turn"],
       ["tenant", "GET", "/waiting"],
       ["inbox", "GET", "/watches/waiting"],
+      ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
+  });
+
+  it("says what waits on the agent itself, as /user/ready would: nothing it can't read now, and no words of one unchecked", async () => {
+    const w = fakeWorld(
+      answers(
+        goal,
+        { status: 200, body: { waiting: [], lapsed: null } },
+        null,
+        {
+          groups: [
+            review(8, "Mend the index"),
+            review(7, "Lost since"),
+            review(9, "Unchecked"),
+          ],
+          more: false,
+        },
+      ),
+    );
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    const ready = at(r.body, "result", "structuredContent", "ready");
+    expect(ready).toEqual([
+      {
+        kind: "review",
+        title: "Mend the index",
+        url: expect.stringMatching(/\/mona\/kiosk\/pull\/4$/) as string,
+        since: "2026-12-18T09:00:00Z",
+      },
+    ]);
+    expect(w.repoCalls().filter((s) => s.to === "reads")).toHaveLength(1);
+    // Its goal's check doesn't rest on this read.
+    const facts = answers(goal, {
+      status: 200,
+      body: { waiting: [], lapsed: null },
+    });
+    const down = fakeWorld({
+      ...facts,
+      inbox: (s: { path: string }) =>
+        s.path.startsWith("/ready")
+          ? { status: 503, body: { type: "unavailable", message: "down" } }
+          : facts.inbox(s),
+    });
+    const said = await callTool(
+      down,
+      down.accounts.agent.token,
+      "turn_end",
+      {},
+    );
+    expect(at(said.body, "result", "structuredContent")).toMatchObject({
+      goal: { version: 3 },
+      ready: [],
+    });
   });
 
   it("with nothing pending, says whose answer never came, by name", async () => {
@@ -6380,6 +6489,7 @@ describe("turn_end and turn_rest", () => {
     expect(at(r.body, "result", "structuredContent")).toEqual({
       goal: null,
       waiting: [],
+      ready: [],
     });
     expect(none.repoCalls().map((s) => s.path)).toEqual(["/goal/turn"]);
     const down = fakeWorld(
@@ -7605,6 +7715,30 @@ function projectAnswer(s: Sent): Answer {
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };
+  if (s.path.startsWith("/status-updates")) {
+    const update: Projects.StatusUpdateVal = {
+      id: 4,
+      status: "AT_RISK",
+      startDate: null,
+      targetDate: "2027-01-15",
+      body: "The ferry slip is late.",
+      creator: P_PERSON,
+      createdAt: 1_797_000_000_000,
+      updatedAt: 1_797_000_000_000,
+    };
+    return s.method === "GET"
+      ? {
+          status: 200,
+          body: {
+            project: P_PROJECT,
+            role: "write",
+            updates: [update],
+            total: 3,
+            after: "4",
+          } satisfies Projects.FramedStatusUpdates,
+        }
+      : { status: s.method === "POST" ? 201 : 200, body: update };
+  }
   if (s.path === "/items/batch")
     return {
       status: 201,
@@ -7693,6 +7827,65 @@ describe("the Projects tools", () => {
     expect(String(at(archived.body, "result", "content", 0, "text"))).toContain(
       "until project_set_item with archived false brings it back",
     );
+  });
+
+  it("project_status_updates lists them, and project_save_status_update posts one or changes what's given", async () => {
+    const w = world();
+    const as = w.accounts.person.token;
+    const listed = await callTool(w, as, "project_status_updates", {
+      owner: "mona",
+      number: 1,
+      limit: 1,
+    });
+    expect(at(listed.body, "result", "structuredContent")).toMatchObject({
+      updates: [
+        { update: 4, status: "AT_RISK", target: "2027-01-15", by: "mona" },
+      ],
+      total: 3,
+      next: "4",
+    });
+    const posted = await callTool(
+      w,
+      as,
+      "project_save_status_update",
+      VALID_ARGS["project_save_status_update"] ?? {},
+    );
+    expect(String(at(posted.body, "result", "content", 0, "text"))).toContain(
+      "Posted on Launch.",
+    );
+    await callTool(w, as, "project_save_status_update", {
+      owner: "mona",
+      number: 1,
+      update: 4,
+      status: "ON_TRACK",
+      target: null,
+    });
+    for (const args of [{}, { status: "FINE" }]) {
+      const refused = await callTool(w, as, "project_save_status_update", {
+        owner: "mona",
+        number: 1,
+        ...args,
+      });
+      expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+    expect(
+      w.sent
+        .filter((c) => c.to === "project")
+        .map((c) => [c.method, c.path, c.body ?? null]),
+    ).toEqual([
+      ["GET", "/status-updates?first=1", null],
+      [
+        "POST",
+        "/status-updates",
+        {
+          status: "AT_RISK",
+          startDate: null,
+          targetDate: "2027-01-15",
+          body: "The ferry slip is late.",
+        },
+      ],
+      ["PATCH", "/status-updates/4", { status: "ON_TRACK", targetDate: null }],
+    ]);
   });
 
   it("project_add_item adds several of a repository's issues in one write", async () => {

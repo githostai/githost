@@ -267,7 +267,7 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues?state=closed", "Issues"],
   ["/acceptance/atlas/issues/new", "New issue"],
   ["/acceptance/atlas/queue/main", "Merge queue for main"],
-  // The Projects tab lists the repository's linked Projects, then its project folders.
+  // The Projects tab lists the repository's linked Projects.
   ["/acceptance/atlas/projects", "Projects"],
   ["/acceptance/atlas/projects/nope", "Page not found"],
   ["/acceptance/atlas/issues/5", "Empty input crashes parse()"],
@@ -663,6 +663,13 @@ void describe("server rendering", () => {
       page,
       /<a [^>]*href="[^"]*goal=1[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*Change goal/,
     );
+    // Where its goal stands, in words: who said not yet to it, when, and why (its reason's first line).
+    const ledger = await (await get("/agents/ada/ledger-bot")).text();
+    assert.match(
+      ledger.replace(/<[^>]+>/g, ""),
+      /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
+    );
+    assert.doesNotMatch(ledger, /See the March sheet/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
     // Each name its own span, so a hyphen never breaks it: read as text.
     assert.match(
@@ -2033,6 +2040,12 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // And one that isn't among the workflows listed, with its runs.
+    const beyond = await (
+      await get("/acceptance/atlas/actions?workflow=past-the-page.yml")
+    ).text();
+    assert.match(beyond, /Past the page/);
+    assert.match(beyond, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
     const run = await (await get("/acceptance/atlas/actions/runs/11")).text();
     assert.match(run, /href="\/acceptance\/atlas\/actions\/jobs\/22"/);
     assert.match(run, /failed at Run tests/);
@@ -2474,8 +2487,7 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // Its README leads; its projects folder is an ordinary folder, never a Status section.
-    assert.doesNotMatch(page, /href="\/acceptance\/atlas\/projects\/csv[^"]*"/);
+    // Its README leads.
     assert.match(page, /<h1 aria-level="2">atlas<\/h1>/);
     // Recent activity from repo's ref log, newest first, its agent named for its owner.
     const activity = page.slice(page.indexOf('id="activity-h"'));
@@ -2501,7 +2513,7 @@ void describe("server rendering", () => {
       /title="ada\/builder-1"[^>]*>builder-1<\/span>(<span[^>]*> \(agent\)<\/span>)?<\/span> into/,
     );
     // identify, the unread count, the repository (2), refs (2) and their counts, log, pulls, README,
-    // who is added directly, the read marker and the watches: 15 with the status read from files.
+    // who is added directly, the read marker and the watches.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "12");
   });
 
@@ -3731,19 +3743,6 @@ void describe("server rendering", () => {
       ownHtml,
       /href="\/acceptance\/atlas\/queue\/main"[^>]*>[\s\S]*?View <span class="ref"[^>]*><span class="ref-t"[^>]*>main<\/span><\/span>(?:&#39;|')s queue/,
     );
-  });
-
-  void test("the Projects tab lists GitHub's Projects only: no folder, no New project folder, and a folder has no project page (githost/githost#417)", async () => {
-    const get = (p: string) =>
-      fetch(`${base}/acceptance/atlas/projects${p}`, {
-        headers: { cookie: `githost_session=${SESSION}` },
-        redirect: "manual",
-      });
-    const tab = await (await get("")).text();
-    assert.doesNotMatch(tab, /href="\/acceptance\/atlas\/projects\/csv"/);
-    assert.doesNotMatch(tab, /New project folder/);
-    assert.doesNotMatch(tab, /Quoting is next/);
-    assert.equal((await get("/csv")).status, 404);
   });
 
   void test("New issue opens one on repo and goes to it", async () => {

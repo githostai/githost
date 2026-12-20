@@ -321,6 +321,17 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("cleared, says no call made on a goal set before it", async () => {
+    await set();
+    await judge("done");
+    await set();
+    expect((await set(null)).body).toMatchObject({ goal: null });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      lastCall: null,
+    });
+  });
+
   it("refuses a call or a claim on a goal that has changed since", async () => {
     await set();
     await set({ ...WORDS, sentence: "Keep main greener" });

@@ -26,7 +26,9 @@ and not the machine, because reaching an agent brings it back whatever its machi
 
 1. **Stopped**, by whom and when. It wins over a spent budget, since funding a stopped agent doesn't start it.
 2. **Out of budget.** Never "Stopped by", even though the budget is what holds it.
-3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it.
+3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it, or its
+   last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
+   usage** instead, with until when.
 4. **Working**: its session is running or starting.
 5. **Done for now**: it's between turns. Anything that reaches it brings it back.
 
@@ -61,6 +63,9 @@ them all.
 
 - **Why it's resting** stands beside "Done for now": what it said it was waiting for as its turn ended. A reason the page
   doesn't know says nothing, since nothing is better than a guess.
+- **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
+  when and why, until it says so again or the goal is changed; and, once it's done, who called it. "Done" never stands
+  without who called it. Colleagues see none of this but that it says it's done.
 - **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
   it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was

@@ -575,7 +575,7 @@ const haltRunner = live === undefined ? null : (() => {
   {tab === "overview" && a !== null && (
     <div class="pf">
       <SinceLooked agent={login} />
-      {a.goal !== null && <GoalLine goal={a.goal} viewer={me.name} links={a.links} short={short} />}
+      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
       {a.role !== null && <RoleLine role={a.role} />}
       {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
         <div id="goal" class="pf-goal-acts">

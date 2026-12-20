@@ -478,6 +478,19 @@ export interface AgentProfile {
     readonly version: number;
     /** The viewer may answer it (Done…, Not yet…) now. */
     readonly mayCall: boolean;
+    /** When it said it's done, while it says so; null otherwise. */
+    readonly claimedAt: number | null;
+  } | null;
+  /**
+   * The last time someone called its goal done or not yet, and who, and why: for its goal as it is
+   * now (a not yet), or, with no goal now, the done that ended it. Null when there's none to say;
+   * "done" is never said without who called it.
+   */
+  readonly goalCall: {
+    readonly verdict: "done" | "not_yet";
+    readonly by: string;
+    readonly at: number;
+    readonly reason: string;
   } | null;
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
@@ -1007,6 +1020,21 @@ export async function agentProfile(
   // reads an empty sentence with no issue as an issue they can't read.
   const goalView = partOrNull(page.goal);
   const shown = goalView?.goal ?? null;
+  // The call that says where its goal stands: a not yet on the goal as it is, or the done that ended
+  // it (no goal now). One on a goal set again since, or answered by a newer claim, no longer stands.
+  const last = goalView?.lastCall ?? null;
+  const call =
+    last === null
+      ? null
+      : shown !== null
+        ? last.version === shown.version &&
+          last.verdict === "not_yet" &&
+          shown.claim === null
+          ? last
+          : null
+        : last.verdict === "done"
+          ? last
+          : null;
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
@@ -1075,6 +1103,7 @@ export async function agentProfile(
       : []),
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
+    ...(call === null ? [] : [call.by]),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
     peopleStanding(s, ids),
@@ -1247,6 +1276,17 @@ export async function agentProfile(
             state: goal.state,
             version: goal.version,
             mayCall: goalView?.mayCall ?? false,
+            claimedAt:
+              shown?.state === "says_done" ? (shown.claim?.at ?? null) : null,
+          },
+    goalCall:
+      call === null
+        ? null
+        : {
+            verdict: call.verdict,
+            by: loginOf(call.by),
+            at: call.at,
+            reason: call.reason,
           },
     stopped: creatorLeft === null ? null : { org: loginOf(creatorLeft.orgId) },
     imported: account.placeholder,

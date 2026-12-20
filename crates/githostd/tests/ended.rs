@@ -4,6 +4,7 @@
 mod support;
 use githostd::ended::{self, Ctx, Limits};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use support::{Fake, git, tmp};
 
 fn clone(fake: &Fake, url: &str, into: &Path, login: &str, token: &str) -> PathBuf {
@@ -26,6 +27,7 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         why: "Session s-alice-1 stopped by bob.",
         now: 1_765_000_000,
         limits: Limits::default(),
+        until: Instant::now() + Duration::from_secs(60),
     }
 }
 
@@ -207,6 +209,112 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
     assert_eq!(git(&fresh, &["show", "kept:notes.md"]), "not committed");
     assert_eq!(git(&fresh, &["show", "kept~1:README.md"]), "committed");
     git(&fresh, &["fsck", "--strict", "--no-dangling"]);
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// As the runner asks: a refusal's answer is read, with its Retry-After.
+fn http_as_the_runner() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+/// githost can't take a push for a moment (a deploy changing over, too many requests), and says when
+/// to ask again: the save has to land in the end.
+#[test]
+fn a_save_githost_asks_to_wait_lands_in_the_end() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-waits");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    std::fs::write(repo.join("notes.md"), "not committed\n").unwrap();
+    let bare = fake.bare("r-waits");
+
+    // Reading the refs refused twice. Then, the refs read, the push itself refused:
+    // githost's refusal of a push comes in its report, under a 200.
+    fake.refs_wait("r-waits", 2);
+    let branch = "ended/alice/20261220T040000Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http_as_the_runner());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(k.bundle, None, "{k:?}");
+    assert_eq!(
+        git(&bare, &["show", &format!("{branch}:notes.md")]),
+        "not committed"
+    );
+
+    fake.pushes_wait("r-waits", 2);
+    let branch = "ended/alice/20261220T040100Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http_as_the_runner());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(k.bundle, None, "{k:?}");
+    assert_eq!(
+        git(&bare, &["show", &format!("{branch}:notes.md")]),
+        "not committed"
+    );
+    assert_eq!(fake.waits_left("r-waits"), 0, "both refusals were met");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// githost isn't waited for past the time there is: the work goes in the folder.
+#[test]
+fn a_wait_with_no_end_leaves_the_work_in_the_folder() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-stuck");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    std::fs::write(repo.join("notes.md"), "not committed\n").unwrap();
+    fake.pushes_wait("r-stuck", usize::MAX);
+    let from = Instant::now();
+    let k = ended::keep(
+        &wd,
+        &repo,
+        &Ctx {
+            until: from + Duration::from_secs(3),
+            ..ctx(&fake, "t1", "ended/alice/20261220T040200Z")
+        },
+        &http_as_the_runner(),
+    );
+    assert_eq!(k.result, "failed", "{k:?}");
+    assert!(wd.join(k.bundle.as_deref().unwrap()).is_file(), "{k:?}");
+    assert!(
+        k.notes
+            .iter()
+            .any(|n| n.contains("a deploy is changing over")),
+        "{k:?}"
+    );
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// A wait longer than there is, however long, is an end to asking and never a crash: the work goes
+/// in the folder at once.
+#[test]
+fn a_wait_of_any_length_never_breaks_the_save() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-forever");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    std::fs::write(repo.join("notes.md"), "not committed\n").unwrap();
+    fake.state.0.lock().unwrap().wait_secs = Some(u64::MAX);
+    let branch = "ended/alice/20261220T040300Z";
+
+    fake.pushes_wait("r-forever", 1);
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http_as_the_runner());
+    assert_eq!(k.result, "failed", "{k:?}");
+    assert!(wd.join(k.bundle.as_deref().unwrap()).is_file(), "{k:?}");
+
+    fake.refs_wait("r-forever", 1);
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http_as_the_runner());
+    assert_eq!(k.result, "failed", "{k:?}");
+    assert!(
+        k.notes
+            .iter()
+            .any(|n| n.contains("a deploy is changing over")),
+        "{k:?}"
+    );
     let _ = std::fs::remove_dir_all(&wd);
 }
 

@@ -399,7 +399,7 @@ export async function agentsChecks(h: Helpers) {
       )?.[1];
       // The system's next link carries an opaque cursor, where the old gateway's carried the last login.
       expect(
-        next !== undefined && new URL(next).searchParams.has("cursor"),
+        next !== undefined && new URL(next).searchParams.has("after"),
         `next: ${p1.headers.get("link")}`,
       );
       const p2 = await call<Agent[]>(
