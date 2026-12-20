@@ -240,7 +240,8 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
 2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
    asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
-   can answer it yourself, so it refuses in a script or when an agent runs it. Only run a code you got from githost
+   can answer it yourself, so it refuses in a script or when an agent runs it. What agents do and read on the computer
+   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer. It also marks `~/.githost-runner/agents`, where
    the agents work, as trusted in Claude Code's settings.
 3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
@@ -288,7 +289,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Add a person or an agent under **Who can start agents on it**, on the computer's page in
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
-  all of them. Removing someone doesn't stop what they already started.
+  all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
+  Removing someone doesn't stop what they already started.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
