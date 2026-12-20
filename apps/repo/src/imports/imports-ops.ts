@@ -480,7 +480,7 @@ async function commit(
       // An import brings history into a repository before it has hooks: nothing judges it.
       hooks: null,
       session: null,
-      // An import's refs/for refs are refused at its start (G-89): nothing proposes.
+      // An import's refs/for refs are refused at its start: nothing proposes.
       propose: { title: null, description: null, topic: null },
       repoPath: null,
       staged: false,

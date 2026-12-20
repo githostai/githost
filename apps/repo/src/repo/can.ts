@@ -432,7 +432,7 @@ async function factsOf(
     floor !== null,
   );
   // An owner's agent holds no role from ownership, as on main: the Tenant's answer, what it was
-  // granted (rev-authority's A-339), or the visibility's floor.
+  // granted, or the visibility's floor.
   const role: Role | null = rank(reach.role) > rank(floor) ? reach.role : floor;
   return {
     ...base,
@@ -1231,7 +1231,7 @@ function checkRef(
     p.bypassTeams.some((t) => teams.includes(t)) ||
     (role === "admin" && !p.enforceAdmins);
   // Force pushes past the rule are an admin's alone where admins aren't enforced, as on GitHub: a
-  // pull request bypass doesn't cover them (rev-git's G-git-41).
+  // pull request bypass doesn't cover them.
   if (
     params.force === true &&
     !p.forcePushes &&
@@ -1453,7 +1453,7 @@ function sameCaller(
 /**
  * can() for a caller of another repository, with the claims it presented there (callerOf): its
  * token, its seal's grant version and its chain hold here as they would on its own request, which
- * canNow's account alone doesn't (rev-git's G-fork-18: a token scoped to a fork, or an agent whose
+ * canNow's account alone doesn't (a token scoped to a fork, or an agent whose
  * chain lost the parent, still read the parent). The claims' signatures were checked where they
  * were presented; repo's own seal carries them here.
  */

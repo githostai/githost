@@ -192,9 +192,9 @@ how it went through the [Deployments API](../api/deployments.md), which is GitHu
 
 ## Settings
 
-Under the repository's **Settings**: **General** (its name, visibility, deleting it), **Access** (who may
-read and write, and which refs) and **Branches** (protection rules). See
-[Access control](access.md).
+Under the repository's **Settings**, **General** has its name, its visibility and deleting it,
+**Collaborators** has who may read and write, and which branches, and **Branches** has the rules that
+protect them ([Access control](access.md)).
 
 To rename a repository, change its name under **General**. Only an administrator
 can. Its old address leads to the new one.
@@ -204,6 +204,6 @@ can. Its old address leads to the new one.
 - [Coming from GitHub](../start/github.md): what carries over and what's missing.
 - [Pull requests](pull-requests.md)
 - [Markdown](markdown.md): how READMEs, comments and release notes render.
-- [Overview](overview.md): the projects, statuses and plans githost reads from a repository's files.
+- [Overview](overview.md): what a repository's first tab shows.
 - [Search](search.md): find code without cloning.
 - [Backups and restores](../selfhost/backup.md), for whoever runs the instance.

@@ -88,6 +88,8 @@ export interface GitDeps {
    * (GitStartLimiter), else a POST (GitLimiter). False when it sheds.
    */
   admitAnonymous(ip: string | null, start: boolean): Promise<boolean>;
+  /** Whether `seal` is a CI job's token: repo's, signed, unexpired and addressed to repo. No call. */
+  isJobSeal(seal: string): Promise<boolean>;
   /** The per-IP limiter for checking a credential, apart from anonymous probes: false when it sheds. */
   admitVerify(ip: string | null): Promise<boolean>;
   /** A verified (seal-cached) credential's own bucket: false when it sheds. */
@@ -224,19 +226,7 @@ export function basicCredential(
   return credential === "" ? null : credential;
 }
 
-/** The seals repo hands to clients, which git takes as credentials: a job's token and a dispatch's. */
-const SEALS_HANDED_OUT: ReadonlySet<string> = new Set(["job", "dispatch"]);
-
-/**
- * The claims kind a seal says it carries, read without verifying: only which way it goes, never
- * what it may do (repo verifies it). null when it can't be read.
- */
-export function unverifiedKind(seal: string): string | null {
-  const sub = unverifiedSubject(seal);
-  return sub !== null && typeof sub.kind === "string" ? sub.kind : null;
-}
-
-/** A seal's subject, read without verifying; null when it can't be read. */
+/** A seal's subject, read without verifying, for a log line alone; null when it can't be read. */
 function unverifiedSubject(seal: string): Record<string, unknown> | null {
   const payload = seal.split(".")[1];
   if (payload === undefined) return null;
@@ -699,17 +689,19 @@ async function identify(
                 String(GIT_PERIOD_S) +
                 " s from one address.",
         );
-  // A CI job's token is a seal repo signed (mint.ts mintJobClaims), not a raw token auth reads: it
-  // goes to repo as what git acts on, and repo verifies it whole and holds it to its live job
-  // (can.ts). So does a CI dispatch's (the runner's checkout of its commit), which repo holds to a
-  // read of its own repository while the dispatch is in flight. Any other seal from outside is
-  // refused, as main refuses one (refuseOutsideSeal): only these are handed to clients.
-  if (isSeal(credential))
-    return !SEALS_HANDED_OUT.has(unverifiedKind(credential) ?? "")
-      ? challenge()
-      : (await deps.admitCredential(credential))
-        ? { kind: "credential", credential, seal: credential, cached: false }
-        : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
+  // A CI job's token is a seal repo signed (mint.ts mintJobClaims), not a raw token auth reads. It's
+  // opened here, at no call, before it has a bucket of its own; then it goes to repo as what git acts
+  // on, which holds it to its live job (can.ts). No other seal is handed to a client, so any other is
+  // refused, and charged to its address as a wrong credential is.
+  if (isSeal(credential)) {
+    if (!(await deps.isJobSeal(credential)))
+      return (await deps.admitVerify(ip))
+        ? challenge()
+        : limited(VERIFY_PERIOD_S, VERIFY_SPENT);
+    return (await deps.admitCredential(credential))
+      ? { kind: "credential", credential, seal: credential, cached: false }
+      : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
+  }
   const cached = await deps.cachedSeal(credential);
   if (cached !== undefined) {
     if (!(await deps.admitCredential(credential)))
@@ -726,10 +718,7 @@ async function identify(
     // minute, so its address isn't charged again.
     if (charged.refused === "credential") return challenge();
   } else if (!(await deps.admitVerify(ip)))
-    return limited(
-      VERIFY_PERIOD_S,
-      "Too many new credentials were checked from this address in the last minute.",
-    );
+    return limited(VERIFY_PERIOD_S, VERIFY_SPENT);
   const v = await deps.verify(credential, rid);
   if ("seal" in v) {
     await deps.cacheSeal(credential, v.seal, v.exp);
@@ -753,6 +742,8 @@ function limited(retryAfter: number, message: string): Limited {
   return { limited: true, retryAfter, message };
 }
 
+const VERIFY_SPENT =
+  "Too many new credentials were checked from this address in the last minute.";
 const CREDENTIAL_SPENT =
   "This credential has made too many git requests in the last " +
   String(CREDENTIAL_PERIOD_S) +

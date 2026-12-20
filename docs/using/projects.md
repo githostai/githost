@@ -222,6 +222,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_save_view`          | Makes a view, or changes one                                                 |
 | `project_status_updates`     | Reads where the Project stands, newest first                                 |
 | `project_save_status_update` | Says where it stands, or changes what it said                                |
+| `project_add_field`          | Adds a field                                                                 |
+| `project_archived`           | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`
 takes, and the exact names of the fields and their options:
