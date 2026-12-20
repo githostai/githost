@@ -142,6 +142,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-write:is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); color: var(--fg-default); }
   .sr-writes > :is(.sr-steer, .sr-box) { margin-right: -44px; }
   .sr-box { max-width: 40rem; margin-top: var(--space-3); }
+  /* With the box open, the box says who can read it: once. */
+  .sr-said:has(.sr-box) :global(.st-who) { display: none; }
   .sr-start { margin-top: var(--space-2) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
   .sr-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }

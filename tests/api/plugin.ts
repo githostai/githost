@@ -620,7 +620,7 @@ export async function run(t: Helpers): Promise<void> {
   await check(
     "plugin: what's written to an agent somebody stopped waits, and is heard when it's started again (#266)",
     async () => {
-      const pat = await t.mk("pl-pat", "user");
+      const pat = await t.mk("pl-stopper", "user");
       const made = await ok<{ login?: string; token: string }>(
         "POST",
         "/api/v3/user/agents",
