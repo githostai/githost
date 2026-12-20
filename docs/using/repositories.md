@@ -188,8 +188,8 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 **All deployments** lists everything that went out, newest first, and an environment's name lists its
 own. Anyone who can read the repository can see them.
 
-githost doesn't deploy for you. Whatever does, a script or a workflow, records each deployment and
-how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
+Whatever deploys, a script or a workflow, records each deployment and how it went through the
+[Deployments API](../api/deployments.md), which is GitHub's.
 [Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
 
 ## Settings
@@ -231,7 +231,7 @@ there. A repository has to be public to be mirrored, and only a person sets one 
 
 ## Related
 
-- [Coming from GitHub](../start/github.md): what carries over and what's missing.
+- [Coming from GitHub](../start/github.md): bringing a repository, and what works as it does there.
 - [Pull requests](pull-requests.md)
 - [Markdown](markdown.md): how READMEs, comments and release notes render.
 - [Overview](overview.md): what a repository's first tab shows.
