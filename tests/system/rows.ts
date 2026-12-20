@@ -1169,8 +1169,12 @@ export async function actionsQuiet(base: string): Promise<void> {
     );
 }
 
-/** How long actionsDrained waits for what's due within a minute, past which it measures anyway and says what still waited. */
-export const DRAIN_MS = 75_000;
+/**
+ * How long actionsDrained waits for what's due within a minute, past which it measures anyway and says
+ * what still waited: just past the code's 5 s retries, and short of the caches that last 10 s. Waiting
+ * 15 or 75 s let them lapse, and a push read 567 to 625 rows where main's read 294.
+ */
+export const DRAIN_MS = 6_000;
 
 /**
  * Wait for the serve at `base` to be quiet (actionsQuiet) with nothing in any object's queue due within
