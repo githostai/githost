@@ -126,16 +126,18 @@ async function askBudget<A extends object>(
 
 /**
  * This agent's own share, as the budget above says it, in the caller's transaction. One that closed as the
- * agent retired isn't opened again: the budget above hasn't heard yet, and takes what's spent once it has.
+ * agent retired, or was taken away, isn't opened again: the budget above hasn't heard yet, and takes
+ * what's spent once it has.
  */
 function landShare(
   context: Account.Context,
   open: Ledger.Entry | undefined,
 ): void {
-  const { money, self } = LedgerSql.booksOf(context);
   if (
     open === undefined ||
-    money.some((e) => e.kind === "close" && e.agentId === self)
+    LedgerSql.booksOf(context).closedAt !== null ||
+    // It had this one, so it's over: an "own:" names the entry that gave it one.
+    LedgerSql.selectEntry(context, open.id.replace(/^own:/, "")) !== undefined
   )
     throw unreachable();
   BudgetMoneyOps.receive(context, open, Date.now());
@@ -1142,6 +1144,9 @@ async function tellRaised(
   const page = raisedPage(books, message.after);
   let failed = false;
   try {
+    // Its own was taken away: what they spend from is what it spends from (1 call or more).
+    const now = await standing(context, crypto.randomUUID());
+    if (now.spentAt !== null) return;
     const access = await BudgetOps.budgetAccess(
       context,
       books.self,
@@ -1152,7 +1157,7 @@ async function tellRaised(
         BudgetClient.raisedAbove(
           access,
           { accountId: id },
-          { budgetId: books.self, left: Ledger.leftOf(books) },
+          { budgetId: books.self, left: Budget.headroomOf(now.state) },
         ),
       ),
     );

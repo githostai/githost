@@ -1,0 +1,41 @@
+/* ---- Ref, Oid */
+.ref {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.125rem;
+  color: var(--fg-default);
+  background: var(--bg-neutral);
+  border-radius: var(--radius-control);
+  padding: 0 0.375rem;
+  /* The chip carries its line's baseline, so it has no overflow of its own: an inline-block with
+     overflow other than visible takes its bottom edge as its baseline (CSS 2.1; WebKit, even for
+     clip), which lifts its text off the line. It's a flex box whose one item, the words, clips:
+     one line, ellipsis past the width it's given; the full ref is in its title. */
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  max-width: 100%;
+  vertical-align: baseline;
+}
+.ref-t {
+  min-width: 0;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref > .octicon {
+  align-self: center;
+}
+/* A ref is always the chip, so a column of refs reads as one kind of thing (the ref log mixed
+   chips with bare blue links). One that links says so in its words: clay, underlined on hover. */
+a.ref {
+  color: var(--fg-accent);
+  text-decoration: none;
+}
+a.ref:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.oid {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
