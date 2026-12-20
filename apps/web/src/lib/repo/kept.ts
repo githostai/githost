@@ -96,9 +96,9 @@ export function repoRestore(s: Services, repoId: number): RestoreApi {
         );
         return { ref: r.ref, sha: r.oid };
       } catch (e) {
-        // Repo refuses a force over a protected branch as a 403 that says "protected"; the gateway
-        // answered it as a 422, which restoreAction words as the protection it is (restore to a
-        // new branch, then propose it), not as a writer's missing access.
+        // Repo refuses a force over a protected branch as a 403 that says "protected". It's passed on
+        // as a 422, which restoreAction words as the protection it is (restore to a new branch, then
+        // propose it), not as a writer's missing access.
         if (
           e instanceof HttpError &&
           e.status === 403 &&

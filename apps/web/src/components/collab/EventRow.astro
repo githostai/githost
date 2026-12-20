@@ -104,7 +104,7 @@ const said = (u: { login: string }): string | undefined => {
   return owners?.get(u.login) ?? (slash > 0 ? u.login.slice(0, slash) : undefined);
 };
 // A cross-reference whose actor isn't known reads without a subject ("Mentioned in issue …"), not
-// "Someone mentioned this" (design-head, 2026-12-15).
+// "Someone mentioned this".
 const crossed = e.actor === null && ev === "cross-referenced" && src !== undefined && src !== null;
 // A merge githost put down because the agent that had arranged it was stopped: nobody did it here,
 // so the line says what happened and why.

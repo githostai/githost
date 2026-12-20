@@ -1,5 +1,5 @@
 /**
- * /-/ui's roadmap sample: a Project's roadmap read (idb-projects' Roadmap) as GET /views/:n/roadmap
+ * /-/ui's roadmap sample: a Project's roadmap read (the Project's Roadmap) as GET /views/:n/roadmap
  * answers it, with dates around today so it reads the same whenever it's shown. A launch, grouped by
  * Squad: bars from Start to Target, one on iterations, one with only a target, one with only a start,
  * undated rows, one running past the window, a "GA release" milestone, a Sprint iteration field and a

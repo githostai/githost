@@ -100,6 +100,7 @@ const ITEMS: Projects.ItemVal[] = Array.from({ length: 100 }, (_, n) => ({
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: FIELDS.filter((f) => f.dataType === "TEXT").map((f) => ({
     fieldId: f.fieldId,
     kind: "text" as const,

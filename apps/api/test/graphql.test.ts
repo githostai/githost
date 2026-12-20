@@ -496,6 +496,7 @@ const ITEM: Projects.ItemVal = {
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: [{ fieldId: 3, kind: "option", optionId: "f75ad846" }],
 };
 const DRAFT: Projects.ItemVal = {
