@@ -7391,6 +7391,8 @@ describe("a Project's views", () => {
       }),
     );
     expect(roadmap.view.visibleFields).toEqual([]);
+    // A new view's headings show their counts (Field sum › Count, on at first).
+    expect(roadmap.view.fieldSums).toEqual({ fields: [], count: true });
     const set = await ok(
       call<Projects.FramedView>(
         projectOf(p.id),

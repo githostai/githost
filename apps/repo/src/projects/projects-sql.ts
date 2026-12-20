@@ -15,6 +15,7 @@ import migration0026 from "../../migrations/projects/0026-state-log.sql";
 import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
 import migration0028 from "../../migrations/projects/0028-team-collaborators.sql";
 import migration0029 from "../../migrations/projects/0029-chart-measures.sql";
+import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -54,6 +55,12 @@ const projectsMigrations: readonly Migration[] = [
     version: 29,
     name: "chart-measures",
     sql: migration0029,
+  },
+  {
+    aspect: "projects",
+    version: 30,
+    name: "counts-shown",
+    sql: migration0030,
   },
 ];
 

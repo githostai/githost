@@ -719,7 +719,8 @@ function fieldSums(v: unknown): Projects.FieldSums {
   if (!isObject(v)) return contract("fieldSums must be an object");
   return {
     fields: ids(v["fields"] ?? [], "fieldSums.fields"),
-    count: boolOrNull(v["count"], "fieldSums.count") ?? false,
+    // Absent, the headings keep their counts, as a new view's do.
+    count: boolOrNull(v["count"], "fieldSums.count") ?? true,
   };
 }
 

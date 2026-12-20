@@ -168,7 +168,7 @@ has the rest:
 | **Group by**         | Split the items into a section for each value, such as one for each person                         |
 | **Sort by**          | Order them by a field, instead of by hand, and **Then by** a second field for those that are equal |
 | **Slice by**         | List a field's values beside the view, and click one to see only its items                         |
-| **Field sum**        | Total a number field for each column or group                                                      |
+| **Field sum**        | Total a number field for each column or group, and show or hide each one's count (**Count**)       |
 | **Export view data** | Download the view as a CSV file, with its filter, sort and columns as they are                     |
 
 The arrow on a group's heading, in a table or on a board's lane, folds it to the heading, which keeps its

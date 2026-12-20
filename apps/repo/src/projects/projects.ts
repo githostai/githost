@@ -1301,7 +1301,8 @@ interface FieldSums {
   readonly count: boolean;
 }
 
-const SUMS_DEFAULT: FieldSums = { fields: [], count: false };
+/** A new view's headings show their count (GitHub's Field sum › Count, on at first) and sum nothing. */
+const SUMS_DEFAULT: FieldSums = { fields: [], count: true };
 
 /**
  * A board's columns, githost's own (projects-ux; GitHub's advisory limits): a column's limit by

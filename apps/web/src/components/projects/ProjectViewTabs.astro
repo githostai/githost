@@ -54,10 +54,12 @@ const sums = href.overrides.fieldSums ?? view.fieldSums;
 const numbers = fields.filter((f) => f.dataType === "NUMBER");
 // Another field's value means nothing in this one's panel.
 const sliceHref = (id: number | null) => href.with({ sliceBy: id === view.sliceBy ? undefined : id, sliceValue: undefined });
-const summed = fields.filter((f) => sums.fields.includes(f.fieldId)).map((f) => f.name);
+const summed = [...(sums.count === true ? ["Count"] : []), ...fields.filter((f) => sums.fields.includes(f.fieldId)).map((f) => f.name)];
+// Count shows or hides each heading's count; it's saved like the sums.
+const countHref = href.with({ fieldSums: !sums.count === view.fieldSums.count && sameIds(sums.fields, view.fieldSums.fields) ? undefined : { count: !sums.count, fields: sums.fields } });
 const sumHref = (id: number) => {
   const next = sums.fields.includes(id) ? sums.fields.filter((x) => x !== id) : [...sums.fields, id];
-  return href.with({ fieldSums: sameIds(next, view.fieldSums.fields) ? undefined : { count: sums.count, fields: next } });
+  return href.with({ fieldSums: sameIds(next, view.fieldSums.fields) && sums.count === view.fieldSums.count ? undefined : { count: sums.count, fields: next } });
 };
 const sortKey = (s: readonly ViewSort[]) => s.map((x) => `${x.fieldId}:${x.direction}`).join();
 const groupHref = (ids: number[]) => href.with({ groupBy: sameIds(ids, view.groupBy) ? undefined : ids });
@@ -162,7 +164,7 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
       <li><button type="button" class="menu-item vt-opt" popovertarget="vt-group"><Icon name="rows" />Group by<span class="vt-opt-now muted">{group ?? "None"}</span></button></li>
       <li><button type="button" class="menu-item vt-opt" popovertarget="vt-sort"><Icon name="sort-desc" />Sort by<span class="vt-opt-now muted">{sortName ?? "Manual"}</span></button></li>
       <li><button type="button" class="menu-item vt-opt" popovertarget="vt-slice"><Icon name="filter" />Slice by<span class="vt-opt-now muted">{nameOf(sliceBy ?? undefined) ?? "None"}</span></button></li>
-      {numbers.length > 0 && <li><button type="button" class="menu-item vt-opt" popovertarget="vt-sums"><Icon name="sliders" />Field sum<span class="vt-opt-now muted">{summed.length === 0 ? "None" : summed.join(", ")}</span></button></li>}
+      <li><button type="button" class="menu-item vt-opt" popovertarget="vt-sums"><Icon name="sliders" />Field sum<span class="vt-opt-now muted">{summed.length === 0 ? "None" : summed.join(", ")}</span></button></li>
     </ul>
     <div class="vt-sep" role="separator"></div>
     <ul class="menu-list">
@@ -227,14 +229,13 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
       <li><a href={sliceHref(null)} aria-current={sliceBy === null ? "true" : undefined}>No slicing{sliceBy === null && <Icon name="check" class="vt-check" />}</a></li>
     </ul>
   </div>
-  {numbers.length > 0 && (
-    <div id="vt-sums" class="pop-panel menu-panel vt-menu vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
-      <p class="vt-menu-head small"><strong>Field sum</strong></p>
-      <ul class="menu-list">
-        {numbers.map((f) => <li><a href={sumHref(f.fieldId)} aria-current={sums.fields.includes(f.fieldId) ? "true" : undefined}>{f.name}{sums.fields.includes(f.fieldId) && <Icon name="check" class="vt-check" />}</a></li>)}
-      </ul>
-    </div>
-  )}
+  <div id="vt-sums" class="pop-panel menu-panel vt-menu vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
+    <p class="vt-menu-head small"><strong>Field sum</strong></p>
+    <ul class="menu-list">
+      <li><a href={countHref} aria-current={sums.count === true ? "true" : undefined}>Count{sums.count === true && <Icon name="check" class="vt-check" />}</a></li>
+      {numbers.map((f) => <li><a href={sumHref(f.fieldId)} aria-current={sums.fields.includes(f.fieldId) ? "true" : undefined}>{f.name}{sums.fields.includes(f.fieldId) && <Icon name="check" class="vt-check" />}</a></li>)}
+    </ul>
+  </div>
   <div id="vt-sort" class="pop-panel menu-panel vt-menu vt-sort align-start" popover="auto" style="position-anchor: --vt-anchor">
     <p class="vt-menu-head small"><strong>Sort by</strong></p>
     <ul class="menu-list">
