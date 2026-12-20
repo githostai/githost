@@ -127,6 +127,16 @@ Each D1 database has one writer, and its migrations are numbered `.sql` files, r
 
 Each database's first file makes the tables it starts with. A new change is the next number, appended to the database's list (`packages/directory/src/schema.ts`, or `SIGNIN_MIGRATIONS` in auth's `signin-d1.ts`). A write's schema guard (`packages/directory/src/d1.ts` `write`) refuses ("upgrading") while the database hasn't recorded the list's last file, so code deployed ahead of a migration that failed can't write into the wrong shape.
 
+### Which reads go to the primary
+
+D1 can answer a read from a replica, and a replica can be any amount behind what another request just wrote. A request's reads share one `Reads` (`packages/directory/src/d1.ts`), which sees its own writes. What it can't see is somebody else's write from a moment ago. So when you add a read, choose by what happens if the answer is stale:
+
+- **It decides something: use `primary()`.** That covers who may do something, who answers for an agent, whose a message is, and what a restore or a backup acts on. A stale "no" or "yes" there is a wrong decision, so it reads the primary every time. `agentNamed`, `standIns`, `messageSender`, `answersFor`, `accountByLoginNow` and `agentsByIdsNow` in `read.ts` work this way.
+- **It looks something up by name or id: use `found()`.** It reads wherever the session reads, and asks the primary once only when a replica answered and found fewer than were asked for (a repository made a moment ago, an agent just started). A replica that finds everything costs nothing extra, and so does a primary that answers with nothing. That covers `repoByName`, the `reposBy…` lookups, `accountsByLogins`, `accountsByIds`, `agentsByLogins`, `ownersOfAgents` and `isWikiNamed`. Its `missing` callback says what "fewer" means for the query: count only the ids the query can find.
+- **It lists, counts or shows: use plain `batch()`.** A list a moment behind is a list a moment behind, and reading it again fixes it.
+
+Each `Reads` asks the primary at most once through `found()`, and after any primary read or write its later reads start from the primary's bookmark. The bound is per `Reads`, so a request passes its one `Reads` down rather than opening another. The test D1 can lag (`new SqliteD1({ behind: true })` in `packages/directory/test/sqlite-d1.ts`). `lagging.test.ts` shows how to check that a new lookup finds what a replica hasn't seen yet.
+
 ## R2
 
 Packs, archives, logs, artifacts and release files are objects in one bucket, and transcripts have another. Two kinds of leftover cost money without showing up anywhere: an object no row names, and a multipart upload nobody finished.
