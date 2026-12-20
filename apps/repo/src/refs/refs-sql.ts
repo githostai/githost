@@ -6,24 +6,7 @@ import { pastCounting } from "@githost/lib/page-skip";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/refs/0001-refs.sql";
-import migration0002 from "../../migrations/refs/0002-ref-log-provenance.sql";
-import migration0003 from "../../migrations/refs/0003-kept-tips.sql";
-import migration0004 from "../../migrations/refs/0004-ref-targets.sql";
-import migration0005 from "../../migrations/refs/0005-commit-provenance.sql";
-import migration0006 from "../../migrations/refs/0006-pull-session-counts.sql";
-import migration0007 from "../../migrations/refs/0007-ref-facts.sql";
-import migration0008 from "../../migrations/refs/0008-commit-push-ref.sql";
-import migration0009 from "../../migrations/refs/0009-kept-expiry-asked.sql";
-import migration0010 from "../../migrations/refs/0010-kept-removals.sql";
-import migration0011 from "../../migrations/refs/0011-ref-log-replaced.sql";
-import migration0012 from "../../migrations/refs/0012-commit-written-as.sql";
-import migration0013 from "../../migrations/refs/0013-commit-stands-for.sql";
-import migration0014 from "../../migrations/refs/0014-squashed.sql";
-import migration0015 from "../../migrations/refs/0015-ref-log-new.sql";
-import migration0016 from "../../migrations/refs/0016-ref-oids.sql";
-import migration0017 from "../../migrations/refs/0017-kept-oids.sql";
-import migration0018 from "../../migrations/refs/0018-last-push-work.sql";
+import migration0018 from "../../migrations/refs/0018-tables.sql";
 import migration0019 from "../../migrations/refs/0019-roots-log.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
@@ -34,44 +17,7 @@ import type * as Refs from "./refs.ts";
 import { ZERO_OID } from "./refs.ts";
 
 const refsMigrations: readonly Migration[] = [
-  { aspect: "refs", version: 1, name: "refs", sql: migration0001 },
-  {
-    aspect: "refs",
-    version: 2,
-    name: "ref-log-provenance",
-    sql: migration0002,
-  },
-  { aspect: "refs", version: 3, name: "kept-tips", sql: migration0003 },
-  { aspect: "refs", version: 4, name: "ref-targets", sql: migration0004 },
-  { aspect: "refs", version: 5, name: "commit-provenance", sql: migration0005 },
-  {
-    aspect: "refs",
-    version: 6,
-    name: "pull-session-counts",
-    sql: migration0006,
-  },
-  { aspect: "refs", version: 7, name: "ref-facts", sql: migration0007 },
-  { aspect: "refs", version: 8, name: "commit-push-ref", sql: migration0008 },
-  { aspect: "refs", version: 9, name: "kept-expiry-asked", sql: migration0009 },
-  { aspect: "refs", version: 10, name: "kept-removals", sql: migration0010 },
-  { aspect: "refs", version: 11, name: "ref-log-replaced", sql: migration0011 },
-  {
-    aspect: "refs",
-    version: 12,
-    name: "commit-written-as",
-    sql: migration0012,
-  },
-  {
-    aspect: "refs",
-    version: 13,
-    name: "commit-stands-for",
-    sql: migration0013,
-  },
-  { aspect: "refs", version: 14, name: "squashed", sql: migration0014 },
-  { aspect: "refs", version: 15, name: "ref-log-new", sql: migration0015 },
-  { aspect: "refs", version: 16, name: "ref-oids", sql: migration0016 },
-  { aspect: "refs", version: 17, name: "kept-oids", sql: migration0017 },
-  { aspect: "refs", version: 18, name: "last-push-work", sql: migration0018 },
+  { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
   { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
 ];
 
@@ -105,6 +51,87 @@ type RefRow = {
   readonly oid: string;
   readonly peeled: string | null;
 };
+
+// The refs a push is told of, kept in memory while the object is awake: git's push protocol has no way
+// to ask for some of them, so every push is sent them all, and reads a row for each without this.
+// applyCommands is the one writer (a restore puts a whole table in, and forgets the copy). A write
+// never changes the copy. It names the ref it moved, which is read again by its key until the write's
+// transaction has ended, so a copy never outlives a rollback: transactionSync runs whole before any
+// microtask, and no ref is written in the async storage.transaction, whose awaits let them run.
+
+interface KeptRefs {
+  /** By name. Undefined: to be read. */
+  refs: Map<string, RefRow> | undefined;
+  /** The refs moved since they were last read, and whether that write's transaction has ended. */
+  readonly moved: Map<string, boolean>;
+}
+
+/** Past this many refs none are kept, and each push reads them: some 2 MB of the object's 128. */
+const KEPT_REFS_MAX = 10_000;
+/** Past this many moved since the last read, they're all read again. */
+const KEPT_MOVED_MAX = 100;
+
+const keptRefs = new WeakMap<SqlStorage, KeptRefs>();
+
+function keptRefsOf(sql: SqlStorage): KeptRefs {
+  let kept = keptRefs.get(sql);
+  if (kept === undefined) {
+    kept = { refs: undefined, moved: new Map() };
+    keptRefs.set(sql, kept);
+  }
+  return kept;
+}
+
+/** Forget `sql`'s copy: its table was put in whole, or its storage wiped. */
+function forgetKeptRefs(sql: SqlStorage): void {
+  keptRefs.delete(sql);
+}
+
+/** `name` was moved, made or deleted. */
+function noteMoved(sql: SqlStorage, name: string): void {
+  const kept = keptRefsOf(sql);
+  const { moved } = kept;
+  moved.set(name, false);
+  if (moved.size > KEPT_MOVED_MAX) kept.refs = undefined;
+  queueMicrotask(() => {
+    // With no copy to bring up to date, a write that has ended needn't be remembered.
+    if (kept.refs === undefined) moved.delete(name);
+    else if (moved.has(name)) moved.set(name, true);
+  });
+}
+
+const PUSHED_REFS =
+  "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%'";
+
+/**
+ * Every ref a push is told of, by name: all but review refs, the server's. Read whole once a wake, and
+ * after that a row for each ref moved since.
+ */
+function selectForPush(sql: SqlStorage): readonly Refs.Val[] {
+  const kept = keptRefsOf(sql);
+  const { moved } = kept;
+  let { refs } = kept;
+  if (refs === undefined)
+    refs = new Map(
+      sql
+        .exec<RefRow>(PUSHED_REFS + " ORDER BY name")
+        .toArray()
+        .map((r) => [r.name, r]),
+    );
+  else if (moved.size > 0) {
+    for (const name of moved.keys()) {
+      const row = sql
+        .exec<RefRow>(PUSHED_REFS + " AND name = ?", name)
+        .toArray()[0];
+      if (row === undefined) refs.delete(name);
+      else refs.set(name, row);
+    }
+    refs = new Map([...refs].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+  kept.refs = refs.size <= KEPT_REFS_MAX ? refs : undefined;
+  for (const [name, ended] of moved) if (ended) moved.delete(name);
+  return [...refs.values()];
+}
 
 function selectRef(sql: SqlStorage, name: string): Refs.Val | undefined {
   return sql
@@ -407,6 +434,7 @@ function applyRefCommands(
         c.new,
         c.peeled ?? null,
       );
+    noteMoved(sql, c.name);
     const { seq } = sql
       .exec<{ seq: number }>(
         "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced) " +
@@ -1235,6 +1263,8 @@ function selectLastMove(
 }
 
 export {
+  selectForPush,
+  forgetKeptRefs as forget,
   selectHeldTips,
   selectLastMove,
   selectPusherLogin,

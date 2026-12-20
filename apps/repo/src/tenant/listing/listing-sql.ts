@@ -6,63 +6,42 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/listing/0001-listing.sql";
-import migration0002 from "../../../migrations/listing/0002-names.sql";
+import migration0002 from "../../../migrations/listing/0002-tables.sql";
 import migration0003 from "../../../migrations/listing/0003-no-path.sql";
-import incident0001 from "../../../migrations/listing-incident/0001-incidents.sql";
-import spend0001 from "../../../migrations/listing-spend/0001-spend.sql";
-import spendGone0001 from "../../../migrations/agent-spend-gone/0001-dropped.sql";
-import spendRow0001 from "../../../migrations/listing-spend-row/0001-row.sql";
-import said0001 from "../../../migrations/listing-said/0001-said.sql";
-import retired0001 from "../../../migrations/listing-retired/0001-retired.sql";
-import machine0001 from "../../../migrations/listing-machine/0001-machine.sql";
+import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
+import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
+import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
 import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
-import goal0001 from "../../../migrations/listing-goal/0001-goal.sql";
 import { isObject } from "../tenant-parse.ts";
 import type * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
 
 const listingMigrations: readonly Migration[] = [
-  { aspect: "listing", version: 1, name: "listing", sql: migration0001 },
-  { aspect: "listing", version: 2, name: "names", sql: migration0002 },
+  { aspect: "listing", version: 2, name: "tables", sql: migration0002 },
   { aspect: "listing", version: 3, name: "no-path", sql: migration0003 },
-  // Columns of agent_listing, and the tables added up from them: aspects of their own, after it.
   {
     aspect: "listing-incident",
     version: 1,
-    name: "incidents",
-    sql: incident0001,
+    name: "tables",
+    sql: listingIncident0001,
   },
-  { aspect: "listing-spend", version: 1, name: "spend", sql: spend0001 },
-  // Spend as one row an agent: its listing row's columns, then the rows a day carried into them.
   {
-    aspect: "listing-spend-row",
+    aspect: "listing-spend",
     version: 1,
-    name: "row",
-    sql: spendRow0001,
+    name: "tables",
+    sql: listingSpend0001,
   },
   {
-    aspect: "listing-spend-row",
-    version: 2,
-    name: "carry",
-    run: SpendSql.carry,
-  },
-  // The rows a day, once they're carried.
-  {
-    aspect: "agent-spend-gone",
+    aspect: "listing-retired",
     version: 1,
-    name: "dropped",
-    sql: spendGone0001,
+    name: "tables",
+    sql: listingRetired0001,
   },
-  { aspect: "listing-said", version: 1, name: "said", sql: said0001 },
-  { aspect: "listing-retired", version: 1, name: "retired", sql: retired0001 },
-  { aspect: "listing-goal", version: 1, name: "goal", sql: goal0001 },
-  { aspect: "listing-machine", version: 1, name: "machine", sql: machine0001 },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */

@@ -42,6 +42,9 @@ void describe("getRepo", () => {
     // A repository with refs names its default branch; the protected patterns come as Repo has them.
     assert.equal(a.repository.default_branch, "main");
     assert.deepEqual(a.repository.protected_refs, ["main", "release/*"]);
+    // Open issues and pull requests together, as GitHub counts them.
+    assert.equal(a.repository.open_issues_count, 5);
+    assert.equal(a.repository.open_issues, 5);
     // A writer isn't shown how pulls may be merged; GitHub shows that to an administrator.
     assert.equal("allow_auto_merge" in a.repository, false);
     assert.equal("security_and_analysis" in a.repository, false);

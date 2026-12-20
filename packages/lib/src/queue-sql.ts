@@ -25,17 +25,13 @@ import type {
   SqlStorage,
   SqlStorageValue,
 } from "@cloudflare/workers-types";
-import migration0001 from "../migrations/actor/0001-queue.sql";
-import migration0002 from "../migrations/actor/0002-lanes.sql";
-import migration0003 from "../migrations/actor/0003-coalesced.sql";
+import migration0003 from "../migrations/actor/0003-tables.sql";
 import type { Migration } from "./migrate.ts";
 import type * as Queue from "./queue.ts";
 import { PRIORITIES, PRIORITY_IDLE } from "./queue.ts";
 
 const queueMigrations: readonly Migration[] = [
-  { aspect: "actor", version: 1, name: "queue", sql: migration0001 },
-  { aspect: "actor", version: 2, name: "lanes", sql: migration0002 },
-  { aspect: "actor", version: 3, name: "coalesced", sql: migration0003 },
+  { aspect: "actor", version: 3, name: "tables", sql: migration0003 },
 ];
 
 const COLUMNS =

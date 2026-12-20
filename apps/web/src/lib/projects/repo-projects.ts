@@ -1,6 +1,6 @@
 // A repository's Projects tab, read (program projects/design/projects-ux/VIEWS.md, "Routes"): its
 // linked Projects as GitHub's tab lists them, each one click away, then its project folders
-// (project-folders.ts); a Project tied to a folder links it from its row.
+// (project-folders.ts).
 //
 // Bounds, in subrequests, past the repository's 2: the caller's standing with the repository's
 // owner (1, signed in and not the owner: whether its private Projects show), then the directory's
@@ -58,19 +58,6 @@ export const tabHref = (repo: string, text: string): string =>
 
 /** The most Projects Link a project offers before its field narrows them. */
 export const LINKABLE_LISTED = 30;
-
-/** The folder a Project is tied to, when it's in this repository: its path; else undefined. */
-export function folderHere(
-  p: DirectoryProject,
-  repoId: number,
-): string | undefined {
-  if (p.folder === undefined) return undefined;
-  const colon = p.folder.indexOf(":");
-  if (colon < 0 || p.folder.slice(0, colon) !== String(repoId))
-    return undefined;
-  const path = p.folder.slice(colon + 1);
-  return path === "" ? undefined : path;
-}
 
 export interface RepoProjectsTab {
   readonly name: string;

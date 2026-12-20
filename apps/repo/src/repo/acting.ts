@@ -93,7 +93,6 @@ function actingOf(
     act: answer.act,
     role: answer.role,
     relation: relationOf(access, answer),
-    paths: answer.paths,
     ...(fullCredential(access) ? { full: true as const } : {}),
   };
 }

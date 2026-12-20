@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-// Tokens live in tokens.css; aliases (`--text: var(--fg-default)`) resolve to their target.
+// Tokens live in tokens.css; one that names another (`--radius-md: var(--radius-control)`) resolves to its target.
 const css = readFileSync(
   new URL("../src/styles/tokens.css", import.meta.url),
   "utf8",
@@ -115,19 +115,19 @@ for (const theme of ["light", "dark"] as const) {
       const r = ratio(fg, bg);
       if (r < min) bad.push(`${what}: ${r.toFixed(2)} < ${min}`);
     };
-    for (const bg of ["bg", "surface", "surface-2"]) {
+    for (const bg of ["bg-canvas", "bg-subtle"]) {
       for (const fg of [
-        "text",
-        "muted",
-        "accent",
-        "ok",
-        "bad",
-        "merged",
-        "warn",
+        "fg-default",
+        "fg-muted",
+        "fg-accent",
+        "fg-success",
+        "fg-danger",
+        "fg-done",
+        "fg-attention",
       ])
         need(t(fg), t(bg), 4.5, `${fg} on ${bg}`);
-      need(t("focus"), t(bg), 3, `focus ring on ${bg}`);
-      need(t("border-strong"), t(bg), 3, `control border on ${bg}`);
+      need(t("focus-color"), t(bg), 3, `focus ring on ${bg}`);
+      need(t("border-control"), t(bg), 3, `control border on ${bg}`);
       for (const k of names.filter((k) => k.startsWith("syntax-")))
         need(t(k), t(bg), 4.5, `${k} on ${bg}`);
     }
@@ -136,8 +136,8 @@ for (const theme of ["light", "dark"] as const) {
       need(t(fg), t("bg-inset"), 4.5, `${fg} on bg-inset`);
     for (const k of names.filter((k) => k.startsWith("syntax-")))
       need(t(k), t("bg-inset"), 4.5, `${k} on bg-inset`);
-    for (const bg of ["add-bg", "del-bg"]) {
-      for (const fg of ["text", "muted"])
+    for (const bg of ["diff-add-bg", "diff-del-bg"]) {
+      for (const fg of ["fg-default", "fg-muted"])
         need(t(fg), t(bg), 4.5, `${fg} on ${bg}`);
       for (const k of names.filter((k) => k.startsWith("syntax-")))
         need(t(k), t(bg), 4.5, `${k} on ${bg}`);
@@ -147,26 +147,33 @@ for (const theme of ["light", "dark"] as const) {
       /^bg-[\w-]+-emphasis(-hover)?$/.test(k),
     ))
       need(t("fg-on-emphasis"), t(k), 4.5, `button text on ${k}`);
-    for (const c of ["accent", "ok", "bad", "merged", "warn", "muted"]) {
-      need(t(c), mix(t(c), 0.1, t("surface")), 4.5, `${c} badge`);
+    for (const c of [
+      "fg-accent",
+      "fg-success",
+      "fg-danger",
+      "fg-done",
+      "fg-attention",
+      "fg-muted",
+    ]) {
+      need(t(c), mix(t(c), 0.1, t("bg-canvas")), 4.5, `${c} badge`);
       need(
-        t("text"),
-        mix(t(c), 0.07, t("surface")),
+        t("fg-default"),
+        mix(t(c), 0.07, t("bg-canvas")),
         4.5,
         `text on ${c} notice`,
       );
-      need(t(c), mix(t(c), 0.07, t("surface")), 4.5, `${c} notice heading`);
+      need(t(c), mix(t(c), 0.07, t("bg-canvas")), 4.5, `${c} notice heading`);
     }
     need(
-      t("text"),
-      mix(t("accent"), 0.14, t("surface")),
+      t("fg-default"),
+      mix(t("fg-accent"), 0.14, t("bg-canvas")),
       4.5,
       "text on fresh event",
     );
     // Stone avatars: the initial reads on every tone, and the stone holds against every ground it sits on.
     for (const k of names.filter((k) => /^stone-[1-6]$/.test(k))) {
       need(t("stone-initial"), t(k), 4.5, `avatar initial on ${k}`);
-      for (const bg of ["bg", "surface", "surface-2", "bg-page"])
+      for (const bg of ["bg-canvas", "bg-subtle", "bg-page"])
         need(t(k), t(bg), 3, `${k} on ${bg}`);
     }
     assert.deepEqual(bad, []);

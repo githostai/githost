@@ -1,4 +1,4 @@
-// The ci aspect's dispatches (migrations/ci/0003-dispatches.sql). Only this module writes them. Every
+// The ci aspect's dispatches (migrations/ci). Only this module writes them. Every
 // read is a primary-key lookup or one range of ci_dispatches_due, bounded by its LIMIT.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Dispatch from "./ci-dispatch.ts";
