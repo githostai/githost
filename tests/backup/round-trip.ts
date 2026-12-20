@@ -2,7 +2,7 @@
 // export the seeded repository `upa` with scripts/backup.ts, verify the files, restore them into a
 // new repository on the same instance, back up the whole instance (accounts too), and restore the
 // backup onto a second, empty instance; then read each copy as the original was read (snapshot.ts)
-// and compare, and compare the accounts. Returns problems as readable lines.
+// and compare, and compare the accounts. Says problems as readable lines.
 import { STRAY, STRAY_ROWS } from "./stray.ts";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -33,8 +33,11 @@ import {
   statusesDir,
   statusOwners,
 } from "../../scripts/backup-statuses.ts";
+import { comparedWhole } from "./compared.ts";
 import { makeProject, projectFacts } from "./project.ts";
-import { compare, snapshot } from "./snapshot.ts";
+import { backupAudit } from "../../scripts/backup-audit.ts";
+import { compareAudit } from "../../scripts/backup-compare.ts";
+import { compare, snapshot, withoutItsId } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
 import { restoreLocally, restoreSession } from "./restore-local.ts";
@@ -47,10 +50,16 @@ interface Tree {
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
+  type?: string;
+  id?: number;
+  /** Its ids on instances before this one (#197): a restore adds `id` to them. */
+  formerIds?: number[];
   /** An owner's agents holding all of its repositories: {login, role, giverRoot}. */
   agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
+  /** An organization's base role: none, read, write or admin. */
+  baseRole?: string | null;
   /** An organization's that nobody has answered (#197). */
   invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
@@ -60,21 +69,20 @@ interface AccountLine {
 }
 
 /**
- * What legitimately differs in a restored copy, beside its name: its own repository id,
- * and its webhooks (switched off by a restore; their secrets stay behind).
+ * What legitimately differs in a restored copy, beside its name and its ids (withoutItsId): its
+ * webhooks come back switched off, as rows of their own.
  * Not here on purpose: CI runs in flight. A restore starts no run (the export leaves out
  * ci_dispatches), so one that was queued or in progress comes back completed and `cancelled`,
  * saying so (CiStore.restored; apps/gateway/test/ci-restored.test.ts), and its waiting_for_runner
  * goes from an object to null. The seed's run always completes before a seed is cached
  * (run.ts), so this compare never meets one; if it does, the difference should show.
  */
-// Ids name the repository by its id (node ids too, api/graphql/ids.ts, as GraphQL's always did), so
-// a repository restored as a new one answers new ids: they differ, the rest must not.
 const DIFFERS = [
-  /\.id$/,
-  /\.node_id$/,
-  /\.check_suite_node_id$/,
-  /^repos\.upa\.(hooks|hook)\b/,
+  /^repos\.upa\.hooks\.\d+\.active$/,
+  // Accounts by their ids here: a commit's chain, and the app a person signed in through, whose slug
+  // holds its person's id (github-shapes' appSlug). The accounts themselves are compared by login.
+  /\.provenance\.chain_ids\.\d+$/,
+  /\.performed_via_github_app\.slug$/,
   // A saved key comes back still sealed, and says so (program#364): restoredKeys checks it.
   /^repos\.upa\.keys\.[^.]+\.restored$/,
 ];
@@ -96,43 +104,22 @@ function aimed(
       git: `${owner}/${name}`,
     },
   };
-  return { ...manifest, principals, repos };
+  if (owner === "acceptance") return { ...manifest, principals, repos };
+  // Saved keys and secrets open only under the owner they were saved under: another's copy has none.
+  const { keys: _keys, secrets: _secrets, ...rest } = manifest;
+  return { ...rest, principals, repos };
 }
 
-/** A copy's snapshot of upa, its own name and URLs read as the original's. */
+/** A copy's snapshot of upa, without its own ids, its name and URLs read as the original's. */
 function asOriginal(snap: Snapshot, name: string): Record<string, unknown> {
+  const { upa } = snap.repos;
+  if (upa === undefined) throw new Error("a snapshot without upa");
   return JSON.parse(
-    JSON.stringify(snap.repos.upa).replace(
+    JSON.stringify(withoutItsId(upa)).replace(
       new RegExp(`\\b${name}\\b`, "g"),
       "upa",
     ),
   ) as Record<string, unknown>;
-}
-
-/** Lists of accounts come in account-id order, and another instance has its own ids: order by login. */
-function byLogin(snap: Record<string, unknown>): Record<string, unknown> {
-  const out = JSON.parse(JSON.stringify(snap)) as Record<string, unknown>;
-  // Matched by login, not by the instance's ids (which DIFFERS ignores anyway).
-  for (const k of ["collaborators", "assignees"]) {
-    const list = out[k];
-    if (Array.isArray(list))
-      out[k] = (list as { id: unknown; node_id: unknown; login?: unknown }[])
-        .map(
-          ({
-            id: _id,
-            node_id: _nodeId,
-            ...rest
-          }: {
-            id: unknown;
-            node_id: unknown;
-            login?: unknown;
-          }) => rest,
-        )
-        .sort((a: { login?: unknown }, b: { login?: unknown }) =>
-          String(a.login).localeCompare(String(b.login)),
-        );
-  }
-  return out;
 }
 
 /** `s` up to its first `sep` (all of it when there's none). */
@@ -158,13 +145,16 @@ function restoredKeys(
   );
 }
 
+/** What differs between an original and its copy: lost or changed in the copy, or only in it. */
 function differences(
   want: Record<string, unknown>,
   got: Record<string, unknown>,
 ): string[] {
-  want = byLogin(want);
-  got = byLogin(got);
-  return compare({ repos: { upa: want } }, { repos: { upa: got } }).filter(
+  const [was, is] = [{ repos: { upa: want } }, { repos: { upa: got } }];
+  const added = compare(is, was)
+    .filter((d) => /^[^ ]*: (missing|had \d+ elements)/.test(d))
+    .map((d) => d.replace(/: (missing|had)/, ": only in the copy, $1"));
+  return [...compare(was, is), ...added].filter(
     (d) => !DIFFERS.some((re) => re.test(upTo(d, ":"))),
   );
 }
@@ -331,6 +321,15 @@ async function seedRestoreCases(
       problems.push(`the status beside ${beside} was answered ${said}`);
   }
   problems.push(...(await saysShown(hal, "before the backup", true)));
+  // Someone named only inside a row's JSON, never in a column of its own here: upid, who has only an
+  // invitation to it, mentioned in a comment (the event's `mentions`). The export has to count them
+  // among who its rows name, or they come back as the ghost (#197).
+  await hal.json(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/issues/${String(issue.number)}/comments`,
+    { body: { body: "@upid, could you look at this once you're in?" } },
+  );
+  problems.push(...(await mentionFound(hal, "before the backup")));
   await hal.json("PUT", "/api/v3/orgs/uporg/memberships/upid", {
     body: { role: "member" },
   });
@@ -446,6 +445,27 @@ async function saysShown(
           `${when}: the status naming ${SAYS[kind]} is ${shown ? "" : "not "}shown on hal/${CASES}`,
         ];
   });
+}
+
+/** Whether hal's search finds restore-cases' issue by its mention of upid, within 30 s (lists are told late). */
+async function mentionFound(
+  hal: ReturnType<typeof client>,
+  when: string,
+): Promise<string[]> {
+  const asked = `/api/v3/search/issues?q=${encodeURIComponent(`repo:hal/${CASES} mentions:upid`)}`;
+  const t0 = Date.now();
+  for (;;) {
+    const { items } = await hal.json<{ items: { title: string }[] }>(
+      "GET",
+      asked,
+    );
+    if (items.some((i) => i.title === "What an agent said")) return [];
+    if (Date.now() - t0 > 30_000)
+      return [
+        `${when}: hal/${CASES}'s issue isn't found by its mention of upid, who only a comment's JSON names`,
+      ];
+    await new Promise((d) => setTimeout(d, 500));
+  }
 }
 
 /** The release asset over 64 MiB, back whole on the other instance, as its owner reads it. */
@@ -1053,6 +1073,7 @@ export async function exportRestoreCheck({
   work,
   engineKeys,
   serveEmpty,
+  problems,
 }: {
   base: string;
   admin: string;
@@ -1071,21 +1092,23 @@ export async function exportRestoreCheck({
     acceptance: string;
     stop: () => Promise<void>;
   }>;
-}): Promise<string[]> {
-  const problems: string[] = [];
+  /** What it finds goes here as it's found, so a step that throws doesn't lose what came before it. */
+  problems: string[];
+}): Promise<void> {
   const c = client(base, admin);
   // Restores into names of the test's own go through the restore's door, as the Container's do: an
   // administrator's own token is refused there. The whole-instance restore below is another instance's.
   const restorer = (await restoreSession({ base, admin, engineKeys })).client;
   const one = aimed(manifest, "upa");
-  const want = (
+  const want = asOriginal(
     await snapshot({
       base,
       admin,
       manifest: one,
       work: join(work, "snap-original"),
-    })
-  ).repos.upa;
+    }),
+    "upa",
+  );
   const dir = join(work, "export-upa");
   const t0 = Date.now();
   const contents = await exportRepo(c, "acceptance/upa", dir);
@@ -1139,7 +1162,10 @@ export async function exportRestoreCheck({
   for (const b of await verifyExport(repeat))
     problems.push(`the repeat export isn't whole: ${b}`);
   const bad = await verifyExport(dir);
-  if (bad.length > 0) return [`the export isn't whole: ${bad.join("; ")}`];
+  if (bad.length > 0) {
+    problems.push(`the export isn't whole: ${bad.join("; ")}`);
+    return;
+  }
 
   // The same instance, a new name.
   // As restoreAll does: an administrator's restore makes the repository with no role for them, and
@@ -1153,7 +1179,6 @@ export async function exportRestoreCheck({
     manifest: aimed(manifest, "upa-copy"),
     work: join(work, "snap-copy"),
   });
-  if (want === undefined) throw new Error("the original's snapshot has no upa");
   for (const d of differences(want, asOriginal(same, "upa-copy")))
     problems.push(`restored on the same instance: ${d}`);
   problems.push(
@@ -1512,6 +1537,38 @@ export async function exportRestoreCheck({
         `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
       );
 
+    // Every audit entry, as backed up again from there: each one the backup held, when, by whom, what
+    // and why, beside the entries the restore wrote itself.
+    await backupAudit(o, again);
+    const audited = compareAudit(all, again);
+    if (audited.entries === 0)
+      problems.push("audit: the backup held no entries");
+    problems.push(...audited.differs.map((d) => `audit: ${d}`));
+    // And uporg's owners read them there, below the restore's own, each said to be from a backup.
+    let restoredSeen = 0;
+    for (
+      let path: string | null = "/api/v3/orgs/uporg/audit-log?per_page=100";
+      path !== null && restoredSeen === 0;
+    ) {
+      const r = await o.req("GET", path);
+      const rows = (await r.json()) as {
+        _document_id: string;
+        origin: string | null;
+      }[];
+      restoredSeen += rows.filter(
+        (e) => e.origin === "restored" && Number(e._document_id) < 0,
+      ).length;
+      const next = /<([^>]+)>;\s*rel="next"/.exec(
+        r.headers.get("link") ?? "",
+      )?.[1];
+      path =
+        next === undefined
+          ? null
+          : new URL(next).pathname + new URL(next).search;
+    }
+    if (restoredSeen === 0)
+      problems.push("audit: uporg's log there shows nothing from the backup");
+
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
       readFileSync(f, "utf8")
@@ -1523,8 +1580,10 @@ export async function exportRestoreCheck({
     problems.push(
       ...(await waitingBack(o, all, lines(join(all, "accounts.jsonl")))),
     );
-    // When each was made comes back too (#197): only the id is the new instance's own.
-    const strip = (a: AccountLine) => JSON.stringify({ ...a, id: undefined });
+    // When each was made comes back too (#197): only the id is the new instance's own, and the
+    // backup's joins the ids it had before, so its noreply commits are still its.
+    const strip = (a: AccountLine) =>
+      JSON.stringify({ ...a, id: undefined, formerIds: undefined });
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
@@ -1548,9 +1607,39 @@ export async function exportRestoreCheck({
         problems.push(
           `accounts: ${a.login} differs:\n    was   ${strip(a)}\n    is    ${strip(theirs.get(a.login)!)}`,
         );
+      else if (
+        JSON.stringify(theirs.get(a.login)!.formerIds ?? []) !==
+        JSON.stringify(
+          a.type === "Organization" ? [] : [...(a.formerIds ?? []), a.id],
+        )
+      )
+        problems.push(
+          `accounts: ${a.login} has former ids ${JSON.stringify(theirs.get(a.login)!.formerIds)}, not the backup's ${JSON.stringify(a.formerIds)} then ${String(a.id)}`,
+        );
+
+    // Both instances' backups, as an operator compares them after a restore: the wiki that never was
+    // one isn't there, and the claimer is each instance's own.
+    problems.push(
+      ...(await comparedWhole(o, all, work, [
+        `${named}: not there`,
+        // Whoever claimed each instance: there already, made when it was, with that instance's sign-in.
+        `${me.login}: createdAt differs`,
+        `${me.login}: identities differs`,
+      ])),
+    );
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.
+    // An organization's base role, which the accounts' compare above holds as it was: the backup has
+    // uporg's (the seed's organizations are made with read), not a null that would restore as none.
+    const uporgWas = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "uporg",
+    );
+    if (uporgWas?.baseRole !== "read")
+      problems.push(
+        `accounts: the backup has uporg's base role as ${String(uporgWas?.baseRole)}, not read`,
+      );
+
     const chosen = theirs.get(trLead)?.chosen;
     if (
       typeof chosen !== "object" ||
@@ -1634,7 +1723,12 @@ export async function exportRestoreCheck({
     );
     for (const [key, p] of entries) {
       if (p.revoked === true) {
-        principals[key] = { ...p, token: "ghp_none" }; // revoked there too: no token works, as here
+        // Revoked there too: no token works, as here.
+        principals[key] = {
+          ...p,
+          token: "ghp_none",
+          absent: leftOut.has(p.name),
+        };
         continue;
       }
       let token: string;
@@ -1721,6 +1815,7 @@ export async function exportRestoreCheck({
     ))
       problems.push(`restored on another instance: ${p}`);
     problems.push(...(await saysShown(halReads, "restored, published", true)));
+    problems.push(...(await mentionFound(halReads, "restored")));
     for (const p of await putAwayBack(
       other.base,
       o,
@@ -1738,8 +1833,23 @@ export async function exportRestoreCheck({
       problems.push(
         `restored on another instance: team core has no grant on uporg/svc (${JSON.stringify(svc)})`,
       );
+    // Last, as it makes an account the backup doesn't have: an id given there since is above every
+    // person's and organization's the backup holds (#197), so it's no noreply address's from before.
+    const highest = Math.max(
+      ...lines(join(all, "accounts.jsonl")).flatMap((a) =>
+        a.type === "Bot" ? [] : [a.id ?? 0, ...(a.formerIds ?? [])],
+      ),
+    );
+    const newcomer = await o.json<{ id: number }>(
+      "PUT",
+      "/api/admin/accounts/after-restore",
+      { body: { token: false } },
+    );
+    if (newcomer.id <= highest)
+      problems.push(
+        `accounts: one made after the restore is ${String(newcomer.id)}, not above the backup's ${String(highest)}`,
+      );
   } finally {
     await other.stop();
   }
-  return problems;
 }

@@ -11,6 +11,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/read";
 
 /**
  * An authenticated caller's fixed calls before its route's own: the limiter (two when a cached seal
@@ -18,15 +19,16 @@ import {
  * which charges the account's rate, or auth's POST /rate/charge on a hit; and both, with the one
  * limiter, when an agent's grant changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
- * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate).
+ * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one
+ * primary retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
  */
-const CALLER_CALLS = 2 + 1;
+const CALLER_CALLS = 2 + 1 + FOUND_RETRIES;
 
 /**
  * The instance's scheduled backup (admin/instance-export.ts): the engine's claim, through the backup
  * Container's egress, on the reads a backup makes and nothing else, served as for the site
- * administrator it acts for. Its own calls are CALLER_CALLS' three (the limiter, the directory for
- * the administrator, auth's site-admin), and it skips the route's own site-admin check, so no bound
+ * administrator it acts for. Its own calls are CALLER_CALLS' (the limiter, the directory for
+ * the administrator and its found() retry, auth's site-admin), and it skips the route's own site-admin check, so no bound
  * grows. Documentation: exportReader checks it, before any route.
  */
 const INSTANCE_EXPORT = service(["engine"], "instance-export");
@@ -285,6 +287,33 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/audit",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=&through=: a person's or organization's audit log, oldest first, entries whole, with what each id they hold is called now, for a backup; the first page's `through` holds the walk to the entries there were when it began. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {entries, named, next, through}; 400 a bad cursor; 404 no such account; 422 an agent, whose entries are its owner's.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/audit/names",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=: the names a person's or organization's audit log kept, as they were then, with what each id is called now, for a backup. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {names, named, next}; 400 a bad cursor; 404 no such account; 422 an agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/audit",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's: put back below every entry of the account's own, by the instance's restore alone (403 for anyone else), each id turned into this instance's by the name `named` gives it. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, instance-restore) (1). 200 {restored, left}; the same again restores 0; 409 when the account's log was restored from another backup; 422 malformed.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/admin/accounts/:login/settings",
     accepts: [raw],
@@ -300,6 +329,15 @@ const ADMIN_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 1,
     summary:
       "{provider, issuer, subject, email?, createdAt?, lastUsedAt?}: a person's sign-in identity restored from a backup (scripts/backup.ts), checked here (400), then auth's POST /service/signin/accounts/:login/identities with S(api, admin) for the caller (1), which checks they're a site administrator. 201 {provider, subject, status: linked}, 200 already theirs; 404 for no such person; 409 when it signs in as another account, or they have as many as they may.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/ids-above",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "{account, agent}: the highest person or organization id and agent id a backup carries, former ids included, so every account made from now on gets a higher one (githost#197). The instance's restore alone (403 for anyone else, a site administrator's token included), before any account: auth's POST /service/accounts/ids-above on the caller's seal (1). 204; the same again changes nothing; 422 malformed.",
   },
   {
     aspect: "admin",
@@ -618,7 +656,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",
@@ -1720,6 +1758,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/topics",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{names}: the repository's topics, for whoever can read it: rest getTopics (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/topics",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{names} replaces every topic (an empty list clears them), each lowercased; one GitHub wouldn't take (lowercase letters, digits and hyphens, starting with a letter or digit, 50 at most), or more than 20, 422. members:admin on the caller's seal; answered {names}: rest replaceTopics (≤3).",
+  },
+  {
+    aspect: "rest",
     method: "DELETE",
     path: "/api/v3/repos/:owner/:repo",
     accepts: [raw],
@@ -2202,6 +2258,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 7,
     summary:
       "{organization?, name?, default_branch_only?}: a fork under the caller or an org, made by repo's service on S(api, create) on the caller's seal: rest createFork (≤7). 202 with the repository; 422 a name taken, 403 another's account or over the limit, 404 a parent the caller can't read, 409 retry.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/transfer",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 7,
+    summary:
+      "{new_owner}: move it to another person or organization, 202 with the repository at its new owner. The Repo judges both ends on the caller's seal: it administers the repository, and may create repositories at the new owner. 409 while workflow runs are unfinished or when the new owner has a repository by its name; 422 for new_name other than its name. rest transferRepo (≤7).",
   },
   {
     aspect: "rest",
@@ -4022,7 +4087,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and for `people` one directory read there. 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile.",
+      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and one directory read there: `people`'s logins, or those of the people the page's JSON names that `people` doesn't list (`people` in the page, at most 500). 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile.",
   },
   {
     aspect: "rest",

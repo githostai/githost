@@ -548,6 +548,92 @@ export function baselineRule({
   return out;
 }
 
+/** A control a touch screen never shows (touchRule). */
+export interface Unseen {
+  selector: string;
+  text: string;
+}
+// Hidden until hovered (checked at phone width, where the gate is a touch screen): a control that takes up its place
+// but is drawn at opacity 0 or visibility hidden. A finger can't hover, so on a touch screen it's
+// never seen: show it under (hover: none) and keep the reveal inside (hover: hover) (docs/
+// contributing/ui.md). Checkboxes and radios drawn by a sibling, file inputs under their label, and
+// what's out of the tab order and hidden from assistive tech (a form's default button) are hidden on
+// purpose and left out.
+export function touchRule(): Unseen[] {
+  const out: Unseen[] = [];
+  const controls = document.querySelectorAll(
+    'main :is(a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]):not([tabindex="-1"], [aria-hidden="true"])',
+  );
+  for (const e of controls) {
+    if (e.matches('input:is([type="checkbox"], [type="radio"], [type="file"])'))
+      continue;
+    if (!e.checkVisibility()) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    if (e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      continue;
+    const tag = e.tagName.toLowerCase();
+    const cls = [...e.classList].slice(0, 2).join(".");
+    out.push({
+      selector: `${e.parentElement?.className.toString().split(" ")[0] ?? ""} > ${tag}${cls === "" ? "" : `.${cls}`}`,
+      text: (e.textContent.trim() !== ""
+        ? e.textContent
+        : (e.getAttribute("aria-label") ?? "")
+      )
+        .trim()
+        .slice(0, 24),
+    });
+  }
+  return out;
+}
+
+// One loud button per page: the page's main act is the one filled button (primary, Merge's green, or
+// a confirmation's red), so a reader sees at a glance what the page is for. Where a page saves in
+// sections, each section's Save is an ordinary button, and while a Confirm asks, the page's own
+// primary goes quiet (docs/contributing/ui.md). Returns the loud buttons' words when a page shows
+// more than one act; what's closed (a menu, a dialog) isn't shown and isn't counted. Loud is read from
+// the drawn fill, so a quieted primary counts as what it looks like.
+export function loudRule(): string[] {
+  const plain = getComputedStyle(document.body)
+    .getPropertyValue("--bg-canvas")
+    .trim();
+  const probe = document.createElement("div");
+  probe.style.background = plain;
+  document.body.append(probe);
+  const canvas = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const loud = [
+    ...document.querySelectorAll(
+      "main :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge, .btn-danger, .btn.danger)",
+    ),
+  ].filter((e) => {
+    if (getComputedStyle(e).backgroundColor === canvas) return false;
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      return false;
+    const r = e.getBoundingClientRect();
+    return r.width >= 1 && r.height >= 1;
+  });
+  // One act shown twice (the same words, going to the same place) is still one act.
+  const acts = new Map<string, string>();
+  for (const e of loud) {
+    const words = (
+      e.textContent.trim() !== ""
+        ? e.textContent
+        : (e.getAttribute("aria-label") ?? "")
+    )
+      .trim()
+      .replace(/\s+/g, " ");
+    const to =
+      e instanceof HTMLAnchorElement
+        ? e.href
+        : e instanceof HTMLButtonElement
+          ? `${e.formAction} ${e.name}=${e.value}`
+          : "";
+    acts.set(`${words}\n${to}`, words.slice(0, 24));
+  }
+  return acts.size < 2 ? [] : [...acts.values()];
+}
+
 // Doubled spacing (a probe, `--rule margins`, not a gate check): a child with its own outer margin
 // inside a flex or grid parent that spaces its children with a gap. Margins don't collapse with a
 // gap, so the two add (components own no outer margin: design-director, 2026-12-12). Returns
@@ -879,6 +965,9 @@ export function insetRule({ tolerance = 0.5 } = {}): Inset[] {
     const table = h.matches("caption") ? h.parentElement : null;
     if (!shows(h)) continue;
     if (table === null && (!isHead(h) || inSheet(h))) continue;
+    // An empty state (a Blankslate, framed or bare) holds its own title: it is never a head over
+    // what follows it.
+    if (table === null && h.matches(".blankslate")) continue;
     const s = table !== null && isSheet(table) ? table : opens(h);
     if (s === undefined) continue;
     const at = start(h);
@@ -1443,7 +1532,8 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
   const next = (h: Element): Element | undefined => {
     let n = h.nextElementSibling;
     while (n !== null) {
-      if (getComputedStyle(n).display === "contents") {
+      // Pagination wrapping a list with its pager (`.paged`) stands for the list it wraps.
+      if (n.matches(".paged") || getComputedStyle(n).display === "contents") {
         const kid = [...n.children].find(shows);
         if (kid !== undefined) return kid;
       } else if (shows(n)) return n;

@@ -13,14 +13,18 @@ import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import OnCard from "../../components/agents/OnCard.astro";
+import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, waitsFor } from "../../lib/account/agent-header";
-import { fundedRecently, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
+import { chooseForAgent } from "../../lib/account/machines";
+import WaitingWhy from "../../components/agents/WaitingWhy.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
 import PullRows from "../../components/agents/PullRows.astro";
@@ -50,7 +54,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -68,7 +72,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -138,7 +142,8 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   const action = field("action");
-  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, () => "#goal");
+  // Its own goal comes back to its goal; one below it, to its row in "What needs you below it".
+  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, (agent) => (agent.toLowerCase() === name.toLowerCase() ? "#goal" : `#a-${agentShown(agent, agent.slice(0, agent.indexOf("/")))}`));
   if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
   goalActed = onGoal;
   // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): 3 calls, then a
@@ -160,6 +165,17 @@ if (Astro.request.method === "POST") {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
+  }
+  // Where its transcripts from one of the viewer's computers go, for it alone (components/agents/ItsTranscripts.astro).
+  if (action === "transcripts") {
+    const machine = field("machine");
+    const choice = field("transcripts");
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#tr-h`, 303);
+    if (machine === "" || (choice !== "follow" && choice !== "githost" && choice !== "machine")) return backTo({ failed: "Choose where its transcripts go." });
+    const short = name.slice(name.indexOf("/") + 1);
+    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice);
+    if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
+    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `${short}'s transcripts from ${m.name}, now go to githost, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro), on the version its reader saw.
   if (action === "starts") {
@@ -298,7 +314,7 @@ if (Astro.request.method === "POST") {
     const back = (q: Record<string, string>) => Astro.redirect(sessionsPath(name, q), 303);
     const goal = parseGoal(field("goal"));
     const message = field("message") || null;
-    if (goal === undefined) return back({ ...(action === "goal" ? { goal: "1" } : { confirm: action }), failed: "A goal is an issue, as owner/repo#12, or what it’s for in words." });
+    if (goal === undefined) return back({ ...(action === "goal" ? { goal: "1" } : { confirm: action }), failed: "A goal is an issue, as owner/repo#12, or what it's for in words." });
     try {
       if (action === "goal") {
         await agentAct(s, name, { kind: "goal", goal, message });
@@ -326,6 +342,17 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
+  }
+  // Retire… (githost#507): for good. Its open work goes back to its owner, the agents it made to its creator.
+  if (action === "retire") {
+    const why = field("why");
+    try {
+      await agentAct(s, name, { kind: "retire", reason: why === "" ? null : why.slice(0, 500) });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is retired.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "retire", failed: `It wasn't retired: ${e.message}.` })}#retire`, 303);
     }
   }
   if (startRefused === null && goalActed === null && bioTyped === null) try {
@@ -373,11 +400,13 @@ const compact = sess?.compact ?? { state: "none" as const, since: null, session:
 const live = sess?.live;
 // A retired agent's page reads as it was left: nothing on it acts, and auth would refuse it anyway.
 const retired = a?.retired ?? null;
+// Right after retiring it, the Done note says so, with what its budget's left went to; later, one quiet line.
+const justRetired = retired !== null && note !== null && note.kind === "ok";
 // A placeholder for an identity from before githost: never an agent that worked here.
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, grant: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, grant: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -437,13 +466,13 @@ const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (start
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
 // Whether a form on the page is open: its button is the page's one primary, and the message box's goes quiet.
-const formOpen = sessionForm !== null || giveForm || fundForm || unbudget || (tab === "overview" && (Astro.url.searchParams.get("starts") !== null || Astro.url.searchParams.get("goal") === "1"));
+const formOpen = sessionForm !== null || giveForm || fundForm || unbudget || (tab === "overview" && (Astro.url.searchParams.get("starts") !== null || Astro.url.searchParams.get("transcripts") !== null || Astro.url.searchParams.get("goal") === "1"));
 const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
-const whose = startOwner?.mine === true ? "your" : `${owner}’s`;
+const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
@@ -494,7 +523,7 @@ const aloneNames = alone === null ? "" : inWords(alone.more ? [...alone.organiza
 const stops = alone !== null && person !== null ? await agentsStopped(s, person.id) : null;
 const stopCount = (stops ?? []).reduce((n, o) => n + o.n, 0);
 const orgStops = (stops ?? []).filter((o) => o.type === "Organization");
-const orgStopNames = inWords([...orgStops.slice(0, 5).map((o, i) => `${o.n} of ${o.owner}’s${i === 0 ? " agents" : ""}`), ...(orgStops.length > 5 ? [`${orgStops.slice(5).reduce((n, o) => n + o.n, 0)} of other organizations’`] : [])]);
+const orgStopNames = inWords([...orgStops.slice(0, 5).map((o, i) => `${o.n} of ${o.owner}'s${i === 0 ? " agents" : ""}`), ...(orgStops.length > 5 ? [`${orgStops.slice(5).reduce((n, o) => n + o.n, 0)} of other organizations'`] : [])]);
 // The Revoke confirm names the agents it made, as many as MADE_NAMED, and counts the rest.
 const made = a?.made ?? null;
 const madeCount = made === null ? null : made.total;
@@ -542,6 +571,14 @@ const on = a === null || a.stream === null ? null : (() => {
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+// Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
+// stopped one reads what its stop put down instead, never both).
+const waitingFor = st.waiting === true && a !== null && halt === null ? {
+  places: await placesOf(s, a.agent.ownerId),
+  owner: a.agent.owner,
+  yours: a.agent.ownerType !== "Organization" && a.agent.owner.toLowerCase() === me.name.toLowerCase(),
+  list: a.agent.ownerType === "Organization" ? orgAgentsPath(a.agent.owner) : agentsPath(),
+} : null;
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
@@ -590,7 +627,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
+    <AgentHeader slot="header" {...head} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -599,13 +636,13 @@ const haltRunner = live === undefined ? null : (() => {
       This name stands for someone who wrote here before githost, brought in with the record so its history keeps its author. It was never an agent on githost, and can't act here.
     </Flash>
   )}
-  {retired !== null && !imported && (
-    <Flash class="profile-flash retired-at">
-      {retired.by === null ? "It was retired" : <>{retired.by === me.name ? "You" : <a href={retired.by.includes("/") ? agentPath(retired.by) : profilePath(retired.by)}>{retired.by}</a>} retired it</>}{" "}<Time at={retired.at} />. It does nothing now, and nobody can start it again. What it did stays: its activity, its sessions and their transcripts{limited ? ", and its budget" : ""}.
-      {retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {retired !== null && !imported && !justRetired && (
+    <p class="profile-flash retired-line">
+      {retired.by === null ? "Retired" : <>Retired by {retired.by === me.name ? "you" : <a href={retired.by.includes("/") ? agentPath(retired.by) : profilePath(retired.by)}>{retired.by}</a>}</>}{" "}<Time at={retired.at} />. What it did stays: its activity, sessions and transcripts{limited ? ", and its budget" : ""}.
+      {retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}
-    </Flash>
+    </p>
   )}
   {retired === null && a?.stopped && (
     <Flash variant="attention" title="Stopped." class="profile-flash">
@@ -632,7 +669,32 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="stop-why-hint">Kept with the stop, for whoever finds it stopped.</span>
           </div>
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it has ends, its work saved first. The agents it started keep working.
+        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it's running ends, after saving its work. The agents it started keep working.
+      </Confirm>
+    </div>
+  )}
+  {retired === null && head !== null && head.mayRetire && confirm === "retire" && (
+    <div class="profile-flash">
+      <Confirm id="retire" level={2} title={`Retire ${short}?`} action={here} value="retire" confirm={`Retire ${short}`} cancel={here}>
+        <Fragment slot="fields">
+          <div class="field">
+            <label for="retire-why">Why? <span class="hint">(optional)</span></label>
+            <textarea id="retire-why" name="why" rows="2" maxlength="500" aria-describedby="retire-why-hint"></textarea>
+            <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
+          </div>
+        </Fragment>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it's running ends, after saving its work.</p>
+        <p>{(() => {
+          const to = head.creator ?? head.person ?? "whoever made it";
+          const owner = head.org ?? head.person;
+          const made = madeCount !== null && madeCount > 0 ? `, and so do the ${agentsWord(madeCount)} it made` : "";
+          const fallback = head.person !== null && head.creator !== null && head.person !== head.creator ? ` Where ${head.creator} can't take one, ${head.person} does.` : "";
+          const repos = owner === null || owner === to ? "" : ` Repositories it owns go to ${owner}.`;
+          const money = head.budget === null || head.budget.budget === null ? "" : maker !== null ? ` What it hasn't spent of its budget goes back to ${maker}.` : " Nobody spends what's left of its budget.";
+          return owner !== null && owner === to
+            ? `Its open issues and pull requests, and any repositories it owns, go to ${to}, who made it${made}.${money}`
+            : `Its open issues and pull requests go to ${to}, who made it${made}.${fallback}${repos}${money}`;
+        })()}</p>
       </Confirm>
     </div>
   )}
@@ -660,7 +722,9 @@ const haltRunner = live === undefined ? null : (() => {
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
     </Flash>
   )}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+        ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
+        : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
   {tab === "overview" && a !== null && (
     <div class="pf">
@@ -685,6 +749,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
+          {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox quiet={formOpen} all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} inCard />}
         </OnCard>
@@ -694,13 +759,26 @@ const haltRunner = live === undefined ? null : (() => {
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
       {on === null && mayWrite && <WriteBox quiet={formOpen} all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} />}
+      {(a.needsYou.length > 0 || a.belowMore) && (
+        <section aria-labelledby="below-h" class="pf-sec">
+          {/* /agents' own rows (AgentStatus, spoke.ts), so the two lists say the same. Pull requests
+              waiting for a review come from elsewhere, and are on Home. */}
+          <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
+          {a.needsYou.length > 0 && (
+            <ol class="said-list">
+              {a.needsYou.map((b) => <AgentStatus agent={b} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
+            </ol>
+          )}
+          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
+        </section>
+      )}
       {asks.length > 0 && (
         <section aria-labelledby="asks-h" class="pf-sec">
           <div class="pf-head"><h2 id="asks-h">Said to you</h2><span class="pf-sub">in comments, newest first</span></div>
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={notHeard(st)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
@@ -744,6 +822,12 @@ const haltRunner = live === undefined ? null : (() => {
           <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} />
         </section>
       )}
+      {retired === null && a.transcripts.length > 0 && (
+        <section aria-labelledby="tr-h" class="pf-sec">
+          <div class="pf-head"><h2 id="tr-h">Its transcripts</h2></div>
+          <ItsTranscripts {short} labelledby="tr-h" machines={a.transcripts} page={here} open={Astro.url.searchParams.get("transcripts")} />
+        </section>
+      )}
       {a.started.length > 0 && (
         <section aria-labelledby="started-h" class="pf-sec">
           <div class="pf-head"><h2 id="started-h">Agents it started</h2><a class="pf-more" href={`/agents/tree?${new URLSearchParams({ under: login })}`}>Its team</a></div>
@@ -760,7 +844,8 @@ const haltRunner = live === undefined ? null : (() => {
               </li>
             ))}
           </ul>
-          {made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {a.belowMore && <p class="pf-quiet">These are from the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {!a.belowMore && made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
         </section>
       )}
     </div>
@@ -799,7 +884,7 @@ const haltRunner = live === undefined ? null : (() => {
               {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
-            <ul class="pf-creds">
+            <ul class="sheet pf-creds">
               <li>
                 <div>
                   <p class="pf-cred-h">Tokens</p>
@@ -850,37 +935,39 @@ const haltRunner = live === undefined ? null : (() => {
     <section aria-labelledby="repos-h" class="stack-sm">
       <h2 id="repos-h" class="sr-only">Repositories</h2>
       {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository.{listed !== null && listed.rows.length > 0 && " The ones listed are where they also hold a grant."}</Flash>}
-      {listed === null ? a !== null && (sess !== null ? (
-        /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
-        <CouldntRead what={`${short}'s repositories`} />
-      ) : (
-        /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
-        <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
-      )) : listed.rows.length === 0 ? (
-        everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
-      ) : (
-        <Box flush>
-          <ul class="box-rows">
-            {listed.rows.map((r) => (
-              <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span></li>
-            ))}
-          </ul>
-        </Box>
-      )}
-      {partial && <p class="pf-stats-note">Only repositories you can see are listed here.</p>}
-      {listed !== null && <Pagination label="Repository pages" newest={at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined} />}
+      <Pagination label="Repository pages" newest={listed !== null && at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed !== null && listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined}>
+        {listed === null ? a !== null && (sess !== null ? (
+          /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
+          <CouldntRead what={`${short}'s repositories`} />
+        ) : (
+          /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
+          <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
+        )) : listed.rows.length === 0 ? (
+          everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
+        ) : (
+          <Box flush>
+            <ul class="box-rows">
+              {listed.rows.map((r) => (
+                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span></li>
+              ))}
+            </ul>
+          </Box>
+        )}
+        {partial && <p class="pf-stats-note">Only repositories you can see are listed here.</p>}
+      </Pagination>
     </section>
   )}
 
   {tab === "activity" && (
     <section aria-labelledby="act-h" class="stack-sm">
       <h2 id="act-h" class="sr-only">Activity</h2>
-      {events.length === 0 ? (
-        activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
-      ) : (
-        <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
-      )}
-      <Pagination label="Activity pages" newest={at !== null ? tabPath("activity") : undefined} older={activityOlder} />
+      <Pagination label="Activity pages" newest={at !== null ? tabPath("activity") : undefined} older={activityOlder}>
+        {events.length === 0 ? (
+          activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
+        ) : (
+          <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
+        )}
+      </Pagination>
     </section>
   )}
   {tab === "sessions" && (
@@ -900,7 +987,7 @@ const haltRunner = live === undefined ? null : (() => {
             <div class="field">
               <label for="renew-goal">Goal</label>
               <input id="renew-goal" name="goal" type="text" class="mono" value={goalText(live.goal)} autocomplete="off" spellcheck="false" placeholder="owner/repo#12" aria-describedby="renew-goal-hint" />
-              <span class="hint" id="renew-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like, or what it’s for in words. Empty: no goal. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
+              <span class="hint" id="renew-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like, or what it's for in words. Empty: no goal. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
             </div>
             <div class="field">
               <label for="renew-message">First words <span class="muted">(optional)</span></label>
@@ -933,7 +1020,7 @@ const haltRunner = live === undefined ? null : (() => {
                 <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>
               </>
             ) : (
-              <p>There’s nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer"}>Add a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>
+              <p>There's nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer"}>Add a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>
             )}
           </div>
           <div class="set-foot">
@@ -950,7 +1037,7 @@ const haltRunner = live === undefined ? null : (() => {
             <div class="field">
               <label for="goal-goal">Goal</label>
               <input id="goal-goal" name="goal" type="text" class="mono" value={goalText(live.goal)} autocomplete="off" spellcheck="false" placeholder="owner/repo#12" aria-describedby="goal-goal-hint" />
-              <span class="hint" id="goal-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like, or what it’s for in words. Empty: no goal. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
+              <span class="hint" id="goal-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like, or what it's for in words. Empty: no goal. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
             </div>
             <div class="field">
               <label for="goal-message">Words to go with it <span class="muted">(optional)</span></label>
@@ -980,11 +1067,11 @@ const haltRunner = live === undefined ? null : (() => {
         <h2 id="ledger-h">Budget</h2>
         <span class="pf-sub">in notional dollars, at list prices</span>
         {canFund && limited && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
-        {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Take it away…</Button>}
+        {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Remove its budget…</Button>}
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
       </div>
       {unbudget && (
-        <Confirm id="unbudget" title={`Take ${short}'s budget away?`} action={sessionsPath(name)} value="unbudget" confirm="Take its budget away" cancel={`${sessionsPath(name)}#ledger-h`}>
+        <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
           <input slot="fields" type="hidden" name="was" value={budget.budget} />
           {takingItAway({ short, maker: makerShown, next: nextShown, out: budget.exhausted, over, left: budget.headroom ?? 0, funded: funded.map((f) => ({ by: f.by === null ? null : nearBy(f.by), part: f.part })) })}
         </Confirm>
@@ -1028,7 +1115,7 @@ const haltRunner = live === undefined ? null : (() => {
         <div><dt>Budget</dt><dd>{usdExact(budget.budget)}</dd></div>
         <div><dt>Spent</dt><dd>{usdDown(budget.spent)}</dd></div>
         {budget.allotted > 0 && <div><dt>Given to its agents</dt><dd>{usd(budget.allotted)}</dd></div>}
-        <div><dt>Left</dt><dd>{usdDown(Math.max(0, budget.headroom ?? 0))}{over > 0 && <span class="out-ink">· {usd(over)} over</span>}{budget.exhausted && <span class="out-ink">· out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
+        <div><dt>Left</dt><dd class="facts-line"><span>{usdDown(Math.max(0, budget.headroom ?? 0))}</span>{over > 0 && <span class="out-ink">{usd(over)} over</span>}{budget.exhausted && <span class="out-ink">out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
         {budget.unpriced.length > 0 && <div><dt>Priced at the dearest model</dt><dd>{budget.unpriced.join(", ")}</dd></div>}
       </dl>}
       {funded.length > 0 && (
@@ -1037,9 +1124,9 @@ const haltRunner = live === undefined ? null : (() => {
           <ul class="sheet sheet-rows ledger" aria-labelledby="funded-h">
             {funded.map((f) => (
               <li class="item-row ledger-row">
-                <span class="ledger-what ink-links">
-                  {f.by === null ? "People, directly" : <a href={agentPath(f.by)}>{f.by}</a>}
-                  {f.made && <span class="muted"> · made it</span>}
+                <span class="ledger-what facts-line ink-links">
+                  <span>{f.by === null ? "People, directly" : <a href={agentPath(f.by)}>{f.by}</a>}</span>
+                  {f.made && <span class="muted">made it</span>}
                 </span>
                 <span class="ledger-amt" title={usdExact(f.part)}>{usdRow(f.part)}</span>
                 <span class="ledger-when" />
@@ -1058,13 +1145,15 @@ const haltRunner = live === undefined ? null : (() => {
             const amount = set !== null ? (set.delta === null ? null : Math.abs(set.delta)) : e.amount;
             return (
               <li class="item-row ledger-row">
-                <span class="ledger-what ink-links">
-                  {set !== null ? <>{set.verb} {set.to}</> : LEDGER[e.kind]}{(e.kind === "allot" || e.kind === "release" || e.kind === "return" || e.kind === "returned") && e.agent !== null && <> <a href={agentPath(e.agent)}>{e.agent}</a></>}
+                <span class="ledger-what facts-line ink-links">
+                  <span>
+                    {set !== null ? <>{set.verb} {set.to}</> : LEDGER[e.kind]}{(e.kind === "allot" || e.kind === "release" || e.kind === "return" || e.kind === "returned") && e.agent !== null && <> <a href={agentPath(e.agent)}>{e.agent}</a></>}
                   {e.kind === "spend" && e.agent !== null && <> by <a href={agentPath(e.agent)}>{e.agent}</a></>}
                   {e.kind === "spend" && e.session !== null && <> in <a href={sessionPath(e.agent ?? name, e.session)}>{sessionLabel(e.session)}</a></>}
-                  {e.tokens !== null && <span class="muted"> · {usageWords([e.tokens])}</span>}
-                  {e.by !== null && e.kind !== "spend" && <span class="muted">{e.kind === "release" || e.kind === "returned" ? "," : ""} by {e.by}</span>}
-                  {change.spent !== null && <span class="muted"> · it spent {usdExact(change.spent)} of what it was given</span>}
+                    {e.by !== null && e.kind !== "spend" && <span class="muted">{e.kind === "release" || e.kind === "returned" ? "," : ""} by {e.by}</span>}
+                  </span>
+                  {e.tokens !== null && <span class="muted">{usageWords([e.tokens])}</span>}
+                  {change.spent !== null && <span class="muted">it spent {usdExact(change.spent)} of what it was given</span>}
                 </span>
                 <span class={`ledger-amt${out ? " out" : ""}`} title={amount === null ? undefined : usdExact(amount)}>{amount === null ? "" : <>{out ? "−" : "+"}{usdRow(amount)}</>}</span>
                 <span class="ledger-when muted"><Time at={e.at} /></span>
@@ -1174,9 +1263,9 @@ const haltRunner = live === undefined ? null : (() => {
   }
   .where-now { margin: 0; }
   .pf-where { margin: 0 0 var(--space-parts); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
+  .retired-line { margin: 0 0 var(--gap-rows); color: var(--fg-muted); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
-  .pf-creds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .pf-creds > li { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); padding: var(--pad-sheet); }
   .pf-creds > li + li { border-top: 1px solid var(--border-muted); }
   .pf-creds p { margin: 0; }

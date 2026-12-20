@@ -6,7 +6,7 @@
 import * as BillingStripe from "../billing/billing-stripe.ts";
 import * as Claude from "../claude/claude.ts";
 import * as PlanConfig from "../plan/plan-config.ts";
-import { Conflict, Refused, reads } from "@githost/directory/d1";
+import { Conflict, Refused, type Reads } from "@githost/directory/d1";
 import { isUpgrading } from "../error-response.ts";
 import {
   accountByLogin,
@@ -30,11 +30,16 @@ import { randomToken, sha256b64url } from "./seal.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
-/** What a sign-in service route is handed: the Worker's env, the caller, the request's id. */
+/**
+ * What a sign-in service route is handed: the Worker's env, the caller, the request's id, and the
+ * request's one Reads of each database, made where it starts (service.ts).
+ */
 interface SignInAccess {
   readonly env: Env;
   readonly caller: Caller;
   readonly rid: string;
+  readonly directory: Reads;
+  readonly signin: Reads;
 }
 
 /** The providers on, with the names their buttons say. */
@@ -122,9 +127,9 @@ async function postRestoreSeal(
       type: "contract",
       message: "{restore}: the run's id",
     });
-  const account = (
-    await accountsByIds(reads(access.env.directory), [accountId])
-  ).get(accountId);
+  const account = (await accountsByIds(access.directory, [accountId])).get(
+    accountId,
+  );
   if (account === undefined)
     throw new HttpError({ status: 404, message: "No such account" });
   const key = await importSigningKey(access.env.PRINCIPAL_KEYS, {
@@ -157,7 +162,7 @@ async function postRestoreSeal(
 
 /** GET /service/signin/info: what the sign-in page shows, to anyone. */
 async function getInfo(access: SignInAccess): Promise<Response> {
-  const settings = await SignInOps.readSettings(reads(access.env.signin));
+  const settings = await SignInOps.readSettings(access.signin);
   const info: Service.SignInInfo = {
     name: settings.name,
     join: settings.join,
@@ -174,7 +179,7 @@ async function getInfo(access: SignInAccess): Promise<Response> {
 async function getSettings(access: SignInAccess): Promise<Response> {
   await requireSiteAdmin(access);
   const { settings, invites } = await SignInOps.readSettingsAndInvites(
-    reads(access.env.signin),
+    access.signin,
   );
   const answer: Service.SignInSettings = {
     join: settings.join,
@@ -195,9 +200,7 @@ async function putSettings(
 ): Promise<Response> {
   await requireSiteAdmin(access);
   const change = SignInOps.parsePolicy(await AccountOps.readJson(request));
-  return AccountOps.json(
-    await SignInOps.setPolicy(reads(access.env.signin), change),
-  );
+  return AccountOps.json(await SignInOps.setPolicy(access.signin, change));
 }
 
 /** PUT /service/signin/instance: name the instance. */
@@ -207,7 +210,7 @@ async function putInstance(
 ): Promise<Response> {
   await requireSiteAdmin(access);
   const body = SignInOps.parseInstanceName(await AccountOps.readJson(request));
-  await SignInOps.setInstanceName(reads(access.env.signin), body.name);
+  await SignInOps.setInstanceName(access.signin, body.name);
   return AccountOps.json(body);
 }
 
@@ -219,7 +222,7 @@ async function postInvite(
   const admin = await requireSiteAdmin(access);
   const body = SignInOps.parseInviteBody(await AccountOps.readJson(request));
   return AccountOps.json(
-    await SignInOps.invite(reads(access.env.signin), body, admin, Date.now()),
+    await SignInOps.invite(access.signin, body, admin, Date.now()),
     201,
   );
 }
@@ -237,7 +240,7 @@ async function deleteInvite(
       type: "not-found",
       message: "No such invitation",
     });
-  await SignInOps.withdrawInvite(reads(access.env.signin), normalized);
+  await SignInOps.withdrawInvite(access.signin, normalized);
   return new Response(null, { status: 204 });
 }
 
@@ -246,7 +249,7 @@ async function personByLogin(
   access: SignInAccess,
   login: string,
 ): Promise<DirectoryAccount> {
-  const account = await accountByLogin(reads(access.env.directory), login);
+  const account = await accountByLogin(access.directory, login);
   if (
     account === undefined ||
     account.type !== "User" ||
@@ -280,7 +283,7 @@ async function postLink(
   const person = await personByLogin(access, body.login);
   const code = randomToken();
   const now = Date.now();
-  const link = await SignInOps.issueLink(reads(access.env.signin), {
+  const link = await SignInOps.issueLink(access.signin, {
     hash: await sha256b64url(code),
     account_id: person.id,
     created_by: admin,
@@ -305,7 +308,7 @@ async function deleteLink(
 ): Promise<Response> {
   await requireSiteAdmin(access);
   const person = await personByLogin(access, login);
-  if (!(await SignInOps.revokeLink(reads(access.env.signin), person.id)))
+  if (!(await SignInOps.revokeLink(access.signin, person.id)))
     throw new HttpError({
       status: 404,
       type: "not-found",
@@ -332,7 +335,7 @@ async function postAccountIdentity(
   );
   const person = await personByLogin(access, login);
   const now = Date.now();
-  const refused = await SignInOps.linkAs(reads(access.env.signin), {
+  const refused = await SignInOps.linkAs(access.signin, {
     provider: body.provider,
     issuer: body.issuer,
     subject: body.subject,
@@ -365,10 +368,7 @@ async function postAccountIdentity(
 async function getIdentities(access: SignInAccess): Promise<Response> {
   const accountId = forOf(access.caller);
   const answer: Service.IdentityList = {
-    identities: await SignInOps.identitiesOf(
-      reads(access.env.signin),
-      accountId,
-    ),
+    identities: await SignInOps.identitiesOf(access.signin, accountId),
   };
   return AccountOps.json(answer);
 }
@@ -381,10 +381,7 @@ async function getIdentitiesOf(
   await requireSiteAdmin(access);
   const person = await personByLogin(access, login);
   const answer: Service.IdentityList = {
-    identities: await SignInOps.identitiesOf(
-      reads(access.env.signin),
-      person.id,
-    ),
+    identities: await SignInOps.identitiesOf(access.signin, person.id),
   };
   return AccountOps.json(answer);
 }
@@ -404,7 +401,7 @@ async function deleteIdentity(
   );
   try {
     await SignInOps.unlink(
-      reads(access.env.signin),
+      access.signin,
       accountId,
       { provider, subject },
       enabledIssuers(access.env),

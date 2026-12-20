@@ -1,6 +1,7 @@
 // The contract's own checks, before any body exists: every fixture names a route in the table, the
 // table's bounds are fixed numbers, and the inbound validators accept exactly what their fixtures say.
 
+import { FOUND_RETRIES } from "@githost/directory/d1";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as Inbound from "@githost/lib/inbound";
@@ -58,7 +59,8 @@ void describe("the route table", () => {
       assert.ok(Number.isInteger(r.subrequests) && r.subrequests >= 0, r.path);
       assert.ok(r.accepts.length > 0, r.path);
     }
-    assert.ok(Routes.maxSubrequests() <= 16);
+    // 16 for a route's own calls, and found()'s one primary retry for the directory (d1.ts).
+    assert.ok(Routes.maxSubrequests() <= 16 + FOUND_RETRIES);
   });
 });
 

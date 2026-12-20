@@ -4,13 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import {
-  query,
-  reads,
-  write,
-  type D1Like,
-  type D1SessionLike,
-} from "../src/d1.ts";
+import { query, reads, write, type D1Like } from "../src/d1.ts";
 import { accountByLogin, repoByName, repoByNameQuery } from "../src/read.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
@@ -29,25 +23,10 @@ function lagging(): SqliteD1 {
   return d1;
 }
 
-/** `d1`, counting the batches its sessions run. */
-function counting(d1: D1Like): { db: D1Like; batches: () => number } {
-  let n = 0;
-  return {
-    db: {
-      withSession: (c?: string): D1SessionLike => {
-        const s = d1.withSession(c);
-        return {
-          prepare: (sql) => s.prepare(sql),
-          batch: (statements) => {
-            n++;
-            return s.batch(statements);
-          },
-          getBookmark: () => s.getBookmark(),
-        };
-      },
-    },
-    batches: () => n,
-  };
+/** `d1`, and the calls its sessions make from here on: each batch, and each statement run alone. */
+function counting(d1: SqliteD1): { db: D1Like; calls: () => number } {
+  const from = d1.calls;
+  return { db: d1, calls: () => d1.calls - from };
 }
 
 /** Another request makes Octo's repository `cat`. */
@@ -72,7 +51,7 @@ void describe("the directory's reads, with a replica that lags", () => {
     const c = counting(d1);
     assert.equal((await repoByName(reads(c.db), "Octo", "cat"))?.id, 10);
     // The replica's miss, then the primary's answer.
-    assert.equal(c.batches(), 2);
+    assert.equal(c.calls(), 2);
   });
 
   void it("asks the primary nothing more for a name a replica has", async () => {
@@ -81,7 +60,7 @@ void describe("the directory's reads, with a replica that lags", () => {
     d1.catchUp();
     const c = counting(d1);
     assert.equal((await repoByName(reads(c.db), "octo", "cat"))?.id, 10);
-    assert.equal(c.batches(), 1);
+    assert.equal(c.calls(), 1);
   });
 
   void it("asks again only when a replica answered: where the primary did, its miss stands", async () => {
@@ -89,14 +68,14 @@ void describe("the directory's reads, with a replica that lags", () => {
     plain.migrate(MIGRATIONS);
     const c = counting(plain);
     assert.equal(await repoByName(reads(c.db), "octo", "nothing"), undefined);
-    assert.equal(c.batches(), 1);
+    assert.equal(c.calls(), 1);
     // With a replica, a name nothing has costs one more call, and no more.
     const behind = counting(lagging());
     assert.equal(
       await repoByName(reads(behind.db), "octo", "nothing"),
       undefined,
     );
-    assert.equal(behind.batches(), 2);
+    assert.equal(behind.calls(), 2);
   });
 
   void it("asks the primary again at most once a request", async () => {
@@ -106,7 +85,7 @@ void describe("the directory's reads, with a replica that lags", () => {
     assert.equal(await repoByName(r, "octo", "nothing"), undefined);
     assert.equal(await repoByName(r, "octo", "none"), undefined);
     // The first miss: the replica, then the primary. The second reads from that bookmark, once.
-    assert.equal(c.batches(), 3);
+    assert.equal(c.calls(), 3);
   });
 
   void it("sees its own write in the same request, though it read the replica before", async () => {
@@ -120,9 +99,9 @@ void describe("the directory's reads, with a replica that lags", () => {
         params: [],
       },
     ]);
-    const before = c.batches();
+    const before = c.calls();
     assert.equal((await accountByLogin(r, "mona"))?.id, 5);
     // From the write's bookmark, which the replica hasn't reached: the primary answers, once.
-    assert.equal(c.batches() - before, 1);
+    assert.equal(c.calls() - before, 1);
   });
 });

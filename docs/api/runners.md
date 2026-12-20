@@ -100,8 +100,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Runners** links
   for that agent only, so it could write there something that didn't happen. What the agent did on
   githost is in githost's own record.
 
-A limit on how many containers an account runs at once is missing. When a sleeping agent's container can't start again, the session stays asleep without
-saying why, which is missing too.
+When a sleeping agent's container can't start again, the session stays asleep without saying why,
+which is missing.
 
 An operator who'd rather githost ran no agents in its containers sets auth's `AGENT_CONTAINERS` to
 anything but `on`, its default. Then `containers` is false, `PUT` answers 501, a start never picks a
@@ -554,7 +554,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`, `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
-  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none
+  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
   start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
@@ -597,6 +597,11 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A session can also be unheard before anything is sent to it. If its runner sends a turn's
+transcript and the plugin hasn't reported anything since the session came up, the plugin
+couldn't reach githost: the turn ran without reading the session, and its goal went unheard with
+it. The session is marked `unheard` the same way. The plugin's first report clears the mark.
 
 A plugin that is still listening can also stop hearing: it's handed a delivery and never takes it in.
 If something that could wake the agent is handed to it and still not taken two hours later, the
@@ -1075,9 +1080,10 @@ or narrow its grant.
 
 `GET /api/v3/users/<agent>/reach?repo=<owner>/<name>` is what a comment box shows before someone
 writes to an agent: how it stands, and whether this viewer manages it, for the repository the
-comment is in. A mention asks the agent to look now, whoever writes it
-([Reaching an agent from a comment](pulls.md)), but without a budget covering the agent, what people
-and agents from outside ask waits for a turn something else starts ([Waking](#waking)). It's a pure
+comment is in. A writer's mention asks the agent to look now
+([Reaching an agent from a comment](pulls.md)); anyone else's waits for a turn something else starts,
+and so, without a budget covering the agent, does what people and agents from outside ask
+([Waking](#waking)). It's a pure
 read of what's stored, at most 7 subrequests.
 
 It answers someone who can read `repo`, about an agent that was given a role there, or about any agent

@@ -2,8 +2,10 @@
 // Tenant and the directory are fakes on the Domain's ports, so each call they get is visible.
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -164,6 +166,9 @@ function fakes(
           };
         },
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async (_t, id) => tenant.owners.has(id),
@@ -533,6 +538,39 @@ describe("Repo shell", () => {
     const long = await patch(await as(OWNER), { description: "d".repeat(351) });
     expect(long.status).toBe(422);
     expect((await long.json<Repo.Error>()).type).toBe("validation");
+
+    // Topics, as GitHub keeps them: lowercased, each once, in order; the whole list each time.
+    const topical = await patch(await as(OWNER), {
+      topics: ["Harbor", "tide-tables", "harbor", " berths "],
+    });
+    expect(topical.status).toBe(200);
+    expect((await topical.json<Repo.Val>()).topics).toEqual([
+      "harbor",
+      "tide-tables",
+      "berths",
+    ]);
+    // One GitHub wouldn't take, or a 21st, is refused and the list kept.
+    for (const topics of [
+      ["-harbor"],
+      ["tide tables"],
+      ["t".repeat(51)],
+      Array.from({ length: 21 }, (_, i) => "t" + String(i)),
+    ]) {
+      const refused = await patch(await as(OWNER), { topics });
+      expect(refused.status).toBe(422);
+      expect((await refused.json<Repo.Error>()).type).toBe("validation");
+    }
+    const kept = await stub.fetch("https://repo/", {
+      headers: await as(OWNER),
+    });
+    expect((await kept.json<Repo.View>()).repo.topics).toEqual([
+      "harbor",
+      "tide-tables",
+      "berths",
+    ]);
+    // An empty list clears them.
+    const cleared = await patch(await as(OWNER), { topics: [] });
+    expect((await cleared.json<Repo.Val>()).topics).toEqual([]);
   });
 
   it("takes a front's edit on its caller's seal, and refuses a front's claim for another purpose", async () => {
@@ -982,6 +1020,44 @@ describe("Repo shell", () => {
     expect(aborted).toBe(true);
   });
 
+  it("deletes a purged repository's images, release files and CI objects, and nobody else's", async () => {
+    const f = fakes();
+    const { stub, repoId } = await repo("private", f);
+    const id = String(repoId);
+    const own = [
+      ...Array.from({ length: 3 }, (_, i) => `images/${id}/i${String(i)}`),
+      `releases/${id}/7`,
+      `ci/r${id}/logs/1/parts/0`,
+      `ci/r${id}/caches/k`,
+    ];
+    const others = [
+      `images/${id}0/i`,
+      `releases/${id}0/7`,
+      `ci/r${id}0/logs/1`,
+    ];
+    for (const key of [...own, ...others]) await env.packs.put(key, "x");
+    await stub.fetch("https://repo/", {
+      method: "DELETE",
+      headers: await as(OWNER),
+    });
+    await drain(stub);
+    // Restorable through the window: nothing goes yet, as its packs don't.
+    for (const key of own)
+      expect(await env.packs.head(key), key).not.toBeNull();
+    expect(
+      (
+        await stub.fetch("https://repo/purge", {
+          method: "POST",
+          headers: await as(OWNER),
+        })
+      ).status,
+    ).toBe(202);
+    await drain(stub);
+    for (const key of own) expect(await env.packs.head(key), key).toBeNull();
+    for (const key of others)
+      expect(await env.packs.head(key), key).not.toBeNull();
+  });
+
   it("is deleted for good only by an owner signed in: never an admin, an agent, a token or a connected app", async () => {
     const ADMIN = 41;
     const ORG_OWNER = 42;
@@ -1171,7 +1247,7 @@ describe("Repo shell", () => {
             now - Math.round(days * DAY),
           );
           QueueSql.forgetAll();
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no repository");
           const inbox = () =>
             ReplicationOps.pending(context)
@@ -1248,7 +1324,7 @@ describe("Repo shell", () => {
     ]);
     expect(await made()).toBe(true);
     const done = await runInDurableObject(stub, (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no repository");
       const before = RepoActor.deletionDone(context);
       ReplicationOps.forgetPending(context);
@@ -1355,7 +1431,6 @@ describe("Repo shell", () => {
       from: OWNER,
       to: 88,
       toTenant: OWNER,
-      generation: 5,
       reason: "retire",
     });
     expect(handed.status).toBe(200);
@@ -1369,18 +1444,17 @@ describe("Repo shell", () => {
       `move ${String(repoId)} 88 ${String(OWNER)}`,
     ]);
     expect(f.calls.filter((c) => c.startsWith("settle transfer"))).toEqual([]);
-    // A front's transfer by the new owner, to one who has a repository by this name.
+    // The new owner moves it on, to one who has a repository by this name.
     const front = await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: { kind: "service", purpose: "transfer", for: 88 },
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: user(88),
     });
     const taken = await transfer(
       {
         from: 88,
         to: TAKEN_OWNER,
-        toTenant: OWNER,
-        generation: 6,
+        toTenant: TAKEN_OWNER,
         reason: "user",
       },
       front,
@@ -1411,7 +1485,6 @@ describe("Repo shell", () => {
         from: OWNER,
         to: TAKEN_OWNER,
         toTenant: OWNER,
-        generation: 5,
         reason: "retire",
       } satisfies Repo.Transfer),
     });
@@ -1489,13 +1562,108 @@ describe("the record of who changed whether a repository can be reached", () => 
     ]);
   });
 
+  it("moves only for a person who administers it, never while a run is unfinished, and leaves the last owner's setup behind", async () => {
+    const f = fakes(new Map([[66, "write"]]));
+    const { stub } = await repo("private", f);
+    const as = async (id: number): Promise<Record<string, string>> => ({
+      Authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: user(id),
+        })),
+    });
+    const move = async (id: number): Promise<number> =>
+      send(stub, "POST", "/transfer", await as(id), {
+        from: OWNER,
+        to: 88,
+        toTenant: 88,
+        reason: "user",
+      });
+    const sql = <T>(f: (sql: SqlStorage) => T): Promise<T> =>
+      runInDurableObject(stub, (_i: RepoDomain, state: DurableObjectState) =>
+        f(state.storage.sql),
+      );
+    await sql((q) => {
+      // The rule as the last owner's people set it (written here, so with no act: its insert's
+      // audit is set aside for this test).
+      q.exec("DROP TRIGGER audit_protection_ai");
+      q.exec(
+        "INSERT INTO protection (pattern, rule, number) VALUES ('refs/heads/main', ?, 1)",
+        JSON.stringify({ pr: true, bypass: [66], bypassTeams: [{ id: 3 }] }),
+      );
+      q.exec(
+        "INSERT INTO webhooks (active, events, url, content_type, insecure_ssl, created_at, updated_at) " +
+          "VALUES (1, '[\"push\"]', 'https://hooks.example/old', 'json', 0, 1, 1)",
+      );
+      q.exec(
+        "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('DEPLOY', 'sealed', 1, 1)",
+      );
+      q.exec(
+        "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
+      );
+      q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
+      q.exec(
+        "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
+          "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
+      );
+    });
+    // What the confirmation counts as staying behind, for whoever may move it.
+    const left = async (id: number) =>
+      stub.fetch("https://repo/transfer", { headers: await as(id) });
+    expect((await left(66)).status).toBe(403);
+    expect(await (await left(OWNER)).json()).toEqual({
+      hooks: 1,
+      secrets: 1,
+      variables: 1,
+      bypassRules: 1,
+    });
+    // Someone who only writes here can't; nor can the owner while a run is unfinished.
+    expect(await move(66)).toBe(403);
+    expect(await move(OWNER)).toBe(409);
+    await sql((q) => q.exec("UPDATE ci_runs SET status = 'completed'"));
+    expect(await move(OWNER)).toBe(200);
+    expect(f.calls).toContain(
+      "reserve " +
+        String(
+          await sql(
+            (q) =>
+              q.exec<{ id: number }>("SELECT repo_id AS id FROM repo").one().id,
+          ),
+        ),
+    );
+    expect(
+      await sql((q) => ({
+        rule: q.exec<{ r: string }>("SELECT rule AS r FROM protection").one().r,
+        hooks: q.exec<{ n: number }>("SELECT count(*) AS n FROM webhooks").one()
+          .n,
+        secrets: q
+          .exec<{ n: number }>("SELECT count(*) AS n FROM ci_secrets")
+          .one().n,
+        variables: q
+          .exec<{ n: number }>("SELECT count(*) AS n FROM ci_variables")
+          .one().n,
+        adding: q
+          .exec<{ n: number }>("SELECT count(*) AS n FROM auto_add_projects")
+          .one().n,
+      })),
+    ).toEqual({
+      rule: JSON.stringify({ pr: true, bypass: [], bypassTeams: [] }),
+      hooks: 0,
+      secrets: 0,
+      variables: 0,
+      adding: 0,
+    });
+  });
+
   it("tells both owners of a transfer", async () => {
     const f = fakes();
     const { stub } = await repo("private", f);
     const front = await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: { kind: "service", purpose: "transfer", for: OWNER },
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: user(OWNER),
     });
     expect(
       await send(
@@ -1503,7 +1671,7 @@ describe("the record of who changed whether a repository can be reached", () => 
         "POST",
         "/transfer",
         { Authorization: "Bearer " + front },
-        { from: OWNER, to: 88, toTenant: 88, generation: 5, reason: "user" },
+        { from: OWNER, to: 88, toTenant: 88, reason: "user" },
       ),
     ).toBe(200);
     await drain(stub);
@@ -1535,22 +1703,22 @@ describe("the record of who changed whether a repository can be reached", () => 
       sql.exec("INSERT INTO issue_labels (number, label_id) VALUES (1, 1)");
     });
     await drain(stub);
-    const front = await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: { kind: "service", purpose: "transfer", for: OWNER },
-    });
-    const transfer = async (
-      from: number,
-      to: number,
-      generation: number,
-    ): Promise<number> =>
+    // Each move by whoever owns it then.
+    const transfer = async (from: number, to: number): Promise<number> =>
       send(
         stub,
         "POST",
         "/transfer",
-        { Authorization: "Bearer " + front },
-        { from, to, toTenant: to, generation, reason: "user" },
+        {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: user(from),
+            })),
+        },
+        { from, to, toTenant: to, reason: "user" },
       );
     // What the owner's Tenant is told after it's told the repository is its own.
     const told = (): string[] => {
@@ -1573,20 +1741,54 @@ describe("the record of who changed whether a repository can be reached", () => 
         .sort();
     };
     const all = ["repo/label 1", "review/upsert 1", "review/upsert 2"];
-    expect(await transfer(OWNER, 88, 5)).toBe(200);
+    expect(await transfer(OWNER, 88)).toBe(200);
     await drain(stub);
     await drain(stub);
+    expect(told()).toEqual(all);
     // Handed back: the old owner dropped them when it was told the repository left.
-    expect(await transfer(88, OWNER, 6)).toBe(200);
+    expect(await transfer(88, OWNER)).toBe(200);
     await drain(stub);
     await drain(stub);
     expect(told()).toEqual(all);
     // A second transfer before the first one's telling is done starts it again for the newest owner.
-    expect(await transfer(OWNER, 88, 7)).toBe(200);
-    expect(await transfer(88, 99, 8)).toBe(200);
+    expect(await transfer(OWNER, 88)).toBe(200);
+    expect(await transfer(88, 99)).toBe(200);
     await drain(stub);
     await drain(stub);
     expect(told()).toEqual(all);
+    // A retired agent's hand-back, within one payer: the owner hears them too, at a generation the
+    // repository chose, one past the last, so the Tenant can keep its versions.
+    const handed = await stub.fetch("https://repo/transfer", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "retire", for: 99 },
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: 99,
+        to: 77,
+        toTenant: 99,
+        reason: "retire",
+      }),
+    });
+    expect(handed.status).toBe(200);
+    await drain(stub);
+    await drain(stub);
+    expect(told()).toEqual(all);
+    const generation = await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ g: number }>("SELECT generation AS g FROM repo")
+          .one().g,
+    );
+    expect(generation).toBe(5);
   });
 
   it("has the delete, the restore and the purge, and the purge waits until its owner has them", async () => {

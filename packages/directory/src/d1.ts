@@ -69,6 +69,20 @@ export function reads(db: D1Like): Reads {
   return { db, session: undefined, wrote: undefined, writes: 0 };
 }
 
+/**
+ * A request's Reads of `db` that start on the primary and stay with it: for what must see every write
+ * already made, by any request, such as a restore resolving the accounts its earlier steps made. Each
+ * read costs what it does on a replica; it's only answered from further away.
+ */
+export function primaryReads(db: D1Like): Reads {
+  return {
+    db,
+    session: db.withSession("first-primary"),
+    wrote: undefined,
+    writes: 0,
+  };
+}
+
 /** Bookmarks order as strings (D1's are fixed-width hex). */
 const newer = (a: string | undefined, b: string): string =>
   a === undefined || b > a ? b : a;
@@ -113,10 +127,18 @@ export async function batch(
 }
 
 /**
+ * The subrequests `found` may add to a unit of work (a request, a queue message) for each database it
+ * reads through it: one primary read, once per Reads, and a unit has one Reads per database. Each
+ * Worker's declared bound adds it once for every database its units reach through `found` (today
+ * the directory alone), so a database that gains a `found` raises the bound in the same change.
+ */
+export const FOUND_RETRIES = 1;
+
+/**
  * A lookup by name or id: `qs` in one batch, and when a replica answered it and `missing` says it
  * found less than it was asked for, the same batch again on the primary, since a replica may not
  * have what another request made a moment ago. One subrequest; two only when a replica answered with
- * less, at most once a request. Where nothing says who answered (local development, tests), or the
+ * less, at most once a Reads (FOUND_RETRIES). Where nothing says who answered (local development, tests), or the
  * primary did, its answer stands.
  */
 export async function found<const Q extends readonly Query<unknown[]>[]>(
@@ -142,6 +164,15 @@ async function answered(
 ): Promise<{ rows: unknown; replica: boolean }> {
   if (qs.length === 0) return { rows: [], replica: false };
   const s = session(r);
+  const [only] = qs;
+  if (qs.length === 1 && only !== undefined) {
+    // One statement runs as itself, as `query` does, not as a batch of one.
+    const one = await prepare(s, only).all();
+    return {
+      rows: [one.results],
+      replica: one.meta?.served_by_primary === false,
+    };
+  }
   const out = await s.batch(qs.map((q) => prepare(s, q)));
   return {
     rows: out.map((x) => x.results),

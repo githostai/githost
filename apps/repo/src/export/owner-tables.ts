@@ -58,6 +58,10 @@ const TENANT_TABLES: OwnerTables = {
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
     status: "_statuses/tables/<owner>.jsonl: every status, whole",
+    audit_log:
+      "_audit/tables/<owner>.jsonl: every entry, whole, with what the ids it holds were called",
+    audit_names:
+      "_audit/tables/<owner>.names.jsonl: every name the log kept, with when",
     issue_types:
       "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
     usage_caps:
@@ -79,7 +83,6 @@ const TENANT_TABLES: OwnerTables = {
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
       "when each agent's sessions started, waited, failed and ended, and why",
-    ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
     agent_all:
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",
@@ -210,6 +213,10 @@ const PROJECT_TABLES: OwnerTables = {
     item_values: "each item's value of each field",
     item_states:
       "each item's history as its burn-up counts it: when it was added, and each time it opened or closed",
+    state_log:
+      "its burn-up's running total of every item's changes, so each day of any range reads exactly",
+    removed_tree:
+      "what its archived and deleted items' changes added to that total, which the burn-up takes away",
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",

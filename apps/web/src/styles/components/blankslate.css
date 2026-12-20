@@ -1,15 +1,27 @@
-/* ---- Blankslate (and .empty) */
+/* ---- Nothing here yet. Two forms, by how much of the page is empty:
+   - Blankslate, where a page's own list is empty: an icon, a title and a sentence, centered.
+   - .empty, where one part of a page that has others is empty: one line on a sheet of its own, starting
+     where a row's words would. In a settings sheet, the same line is .set-empty. */
 .blankslate,
 .empty {
-  padding: var(--gap-section) var(--gap-rows);
-  text-align: center;
-  color: var(--fg-muted);
   background: var(--bg-canvas);
   border: 1px solid var(--border-surface);
   box-shadow: var(--shadow-card);
   border-radius: var(--radius-container);
+  color: var(--fg-muted);
+}
+.empty {
+  margin: 0;
+  padding: var(--pad-sheet);
+  font-size: var(--text-sm);
+}
+/* Its own margin (0) would undo the stack's. */
+.stack > * + .empty {
+  margin-top: var(--gap-rows);
 }
 .blankslate {
+  padding: var(--gap-section) var(--gap-rows);
+  text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -32,29 +44,8 @@
   max-width: 100%;
 }
 /* In a sheet already: no card of its own. */
-.blankslate.bare,
-.empty.bare {
+.blankslate.bare {
   border: 0;
   background: none;
   box-shadow: none;
-}
-
-/* ---- Blankslate inline: one line where a sheet would be, in a dashed outline, left-aligned, on
-   the page (not a canvas card). For a section that's empty for now; the centered Blankslate is
-   for a page or a sheet with nothing in it. */
-.blankslate.inline {
-  box-shadow: none;
-  display: block;
-  margin: 0;
-  padding: var(--pad-sheet);
-  border: 1px dashed var(--border-default);
-  border-radius: 0;
-  background: none;
-  text-align: start;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-/* Its own margin (0) would undo the stack's. */
-.stack > * + .blankslate.inline {
-  margin-top: var(--gap-rows);
 }

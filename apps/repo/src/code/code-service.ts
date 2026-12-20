@@ -19,7 +19,7 @@ import {
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
@@ -49,6 +49,7 @@ const notFound = (): never => {
 async function routeCodeService(
   routing: Routing<Env>,
   engine: EnginePort,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const [action = "", rest] = nextPathSegment(routing.path);
@@ -65,10 +66,10 @@ async function routeCodeService(
   const body = parseCodeBody(raw);
   // A head's name that finds nothing goes on as null: RepoDomain says so, to whoever reads the base.
   const [repoId, headRepoId] = await Promise.all([
-    resolve(env, body.repo),
+    resolve(directory, body.repo),
     body.headRepo === undefined
       ? undefined
-      : resolve(env, body.headRepo).then((id) => id ?? null),
+      : resolve(directory, body.headRepo).then((id) => id ?? null),
   ]);
   if (repoId === undefined) return json(missing(anonymous));
   const res = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
@@ -190,8 +191,11 @@ async function surfaceClaim(env: Env, request: Request): Promise<boolean> {
 }
 
 /** The repository's id, if `name` names a ready one (redirects followed): 1 subrequest. */
-async function resolve(env: Env, name: RepoName): Promise<number | undefined> {
-  return (await repoByName(reads(env.directory), name.owner, name.name))?.id;
+async function resolve(
+  directory: Reads,
+  name: RepoName,
+): Promise<number | undefined> {
+  return (await repoByName(directory, name.owner, name.name))?.id;
 }
 
 /** A missing repository, answered as a private one is to whoever asks. */

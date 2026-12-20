@@ -9,6 +9,7 @@ import { actOf, byOf } from "./fixtures/acts.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -41,6 +42,8 @@ import { routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
+import * as PushHooksStartable from "../src/pushhooks/pushhooks-startable.ts";
+import type * as TenantListing from "../src/tenant/listing/listing.ts";
 import * as Inbound from "@githost/lib/inbound";
 import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
 import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
@@ -167,7 +170,7 @@ async function inWorld<T>(
     async (instance: unknown, _state: DurableObjectState) => {
       if (!(instance instanceof RepoDomain))
         throw new Error("not a RepoDomain");
-      const base = instance.initContext();
+      const base = instance.initContext(reads(env.directory));
       if (base === undefined) throw new Error("no repository");
       const roles = new Map<number, Reach.RoleAnswer["role"]>([
         [WRITER, "write"],
@@ -2639,5 +2642,286 @@ describe("assigning an issue to an agent", () => {
         expect(w.assigned).toEqual([]);
       },
     );
+  });
+});
+
+describe("whether a mod's named starts would be refused (githost#476)", () => {
+  const names: Register = (on) => {
+    on("issues.labeled", { start: "octo/fixer" }, function fix() {});
+    on("issues.opened", { start: "octo/helper" }, function help() {});
+    on("issues.closed", { start: "octo/ghost" }, function haunt() {});
+    on("issues.labeled", { start: { assignee: "octo/*" } }, function pick() {});
+  };
+  /** `w`'s access, its home answering as `states` says of each agent, and each call kept in `asked`. */
+  const answering = (
+    w: World,
+    states: ReadonlyMap<number, TenantListing.StartableState>,
+    asked: TenantListing.StartableBody[],
+  ): Repo.ContextAccess => ({
+    ...w.access,
+    context: {
+      ...w.access.context,
+      ports: {
+        ...w.access.context.ports,
+        tenant: {
+          ...w.access.context.ports.tenant,
+          startable: async (_home, body) => {
+            asked.push(body);
+            return {
+              states: body.agents.map((id) =>
+                body.reader === null ? "unseen" : (states.get(id) ?? "unseen"),
+              ),
+            };
+          },
+        },
+      },
+    },
+  });
+  const STATES = new Map<number, TenantListing.StartableState>([
+    [FIXER, "stopped"],
+    [HELPER, "could"],
+  ]);
+
+  it("tells whoever put it in place, in one call to the home, of each start that would be refused", async () => {
+    await inWorld(names, async (w) => {
+      await land(w, names);
+      const asked: TenantListing.StartableBody[] = [];
+      const access = answering(w, STATES, asked);
+      const read = () => ({
+        registration: PushHooksSql.selectRegistration(w.access.context.sql),
+        landing: PushHooksSql.selectLanding(w.access.context.sql)?.act ?? null,
+      });
+      const lines = await PushHooksStartable.landingLines(access, null, read, {
+        id: ADMIN,
+        kind: "user",
+      });
+      expect(lines).toEqual([
+        "register.ts's hook fix won't start octo/fixer now: octo/fixer is stopped, and a mod doesn't lift a stop: whoever may can start it by hand",
+        "register.ts's hook haunt won't start octo/ghost now: you can't start octo/ghost by hand, if there's such an agent, and a mod starts only an agent that whoever put it in place could",
+      ]);
+      // One home, both agents of it at once; the one there's no such agent of isn't asked about.
+      expect(asked).toEqual([
+        {
+          lander: { id: ADMIN, kind: "user" },
+          reader: { id: ADMIN, kind: "user" },
+          agents: [FIXER, HELPER],
+        },
+      ]);
+      // The same bundle as before: nothing landed, nothing said, nothing asked.
+      const again = await PushHooksStartable.landingLines(
+        access,
+        read().registration,
+        read,
+        { id: ADMIN, kind: "user" },
+      );
+      expect(again).toEqual([]);
+      expect(asked).toHaveLength(1);
+    });
+  });
+
+  it("says nothing of an agent to a reader who couldn't start it by hand, and the same of one that isn't", async () => {
+    await inWorld(
+      names,
+      async (w) => {
+        await land(w, names);
+        const asked: TenantListing.StartableBody[] = [];
+        const access = answering(w, new Map(), asked);
+        const shown = async (claims: Repo.ContextAccess["claims"]) => {
+          const response = await routePushHooks(
+            {
+              ...access,
+              iss: claims === undefined ? undefined : "auth",
+              claims,
+            },
+            {
+              env,
+              url: new URL("https://repo/push-hooks"),
+              path: "/push-hooks",
+              request: new Request("https://repo/push-hooks"),
+            },
+          );
+          expect(response.status).toBe(200);
+          return (await response.json<Listing>()).landed?.starts;
+        };
+        const quiet = [
+          { hook: "fix", agent: "octo/fixer", checked: false, problem: null },
+          { hook: "help", agent: "octo/helper", checked: false, problem: null },
+          { hook: "haunt", agent: "octo/ghost", checked: false, problem: null },
+        ];
+        expect(
+          await shown({
+            kind: "user",
+            id: STRANGER,
+            login: "sam",
+            owner: null,
+            chain: [],
+            token: null,
+            grantVersion: null,
+            credential: { kind: "signed-in" },
+            session: null,
+          }),
+        ).toEqual(quiet);
+        expect(await shown(undefined)).toEqual(quiet);
+      },
+      "public",
+    );
+  });
+
+  it("says nothing to a fine-grained token, even of an agent its person could start", async () => {
+    await inWorld(names, async (w) => {
+      await land(w, names);
+      const asked: TenantListing.StartableBody[] = [];
+      const access = answering(w, STATES, asked);
+      const shown = async (token: Repo.ContextAccess["claims"]) =>
+        (
+          await (
+            await routePushHooks(
+              { ...access, iss: "auth", claims: token },
+              {
+                env,
+                url: new URL("https://repo/push-hooks"),
+                path: "/push-hooks",
+                request: new Request("https://repo/push-hooks"),
+              },
+            )
+          ).json<Listing>()
+        ).landed?.starts.find((s) => s.hook === "fix");
+      const ada = {
+        kind: "user" as const,
+        id: ADMIN,
+        login: "ada",
+        owner: null,
+        chain: [],
+        grantVersion: null,
+        session: null,
+      };
+      expect(
+        await shown({
+          ...ada,
+          token: {
+            id: "t1",
+            scopes: { contents: "read" },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+          credential: { kind: "token", id: "t1", expiresAt: null },
+        }),
+      ).toEqual({
+        hook: "fix",
+        agent: "octo/fixer",
+        checked: false,
+        problem: null,
+      });
+      expect(asked.map((b) => b.reader)).toEqual([null]);
+      // Signed in, the same person hears it.
+      const signedIn = await shown({
+        ...ada,
+        token: null,
+        credential: { kind: "signed-in" },
+      });
+      expect(signedIn?.checked).toBe(true);
+      expect(signedIn?.problem).toContain("octo/fixer is stopped");
+    });
+  });
+
+  it("reads the same past the owners it asks about whether there's such an agent or not", async () => {
+    const many: Register = (on) => {
+      on("issues.opened", { start: "ann/a" }, function one() {});
+      on("issues.opened", { start: "bea/b" }, function two() {});
+      on("issues.opened", { start: "cy/c" }, function three() {});
+      on("issues.opened", { start: "dot/real" }, function real() {});
+      on("issues.opened", { start: "dot/madeup" }, function madeup() {});
+    };
+    await inWorld(many, async (w) => {
+      await land(w, many);
+      const known = new Map<string, number>([
+        ["ann", 901],
+        ["bea", 902],
+        ["cy", 903],
+        ["dot", 904],
+        ["ann/a", AGENT_IDS + 11],
+        ["bea/b", AGENT_IDS + 12],
+        ["cy/c", AGENT_IDS + 13],
+        ["dot/real", AGENT_IDS + 14],
+      ]);
+      const looked: string[][] = [];
+      const base = answering(w, new Map(), []);
+      const access: Repo.ContextAccess = {
+        ...base,
+        context: {
+          ...base.context,
+          ports: {
+            ...base.context.ports,
+            directory: {
+              ...base.context.ports.directory,
+              ids: async (logins) => {
+                looked.push([...logins]);
+                return new Map(
+                  logins.flatMap((l) => {
+                    const id = known.get(l);
+                    return id === undefined ? [] : [[l, id] as const];
+                  }),
+                );
+              },
+            },
+          },
+        },
+      };
+      const got = await PushHooksStartable.startsOf(
+        access.context,
+        PushHooksSql.selectRegistration(w.access.context.sql),
+        LANDED.act,
+        { id: ADMIN, kind: "user" },
+      );
+      const real = got.find((s) => s.hook === "real");
+      const madeup = got.find((s) => s.hook === "madeup");
+      expect(real).toEqual({ ...madeup, hook: "real", agent: "dot/real" });
+      expect(madeup).toMatchObject({ checked: false, problem: null });
+      // Neither is even looked up.
+      expect(looked.flat()).not.toContain("dot/real");
+      expect(PushHooksStartable.linesOf(got).at(-1)).toContain(
+        "more than 3 owners",
+      );
+    });
+  });
+
+  it("tells a reader who could start them how they stand now, and who put it in place", async () => {
+    await inWorld(names, async (w) => {
+      await land(w, names, landedBy(WRITER));
+      const access = answering(
+        w,
+        new Map<number, TenantListing.StartableState>([
+          [FIXER, "lander"],
+          [HELPER, "unbudgeted"],
+        ]),
+        [],
+      );
+      const got = await PushHooksStartable.startsOf(
+        access.context,
+        PushHooksSql.selectRegistration(w.access.context.sql),
+        landedBy(WRITER).act,
+        { id: ADMIN, kind: "user" },
+      );
+      expect(got).toEqual([
+        {
+          hook: "fix",
+          agent: "octo/fixer",
+          checked: true,
+          problem:
+            "wren, who put register.ts in place, can't start octo/fixer by hand, and a mod starts only an agent that whoever put it in place could",
+        },
+        {
+          hook: "help",
+          agent: "octo/helper",
+          checked: true,
+          problem:
+            "octo/helper has no budget, and a mod starts only an agent with one",
+        },
+        { hook: "haunt", agent: "octo/ghost", checked: false, problem: null },
+      ]);
+    });
   });
 });

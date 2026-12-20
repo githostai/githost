@@ -72,10 +72,22 @@ A label or a ref names a value. It's never something to press.
 ### One loud button
 
 A view has one `primary` button, for what the view is for. Merge is the only green one. Anything destructive is
-`outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
+`outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address. A page that saves in
+sections, as settings do, gives each section an ordinary Save: no one section is what the page is for, and a list
+gives its rows ordinary buttons too. While something asks in place (a `Confirm`, an edit, a line comment, an agent
+out of budget), its button is the page's one loud act: whatever asks carries `data-awaits`, and button.css draws
+the page's other primary and merge buttons as default ones until it's answered, so no page has to. The UI gate's
+`loudRule` fails a page that shows two loud acts at once: primary, Merge's green and a confirmation's red all count, and
+loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
-what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it".
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
+thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
+and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
+
+Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
+button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
+sessions first", which pushes their work, with Remove still there. The red button stays the act that can't be undone.
 
 Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
 agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
@@ -104,10 +116,16 @@ Plain labels beat clever ones.
 - **"Ready for you" heads a list of things addressed to the reader.** Never "needs you".
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
-- **A button says what it does.** An empty state says what's absent and what would appear.
+- **A button says what it does.**
+- **An empty list says what would be there,** and offers the one act that starts it to somebody who can, there and not at the
+  top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
+  (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
+  says how to start: neither says the other's part again (Watching).
+- **Apostrophes are straight** (`it's`), and quotation marks around somebody's words are curly. `scripts/sources.ts` refuses a
+  curly apostrophe.
 - **A line under a heading is there only if it adds a fact.**
-- **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "builder-7 for ines" says on
-  whose behalf it works.
+- **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on
+  whose behalf it works, when that isn't its owner.
 - **Trouble comes with what's being done about it:** "Main is failing, and web-fixer is on it in #812".
 - **Say no more than is true.** A computer's page says work "may" be left on it, because the computer reports only at the end
   of a session.
@@ -126,15 +144,22 @@ API errors follow the same voice.
 
 ### Names
 
-An agent's login is `owner/name`. Say "builder-1 for ada" where whom it works for follows, and "ada/builder-1" where the name
-stands alone, as in a mention. Leave out "for ada" where it goes without saying, which `ownerObvious` in `lib/format.ts`
-decides. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at its
-hyphen.
+An agent's login is `owner/name`, and it's what identifies the agent: a reader recognizes one agent as one name everywhere
+on a page. Its short name ("builder-1") is used where the page makes the owner unmistakable (ada's own repositories and an
+agent's own pages, or ada or her agents reading), its login ("ada/builder-1") everywhere else. The page decides, never the
+row: `agentNamed` in `lib/format.ts` does it for `Who`, for `AgentName` (a name inside a sentence) and for the transcript,
+so never slice a login by hand. Whom an agent works for is a different fact from its name: "for rhea" follows only when
+it's someone other than the owner its login already names. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at a
+hyphen that happens to fit ("builder-" over "7" reads as two names). It wraps after its "/" first, and inside a part only
+when the part alone is wider than the line. `Who` does this for every name it shows that can wrap, a login written
+without `Who` goes through `Login`, and a file's path through `Path`, which `Login` is built on. Never write the parts'
+spans by hand.
 
 ### Separators
 
-A "·" belongs to the item after it, and is clipped where that item starts a line, so no line starts or ends with one.
-`CommitWho` is the pattern.
+Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
+with one. A `ListRow`'s meta line has it already.
 
 ## Times
 
@@ -222,8 +247,9 @@ What you read and act on sits on sheets (`.sheet`, `Box`), and the page is the g
 
 ### Heads over sheets
 
-A sheet's title stands above it, inset so that its words line up with the sheet's (`styles/components/section-head.css`). A
-band inside a sheet's top holds tabs, filters or a file's name, never a bare title.
+A page's title starts at the page's edge, and speaks for everything under it. A sheet's title stands above it, inset so that
+its words line up with the sheet's (`styles/components/section-head.css`). A band inside a sheet's top holds tabs, filters or a
+file's name, never a bare title.
 
 ### Curvature
 
@@ -271,6 +297,8 @@ color, icon and word, and `StateLabel` draws them.
 
 - **A link in prose** is in the accent color and underlined. A title or a name in a list is in ink and takes the accent on
   hover.
+- **Nothing is only on hover.** A finger can't hover, so a control a hover reveals keeps the reveal inside
+  `@media (hover: hover)` and is shown without one under `(hover: none)`. The UI gate's `touchRule` checks it at 390.
 - **What's selected is quiet:** a neutral fill with ink text.
 - **Roles, kinds and provenance aren't states.** They're neutral `Label`s.
 - **Who someone is isn't a status either.** People's marks are round, agents' square and organizations' a softer square. A
@@ -304,11 +332,17 @@ see:
 
 A page reads one API page of a list, so a longer one says so and offers the rest. `lib/paging.ts` and `/-/ui` have the pieces.
 
-- **The page's subject** (members, runs, repositories): `Pagination` under it, and a count in its head.
+- **The page's subject** (members, runs, repositories): `Pagination` around it, and a count in its head.
+  `Pagination` wraps the list it pages and spaces the pager under it itself, so the room above a pager is the same on
+  every page. Where the list is several sections, as in Notifications, it stands alone in the page's stack.
 - **A list inside a page** (a timeline, a pull request's commits): the first page and the newest stay, and a `MoreRow` stands
   for the middle. It's a link, so it works without JavaScript. Never keep only the oldest, which hides what just happened.
 - **A list whose few rows matter** (checks): the server puts those first.
-- **A menu:** past its first page, `MenuFilter` narrows it on the server.
+- **A picker** (people, labels, milestones): one design everywhere. It lists its first hundred; past eight a field narrows
+  them as you type, and past a hundred, or while a search is in force, the same field searches the server and says how much
+  is shown ("100 of 130 labels. Type to find the rest."). On a page, `MenuFilter` does it with a link-like GET. In a form
+  being filled in (New issue), `SideChoice`'s `search` does it with the form's own Find, so the draft is kept, and what's
+  ticked stays listed even when the search leaves it out. There's no second way, such as a field to type names into.
 - **A count** is the API's total, or a lower bound that says so ("100+"), never the length of one page. Where there's nothing,
   leave the number out.
 

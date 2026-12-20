@@ -2,7 +2,7 @@
 // scripts/backup-statuses.ts):
 //
 //   GET  /api/admin/accounts/:login/statuses?after= → {statuses, next}: every one, oldest first
-//   POST /api/admin/accounts/:login/statuses {statuses} → {restored}
+//   POST /api/admin/accounts/:login/statuses {statuses} → {restored, unfound: {speakers, repositories}}
 //
 // The first is a site administrator's and the instance's backup's (instance-export.ts), the second the
 // instance's own restore's alone (instance-restore.ts). What an
@@ -28,13 +28,15 @@ async function tenantOf(
   { caller, req }: AdminWho,
   login: string,
   purpose: "admin" | typeof INSTANCE_RESTORE,
+  /** What's kept with an agent's owner and not the agent, for the refusal: "statuses". */
+  what = "statuses",
 ) {
   const tenantId = await idOf(call, login);
   if (isAgentId(tenantId))
     throw new HttpError({
       status: 422,
       type: "invalid",
-      message: "an agent's statuses are kept with its owner's",
+      message: "an agent's " + what + " are kept with its owner's",
     });
   return {
     ref: { tenantId },
@@ -95,4 +97,4 @@ async function postAdminStatuses(
   );
 }
 
-export { getAdminStatuses, postAdminStatuses };
+export { getAdminStatuses, postAdminStatuses, tenantOf };

@@ -14,7 +14,7 @@ import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import { linkedRepos } from "@githost/directory/project-reads";
 import { MAX_LOOKUP, reposByIds } from "@githost/directory/read";
 import { requireService, type OpenedClaims } from "@githost/lib/claims";
@@ -34,7 +34,7 @@ import {
   type Table,
 } from "../export/export.ts";
 import { PROJECT_TABLES } from "../export/owner-tables.ts";
-import { portsFromEnv } from "../repo/ports.ts";
+import { directoryPort } from "../repo/ports.ts";
 import * as ProjectsExportSql from "./projects-export-sql.ts";
 import { REPOSITORIES } from "./projects-export-sql.ts";
 import * as ProjectsSql from "./projects-sql.ts";
@@ -50,10 +50,12 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   items: { repo_id: "repo" },
   item_values: {},
   item_states: {},
+  state_log: {},
+  removed_tree: {},
   item_ids: {},
   views: {},
   collaborators: { account_id: "account" },
-  workflows: {},
+  workflows: { by_id: "account" },
   charts: {},
   status_updates: {},
   auto_adds: { repo_id: "repo", by_id: "account" },
@@ -122,6 +124,7 @@ function inOrder(tables: readonly Table[]): Table[] {
  */
 async function start(
   env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   list: readonly Migration[],
 ): Promise<ProjectManifest> {
@@ -133,9 +136,9 @@ async function start(
       type: "not-found",
       message: "Not Found",
     });
-  const linked = await linkedRepos(reads(env.directory), project.id);
+  const linked = await linkedRepos(directory, project.id);
   const owner =
-    (await portsFromEnv(env).directory.logins([project.ownerId])).get(
+    (await directoryPort(env, directory).logins([project.ownerId])).get(
       project.ownerId,
     ) ?? project.ownerLogin;
   const now = Date.now();
@@ -198,6 +201,7 @@ const manifest = (sql: SqlStorage, id: string): ProjectManifest =>
 /** A page of `table` as it was at the snapshot's moment, after row `after`. The directory for a list's names (1). */
 async function page(
   env: Env,
+  directory: Reads,
   sql: SqlStorage,
   id: string,
   table: string,
@@ -216,17 +220,18 @@ async function page(
     const logins =
       ids.length === 0
         ? new Map<number, string>()
-        : await portsFromEnv(env).directory.logins(ids);
+        : await directoryPort(env, directory).logins(ids);
     return {
       columns: t.columns,
       rows: ids.map((n) => [n, logins.get(n) ?? null]),
       next: ids.length === PEOPLE_PAGE ? (ids.at(-1) ?? null) : null,
+      people: [],
     };
   }
   if (table === REPOSITORIES) {
     const rows = ProjectsExportSql.selectRepositories(sql, after, MAX_LOOKUP);
     const named = await reposByIds(
-      reads(env.directory),
+      directory,
       rows.map((r) => r.repoId),
     );
     return {
@@ -241,11 +246,20 @@ async function page(
         ];
       }),
       next: rows.length === MAX_LOOKUP ? (rows.at(-1)?.repoId ?? null) : null,
+      people: [],
     };
   }
   const top = open.tops[table];
   if (top === undefined) return noSuchExport();
-  return ExportSql.selectPage(sql, t, top, after);
+  const { named, ...rows } = ExportSql.selectPage(sql, t, top, after);
+  const logins =
+    named.length === 0
+      ? new Map<number, string>()
+      : await directoryPort(env, directory).logins(named);
+  return {
+    ...rows,
+    people: named.map((n) => [n, logins.get(n) ?? null] as const),
+  };
 }
 
 /** End the snapshot `id`, if it's the one open. */

@@ -2,6 +2,7 @@
 // runs in a fresh world (replay.ts) and answers its status, with the fields it names exactly as the
 // fixture has them. A route joins PORTED with its aspect's body; a fixture that waits on another
 // aspect says why in WAITING.
+import { reads } from "@githost/directory/d1";
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { CLAUDE_FIXTURES } from "../fixtures/claude.ts";
@@ -69,6 +70,7 @@ const PORTED = new Set([
   "POST /service/rate/charge",
   "POST /service/acceptance/agents",
   "POST /service/accounts",
+  "POST /service/accounts/ids-above",
   "POST /agents",
   "POST /agents/restore",
   "GET /agents",
@@ -208,7 +210,10 @@ async function seedLedger(
 ): Promise<void> {
   await runInDurableObject(stubOf("agent"), (instance, state) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     state.storage.transactionSync(() => {
       for (const e of entries) LedgerSql.append(context, Ledger.moneyEntry(e));

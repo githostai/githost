@@ -39,6 +39,7 @@ import * as Machine from "../machine/machine.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import type * as Session from "../session/session.ts";
+import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
@@ -325,6 +326,7 @@ async function appendTranscript(
       { start, length, objectKey },
       final,
       now,
+      scanned?.tail,
     );
     if (dropped > 0) scheduleGone(context);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
@@ -334,8 +336,21 @@ async function appendTranscript(
         { accountId: ref.accountId, id: session },
         oldest,
       );
-    if (scanned !== null)
-      TranscriptSql.upsertTail(context.sql, ref, start + length, scanned.tail);
+    // A runner's turn with nothing heard from its plugin since the session came up: its plugin
+    // couldn't reach githost (#470). The row is read again only when what was read before the
+    // awaits says so, since the plugin may have reported meanwhile.
+    if (
+      length > 0 &&
+      !Machine.onMachine(row.runner) &&
+      row.unheardAt === null &&
+      !SessionOps.heardSinceUp(row)
+    ) {
+      const live = SessionSql.select(context.sql, {
+        accountId: ref.accountId,
+        id: session,
+      });
+      if (live !== undefined) SessionOps.turnUnheard(context, live, now);
+    }
     const t = transcriptOf(context, session);
     if (length > 0) noteRun(context, t);
     return { bytes: t.bytes, final: t.finalAt !== null };

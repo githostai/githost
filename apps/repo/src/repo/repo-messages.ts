@@ -247,6 +247,41 @@ function description(v: unknown): string | null | undefined {
   return d;
 }
 
+/** A repository's topics at most, as GitHub's. */
+const MAX_TOPICS = 20;
+
+/** One topic, as GitHub takes it: lowercase letters, digits and hyphens, starting with a letter or digit, 50 at most. */
+const TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/;
+
+/**
+ * A repository's topics: each lowercased and trimmed, as GitHub stores them, repeats dropped, and a
+ * 422 for one GitHub wouldn't take or past MAX_TOPICS.
+ */
+function topics(v: unknown): readonly string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || !v.every((t) => typeof t === "string"))
+    return contract("topics must be an array of strings");
+  const names = [
+    ...new Set(v.map((t: string) => t.trim().toLowerCase())),
+  ].filter((t) => t !== "");
+  const bad = names.find((t) => !TOPIC.test(t));
+  if (bad !== undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        `topics: "${bad}" isn't a topic. Topics must start with a lowercase letter or number, ` +
+        "consist of 50 characters or less, and can include hyphens.",
+    });
+  if (names.length > MAX_TOPICS)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "topics: at most " + String(MAX_TOPICS),
+    });
+  return names;
+}
+
 /** POST /'s body: the repository's defining fields, and the slot's reservation when a create made one. */
 interface RepoConstruct {
   readonly def: RepoSql.Insert;
@@ -442,6 +477,7 @@ function parseEdit(body: unknown): Repo.Edit {
     name: optStr(body["name"], "name"),
     description: description(body["description"]),
     homepage: nullableStr(body["homepage"], "homepage"),
+    topics: topics(body["topics"]),
     defaultBranch: optStr(body["defaultBranch"], "defaultBranch"),
     visibility,
     settings: parseSettings(body["settings"]),
@@ -458,7 +494,6 @@ function parseTransfer(body: unknown): Repo.Transfer {
     from: int(body["from"], "from"),
     to: int(body["to"], "to"),
     toTenant: int(body["toTenant"], "toTenant"),
-    generation: int(body["generation"], "generation"),
     reason,
   };
 }

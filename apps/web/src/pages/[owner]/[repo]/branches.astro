@@ -13,6 +13,7 @@
  * Delete (1 call). One with an open pull request asks first (`?confirm=delete&branch=`). A deleted
  * branch's tip is kept, to restore below.
  */
+import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
@@ -179,70 +180,71 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   </div>
   )}
   {total === 0 && filter !== "" ? (
-    <p class="blankslate inline">No branch name contains “{filter}”. <a href={branchesPath(name)}>See all branches</a></p>
+    <Blankslate icon="search" level={2} title="No branches match">No branch name contains “{filter}”. <a href={branchesPath(name)}>See all branches</a></Blankslate>
   ) : total === 0 ? (
-    <div class="empty stack"><p>No branches yet. A writer creates the first one by pushing:</p><pre class="cmd"><code>git push {url} HEAD:main</code></pre></div>
+    <Blankslate icon="git-branch" level={2} title="No branches yet">{canWrite ? "Push to make the first one." : "Branches show here once something is pushed."}{canWrite && <pre class="cmd" slot="action"><code>git push {url} HEAD:main</code></pre>}</Blankslate>
   ) : (
     <>
-      <DataTable caption={filter !== "" ? `Branches matching ${filter}, the default first, then the most recently committed` : "Branches, the default first, then the most recently committed"} captionHidden>
-        <thead>
-          <tr>
-            <th scope="col">Branch</th>
-            <th scope="col">Last commit</th>
-            <th scope="col">Against {base ?? "the default"}</th>
-            <th scope="col">Pull request</th>
-            <th scope="col"><span class="sr-only">{canWrite ? "History, compare and delete" : "History and compare"}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {branches.map((b) => (
+      <Pagination label="Branch pages" page={pageNo} last={pages} href={at}>
+        <DataTable caption={filter !== "" ? `Branches matching ${filter}, the default first, then the most recently committed` : "Branches, the default first, then the most recently committed"} captionHidden>
+          <thead>
             <tr>
-              <th scope="row"><span class="name"><a class="ref" href={treePath(name, b.name)} title={`Files on ${refName(b.name)}`}><span class="ref-t">{refName(b.name)}</span></a>{b.default && <Label size="sm">default</Label>}{b.protected && <span title="Merges only by pull request"><Label size="sm">protected</Label></span>}</span></th>
-              <td class="small" data-label="Last commit">
-                <span class="last">
-                  <Oid oid={b.oid} href={commitPath(name, b.oid)} />
-                  <span class="by" title={b.account?.login ?? b.author.name}><Who name={b.account?.login ?? b.author.name} kind={b.account?.type ?? "unknown"} link={false} size={16} truncate /></span>
-                  <span class="muted when"><Time at={b.committedAt} /></span>
-                </span>
-              </td>
-              <td class:list={["nowrap small", { nil: b.default || b.ahead === null || b.behind === null || (b.ahead === 0 && b.behind === 0) }]} data-label={base ? `Against ${base}` : "Against the default"}>
-                {b.default ? (
-                  <span class="sr-only">the default branch</span>
-                ) : b.ahead === null || b.behind === null ? (
-                  <span class="muted"><span aria-hidden="true">—</span><span class="sr-only">no default branch</span></span>
-                ) : b.ahead === 0 && b.behind === 0 ? (
-                  <span class="sr-only">level with {base}</span>
-                ) : (
-                  <span class="ab" title={`${count(b.behind, b.behindCapped ?? b.countsCapped)} behind, ${count(b.ahead, b.aheadCapped ?? b.countsCapped)} ahead of ${base}`}>{b.behind > 0 && `${count(b.behind, b.behindCapped ?? b.countsCapped)} behind`}{b.behind > 0 && b.ahead > 0 && <>{" "}<span class="muted" aria-hidden="true">·</span><span class="sr-only">,</span>{" "}</>}{b.ahead > 0 && `${count(b.ahead, b.aheadCapped ?? b.countsCapped)} ahead`}</span>
-                )}
-              </td>
-              <td class:list={["small", { nil: !b.pull }]} data-label="Pull request">
-                {b.pull ? (
-                  <a class="pr" href={pullPath(name, b.pull.number)} title={b.pull.title}>
-                    <StateLabel state={b.pull.draft ? "draft" : b.pull.state} size="sm" />
-                    <span>#{b.pull.number}<span class="sr-only"> {b.pull.title}</span></span>
-                  </a>
-                ) : <span class="sr-only">no pull request</span>}
-              </td>
-              <td class:list={["actions corner tools", { writes: canWrite }]}>
-                <span class="tools-in">
-                  <Button variant="invisible" size="sm" icon="history" href={commitsPath(name, { ref: b.name })} title="History" aria-label={`History of ${refName(b.name)}`} />
-                  {base && !b.default && <Button variant="invisible" size="sm" icon="git-compare" href={comparePath(name, base, refName(b.name))} title={`Compare with ${base}`} aria-label={`Compare ${refName(b.name)} with ${base}`} />}
-                  {canWrite && !b.default && (b.pull ? (
-                    <Button variant="invisible" size="sm" icon="trash" href={`${here({ confirm: "delete", branch: refName(b.name) })}#delete`} title="Delete" aria-label={`Delete ${refName(b.name)}`} />
-                  ) : (
-                    <form method="post" action={here()} class="br-del">
-                      <input type="hidden" name="branch" value={refName(b.name)} />
-                      <Button type="submit" variant="invisible" size="sm" icon="trash" name="action" value="delete" title="Delete" aria-label={`Delete ${refName(b.name)}`} />
-                    </form>
-                  ))}
-                </span>
-              </td>
+              <th scope="col">Branch</th>
+              <th scope="col">Last commit</th>
+              <th scope="col">Against {base ?? "the default"}</th>
+              <th scope="col">Pull request</th>
+              <th scope="col"><span class="sr-only">{canWrite ? "History, compare and delete" : "History and compare"}</span></th>
             </tr>
-          ))}
-        </tbody>
-      </DataTable>
-      <Pagination label="Branch pages" page={pageNo} last={pages} href={at} />
+          </thead>
+          <tbody>
+            {branches.map((b) => (
+              <tr>
+                <th scope="row"><span class="name"><a class="ref" href={treePath(name, b.name)} title={`Files on ${refName(b.name)}`}><span class="ref-t">{refName(b.name)}</span></a>{b.default && <Label size="sm">default</Label>}{b.protected && <span title="Merges only by pull request"><Label size="sm">protected</Label></span>}</span></th>
+                <td class="small" data-label="Last commit">
+                  <span class="last">
+                    <Oid oid={b.oid} href={commitPath(name, b.oid)} />
+                    <span class="by" title={b.account?.login ?? b.author.name}><Who name={b.account?.login ?? b.author.name} kind={b.account?.type ?? "unknown"} link={false} size={16} truncate /></span>
+                    <span class="muted when"><Time at={b.committedAt} /></span>
+                  </span>
+                </td>
+                <td class:list={["nowrap small", { nil: b.default || b.ahead === null || b.behind === null || (b.ahead === 0 && b.behind === 0) }]} data-label={base ? `Against ${base}` : "Against the default"}>
+                  {b.default ? (
+                    <span class="sr-only">the default branch</span>
+                  ) : b.ahead === null || b.behind === null ? (
+                    <span class="muted"><span aria-hidden="true">—</span><span class="sr-only">no default branch</span></span>
+                  ) : b.ahead === 0 && b.behind === 0 ? (
+                    <span class="sr-only">level with {base}</span>
+                  ) : (
+                    <span class="ab" title={`${count(b.behind, b.behindCapped ?? b.countsCapped)} behind, ${count(b.ahead, b.aheadCapped ?? b.countsCapped)} ahead of ${base}`}>{b.behind > 0 && `${count(b.behind, b.behindCapped ?? b.countsCapped)} behind`}{b.behind > 0 && b.ahead > 0 && <>{" "}<span class="muted" aria-hidden="true">·</span><span class="sr-only">,</span>{" "}</>}{b.ahead > 0 && `${count(b.ahead, b.aheadCapped ?? b.countsCapped)} ahead`}</span>
+                  )}
+                </td>
+                <td class:list={["small", { nil: !b.pull }]} data-label="Pull request">
+                  {b.pull ? (
+                    <a class="pr" href={pullPath(name, b.pull.number)} title={b.pull.title}>
+                      <StateLabel state={b.pull.draft ? "draft" : b.pull.state} size="sm" />
+                      <span>#{b.pull.number}<span class="sr-only"> {b.pull.title}</span></span>
+                    </a>
+                  ) : <span class="sr-only">no pull request</span>}
+                </td>
+                <td class:list={["actions corner tools", { writes: canWrite }]}>
+                  <span class="tools-in">
+                    <Button variant="invisible" size="sm" icon="history" href={commitsPath(name, { ref: b.name })} title="History" aria-label={`History of ${refName(b.name)}`} />
+                    {base && !b.default && <Button variant="invisible" size="sm" icon="git-compare" href={comparePath(name, base, refName(b.name))} title={`Compare with ${base}`} aria-label={`Compare ${refName(b.name)} with ${base}`} />}
+                    {canWrite && !b.default && (b.pull ? (
+                      <Button variant="invisible" size="sm" icon="trash" href={`${here({ confirm: "delete", branch: refName(b.name) })}#delete`} title="Delete" aria-label={`Delete ${refName(b.name)}`} />
+                    ) : (
+                      <form method="post" action={here()} class="br-del">
+                        <input type="hidden" name="branch" value={refName(b.name)} />
+                        <Button type="submit" variant="invisible" size="sm" icon="trash" name="action" value="delete" title="Delete" aria-label={`Delete ${refName(b.name)}`} />
+                      </form>
+                    ))}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      </Pagination>
     </>
   )}
   </div>
@@ -250,50 +252,46 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
     <section class="deleted" aria-labelledby="deleted-h">
       <div class="sec-head"><h2 id="deleted-h">Deleted branches</h2></div>
       <p class="sec-sub">Kept for {RESTORE_WINDOW_DAYS} days after they're deleted; restore one to bring it back as it was.</p>
-      {deletedRows.length === 0 ? (
-        <p class="blankslate inline">No more deleted branches.</p>
-      ) : (
-        <div class="sheet">
-          <ul class="sheet-rows">
-            {deletedRows.map((a) => {
-              const k = keptTip(a.name);
-              return (
-                <li class="item-row">
-                  <span class="disc lg" aria-hidden="true"><Icon name="git-branch" /></span>
-                  <div class="item-main">
-                    <a class="item-title ref-title" href={repoActivityPath(name, a.ref)} title={`Updates to ${refName(a.ref)}`}><span class="ref"><span class="ref-t">{refName(a.ref)}</span></span></a>
-                    <p class="meta-line ink-links dmeta">
-                      <span>Deleted{a.archived_by && <> by <Who name={a.archived_by.login} kind={kindOf(a)} size={16} /></>} <Time at={k?.at ?? Date.parse(a.archived_at)} /></span>
-                      <span>was <Oid oid={a.sha} href={commitPath(name, a.sha)} /></span>
-                      <span>kept until <Time at={Date.parse(a.expires_at)} format="long" /></span>
+      <Pagination label="Deleted branch pages" newest={deletedBefore ? here({ deleted_before: "" }) : undefined} older={deleted.next ? here({ deleted_before: deleted.next }) : undefined}>
+        {deletedRows.length === 0 ? (
+          <p class="empty">No more deleted branches.</p>
+        ) : (
+          <div class="sheet">
+            <ul class="sheet-rows">
+              {deletedRows.map((a) => {
+                const k = keptTip(a.name);
+                return (
+                  <li class="item-row">
+                    <span class="disc lg" aria-hidden="true"><Icon name="git-branch" /></span>
+                    <div class="item-main">
+                      <a class="item-title ref-title" href={repoActivityPath(name, a.ref)} title={`Updates to ${refName(a.ref)}`}><span class="ref"><span class="ref-t">{refName(a.ref)}</span></span></a>
+                      <p class="meta-line facts-line ink-links">
+                        <span>Deleted{a.archived_by && <> by <Who name={a.archived_by.login} kind={kindOf(a)} size={16} /></>} <Time at={k?.at ?? Date.parse(a.archived_at)} /></span>
+                        <span>was <Oid oid={a.sha} href={commitPath(name, a.sha)} /></span>
+                        <span>kept until <Time at={Date.parse(a.expires_at)} format="long" /></span>
+                      </p>
+                    </div>
+                    <p class="item-act">
+                      <Button size="sm" href={`${here({ confirm: "restore", archive: a.name })}#restore`} aria-label={`Restore ${refName(a.ref)}`}>Restore…</Button>
                     </p>
-                  </div>
-                  <p class="item-act">
-                    <Button size="sm" href={`${here({ confirm: "restore", archive: a.name })}#restore`} aria-label={`Restore ${refName(a.ref)}`}>Restore…</Button>
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-      <Pagination label="Deleted branch pages" newest={deletedBefore ? here({ deleted_before: "" }) : undefined} older={deleted.next ? here({ deleted_before: deleted.next }) : undefined} />
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </Pagination>
     </section>
   ) : canWrite && (
     <section class="deleted" aria-labelledby="deleted-h">
       <div class="sec-head"><h2 id="deleted-h">Deleted branches</h2></div>
-      <p class="blankslate inline">No branches deleted in the last {RESTORE_WINDOW_DAYS} days.</p>
+      <p class="empty">No branches deleted in the last {RESTORE_WINDOW_DAYS} days.</p>
     </section>
   )}
 </Layout>
 <style>
   /* Home's section rhythm (.ov-sec): the head, its line, then the sheet, 12px apart. */
   .deleted { margin-block-start: var(--gap-section); display: flex; flex-direction: column; gap: var(--space-parts); }
-  /* The meta line's parts wrap whole; each "·" belongs to the part after it and is clipped where that
-     part starts a line (CommitWho's pattern: clip-path, never overflow, for Safari's baseline). */
-  .dmeta { --dm-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dm-gap); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
-  .dmeta > * { position: relative; }
-  .dmeta > *::before { content: "·"; position: absolute; right: 100%; width: var(--dm-gap); text-align: center; color: var(--fg-subtle); }
   .ref-title { align-self: start; }
   .ab { font-variant-numeric: tabular-nums; }
   /* The tip, its author and age on one line: a long author name ends in an ellipsis, the age stays. */

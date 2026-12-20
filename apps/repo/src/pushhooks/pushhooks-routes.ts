@@ -17,7 +17,8 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     path: "/push-hooks",
     // Anyone who can read the repository, signed out too on a public one, as its workflow runs are.
     accepts: [anonymous, principal, job, service(FRONTS, "collab")],
-    subrequests: 1,
+    // can() 1; where a hook starts a named agent, the directory 1 and each owner's home ≤ 3 (PushHooksStartable).
+    subrequests: 5,
     // A page of 101 runs, 64 schedules, and the registration with who landed it.
     rows: { read: 200, written: 0 },
     summary:

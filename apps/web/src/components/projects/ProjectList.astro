@@ -64,41 +64,41 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
   <slot name="notes" />
   {none ? <slot name="none" /> : (
     <>
-      <ListSheet caption={caption} empty={page.projects.length === 0}>
-        <ListState slot="tabs" label="Project state" items={[
-          { label: "Open", href: listHref(path, searchText(q, { closed: false })), icon: "table", count: page.open, current: !q.closed },
-          { label: "Closed", href: listHref(path, searchText(q, { closed: true })), icon: "check", count: page.closed, current: q.closed },
-        ]} />
-        <Menu slot="filters" label={`Sort: ${sortLabel}`} caret align="end" summaryClass="btn btn-sm btn-invisible" class="pl-sort">
-          <Fragment slot="summary"><Icon name={q.sort.endsWith("asc") ? "sort-asc" : "sort-desc"} />{sortLabel}</Fragment>
-          <p class="menu-head" id={sortId}>Sort by</p>
-          <ul class="menu-list" aria-labelledby={sortId}>
-            {SORTS.map((s) => (
-              <li><a href={listHref(path, searchText(q, { sort: s.value }))} aria-current={s.value === q.sort ? "true" : undefined}><Icon name="check" class="pl-check" />{s.label}</a></li>
-            ))}
-          </ul>
-        </Menu>
-        <Blankslate slot="empty" level={2} icon="table" title={q.words !== "" ? "No projects match this search" : q.closed ? "No closed projects" : "No open projects"}>
-          {searching ? <>Try other words, or <a href={listHref(path, q.closed ? "is:closed" : "is:open")}>clear the search</a>.</> : q.closed ? `None of ${whose} projects is closed.` : `Every one of ${whose} projects is closed.`}
-        </Blankslate>
-        {page.projects.map((p) => {
-          return (
-            <ListRow kind="run" look={{ v: p.closed ? "done" : "success", icon: "table", word: p.closed ? "Closed" : "Open" }} state={p.closed ? "closed" : "open"} href={projectHref(p)} title={p.title} class="pl-row">
-              {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
-              {p.shortDescription !== undefined && p.shortDescription !== "" && <Fragment slot="desc">{p.shortDescription}</Fragment>}
-              <Fragment slot="meta">
-                {p.status !== undefined && <><StatusBadge status={p.status} /><span class="sep" aria-hidden="true">·</span></>}
-                {p.targetDate !== undefined && <><span>Target {dayWords(p.targetDate)}</span><span class="sep" aria-hidden="true">·</span></>}
-                {owners && <><span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span><span class="sep" aria-hidden="true">·</span></>}
-                <span>#{p.number}</span>
-                <span class="sep" aria-hidden="true">·</span>
-                {q.sort.startsWith("created") ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
-              </Fragment>
-            </ListRow>
-          );
-        })}
-      </ListSheet>
-      <Pagination label="Project pages" newest={paging.newest} newer={paging.newer} older={paging.older} />
+      <Pagination label="Project pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+        <ListSheet caption={caption} empty={page.projects.length === 0}>
+          <ListState slot="tabs" label="Project state" items={[
+            { label: "Open", href: listHref(path, searchText(q, { closed: false })), icon: "table", count: page.open, current: !q.closed },
+            { label: "Closed", href: listHref(path, searchText(q, { closed: true })), icon: "check", count: page.closed, current: q.closed },
+          ]} />
+          <Menu slot="filters" label={`Sort: ${sortLabel}`} caret align="end" summaryClass="btn btn-sm btn-invisible" class="pl-sort">
+            <Fragment slot="summary"><Icon name={q.sort.endsWith("asc") ? "sort-asc" : "sort-desc"} />{sortLabel}</Fragment>
+            <p class="menu-head" id={sortId}>Sort by</p>
+            <ul class="menu-list" aria-labelledby={sortId}>
+              {SORTS.map((s) => (
+                <li><a href={listHref(path, searchText(q, { sort: s.value }))} aria-current={s.value === q.sort ? "true" : undefined}><Icon name="check" class="pl-check" />{s.label}</a></li>
+              ))}
+            </ul>
+          </Menu>
+          <Blankslate slot="empty" level={2} icon="table" title={q.words !== "" ? "No projects match this search" : q.closed ? "No closed projects" : "No open projects"}>
+            {searching ? <>Try other words, or <a href={listHref(path, q.closed ? "is:closed" : "is:open")}>clear the search</a>.</> : q.closed ? `None of ${whose} projects is closed.` : `Every one of ${whose} projects is closed.`}
+          </Blankslate>
+          {page.projects.map((p) => {
+            return (
+              <ListRow kind="run" look={{ v: p.closed ? "done" : "success", icon: "table", word: p.closed ? "Closed" : "Open" }} state={p.closed ? "closed" : "open"} href={projectHref(p)} title={p.title} class="pl-row">
+                {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
+                {p.shortDescription !== undefined && p.shortDescription !== "" && <Fragment slot="desc">{p.shortDescription}</Fragment>}
+                <Fragment slot="meta">
+                  {p.status !== undefined && <StatusBadge status={p.status} />}
+                  {p.targetDate !== undefined && <span>Target {dayWords(p.targetDate)}</span>}
+                  {owners && <span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span>}
+                  <span>#{p.number}</span>
+                  {q.sort.startsWith("created") ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
+                </Fragment>
+              </ListRow>
+            );
+          })}
+        </ListSheet>
+      </Pagination>
     </>
   )}
 </div>

@@ -5,7 +5,9 @@
 // threads until slots/settle fires it; an account notice is its own thread at once. Every write is
 // one transaction; nothing here awaits.
 import * as MentionsOps from "../mentions/mentions-ops.ts";
-import { reads } from "@githost/directory/d1";
+import type * as Queue from "@githost/lib/queue";
+import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { messageEnds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -25,6 +27,82 @@ import * as RetentionOps from "../retention/retention-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as ThreadsSql from "./threads-sql.ts";
+
+/**
+ * Threads one turn of marking read reads at most: what the request marks, and each turn of
+ * threads/read after it. Each is its thread and its slot.
+ */
+const READ_PAGE = 50;
+
+/**
+ * Marking read up to a time, past the request's page: a turn at a time until none is left, each as
+ * the request asked it (its time, its repository, and the scope of the credential that asked).
+ */
+interface ReadMessage {
+  readonly type: "threads/read";
+  readonly lastReadAt: number;
+  readonly repoId: number | null;
+  readonly scope: Inbox.Scope | null;
+  /** When it was asked: each thread is read as of then. */
+  readonly at: number;
+}
+
+const readPolicy: Queue.TypePolicy = {
+  kind: "must-not-be-lost",
+  why:
+    "Someone marked everything read: what one request didn't reach would stay unread with nothing to " +
+    "mark it later. Queued because it's a page at a time; it can throw only on a bug.",
+  cost: 0,
+  // A page of READ_PAGE threads and their slots, and the next turn queued: measured, 451 read and
+  // 102 written.
+  rows: { read: 480, written: 110 },
+};
+
+/** `POST /threads/read`: a page now, and the rest a turn at a time. */
+function readUpTo(
+  context: Ctx.Context,
+  body: Inbox.ReadBody,
+  now: number,
+  scope: Inbox.Scope | null,
+): void {
+  context.storage.transactionSync(() =>
+    readPage(context, {
+      type: "threads/read",
+      lastReadAt: body.lastReadAt,
+      repoId: body.repoId,
+      scope,
+      at: now,
+    }),
+  );
+}
+
+/** threads/read: the next page. */
+function readRest(
+  access: Queue.ReceiveAccess<Ctx.Context>,
+  message: ReadMessage,
+): Promise<void> {
+  const context = access.context;
+  context.storage.transactionSync(() => readPage(context, message));
+  return Promise.resolve();
+}
+
+/** One page read, and the next queued when this one was full. Call inside a transaction. */
+function readPage(context: Ctx.Context, m: ReadMessage): void {
+  const keys = ThreadsSql.readUpTo(
+    context.sql,
+    m.lastReadAt,
+    m.repoId,
+    m.at,
+    m.scope,
+    READ_PAGE,
+  );
+  SlotsOps.readSubjects(context, keys, m.at);
+  if (keys.length === READ_PAGE)
+    QueueSql.enqueue(context.sql, m, {
+      priority: PRIORITY_BACKGROUND,
+      scheduled: context.ports.now(),
+    });
+}
 
 /** The most a message may be, in UTF-8 bytes: it's delivered whole. */
 const MAX_TEXT = 16_384;
@@ -76,7 +154,7 @@ function deliverIn(
   // A message has one version and a slot of its own, kept far longer than an event is remembered: one
   // that comes again changes nothing there, so its event isn't written down too.
   if (d.subject.type !== "Message") {
-    if (ThreadsSql.seenHas(sql, d.event)) return;
+    if (ThreadsSql.seenHas(sql, d.event, t)) return;
     ThreadsSql.seenAdd(sql, d.event, t);
   }
   RetentionOps.arm(context, t);
@@ -192,10 +270,7 @@ type Reachable = { readonly home: number };
  * there's no such account (404): an organization, or a revoked agent. The directory says so (1).
  */
 async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
-  const ends = await messageEnds(
-    reads(context.env.directory),
-    context.entity.accountId,
-  );
+  const ends = await messageEnds(context.directory, context.entity.accountId);
   if (ends === undefined) return noOne();
   return { home: ends.root };
 }
@@ -342,7 +417,7 @@ function readKeys(
   });
 }
 
-export type { Reachable };
+export type { Reachable, ReadMessage };
 export {
   MAX_TEXT,
   noOne,
@@ -353,5 +428,8 @@ export {
   requireMessageable,
   readBodyOf,
   readKeys,
+  readPolicy,
+  readRest,
+  readUpTo,
   subjectKeysOf,
 };

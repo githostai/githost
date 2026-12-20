@@ -952,6 +952,13 @@ async function fakeAuth(
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
   )
     return await fakeIdentityRestore(s);
+  if (s.method === "POST" && s.path === "/service/accounts/ids-above") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "create",
+    });
+    return isAnswer(opened) ? opened : { status: 204, body: null };
+  }
   if (s.method === "POST" && s.path === "/service/accounts") {
     const opened = await claimsOr(s, "auth", {
       iss: ["api"],
@@ -1034,37 +1041,52 @@ function fakePitr(s: Sent): Answer | undefined {
   };
 }
 
-/** An administrator's reads of an account: mona (101) and her agent scout. */
+/** An administrator's reads of an account: mona (101), her agent scout, and octo-org (3). */
 function fakeAdminAccount(s: Sent): Answer | undefined {
   const id = Number(s.name.replace(/^\D+/, ""));
   const agent = id === SCOUT_ID;
-  const account: Account.Val = agent
-    ? {
-        accountId: id,
-        login: "mona/scout",
-        type: "Bot",
-        ownerId: 101,
-        name: "Scout",
-        bio: "",
-        siteAdmin: false,
-        createdAt: 5,
-        revokedAt: null,
-        retiredAt: null,
-        placeholder: false,
-      }
-    : {
-        accountId: 101,
-        login: "mona",
-        type: "User",
-        ownerId: null,
-        name: "Mona",
-        bio: "octo",
-        siteAdmin: true,
-        createdAt: 1,
-        revokedAt: null,
-        retiredAt: null,
-        placeholder: false,
-      };
+  const account: Account.Val =
+    id === 3
+      ? {
+          accountId: 3,
+          login: "octo-org",
+          type: "Organization",
+          ownerId: null,
+          name: "",
+          bio: "",
+          siteAdmin: false,
+          createdAt: 2,
+          revokedAt: null,
+          retiredAt: null,
+          placeholder: false,
+        }
+      : agent
+        ? {
+            accountId: id,
+            login: "mona/scout",
+            type: "Bot",
+            ownerId: 101,
+            name: "Scout",
+            bio: "",
+            siteAdmin: false,
+            createdAt: 5,
+            revokedAt: null,
+            retiredAt: null,
+            placeholder: false,
+          }
+        : {
+            accountId: 101,
+            login: "mona",
+            type: "User",
+            ownerId: null,
+            name: "Mona",
+            bio: "octo",
+            siteAdmin: true,
+            createdAt: 1,
+            revokedAt: null,
+            retiredAt: null,
+            placeholder: false,
+          };
   // GET /whoami: the account as GET / gives it, and an agent's current session (s-1).
   if (s.method === "GET" && s.path === "/whoami")
     return {
@@ -1966,6 +1988,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       archived: false,
       createdAt: 1,
       description: "The pin",
+      topics: [],
       defaultBranch: "main",
       parentId: null,
       updatedAt: 2,
@@ -2099,6 +2122,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
           columns: ["name"],
           rows: [["main"]],
           next: null,
+          people: [],
         } satisfies Awaited<ReturnType<typeof ExportClient.page>>,
       };
     if (/\/objects(\?|$)/.test(s.path))
@@ -3037,6 +3061,7 @@ const REPO_VIEW: Repo.View = {
     visibility: "public",
     version: "v7",
     description: null,
+    topics: [],
     homepage: null,
     defaultBranch: "main",
     state: "live",
@@ -3135,6 +3160,7 @@ const PLACES_STATE: Places.State = {
 };
 /** What someone set at an account's home, as its Tenant answers a backup. */
 export const SETTINGS = {
+  base: null,
   issueTypes: null,
   limits: { jobs: 40, sessions: null, machineMicros: null },
 };
@@ -4980,6 +5006,7 @@ function accountRow(
     revoked: 0,
     retired_at: null,
     login_v: 0,
+    former_ids: null,
   };
 }
 
@@ -4997,6 +5024,7 @@ function agentRow(
     revoked: 0,
     created_at: 1,
     placeholder: 0,
+    former_ids: null,
   };
 }
 

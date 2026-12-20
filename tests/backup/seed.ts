@@ -66,6 +66,8 @@ export interface SeedPrincipal {
   owner?: string;
   oldToken?: string;
   revoked?: boolean | undefined;
+  /** Not on the instance read: the acceptance interface's own, which a restore leaves out. */
+  absent?: boolean | undefined;
   fineGrained?: { id: number; token: string; name: string } | undefined;
 }
 
@@ -466,15 +468,15 @@ export async function seed({
     )
   ).find((t) => t.name === "Spike");
   await api("DELETE", `${TYPES}/${String(spike?.id)}`, undefined, hal.token);
-  await api("PUT", "/api/v3/admin/accounts/uporg/places", {
+  await api("PUT", "/api/admin/accounts/uporg/places", {
     jobs: 30,
     sessions: 25,
   });
-  await api("PUT", "/api/v3/admin/accounts/uporg/machines", { limit_usd: 40 });
+  await api("PUT", "/api/admin/accounts/uporg/machines", { limit_usd: 40 });
   // A cap is an administrator's in their own session, never on a token.
   await api(
     "PUT",
-    "/api/v3/admin/accounts/uporg/caps",
+    "/api/admin/accounts/uporg/caps",
     { repositories: 1_200, agents: 600, reason: "a program of agents" },
     adminSession,
   );

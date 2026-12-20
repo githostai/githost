@@ -32,6 +32,7 @@ import {
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { waitingIn } from "./fixtures/queue.ts";
+import { writePacksByHand } from "./fixtures/packs.ts";
 
 const MAIN = "a".repeat(40);
 const BLOB = "1".repeat(40);
@@ -319,7 +320,8 @@ describe("POST /objects", () => {
         PacksSql.select(sql).find((p) => p.key === "r1001/hidden.pack")
           ?.stray ?? [];
       const clear = () =>
-        sql.exec(
+        writePacksByHand(
+          sql,
           "UPDATE packs SET stray = NULL WHERE key = 'r1001/hidden.pack'",
         );
       w.reached.add(STRANGER);
@@ -628,7 +630,7 @@ describe("POST /objects", () => {
       w.during = () => {
         w.during = () => {};
         PacksSql.addRewritten(sql, "r1001/0.pack");
-        sql.exec("UPDATE packs SET key = 'r1001/1.pack'");
+        writePacksByHand(sql, "UPDATE packs SET key = 'r1001/1.pack'");
       };
       const { oid } = await make(w, blob);
       return {

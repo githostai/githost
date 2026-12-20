@@ -138,7 +138,7 @@ export function startedWords(
       ? `Started. ${agent} starts on githost in a minute or so.`
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
   if (r.overflowed !== null)
-    return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} begins a new conversation there, with its goal and role, in a few seconds.`;
+    return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
   if (r.waits === "offline")
     return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
   if (r.waits === "full")
@@ -186,13 +186,13 @@ export async function startPost(
     });
   if (to.left !== null && amount < centsUp(to.left) - 1e-6)
     return refuse({
-      why: `${to.agent} has ${amountWords(centsUp(to.left))} of its budget left, so the most it may spend can’t be less here.`,
+      why: `${to.agent} has ${amountWords(centsUp(to.left))} of its budget left, so the most it may spend can't be less here.`,
       at: "amount",
     });
   const goal: Goal | null | undefined = parseGoal(values.goal);
   if (goal === undefined)
     return refuse({
-      why: "An issue is owner/repo#12, with words after it if you like; or say what it’s for in words, up to 2,000 characters.",
+      why: "An issue is owner/repo#12, with words after it if you like; or say what it's for in words, up to 2,000 characters.",
       at: "goal",
     });
   const runsOn = postedRunsOn(form);
@@ -216,14 +216,14 @@ export async function startPost(
         : ((await rolesIn(s, program)) ??
           rolesUnread(
             program,
-            `There’s no repository ${program} you can read.`,
+            `There's no repository ${program} you can read.`,
           ));
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
   const didnt = (e: HttpError): StartOutcome =>
     refuse({
-      why: `${to.agent} didn’t start: ${e.message.replace(/\.$/, "")}.`,
+      why: `${to.agent} didn't start: ${e.message.replace(/\.$/, "")}.`,
       at: "form",
     });
   try {
@@ -240,7 +240,7 @@ export async function startPost(
       field("choose") !== "" && (await choosePlace(s, to.agent, choice));
     if (!kept && choice.place !== "githost" && choice.runner === null)
       return refuse({
-        why: `Only ${to.agent}’s owner can leave open which place it runs. Choose one computer, or githost.`,
+        why: `Only ${to.agent}'s owner can leave open which place it runs. Choose one computer, or githost.`,
         at: "form",
       });
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or

@@ -152,7 +152,7 @@ async function copyOf(id: number, then?: () => Promise<void>): Promise<Copy> {
       after = page.next;
     }
     expect([t.name, rows.length]).toEqual([t.name, t.rows]);
-    tables[t.name] = { columns: t.columns, rows, next: null };
+    tables[t.name] = { columns: t.columns, rows, next: null, people: [] };
   }
   await ok(P, token, "DELETE", `/export/${manifest.id}`);
   return { manifest, tables };
@@ -696,7 +696,13 @@ describe("a Project's backup", () => {
     const P = projectOf(id);
     const page = { columns: ["id", "login"], rows: [[OWNER, "b5801"]] };
     const people = `/restore/${restore}/tables/people`;
-    await ok(P, token, "POST", people, page);
+    // One more by a login nobody here has: left out, and said, so the restore can tell its operator (#475).
+    expect(
+      await ok(P, token, "POST", people, {
+        ...page,
+        rows: [...page.rows, [990_001, "nobody-here"]],
+      }),
+    ).toEqual({ staged: 1, unfound: 1 });
     // Its first call makes the tables, and puts no row in yet.
     expect(
       await ok(P, token, "POST", `/restore/${restore}/commit`),
@@ -837,6 +843,11 @@ describe("a Project's backup", () => {
     if (values === undefined) throw new Error("no item values in the copy");
     const kindAt = values.columns.indexOf("kind");
     const single = values.rows.filter((r) => r[kindAt] !== "options");
+    // Nor the burn-up's log (projects/26): no tables of it, and no change with a place in it.
+    const states = copy.tables["item_states"];
+    if (states === undefined) throw new Error("no item states in the copy");
+    const unlogged = states.columns.filter((c) => c !== "logged");
+    const { state_log: _log, removed_tree: _tree, ...before } = copy.tables;
     const old: Copy = {
       manifest: {
         ...copy.manifest,
@@ -844,17 +855,28 @@ describe("a Project's backup", () => {
         migrations: copy.manifest.migrations.filter(
           (m) => !/^projects\/(\d+)$/.test(m) || Number(m.split("/")[1]) < 24,
         ),
-        tables: copy.manifest.tables.map((t) =>
-          t.name === "charts"
-            ? { ...t, columns: kept, rows: 1 }
-            : t.name === "item_values"
-              ? { ...t, rows: single.length }
-              : t,
-        ),
+        tables: copy.manifest.tables
+          .filter((t) => t.name !== "state_log" && t.name !== "removed_tree")
+          .map((t) =>
+            t.name === "charts"
+              ? { ...t, columns: kept, rows: 1 }
+              : t.name === "item_values"
+                ? { ...t, rows: single.length }
+                : t.name === "item_states"
+                  ? { ...t, columns: unlogged }
+                  : t,
+          ),
       },
       tables: {
-        ...copy.tables,
+        ...before,
         item_values: { ...values, rows: single },
+        item_states: {
+          ...states,
+          columns: unlogged,
+          rows: states.rows.map((r) =>
+            r.filter((_, i) => unlogged.includes(states.columns[i] ?? "")),
+          ),
+        },
         charts: {
           columns: kept,
           rows: charts.rows
@@ -863,6 +885,7 @@ describe("a Project's backup", () => {
               r.filter((_, i) => kept.includes(charts.columns[i] ?? "")),
             ),
           next: null,
+          people: [],
         },
       },
     };

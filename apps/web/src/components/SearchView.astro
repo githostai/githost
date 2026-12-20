@@ -7,6 +7,7 @@
  *
  * @example <SearchView kinds={KINDS} type="code" q={q} action={here} result={{ code }} … />
  */
+import Topics from "./repo/Topics.astro";
 import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
@@ -130,174 +131,176 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
     <slot name="scope" />
   </form>
 
-  <section class="sr-sheet" aria-labelledby="results-h">
-    <div class="sr-head">
-      <ListState label="Search type" items={kinds.map((k) => ({ label: k.label, href: tabHref(k.key), icon: k.icon, current: k.key === K.key }))} />
-      {result && (
-        <div class="sr-count">
-          {cursor !== undefined ? (
-            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? (cursor.older !== undefined ? "None found yet" : "No results") : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
-          ) : (
-            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": total === 0 }}>{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
+  {/* A cursor pages ranked results forward (Previous, Next) and the rest newest first; a count of
+     results pages by number. */}
+  <Pagination label="Result pages"
+    previous={result !== null && cursor !== undefined && ranked !== undefined ? cursor.newest : undefined}
+    following={result !== null && cursor !== undefined && ranked !== undefined ? cursor.older : undefined}
+    newest={result !== null && cursor !== undefined && ranked === undefined ? cursor.newest : undefined}
+    older={result !== null && cursor !== undefined && ranked === undefined ? cursor.older : undefined}
+    page={result !== null && cursor === undefined ? pageNo : undefined} last={lastPage} href={pageHref}>
+    <section class="sr-sheet" aria-labelledby="results-h">
+      <div class="sr-head">
+        <ListState label="Search type" items={kinds.map((k) => ({ label: k.label, href: tabHref(k.key), icon: k.icon, current: k.key === K.key }))} />
+        {result && (
+          <div class="sr-count">
+            {cursor !== undefined ? (
+              <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? (cursor.older !== undefined ? "None found yet" : "No results") : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
+            ) : (
+              <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": total === 0 }}>{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
+            )}
+            {cursor === undefined && lastPage > 1 && <span class="sr-page">page {pageNo} of {lastPage}</span>}
+          </div>
+        )}
+        {!result && <h2 id="results-h" class="sr-only">Results</h2>}
+      </div>
+
+      {(error || waiting.length > 0 || (result?.incomplete_results && waiting.length === 0)) && (
+        <div class="sr-notes">
+          {error && <Flash variant="danger" title="Can't search that." live>{errorWords(error)}</Flash>}
+          {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
+          {waiting.length > 0 && pages === null && (
+            <Flash variant="attention" title="Still being indexed.">
+              The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
+            </Flash>
           )}
-          {cursor === undefined && lastPage > 1 && <span class="sr-page">page {pageNo} of {lastPage}</span>}
+          {result?.incomplete_results && waiting.length === 0 && (
+            <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
+          )}
         </div>
       )}
-      {!result && <h2 id="results-h" class="sr-only">Results</h2>}
-    </div>
 
-    {(error || waiting.length > 0 || (result?.incomplete_results && waiting.length === 0)) && (
-      <div class="sr-notes">
-        {error && <Flash variant="danger" title="Can't search that." live>{errorWords(error)}</Flash>}
-        {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
-        {waiting.length > 0 && pages === null && (
-          <Flash variant="attention" title="Still being indexed.">
-            The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
-          </Flash>
-        )}
-        {result?.incomplete_results && waiting.length === 0 && (
-          <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
-        )}
-      </div>
-    )}
+      {scopeHint && (
+        <p class="sr-line" role="status">
+          {scopeHint}
+          {scopeLinks.length > 0 && <> Search {scopeLinks.map((l, i) => <>{i > 0 && (i === scopeLinks.length - 1 ? " or " : ", ")}<a href={l.href}>{l.label}</a></>)}.</>}
+        </p>
+      )}
+      <slot name="lines" />
 
-    {scopeHint && (
-      <p class="sr-line" role="status">
-        {scopeHint}
-        {scopeLinks.length > 0 && <> Search {scopeLinks.map((l, i) => <>{i > 0 && (i === scopeLinks.length - 1 ? " or " : ", ")}<a href={l.href}>{l.label}</a></>)}.</>}
-      </p>
-    )}
-    <slot name="lines" />
+      {(!q || unavailable) && !error && !result && (
+        <div class="sr-start">
+          <Icon name="search" size={24} />
+          <p class="sr-start-h">{start.title}</p>
+          <p class="sr-start-t">{start.text}</p>
+          <slot name="start" />
+        </div>
+      )}
 
-    {(!q || unavailable) && !error && !result && (
-      <div class="sr-start">
-        <Icon name="search" size={24} />
-        <p class="sr-start-h">{start.title}</p>
-        <p class="sr-start-t">{start.text}</p>
-        <slot name="start" />
-      </div>
-    )}
+      {result && result.items.length === 0 && (
+        <div class="sr-start">
+          <Icon name="search" size={24} />
+          <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
+          <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
+        </div>
+      )}
 
-    {result && result.items.length === 0 && (
-      <div class="sr-start">
-        <Icon name="search" size={24} />
-        <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
-        <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
-      </div>
-    )}
+      {result && result.items.length > 0 && code && (
+        <ol class="sr-files" aria-labelledby="results-h">
+          {code.items.map((it, n) => {
+            const where = many ? `${it.repository.full_name}/${it.path}` : it.path;
+            const dup = code!.items.slice(0, n).some((x) => x.repository.full_name === it.repository.full_name && x.path === it.path);
+            return (
+              <li class="sr-file">
+                <p class="sr-file-h">
+                  <Icon name="file" />
+                  {showRepo(it.repository) && <><a class="sr-repo" href={repoPath(repoOf(it.repository))}>{it.repository.name}</a><span class="sr-sep" aria-hidden="true">/</span></>}
+                  <a class="sr-path" href={blobPath(repoOf(it.repository), refOf(it.url), it.path)}>{it.path}</a>
+                  {it.language && <span class="sr-lang">{it.language}</span>}
+                </p>
+                {it.text_matches && it.text_matches.length > 0 && (
+                  <div class="sr-code" tabindex="0" role="region" aria-label={`Matches in ${where}${dup ? ` (${n + 1})` : ""}`}>
+                    <table class="code">
+                      <tbody>
+                        {it.text_matches.map((m) => (
+                          <tr>
+                            <td class="ln">{m.line ?? ""}</td>
+                            <td>{pieces(m.fragment, m.matches).map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
-    {result && result.items.length > 0 && code && (
-      <ol class="sr-files" aria-labelledby="results-h">
-        {code.items.map((it, n) => {
-          const where = many ? `${it.repository.full_name}/${it.path}` : it.path;
-          const dup = code!.items.slice(0, n).some((x) => x.repository.full_name === it.repository.full_name && x.path === it.path);
-          return (
-            <li class="sr-file">
-              <p class="sr-file-h">
-                <Icon name="file" />
-                {showRepo(it.repository) && <><a class="sr-repo" href={repoPath(repoOf(it.repository))}>{it.repository.name}</a><span class="sr-sep" aria-hidden="true">/</span></>}
-                <a class="sr-path" href={blobPath(repoOf(it.repository), refOf(it.url), it.path)}>{it.path}</a>
-                {it.language && <span class="sr-lang">{it.language}</span>}
-              </p>
-              {it.text_matches && it.text_matches.length > 0 && (
-                <div class="sr-code" tabindex="0" role="region" aria-label={`Matches in ${where}${dup ? ` (${n + 1})` : ""}`}>
-                  <table class="code">
-                    <tbody>
-                      {it.text_matches.map((m) => (
-                        <tr>
-                          <td class="ln">{m.line ?? ""}</td>
-                          <td>{pieces(m.fragment, m.matches).map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    )}
-
-    {result && result.items.length > 0 && repos && (
-      <ol class="sr-rows" aria-labelledby="results-h">
-        {repos.items.map((r) => (
-          <li class="sr-hit">
-            <span class="sr-icon"><Icon name="repo" /></span>
-            <div class="sr-body">
-              <h3 class="sr-title"><a href={repoPath(repoOf(r))}>{r.full_name}</a>{r.private && <> <Label size="sm">Private</Label></>}</h3>
-              {r.description && <p class="sr-desc">{r.description}</p>}
-              <p class="sr-meta">
-                {r.default_branch ? <span>default <Ref name={r.default_branch} /></span> : <span>Nothing pushed yet</span>}
-                {ms(r.pushed_at) !== null && <span class="sr-dot">pushed <Time at={ms(r.pushed_at)!} /></span>}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    )}
-
-    {result && result.items.length > 0 && commits && (
-      <ol class="sr-rows" aria-labelledby="results-h">
-        {commits.items.map((c) => {
-          const [subject, ...rest] = c.commit.message.trim().split("\n");
-          const body = rest.join("\n").trim();
-          return (
+      {result && result.items.length > 0 && repos && (
+        <ol class="sr-rows" aria-labelledby="results-h">
+          {repos.items.map((r) => (
             <li class="sr-hit">
-              <span class="sr-icon"><Icon name="git-commit" /></span>
+              <span class="sr-icon"><Icon name="repo" /></span>
               <div class="sr-body">
-                <h3 class="sr-title"><a href={commitPath(repoOf(c.repository), c.sha)}>{subject}</a>{c.parents.length > 1 && <> <Label size="sm">merge</Label></>}</h3>
-                {body && <p class="sr-desc sr-clamp">{body}</p>}
-                <p class="sr-meta">
-                  {showRepo(c.repository) && <a href={repoPath(repoOf(c.repository))}>{c.repository.full_name}</a>}
-                  <span class:list={[{ "sr-dot": showRepo(c.repository) }]}>{c.commit.author.name} committed <Time at={Date.parse(c.commit.committer.date)} /></span>
+                <h3 class="sr-title"><a href={repoPath(repoOf(r))}>{r.full_name}</a>{r.private && <> <Label size="sm">Private</Label></>}</h3>
+                {r.description && <p class="sr-desc">{r.description}</p>}
+                <Topics topics={r.topics} label={`${r.full_name}'s topics`} />
+                <p class="facts-line sr-meta">
+                  {r.default_branch ? <span>default <Ref name={r.default_branch} /></span> : <span>Nothing pushed yet</span>}
+                  {ms(r.pushed_at) !== null && <span>pushed <Time at={ms(r.pushed_at)!} /></span>}
                 </p>
               </div>
-              <span class="sr-side"><Oid oid={c.sha} href={commitPath(repoOf(c.repository), c.sha)} /></span>
             </li>
-          );
-        })}
-      </ol>
-    )}
+          ))}
+        </ol>
+      )}
 
-    {result && result.items.length > 0 && pages && within && (
-      <ol class="sr-rows" aria-labelledby="results-h">
-        {pages.items.map((p) => (
-          <li class="sr-hit">
-            <span class="sr-icon"><Icon name="pages" /></span>
-            <div class="sr-body">
-              <h3 class="sr-title"><a href={wikiPath(within, p.name)}>{p.title}</a>{p.folder !== undefined && <span class="sr-folder">{p.folder}</span>}</h3>
-              {p.passages.map((line) => <p class="sr-desc">{line.map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</p>)}
-            </div>
-          </li>
-        ))}
-      </ol>
-    )}
+      {result && result.items.length > 0 && commits && (
+        <ol class="sr-rows" aria-labelledby="results-h">
+          {commits.items.map((c) => {
+            const [subject, ...rest] = c.commit.message.trim().split("\n");
+            const body = rest.join("\n").trim();
+            return (
+              <li class="sr-hit">
+                <span class="sr-icon"><Icon name="git-commit" /></span>
+                <div class="sr-body">
+                  <h3 class="sr-title"><a href={commitPath(repoOf(c.repository), c.sha)}>{subject}</a>{c.parents.length > 1 && <> <Label size="sm">merge</Label></>}</h3>
+                  {body && <p class="sr-desc sr-clamp">{body}</p>}
+                  <p class="facts-line sr-meta">
+                    {showRepo(c.repository) && <a href={repoPath(repoOf(c.repository))}>{c.repository.full_name}</a>}
+                    <span>{c.commit.author.name} committed <Time at={Date.parse(c.commit.committer.date)} /></span>
+                  </p>
+                </div>
+                <span class="sr-side"><Oid oid={c.sha} href={commitPath(repoOf(c.repository), c.sha)} /></span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
-    {result && result.items.length > 0 && issues && (
-      <ul class="sr-list" aria-labelledby="results-h">
-        {issues.items.map((i) => {
-          const pr = !!i.pull_request;
-          const href = pr ? pullPath(repoOf(i.repository), i.number) : issuePath(repoOf(i.repository), i.number);
-          return (
-            <ListRow kind={pr ? "pull" : "issue"} state={i.state === "open" ? "open" : "closed"} reason={i.state_reason} merged={!!i.pull_request?.merged_at} draft={!!i.draft} href={href} title={i.title}>
-              <Fragment slot="labels">{i.labels.map((l) => <Label size="sm">{l.name}</Label>)}</Fragment>
-              <Fragment slot="meta">{showRepo(i.repository) && <><a href={repoPath(repoOf(i.repository))}>{i.repository.full_name}</a><span class="sep" aria-hidden="true">·</span></>}<span>#{i.number}</span><span class="sep" aria-hidden="true">·</span><span>{pr ? "pull request" : "issue"}</span>{i.user && <><span class="sep" aria-hidden="true">·</span><Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} /></>}<span class="sep" aria-hidden="true">·</span><span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
-              {i.comments > 0 && <span slot="side" class="sr-comments"><Icon name="comment" size={16} />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></span>}
-            </ListRow>
-          );
-        })}
-      </ul>
-    )}
-  </section>
+      {result && result.items.length > 0 && pages && within && (
+        <ol class="sr-rows" aria-labelledby="results-h">
+          {pages.items.map((p) => (
+            <li class="sr-hit">
+              <span class="sr-icon"><Icon name="pages" /></span>
+              <div class="sr-body">
+                <h3 class="sr-title"><a href={wikiPath(within, p.name)}>{p.title}</a>{p.folder !== undefined && <span class="sr-folder">{p.folder}</span>}</h3>
+                {p.passages.map((line) => <p class="sr-desc">{line.map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</p>)}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
 
-  {result && cursor !== undefined && (ranked !== undefined ? <Pagination label="Result pages" previous={cursor.newest} following={cursor.older} /> : <Pagination label="Result pages" newest={cursor.newest} older={cursor.older} />)}
-  {result && cursor === undefined && lastPage > 1 && (
-    <nav class="pager" aria-label="Result pages">
-      <Button href={pageNo > 1 ? pageHref(pageNo - 1) : undefined} disabled={pageNo <= 1}>Previous</Button>
-      <Button href={pageNo < lastPage ? pageHref(pageNo + 1) : undefined} disabled={pageNo >= lastPage}>Next</Button>
-    </nav>
-  )}
+      {result && result.items.length > 0 && issues && (
+        <ul class="sr-list" aria-labelledby="results-h">
+          {issues.items.map((i) => {
+            const pr = !!i.pull_request;
+            const href = pr ? pullPath(repoOf(i.repository), i.number) : issuePath(repoOf(i.repository), i.number);
+            return (
+              <ListRow kind={pr ? "pull" : "issue"} state={i.state === "open" ? "open" : "closed"} reason={i.state_reason} merged={!!i.pull_request?.merged_at} draft={!!i.draft} href={href} title={i.title}>
+                <Fragment slot="labels">{i.labels.map((l) => <Label size="sm">{l.name}</Label>)}</Fragment>
+                <Fragment slot="meta">{showRepo(i.repository) && <a href={repoPath(repoOf(i.repository))}>{i.repository.full_name}</a>}<span>#{i.number}</span><span>{pr ? "pull request" : "issue"}</span>{i.user && <Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} />}<span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
+                {i.comments > 0 && <span slot="side" class="sr-comments"><Icon name="comment" size={16} />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></span>}
+              </ListRow>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  </Pagination>
 </div>
 <style>
   :global(.sr-line) {
@@ -367,12 +370,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   .sr-folder { font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-desc { font-size: var(--text-sm); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
   .sr-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-  /* Each "·" sits in the gap before its item (CommitWho's way), clipped where the item starts a line. */
-  .sr-meta { --dot-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dot-gap); clip-path: inset(-3px); min-height: 24px; font-size: var(--text-meta); color: var(--fg-muted); } /* spacing: the separator's own measure, shared with its dot */
+  .sr-meta { min-height: 24px; font-size: var(--text-meta); color: var(--fg-muted); }
   .sr-meta a { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); line-height: 24px; }
   .sr-meta a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
-  .sr-dot { position: relative; }
-  .sr-dot::before { content: "·"; position: absolute; right: 100%; width: var(--dot-gap); text-align: center; color: var(--fg-subtle); }
   .sr-side { padding-top: 3px; } /* spacing: sets it on the line beside it by eye */
   /* Issues and pull requests: the lists' own rows (ListRow), state disc, title, meta. */
   .sr-list { display: grid; grid-template-columns: calc(2rem + var(--card-pad)) minmax(0, 1fr) minmax(0, max-content) max-content; padding-right: var(--pad-inline); }
@@ -386,7 +386,6 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
     .sr-hit { grid-template-columns: 1.25rem minmax(0, 1fr); }
     .sr-side { grid-column: 2; padding-top: 0; }
   }
-  .pager { display: flex; justify-content: space-between; gap: var(--space-inline); }
   /* A match is a fill, never an outline: an outline on a code line's tight inline box cuts through
      the letters. No padding either, so the code's columns stay put. */
   mark { background: color-mix(in oklab, var(--fg-attention) 24%, transparent); color: inherit; border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */

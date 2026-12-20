@@ -6,6 +6,7 @@
  *
  * @example <AgentToStrangers agent={a} name="Scout" bio="" work={work} />
  */
+import Login from "../Login.astro";
 import type { DirectoryAgent } from "@githost/directory/read";
 import type { ToStrangers } from "../../lib/account/agent-to-strangers";
 import { profilePath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
@@ -40,7 +41,7 @@ const WORDS = 240;
     <IdentityMark name={a.login} kind="agent" size={48} />
     <div class="as-names">
       <h1>{name ?? a.name}{a.retiredAt !== undefined ? <> <Label>Retired</Label></> : a.revoked && <> <Label variant="danger">Revoked</Label></>}</h1>
-      <p class="as-login mono">{a.login}</p>
+      <p class="as-login mono"><Login name={a.login} /></p>
       {/* What it's for, before who answers for it: the first thing someone who has never heard of it wants. */}
       {bio !== "" && <p class="as-bio">{bio}</p>}
       <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
@@ -69,7 +70,7 @@ const WORDS = 240;
     <section aria-labelledby="as-where" class="as-part">
       <h2 id="as-where">Where it works</h2>
       <ul class="as-repos">
-        {repos.map((r) => <li><a href={repoPath(r)}>{r}</a>{merged.has(r) && <a href={brought(r)}>its pull requests<span class="sr-only"> in {r}</span></a>}</li>)}
+        {repos.map((r) => <li class="facts-line"><a href={repoPath(r)}>{r}</a>{merged.has(r) && <a href={brought(r)}>its pull requests<span class="sr-only"> in {r}</span></a>}</li>)}
       </ul>
     </section>
   )}
@@ -95,10 +96,7 @@ const WORDS = 240;
   .as-done li { padding: var(--pad-row); }
   .as-done li + li { border-top: 1px solid var(--border-muted); }
   .as-repos { display: flex; flex-direction: column; gap: var(--space-pair); }
-  /* The "·" belongs to the link after it and is clipped where that link starts a line, as CommitWho's is. */
-  .as-repos li { --dot-gap: calc(var(--space-1) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--dot-gap); clip-path: inset(-3px); } /* spacing: the width of the dot between them */
-  .as-repos li > a { position: relative; min-width: 0; overflow-wrap: anywhere; }
-  .as-repos li > a + a::before { content: "·"; position: absolute; right: 100%; width: var(--dot-gap); text-align: center; color: var(--fg-muted); }
+  .as-repos li > a { overflow-wrap: anywhere; }
   .as-none, .as-yours { color: var(--fg-muted); }
   .as-yours { font-size: var(--text-sm); }
 </style>

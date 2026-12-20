@@ -36,10 +36,20 @@ export type CompactState =
   | "none";
 
 /** The comment or review that woke a session: what it was, on which issue or pull request, and where. */
-export interface WokenFrom {
-  what: "comment" | "review" | "line comment";
-  title: string;
+/** One thing that woke a session, as its page says it: "a comment on ‹title›", "your message". */
+export interface WokenCause {
+  /** What it was, said first: "a comment on", "an assignment to", "your message". */
+  words: string;
+  /** What it was on, linked: its issue's or pull request's title, or `owner/name#number`; null for a message, whose words link. */
+  title: string | null;
   href: string;
+}
+
+/** What woke a session: each cause the viewer reads, newest first, and how many there were in all. */
+export interface WokenFrom {
+  causes: WokenCause[];
+  /** At least `causes.length`: those the viewer doesn't read are counted, not named. */
+  count: number;
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
@@ -74,12 +84,17 @@ export interface AgentSession {
   unheardSince: number | null;
   /** Asleep with something against it: why, and what starts it again; null for a plain sleep. */
   asleepWhy: AsleepWhy | null;
+  /**
+   * Starting, or asked awake, while as many of its owner's agents run as may at once: it starts when one of them
+   * finishes or is stopped (auth's `queued`, cause `no-place`).
+   */
+  queued: boolean;
   /** Who last woke it from asleep (a comment's writer, whoever messaged it, or a wake by hand), and
    *  when; null when nobody has, or when it woke itself (githost on its behalf, its own watch answered). */
   wokenBy: string | null;
   wokenAt: number | null;
-  /** What they wrote that woke it, read by the viewer (lib/account/sessions.ts wokenFromOf); null when
-   *  it wasn't a comment or review, or is where the viewer can't read. */
+  /** What woke it, as the viewer reads it (lib/account/woken-from.ts wokenFromOf); null when that's
+   *  nothing it names, or only its own act. */
   wokenFrom: WokenFrom | null;
   /** On githost because its agent's computer was offline or full; null otherwise. */
   overflowed: "offline" | "full" | null;
@@ -333,7 +348,7 @@ export function shownState(s: AgentSession, budget?: Budget | null): string {
 export function ranOn(s: AgentSession, runner: string | null): string {
   if (s.place === "codespace") return "githost";
   if (runner !== null) return runner;
-  if (onMachine(s.runner)) return "a person’s own computer";
+  if (onMachine(s.runner)) return "a person's own computer";
   return s.place === "computer" ? "a computer" : "its machine";
 }
 

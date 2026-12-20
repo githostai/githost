@@ -13,7 +13,7 @@ import {
   type OpenedClaims,
 } from "@githost/lib/claims";
 import type { DomainStub } from "@githost/lib/domain-fetch";
-import { query, reads } from "@githost/directory/d1";
+import { query } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
 import {
   MAX_RESULTS,
@@ -489,11 +489,11 @@ async function mergedPage<T, R>(
 }
 
 /** The Tenant repository `repoId` lives in (the directory's repo_tenants row, 1 call); null: none. */
-async function repoTenantOf(env: Env, repoId: number): Promise<number | null> {
-  const [row] = await query(
-    reads(env.directory),
-    DirectoryRead.repoTenantQuery(repoId),
-  );
+async function repoTenantOf(
+  directory: DirectoryRead.Reads,
+  repoId: number,
+): Promise<number | null> {
+  const [row] = await query(directory, DirectoryRead.repoTenantQuery(repoId));
   return row?.tenant ?? null;
 }
 
@@ -506,6 +506,7 @@ async function repoTenantOf(env: Env, repoId: number): Promise<number | null> {
  */
 async function repoPage<T, R>(
   env: Env,
+  directory: DirectoryRead.Reads,
   reader: Reader | null,
   q: {
     readonly kind: "reviews" | "waiting" | "events";
@@ -531,7 +532,7 @@ async function repoPage<T, R>(
   readonly incomplete: boolean;
 } | null> {
   const before = Merge.decodeCursor(q.cursor);
-  const tenantId = await repoTenantOf(env, q.repoId);
+  const tenantId = await repoTenantOf(directory, q.repoId);
   if (tenantId === null) return null;
   const at = before.get(tenantId) ?? null;
   if (at === Merge.END) return null;
@@ -582,14 +583,21 @@ async function repoPage<T, R>(
 /** One repository's reviews (repoPage); on a first page asked to count, with the total. */
 async function repoReviewsPage(
   env: Env,
+  directory: DirectoryRead.Reads,
   reader: Reader | null,
-  q: Omit<Parameters<typeof repoPage>[2], "kind" | "actorId"> & {
+  q: Omit<Parameters<typeof repoPage>[3], "kind" | "actorId"> & {
     readonly kind: "reviews" | "waiting";
   },
   kind: Kind<Reviews.Listed, Reviews.Listed>,
 ): Promise<Reads.ReviewsAnswer> {
   const counting = q.narrow?.count === true && q.cursor === null;
-  const page = await repoPage(env, reader, { ...q, actorId: null }, kind);
+  const page = await repoPage(
+    env,
+    directory,
+    reader,
+    { ...q, actorId: null },
+    kind,
+  );
   return {
     reviews: page?.items ?? [],
     cursor: page?.cursor ?? null,
@@ -602,6 +610,7 @@ async function repoReviewsPage(
 /** One repository's events (repoPage), newest first. */
 async function repoEventsPage(
   env: Env,
+  directory: DirectoryRead.Reads,
   reader: Reader | null,
   q: {
     readonly cursor: string | null;
@@ -612,6 +621,7 @@ async function repoEventsPage(
 ): Promise<Reads.EventsAnswer> {
   const page = await repoPage(
     env,
+    directory,
     reader,
     {
       ...q,
@@ -736,10 +746,11 @@ async function tailRead(
  */
 async function repoTailRead(
   env: Env,
+  directory: DirectoryRead.Reads,
   reader: Reader | null,
   q: TailAsk & { readonly repoId: number },
 ): Promise<Reads.EventsAnswer> {
-  const tenantId = await repoTenantOf(env, q.repoId);
+  const tenantId = await repoTenantOf(directory, q.repoId);
   if (tenantId === null) return { events: [], cursor: null, tail: q.after };
   return follow(q, [tenantId], async (positions) => [
     {
@@ -836,10 +847,10 @@ async function follow(
  */
 async function assignablePage(
   env: Env,
+  directory: DirectoryRead.Reads,
   reader: Reader,
   q: Reads.AssignableQuery,
 ): Promise<Reads.AssignableAnswer> {
-  const directory = reads(env.directory);
   const repo =
     (await DirectoryRead.repoByName(directory, q.owner, q.name)) ?? notFound();
   const tenantId = DirectoryRead.isAgentId(repo.ownerId)
@@ -928,6 +939,7 @@ async function readableParts(
  */
 async function readable(
   env: Env,
+  directory: DirectoryRead.Reads,
   ports: ReadsPorts,
   reader: Reader | null,
   body: Reads.ReadableBody,
@@ -938,7 +950,6 @@ async function readable(
   const asOf = Date.now();
   if (body.names.length === 0 && ids.length === 0)
     return { asOf, found: [], unread: { names: [], ids: [] } };
-  const directory = reads(env.directory);
   const { byName, byId } = await DirectoryRead.reposByNamesAndIds(
     directory,
     body.names,
@@ -1007,6 +1018,7 @@ async function readable(
  */
 async function named(
   env: Env,
+  directory: DirectoryRead.Reads,
   ports: ReadsPorts,
   reader: Reader | null,
   { refs }: Reads.NamedBody,
@@ -1016,7 +1028,7 @@ async function named(
   const names = new Map(
     refs.map((r) => [keyOf(r), { owner: r.owner, name: r.name }]),
   );
-  const { found } = await readable(env, ports, reader, {
+  const { found } = await readable(env, directory, ports, reader, {
     names: [...names.values()],
   });
   const repos = new Map(found.map((f) => [f.asked.toLowerCase(), f.repo]));
@@ -1427,6 +1439,7 @@ const candidateOf = (r: Directory.RepoEntry): RankCandidate => ({
   fullName: r.ownerLogin + "/" + r.name,
   name: r.name,
   description: r.description,
+  topics: r.topics,
   defaultBranch: r.defaultBranch,
   pushedAt: r.pushedAt,
   createdAt: r.createdAt,
@@ -1452,6 +1465,7 @@ function entryOf(c: RankCandidate): Directory.RepoEntry | null {
     visibility: "public",
     createdAt: c.createdAt,
     description: c.description,
+    topics: c.topics,
     defaultBranch: c.defaultBranch,
     parentId: c.entry.parentId,
     updatedAt: c.entry.updatedAt,
@@ -1573,6 +1587,7 @@ function rankNarrowOf(n: Directory.SearchNarrow): RankNarrow {
   return {
     ...(n.in === undefined ? {} : { in: n.in }),
     ...(n.owner === undefined ? {} : { owner: n.owner }),
+    ...(n.topic === undefined ? {} : { topic: n.topic }),
     ...(n.pushed === undefined ? {} : { pushed: n.pushed }),
   };
 }
@@ -1581,6 +1596,7 @@ function rankNarrowOf(n: Directory.SearchNarrow): RankNarrow {
 async function routeReadsService(
   routing: Routing<Env>,
   ports: ReadsPorts,
+  directory: DirectoryRead.Reads,
 ): Promise<Response> {
   const { env, request, url } = routing;
   const [segment] = nextPathSegment(routing.path);
@@ -1604,12 +1620,14 @@ async function routeReadsService(
       );
     }
     const reader = readerOrStranger(opened, FRONTS, "reads");
-    return json(await readable(env, ports, reader, readableBodyOf(body)));
+    return json(
+      await readable(env, directory, ports, reader, readableBodyOf(body)),
+    );
   }
   if (segment === "named" && method === "POST") {
     const reader = readerOrStranger(opened, FRONTS, "reads");
     const body: unknown = await request.json();
-    return json(await named(env, ports, reader, namedBodyOf(body)));
+    return json(await named(env, directory, ports, reader, namedBodyOf(body)));
   }
   if (segment === "sources" && method === "POST") {
     const reader = readerOf(opened, ["repo"], "sources");
@@ -1671,6 +1689,7 @@ async function routeReadsService(
         return json(
           await repoReviewsPage(
             env,
+            directory,
             readerOrStranger(opened, FRONTS, "reads"),
             {
               kind: waiting ? "waiting" : "reviews",
@@ -1726,15 +1745,17 @@ async function routeReadsService(
       const sort = url.searchParams.get("sort");
       if (!(sort === null || (ranked === "bm25" && sort === "updated")))
         return contract("sort=updated goes with rank=bm25");
-      // Ranked by relevance when asked and the words are there; else in the tier order.
-      if (ranked === "bm25" && rankTerms(q) > 0)
+      // Ranked by relevance when asked and the words are there, or a topic, which the stores
+      // index for every public repository; else in the tier order.
+      const narrow = DirectoryNarrow.searchNarrowOf(url.searchParams);
+      if (ranked === "bm25" && (rankTerms(q) > 0 || narrow.topic !== undefined))
         return json(
           await rankedSearch(
             env,
             ports,
             reader,
             q,
-            DirectoryNarrow.searchNarrowOf(url.searchParams),
+            narrow,
             url.searchParams.get("cursor"),
             limitOf(url),
             sort === "updated" ? "updated" : "best",
@@ -1755,7 +1776,7 @@ async function routeReadsService(
           repoId: null,
           actorId: null,
           narrow: null,
-          search: DirectoryNarrow.searchNarrowOf(url.searchParams),
+          search: narrow,
         },
         searchKind(q),
       );
@@ -1774,7 +1795,7 @@ async function routeReadsService(
       if (owner === "" || name === "")
         return contract("owner and name are required");
       return json(
-        await assignablePage(env, reader, {
+        await assignablePage(env, directory, reader, {
           owner,
           name,
           q: url.searchParams.get("q") ?? "",
@@ -1788,22 +1809,32 @@ async function routeReadsService(
       // One repository's: read where it lives, for whoever reads it (a stranger too).
       if (inRepo !== null && after !== null && after !== "")
         return json(
-          await repoTailRead(env, readerOrStranger(opened, FRONTS, "reads"), {
-            after,
-            limit: limitOf(url),
-            wait: waitOf(url),
-            repoId: inRepo,
-            actorId: optionalId(url, "actorId"),
-          }),
+          await repoTailRead(
+            env,
+            directory,
+            readerOrStranger(opened, FRONTS, "reads"),
+            {
+              after,
+              limit: limitOf(url),
+              wait: waitOf(url),
+              repoId: inRepo,
+              actorId: optionalId(url, "actorId"),
+            },
+          ),
         );
       if (inRepo !== null)
         return json(
-          await repoEventsPage(env, readerOrStranger(opened, FRONTS, "reads"), {
-            cursor: url.searchParams.get("cursor"),
-            limit: limitOf(url),
-            repoId: inRepo,
-            actorId: optionalId(url, "actorId"),
-          }),
+          await repoEventsPage(
+            env,
+            directory,
+            readerOrStranger(opened, FRONTS, "reads"),
+            {
+              cursor: url.searchParams.get("cursor"),
+              limit: limitOf(url),
+              repoId: inRepo,
+              actorId: optionalId(url, "actorId"),
+            },
+          ),
         );
       const reader = readerOf(opened, FRONTS, "reads");
       if (after !== null && after !== "")

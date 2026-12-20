@@ -12,9 +12,11 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { AgentState } from "../../lib/account/agent-state";
 import type { RestShown } from "../../lib/account/rest-words";
+import type { Outran } from "../../lib/account/spend-since";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
@@ -66,6 +68,8 @@ interface Props {
   tokens: string | null;
   /** The viewer may revoke it (its person or chain, not itself). */
   mayRevoke: boolean;
+  /** Retire… in More (agent-header.ts). */
+  mayRetire?: boolean | undefined;
   /** Revoked: Restore… is offered, for those who may (auth's check). */
   mayRestore?: boolean | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
@@ -82,8 +86,10 @@ interface Props {
   personRevoked?: boolean | undefined;
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
+  /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
+  outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -152,20 +158,22 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
       <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
-      {name !== null && <p class="ah-login mono">{login}</p>}
+      {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
       <p class="ah-line">
         {stateKnown && <span class="ah-state">
           {state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" />}
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
           {state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
+          {/* Starting it again is the way out until a session can recover by itself (#470). */}
+          {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Restart…</a>}
         </span>}
       </p>
       {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
-      <p class="ah-line ah-from">
-        {sameHand ? <span class="ah-sep">started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span class="ah-sep"><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span class="ah-sep">started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
-        {forWhom !== null && <span class="ah-sep">for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
-        {org !== null && !login.startsWith(`${org}/`) && <span class="ah-sep">in <a href={orgPath(org)}>{org}</a></span>}
+      <p class="ah-line facts-line">
+        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
+        {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
+        {org !== null && !login.startsWith(`${org}/`) && <span>in <a href={orgPath(org)}>{org}</a></span>}
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {revoked && !retired && (
@@ -178,6 +186,22 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started · {usd(left)} left</slot></p>}
+          {outran !== null && (() => {
+            const spent = usd(outran.spent / 1_000_000);
+            const at = <Time at={outran.seen.at} format="words" />;
+            const { kind } = outran.seen;
+            return (
+              <p class="ah-outran">
+                {outran.over === "since"
+                  ? kind === "push" ? <>{spent} since its last push, {at}</>
+                  : kind === "start" ? <>No push yet. It started {at}</>
+                  : <>{spent} since {at}, with no push in that time</>
+                  : kind === "push" ? <>{spent} in the last day. Its last push was {at}</>
+                  : kind === "start" ? <>{spent} in the last day, and no push since it started {at}</>
+                  : <>{spent} in the last day, and no push since {at}</>}
+              </p>
+            );
+          })()}
         </div>
       )}
       {hasActs && (
@@ -201,6 +225,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
               {tokens !== null && !gone && <li><a href={tokens}><Icon name="key" />Its tokens…</a></li>}
               {steer && !halted && <li><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
               {mayRevoke && !gone && <li><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
+              {mayRetire && !gone && <li><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
@@ -269,9 +294,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   /* Who started it, for whom, where: a middle dot between the facts that never starts a line. Each
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first
      fact of every line shows no dot. */
-  .ah-from { gap: var(--space-pair) 1.25rem; overflow: hidden; padding: 2px; margin: -2px; } /* spacing: a control's own anatomy */
-  .ah-sep { margin-left: -1.25rem; } /* spacing: the separator's own measure, shared with its dot */
-  .ah-sep::before { content: "·"; display: inline-block; width: 1.25rem; text-align: center; }
+  /* Its facts take the shared line's gap, which its dots are measured by (styles/components/meta-line.css). */
+  .ah-line.facts-line { gap: 0 var(--dot-gap); } /* spacing: the facts-line separator's own measure (meta-line.css) */
   .ah-line a, .ah-uses a { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */
@@ -284,6 +308,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
   .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  /* Said in ink, not muted: it's there only when the spend has outrun the work. */
+  .ah-spend p.ah-outran { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); max-width: 18rem; margin-left: auto; }
   .ah-meter span { display: block; height: 100%; width: calc(var(--spent) * 100%); background: var(--fg-accent); }
   .ah-meter span.out { background: var(--fg-attention); }
   .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-inline); align-items: center; }
@@ -305,6 +331,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     /* Its money under its names, its acts across the whole width below. */
     .ah-side { display: contents; }
     .ah-spend { grid-column: 2; text-align: left; }
+    .ah-spend p.ah-outran { margin-left: 0; }
     .ah-acts { grid-column: 1 / -1; justify-content: flex-start; }
     .ah-spend .ah-meter { max-width: 10rem; }
   }

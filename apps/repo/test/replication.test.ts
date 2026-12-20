@@ -7,6 +7,7 @@ import { actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -127,6 +128,7 @@ async function withRepo<T>(
         sql: state.storage.sql,
         entity: repo,
         activeStream: undefined,
+        directory: reads(env.directory),
         ports: {
           beacon: NO_BEACON,
           crossRefs: NO_CROSS_REFS,
@@ -161,6 +163,9 @@ async function withRepo<T>(
                 warnings: [],
               }),
             teamIds: () => Promise.reject(new Error("unused")),
+            startable: async (_home, b) => ({
+              states: b.agents.map(() => "could" as const),
+            }),
             expandTeams: () => Promise.reject(new Error("unused")),
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,

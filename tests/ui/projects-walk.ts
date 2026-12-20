@@ -30,7 +30,7 @@ const only = process.argv
   .filter((a) => a !== "");
 const ran = new Set<string>();
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
-const idp = await claimIdp(BASE, ["rhea", "ines"]);
+const idp = await claimIdp(BASE, ["rhea", "ines", "otto"]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   cwd: join(import.meta.dirname, "../.."),
@@ -105,7 +105,13 @@ const safari: Browser | null =
 const pages: Page[] = [];
 
 try {
-  const { token, session } = await claimFirstAdminSession(BASE, code, "rhea");
+  // Named as a person would name the token a script writes with, so pages read "rhea via deploy script".
+  const { token, session } = await claimFirstAdminSession(
+    BASE,
+    code,
+    "rhea",
+    "deploy script",
+  );
   const call = async <T>(
     as: string,
     m: string,
@@ -625,6 +631,35 @@ try {
   });
 
   await section("touch", async () => {
+    // A tablet wide enough for the chart has no hover: an undated row's "Set dates" shows anyway.
+    const tablet = await context(session, { width: 1024, touch: true });
+    await tablet.page.goto(BASE + (road === "" ? main.path : road));
+    await tablet.page.waitForLoadState("load");
+    const hint = tablet.page.locator(".rm-set .rm-set-t").first();
+    const shown = await hint
+      .evaluate((t) => {
+        const r = t.getBoundingClientRect();
+        const titles = document
+          .querySelector(".rm-corner")
+          ?.getBoundingClientRect();
+        return {
+          opacity: getComputedStyle(t).opacity,
+          x: Math.round(r.left),
+          after: Math.round(titles?.right ?? -1),
+          width: innerWidth,
+        };
+      })
+      .catch(() => undefined);
+    check(
+      "without hover, an undated row still says Set dates, on screen beside its title",
+      shown !== undefined &&
+        shown.opacity === "1" &&
+        shown.x >= shown.after &&
+        shown.x < shown.width - 40,
+      shown,
+    );
+    await picture(tablet.page, "touch-undated.tablet-light");
+    await tablet.ctx.close();
     const { ctx, page: p } = await context(session, {
       width: 390,
       touch: true,
@@ -2990,6 +3025,8 @@ try {
     await pp.locator(".pjr-find input[name=q]").fill("tide");
     await pp.getByRole("button", { name: "Find" }).click();
     await pp.waitForURL(/q=tide/);
+    // Open or closed: blocked, before this, closes #2.
+    await pp.goto(pp.url() + "&state=all");
     await pp.waitForLoadState("load");
     await pp
       .locator(".pjr-rows li")
@@ -3064,10 +3101,33 @@ try {
     await d.locator("summary").click();
     await d.locator("input[name=title]").fill("Fence the fuel dock");
     await d.locator("button.pj-add-new").click();
-    await page.waitForURL(/\/new\?/);
+    // Harbor intake is linked to one repository: nothing to ask, so its own New issue opens.
+    await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
+    await page.waitForLoadState("load");
+    const onForm = async () => ({
+      title: await page.locator("#title").inputValue(),
+      line: (await page.locator(".from-project").innerText()).trim(),
+      ticked: await page
+        .locator("input[name=project]:checked")
+        .evaluateAll((x) =>
+          x.map((e) => e.closest("label")?.textContent.trim()),
+        ),
+    });
+    const straight = await onForm();
+    check(
+      "Create new issue goes straight to the linked repository's own New issue, with the title, this project ticked and its column named",
+      straight.title === "Fence the fuel dock" &&
+        straight.line.includes("for the project Harbor intake, in Todo") &&
+        same(straight.ticked, ["Harbor intake"]),
+      straight,
+    );
+    const form = new URL(page.url());
+    // Change repository asks after all, starting on one, and comes back to the same form.
+    await page.getByRole("link", { name: "Change repository" }).click();
+    await page.waitForURL(/\/views\/\d+\/new\?/);
     await page.waitForLoadState("load");
     check(
-      "Create new issue asks which repository, starting on one",
+      "Change repository asks which, starting on one",
       (await page.locator("form.pjn-f input[name=in]").inputValue()) !== "",
       await page.locator("form.pjn-f input[name=in]").inputValue(),
     );
@@ -3077,19 +3137,12 @@ try {
     await page.getByRole("button", { name: "Continue" }).click();
     await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
     await page.waitForLoadState("load");
-    const ticked = await page
-      .locator("input[name=project]:checked")
-      .evaluateAll((x) => x.map((e) => e.closest("label")?.textContent.trim()));
+    const again = await onForm();
     check(
-      "and goes on to the repository's own New issue, with the title and this project ticked",
-      (await page.locator("#title").inputValue()) === "Fence the fuel dock" &&
-        (await page.locator(".from-project").innerText()).includes(
-          "Harbor intake",
-        ) &&
-        same(ticked, ["Harbor intake"]),
-      [await page.locator("#title").inputValue(), ticked],
+      "and Continue comes back to the same form",
+      same(again, straight),
+      again,
     );
-    const form = new URL(page.url());
     await four("newissue-form", form.pathname + form.search);
     await page.locator("#body").fill("Before the spring sailings.");
     await page.getByRole("button", { name: "Open issue" }).click();
@@ -3128,6 +3181,237 @@ try {
       (await page.locator("#pjn-repo-note").innerText()).includes("owner/name"),
       await page.locator("#pjn-repo-note").innerText(),
     );
+  });
+
+  await section("listpick", async () => {
+    const p0 = await newProject("Harbor triage", []);
+    await page.goto(BASE + "/rhea/harbor/issues");
+    await page.waitForLoadState("load");
+    const ticks = page.locator("input[data-pick]");
+    const rows = await ticks.count();
+    await ticks.nth(0).check();
+    await ticks.nth(1).check();
+    const said = (await page.locator("[data-pick-count]").innerText()).trim();
+    check(
+      "ticking two issues in the list says so beside Add to project",
+      rows >= 2 && said === "2 selected",
+      [rows, said],
+    );
+    const picked = await Promise.all(
+      [0, 1].map(async (i) => Number(await ticks.nth(i).getAttribute("value"))),
+    );
+    await four("pick", "/rhea/harbor/issues", session, async (p) => {
+      await p.locator("input[data-pick]").nth(0).check();
+      await p.locator("input[data-pick]").nth(1).check();
+    });
+    await page.getByRole("button", { name: "Add to project…" }).click();
+    await page.waitForURL(/\/projects\/add\?/);
+    await page.waitForLoadState("load");
+    const asked = new URL(page.url());
+    check(
+      "Add to project asks which, naming the two",
+      (await page.locator("h1").innerText()).includes("Add to a project") &&
+        picked.every((n) => page.url().includes(`n=${String(n)}`)),
+      picked,
+    );
+    await four("pick-add", asked.pathname + asked.search);
+    await page
+      .locator("label.atp-row", { hasText: "Harbor triage" })
+      .locator("input[type=radio]")
+      .check();
+    await page.getByRole("button", { name: /^Add 2 issues$/ }).click();
+    await page.waitForURL((u) => u.pathname === "/rhea/harbor/issues");
+    await page.waitForLoadState("load");
+    const items = (await itemsOf(p0)).map((x) => x.content?.number);
+    check(
+      "Add puts both in the project and goes back to the list, saying so",
+      picked.every((n) => items.includes(n)) &&
+        (await flash(page)).some((t) =>
+          t.includes("Added 2 issues to “Harbor triage”."),
+        ),
+      [items, await flash(page)],
+    );
+    const named = page.locator(".flash a", { hasText: "Harbor triage" });
+    check(
+      "and its name there is a link to the project",
+      (await named.count()) === 1 &&
+        (await named.getAttribute("href")) === p0.path,
+      await named.getAttribute("href").catch(() => null),
+    );
+    await picture(page, "pick-added.desk-light");
+    // Without script: the form still sends what was ticked.
+    const ctx = await chrome.newContext({
+      viewport: { width: 1440, height: 900 },
+      javaScriptEnabled: false,
+    });
+    await ctx.addCookies([
+      { name: "githost_session", value: session, url: BASE },
+    ]);
+    const bare = await ctx.newPage();
+    await bare.goto(BASE + "/rhea/harbor/pulls?state=all");
+    const prTicks = bare.locator("input[data-pick]");
+    if ((await prTicks.count()) > 0) {
+      await prTicks.nth(0).check();
+      await bare.getByRole("button", { name: "Add to project…" }).click();
+      await bare.waitForURL(/\/projects\/add\?/);
+      check(
+        "without script, pull requests ticked go to Add to a project too",
+        (await bare.locator(".atp").first().innerText()).includes(
+          "1 pull request:",
+        ),
+        await bare.locator(".atp").first().innerText(),
+      );
+    }
+    await ctx.close();
+  });
+
+  await section("sidefields", async () => {
+    const n = (await itemsOf(main)).find((x) => x.content_type === "Issue")
+      ?.content?.number;
+    if (n === undefined) throw new Error("no issue in Harbor 1.0");
+    const issue = `/rhea/harbor/issues/${String(n)}`;
+    await page.goto(BASE + issue);
+    const link = page
+      .locator(".sp-row", { hasText: "Harbor 1.0" })
+      .locator("a.sp-fields", { hasText: "All fields" });
+    await link.waitFor();
+    await link.click();
+    await page.waitForURL(/\/fields\?/);
+    await page.waitForLoadState("load");
+    const asked = new URL(page.url());
+    const names = await page.locator(".if-name").allInnerTexts();
+    check(
+      "Fields, from an issue's sidebar, lists the project's own fields with their values",
+      ["Status", "Priority", "Estimate", "Notes", "Target date"].every((f) =>
+        names.some((x) => x.trim() === f),
+      ),
+      names,
+    );
+    await four("sidefields", asked.pathname + asked.search);
+    // Values other than those it has, whatever earlier sections set.
+    const estimate = page.getByLabel("Estimate", { exact: true });
+    const was = Number(await estimate.inputValue());
+    const want = String(was + 3);
+    const priority = page.getByLabel("Priority", { exact: true });
+    const had = await priority.locator("option:checked").innerText();
+    const pick = had === "High" ? "Low" : "High";
+    await estimate.fill(want);
+    await priority.selectOption({ label: pick });
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.waitForURL((u) => u.pathname === issue);
+    await page.waitForLoadState("load");
+    const said = await flash(page);
+    await picture(page, "sidefields-saved.desk-light");
+    await page.goto(BASE + asked.pathname + asked.search);
+    const now = [
+      await page.getByLabel("Estimate", { exact: true }).inputValue(),
+      await page
+        .getByLabel("Priority", { exact: true })
+        .locator("option:checked")
+        .innerText(),
+    ];
+    check(
+      "Save sets both there and comes back to the issue saying which",
+      now[0] === want &&
+        now[1] === pick &&
+        said.some((t) =>
+          t.includes("Set Priority and Estimate in Harbor 1.0."),
+        ),
+      [said, now],
+    );
+  });
+
+  // The item panel: an issue's text, its last comments and the Project's own fields, set there.
+  await section("panel", async () => {
+    const it = (await itemsOf(main)).find((x) => x.content_type === "Issue");
+    const n = it?.content?.number;
+    if (it === undefined || n === undefined)
+      throw new Error("no issue in Harbor 1.0");
+    await api("POST", `/repos/rhea/harbor/issues/${String(n)}/comments`, {
+      body: "Checked on the night crew's phones: **fine**.",
+    });
+    const at = `${main.path}/views/1?pane=issue&itemId=${String(it.id)}`;
+    await page.goto(BASE + at);
+    const pane = page.locator("#pj-pane");
+    await pane.waitFor();
+    const said = await pane.locator(".pj-pane-comment").allInnerTexts();
+    check(
+      "the panel shows the issue's last comments, rendered",
+      said.some((t) => t.includes("Checked on the night crew's phones: fine.")),
+      said,
+    );
+    await four("panel", at);
+    const estimate = pane.getByLabel("Estimate", { exact: true });
+    const want = String(Number(await estimate.inputValue()) + 2);
+    await estimate.fill(want);
+    await pane.getByRole("button", { name: "Save" }).click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const done = await flash(page);
+    check(
+      "a field saved in the panel stays in the panel, saying so",
+      (await page
+        .locator("#pj-pane")
+        .getByLabel("Estimate", { exact: true })
+        .inputValue()) === want &&
+        done.some((t) => t.includes("Set Estimate.")),
+      done,
+    );
+    await picture(page, "panel-saved.desk-light");
+    await page
+      .locator("#pj-pane-comment")
+      .fill("Night crew signed off: *ship it*.");
+    await page.getByRole("button", { name: "Comment" }).click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const thread = await page.locator(".pj-pane-comment").allInnerTexts();
+    check(
+      "a comment posted from the panel shows in it",
+      thread.some((t) => t.includes("Night crew signed off: ship it.")) &&
+        (await flash(page)).some((t) => t.includes("Commented.")),
+      thread,
+    );
+    await page.getByText("Edit title and description").click();
+    await page
+      .locator("#pj-pane-ebody")
+      .fill("Each crew sees **its own** shifts, nobody else's.");
+    await page
+      .locator(".pj-pane-edit")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await page.waitForLoadState("load");
+    await page.locator("#pj-pane").waitFor();
+    const text = await page.locator("#pj-pane").innerText();
+    check(
+      "the description edited in the panel is saved",
+      text.includes("Each crew sees its own shifts, nobody else's."),
+      text.slice(0, 400),
+    );
+    await four("panel-thread", at);
+  });
+
+  // A filtered view's Add item gives the new item the filter's values, so it shows where it was added.
+  await section("fills", async () => {
+    const at = `${main.path}/views/1?filter=${encodeURIComponent("status:Todo priority:High")}`;
+    await page.goto(BASE + at);
+    const add = page.locator("details[data-pj-add]").last();
+    await add.locator("summary").click();
+    await add.locator("input[name=title]").fill("Chart the new moorings");
+    await add.locator("input[name=title]").press("Enter");
+    await page.waitForLoadState("load");
+    const row = page.locator(".pj-row", { hasText: "Chart the new moorings" });
+    await row
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => undefined);
+    const shown = await row.allInnerTexts();
+    check(
+      "an item added to a view filtered by status:Todo priority:High is Todo and High, so it stays in view",
+      shown.length === 1 &&
+        shown.every((t) => t.includes("Todo") && t.includes("High")),
+      shown,
+    );
+    await four("fills", at);
   });
 
   await section("order", async () => {
@@ -3338,7 +3622,17 @@ try {
         },
         [BASE + path, body],
       );
-    const i = await context(ines.session);
+    // Someone who only reads the repository, whatever earlier sections gave ines (people makes her
+    // a writer).
+    await api("POST", "/admin/users", { login: "otto" }).catch(() => undefined);
+    const ottoLink = await call<{ url: string }>(
+      session,
+      "POST",
+      "/api/admin/signin/links",
+      { login: "otto" },
+    );
+    const otto = await signInByLink(BASE, ottoLink.url, "otto", "otto");
+    const i = await context(otto.session);
     await i.page.goto(BASE + "/rhea/harbor/projects");
     for (const op of [
       "op=folder&name=sneaky&parent=",
@@ -3353,20 +3647,6 @@ try {
       );
     }
     await i.ctx.close();
-    const out = await context(null);
-    await out.page.goto(BASE + "/signin");
-    let r = { status: 0, text: "" };
-    let n = 0;
-    for (; n < 400; n++) {
-      r = await post(out.page, "/signin", "name=rhea&token=not-a-token");
-      if (r.status !== 401) break;
-    }
-    check(
-      "signing in over the limit says to wait, with a 429",
-      r.status === 429,
-      [n, r.status, r.text.slice(0, 300)],
-    );
-    await out.ctx.close();
   });
 
   await section("reader", async () => {
@@ -3482,6 +3762,45 @@ try {
       await picture(p, "reader-dates.desk-light");
     }
     await four("reader-table", main.path + "/views/1", ines.session);
+  });
+
+  // Last, since a run of refused sign-ins slows every request after it (429).
+  await section("limit", async () => {
+    const post = async (p: Page, path: string, body: string) =>
+      p.evaluate(
+        async ([a, b]) => {
+          const f = await fetch(a!, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: b!,
+          });
+          return {
+            status: f.status,
+            text: (await f.text())
+              .replace(
+                /<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g,
+                " ",
+              )
+              .replace(/\s+/g, " ")
+              .slice(0, 3000),
+          };
+        },
+        [BASE + path, body],
+      );
+    const out = await context(null);
+    await out.page.goto(BASE + "/signin");
+    let r = { status: 0, text: "" };
+    let n = 0;
+    for (; n < 400; n++) {
+      r = await post(out.page, "/signin", "name=rhea&token=not-a-token");
+      if (r.status !== 401) break;
+    }
+    check(
+      "signing in over the limit says to wait, with a 429",
+      r.status === 429,
+      [n, r.status, r.text.slice(0, 300)],
+    );
+    await out.ctx.close();
   });
 } catch (e) {
   bad++;

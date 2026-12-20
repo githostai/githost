@@ -9,6 +9,7 @@ import * as MadeSql from "../src/tenant/reach/made-sql.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   SqlStorage,
@@ -519,7 +520,7 @@ describe("the owner's listing row", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         ListingFillOps.resume(context);
       },
@@ -582,7 +583,7 @@ describe("the owner's listing row", () => {
       runInDurableObject(
         env.TenantDomain.getByName(T),
         (instance: TenantDomain, state: DurableObjectState) => {
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           if (run === "resume") ListingFillOps.resume(context);
           else ListingFillOps.step(context, ListingFillOps.FILL_PAGE);
@@ -861,7 +862,7 @@ describe("the owner's listing row", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         SpendOps.step(context, now);
       },
@@ -893,7 +894,7 @@ describe("the owner's listing row", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         SpendOps.step(context, now + quarter);
       },
@@ -925,7 +926,7 @@ describe("the owner's listing row", () => {
     const due = await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         ListingSql.insert(sql, A.person, {
@@ -995,7 +996,7 @@ describe("the owner's listing row", () => {
     const result = await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         for (const [i, id] of [x, y].entries())
@@ -1101,7 +1102,7 @@ describe("the owner's listing row", () => {
     const measured = await runInDurableObject(
       env.TenantDomain.getByName(T),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         const rowsOf = (run: (sql: SqlStorage) => void) => {
@@ -1308,7 +1309,7 @@ describe("the owner's listing row", () => {
       return runInDurableObject(
         env.TenantDomain.getByName(T),
         async (instance: TenantDomain) => {
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const m = metered(context.sql);
           instance.context = { ...context, sql: m.sql };
@@ -1754,7 +1755,7 @@ describe("the owner's listing row", () => {
       await runInDurableObject(
         env.TenantDomain.getByName(T),
         (instance: TenantDomain, state: DurableObjectState) => {
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const { sql } = context;
           const REPO = 70_000;
@@ -2667,5 +2668,159 @@ describe("the owner's listing row", () => {
     console.info("with_me rows, 100 agents", { few, many });
     expect(many).toBeLessThanOrEqual(few + 100);
     expect(many).toBeLessThanOrEqual(400);
+  });
+});
+
+describe("POST /agents/startable", () => {
+  beforeEach(freshTenant);
+
+  /** The repository's own claim, as its mods ask. */
+  const repoSeal = (): Promise<string> =>
+    testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "startable", anonymous: true },
+    });
+
+  const made = (id: number, login: string, chain: readonly number[]) => [
+    {
+      type: "account/created" as const,
+      seq: 1,
+      at: 1,
+      accountId: id,
+      login,
+      kind: "Bot" as const,
+      ownerId: A.person,
+      name: "",
+    },
+    { type: "account/chain" as const, seq: 2, at: 2, accountId: id, chain },
+  ];
+  const spend = (
+    id: number,
+    budget: number | null,
+    exhaustedAt: number | null,
+  ) => ({
+    type: "account/spend" as const,
+    seq: 3,
+    at: 3,
+    accountId: id,
+    spent: 1_000_000,
+    budget,
+    allotted: 0,
+    exhaustedAt,
+  });
+  const READY = AGENT;
+  const STOPPED = AGENT + 10;
+  const BROKE = AGENT + 11;
+  const SPENT = AGENT + 12;
+  const BELOW = AGENT + 13;
+
+  async function team(): Promise<void> {
+    await deliver(READY, [
+      ...made(READY, "mona/ready", [A.person]),
+      spend(READY, 5_000_000, null),
+    ]);
+    await deliver(STOPPED, [
+      ...made(STOPPED, "mona/stopped", [A.person]),
+      spend(STOPPED, 5_000_000, null),
+      {
+        type: "account/grant",
+        seq: 4,
+        at: 4,
+        accountId: STOPPED,
+        version: 1,
+        grant: null,
+        stopped: { at: 4, by: "mona", why: "" },
+      },
+    ]);
+    await deliver(BROKE, made(BROKE, "mona/broke", [A.person]));
+    await deliver(SPENT, [
+      ...made(SPENT, "mona/spent", [A.person]),
+      spend(SPENT, 1_000_000, 3),
+    ]);
+    // It has no budget of its own, and spends from READY's.
+    await deliver(BELOW, made(BELOW, "mona/below", [READY, A.person]));
+  }
+
+  const ask = async (body: unknown): Promise<unknown> =>
+    ok("POST", "/agents/startable", await repoSeal(), body);
+  const mona = { id: A.person, kind: "user" };
+  const agents = [READY, STOPPED, BROKE, SPENT, BELOW, AGENT + 99];
+
+  it("says how a mod's start of each would go, to someone who could start it by hand", async () => {
+    await team();
+    expect(await ask({ lander: mona, reader: mona, agents })).toEqual({
+      states: ["could", "stopped", "unbudgeted", "spent", "could", "unseen"],
+    });
+  });
+
+  it("says nothing of any of them to someone who couldn't, nor to no one", async () => {
+    await team();
+    const stranger = { id: A.stranger, kind: "user" };
+    const none = { states: agents.map(() => "unseen") };
+    expect(await ask({ lander: mona, reader: stranger, agents })).toEqual(none);
+    expect(await ask({ lander: mona, reader: null, agents })).toEqual(none);
+  });
+
+  it("says whoever put it in place couldn't start one by hand, and its grant only to itself", async () => {
+    await team();
+    // READY is above BELOW, and nobody's grant narrows it; it isn't above STOPPED.
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: mona,
+        agents: [BELOW, STOPPED],
+      }),
+    ).toEqual({ states: ["could", "lander"] });
+    await deliver(READY, [
+      {
+        type: "account/grant",
+        seq: 4,
+        at: 4,
+        accountId: READY,
+        version: 1,
+        grant: {
+          scopes: { contents: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          makesRepos: false,
+        },
+        stopped: null,
+      },
+    ]);
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: mona,
+        agents: [BELOW],
+      }),
+    ).toEqual({ states: ["could"] });
+    // Its grant is told only to itself: mona can't read it otherwise.
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: { id: READY, kind: "agent" },
+        agents: [BELOW],
+      }),
+    ).toEqual({ states: ["lander"] });
+  });
+
+  it("refuses more agents than one register.ts has hooks, and a body that isn't one", async () => {
+    const seal = await repoSeal();
+    const many = Array.from({ length: 65 }, (_, i) => AGENT + i);
+    expect(
+      (
+        await call("POST", "/agents/startable", seal, {
+          lander: mona,
+          reader: mona,
+          agents: many,
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (await call("POST", "/agents/startable", seal, { agents: [] })).status,
+    ).toBe(422);
   });
 });

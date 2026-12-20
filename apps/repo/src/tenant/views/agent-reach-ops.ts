@@ -3,7 +3,6 @@
 // its count reads changes (views 0008); a request or a drain that leaves marks queues one
 // views/agent-reach, which counts a page of them and writes the home's own agents' counts in one
 // batch (the directory 1). A failed write puts its marks back and tries again a minute on.
-import { reads } from "@githost/directory/d1";
 import { setAgentReach } from "@githost/directory/repos";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as Queue from "@githost/lib/queue";
@@ -23,7 +22,7 @@ const RETRY_MS = 60_000;
 const REACH_PRIORITY = Queue.PRIORITY_IDLE;
 
 /** Queue views/agent-reach for `at` when there are marks and none is queued. */
-function queueAt(context: Tenant.Context, at: number): void {
+function queueAt(context: Tenant.Kept, at: number): void {
   const { sql } = context;
   if (AgentReachSql.selectQueued(sql) || !AgentReachSql.anyMarks(sql)) return;
   AgentReachSql.setQueued(sql, true);
@@ -35,7 +34,7 @@ function queueAt(context: Tenant.Context, at: number): void {
 }
 
 /** After a request or a drain: what its grant changes marked gets its write. */
-function queueIfMarked(context: Tenant.Context, now: number): void {
+function queueIfMarked(context: Tenant.Kept, now: number): void {
   queueAt(context, now + COALESCE_MS);
 }
 
@@ -70,7 +69,7 @@ async function write(context: Tenant.Context, now: number): Promise<void> {
   try {
     await setAgentReach(
       {
-        reads: reads(context.env.directory),
+        reads: context.directory,
         expected: DIRECTORY_MIGRATIONS,
       },
       owner,

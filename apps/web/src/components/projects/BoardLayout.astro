@@ -25,6 +25,8 @@
  */
 import type { Grid, GridCell, GridColumn, GridGroup, GridRow } from "@githost/repo/projects";
 import { settable, type KeySet } from "../../lib/projects/moves";
+import { parse } from "@githost/repo/projects-filter";
+import { fillsOf } from "../../lib/projects/filter-fills";
 import { movesOf, steerOf, type Steer } from "../../lib/projects/steer";
 import type { LayoutProps } from "../../lib/projects/layout";
 import { fieldsById, spansRepos } from "../../lib/projects/rows";
@@ -61,11 +63,17 @@ const steer = (g: GridGroup, cell: GridCell | undefined, r: GridRow): Steer | un
 // What a draft added in a cell starts with: its column's value and its lane's ("No <field>" is none).
 // So does the slice's value, else the new item would be out of the view it was added in.
 const sliced: KeySet[] = grid.slice === null || grid.slice.applied === null || grid.slice.applied === "none" || !settable(grid.slice.applied) ? [] : [{ fieldId: grid.slice.field, key: grid.slice.applied }];
-const presets = (c: GridColumn, g: GridGroup): KeySet[] => [
-  ...sliced,
-  ...(moves?.field !== undefined && c.key !== "none" ? [{ fieldId: moves.field.fieldId, key: c.key }] : []),
-  ...(moves?.adds !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.adds.fieldId, key: g.key }] : []),
-];
+// What the view's filter says a new item is, where its column and lane say nothing of that field.
+const terms = parse(grid.applied.filter ?? "");
+const now = Date.now();
+const presets = (c: GridColumn, g: GridGroup): KeySet[] => {
+  const placed: KeySet[] = [
+    ...sliced,
+    ...(moves?.field !== undefined && c.key !== "none" ? [{ fieldId: moves.field.fieldId, key: c.key }] : []),
+    ...(moves?.adds !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.adds.fieldId, key: g.key }] : []),
+  ];
+  return [...placed, ...fillsOf(terms, grid.fields, placed, now)];
+};
 const listOf = (c: GridColumn, g: GridGroup) =>
   moves === undefined ? {} : { "data-pj-list": "", "data-col": c.key, "data-lane": g.key, "data-name": laned ? `${c.name}, ${g.name}` : c.name };
 const boardData =

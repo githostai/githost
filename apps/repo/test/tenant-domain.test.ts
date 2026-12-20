@@ -16,6 +16,7 @@ import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads as directoryReads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   SqlStorage,
@@ -28,6 +29,7 @@ import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as AuditMoved from "@githost/lib/audit-moved";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -1392,7 +1394,7 @@ describe("ingest", () => {
         .one().n;
     // New code queues a replay, once; the same code again queues nothing.
     const first = await inTenant((d, sql) => {
-      const context = d.initContext();
+      const context = d.initContext(directoryReads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       sql.exec("DELETE FROM actor_queue WHERE type = 'ingest/replay'");
       RefusedReplayOps.woke(context, "v2");
@@ -1664,9 +1666,16 @@ describe("what someone set, in a backup and back", () => {
     };
     const limits = { jobs: 30, sessions: 0, machineMicros: 25_000_000 };
     const saved = { issueTypes, limits };
+    // The base role is read with them, and restored on its own (PUT /reach/restore/base).
     for (const _time of ["first", "again"])
-      expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
-    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+      expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
+        ...saved,
+        base: "read",
+      });
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual({
+      ...saved,
+      base: "read",
+    });
     expect(
       await ok(home, "POST", "/issue-types", as("person"), {
         name: "Spike",
@@ -1677,11 +1686,15 @@ describe("what someone set, in a backup and back", () => {
 
   it("takes the same again once the organization has a repository, as a restore that went on sends it, and nothing else", async () => {
     const home = tenantName("org");
-    const here = (await ok(home, "GET", PATH, ADMIN)) as {
+    const { base, ...here } = (await ok(home, "GET", PATH, ADMIN)) as {
+      readonly base: unknown;
       readonly issueTypes: { readonly last: number };
     };
     const saved = { ...here, limits: { ...none, jobs: 30 } };
-    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
+      ...saved,
+      base,
+    });
     const other = await call(home, "POST", PATH, RESTORE, {
       ...saved,
       issueTypes: { ...here.issueTypes, last: here.issueTypes.last + 1 },
@@ -1705,8 +1718,14 @@ describe("what someone set, in a backup and back", () => {
   it("says a person's has no issue types, takes back its limits, and is the restore's alone to write", async () => {
     const home = tenantName("person");
     const saved = { issueTypes: null, limits: { ...none, sessions: 50 } };
-    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
-    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
+      ...saved,
+      base: null,
+    });
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual({
+      ...saved,
+      base: null,
+    });
     for (const who of [ADMIN, as("person"), repoSvc("places")]) {
       const refused = await call(home, "POST", PATH, who, saved);
       expect([401, 403]).toContain(refused.status);
@@ -1727,6 +1746,25 @@ describe("what someone set, in a backup and back", () => {
     });
     expect(twice.status).toBe(422);
     await twice.text();
+  });
+});
+
+describe("an organization's base role, in a backup", () => {
+  beforeEach(buildWorld);
+
+  it("is in what a backup reads of an organization, as it was set, and null for none", async () => {
+    const home = tenantName("org");
+    for (const base of ["write", null] as const) {
+      const set = await call(home, "PUT", "/reach/restore/base", ADMIN, {
+        base,
+        why: "restored",
+      });
+      expect(set.status).toBe(204);
+      await set.text();
+      expect(await ok(home, "GET", "/settings/backup", ADMIN)).toMatchObject({
+        base,
+      });
+    }
   });
 });
 
@@ -3364,7 +3402,7 @@ describe("lists", () => {
     const out = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("person")),
       async (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const add = (from: number, to: number): void => {
           for (let i = from; i < to; i++)
@@ -5411,7 +5449,7 @@ describe("roles for an Inbox's settle", () => {
       runInDurableObject(
         env.TenantDomain.getByName(tenantName("org")),
         (tenant: TenantDomain) => {
-          const context = tenant.initContext();
+          const context = tenant.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
           const exec = context.sql.exec.bind(context.sql);
@@ -6268,7 +6306,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(org()),
       async (instance: TenantDomain, state: DurableObjectState) => {
-        const context = instance.initContext();
+        const context = instance.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no context");
         const { sql } = state.storage;
         // Only this home's deliveries, so each alarm has the calls for them.
@@ -7628,7 +7666,7 @@ describe("an organization whose owners can't all act", () => {
     // The message alone, as the drain runs it: the alarm would run the views' deliveries too.
     const queued = await rowsOf(() =>
       runInDurableObject(stub(), async (d: TenantDomain) => {
-        const context = d.initContext();
+        const context = d.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         await OwnersOps.tellQueued(context, Date.now());
       }),
@@ -8384,6 +8422,8 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
     const kiosk = { repoId: 9, name: "mona/kiosk" };
     const gone = { repoId: 12, name: null };
+    // A repository by a name nobody here has: no copy of it, and counted.
+    const lost = { repoId: 13, name: "mona/lost" };
     const plain = {
       by: "mona/pump-scout",
       creator: "mona",
@@ -8405,7 +8445,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         session: "s1",
         text: "On the kiosk",
         issue: { repository: kiosk, repo: "mona/old", number: 4, path: null },
-        copies: [gone],
+        copies: [gone, lost],
       },
       {
         ...plain,
@@ -8446,13 +8486,21 @@ describe("the feed and reviews, as a reader sees them", () => {
       const res = await put(list);
       return [res.status, await res.json()];
     };
+    const none = { speakers: 0, repositories: 0 };
     expect(await restored(statuses.slice(0, 2))).toEqual([
       200,
-      { restored: 2 },
+      { restored: 2, unfound: { speakers: 0, repositories: 1 } },
     ]);
-    // A page whose answer was lost, sent again with what follows: nothing twice.
-    expect(await restored(statuses)).toEqual([200, { restored: 4 }]);
-    expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
+    // A page whose answer was lost, sent again with what follows: nothing twice. What it names that
+    // isn't here is said (#475): acme/nobody, and pump-other, who isn't this owner's.
+    expect(await restored(statuses)).toEqual([
+      200,
+      { restored: 4, unfound: { speakers: 2, repositories: 0 } },
+    ]);
+    expect(await restored(statuses)).toEqual([
+      200,
+      { restored: 0, unfound: none },
+    ]);
 
     const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
     const elsewhere = { repoId: 2 ** 40 + 12, name: null };
@@ -12319,7 +12367,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       runInDurableObject(
         env.TenantDomain.getByName(t),
         (tenant: TenantDomain) => {
-          const context = tenant.initContext();
+          const context = tenant.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const exec = context.sql.exec.bind(context.sql);
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
@@ -12379,7 +12427,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const capped = await runInDurableObject(
       env.TenantDomain.getByName(t),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         return ReviewsSql.personUpdated(context.sql, {
           state: "open",
@@ -12406,7 +12454,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       runInDurableObject(
         env.TenantDomain.getByName(t),
         (tenant: TenantDomain) => {
-          const context = tenant.initContext();
+          const context = tenant.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const exec = context.sql.exec.bind(context.sql);
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
@@ -12509,7 +12557,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const reads = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         sql.exec("DELETE FROM reviews");
@@ -12608,7 +12656,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const out = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         const exec = sql.exec.bind(sql);
@@ -12707,7 +12755,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pages = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         sql.exec("DELETE FROM reviews");
@@ -14261,7 +14309,7 @@ describe("retention", () => {
     });
     const used = await rowsOf(stub, () =>
       runInDurableObject(stub, (instance: TenantDomain) => {
-        const context = instance.context;
+        const context = instance.view(directoryReads(env.directory));
         if (context === undefined) throw new Error("no context");
         RetentionOps.prune(context, Date.now());
       }),
@@ -15047,7 +15095,7 @@ describe("search facts", () => {
           .toArray();
         // A fresh instance's wake, and the alarm a fetch or an alarm arms after it.
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(directoryReads(env.directory));
         if (context !== undefined)
           await QueueOps.scheduleNextAlarm(context, Date.now());
         return state.storage.sql
@@ -16725,7 +16773,7 @@ describe("a role change holds on the next read of every repository that held the
     const rows = await runInDurableObject(
       env.TenantDomain.getByName(t()),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const cursors: ReturnType<SqlStorage["exec"]>[] = [];
         const exec = context.sql.exec.bind(context.sql);
@@ -17606,6 +17654,159 @@ describe("the record of who was given access", () => {
         AuditSql.ackOut(sql, 12, Number.MAX_SAFE_INTEGER);
         expect(AuditSql.drained(sql)).toBe(true);
       },
+    );
+  });
+});
+
+describe("an owner's audit log in the instance's backup", () => {
+  beforeEach(buildWorld);
+
+  const entry = (
+    over: Partial<Audit.Entry> & Pick<Audit.Entry, "at">,
+  ): Audit.Entry => ({
+    v: 1,
+    act: "act-" + String(over.at),
+    by: null,
+    admin: false,
+    through: null,
+    from: null,
+    what: "role",
+    who: null,
+    on: { kind: "repository", id: 77 },
+    before: null,
+    after: { role: "write" },
+    ...over,
+  });
+
+  it("goes back below every entry of this instance's own, each id this instance's, and the same page again changes nothing", async () => {
+    const home = tenantName("person");
+    // Its own, so the directory other tests share has it under no other name.
+    const kiosk = 9301;
+    await addRepo(env.directory, {
+      ownerId: A.person,
+      owner: "mona",
+      repoId: kiosk,
+      name: "audit-kiosk",
+    });
+    const page = {
+      top: 10,
+      entries: [
+        {
+          seq: 2,
+          entry: entry({
+            at: 20,
+            by: { kind: "user", id: 501, owner: null, chain: [] },
+            who: { kind: "account", id: 502 },
+          }),
+        },
+        {
+          seq: 5,
+          entry: entry({
+            at: 50,
+            by: { kind: "user", id: 503, owner: null, chain: [] },
+            on: { kind: "repository", id: 78 },
+          }),
+        },
+        // Written by a later githost, about something this one can't read.
+        { seq: 7, entry: { ...entry({ at: 70 }), what: "computer-time" } },
+      ],
+      names: [
+        {
+          kind: "account",
+          id: "502",
+          since: 10,
+          until: null,
+          name: "left-out",
+          goneAt: null,
+          goneWhy: null,
+        },
+      ],
+      // 502 and 503 aren't back, and nor is repository 78: no name for them. 504 has one nobody here has.
+      named: {
+        account: { "501": "mona", "504": "nobody-here" },
+        repository: { "77": "mona/audit-kiosk" },
+        team: {},
+        project: {},
+      },
+    };
+    const put = (body: unknown) =>
+      ok(home, "POST", "/audit/backup", RESTORE, body);
+    // What it names that nobody here has is said, so the restore can tell its operator (#475).
+    const unfound = {
+      account: ["nobody-here"],
+      repository: [],
+      team: [],
+      project: [],
+    };
+    expect(await put(page)).toEqual({ restored: 3, left: 1, unfound });
+    expect(await put(page)).toEqual({ restored: 0, left: 0 + 1, unfound });
+    for (const who of [ADMIN, as("person")]) {
+      const refused = await call(home, "POST", "/audit/backup", who, page);
+      expect(refused.status).toBe(401);
+      await refused.text();
+    }
+    const unread = await call(home, "POST", "/audit/backup", RESTORE, {
+      ...page,
+      top: 4,
+    });
+    expect(unread.status).toBe(422);
+    await unread.text();
+    // Another backup's, whose top differs: its entries would land on these ones' numbers.
+    const newer = await call(home, "POST", "/audit/backup", RESTORE, {
+      ...page,
+      top: 20,
+      entries: [{ seq: 15, entry: entry({ at: 150 }) }],
+    });
+    expect(newer.status).toBe(409);
+    await newer.text();
+
+    const log = (await ok(home, "GET", "/audit", ADMIN)) as Audit.Page;
+    const restored = log.entries.filter((l) => l.origin === "restored");
+    expect(restored.map((l) => l.seq)).toEqual([-6, -9]);
+    const [late, early] = restored;
+    // Nothing here is 502, 503 or repository 78: numbers nobody here can have, the name kept with one.
+    expect(early?.entry).toMatchObject({
+      by: { id: A.person },
+      who: { kind: "account", id: AuditMoved.absent(502) },
+      on: { kind: "repository", id: kiosk },
+    });
+    expect(early?.names).toContainEqual({
+      id: AuditMoved.absent(502),
+      name: "left-out",
+    });
+    expect(late?.entry).toMatchObject({
+      by: { id: AuditMoved.absent(503) },
+      on: { kind: "repository", id: AuditMoved.absent(78) },
+    });
+    // Paged past zero, from the restored entries on.
+    expect(
+      (
+        (await ok(home, "GET", "/audit?before=-6", ADMIN)) as Audit.Page
+      ).entries.map((l) => l.seq),
+    ).toEqual([-9]);
+
+    // A backup of this instance reads them again, oldest first, with what they name called as here.
+    const again = (await ok(home, "GET", "/audit/backup", ADMIN)) as {
+      entries: { seq: number }[];
+      named: {
+        account: Record<string, string>;
+        repository: Record<string, string>;
+      };
+      next: number | null;
+      through: number;
+    };
+    expect(again.entries.slice(0, 2).map((e) => e.seq)).toEqual([-9, -6]);
+    expect(again.named.account[String(A.person)]).toBe("mona");
+    expect(again.named.repository[String(kiosk)]).toBe("mona/audit-kiosk");
+    expect(again.next).toBeNull();
+    const names = (await ok(home, "GET", "/audit/backup/names", ADMIN)) as {
+      names: { id: string; name: string | null }[];
+    };
+    expect(names.names).toContainEqual(
+      expect.objectContaining({
+        id: String(AuditMoved.absent(502)),
+        name: "left-out",
+      }),
     );
   });
 });

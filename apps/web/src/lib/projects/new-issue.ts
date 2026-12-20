@@ -4,6 +4,9 @@
 // repository's own New issue, which opens the issue with this Project ticked and then adds it in that
 // place (lib/projects/view-back.ts). There's one New issue form, so the two never drift.
 //
+// It asks only when it must: a Project linked to one repository the viewer has, or a viewer with only
+// one repository, goes straight on to it.
+//
 // The repositories it offers are the viewer's recent ones, those the Project is linked to first. A
 // link can name a repository the viewer can't read, so links only order what the viewer's own list
 // holds, and never add a name to it.
@@ -92,6 +95,21 @@ export async function newIssuePage(
     name: `${r.ownerLogin}/${r.name}`,
     linked: links.has(r.repoId),
   }));
+  // Nothing to ask when the answer is known: the Project's one linked repository, or the viewer's
+  // only one. "Change repository" on New issue asks anyway (`choose=1`).
+  const only =
+    links.size === 1
+      ? named.find((r) => r.linked)
+      : links.size === 0 &&
+          named.length === 1 &&
+          recent.cursor === null &&
+          recent.omitted === undefined
+        ? named[0]
+        : undefined;
+  if (only !== undefined && typed === "" && p.get("choose") !== "1")
+    return {
+      redirect: `${newIssuePath(only.name)}?${new URLSearchParams(carried).toString()}`,
+    };
   return {
     project,
     viewPath,

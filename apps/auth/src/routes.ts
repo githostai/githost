@@ -20,6 +20,7 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/d1";
 
 /** The Account Domain's routes. */
 const ACCOUNT_ROUTES: readonly Route[] = [
@@ -567,7 +568,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 16,
     summary:
-      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, its grant, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke it or restore it, each by the check its own route runs first (an agent that would start it: its grant, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), a deputy's grant (1) or whether they administer the site (1); whether who made it left the organization (1); and what it used from budgets it doesn't hold itself, by session and in all (12 at most). 404 for an account that isn't an agent.",
+      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, its grant, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its grant, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), a deputy's grant (1) or whether they administer the site (1); whether who made it left the organization (1); and what it used from budgets it doesn't hold itself, by session and in all (12 at most). 404 for an account that isn't an agent.",
   },
   {
     aspect: "agents",
@@ -1574,7 +1575,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
-    rows: { read: 20, written: 6 },
+    // A runner's turn whose plugin hasn't reported since the session came up marks it unheard
+    // (session-ops.ts turnUnheard, #470): the session row, the agent's state, its home told and
+    // the unheard message queued, about 12 rows read and 6 written. That happens once per run, and
+    // only when the plugin can't reach githost. A person learning their agent can't hear them is
+    // worth those rows. A normal append stays within 20 read and 6 written. Measured with the mark:
+    // 32 read and 12 written, past the class floor; declared with a fifth over that.
+    rows: { read: 40, written: 15 },
   },
   {
     aspect: "budget",
@@ -1695,7 +1702,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    rows: { read: 30, written: 8 },
+    // Measured in the agents system suite: 15 written. The entry (2, with its index), the standing
+    // beside it (1), and the queued messages that tell who it concerns, 2 rows each: three there.
+    rows: { read: 30, written: 16 },
   },
   {
     aspect: "budget",
@@ -2355,6 +2364,15 @@ const SERVICE_ROUTES: readonly Route[] = [
       "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`, a restore's): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
   },
   {
+    aspect: "accounts",
+    method: "POST",
+    path: "/service/accounts/ids-above",
+    accepts: [service(["api"], "create")],
+    subrequests: 1,
+    summary:
+      "An instance restore's alone (its seal), before it makes any account: {account, agent}, the backup's highest ids. Every id given after is above them (githost#197), so a former id a restored account keeps is never someone new's own: the directory's write (D1, 1). Asked again, or for less, it changes nothing. 204; 403 for any other caller.",
+  },
+  {
     aspect: "oauth",
     method: "GET",
     path: "/service/oauth/request",
@@ -2392,13 +2410,20 @@ const SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-/** The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. */
+/**
+ * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
+ * its route's own, a unit may make found()'s one primary retry for the directory, the one database
+ * auth reads through it (d1.ts FOUND_RETRIES).
+ */
 function maxSubrequests(): number {
-  return Math.max(
-    ...ACCOUNT_ROUTES.map((r) => r.subrequests),
-    ...PUBLIC_ROUTES.map((r) => r.subrequests),
-    ...SERVICE_ROUTES.map((r) => r.subrequests),
-    ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+  return (
+    FOUND_RETRIES +
+    Math.max(
+      ...ACCOUNT_ROUTES.map((r) => r.subrequests),
+      ...PUBLIC_ROUTES.map((r) => r.subrequests),
+      ...SERVICE_ROUTES.map((r) => r.subrequests),
+      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+    )
   );
 }
 

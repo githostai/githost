@@ -76,6 +76,10 @@ void test("what stopped several agents is said of them all", () => {
     causeOfMany("unanswered"),
     "didn't answer after their last start",
   );
+  assert.equal(
+    causeOfMany("sandbox-failed"),
+    "every command failed, since Claude Code's sandbox can't run on their computer",
+  );
   assert.equal(causeOfMany("creator-left"), "the person they worked for left");
 });
 

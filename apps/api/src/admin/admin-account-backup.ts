@@ -20,9 +20,9 @@ import * as CapsClient from "@githost/auth/caps-client";
 import { getPlanUsage, setPlan } from "@githost/auth/plan-client";
 import { getRate, setRateCaps } from "@githost/auth/ratelimit-client";
 import { listIdentitiesOf } from "@githost/auth/service-client";
-import { reads } from "@githost/directory/read";
 import {
   accountsByLoginsQuery,
+  formerIdsOf,
   agentsByLoginsQuery,
   accountsByIdsQuery,
   agentsByIdsQuery,
@@ -74,11 +74,20 @@ async function bodyOf(
 
 /** The account named `name` (a login, or an agent's `owner/name`): its id, or 404. One batch. */
 async function idOf(call: AdminCall, name: string): Promise<number> {
+  return (await namedOf(call, name)).id;
+}
+
+/** The directory's row for `name`: its id, and the ids it had before a restore (githost#197). */
+async function namedOf(
+  call: AdminCall,
+  name: string,
+): Promise<{ readonly id: number; readonly formerIds: readonly number[] }> {
   const agent = name.includes("/");
-  const [rows] = await batch(reads(call.env.directory), [
+  const [rows] = await batch(call.directory, [
     agent ? agentsByLoginsQuery([name]) : accountsByLoginsQuery([name]),
   ]);
-  return rows[0]?.id ?? notFound();
+  const row = rows[0] ?? notFound();
+  return { id: row.id, formerIds: formerIdsOf(row.former_ids) };
 }
 
 /** The account's object, on the administrator's own seal: for a write, or a read only a seal opens. */
@@ -160,6 +169,9 @@ async function settingsOf(
     ),
   ]);
   return {
+    // An organization's base role, which its restore sets as it makes it: "none" where it has none.
+    // A person's line keeps null.
+    ...(kept.base === null ? {} : { baseRole: kept.base }),
     limits: {
       caps: Object.fromEntries(
         Object.entries(caps).flatMap(([name, { changed }]) =>
@@ -179,7 +191,7 @@ async function getAdminAccount(
 ): Promise<Response> {
   const who = await siteAdmin(call);
   const { caller, req } = who;
-  const accountId = await idOf(call, name);
+  const { id: accountId, formerIds } = await namedOf(call, name);
   const access = await accountReads(call, who);
   const ref = { accountId };
   const a = await getAccount(access, ref);
@@ -194,7 +206,9 @@ async function getAdminAccount(
     siteAdmin: a.siteAdmin,
     revoked: a.revokedAt !== null,
     createdAt: a.createdAt,
-    // An organization's base role is its Tenant's, which answers a non-member administrator null.
+    // Its ids on the instances it was restored from: a restore of this backup adds `id` to them.
+    formerIds,
+    // An organization's is its Tenant's (settingsOf); a person or an agent has none.
     baseRole: null,
   };
   if (a.type === "User") {
@@ -221,6 +235,7 @@ async function getAdminAccount(
   if (a.type === "Organization")
     return json({
       ...base,
+      baseRole: "none",
       owner: null,
       rateLimit: null,
       identities: [],
@@ -248,7 +263,7 @@ async function getAdminAccount(
     ]),
   ];
   // Its owner, creator, chooser and granted repositories by name: one directory batch.
-  const [accounts, agents, repoRows] = await batch(reads(call.env.directory), [
+  const [accounts, agents, repoRows] = await batch(call.directory, [
     accountsByIdsQuery(ids.filter((id) => !isAgentId(id))),
     agentsByIdsQuery(ids.filter(isAgentId)),
     restorableReposByIdsQuery(repoIds),

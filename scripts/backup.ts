@@ -26,6 +26,7 @@
 // so a large repository is many small requests, never one large one. Node built-ins only.
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -54,6 +55,13 @@ import {
   projectDir,
   restoreProject,
 } from "./backup-projects.ts";
+import {
+  auditOwners,
+  backupAudit,
+  restoreAudit,
+  type AuditBack,
+  type AuditBackedUp,
+} from "./backup-audit.ts";
 import {
   backupStatuses,
   restoreStatuses,
@@ -174,6 +182,10 @@ interface Team {
 interface Account {
   login: string;
   type: string;
+  /** Its id on the instance the backup came from. */
+  id?: number;
+  /** Its ids on the instances before that, oldest first (#197): a restore adds `id` to them. */
+  formerIds?: number[];
   name?: string;
   bio?: string;
   baseRole?: string;
@@ -238,6 +250,8 @@ export interface Failure {
   project?: string;
   /** Whose statuses: an owner, or every one's. */
   statuses?: string;
+  /** Whose audit log: every one's. */
+  audit?: string;
   account?: string;
   step?: string;
   grant?: string;
@@ -295,8 +309,10 @@ export function redact(s: string): string {
   return out;
 }
 
-const log = (s: string) =>
+/** A line for the operator, with names hidden where the output is published. */
+export const log = (s: string): void => {
   process.stderr.write(`${published ? redact(s) : s}\n`);
+};
 const die: (s: string) => never = (s) => {
   log(`backup: ${s}`);
   process.exit(1);
@@ -1111,6 +1127,8 @@ export async function exportRepo(
     const found = damaged.filter((d): d is string => d !== undefined);
     if (found.length > 0) contents.damaged = found;
     const tables: { rows: number; sha256: string }[] = [];
+    // Who the rows' JSON names that `people` doesn't list, each page's: added to it once all are read.
+    const named = new Map<number, string | null>();
     await pool([...m.tables.keys()], EXPORT_WIDTH, async (at) => {
       const t = m.tables[at]!;
       const file = join(dir, "tables", `${t.name}.jsonl`);
@@ -1119,11 +1137,16 @@ export async function exportRepo(
       let after = 0,
         rows = 0;
       for (;;) {
-        const page = await c.json<{ rows: unknown[]; next: number | null }>(
+        const page = await c.json<{
+          rows: unknown[];
+          next: number | null;
+          people: [number, string | null][];
+        }>(
           "GET",
           `${api}/export/${m.id}/tables/${encodeURIComponent(t.name)}?after=${after}`,
         );
         for (const r of page.rows) out.write(JSON.stringify(r) + "\n");
+        for (const [id, login] of page.people) named.set(id, login);
         rows += page.rows.length;
         if (page.next === null) break;
         after = page.next;
@@ -1139,6 +1162,23 @@ export async function exportRepo(
         );
       tables[at] = { rows, sha256: await sha256File(file) };
     });
+    const people = m.tables.findIndex((t) => t.name === "people");
+    if (named.size > 0 && people >= 0) {
+      const file = join(dir, "tables", "people.jsonl");
+      const listed = new Set(
+        readFileSync(file, "utf8")
+          .split("\n")
+          .slice(1)
+          .filter((l) => l !== "")
+          .map((l) => (JSON.parse(l) as [number, string | null])[0]),
+      );
+      const more = [...named].filter(([id]) => !listed.has(id));
+      appendFileSync(file, more.map((r) => JSON.stringify(r) + "\n").join(""));
+      tables[people] = {
+        rows: tables[people]!.rows + more.length,
+        sha256: await sha256File(file),
+      };
+    }
     m.tables.forEach((t, at) => (contents.tables[t.name] = tables[at]!));
     for (let i = 0; i < m.prefixes.length; i++) {
       let cursor = "";
@@ -1461,11 +1501,19 @@ export async function restoreRepo(
       .split("\n")
       .filter(Boolean);
     const { columns } = JSON.parse(lines.shift()!) as { columns: string[] };
-    for (const rows of tablePages(lines))
-      await c.json(
+    let unfound = 0;
+    for (const rows of tablePages(lines)) {
+      const r = await c.json<{ unfound?: number }>(
         "POST",
         `${api}/restore/${id}/tables/${encodeURIComponent(t.name)}`,
         { body: { columns, rows } },
+      );
+      unfound += r.unfound ?? 0;
+    }
+    // People the backup names by a login this instance has no account for: their part reads as the ghost.
+    if (unfound > 0)
+      log(
+        `${full}: ${String(unfound)} of the people it names aren't here, so what they did reads as the ghost's`,
       );
   }
   if (contents.keys !== undefined) await restoreKeys(c, api, id, dir);
@@ -1784,6 +1832,59 @@ export interface AccountsResume {
   readonly onMade: (login: string) => Promise<void>;
 }
 
+/** The ids an account had before the instance it's restored onto, its id there last (#197). */
+function formerIdsOf(a: Account): number[] {
+  return [...(a.formerIds ?? []), ...(a.id === undefined ? [] : [a.id])];
+}
+
+/**
+ * The directory's id ranges (packages/directory/src/read.ts, which the backup's image doesn't carry):
+ * a person's or an organization's below AGENT_IDS, an owned agent's from it, and from
+ * LEGACY_AGENT_IDS an agent's made before agents' ids were kept under 2^31, a range no id is given
+ * from any more.
+ */
+const AGENT_IDS = 2 ** 30;
+const LEGACY_AGENT_IDS = 2 ** 40;
+
+/**
+ * Every id this instance gives from now on above every id the backup holds (#197): its accounts',
+ * the ids they had before, and those its repositories' people tables name (retired agents and deleted
+ * accounts among them). So a commit's noreply address that names a backup's id never names someone
+ * made here since. Before any account is made; the same again changes nothing.
+ */
+async function raiseIdsPast(
+  c: Client,
+  from: BackupReader,
+  repos: readonly string[],
+): Promise<{ account: number; agent: number }> {
+  const ids = readFileSync(join(from.root, "accounts.jsonl"), "utf8")
+    .split("\n")
+    .filter((l) => l !== "")
+    .slice(1)
+    .flatMap((l) => formerIdsOf(JSON.parse(l) as Account));
+  for (const full of repos) {
+    const text = await from.file(full, "tables/people.jsonl");
+    if (text === null) continue;
+    const [h, ...rows] = text.split("\n").filter((l) => l !== "");
+    const at = (JSON.parse(h!) as { columns: string[] }).columns.indexOf("id");
+    for (const r of rows) {
+      const id = (JSON.parse(r) as unknown[])[at];
+      if (typeof id === "number") ids.push(id);
+    }
+  }
+  const above = { account: 0, agent: 0 };
+  for (const id of ids)
+    if (id < AGENT_IDS) above.account = Math.max(above.account, id);
+    else if (id < LEGACY_AGENT_IDS) above.agent = Math.max(above.agent, id);
+  const r = await c.req("POST", "/api/admin/ids-above", {
+    body: above,
+    ok: [204],
+    again: true,
+  });
+  await r.arrayBuffer();
+  return above;
+}
+
 export async function restoreAccounts(
   c: Client,
   file: string,
@@ -1893,6 +1994,8 @@ export async function restoreAccounts(
                 token: false,
                 // When it was made, as the source had it (#197): its page and lists show it.
                 createdAt: a.createdAt ?? null,
+                // Its ids before this instance (#197): a commit's noreply address naming one is its.
+                formerIds: formerIdsOf(a),
                 ...(a.type === "Bot" ? { restore: tree(a) } : {}),
               },
             );
@@ -2430,6 +2533,8 @@ export async function backupAll(
   projects: string[] | null;
   /** The statuses saved, counted; null when it isn't an administrator's token, or they failed. */
   statuses: StatusesBackedUp | null;
+  /** The audit logs saved, counted; null when it isn't an administrator's token, or they failed. */
+  audit: AuditBackedUp | null;
 }> {
   const done: string[] = [],
     failed: Failure[] = [],
@@ -2530,6 +2635,18 @@ export async function backupAll(
       failed.push({ project: "projects", error: (e as Error).message });
       log("projects: FAILED to list them");
     }
+  // Who changed what, for every owner (backup-audit.ts).
+  let audit: AuditBackedUp | null = null;
+  if (admin.status === 200)
+    try {
+      audit = await backupAudit(c, dir);
+      log(
+        `audit logs: ${String(audit.entries)} entries, of ${String(audit.owners)} accounts`,
+      );
+    } catch (e) {
+      failed.push({ audit: "every account's", error: (e as Error).message });
+      log("audit logs: FAILED");
+    }
   // Last, so a status said during the run is there with the issue it names.
   let statuses: StatusesBackedUp | null = null;
   if (admin.status === 200)
@@ -2557,6 +2674,7 @@ export async function backupAll(
         storeDamaged,
         projects,
         statuses,
+        audit,
       },
       null,
       2,
@@ -2571,6 +2689,7 @@ export async function backupAll(
     storeDamaged,
     projects,
     statuses,
+    audit,
   };
 }
 
@@ -2786,6 +2905,11 @@ export async function restoreAll(
   let later = resumed.later;
   const made = new Set([...resumed.made].map((l) => l.toLowerCase()));
   if (hasAccounts && later === null) {
+    await raiseIdsPast(
+      c,
+      from,
+      from.repositories.filter((n) => !interfaceOwn(n)),
+    );
     const a = await restoreAccounts(c, accountsFile, {
       made: resumed.made,
       onMade: (login) => say({ made: [login] }),
@@ -3068,6 +3192,47 @@ export async function restoreAll(
       });
     }
   }
+  // Then who changed what, once everything an entry names is back: each owner's kept as `_audit/<owner>`
+  // among the run's states; sent again, a page changes nothing.
+  const auditBack: AuditBack = {
+    leftOut,
+    repositories: back,
+    projects: new Set(
+      [...states].flatMap(([n, st]) =>
+        st.state === "done" && n.startsWith("_projects/")
+          ? [n.slice("_projects/".length)]
+          : [],
+      ),
+    ),
+  };
+  for (const owner of auditOwners(from.root)) {
+    if (INTERFACE_OWN.has(owner.toLowerCase())) continue;
+    const key = `_audit/${owner}`;
+    const was = states.get(key);
+    if (was?.state === "done" || was?.state === "failed") continue;
+    try {
+      await say({ repos: { [key]: { state: "begun", id: null } } });
+      const r = await restoreAudit(c, from.root, owner, auditBack);
+      await say({
+        repos: { [key]: { state: "done" } },
+        ...(r.left > 0
+          ? {
+              failed: [
+                fail(
+                  `audit log of ${owner}`,
+                  `${String(r.left)} entries hold an id too large to carry, and were left out`,
+                ),
+              ],
+            }
+          : {}),
+      });
+    } catch (e) {
+      await say({
+        repos: { [key]: { state: "failed", error: (e as Error).message } },
+        failed: [fail(`audit log of ${owner}`, (e as Error).message)],
+      });
+    }
+  }
   // Public in the backup and back whole, by each manifest. A wiki that didn't come back leaves its
   // repository incomplete: it stays private until someone has looked.
   const wasPublicWhole: string[] = [];
@@ -3209,8 +3374,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const r = await compareBackups(resolve(a), resolve(b), log);
       for (const line of r.differs) log(line);
       if (r.extra.length > 0) log(`only in the copy: ${r.extra.join(", ")}`);
+      for (const line of r.notCompared) log(`not compared: ${line}`);
       log(
-        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects and ${String(r.statuses)} statuses: ${r.differs.length === 0 ? "everything is there" : `${String(r.differs.length)} differ`}`,
+        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects and ${String(r.statuses)} statuses, ${String(r.rows)} rows by value, and ${String(r.audit)} audit entries: ${r.differs.length === 0 ? "everything compared is there" : `${String(r.differs.length)} differ`}`,
       );
       if (r.differs.length > 0) process.exit(1);
     } else

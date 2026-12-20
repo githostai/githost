@@ -39,6 +39,7 @@
     "./audit": "./src/audit.ts",
     "./causes": "./src/causes.ts",
     "./audit-sql": "./src/audit-sql.ts",
+    "./audit-moved": "./src/audit-moved.ts",
     "./claims": "./src/claims.ts",
     "./creator-path": "./src/creator-path.ts",
     "./grant": "./src/grant.ts",

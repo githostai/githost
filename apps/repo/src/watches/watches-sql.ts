@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/watches-repo/0002-tables.sql";
 import migration0003 from "../../migrations/watches-repo/0003-fewer-indexes.sql";
+import migration0004 from "../../migrations/watches-repo/0004-glob-count.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
@@ -12,6 +13,7 @@ import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
 const watchesMigrations: readonly Migration[] = [
   { aspect: "watches", version: 2, name: "tables", sql: migration0002 },
   { aspect: "watches", version: 3, name: "fewer-indexes", sql: migration0003 },
+  { aspect: "watches", version: 4, name: "glob-count", sql: migration0004 },
 ];
 
 const VERSIONS_TABLE = "watches_versions";
@@ -108,10 +110,15 @@ function selectAllWatchRefs(sql: SqlStorage): Watches.Ref[] {
     .toArray();
 }
 
-/** Globs the repository holds, over every watcher. */
+/** Globs the repository holds, over every watcher: watch_glob_count's one row, kept by triggers. */
 function countGlobs(sql: SqlStorage): number {
-  return sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM watch_globs").one()
-    .n;
+  return (
+    sql
+      .exec<{ globs: number }>(
+        "SELECT globs FROM watch_glob_count WHERE one = 1",
+      )
+      .toArray()[0]?.globs ?? 0
+  );
 }
 
 /** Index the globs of `w`, a watch on paths (none, for one on a thing). */

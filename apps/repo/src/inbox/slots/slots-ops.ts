@@ -79,7 +79,7 @@ import * as SlotsSql from "./slots-sql.ts";
 import type { Held } from "./slots-sql.ts";
 
 /**
- * Tenant calls settle's offer makes at most. The Inbox's alarm may spend ALARM_BUDGETS.InboxDomain (10)
+ * Tenant calls settle's offer makes at most. The Inbox's alarm may spend ALARM_BUDGETS.InboxDomain (10, and a found() retry a message)
  * in all, and settle needs its own readability check and the directory's call besides, so a settle
  * asks fewer than a request may (MAX_ROLE_CALLS), with room to spare. What a round doesn't reach
  * waits for the next, as a page's cut does.
@@ -110,7 +110,9 @@ const settlePolicy: Queue.TypePolicy = {
     "no later cause for days. Scheduled: it runs at the earliest slot's deadline. A failed readability " +
     "check is recorded on the slots' own rows, with a backoff, and never thrown.",
   cost: 1 + 1 + SETTLE_ROLE_CALLS,
-  rows: { read: 130, written: 47 },
+  // A turn of SETTLE_TURN lines, each a thread written (3, with its indexes) and its slot fired
+  // (1): measured with the api suite at a full turn, 233 read and 202 written.
+  rows: { read: 260, written: 230 },
 };
 
 /**
@@ -368,6 +370,9 @@ function addressedBy(
   if (!isAgentId(self) || d.actor === null) return before;
   if (!isReason(reason) || !addressed(reason) || reason === "assign")
     return before;
+  // Only sent (its writer can't write there, or a mod's word for everyone else): it waits for a turn,
+  // and starts none, its owner's included.
+  if (d.reach === "send") return before;
   const by = d.actor.accountId;
   const chain = ChainSql.select(context.sql);
   if (
@@ -2118,6 +2123,7 @@ export {
   SETTLE_CEILING_MS,
   SETTLE_MS,
   ack,
+  addressedBy,
   deliverSlot as deliver,
   differing,
   quietSlot as quiet,

@@ -745,12 +745,17 @@ fn last_lines(a: &str, b: &str) -> String {
 
 /// The end of a conversation file, its last record first.
 pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
+    records_within(conversation, 256 << 10)
+}
+
+/// The records in the last `bytes` of a conversation, newest first.
+fn records_within(conversation: &Path, bytes: u64) -> Vec<serde_json::Value> {
     use std::io::{Seek, SeekFrom};
     let mut b = Vec::new();
     let read = || -> std::io::Result<Vec<u8>> {
         let mut f = std::fs::File::open(conversation)?;
         let len = f.metadata()?.len();
-        f.seek(SeekFrom::Start(len.saturating_sub(256 << 10)))?;
+        f.seek(SeekFrom::Start(len.saturating_sub(bytes)))?;
         f.read_to_end(&mut b)?;
         Ok(b)
     };
@@ -764,6 +769,53 @@ pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
 /// A record of something said, by either side, rather than one of Claude Code's own.
 pub(crate) fn is_said(v: &serde_json::Value) -> bool {
     matches!(v["type"].as_str(), Some("assistant" | "user"))
+}
+
+/// How far a session got on what it was launched with, as its conversation shows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Begun {
+    /// Nothing of it is there.
+    No,
+    /// It's there, and nothing has been asked of the model.
+    Told,
+    /// The model has been asked, or has answered.
+    Asked,
+}
+
+/// How far the conversation got since `at`. A request left last by a turn that was cut off is that
+/// turn's: its own time says so, or, where it has none, what comes before it in the file.
+pub(crate) fn begun_since(conversation: &Path, at: i64) -> Begun {
+    // Enough to reach past one request's own records, which can hold all it sent.
+    let most = 4 << 20;
+    let mut begun = Begun::No;
+    let mut asked = false;
+    for v in records_within(conversation, most) {
+        let time = v["timestamp"].as_str().and_then(crate::util::parse_time);
+        if time.is_some_and(|t| t < at) {
+            return begun;
+        }
+        if asked && time.is_some() {
+            return Begun::Asked;
+        }
+        match v["type"].as_str() {
+            Some("assistant") => return Begun::Asked,
+            Some("api-request") if time.is_some() => return Begun::Asked,
+            Some("api-request") => asked = true,
+            // A tool's result is the turn going on, though what asked for it is further back.
+            Some("user") if v["message"]["content"][0]["type"] == "tool_result" => {
+                return Begun::Asked;
+            }
+            Some("user") => begun = Begun::Told,
+            _ => {}
+        }
+    }
+    // Nothing older was found. With more of the file unread, it can't be told, and a session that may
+    // be at work isn't cut off.
+    let unread = std::fs::metadata(conversation).is_ok_and(|m| m.len() > most);
+    if asked || (unread && begun == Begun::No) {
+        return Begun::Asked;
+    }
+    begun
 }
 
 /// How long a session asleep on a usage limit that didn't say when it resets waits before githost

@@ -8,7 +8,7 @@ import type * as ForksPort from "../forks/forks-port.ts";
 import * as NetworkClient from "../network/network-client.ts";
 import type { Env } from "../cloudflare.ts";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
-import { Conflict, reads, Refused } from "@githost/directory/d1";
+import { Conflict, Refused, type Reads } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
 import {
   claimWiki,
@@ -209,6 +209,14 @@ function tenantPort(env: Env): Tenant.Port {
       );
       return answer.teams;
     },
+    async startable(homeId, body) {
+      const ref = { tenantId: homeId };
+      return TenantClient.startable(
+        await tenantAccess(env, ref, "startable"),
+        ref,
+        body,
+      );
+    },
     async expandTeams(orgId, slugs, actorId, after) {
       const ref = { tenantId: orgId };
       return TenantClient.expandTeams(
@@ -263,10 +271,13 @@ function inboxPort(env: Env): Inbox.Port {
   };
 }
 
-/** directory.repos: repo is its single writer. Each statement is idempotent. */
-function directoryPort(env: Env): Directory.Port {
+/**
+ * directory.repos: repo is its single writer. Each statement is idempotent. Its reads and writes go
+ * through `r`, the unit of work's Reads, so a later read sees what an earlier one wrote.
+ */
+function directoryPort(env: Env, r: Reads): Directory.Port {
   const writer = () => ({
-    reads: reads(env.directory),
+    reads: r,
     expected: DIRECTORY_MIGRATIONS,
   });
   return {
@@ -335,15 +346,12 @@ function directoryPort(env: Env): Directory.Port {
     async codeOwners(ownerId, names) {
       const logins = names.filter((n) => !n.includes("/"));
       const agents = names.filter((n) => n.includes("/"));
-      const [accountRows, agentRows, ownerRows] = await DirectoryRead.batch(
-        DirectoryRead.reads(env.directory),
-        [
-          DirectoryRead.accountsByLoginsQuery(logins),
-          // A file that names a retired agent tells who stands in for it: its Inbox passes it on.
-          DirectoryRead.agentsByLoginsQuery(agents, "retired-too"),
-          DirectoryRead.accountsByIdsQuery([ownerId]),
-        ],
-      );
+      const [accountRows, agentRows, ownerRows] = await DirectoryRead.batch(r, [
+        DirectoryRead.accountsByLoginsQuery(logins),
+        // A file that names a retired agent tells who stands in for it: its Inbox passes it on.
+        DirectoryRead.agentsByLoginsQuery(agents, "retired-too"),
+        DirectoryRead.accountsByIdsQuery([ownerId]),
+      ]);
       const ids = new Map<string, number>();
       for (const r of accountRows) ids.set(r.asked, r.id);
       for (const r of agentRows) ids.set(r.asked, r.id);
@@ -360,15 +368,12 @@ function directoryPort(env: Env): Directory.Port {
       };
     },
     async askHearers(ownerId, agentId, max, saverId) {
-      const [accounts, people] = await DirectoryRead.batch(
-        DirectoryRead.reads(env.directory),
-        [
-          DirectoryRead.accountsByIdsQuery(
-            saverId === null ? [ownerId] : [ownerId, saverId],
-          ),
-          DirectoryRead.peopleAboveQuery(agentId, max),
-        ],
-      );
+      const [accounts, people] = await DirectoryRead.batch(r, [
+        DirectoryRead.accountsByIdsQuery(
+          saverId === null ? [ownerId] : [ownerId, saverId],
+        ),
+        DirectoryRead.peopleAboveQuery(agentId, max),
+      ]);
       const saver = accounts.find(
         (a) =>
           a.id === saverId &&
@@ -384,17 +389,14 @@ function directoryPort(env: Env): Directory.Port {
       };
     },
     async siteAdmins(ownerId) {
-      const [owners, admins] = await DirectoryRead.batch(
-        DirectoryRead.reads(env.directory),
-        [
-          DirectoryRead.accountsByIdsQuery([ownerId]),
-          DirectoryRead.siteAdminsBetweenQuery(
-            "",
-            null,
-            DirectoryRead.MAX_LOOKUP,
-          ),
-        ],
-      );
+      const [owners, admins] = await DirectoryRead.batch(r, [
+        DirectoryRead.accountsByIdsQuery([ownerId]),
+        DirectoryRead.siteAdminsBetweenQuery(
+          "",
+          null,
+          DirectoryRead.MAX_LOOKUP,
+        ),
+      ]);
       return { owner: owners[0]?.login ?? null, ids: admins.map((a) => a.id) };
     },
     async takenNames(ownerIds, names) {
@@ -412,11 +414,7 @@ function directoryPort(env: Env): Directory.Port {
       return new Set(rows.results.map((r) => r.name_lc));
     },
     placeholders(ownerId, names) {
-      return DirectoryRead.placeholdersByNames(
-        DirectoryRead.reads(env.directory),
-        ownerId,
-        names,
-      );
+      return DirectoryRead.placeholdersByNames(r, ownerId, names);
     },
     async ids(logins, which = "live") {
       const chunks = (xs: readonly string[]): string[][] =>
@@ -430,22 +428,16 @@ function directoryPort(env: Env): Directory.Port {
         );
       const people = chunks(logins.filter((n) => !n.includes("/")));
       const agents = chunks(logins.filter((n) => n.includes("/")));
-      const rows = await DirectoryRead.batch(
-        DirectoryRead.reads(env.directory),
-        [
-          ...people.map((c) => DirectoryRead.accountsByLoginsQuery(c)),
-          ...agents.map((c) => DirectoryRead.agentsByLoginsQuery(c, which)),
-        ],
-      );
+      const rows = await DirectoryRead.batch(r, [
+        ...people.map((c) => DirectoryRead.accountsByLoginsQuery(c)),
+        ...agents.map((c) => DirectoryRead.agentsByLoginsQuery(c, which)),
+      ]);
       const out = new Map<string, number>();
       for (const found of rows) for (const r of found) out.set(r.asked, r.id);
       return out;
     },
     async logins(ids) {
-      const named = await DirectoryRead.namedByIds(
-        DirectoryRead.reads(env.directory),
-        ids,
-      );
+      const named = await DirectoryRead.namedByIds(r, ids);
       const out = new Map<number, string>();
       for (const [id, a] of named.accounts) out.set(id, a.login);
       for (const [id, g] of named.agents) out.set(id, g.login);
@@ -453,14 +445,7 @@ function directoryPort(env: Env): Directory.Port {
     },
     async rename(repoId, name) {
       try {
-        await renameRepo(
-          {
-            reads: reads(env.directory),
-            expected: DIRECTORY_MIGRATIONS,
-          },
-          repoId,
-          name,
-        );
+        await renameRepo(writer(), repoId, name);
         return "renamed";
       } catch (e) {
         // The owner's names (the repos_owner_name index); any other constraint is a fault.
@@ -478,15 +463,7 @@ function directoryPort(env: Env): Directory.Port {
     },
     async move(repoId, ownerId, tenantId) {
       try {
-        await moveRepo(
-          {
-            reads: reads(env.directory),
-            expected: DIRECTORY_MIGRATIONS,
-          },
-          repoId,
-          ownerId,
-          tenantId,
-        );
+        await moveRepo(writer(), repoId, ownerId, tenantId);
         return "moved";
       } catch (e) {
         // The new owner has a repository by this name (the repos_owner_name index).
@@ -938,13 +915,10 @@ function beaconPort(exports: unknown): BeaconPort.Port {
  * Cross-references out (issues-xref.ts): the directory's ids by name, in one batch, and a target
  * Repo's POST /issues/:n/cross-references on repo's own claim, S(repo, cross-reference).
  */
-function crossRefsPort(env: Env): CrossRefsPort.Port {
+function crossRefsPort(env: Env, r: Reads): CrossRefsPort.Port {
   return {
     async repoIds(names) {
-      const found = await DirectoryRead.reposByNames(
-        DirectoryRead.reads(env.directory),
-        names,
-      );
+      const found = await DirectoryRead.reposByNames(r, names);
       const out = new Map<string, number>();
       names.forEach((n, i) => {
         const repo = found[i];
@@ -1078,21 +1052,24 @@ function projectFactsPort(env: Env): ProjectFactsPort.Port {
   };
 }
 
-/** The ports from env, and the Beacon from `exports` (the Domain's ctx.exports). */
-function portsFromEnv(env: Env, exports?: unknown): Repo.Ports {
+/**
+ * One unit of work's ports from env, reading the directory through its Reads `r`, and the Beacon
+ * from `exports` (the Domain's ctx.exports). Never kept past the unit: `r` holds its D1 session.
+ */
+function portsFromEnv(env: Env, r: Reads, exports?: unknown): Repo.Ports {
   return {
     beacon: beaconPort(exports),
-    crossRefs: crossRefsPort(env),
+    crossRefs: crossRefsPort(env, r),
     projectFacts: projectFactsPort(env),
-    webhooks: WebhooksPort.portFromEnv(env),
+    webhooks: WebhooksPort.portFromEnv(env, r),
     forks: forksPort(env),
     tenant: tenantPort(env),
     planner: planPort(env),
     jobs: jobsPort(env),
-    directory: directoryPort(env),
+    directory: directoryPort(env, r),
     engine: enginePort(env),
     inbox: inboxPort(env),
   };
 }
 
-export { portsFromEnv };
+export { directoryPort, forksPort, portsFromEnv, tenantPort };

@@ -5,7 +5,7 @@
 // to backup.ts without its EXPORT_READS line, or a line narrowed under a read, fails here in seconds
 // rather than as a refused read in tests/backup/scheduled.ts or a scheduled backup with gaps.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -58,7 +58,11 @@ function answer(
       {
         id: EXPORT_ID,
         packs: [{ key: "p1", bytes: PACK.length }],
-        tables: [{ name: "refs", columns: ["name"], rows: 1 }],
+        tables: [
+          { name: "people", columns: ["id", "login"], rows: 1 },
+          { name: "refs", columns: ["name"], rows: 1 },
+          { name: "issue_events", columns: ["data"], rows: 1 },
+        ],
         prefixes: ["blobs/"],
       },
       201,
@@ -85,6 +89,27 @@ function answer(
       return json({ statuses: [{ id: 1, by: "mona/scout" }], next: null });
     case "/api/admin/accounts/acme/statuses":
       return json({ statuses: [], next: null });
+    case "/api/admin/accounts/mona/audit":
+      return json({
+        entries: [{ seq: 1, entry: { at: 1, what: "role", by: null } }],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+        next: null,
+        through: 1,
+      });
+    case "/api/admin/accounts/acme/audit":
+      return json({
+        entries: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+        next: null,
+        through: 0,
+      });
+    case "/api/admin/accounts/mona/audit/names":
+    case "/api/admin/accounts/acme/audit/names":
+      return json({
+        names: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+        next: null,
+      });
     case "/api/admin/accounts/mona":
       return json({ login: "mona", type: "User" });
     case "/api/admin/accounts/acme":
@@ -129,8 +154,20 @@ function answer(
       return json(listing.map((full_name) => ({ full_name })));
     case at:
       return json({ id: EXPORT_ID });
+    // Who the rows' JSON names that `people` doesn't list: ada on two pages, mona already listed.
+    case `${at}/tables/people`:
+      return json({ rows: [[101, "mona"]], next: null, people: [] });
     case `${at}/tables/refs`:
-      return json({ rows: [["main"]], next: null });
+      return json({
+        rows: [["main"]],
+        next: null,
+        people: [
+          [201, "ada"],
+          [101, "mona"],
+        ],
+      });
+    case `${at}/tables/issue_events`:
+      return json({ rows: [["{}"]], next: null, people: [[201, "ada"]] });
     case `${at}/objects`:
       return json({ objects: [{ path: "blobs/1" }], cursor: null });
     case `${at}/object`:
@@ -207,6 +244,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       deleted: [],
       projects: ["mona/1"],
       statuses: { owners: 1, statuses: 1 },
+      audit: { owners: 1, entries: 1 },
       // The fake's pack isn't one git wrote.
       storeDamaged: [{ repo: "acme/pin", packs: ["packs/p1"] }],
     });
@@ -231,6 +269,19 @@ void test("every request a whole backup makes is one the scheduled backup's seal
     assert.deepEqual(acme.teams, [
       { slug: "core", name: "Core", members: ["mona"], maintainers: [] },
     ]);
+    // Each person a page's JSON named is in the repository's people once, after those it listed.
+    const people = readdirSync(dir, { recursive: true, encoding: "utf8" }).find(
+      (f) => f.endsWith(join("tables", "people.jsonl")) && f.includes("pin"),
+    );
+    assert.ok(people !== undefined, "acme/pin's people.jsonl");
+    assert.deepEqual(
+      readFileSync(join(dir, people), "utf8").split("\n").filter(Boolean),
+      [
+        JSON.stringify({ columns: ["id", "login"] }),
+        JSON.stringify([101, "mona"]),
+        JSON.stringify([201, "ada"]),
+      ],
+    );
     // Each kind of read happened, so the check below held something to the list.
     for (const want of [
       "GET /api/instance",
@@ -244,6 +295,8 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       `GET ${PROJECT}/${EXPORT_ID}/tables/people`,
       `DELETE ${PROJECT}/${EXPORT_ID}`,
       "GET /api/admin/accounts/mona/statuses",
+      "GET /api/admin/accounts/mona/audit",
+      "GET /api/admin/accounts/mona/audit/names",
     ])
       assert.ok(sent.includes(want), want);
     const refused = sent.filter((s) => {

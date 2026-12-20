@@ -5,7 +5,7 @@
 use crate::api::{Agent, Client, Job, Token};
 use crate::cause::{Cause, Report};
 use crate::config::Config;
-use crate::harness::{Claude, Launch, Native};
+use crate::harness::{Begun, Claude, Launch, Native};
 use crate::memory::Memory;
 use crate::socket::Reach;
 use crate::util::{now, record, stamp};
@@ -26,6 +26,9 @@ pub type Res<T> = Result<T, String>;
 pub struct Words {
     pub at: i64,
     pub text: String,
+    /// Given a second time, since nothing came of the first.
+    #[serde(default)]
+    pub again: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -82,6 +85,10 @@ pub struct Session {
     /// runner can't tell (a session taken back from githost).
     #[serde(default)]
     pub plugin: bool,
+    /// How many launches in a row came up without its MCP server asking for its token in time. Once
+    /// may be a slow computer; twice, githost's plugin is taken not to come with it either (`has_plugin`).
+    #[serde(default)]
+    pub missed: u32,
     /// Its Remote Control link, as its terminal last showed it: githost shows it to the owner.
     /// Worked out again at each launch (a respawn keeps it, a resume makes a new one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,6 +113,14 @@ pub struct Session {
     /// has lifted: a wake with nothing to say takes no turn, and leaves the old ending last.
     #[serde(default)]
     pub turn_from: i64,
+}
+
+impl Session {
+    /// Whether it's taken to run githost's plugin: launched with it, and not twice in a row without a
+    /// sign of it.
+    fn has_plugin(&self) -> bool {
+        self.plugin && self.missed < 2
+    }
 }
 
 /// An idle timeout in seconds, None for never: githost's `minutes`, else the configured `default`
@@ -551,8 +566,6 @@ fn clone_may_pass(err: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-/// How long a session may take to begin on what it was launched with before it's put to sleep.
-const BEGIN_SECS: i64 = 600;
 /// How long one launched with words may be listed with no process before it counts as gone: a busy
 /// machine took more than `LAUNCH_SECS`, and the words were lost with the container.
 const BEGIN_LISTED_SECS: i64 = 60;
@@ -611,6 +624,8 @@ pub struct Runner {
     live: RwLock<Arc<Vec<String>>>,
     /// When a helper last asked for each session's token (the wake check reads it).
     helper_at: Mutex<HashMap<String, i64>>,
+    /// When each session was last seen not to have asked its model anything since it was launched.
+    not_begun_at: Mutex<HashMap<String, i64>>,
     tokens: Mutex<HashMap<String, Token>>,
     /// One lock per agent, by login: an agent's jobs, and the reconcile's work on its session,
     /// take turns. Different agents never wait on each other: a slow clone holds only its own.
@@ -1272,6 +1287,14 @@ fn lay_down(s: &mut Session) {
 
 const CUT_OFF: &str = "The machine you were working on stopped";
 
+/// Words a session was launched with and never answered, given to it again in the same conversation.
+fn given_again(text: &str) -> String {
+    format!(
+        "The conversation as saved has no answer from you to this, so here it is again. You may have \
+         begun on it:\n{text}"
+    )
+}
+
 /// What a woken session is told when its last container ended under it, and how, when githost said.
 /// Resumed without a word, Claude Code waits: nothing tells it that its turn was cut off.
 fn cut_off(how: Option<&str>) -> String {
@@ -1401,7 +1424,7 @@ fn answered_since(conversation: &Path, at: i64) -> bool {
         .iter()
         .find(|v| v["type"] == "assistant")
         .and_then(|v| v["timestamp"].as_str())
-        // Unreadable, it counts as not answered: held at most BEGIN_SECS, where a lost word is never
+        // Unreadable, it counts as not answered: held at most `begin_most_secs`, where a lost word is never
         // heard of again.
         .and_then(crate::util::parse_time)
         .is_some_and(|t| t >= at)
@@ -1522,6 +1545,7 @@ impl Runner {
             state_gen: AtomicU64::new(0),
             saved: Mutex::new(0),
             helper_at: Mutex::default(),
+            not_begun_at: Mutex::default(),
             tokens: Mutex::default(),
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
@@ -1661,6 +1685,19 @@ impl Runner {
             if s.cut {
                 report = Report::waiting(Some(Cause::MachineStopped), None);
                 return None;
+            }
+            // Before how its last turn ended, which was before it was told this. A message or a start
+            // gives it the same words again; what waits for it already doesn't wake it.
+            if self.never_began(&s) {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::Unanswered.name() }),
+                );
+                report = Report::waiting(Some(Cause::Unanswered), None);
+                return Some(format!(
+                    "its last turn failed: {}",
+                    Cause::Unanswered.sentence()
+                ));
             }
             let ended = self.ended_without_answer(&s);
             match (ended, self.unheard(&s)) {
@@ -1830,7 +1867,7 @@ impl Runner {
         let mut last = String::new();
         for a in tries {
             let me = self.clone();
-            match crate::helper::serve(&a, move |n| me.lookup(n)) {
+            match crate::helper::serve(&a, move |n, by| me.lookup(n, by)) {
                 Ok(bound) => {
                     let _ = std::fs::write(&saved, &bound);
                     let unix = !crate::helper::is_tcp(&bound);
@@ -1859,7 +1896,7 @@ impl Runner {
         let mut last = String::new();
         for a in tries {
             let me = self.clone();
-            match crate::helper::serve(&a, move |n| me.lookup(n)) {
+            match crate::helper::serve(&a, move |n, by| me.lookup(n, by)) {
                 Ok(bound) => {
                     let _ = std::fs::write(&saved, &bound);
                     *self.sandbox_helper.lock().unwrap() = bound;
@@ -2086,12 +2123,14 @@ impl Runner {
 
     /// For the helpers: the login and token of the session whose nonce this is.
     /// It reads the snapshot (`creds`): no job, reconcile or state write delays it.
-    pub fn lookup(&self, nonce: &str) -> Option<(String, String)> {
+    pub fn lookup(&self, nonce: &str, asker: crate::helper::Asker) -> Option<(String, String)> {
         let (session, login) = self.creds.read().unwrap().get(nonce).cloned()?;
-        self.helper_at
-            .lock()
-            .unwrap()
-            .insert(session.clone(), now());
+        if asker == crate::helper::Asker::Mcp {
+            self.helper_at
+                .lock()
+                .unwrap()
+                .insert(session.clone(), now());
+        }
         let t = self.token_for(&session).ok()?;
         Some((login, t.token))
     }
@@ -2567,7 +2606,7 @@ impl Runner {
     /// stops it: no plugin, no launch. In a container, the owner's Claude login from the store,
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
-        if !s.plugin {
+        if !s.has_plugin() {
             return Err(format!(
                 "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
                  doesn't run githost's plugin, which is then the only thing holding it to its budget. \
@@ -2895,15 +2934,122 @@ impl Runner {
 
     /// Note what a session is about to be launched with (`Session::unheard`).
     fn telling(&self, session: &str, text: String) -> String {
+        self.told(session, &text, false);
+        text
+    }
+
+    fn told(&self, session: &str, text: &str, again: bool) {
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(session) {
                 x.unheard = (!text.is_empty()).then(|| Words {
                     at: now(),
-                    text: text.clone(),
+                    text: text.into(),
+                    again,
                 });
             }
         });
-        text
+    }
+
+    /// How far the session got on what it was last told, as its conversation has it.
+    fn begun(&self, s: &Session, w: &Words) -> Begun {
+        self.transcript_path(s)
+            .map_or(Begun::No, |p| crate::harness::begun_since(&p, w.at))
+    }
+
+    /// Told twice, it asked its model nothing either time.
+    fn never_began(&self, s: &Session) -> bool {
+        self.unheard(s)
+            .is_some_and(|w| w.again && self.begun(s, w) != Begun::Asked)
+    }
+
+    /// Whether a running session has had long enough to begin on what it was told, and hasn't.
+    /// Claude Code's own word for it (idle, busy) isn't asked: one that's stuck can say either.
+    fn stuck(&self, s: &Session, w: &Words) -> bool {
+        let long = |secs: u64| i64::try_from(secs).unwrap_or(i64::MAX);
+        let wait = long(self.cfg.begin_secs);
+        let wait = match self.begun(s, w) {
+            Begun::Asked => return false,
+            Begun::Told => wait,
+            // Nothing of it yet: a slow computer is given longer the second time.
+            Begun::No => wait.saturating_mul(if w.again { 2 } else { 1 }),
+        };
+        // Claude Code writing there is getting ready, however slowly.
+        let wrote = self.project_dir(s).and_then(|d| newest_write(&d));
+        now() - w.at >= long(self.cfg.begin_most_secs)
+            || now() - w.at.max(wrote.unwrap_or(0)) >= wait
+    }
+
+    /// Stop a session that never began on what it was told, and give it the same words again, once.
+    /// In its own conversation if it has one, else in a new one: it has said nothing to lose. Called
+    /// with the agent's lock held.
+    fn begin_again(&self, s: &Session, w: &Words, env: &[(String, String)]) -> Res<()> {
+        let mut s = s.clone();
+        // Noted first: whatever becomes of this, it isn't tried a third time.
+        self.told(&s.session, &w.text, true);
+        self.stop_and_wait(&s, env)?;
+        sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
+        self.token_for(&s.session)?;
+        let (behind, waiting) = self.plan_behind(&s, &[])?;
+        let told = match self.begun(&s, w) {
+            Begun::No => w.text.clone(),
+            _ => given_again(&w.text),
+        } + &waiting;
+        let there = self.transcript_path(&s).is_some();
+        let plugin = if there {
+            self.resumes_with_plugin(s.has_plugin())
+        } else {
+            s.native.session_id = crate::util::uuid();
+            self.budget_plugin().is_ok()
+        };
+        if s.agent.budget && !plugin {
+            return Err("it has a budget, and nothing would count what it spends".into());
+        }
+        let l = self.launch(&s, told)?;
+        // Again, as it's launched: what its last process wrote as it ended isn't this one's.
+        self.told(&s.session, &w.text, true);
+        let native = if there {
+            self.claude.wake(&s.native, &l)?
+        } else {
+            self.claude.start(&l)?
+        };
+        self.leave_behind(&s.session, behind);
+        self.with_state(|st| {
+            if native.session_id != s.native.session_id {
+                st.copied_from
+                    .insert(native.session_id.clone(), s.native.session_id.clone());
+            }
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.native = native.clone();
+                x.launched_at = Some(now());
+                x.remote_control_url = None;
+                x.plugin = plugin;
+            }
+        });
+        Ok(())
+    }
+
+    /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
+    /// takes it for running goes on in a copy.
+    fn stop_and_wait(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        let alive = || -> Res<bool> {
+            Ok(self.claude.list(env)?.iter().any(|r| {
+                (r.session_id.as_deref() == Some(&s.native.session_id)
+                    || (!s.native.id.is_empty() && r.id.as_deref() == Some(&s.native.id)))
+                    && r.alive()
+            }))
+        };
+        if !alive()? {
+            return Ok(());
+        }
+        self.claude.stop(&s.native, env)?;
+        let began = Instant::now();
+        while alive()? {
+            if began.elapsed() > Duration::from_secs(10) {
+                return Err("it's still running 10 s after it was stopped".into());
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Ok(())
     }
 
     fn prompt(&self, job: &Job) -> String {
@@ -3276,6 +3422,7 @@ impl Runner {
             transcript_file: String::new(),
             files_of: None,
             plugin: self.budget_plugin().is_ok(),
+            missed: 0,
             kit: job.kit.clone().unwrap_or_default(),
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: 0,
@@ -4170,6 +4317,7 @@ impl Runner {
             transcript_file: String::new(),
             files_of: files_of.or(job.resumes.clone()),
             plugin,
+            missed: 0,
             kit: job.kit.clone().unwrap_or_default(),
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: now(),
@@ -4297,12 +4445,17 @@ impl Runner {
         s.agent.effort = job.agent.effort.clone().or(s.agent.effort);
         // Where its small calls go, as githost says each time: the limit it's held to may differ.
         s.agent.small_model = job.agent.small_model.clone();
-        let plugin = self.resumes_with_plugin(s.plugin);
+        let plugin = self.resumes_with_plugin(s.has_plugin());
         if job.agent.budget && !plugin {
             return Err(format!(
-                "{} has a budget, and its session wasn't started with githost's plugin, so nothing \
-                 would count what it spends or stop it. Renew it: a new session starts with the plugin",
-                job.agent.login
+                "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
+                 Renew it: a new session starts with the plugin",
+                job.agent.login,
+                if s.plugin {
+                    "came up twice without githost's plugin"
+                } else {
+                    "wasn't started with githost's plugin"
+                }
             ));
         }
         self.at_capacity_besides(&session)?;
@@ -4332,20 +4485,26 @@ impl Runner {
         match self.unheard(&s).filter(|w| !w.text.starts_with(CUT_OFF)) {
             Some(w) => {
                 self.telling(&session, w.text.clone());
-                told += &format!(
-                    "\n\nThe conversation as saved has no answer from you to this, so here it is again. \
-                     You may have begun on it:\n{}",
-                    w.text
-                );
+                told += "\n\n";
+                told += &given_again(&w.text);
             }
             None => {
                 self.telling(&session, told.clone());
             }
         }
         told += &waiting;
+        // Started, and never a word of it written down: there's no conversation to go on with.
+        let never_spoke = s.unheard.is_some() && s.woken == 0 && self.transcript_path(&s).is_none();
+        if never_spoke {
+            s.native.session_id = crate::util::uuid();
+        }
         let l = self.launch(&s, told.trim_start().to_string())?;
         let began = now();
-        let native = self.claude.wake(&s.native, &l)?;
+        let native = if never_spoke {
+            self.claude.start(&l)?
+        } else {
+            self.claude.wake(&s.native, &l)?
+        };
         self.leave_behind(&session, behind);
         self.untold.lock().unwrap().remove(&session);
         self.with_state(|st| {
@@ -4706,7 +4865,7 @@ impl Runner {
                     at: now(),
                     kept: all_kept,
                     files_of: Some(s.files_of.clone().unwrap_or(s.session.clone())),
-                    plugin: s.plugin,
+                    plugin: s.has_plugin(),
                     model: s.agent.model.clone(),
                     effort: s.agent.effort.clone(),
                 },
@@ -4914,7 +5073,49 @@ impl Runner {
                     });
                 }
                 let unheard_at = unheard.map(|w| w.at);
-                let beginning = unheard_at.is_some_and(|at| now() - at < BEGIN_SECS);
+                let beginning =
+                    unheard_at.is_some_and(|at| now() - at < self.cfg.begin_most_secs as i64);
+                // One launched since the list was made isn't in it, and a new one takes a moment to
+                // be: called asleep, its container would end under it. Not one found cut off as
+                // githostd started (`note_cut_off`): its process is known to be gone.
+                let launching = !s.cut
+                    && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
+                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at));
+                let mut gave_up = false;
+                // Not while githostd stops: what it ran is going with it.
+                if s.state == "running"
+                    && !s.cut
+                    && !self.stopping.load(Ordering::Relaxed)
+                    && let Some(w) = unheard
+                    && (self.stuck(&s, w)
+                        || (!alive && !launching && self.begun(&s, w) != Begun::Asked))
+                {
+                    let said = json!({ "session": s.session, "agent": s.agent.login,
+                        "never_began": { "after_secs": now() - w.at, "alive": alive,
+                            "listed": row.and_then(|r| r.status.clone()),
+                            "told": self.begun(&s, w) == Begun::Told, "again": w.again } });
+                    record(&self.home, said);
+                    let tried = if w.again {
+                        self.stop_and_wait(&s, &env).map(|()| false)
+                    } else {
+                        self.begin_again(&s, w, &env).map(|()| true)
+                    };
+                    match tried {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(e) => {
+                            record(
+                                &self.home,
+                                json!({ "warning": format!("session {} never began, and trying it again: {e}", s.session) }),
+                            );
+                            // Left for the next tick if it can't even be stopped.
+                            if self.stop_and_wait(&s, &env).is_err() {
+                                continue;
+                            }
+                        }
+                    }
+                    (alive, gave_up) = (false, true);
+                }
                 // Its last turn ended without an answer on something githost brings it back from (a
                 // limit that says when it resets, its budget): nothing it does gets through until
                 // then, and no hook of the harness's says so. Asleep once its file has settled,
@@ -4961,13 +5162,7 @@ impl Runner {
                         ),
                     }
                 }
-                // One launched since the list was made isn't in it, and a new one takes a moment to
-                // be: called asleep, its container would end under it. Not one found cut off as
-                // githostd started (`note_cut_off`): its process is known to be gone.
-                let launching = !s.cut
-                    && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
-                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at));
-                if s.state == "running" && !alive && !launching {
+                if s.state == "running" && !alive && (gave_up || !launching) {
                     let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
                     // Put to sleep, or died: what its plugin couldn't report goes now.
                     if let Ok(t) = self.token_for(&s.session) {
@@ -5008,17 +5203,45 @@ impl Runner {
             if s.state == "running" {
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 let _ = self.token_for(&s.session);
+                // Asked after it was counted as missed (below): it was only slow.
+                if s.missed > 0
+                    && s.launched_at.is_none()
+                    && self.helper_at.lock().unwrap().contains_key(&s.session)
+                {
+                    self.with_state(|st| {
+                        if let Some(x) = st.sessions.get_mut(&s.session) {
+                            x.missed = 0;
+                        }
+                    });
+                }
                 if let Some(at) = s.launched_at {
                     let asked = self.helper_at.lock().unwrap().get(&s.session).copied();
+                    // One that has asked its model nothing yet has spent nothing, and may only be slow:
+                    // called one without the plugin, it would be stopped and never woken again. Its time
+                    // counts from when it begins, and one that never does is tried again above.
+                    let mut not_begun = self.not_begun_at.lock().unwrap();
+                    if self
+                        .unheard(&s)
+                        .is_some_and(|w| self.begun(&s, w) != Begun::Asked)
+                    {
+                        not_begun.insert(s.session.clone(), now());
+                    }
+                    let since = not_begun.get(&s.session).map_or(at, |t| at.max(*t));
+                    drop(not_begun);
                     if asked.map(|h| h >= at).unwrap_or(false) {
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
                                 x.launched_at = None;
+                                x.missed = 0;
                             }
                         });
-                    } else if now() - at > self.cfg.wake_check_secs as i64 {
+                        self.not_begun_at.lock().unwrap().remove(&s.session);
+                    } else if now() - since > self.cfg.wake_check_secs as i64 {
+                        self.not_begun_at.lock().unwrap().remove(&s.session);
+                        // An earlier launch's request, so any there later is this one's, late.
+                        self.helper_at.lock().unwrap().remove(&s.session);
                         let w = format!(
-                            "session {} of {} hasn't asked for its token in the {}s since it was started or woken: githost's MCP server (and likely the plugin) didn't come with it. If this followed a wake, set resume_repeats_flags in config.json.",
+                            "session {} of {} hasn't asked for its token in the {}s since it began: githost's MCP server (and likely the plugin) didn't come with it. If this followed a wake, set resume_repeats_flags in config.json.",
                             s.session, s.agent.login, self.cfg.wake_check_secs
                         );
                         record(&self.home, json!({ "warning": w }));
@@ -5027,11 +5250,11 @@ impl Runner {
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
                                 x.launched_at = None;
-                                x.plugin = false;
+                                x.missed += 1;
                             }
                         });
-                        // Nothing would keep its budget: stopped now, asleep at the next tick, and
-                        // not woken again (`wake`), which tells whoever made it.
+                        // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
+                        // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
                         if s.agent.budget
                             && let Err(e) = self.claude.stop(&s.native, &env)
                         {
@@ -5607,6 +5830,7 @@ impl Runner {
                 transcript_file: String::new(),
                 files_of: None,
                 plugin: false,
+                missed: 0,
                 kit: crate::kit::Kit::default(),
                 idle_timeout_minutes: None,
                 turn_from: 0,
@@ -7348,6 +7572,64 @@ mod tests {
         assert_eq!(machine_idle_minutes(&[], 90), 2);
         assert_eq!(machine_idle_minutes(&[None, Some(30)], 120), 30);
         assert_eq!(machine_idle_minutes(&[Some(30), Some(0), None], 120), 0);
+    }
+
+    #[test]
+    fn a_session_has_begun_once_its_model_is_asked() {
+        use crate::harness::begun_since;
+        let p = std::env::temp_dir().join(format!("githostd-begun-{}.jsonl", std::process::id()));
+        let told = 1_797_383_322; // 2026-12-16T01:08:42Z
+        let at = |kind: &str, t: &str| {
+            json!({ "type": kind, "timestamp": format!("2026-12-16T01:{t}Z"), "message": {} })
+                .to_string()
+        };
+        let since = |lines: &[String]| {
+            std::fs::write(&p, lines.join("\n")).unwrap();
+            begun_since(&p, told)
+        };
+        assert_eq!(begun_since(Path::new("/nowhere"), told), Begun::No);
+        // What came before it was told is another turn's.
+        let before = [
+            at("user", "08:40.000"),
+            at("api-request", "08:40.100"),
+            at("assistant", "08:41.000"),
+        ];
+        assert_eq!(since(&before), Begun::No);
+        let with = |more: &[String]| [&before[..], more].concat();
+        assert_eq!(since(&with(&[at("system", "08:43.000")])), Begun::No);
+        let words = at("user", "08:43.000");
+        assert_eq!(since(&with(std::slice::from_ref(&words))), Begun::Told);
+        let ask = at("api-request", "08:43.200");
+        assert_eq!(since(&with(&[words.clone(), ask.clone()])), Begun::Asked);
+        assert_eq!(since(&with(&[ask])), Begun::Asked);
+        let untimed = r#"{"type":"api-request","params":{}}"#.to_string();
+        assert_eq!(
+            since(&with(&[words.clone(), untimed.clone()])),
+            Begun::Asked
+        );
+        assert_eq!(
+            since(&with(&[words, at("assistant", "08:44.000")])),
+            Begun::Asked
+        );
+        // One an earlier turn was cut off on is that turn's, with nothing new after it or with the
+        // words there and nothing asked.
+        let old_ask = at("api-request", "08:41.500");
+        for ask in [&old_ask, &untimed] {
+            assert_eq!(since(&with(std::slice::from_ref(ask))), Begun::No);
+            let told_after = [ask.clone(), at("user", "08:43.000")];
+            assert_eq!(since(&with(&told_after)), Begun::Told);
+        }
+        // Written before the model is asked.
+        let route = r#"{"type":"api-request-route"}"#.to_string();
+        let routed = [old_ask, at("user", "08:43.000"), route];
+        assert_eq!(since(&with(&routed)), Begun::Told);
+        // More than is read, with nothing in it to tell by: it isn't called silent.
+        let blob = json!({ "type": "api-request-blob", "text": "x".repeat(5 << 20) }).to_string();
+        assert_eq!(since(&with(&[blob])), Begun::Asked);
+        // Deep in a turn, the last of the file may be all one tool's result.
+        let result = json!({ "type": "user", "timestamp": "2026-12-16T01:09:00Z",
+            "message": { "content": [{ "type": "tool_result" }] } });
+        assert_eq!(since(&[result.to_string()]), Begun::Asked);
     }
 
     #[test]

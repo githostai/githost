@@ -2,6 +2,7 @@
 // its row's values; removal stopping it at once; the cap; an organization's owners and members; a
 // pick weighing load, and refusing a caller acting for another agent; and each route's calls counted
 // against its row in routes.ts.
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import {
@@ -116,7 +117,10 @@ function inAccount<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },

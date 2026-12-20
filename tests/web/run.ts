@@ -40,6 +40,11 @@ import {
 } from "../signin/claim.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
+/** A page with each login and path read as its text: Path's parts (components/Path.astro) joined again. */
+const pathsAsText = (html: string): string =>
+  html
+    .replaceAll("<wbr>", "")
+    .replace(/<span class="path-part">([^<]*)<\/span>/g, "$1");
 const envOr = (k: string, fallback: string): string => {
   const v = process.env[k] ?? "";
   return v !== "" ? v : fallback;
@@ -1070,8 +1075,9 @@ jobs:
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
       );
-      const soon = (r.html.match(/class="fl-soon[^"]*"[^>]*>Soon</g) ?? [])
-        .length;
+      const soon = (
+        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
+      ).length;
       expect(
         soon === lines.filter((l) => l.soon).length,
         `${soon} lines say Soon`,
@@ -4675,7 +4681,9 @@ jobs:
       // Its header's line of who started it says whose it is: ada, signed in, reads "started by
       // you", linked to her.
       const owned =
-        r.html.split('class="ah-line ah-from"')[1]?.split("</p>")[0] ?? "";
+        pathsAsText(r.html)
+          .split('class="ah-line facts-line"')[1]
+          ?.split("</p>")[0] ?? "";
       expect(
         owned.includes('href="/ada"') && owned.includes(">you<"),
         `no owner on the bot's profile: ${owned.slice(0, 200)}`,
@@ -6984,6 +6992,50 @@ jobs:
   );
 
   await check(
+    "Images in comments: pasted into a comment, shown to whoever may read the repository, to nobody else, and deleted by their uploader",
+    async () => {
+      const R = "/acceptance/atlas/images";
+      // The smallest PNG: its signature and an IHDR's start, which is all the type is read from.
+      const png = new Uint8Array([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+        0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+      ]);
+      const up = await b.send(`${R}?alt=The+build+going+green`, png);
+      expect(up.status === 201, `upload: ${up.status} ${up.html}`);
+      const image = JSON.parse(up.html) as { url: string; markdown: string };
+      expect(
+        image.markdown === `![The build going green](${image.url})`,
+        `markdown: ${image.markdown}`,
+      );
+      const path = new URL(image.url).pathname;
+      const shown = await b.get(path);
+      expect(shown.status === 200, `the image: ${shown.status}`);
+      // atlas is private: someone signed out gets what a missing image gets.
+      const stranger = await browser().get(path);
+      const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      // Both drawn as the outside image proxy's "Image unavailable" box, so a comment shows that
+      // in the image's place.
+      expect(
+        stranger.status === 404 &&
+          missing.status === 404 &&
+          stranger.html === missing.html &&
+          stranger.html.startsWith("<svg") &&
+          stranger.html.includes("Image unavailable"),
+        `signed out: ${stranger.status}, missing: ${missing.status} ${missing.html.slice(0, 80)}`,
+      );
+      const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
+      expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
+      const off = await b.send(path, undefined, "DELETE");
+      expect(off.status === 204, `delete: ${off.status} ${off.html}`);
+      const gone = await b.get(path);
+      expect(
+        gone.status === 404 && gone.html === missing.html,
+        `deleted: ${gone.status}`,
+      );
+    },
+  );
+
+  await check(
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     async () => {
       const A = "/api/v3/repos/acceptance/handback";
@@ -7249,8 +7301,9 @@ jobs:
         body: "See #1 and ask @acceptance-agents/builder.",
       });
       expect(
+        // The new issue is the answer: a line above it only when its text named someone it didn't tell.
         r.status === 303 &&
-          /\/acceptance\/atlas\/issues\/\d+\?done=/.test(r.location ?? ""),
+          /\/acceptance\/atlas\/issues\/\d+(\?done=|$)/.test(r.location ?? ""),
         `create: ${r.status} ${r.location}`,
       );
       issueN = Number(/issues\/(\d+)/.exec(r.location!)![1]);
@@ -8143,7 +8196,9 @@ jobs:
         (x) => x.html.includes("Required check"),
         "pulls list",
       );
-      const row = list.html.split("Say what it is")[1]?.split("</li>")[0] ?? "";
+      // The row from its title on (a ticking checkbox before it names it too).
+      const row =
+        list.html.split("Say what it is").at(-1)?.split("</li>")[0] ?? "";
       expect(
         /Required check <a href="\/acceptance\/gated\/runs\/\d+"[^>]*>gate<\/a> failing/.test(
           row,
@@ -8915,6 +8970,38 @@ jobs:
         "the Markdown isn't drawn",
       );
       expect(!/<html|<header/.test(r.html), "the preview is a whole page");
+    },
+  );
+
+  await check(
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
+    async () => {
+      // Its worst case: 101 images from the repository in one comment, one past what the read of
+      // which the viewer may delete asks about (lib/repo/deletable-images.ts). They're never
+      // uploaded, so none may be deleted, and the menu offers none of them.
+      const opened = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/atlas/issues",
+        { body: { title: "Screens from the kiosk" } },
+      );
+      const many = Array.from(
+        { length: 101 },
+        (_, i) =>
+          `![Screen ${String(i + 1)}](/acceptance/atlas/images/5c1ee7a2-9b4d-4e3f-8a6c-${(0xabcdef000000 + i).toString(16)})`,
+      ).join("\n");
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${String(opened.number)}/comments`,
+        { body: { body: many } },
+      );
+      const r = await b.get(
+        `/acceptance/atlas/issues/${String(opened.number)}`,
+      );
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("Screen 101") && !r.html.includes("delete-image="),
+        "Delete image offered for an image the viewer may not delete",
+      );
     },
   );
 
@@ -10079,7 +10166,7 @@ jobs:
       const list = await me.get(ended.location ?? "");
       const agentId = /name="agent" value="(\d+)"/.exec(list.html)?.[1] ?? "";
       expect(
-        list.html.includes(`${org}/paged`) && agentId !== "",
+        pathsAsText(list.html).includes(`${org}/paged`) && agentId !== "",
         `its agents aren't listed: ${ended.status} ${ended.location ?? ""}`,
       );
       v = await audit(ended.location ?? "", list.html);
@@ -10096,6 +10183,78 @@ jobs:
         `revoking it: ${cut.status} ${cut.location ?? ""}`,
       );
       is("then revoked", await as(pagedToken, "GET", "/api/v3/user"), 401);
+    },
+  );
+
+  await check(
+    "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
+    async () => {
+      await guild();
+      const made = await b.post("/new", {
+        owner: "ada",
+        name: "moving",
+        visibility: "private",
+      });
+      expect(
+        made.status === 303 && made.location === "/ada/moving",
+        `create ada/moving: ${made.status} ${made.location}`,
+      );
+      const S = "/ada/moving/settings";
+      const pick = await b.get(`${S}?confirm=transfer`);
+      expect(
+        /<option value="guild"[^>]*>guild<\/option>/.test(pick.html) &&
+          !pick.html.includes('<option value="ada"'),
+        `guild isn't offered, or ada/moving's own owner is: ${pick.status} ${
+          /<select id="move-to"[\s\S]*?<\/select>/.exec(pick.html)?.[0] ??
+          "no picker"
+        }`,
+      );
+      let v = await audit(`${S}?confirm=transfer`, pick.html);
+      expect(v.length === 0, v.join("\n    "));
+      const ask = await b.get(`${S}?confirm=transfer&to=guild`);
+      expect(
+        ask.html.includes("Transfer ada/moving to guild?") &&
+          ask.html.includes("Transfer ada/moving</button>") &&
+          /<strong[^>]*>Goes with it:<\/strong>/.test(ask.html) &&
+          // A new repository has nobody to lose and nothing to delete: those lines are left out.
+          !ask.html.includes("Loses access:") &&
+          !ask.html.includes("Deleted:"),
+        `the confirmation doesn't name the act and what goes, or names what isn't there: ${ask.status} ${
+          /<div class="confirm-body[\s\S]*?<\/ul>/.exec(ask.html)?.[0] ??
+          ask.html.slice(0, 400)
+        }`,
+      );
+      v = await audit(`${S}?confirm=transfer&to=guild`, ask.html);
+      expect(v.length === 0, v.join("\n    "));
+      const wrong = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "moving",
+      });
+      expect(
+        wrong.status === 303 &&
+          wrong.location?.includes("Nothing+was+moved") === true,
+        `a wrong name: ${wrong.status} ${wrong.location}`,
+      );
+      const moved = await b.post(S, {
+        action: "transfer",
+        to: "guild",
+        verify: "ada/moving",
+      });
+      expect(
+        moved.status === 303 &&
+          moved.location?.startsWith("/guild/moving/settings?done=") === true,
+        `the move: ${moved.status} ${moved.location}`,
+      );
+      const there = await b.get("/guild/moving");
+      expect(there.status === 200, `guild/moving: ${there.status}`);
+      const old = await b.get("/ada/moving");
+      expect(
+        old.status === 301 || old.status === 302 || old.status === 308
+          ? old.location?.startsWith("/guild/moving") === true
+          : false,
+        `the old address: ${old.status} ${old.location}`,
+      );
     },
   );
 
@@ -10416,7 +10575,10 @@ jobs:
         expect(v.length === 0, v.join("\n    "));
       };
       const text = (html: string) =>
-        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
       const empty = await get(list);
       expect(
         empty.status === 200 && empty.html.includes("No keys yet."),
@@ -10670,7 +10832,7 @@ jobs:
       );
       expect(
         text(one.html).includes("Workflows in this repository") &&
-          text(one.html).includes("A fork’s pull request can’t use it") &&
+          text(one.html).includes("A fork's pull request can't use it") &&
           one.html.includes("confirm=workflows"),
         "the key's page doesn't offer its workflows",
       );
@@ -10749,7 +10911,7 @@ jobs:
       expect(
         text(withAsk.html).includes("asks for CLOUDFLARE_API_TOKEN") &&
           text(withAsk.html).includes("To purge the cache after a deploy.") &&
-          text(withAsk.html).includes("Not Cloudflare’s address"),
+          text(withAsk.html).includes("Not Cloudflare's address"),
         "the list doesn't show the ask, or that its host isn't Cloudflare's",
       );
       const askPage = `${list}/asks/${String(asked.id)}`;
@@ -11110,7 +11272,9 @@ jobs:
         `create: ${made.status} ${made.location}`,
       );
       const row = (html: string) =>
-        html.split("<li").find((l) => l.includes(">ada/ada-helper<")) ?? "";
+        pathsAsText(html)
+          .split("<li")
+          .find((l) => l.includes(">ada/ada-helper<")) ?? "";
       expect(
         row((await b.get(page)).html).includes("Helper"),
         "ada-helper isn't listed",
@@ -11320,7 +11484,9 @@ jobs:
         `guild-triage isn't guild's: ${JSON.stringify(listed?.agent_owner)}`,
       );
       const row = (html: string) =>
-        html.split("<li").find((l) => l.includes(">guild/guild-triage<")) ?? "";
+        pathsAsText(html)
+          .split("<li")
+          .find((l) => l.includes(">guild/guild-triage<")) ?? "";
       expect(
         row((await b.get(manage)).html).includes("Triage"),
         "guild-triage isn't listed",
@@ -12427,7 +12593,7 @@ jobs:
           plain(giving.html).includes(
             "It comes out of your own budget, which has $21.00 left.",
           ) &&
-          !giving.html.includes("Take it away…"),
+          !giving.html.includes("Remove its budget…"),
         `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
       );
       const gave = await maker.post(helper, { action: "fund", amount: "1" });
@@ -12442,7 +12608,7 @@ jobs:
           ),
         "what an agent gave didn't come out of its own budget",
       );
-      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // Remove its budget: the question says what it spends from then. A budget that changed since moves
       // nothing; confirmed, it's gone, and the tab says so with who did it.
       const question = await b.get(`${tab}&confirm=unbudget`);
       v = await audit(`${tab}&confirm=unbudget`, question.html);
@@ -12956,6 +13122,42 @@ jobs:
       );
       inBudget(`${base}/views/1/add`, adding);
       v = await audit(`${base}/views/1/add`, adding.html);
+      expect(v.length === 0, v.join("\n    "));
+      // Create new issue: which repository (the Project, the viewer's recent ones and its links), then
+      // the repository's own New issue, carrying the title and the Project (one read of it).
+      const asking = await b.get(`${base}/views/1/new?choose=1&title=Fence`);
+      expect(
+        asking.status === 200 && shows(asking.html, "Create new issue"),
+        `${base}/views/1/new: ${asking.status}`,
+      );
+      inBudget(`${base}/views/1/new`, asking);
+      v = await audit(`${base}/views/1/new`, asking.html);
+      expect(v.length === 0, v.join("\n    "));
+      const handed = await b.get(
+        `${base}/views/1/new?in=pj-org%2Fsite&title=Fence`,
+      );
+      expect(
+        handed.status === 303 &&
+          (handed.location ?? "").startsWith("/pj-org/site/issues/new?"),
+        `${base}/views/1/new?in=…: ${handed.status} ${handed.location ?? ""}`,
+      );
+      inBudget(`${base}/views/1/new`, handed);
+      const opening = await b.get(handed.location ?? "");
+      expect(
+        opening.status === 200 && shows(opening.html, "for the project"),
+        `${handed.location ?? ""}: ${opening.status}`,
+      );
+      inBudget("/pj-org/site/issues/new", opening);
+      // Issues ticked in the list, then which Project to add them to: the owner's open ones.
+      const picking = await b.get(
+        "/pj-org/site/projects/add?n=1&n=2&back=%2Fpj-org%2Fsite%2Fissues",
+      );
+      expect(
+        picking.status === 200 && shows(picking.html, "Add to a project"),
+        `/pj-org/site/projects/add: ${picking.status}`,
+      );
+      inBudget("/pj-org/site/projects/add", picking);
+      v = await audit("/pj-org/site/projects/add", picking.html);
       expect(v.length === 0, v.join("\n    "));
       // A heading's menu: sort by it, move it, hide it, each a link to the view with that change.
       const headings = (html: string): string[] =>
@@ -13916,8 +14118,9 @@ jobs:
       inBudget(`${home}/views/1`, empty);
       const unmatched = await b.get(`${home}/views/1?filter=nothing-like-it`);
       expect(
-        shows(unmatched.html, "No items match this filter"),
-        "a filter that matches nothing doesn't say so",
+        shows(unmatched.html, "No items match this filter") &&
+          shows(unmatched.html, "Add item"),
+        "a filter that matches nothing doesn't say so, or its owner can't add to it",
       );
       v = await audit(`${home}/views/1`, empty.html);
       expect(v.length === 0, v.join("\n    "));
@@ -13925,6 +14128,12 @@ jobs:
       const choose = await b.get(`${home}/views/1/add`);
       expect(choose.status === 200, `${home}/views/1/add: ${choose.status}`);
       inBudget(`${home}/views/1/add`, choose);
+      const askingMine = await b.get(`${home}/views/1/new?choose=1`);
+      expect(
+        askingMine.status === 200,
+        `${home}/views/1/new: ${askingMine.status}`,
+      );
+      inBudget(`${home}/views/1/new`, askingMine);
       // Its archive, with an item in it: the directory's number and one page of items, as an org's.
       const projectId = JSON.stringify(mine.createProjectV2.projectV2.id);
       const draft = await gql<{
@@ -13989,6 +14198,11 @@ jobs:
         "/api/v3/repos/pt-tools/work/issues",
         { body: { title: "Wire the importer" } },
       );
+      await api(
+        "POST",
+        `/api/v3/repos/pt-tools/work/issues/${String(issue.number)}/comments`,
+        { body: { body: "Start with the **labels**." } },
+      );
       const { organization } = await gql<{ organization: { id: string } }>(
         'query{organization(login:"pt-tools"){id}}',
       );
@@ -14015,6 +14229,174 @@ jobs:
         })
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
+
+      // The issue's Status, set from its sidebar: the menu fetched in place, its page without
+      // JavaScript, and the write, which comes back to the issue saying what it did.
+      {
+        const projectId = (await api<{ id: number }>("GET", rest)).id;
+        const field = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/status`;
+        const menu = await b.get(`${field}/menu`);
+        expect(
+          menu.status === 200 &&
+            shows(menu.html, "Todo") &&
+            shows(menu.html, "No Status") &&
+            !/<html|<header/.test(menu.html),
+          `${field}/menu: ${menu.status} ${menu.html.slice(0, 200)}`,
+        );
+        inBudget(`${field}/menu`, menu);
+        const sheet = await b.get(field);
+        expect(
+          sheet.status === 200 && shows(sheet.html, "Status in Tools"),
+          `${field}: ${sheet.status}`,
+        );
+        inBudget(field, sheet);
+        const todo = must(
+          /name="option" value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Todo/.exec(
+            sheet.html,
+          )?.[1],
+          "Todo's option",
+        );
+        const set = await b.post(field, {
+          option: todo,
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").startsWith(
+              `/pt-tools/work/issues/${issue.number}?`,
+            ) &&
+            (set.location ?? "").endsWith("#side-projects"),
+          `${field} POST: ${set.status} ${set.location ?? ""}`,
+        );
+        inBudget(field, set);
+        const now = await api<{ fields: { name: string; value: unknown }[] }>(
+          "GET",
+          `${rest}/items/${issueItem}?fields=${
+            must(
+              (
+                await api<{ id: number; name: string }[]>(
+                  "GET",
+                  `${rest}/fields`,
+                )
+              ).find((f) => f.name === "Status"),
+              "the Status field",
+            ).id
+          }`,
+        );
+        expect(
+          JSON.stringify(now).includes("Todo"),
+          `the Status wasn't set: ${JSON.stringify(now).slice(0, 300)}`,
+        );
+        const gone = await b.get(
+          `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
+        );
+        expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+        // Every field it holds there, from the sidebar's Fields: the item with its Project's fields,
+        // and a save that changes nothing says so.
+        const fields = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields`;
+        const all = await b.get(`${fields}?item=${issueItem}`);
+        expect(
+          all.status === 200 && shows(all.html, "Fields in Tools"),
+          `${fields}: ${all.status}`,
+        );
+        inBudget(fields, all);
+        const kept = await b.post(fields, {
+          item: String(issueItem),
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          kept.status === 303 &&
+            decodeURIComponent(
+              (kept.location ?? "").replace(/\+/g, " "),
+            ).includes("Nothing changed in Tools."),
+          `${fields} POST: ${kept.status} ${kept.location ?? ""}`,
+        );
+        inBudget(fields, kept);
+      }
+
+      // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
+      // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under
+      // Edit for someone who can triage.
+      {
+        for (let i = 2; i <= 25; i++) {
+          const more = await gql<{
+            createProjectV2: { projectV2: { number: number } };
+          }>(
+            `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Tools ${String(i)}"}){projectV2{number}}}`,
+          );
+          await api(
+            "POST",
+            `/api/v3/orgs/pt-tools/projectsV2/${more.createProjectV2.projectV2.number}/items`,
+            {
+              body: {
+                type: "Issue",
+                owner: "pt-tools",
+                repo: "work",
+                number: issue.number,
+              },
+            },
+          );
+        }
+        const { repository } = await gql<{ repository: { id: string } }>(
+          'query{repository(owner:"pt-tools",name:"work"){id}}',
+        );
+        const spare = await gql<{
+          createProjectV2: { projectV2: { id: string } };
+        }>(
+          `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Spare"}){projectV2{id}}}`,
+        );
+        await gql(
+          `mutation{linkProjectV2ToRepository(input:{projectId:${JSON.stringify(spare.createProjectV2.projectV2.id)},repositoryId:${JSON.stringify(repository.id)}}){repository{id}}}`,
+        );
+        const issuePage = await b.get(`/pt-tools/work/issues/${issue.number}`);
+        const islandAt = must(
+          /fetch\("(\/_server-islands\/SideProjects\?[^"]+)"/.exec(
+            issuePage.html,
+          )?.[1],
+          "the issue's SideProjects island",
+        );
+        const sideProjects = await b.get(islandAt);
+        expect(
+          sideProjects.status === 200 &&
+            shows(sideProjects.html, "Tools 25") &&
+            shows(sideProjects.html, "Spare") &&
+            shows(sideProjects.html, "Save"),
+          `SideProjects: ${sideProjects.status}, not the 25 Projects with Edit's one to add`,
+        );
+        // Save, with one box unchecked and one checked: it leaves Tools 25 and joins Spare, the
+        // Repo naming the item removed (lib/projects/repo-projects.ts, savedProjects).
+        const box = (title: string): string =>
+          must(
+            new RegExp(`value="(\\d+)"[^>]*>${title}</label>`).exec(
+              sideProjects.html,
+            )?.[1],
+            `${title}'s box`,
+          );
+        const issueAt = `/pt-tools/work/issues/${issue.number}`;
+        const saved = await b.post(issueAt, [
+          ["action", "project-save"],
+          ...[2, 3, 25].map((i): [string, string] => [
+            "listed",
+            box(`Tools ${String(i)}`),
+          ]),
+          ["project", box("Tools 2")],
+          ["project", box("Tools 3")],
+          ["project", box("Spare")],
+        ]);
+        inBudget(issueAt, saved);
+        expect(
+          saved.status === 303 &&
+            new URL(saved.location ?? "/", BASE).searchParams.get("done") ===
+              "Added to 1 project, removed from 1 project.",
+          `Save: ${saved.status} ${saved.location}`,
+        );
+        const after = await b.get(islandAt);
+        expect(
+          !shows(after.html, "Tools 25") &&
+            /checked[^>]*>Spare<\/label>/.test(after.html),
+          "Save didn't leave Tools 25 and join Spare",
+        );
+      }
 
       // Settings.
       const here = `${base}/settings`;
@@ -14209,10 +14591,71 @@ jobs:
       expect(
         issuePane.status === 200 &&
           shows(issuePane.html, "Wire the importer") &&
-          issuePane.html.includes(`href="${issuePage}"`),
+          issuePane.html.includes(`href="${issuePage}"`) &&
+          issuePane.html.includes("1 comment") &&
+          issuePane.html.includes("<strong>labels</strong>"),
         `the issue's panel: ${issuePane.status}`,
       );
       inBudget(issuePaneAt, issuePane);
+      // A comment, and an edit of its title, from the panel: as the issue's own page makes them.
+      const issueItemAt = `${base}/items/${String(issueItem)}`;
+      const said = await b.post(issueItemAt, {
+        op: "comment",
+        back: issuePaneAt,
+        body: "Then the **milestones**.",
+      });
+      expect(
+        said.status === 303 && (said.location ?? "").includes("Commented"),
+        `the panel's comment: ${said.status} ${said.location}`,
+      );
+      inBudget(issueItemAt, said);
+      const renamed = await b.post(issueItemAt, {
+        op: "edit",
+        back: issuePaneAt,
+        title: "Wire the importer, labels first",
+        title_was: "Wire the importer",
+        body: "",
+        body_was: "",
+      });
+      expect(
+        renamed.status === 303,
+        `the panel's edit: ${renamed.status} ${renamed.location}`,
+      );
+      inBudget(issueItemAt, renamed);
+      const stale = await b.post(issueItemAt, {
+        op: "edit",
+        back: issuePaneAt,
+        title: "Wire the importer again",
+        title_was: "Wire the importer",
+        body: "",
+        body_was: "",
+      });
+      expect(
+        stale.status === 409 &&
+          shows(stale.html, "Someone changed it since you opened it"),
+        `an edit from a stale panel: ${stale.status}`,
+      );
+      const commented = await b.get(issuePaneAt);
+      // The title reaches the Project's copy by a message from its repository, so only the
+      // comment, read from the repository itself, is asked for at once.
+      expect(
+        commented.html.includes("<strong>milestones</strong>"),
+        "the panel shows the comment posted from it",
+      );
+      // Past ten, it says how many there are in all and links to the rest.
+      for (let i = 0; i < 9; i += 1)
+        await api(
+          "POST",
+          `/api/v3/repos/pt-tools/work/issues/${String(issue.number)}/comments`,
+          { body: { body: `Note ${String(i)}.` } },
+        );
+      const many = await b.get(issuePaneAt);
+      expect(
+        shows(many.html, "The last 10 of 11 comments") &&
+          shows(many.html, "See all 11 on the issue"),
+        "the panel's count past ten",
+      );
+      inBudget(issuePaneAt, many);
       const itemAt = `${base}/items/${draft}`;
       const edit = await b.post(itemAt, {
         op: "draft",
@@ -15877,6 +16320,9 @@ jobs:
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);
+      // A computer's transcripts page reads the person's computers once, whichever it is: one that
+      // isn't theirs is the same read, then a 404.
+      await asked("/settings/runners/computers/not-a-computer-of-yours", 404);
       await asked("/orgs/guild/settings/repositories", 200, [guild]);
       await asked("/orgs/guild/settings/audit-log?why=repository-made", 200, [
         guild,

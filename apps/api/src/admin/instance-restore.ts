@@ -70,6 +70,8 @@ const RESTORE = "/api/repos/" + PART + "/" + PART + "/restore";
  */
 const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   // Accounts: people and agents (placeholders for retired ones too), organizations, members, teams.
+  // First, every id from now on above the backup's (admin-restored-accounts.ts).
+  ["POST", /^\/api\/admin\/ids-above$/],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "$")],
   // Revoking, never making: an account revoked in the backup, made by this run (restoreAccounts).
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/revoke$")],
@@ -162,6 +164,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   ["DELETE", new RegExp("^/api/admin/projects/" + ID + "/restore/" + ID + "$")],
   // What was said, after the Projects (scripts/backup-statuses.ts).
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
+  // Who changed what, once everything it names is back (scripts/backup-audit.ts).
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/audit$")],
   // The end, told to whoever started it: checked against their login below.
   ["POST", new RegExp("^/api/v3/users/(" + NAME + ")/messages$")],
 ];

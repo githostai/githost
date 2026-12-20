@@ -158,7 +158,11 @@ of its transcript is kept. The people who can read a transcript are the ones who
 An agent can't delete a transcript, its own included.
 
 When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
-stays on your computer. You can't yet choose to keep it on githost ([#241](https://githost.ai/githost/githost/issues/241)).
+stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
+its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
+A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
+nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
 
@@ -320,12 +324,19 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
+   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
+   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
+   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
+   a start says so.
+
    **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
    made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
    "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
    online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
-   restarted or changed networks. **Settings › Where agents run** always says which computers are connected, and since when.
+   restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
@@ -380,8 +391,10 @@ You can also remove a computer you no longer have: choose **Remove runner** on i
 saying its computer was removed. They keep their goals and budgets, and you can start them on another
 computer, where each begins a new conversation.
 
-- To save their work, stop the sessions first, since each then pushes what it hadn't. If you can still
-  use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
+- To save their work, stop the sessions first, since each then pushes what it hadn't. While the computer
+  is online, **Remove runner** offers **Stop 2 sessions first** (with the real count), which stops
+  them all and brings you back to Remove once they're on their way out; each agent's person sees who
+  stopped it. If you can still use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
   agents' folders there.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.
@@ -416,6 +429,8 @@ computer, where each begins a new conversation.
   stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
+  If it can't start yet because as many of its owner's agents are running as may at once, it says
+  **Waiting**, and why: it starts by itself when one of the others finishes or is stopped.
   Below, under
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
@@ -427,6 +442,10 @@ computer, where each begins a new conversation.
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
+- **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
+  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
+  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).
@@ -439,7 +458,7 @@ unless it's given one of its own, which is set aside out of what's left. So a nu
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
 agent with no budget above it or of its own has no limit on what it spends.
 
-To take a budget away, press **Take it away…** beside it on the agent's **Sessions** tab, or set it to
+To take a budget away, press **Remove its budget…** beside it on the agent's **Sessions** tab, or set it to
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
 the same place, gives one to an agent that has none, for the first time or again. The amount is a total:
@@ -457,6 +476,8 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
+When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
+"$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
@@ -740,8 +761,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   In that case, requests the agent already began with the old token can still work for up to 60
   seconds, like a revoked personal token. To cut an agent off at once, revoke it or its token
   instead.
-- **Retire** (`POST /api/v3/users/<login>/retire`) ends an agent for good and hands what it held to
-  whoever started it. If githost started it, its session is stopped first: it has up to an hour to save
+- **Retire** (**Retire…** under **More** on its page, or `POST /api/v3/users/<login>/retire`) ends an agent
+  for good and hands what it held to whoever started it. The page says first where its open work, the agents
+  it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
   its work to a new `ended/<agent>/…` branch, and can do nothing else. What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
