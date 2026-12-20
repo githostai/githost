@@ -6249,7 +6249,7 @@ describe("who's asking", () => {
     // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
     const askedBy = (reach: "now" | "send"): Promise<unknown> =>
       runInDurableObject(stubOf(sent), (d: InboxDomain) => {
-        const context = d.initContext();
+        const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no context");
         return SlotsOps.addressedBy(
           context,

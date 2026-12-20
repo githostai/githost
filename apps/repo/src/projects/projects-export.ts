@@ -255,7 +255,7 @@ async function page(
   const logins =
     named.length === 0
       ? new Map<number, string>()
-      : await portsFromEnv(env).directory.logins(named);
+      : await directoryPort(env, directory).logins(named);
   return {
     ...rows,
     people: named.map((n) => [n, logins.get(n) ?? null] as const),
