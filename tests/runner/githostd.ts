@@ -436,7 +436,8 @@ async function main(): Promise<void> {
     claude: fake,
     helper: "tcp:127.0.0.1:0",
     tick_secs: 1,
-    report_secs: 5,
+    // Often, so the walk is quick; as a computer is set by default where its rows are measured.
+    report_secs: ROWS ? 240 : 5,
     min_free_bytes: 0,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
@@ -537,6 +538,16 @@ async function main(): Promise<void> {
       await connected(before);
     });
   }
+  // When it last asked for work over HTTP: never, unless the drops above had it ask while it was cut off.
+  const askedBefore = ROWS
+    ? (
+        await ok<{ asked_at: number | null }>(
+          "GET",
+          "/api/runner",
+          joined.token,
+        )
+      ).asked_at
+    : null;
   // The githostd running now: the last check before `leave` starts it again.
   let current = runnerProc;
   // The computer's page in settings, as the person sees it signed in.
@@ -648,7 +659,10 @@ async function main(): Promise<void> {
     async () => {
       const v = await runnerView();
       must(v.online, `online is ${String(v.online)}`);
-      must(v.asked_at === null, `it took over HTTP at ${String(v.asked_at)}`);
+      must(
+        v.asked_at === askedBefore,
+        `it took over HTTP at ${String(v.asked_at)}`,
+      );
       must(v.left_at === null, `it left at ${String(v.left_at)}`);
       must((await listedOnline()) === true, "its owner's list has it offline");
     },
@@ -790,7 +804,7 @@ async function main(): Promise<void> {
       // Undisturbed until now, it has never asked for work over HTTP.
       const quiet = await runnerView();
       must(
-        quiet.asked_at === null,
+        quiet.asked_at === askedBefore,
         `it took over HTTP at ${String(quiet.asked_at)}`,
       );
       // As a laptop that slept or changed networks: nothing passes, and nobody is told. githostd
@@ -1145,8 +1159,9 @@ async function main(): Promise<void> {
           : undefined,
       );
       current = startGithostd();
+      // Its owner's account hears a moment after its socket opens, and a start asks the account.
       await until("back online", 60, async () =>
-        (await runnerView()).online ? true : undefined,
+        (await listedOnline()) === true ? true : undefined,
       );
     },
   );
