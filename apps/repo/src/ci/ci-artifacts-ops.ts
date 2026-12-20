@@ -510,7 +510,7 @@ function listArtifacts(
   f: { readonly runId: number | undefined; readonly name: string | undefined },
   perPage: number,
   page: number,
-  before?: number | undefined,
+  before: number | undefined,
 ): {
   readonly total: number;
   readonly artifacts: Ci.ArtifactVal[];
