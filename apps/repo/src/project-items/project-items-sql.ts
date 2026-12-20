@@ -17,6 +17,7 @@ import migration0002 from "../../migrations/project-items/0002-status.sql";
 import migration0003 from "../../migrations/project-items/0003-folders.sql";
 import migration0004 from "../../migrations/project-items/0004-auto-add.sql";
 import migration0005 from "../../migrations/project-items/0005-linked-pulls.sql";
+import migration0006 from "../../migrations/project-items/0006-no-folders.sql";
 
 const projectItemsMigrations: readonly Migration[] = [
   {
@@ -33,6 +34,12 @@ const projectItemsMigrations: readonly Migration[] = [
     version: 5,
     name: "linked-pulls",
     sql: migration0005,
+  },
+  {
+    aspect: "project-items",
+    version: 6,
+    name: "no-folders",
+    sql: migration0006,
   },
 ];
 
