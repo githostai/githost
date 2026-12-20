@@ -282,7 +282,7 @@ function reopenSaid(c: ChangedItem): string {
     case "reopened":
       return " That reopened the issue.";
     case "changed":
-      return " The issue is still closed: it has changed since. Reopen it from its own page.";
+      return " The issue is still closed: someone has reopened or reclosed it since. Reopen it from its own page if it should be open.";
     case "refused":
       return " The issue is still closed: you can't reopen it.";
     case "failed":
