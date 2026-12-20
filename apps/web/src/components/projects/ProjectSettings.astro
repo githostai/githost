@@ -203,7 +203,7 @@ const visibility = project.public ? "public" : "private";
                   </div>
                   <form method="post" action={`${here}#danger`} class="set-row-side">
                     <input type="hidden" name="closed" value={closed ? "false" : "true"} />
-                    <Button type="submit" variant={closed ? "default" : "outline-danger"} name="action" value="state">{closed ? "Reopen this Project" : "Close this Project"}</Button>
+                    <Button type="submit" name="action" value="state">{closed ? "Reopen this Project" : "Close this Project"}</Button>
                   </form>
                 </div>
               </li>
