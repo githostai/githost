@@ -1,7 +1,7 @@
 ---
 title: Serving a request
 description: "For contributors: what every request passes through, and how to add a route, a page, a cache or a gh command without making a request's cost grow."
-order: 8
+order: 13
 ---
 
 # Serving a request
