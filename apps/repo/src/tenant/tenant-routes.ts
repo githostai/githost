@@ -120,7 +120,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/shown",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -130,7 +129,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/:repoId/agents",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -337,7 +335,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/members/which",
-    whileStopped: true,
     accepts: [
       service(["auth"], "members"),
       service(["repo"], "members"),
@@ -459,7 +456,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/roles",
-    whileStopped: true,
     accepts: [
       service(["repo"], "authorize"),
       // api's collaborator reads, bounded by their viewer (reach-ops.ts rolesSeen): their own role on
@@ -475,7 +471,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/teams/which",
-    whileStopped: true,
     accepts: [
       service(["repo", "auth"], "teams"),
       // api's org routes at main's paths, which name a team by slug: anyone inside, or a site
@@ -875,7 +870,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/approvers",
-    whileStopped: true,
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:

@@ -399,7 +399,7 @@ void describe("the claims seal", () => {
         method: string,
         path: string,
         open = false,
-        stopEndsReads = false,
+        canDecidesReads = false,
       ) =>
         await getAuthClaims(
           new Request("https://repo" + path, {
@@ -409,21 +409,22 @@ void describe("the claims seal", () => {
           {
             keys: await keys(),
             self: "repo",
-            stopEndsReads,
+            canDecidesReads,
             ...(open
               ? { whileStopped: (m, p) => m === "POST" && p === "/git/fetch" }
               : {}),
           },
         );
-      assert.notEqual(await ask("GET", "/issues"), undefined);
-      assert.notEqual(await ask("POST", "/git/fetch", true, true), undefined);
+      assert.notEqual(await ask("GET", "/issues", false, true), undefined);
+      assert.notEqual(await ask("HEAD", "/issues", false, true), undefined);
       assert.notEqual(await ask("POST", "/git/fetch", true), undefined);
       for (const refused of [
         () => ask("POST", "/issues", true),
         () => ask("POST", "/git/fetch"),
         () => ask("DELETE", "/"),
-        () => ask("GET", "/issues", true, true),
-        () => ask("HEAD", "/issues", false, true),
+        () => ask("GET", "/issues"),
+        () => ask("HEAD", "/issues", true),
+        () => ask("POST", "/issues", false, true),
       ])
         await assert.rejects(
           refused,

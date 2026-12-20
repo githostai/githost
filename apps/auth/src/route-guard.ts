@@ -146,7 +146,6 @@ async function readCaller(
     keys,
     self: "auth",
     whileStopped,
-    stopEndsReads: true,
   });
   return opened === undefined
     ? { kind: "anonymous" }

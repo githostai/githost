@@ -110,7 +110,11 @@ async function routeReleasesService(routing: Routing<Env>): Promise<Response> {
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,
   );
-  const opened = await getAuthClaims(request, { keys, self: "repo" });
+  const opened = await getAuthClaims(request, {
+    keys,
+    self: "repo",
+    canDecidesReads: true,
+  });
   requireAccepted(route, opened);
   const acting = actingOf(opened, bearerOf(request));
   const repoId = Parse.numberParam(params, "repoId");

@@ -1606,7 +1606,6 @@ async function routeReadsService(
   const opened = await getAuthClaims(request, {
     keys,
     self: "repo",
-    stopEndsReads: true,
   });
   const method = request.method;
   if (segment === "readable" && method === "POST") {

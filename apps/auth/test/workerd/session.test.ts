@@ -119,7 +119,7 @@ async function program(
   );
 }
 
-/** The principal a seal from auth names. */
+/** The principal a seal from auth names, a stopped one's too. */
 async function principalIn(bearer: string): Promise<Principal> {
   const opened = await getAuthClaims(
     new Request("https://auth/", {
@@ -131,6 +131,7 @@ async function principalIn(bearer: string): Promise<Principal> {
         env.SERVICE_PUBLIC_KEYS,
       ),
       self: "auth",
+      whileStopped: () => true,
     },
   );
   if (opened?.claims.kind !== "agent") throw new Error("not an agent's seal");

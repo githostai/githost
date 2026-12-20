@@ -32,16 +32,16 @@ describe("the Repo Domain's dispatch", () => {
   });
 });
 
-// A read that's a POST is refused to a stopped agent unless its route is marked, and a marked one is
-// answered wherever it's asked. So each mark is here with why it may stand: a new one is a decision.
+// A stopped agent is refused at every door unless the route is marked, and a marked one is answered
+// whoever asks. So only a route whose answer can() decides is marked: can() lets a save to ended/
+// through and refuses the rest.
 describe("what a stopped agent may still ask repo", () => {
-  it("is what can() decides, and what a Worker asks about others", () => {
+  it("is only what can() decides", () => {
     const marked = [...SERVICE_ROUTES, ...Object.values(OBJECT_ROUTES).flat()]
       .filter((r) => r.whileStopped === true)
       .map((r) => r.method + " " + r.path);
     expect([...new Set(marked)].sort()).toEqual(
       [
-        // can() decides, and lets only a save to ended/ through.
         "POST /ci/runs/:id(\\d+)/attempts/:attempt(\\d+)/logs/built",
         "POST /ci/runs/:id(\\d+)/attempts/:attempt(\\d+)/logs/claim",
         "POST /ci/runs/:id(\\d+)/attempts/:attempt(\\d+)/logs/release",
@@ -53,14 +53,7 @@ describe("what a stopped agent may still ask repo", () => {
         "POST /git/receive/stage",
         "POST /git/receive/start",
         "POST /git/refs",
-        // Asked by githost's own Workers, to decide: roles, teams and standing, never content.
-        "GET /directory/repos/:repoId/agents",
-        "GET /directory/repos/shown",
-        "GET /reach/approvers",
-        "GET /reach/compare",
-        "POST /reach/members/which",
-        "POST /reach/roles",
-        "POST /reach/teams/which",
+        "POST /git/still-reads",
       ].sort(),
     );
   });

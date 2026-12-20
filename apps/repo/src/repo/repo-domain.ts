@@ -565,6 +565,7 @@ class RepoDomain extends DurableObject<Env> {
       keys,
       self: "repo",
       whileStopped,
+      canDecidesReads: true,
       ...(startedAt === undefined ? {} : { now: startedAt }),
     });
     const [segment, rest] = nextPathSegment(routing.path);

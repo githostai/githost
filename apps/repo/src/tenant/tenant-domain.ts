@@ -20,7 +20,6 @@ import type {
   AlarmInvocationInfo,
   DurableObjectState,
 } from "@cloudflare/workers-types";
-import { whileStopped } from "../while-stopped.ts";
 import { ALARM_BUDGETS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -847,8 +846,6 @@ class TenantDomain extends DurableObject<Env> {
     const opened = await getAuthClaims(request, {
       keys,
       self: "repo",
-      whileStopped,
-      stopEndsReads: true,
     });
     const { route, params } = matchRoute(
       TENANT_ROUTES,

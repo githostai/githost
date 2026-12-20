@@ -550,7 +550,6 @@ class InboxDomain extends DurableObject<Env> {
       keys,
       self: "repo",
       whileStopped: heldRoute,
-      stopEndsReads: true,
     });
     const { route, params } = matchRoute(
       INBOX_ROUTES,
