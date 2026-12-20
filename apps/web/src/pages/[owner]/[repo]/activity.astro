@@ -124,19 +124,20 @@ const b = ref ? refName(ref) : null;
         nameError={refusal?.field ? refusal.text : undefined}
       />
     )}
-    {log.length === 0 ? (
-      <Blankslate icon="history" level={2} title={`${ref !== null ? `No updates to ${refName(ref)}` : all ? "No ref updates" : "No branch or tag updates"}${before !== undefined ? " before this point" : " yet"}`}>{before === undefined ? "Every push, with who made it and when, shows here." : <a href={repoActivityPath(name, ref)}>Back to the newest</a>}</Blankslate>
-    ) : (
-      <LogTable
-        repo={name}
-        entries={log}
-        oneRef={ref !== null}
-        caption={before ? `Updates before #${before}` : "Newest updates first"}
-        refHref={(r) => (/^refs\/(heads|tags)\//.test(r) && r !== ref ? repoActivityPath(name, r) : undefined)}
-        restore={canWrite ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "restore", archive }) + "#restore" : undefined}
-        remove={canRemove ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "remove", archive }) + "#remove" : undefined}
-      />
-    )}
-    <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined} />
+    <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined}>
+      {log.length === 0 ? (
+        <Blankslate icon="history" level={2} title={`${ref !== null ? `No updates to ${refName(ref)}` : all ? "No ref updates" : "No branch or tag updates"}${before !== undefined ? " before this point" : " yet"}`}>{before === undefined ? "Every push, with who made it and when, shows here." : <a href={repoActivityPath(name, ref)}>Back to the newest</a>}</Blankslate>
+      ) : (
+        <LogTable
+          repo={name}
+          entries={log}
+          oneRef={ref !== null}
+          caption={before ? `Updates before #${before}` : "Newest updates first"}
+          refHref={(r) => (/^refs\/(heads|tags)\//.test(r) && r !== ref ? repoActivityPath(name, r) : undefined)}
+          restore={canWrite ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "restore", archive }) + "#restore" : undefined}
+          remove={canRemove ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "remove", archive }) + "#remove" : undefined}
+        />
+      )}
+    </Pagination>
   </div>
 </Layout>
