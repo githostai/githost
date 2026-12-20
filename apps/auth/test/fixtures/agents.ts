@@ -254,6 +254,7 @@ const making = {
       makesRepos: false,
     },
     budget: null,
+    tokenId: null,
   },
   status: 403,
   answer: { type: "forbidden", message: "Only an agent makes an agent here" },
@@ -444,6 +445,13 @@ const memberLeft = {
   match: [],
 } satisfies Fixture<Agents.MemberLeftBody, null>;
 
+const ownerDemoted = {
+  ...memberLeft,
+  name: "an owner of the organization became a member: its walk of their tokens starts",
+  route: "/agents/owner-demoted",
+  path: "/agents/owner-demoted",
+} satisfies Fixture<Agents.MemberLeftBody, null>;
+
 const rebuild = {
   name: "a site administrator restores a person's agent from a backup, its grant to come",
   method: "POST",
@@ -500,6 +508,7 @@ const AGENTS_FIXTURES = {
   replaceTokens,
   adopt,
   memberLeft,
+  ownerDemoted,
   treeNear,
   treeFar,
   narrowGrant,

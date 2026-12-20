@@ -73,8 +73,12 @@ function deliverIn(
     delivery.watch === null
       ? delivery
       : { ...delivery, event: delivery.event + "#" + delivery.watch.watchId };
-  if (ThreadsSql.seenHas(sql, d.event)) return;
-  ThreadsSql.seenAdd(sql, d.event, t);
+  // A message has one version and a slot of its own, kept far longer than an event is remembered: one
+  // that comes again changes nothing there, so its event isn't written down too.
+  if (d.subject.type !== "Message") {
+    if (ThreadsSql.seenHas(sql, d.event)) return;
+    ThreadsSql.seenAdd(sql, d.event, t);
+  }
   RetentionOps.arm(context, t);
   if (d.involved !== null && d.repo !== null)
     InvolvedSql.keep(sql, d.repo.repoId, d.involved);

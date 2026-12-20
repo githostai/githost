@@ -1557,7 +1557,11 @@ describe("a member who left an organization", () => {
           })),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ memberId: ACCOUNTS.person, at: Date.now() }),
+      body: JSON.stringify({
+        memberId: ACCOUNTS.person,
+        at: Date.now(),
+        lost: "left",
+      }),
     });
     expect(left.status).toBe(204);
     expect(await verifies(id, first)).toBe(true);
