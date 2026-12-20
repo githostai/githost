@@ -249,8 +249,6 @@
   "RepoDomain PUT /mirror",
   "RepoDomain PUT /project-items/:number(\\d+)/:projectId(\\d+)",
   "RepoDomain PUT /project-items/auto/:projectId(\\d+)",
-  "RepoDomain message notify/participant-page",
-  "RepoDomain message notify/team-page",
   "RepoDomain message packs/check",
   "RepoDomain message repo/beacon-purge",
   "RepoDomain message repo/delete",
