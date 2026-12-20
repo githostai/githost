@@ -1081,6 +1081,116 @@ describe("a Project's status updates (GitHub's ProjectV2StatusUpdate)", () => {
   });
 });
 
+describe("a Project's multi-select field (GitHub's ProjectV2MultiSelectField)", () => {
+  const option = (id: string, name: string): Projects.FieldOption => ({
+    id,
+    name,
+    color: "BLUE",
+    description: "",
+  });
+  const AREAS = field(23, "Areas", "MULTI_SELECT", [
+    option("w", "Web"),
+    option("a", "API"),
+    option("d", "Docs"),
+  ]);
+  const world = () => {
+    const fields = [...FIELDS, AREAS];
+    const framed = { project: PROJECT, fields };
+    // Chosen in another order than the field's.
+    const item: Projects.ItemVal = {
+      ...ITEM,
+      values: [{ fieldId: 23, kind: "options", optionIds: ["a", "w"] }],
+    };
+    return fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) => {
+        if (s.path === "/")
+          return {
+            status: 200,
+            body: { ...PROJECT_VIEW, fieldVals: fields, fields: fields.length },
+          };
+        if (s.path === "/fields" && s.method === "POST")
+          return { status: 201, body: { ...framed, field: AREAS } };
+        if (s.path.split("?")[0] === "/items" && s.method === "GET")
+          return {
+            status: 200,
+            body: {
+              ...framed,
+              page: { rows: [item, DRAFT], total: 2, after: null },
+            },
+          };
+        return graphqlProject(s);
+      },
+    });
+  };
+
+  it("answers its options, and what an item holds in the field's order, nothing where it holds none", async () => {
+    const r = await gql(
+      world(),
+      'query{user(login:"mona"){projectV2(number:1){field(name:"Areas"){... on ProjectV2MultiSelectField{name dataType multiSelectOptions(names:["web","DOCS"]){id name color}}} items(first:5){nodes{fieldValueByName(name:"Areas"){... on ProjectV2ItemFieldMultiSelectValue{value options{id name} field{... on ProjectV2MultiSelectField{name}}}}}}}}}',
+    );
+    bounded(r);
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    expect(a.data).toEqual({
+      user: {
+        projectV2: {
+          field: {
+            name: "Areas",
+            dataType: "MULTI_SELECT",
+            multiSelectOptions: [
+              { id: "w", name: "Web", color: "BLUE" },
+              { id: "d", name: "Docs", color: "BLUE" },
+            ],
+          },
+          items: {
+            nodes: [
+              {
+                fieldValueByName: {
+                  value: "Web, API",
+                  options: [
+                    { id: "w", name: "Web" },
+                    { id: "a", name: "API" },
+                  ],
+                  field: { name: "Areas" },
+                },
+              },
+              { fieldValueByName: null },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it("is made with its options, and sets every option an item holds in one value", async () => {
+    const w = world();
+    const project = projectNodeId("ProjectV2", PROJECT.id);
+    const made = await gql(
+      w,
+      `mutation{createProjectV2Field(input:{projectId:"${project}",name:"Areas",dataType:MULTI_SELECT,multiSelectOptions:[{name:"Web",color:BLUE,description:""}]}){projectV2Field{... on ProjectV2MultiSelectField{id name}}}}`,
+    );
+    expect(answerOf(made).errors).toEqual([]);
+    expect(w.sent.find((s) => s.path === "/fields")?.body).toMatchObject({
+      dataType: "MULTI_SELECT",
+      options: [{ id: null, name: "Web", color: "BLUE", description: "" }],
+    });
+    const fieldId = projectNodeId("ProjectV2MultiSelectField", PROJECT.id, 23);
+    const itemId = projectNodeId("ProjectV2Item", PROJECT.id, 1);
+    await gql(
+      w,
+      `mutation{updateProjectV2ItemFieldValue(input:{projectId:"${project}",itemId:"${itemId}",fieldId:"${fieldId}",value:{multiSelectOptionIds:["w","d"]}}){projectV2Item{id}}}`,
+    );
+    expect(
+      w.sent.find((s) => s.method === "PATCH" && s.path.startsWith("/items/"))
+        ?.body,
+    ).toMatchObject({
+      values: [{ fieldId: 23, value: { optionIds: ["w", "d"] } }],
+    });
+  });
+});
+
 describe("a Project item's Reviewers and Linked pull requests (GitHub's field values)", () => {
   it("answers them from what the item's Repo last told, and nothing where there's none", async () => {
     const fields = [
@@ -3670,6 +3780,12 @@ describe("search, and gh pr status", () => {
     expect(answerOf(r2).errors).toEqual([]);
     expect(answerOf(r2).data).toMatchObject({ search: { issueCount: 7 } });
     expect(reads(next, "/reads/reviews")[0]).toContain("cursor=c1");
+    const oldest = finding();
+    const r3 = await gql(oldest, q, {
+      q: "repo:acceptance/pin no:assignee sort:created-asc",
+    });
+    expect(answerOf(r3).errors).toEqual([]);
+    expect(reads(oldest, "/reads/reviews")[0]).toContain("order=created-asc");
   });
 
   it("finds nothing for a login nobody has, with no search made", async () => {
@@ -3710,6 +3826,11 @@ describe("search, and gh pr status", () => {
       "a qualifier it can't apply",
       '{ search(query: "repo:a/b reason:completed", type: ISSUE, first: 5){ issueCount } }',
       "reason:completed",
+    ],
+    [
+      "an order it can't read in",
+      '{ search(query: "repo:a/b sort:comments", type: ISSUE, first: 5){ issueCount } }',
+      "sort:comments",
     ],
     [
       "the status of more than 30 pulls",

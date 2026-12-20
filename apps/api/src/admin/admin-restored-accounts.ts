@@ -164,6 +164,7 @@ async function restoreAccount(
     optText(v["fullName"] ?? v["display_name"], "fullName", MAX_FULL_NAME) ??
     "";
   const bio = optText(v["bio"], "bio", MAX_BIO);
+  const createdAt = createdAtOf(v, caller, req.now);
   const seal = ownSeal(caller);
 
   if (kind === "user") {
@@ -182,7 +183,7 @@ async function restoreAccount(
           req.now,
         ),
       },
-      { login: name, type: "User", name: fullName, bio },
+      { login: name, type: "User", name: fullName, bio, createdAt },
     ).catch(takenAs409);
     const account = { AccountDomain: call.env.AccountDomain, token: seal };
     const ref = { accountId: made.accountId };
@@ -232,7 +233,7 @@ async function restoreAccount(
         token: (await adminAccess(call.env, caller, req)).token,
       },
       { accountId: o.id },
-      { name: own, createdAt: null },
+      { name: own, createdAt: createdAt ?? null },
     ).catch(takenAs409);
     return json(
       {
@@ -258,6 +259,7 @@ async function restoreAccount(
     token: v["token"] !== false && !isRestoreCaller(caller),
     // Made stopped, in the transaction that makes it, so it's never here unstopped (#197).
     stopped: rebuild.stopped,
+    createdAt: createdAt ?? null,
   };
   const made = await restoreOwnedAgent(
     {
@@ -300,4 +302,39 @@ async function putRestoredAccount(
 }
 
 export type { Restored };
-export { MAX_LOGIN, fail, optText, putRestoredAccount, takenAs409, text };
+/**
+ * `createdAt` in a body (ms, as a backup's accounts.jsonl has it): when the account was made on the
+ * instance the backup came from. Only an instance restore says so, since it's the backup's word; from
+ * any other caller it's refused. Absent or null: now.
+ */
+function createdAtOf(
+  v: Readonly<Record<string, unknown>>,
+  caller: Parameters<typeof isRestoreCaller>[0],
+  now: number,
+): number | undefined {
+  const at = v["createdAt"];
+  if (at === undefined || at === null) return undefined;
+  if (!isRestoreCaller(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore says when an account was made",
+    });
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 1 || at > now)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "createdAt: a time in ms, not ahead",
+    });
+  return at;
+}
+
+export {
+  MAX_LOGIN,
+  createdAtOf,
+  fail,
+  optText,
+  putRestoredAccount,
+  takenAs409,
+  text,
+};

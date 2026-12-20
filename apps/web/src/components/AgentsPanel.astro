@@ -8,6 +8,7 @@
  *
  * @example <AgentsPanel agents={page.items} total={page.total} here={here} tokensFor={tokensFor} manage heading="Agents you started" empty="…" />
  */
+import Login from "./Login.astro";
 import type { ShownToken } from "../lib/account/agents";
 import type { OwnedAgent } from "../lib/agents";
 import type { Tally } from "../lib/paging";
@@ -94,7 +95,7 @@ const QUIET_MS = 90 * 86_400_000;
           <label for="agent-name">Display name <span class="hint">(optional)</span></label>
           <input id="agent-name" name="name" type="text" maxlength="255" autocomplete="off" placeholder="Review bot" />
         </div>
-        <RunsOnFields id="agent" next={NEW_RUNS_ON} hint="This is what your agents get unless you choose. Simple work costs less on a smaller model." />
+        <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." />
       </div>
       <div class="set-foot">
         <p class="set-foot-note">Its first token is shown once, when it's created; then add it to a repository or a team.</p>
@@ -122,7 +123,7 @@ const QUIET_MS = 90 * 86_400_000;
               <div class="set-who">
                 <IdentityMark name={a.login} kind="Bot" size={32} />
                 <div class="set-row-main">
-                  <p class="set-row-h"><a href={agentPath(a.login)} class="set-name">{a.login}</a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
+                  <p class="set-row-h"><a href={agentPath(a.login)} class="set-name"><Login name={a.login} /></a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
                   {/* Facts, named and in ink (.set-facts). A revoked agent keeps its grants, so no count or activity reads as nothing: when it was created. */}
                   <dl class="set-facts">
                     {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>

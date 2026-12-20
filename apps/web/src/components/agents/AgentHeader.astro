@@ -12,6 +12,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { AgentState } from "../../lib/account/agent-state";
 import type { RestShown } from "../../lib/account/rest-words";
@@ -152,7 +153,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
       <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
-      {name !== null && <p class="ah-login mono">{login}</p>}
+      {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
       <p class="ah-line">
         {stateKnown && <span class="ah-state">
           {state.session !== null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" /></a> : <StateLabel id="ah-state" kind="session" state={state.state} label={state.label} size="sm" />}
@@ -188,7 +189,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" name="action" value="wake" icon="play">Wake</Button>
+          <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
           {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
@@ -238,8 +239,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     </div>
   </div>
 </header>
-{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets. */}
-{reaches && steer && !halted && asleep && state.next !== "wait" && (
+{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets.
+    One that kept failing the same way is started by a press: each look would set it off again (githost#240). */}
+{reaches && steer && !halted && asleep && state.next !== "wait" && state.keptFailing !== true && (
   <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
     <input type="hidden" name="session" value={live.id} />
     <input type="hidden" name="action" value="wake" />

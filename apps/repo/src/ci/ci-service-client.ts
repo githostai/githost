@@ -82,8 +82,8 @@ async function uploadLogPart(
 
 /**
  * `…/ci/:repoId/running/:jobId/caches/<rest>`: the runner's dependency-cache call,
- * passed on to RepoService as it came (method, body, its length and type, the upload id), and its
- * answer passed back, streamed. One subrequest (RepoService makes at most 3).
+ * passed on to RepoService as it came (method, body, its length and type, the upload id, the part of
+ * an entry it asks for), and its answer passed back, streamed. One subrequest (RepoService makes at most 3).
  */
 async function forwardCache(
   access: CiServiceAccess,
@@ -100,6 +100,7 @@ async function forwardCache(
   for (const name of [
     "content-length",
     "content-type",
+    "range",
     "x-githost-upload-id",
   ]) {
     const v = request.headers.get(name);

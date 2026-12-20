@@ -359,6 +359,8 @@ describe("revoking and restoring an agent", () => {
       accountId: id,
       creatorId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
+      // Still working, and whose: the stranger was shown it when they made the agent.
+      tokens: [{ name: "first", madeBy: ACCOUNTS.stranger, expiresAt: null }],
     });
     const children = async (who: "person" | "stranger") =>
       runInDurableObject(stubOf(who), (_i, state) =>
@@ -1555,7 +1557,11 @@ describe("a member who left an organization", () => {
           })),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ memberId: ACCOUNTS.person, at: Date.now() }),
+      body: JSON.stringify({
+        memberId: ACCOUNTS.person,
+        at: Date.now(),
+        lost: "left",
+      }),
     });
     expect(left.status).toBe(204);
     expect(await verifies(id, first)).toBe(true);

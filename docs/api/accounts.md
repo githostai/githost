@@ -71,8 +71,8 @@ What narrows someone's authority is never left undone. An agent's grant, revocat
 
 Once a deploy has fixed what refused one, apply it again, as a site administrator:
 
-- `GET /api/v3/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
-- `POST /api/v3/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
+- `GET /api/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
+- `POST /api/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
 
 A replayed event applies as of now, after what its stream delivered since. A grant older than the agent's changes nothing, and a state event (a name, a profile, a plan, a cap, a chain, a visibility, a repository's facts) that a newer one of its kind has replaced is refused `409 superseded`, so a replay never sets one back.
 
@@ -442,6 +442,13 @@ it can only save its work.
 An owner can also start it again without adopting it, but while its creator is outside the org it still
 can do nothing there. Its creator rejoining doesn't lift the stop.
 
+### When an owner becomes a member
+
+An owner may make tokens for any of the org's agents; a member gets only the first token of an agent
+they make. So when an owner is made a member, the tokens they made for the org's agents end, typically
+within seconds, except on agents they started, or that those agents made, which keep theirs. No agent
+stops. Owning the org again doesn't bring the ended tokens back.
+
 ### Adopting an agent
 
 `POST /api/v3/users/:agent/adopt` (no body) makes the caller the agent's creator: its owner, or an
@@ -465,7 +472,10 @@ An agent with `agents: write` may adopt any other agent of its owner that isn't 
 own credential (MCP's `adopt`): a lead takes on agents a person made, with nobody else's
 credentials. Its chain becomes the adopter's, and a grant a person chose for the adopter, if any,
 holds it from then on, as it holds what the adopter makes. → `200` with the agent,
-its `creator` and its `chain`, by login; again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
+its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
+(a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
+one, and whoever made a token may hold it still: to end them all, the agent's owner
+replaces its token (`POST /api/v3/agents/<owner>/<name>/token`), and an agent that adopts asks them to. Again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
 it; `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another

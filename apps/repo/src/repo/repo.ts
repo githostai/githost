@@ -114,6 +114,11 @@ interface RepoVal extends RepoDef, RepoVersioned {
   /** The last push to any ref, or null. */
   readonly pushedAt: Millis | null;
   /**
+   * When it was archived; null while it isn't (settings.archived), and in one archived before this
+   * was kept. A wiki doesn't keep it: its repository's says.
+   */
+  readonly archivedAt: Millis | null;
+  /**
    * In a wiki, its parent's id: who may read and write it is decided as for the parent (can.ts).
    * Null for any other repository.
    */
@@ -186,8 +191,6 @@ interface RepoView {
    * visitor's, and nothing may be done here as the caller.
    */
   readonly visitor?: true;
-  /** The default branch has `.githost/config` as the record's last pass read it (the Record tab). */
-  readonly record: boolean;
   /**
    * The payer's limits, counters and warnings, for an administrator; null for anyone else, or
    * when the payer's Tenant didn't answer (the view doesn't fail for it).

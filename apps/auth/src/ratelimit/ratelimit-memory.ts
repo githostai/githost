@@ -1,4 +1,4 @@
-// The ratelimit aspect's memory (MECHANISMS.md §0, rule 3): an Account's buckets, its leases on its
+// The ratelimit aspect's memory (the wiki's What-githost-may-cost, rule 3): an Account's buckets, its leases on its
 // owner's shared bucket, the secondary limit's last hour of writes, and its caps as read once a
 // wake. None of it is a row: a charge reads and writes nothing. Each Account enforces its own limits
 // alone (an agent's share of its owner's bucket is a lease the owner's Account granted), so no other

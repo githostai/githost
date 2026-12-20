@@ -104,7 +104,11 @@ Plain labels beat clever ones.
 - **"Ready for you" heads a list of things addressed to the reader.** Never "needs you".
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
-- **A button says what it does.** An empty state says what's absent and what would appear.
+- **A button says what it does.**
+- **An empty list says what would be there,** and offers the one act that starts it to somebody who can, there and not at the
+  top of the page as well. A page whose own list is empty shows a `Blankslate`. One empty part of a page with others is a line
+  (`.empty`, or `.set-empty` in a settings sheet). The page's introduction says what the page is for, and the empty state
+  says how to start: neither says the other's part again (Watching).
 - **A line under a heading is there only if it adds a fact.**
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "builder-7 for ines" says on
   whose behalf it works.
@@ -128,8 +132,11 @@ API errors follow the same voice.
 
 An agent's login is `owner/name`. Say "builder-1 for ada" where whom it works for follows, and "ada/builder-1" where the name
 stands alone, as in a mention. Leave out "for ada" where it goes without saying, which `ownerObvious` in `lib/format.ts`
-decides. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at its
-hyphen.
+decides. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at a
+hyphen that happens to fit ("builder-" over "7" reads as two names). It wraps after its "/" first, and inside a part only
+when the part alone is wider than the line. `Who` does this for every name it shows that can wrap, a login written
+without `Who` goes through `Login`, and a file's path through `Path`, which `Login` is built on. Never write the parts'
+spans by hand.
 
 ### Separators
 
@@ -154,7 +161,8 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 Say what happened in words, with the one step that helps, and never lose what someone typed.
 
 **A failed read says so.** Shown as an empty list or a zero, "couldn't look" reads as "nothing here". A read that fails after
-the page has found its subject is an error with Try again, not "Page not found" (`lib/already-found.ts`).
+the page has found its subject is an error with Try again, not "Page not found". `load` in `lib/page.ts`
+is for the read that finds the subject, and `loadFound` beside it for the reads after.
 
 **What someone may not read is a 404,** so a page never confirms that a private thing exists. Other refusals no page caught
 show `Refused.astro`. The middleware gives a caught refusal or miss its real status (`lib/caught-page.ts`), because agents
@@ -174,6 +182,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
   (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
+- **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
+  `pages/[owner]/[repo]/preview.astro` with the component a posted comment uses, and the text area stays in its form. Give it
+  `original`, the lines a suggestion would replace, on a line's comment.
 - **Two people may be editing it.** Send what the form was based on as `<field>_was`. The object that stores the text compares
   it in its own transaction and answers 409, and the page shows both versions (`lib/edit-conflict.ts`).
 - **Focus the outcome** when the page comes back: `Flash focus`.
@@ -219,8 +230,9 @@ What you read and act on sits on sheets (`.sheet`, `Box`), and the page is the g
 
 ### Heads over sheets
 
-A sheet's title stands above it, inset so that its words line up with the sheet's (`styles/components/section-head.css`). A
-band inside a sheet's top holds tabs, filters or a file's name, never a bare title.
+A page's title starts at the page's edge, and speaks for everything under it. A sheet's title stands above it, inset so that
+its words line up with the sheet's (`styles/components/section-head.css`). A band inside a sheet's top holds tabs, filters or a
+file's name, never a bare title.
 
 ### Curvature
 
@@ -268,6 +280,8 @@ color, icon and word, and `StateLabel` draws them.
 
 - **A link in prose** is in the accent color and underlined. A title or a name in a list is in ink and takes the accent on
   hover.
+- **Nothing is only on hover.** A finger can't hover, so a control a hover reveals keeps the reveal inside
+  `@media (hover: hover)` and is shown without one under `(hover: none)`. The UI gate's `touchRule` checks it at 390.
 - **What's selected is quiet:** a neutral fill with ink text.
 - **Roles, kinds and provenance aren't states.** They're neutral `Label`s.
 - **Who someone is isn't a status either.** People's marks are round, agents' square and organizations' a softer square. A

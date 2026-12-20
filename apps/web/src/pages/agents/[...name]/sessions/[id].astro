@@ -21,8 +21,11 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
+import { restingSince } from "../../../../lib/account/agent-state";
+import { placesOf } from "../../../../lib/account/profile";
+import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import { overflowWords } from "../../../../lib/where";
-import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, usageWords, shownState } from "../../../../lib/sessions";
 import { sessionActs } from "../../../../lib/acts";
@@ -71,6 +74,13 @@ try {
 }
 const s = read.session;
 const owner = read.agent.owner;
+// Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then).
+const waitingFor = read.session.queued ? {
+  places: await placesOf(services, read.agent.ownerId),
+  owner,
+  yours: read.agent.ownerType !== "Organization" && me !== null && owner.toLowerCase() === me.name.toLowerCase(),
+  list: read.agent.ownerType === "Organization" ? orgAgentsPath(owner) : agentsPath(),
+} : null;
 const runner = read.runners.find((r) => r.id === s.runner)?.name ?? null;
 const isLive = s.state !== "ended";
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).
@@ -125,7 +135,8 @@ const ended = !isLive ? endedWords(s, newer?.startedBy ?? null) : null;
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
 // Deleting for good is a person's: auth decides which, and says no to anyone else.
-const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null;
+// Only once it has one: a session that hasn't begun has nothing to delete.
+const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "";
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
@@ -141,7 +152,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
           <>
-            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" ? "starting" : state} label={woken === "waking" ? "Waking" : undefined} size="sm" />}
+            {!inHeader && <StateLabel id="ss-state" kind="session" state={woken === "waking" || (s.queued && state !== "exhausted") ? "starting" : state} label={woken === "waking" ? "Waking" : s.queued && state !== "exhausted" ? "Waiting" : undefined} size="sm" />}
             <span class="ss-fact">
               {isLive
                 ? <>since <Time at={woken === "waking" && s.wokenAt !== null ? s.wokenAt : s.since} /></>
@@ -155,9 +166,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         )}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
       </p>
-      {(asleep || latest !== undefined) && (
+      {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
-          {asleep && (s.asleepWhy === null && closedThere(s)
+          {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
+          {asleep && !s.queued && (s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
@@ -206,7 +218,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a> : ranOn(s, null)}</dd>
+        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>Renewed from</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -225,7 +237,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             ? <>This conversation began before {short} answered to you, so you can't read it. {canAct && s.state !== "stopping" ? <>To read what it does from now on, <a href={sessionsPath(name, { confirm: "renew" })}>renew it</a>. That stops what it's doing, and it starts again in the same folder, without its memory of this conversation.</> : <>Its next session may go on with this one. Renewing that one lets you read what it does from then on, and it starts again without its memory of this conversation.</>}</>
             : <>Only {short} and those above it can read this conversation.</>}
         </p>
-      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : state} waking={woken === "waking"} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
+      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
     </section>
 
     {confirmDelete ? (

@@ -21,6 +21,7 @@ import {
 } from "node:child_process";
 import {
   createWriteStream,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -76,6 +77,8 @@ function joinEnv(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PATH: `${join(tmp, "stand-ins")}:${process.env.PATH ?? ""}`,
+    // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
+    GITHOSTD_BWRAP_PATH: join(tmp, "stand-ins"),
     CLAUDE_CONFIG_DIR: join(home, "claude"),
   };
   delete env["CLAUDECODE"];
@@ -425,10 +428,13 @@ async function main(): Promise<void> {
     account: joined.account,
     capacity: 2,
   });
-  execFileSync(githostd, ["trust", "--home", home], {
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
-    stdio: "inherit",
-  });
+  const trust = (): void => {
+    execFileSync(githostd, ["trust", "--home", home], {
+      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
+      stdio: "inherit",
+    });
+  };
+  trust();
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),
   ) as Record<string, unknown>;
@@ -439,6 +445,8 @@ async function main(): Promise<void> {
     // Often, so the walk is quick; as a computer is set by default where its rows are measured.
     report_secs: ROWS ? 240 : 5,
     min_free_bytes: 0,
+    // Long enough for a slow machine to begin, and short enough to see one that never does.
+    begin_secs: 30,
     pass_env: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"],
     // A mode githostd replaces on a person's computer: the computer's page says so while it stands.
     permission_mode: "auto",
@@ -487,6 +495,8 @@ async function main(): Promise<void> {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,
+        // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
+        GITHOSTD_BWRAP_PATH: stand,
         CLAUDE_CONFIG_DIR: join(home, "claude"),
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_CONFIG_GLOBAL: "/dev/null",
@@ -622,7 +632,7 @@ async function main(): Promise<void> {
     },
   );
 
-  // The runner's own view of itself, with its credential (MECHANISMS.md §8).
+  // The runner's own view of itself, with its credential (docs/contributing/runners.md).
   const runnerToken = readFileSync(join(home, "runner-token"), "utf8").trim();
   interface RunnerView {
     readonly asked_at: number | null;
@@ -1041,6 +1051,169 @@ async function main(): Promise<void> {
   );
 
   await check(
+    "never begins: tried again, then its page says so and its person hears once, and a start and a message each give it its first words",
+    async () => {
+      const words = "Water the ferns.";
+      const told = "hasn't answered since it was last started";
+      const made: string[] = [];
+      const tryOne = async (
+        name: string,
+        budget: { readonly budget_usd?: number },
+        bringBack: (login: string, id: string) => Promise<unknown>,
+      ): Promise<void> => {
+        const { login } = await ok<{ login: string }>(
+          "POST",
+          "/api/v3/user/agents",
+          person.token,
+          {
+            name: `${name}-${R}`,
+            grant: {
+              permissions: { metadata: "read" },
+              repositories: [repo.full_name],
+              ...budget,
+            },
+          },
+        );
+        made.push(login);
+        const its = join(home, "agents", login);
+        mkdirSync(its, { recursive: true });
+        // Started twice, it's listed as busy and writes nothing; the third time, it answers.
+        writeFileSync(
+          join(its, ".fake-claude.json"),
+          JSON.stringify({ silent: { launches: 2, status: "busy" } }),
+        );
+        const path = `/api/v3/users/${login}/sessions`;
+        const { id } = await ok<Session>("POST", path, person.token, {
+          runner: runner.id,
+          message: words,
+        });
+        interface Seen extends Session {
+          readonly ending: { cause: string; why: string; next: string } | null;
+        }
+        const seen = async (): Promise<Seen | undefined> =>
+          (
+            await ok<{ sessions: Seen[] }>("GET", path, person.token)
+          ).sessions.find((x) => x.id === id);
+        const said = await until(`${name} said to be silent`, 240, async () => {
+          const x = await seen();
+          return x?.ending != null ? x : undefined;
+        });
+        must(
+          said.state === "asleep" && said.ending?.cause === "unanswered",
+          `${name} is ${said.state}: ${JSON.stringify(said.ending)}`,
+        );
+        const page = await fetch(new URL(`/agents/${login}`, BASE), {
+          headers: { cookie: `githost_session=${webSession}` },
+          redirect: "manual",
+        });
+        const html = (await page.text()).replaceAll("&#39;", "'");
+        must(page.status === 200, `${name}'s page → ${page.status}`);
+        must(
+          html.includes("Didn't answer after its last start."),
+          `${name}'s page doesn't say it: ${/<p class="on-why[^]{0,200}/.exec(html)?.[0] ?? "no reason there"}`,
+        );
+        must(
+          /name="action" value="wake"/.test(html),
+          `${name}'s page doesn't offer to wake it`,
+        );
+        const notices = async (): Promise<string[]> =>
+          // As its person reads them, signed in: a token narrowed to repositories leaves out
+          // what's about their account, as this is.
+          (
+            await ok<{ subject: { title: string } }[]>(
+              "GET",
+              "/api/v3/notifications?all=true",
+              webSession,
+            )
+          )
+            .map((n) => n.subject.title)
+            .filter((t) => t.includes(told) && t.includes(name));
+        const notice = await until(
+          `the notice about ${name}`,
+          60,
+          async () => (await notices())[0],
+        ).catch(async (e: unknown) => {
+          // What the person was told instead, and what the server said as it told them.
+          const all = await ok<{ subject: { title: string } }[]>(
+            "GET",
+            "/api/v3/notifications?all=true",
+            webSession,
+          );
+          const said = readFileSync(join(tmp, "serve.log"), "utf8")
+            .split("\n")
+            .filter((l) =>
+              /telling of the agent|deliver|wake-refused|unanswered/i.test(l),
+            )
+            .slice(-20);
+          throw new Error(
+            `${String(e)}; the person's notices: ${JSON.stringify(all.map((n) => n.subject.title))}; the server: ${JSON.stringify(said)}`,
+          );
+        });
+        console.log(
+          `     ${name}: ${JSON.stringify(said.ending)}\n     notice: ${notice}`,
+        );
+        await bringBack(login, id);
+        const text = await until(`${name}'s answer`, 120, async () => {
+          const t = await readTranscript(`${path}/${id}/transcript?offset=0`);
+          return t.status === 200 && t.text.includes("done for now")
+            ? t.text
+            : undefined;
+        });
+        must(text.includes(words), `${name} never got its first words`);
+        const after = await notices();
+        must(after.length === 1, `${name}: told ${after.length} times`);
+      };
+      const both = await Promise.allSettled([
+        // By the page's own button, as its person presses it.
+        tryOne("started", {}, async (login, id) => {
+          const r = await fetch(
+            new URL(`/agents/${login}?tab=sessions`, BASE),
+            {
+              method: "POST",
+              redirect: "manual",
+              headers: {
+                cookie: `githost_session=${webSession}`,
+                origin: BASE,
+                "content-type": "application/x-www-form-urlencoded",
+              },
+              body: new URLSearchParams({ action: "wake", session: id }),
+            },
+          );
+          await r.body?.cancel();
+          const to = r.headers.get("location") ?? "";
+          must(
+            r.status === 303 && to.includes("done="),
+            `the page's Wake → ${String(r.status)} ${to}`,
+          );
+        }),
+        // With a budget, as an agent a program starts has.
+        tryOne("messaged", { budget_usd: 5 }, (login) =>
+          ok("POST", `/api/v3/users/${login}/messages`, person.token, {
+            text: "Are you there?",
+          }),
+        ),
+      ]);
+      const wrong = both.flatMap((r) =>
+        r.status === "rejected" ? [String(r.reason)] : [],
+      );
+      // Said now, in case what follows fails too.
+      for (const w of wrong) console.log(`     ${w}`);
+      // Retired whatever came of it: asleep, they hold the computer's places, which the next checks need.
+      for (const login of made)
+        await ok("POST", `/api/v3/users/${login}/retire`, person.token);
+      await until("their folders gone", 90, async () =>
+        made.every(
+          (login) =>
+            !existsSync(join(home, "agents", login, ".fake-claude.json")),
+        )
+          ? true
+          : undefined,
+      );
+      must(wrong.length === 0, wrong.join("; "));
+    },
+  );
+
+  await check(
     "silent death: githostd killed without a word, githost sees the computer gone (failed), with no heartbeat",
     async () => {
       const pid = runnerProc.pid;
@@ -1358,6 +1531,10 @@ async function main(): Promise<void> {
         ),
         "Claude Code still trusts the agents' folder",
       );
+      must(
+        !existsSync(join(home, "claude", ".claude.json.githostd-backup")),
+        "githostd's copy of the person's file is still there",
+      );
       // The agents' folders stay, and it says where.
       must(
         readFileSync(join(secondFolder, dir, "unsaved.txt"), "utf8").includes(
@@ -1367,7 +1544,8 @@ async function main(): Promise<void> {
       );
       const twice = leave();
       must(
-        twice.status === 2 && twice.stderr.includes("nothing to leave"),
+        twice.status === 2 &&
+          twice.stderr.includes("hasn't joined a githost yet"),
         `leave again: ${String(twice.status)} ${twice.stderr}`,
       );
     },
@@ -1402,6 +1580,8 @@ async function main(): Promise<void> {
           2,
         ),
       );
+      // As join does: leave took it back.
+      trust();
       const { runners: now } = await ok<{
         runners: (Runner & { name: string })[];
       }>("GET", "/api/v3/user/runners", person.token);

@@ -8,12 +8,14 @@
 @import "./components/label.css";
 @import "./components/counter.css";
 @import "./components/underline-nav.css";
+@import "./components/view-tabs.css";
 @import "./components/list-state.css";
 @import "./components/sub-nav.css";
 @import "./components/flash.css";
 @import "./components/box.css";
 @import "./components/data-table.css";
 @import "./components/identity.css";
+@import "./components/path.css";
 @import "./components/ref.css";
 @import "./components/confirm.css";
 @import "./components/settings-sheet.css";

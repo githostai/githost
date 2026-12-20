@@ -524,6 +524,8 @@ import Icon from "../Icon.astro";
   document.addEventListener("submit", (e) => {
     const form = e.target instanceof HTMLFormElement && e.target.matches("form[data-pj-op]") ? e.target : null;
     if (form === null || (boardOf(form) === null && form.closest("[data-pj-flash]") === null)) return;
+    // A button with its own formaction goes to its page (Add item's "Create new issue…").
+    if (e.submitter?.hasAttribute("formaction") === true) return;
     e.preventDefault();
     const body = new URLSearchParams();
     for (const [k, v] of new FormData(form, e.submitter)) if (typeof v === "string") body.append(k, v);
@@ -599,6 +601,8 @@ import Icon from "../Icon.astro";
   // turning to the chosen option's color at once.
   document.addEventListener("change", (e) => {
     // A text, number or date cell posts as it changes too (on Enter, or leaving it changed).
+    // A multi-select's boxes post together, once their list closes (MultiSelectCell).
+    if (e.target instanceof HTMLInputElement && e.target.type === "checkbox") return;
     if (e.target instanceof HTMLInputElement && e.target.type !== "hidden") {
       const at = e.target.closest<HTMLFormElement>("form[data-pj-op='set']");
       if (at !== null && e.target.validity.valid) at.requestSubmit();

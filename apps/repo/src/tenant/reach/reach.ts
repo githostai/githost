@@ -1,5 +1,5 @@
 // The reach aspect's contract: the facts the one rule reads, and the only place membership,
-// teams, the base role, direct grants and invitations are written (program design/tenant.md).
+// teams, the base role, direct grants and invitations are written.
 // Principals are account ids. Every change to a rule input bumps the Tenant's `epoch`, so a cache
 // keyed by it can never serve an older answer.
 import type * as Keys from "../../keys/keys.ts";
@@ -116,7 +116,7 @@ interface RoleAnswer {
 }
 
 /**
- * An agent's grant (system-design.md, claims): the limit its owner set, shaped like a token's own
+ * An agent's grant: the limit its owner set, shaped like a token's own
  * limits and within the same caps. It lives in the agent's home Tenant, delivered whole by auth on
  * the Account stream (account/grant), and is read there on every call: never sealed.
  */
@@ -276,7 +276,7 @@ const MAX_TEAM_MENTION_PAGE = 100;
 
 /**
  * `POST /reach/roles`: who can do what on which of this Tenant's repositories, for an Inbox's settle
- * turn (who's asking, design/inbox.md). At most MAX_ROLES_REPOS repositories and MAX_ROLES_ACCOUNTS
+ * turn (who's asking). At most MAX_ROLES_REPOS repositories and MAX_ROLES_ACCOUNTS
  * accounts; more is 422, never truncated.
  */
 interface RolesBody {
@@ -414,10 +414,17 @@ interface WhichAnswer {
   readonly caller: "owner" | "member" | null;
 }
 
-/** The agents below an account that hold anything here: up to 100 counted, and whether there are more. */
-interface HoldersBelow {
+/** What goes with an account that leaves: each counted to 100, and whether there's more. */
+interface Leaving {
+  /** The agents below it that hold anything here. */
   readonly agents: number;
   readonly more: boolean;
+  /** The repositories a person was given by name, and the first of their names; none for an agent. */
+  readonly repositories: {
+    readonly count: number;
+    readonly more: boolean;
+    readonly names: readonly string[];
+  };
 }
 
 interface MemberPut {
@@ -521,7 +528,7 @@ interface Invitation extends InvitationCreate {
 interface Source {
   /**
    * `grant`: an organization's agent in one of its repositories, whose grant is its role.
-   * `all`: an agent given "all of <owner>'s repositories" at a role (MECHANISMS.md §2).
+   * `all`: an agent given "all of <owner>'s repositories" at a role (docs/contributing/access.md).
    */
   readonly kind: "owner" | "org" | "team" | "direct" | "grant" | "all";
   /** The team's slug, for `team` only. */
@@ -623,6 +630,11 @@ interface PageQuery {
   readonly limit: number;
   /** Items to pass over first; 0 when absent. */
   readonly skip?: number | undefined;
+}
+
+/** A page of who has access to a repository: of one the directory says is deleted, for a backup. */
+interface AccessPageQuery extends PageQuery {
+  readonly deleted?: boolean | undefined;
 }
 
 /** `GET /reach/members`: a page after an account id; with `role`, only owners or only members. */
@@ -929,6 +941,7 @@ export type {
   TeamRole,
   RepoTeamsAnswer,
   PageQuery,
+  AccessPageQuery,
   MembersAnswer,
   TeamsAnswer,
   PeopleQuery,
@@ -953,7 +966,7 @@ export type {
   GrantAnswer,
   RoleGrant,
   WhichBody,
-  HoldersBelow,
+  Leaving,
   WhichAnswer,
   TeamsWhichBody,
   TeamsWhichAnswer,

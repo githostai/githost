@@ -11,7 +11,6 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as IssuesClosing from "../issues/issues-closing.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as RecordEvent from "../events/record.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import { recordedSession } from "../provenance/session.ts";
@@ -208,17 +207,6 @@ function applyRefs(
   // A branch that moved (or was deleted) recomputes its pulls' mergeability and rebuilds (or, when
   // deleted, clears) its merge queue (MergeQueueOps.baseMoved); the queue's own refs aren't bases.
   const byName = new Map(commands.map((c) => [c.name, c]));
-  // Any branch moving (the queue's own refs aside) may change the record: one armed pass.
-  if (
-    results.some(
-      (r) => r.ok && r.name.startsWith(HEADS) && !r.name.startsWith(QUEUE_REFS),
-    )
-  )
-    RecordOps.refsMoved(
-      access,
-      now,
-      commands.filter((_, i) => results[i]?.ok === true),
-    );
   // HEAD's branch moved: code search's index follows it (SearchOps.noteTip, a build a little later).
   const head = RefsSql.selectHead(
     access.context.sql,
@@ -807,26 +795,36 @@ function protectedOf(sql: SqlStorage): (ref: string) => boolean {
 }
 
 /**
- * `GET /refs/branches`: GitHub's branch list, by name, a page of `perPage` from `page` (1-based),
- * the protected or unprotected ones only when asked. Reads the branches once, as they're iterated.
+ * `GET /refs/branches`: GitHub's branch list, by name, a page of `perPage` from `page` (1-based), and
+ * whether another follows. The whole list reads its page, one more, and those before it. Only the
+ * protected or unprotected ones reads on until it has found that many, or the branches end.
  */
 function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
   const covered = protectedOf(sql);
   const from = (q.page - 1) * q.perPage;
-  const items: Refs.Branch[] = [];
-  let total = 0;
-  for (const r of RefsSql.iterateBranches(sql)) {
-    const isProtected = covered(r.name);
-    if (q.protected !== null && q.protected !== isProtected) continue;
-    if (total >= from && items.length < q.perPage)
-      items.push({
-        name: r.name.slice(HEADS.length),
-        oid: r.oid,
-        protected: isProtected,
-      });
-    total += 1;
+  const found: Refs.Branch[] = [];
+  const pageOf = (): Refs.BranchPage => ({
+    items: found.slice(0, q.perPage),
+    more: found.length > q.perPage,
+  });
+  const shown = (r: { name: string; oid: string }): Refs.Branch => ({
+    name: r.name.slice(HEADS.length),
+    oid: r.oid,
+    protected: covered(r.name),
+  });
+  if (q.protected === null) {
+    const page = { prefix: HEADS, after: "", limit: q.perPage + 1, skip: from };
+    found.push(...RefsSql.selectMany(sql, page).map(shown));
+    return pageOf();
   }
-  return { items, total };
+  let skipped = 0;
+  for (const r of RefsSql.iterateBranches(sql)) {
+    const b = shown(r);
+    if (b.protected !== q.protected) continue;
+    if (skipped < from) skipped += 1;
+    else if (found.push(b) > q.perPage) break;
+  }
+  return pageOf();
 }
 
 /** `GET /refs/branches?name=`: one branch, or 404 "Branch not found". */

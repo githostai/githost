@@ -1,6 +1,6 @@
 // Watching from a page: the glob comes from what the person is looking at (a file is its path, a
 // folder or project everything under it, the repository's top everything), on the branch they're
-// viewing when it isn't the default; nobody types one. docs/api/record.md "Watches".
+// viewing when it isn't the default; nobody types one. docs/api/overlaps.md "Watches".
 import type { Watch } from "./api";
 
 /** What a page watches: a file's path, or everything under a folder, `dir/**` ("" is the whole

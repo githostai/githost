@@ -40,6 +40,10 @@ export interface Assign {
   readonly remove: readonly number[];
 }
 
+/** A multi-select's options as one string, as a form carries them: their ids, a comma between. */
+export const optionsKey = (ids: readonly string[]): string =>
+  ids.length === 0 ? "none" : ids.join(",");
+
 /** A heading's key as the value a write sets; undefined for one no Project write sets. */
 export function valueOfKey(key: string): ValueSet["value"] | undefined {
   if (!settable(key)) return undefined;
@@ -58,6 +62,7 @@ export function valueOfKey(key: string): ValueSet["value"] | undefined {
 export function keyOfValue(v: ValueSet["value"]): string {
   if (v === null) return "none";
   if ("optionId" in v) return v.optionId;
+  if ("optionIds" in v) return optionsKey(v.optionIds);
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return "t:" + v.text;
   if ("number" in v) return "n:" + String(v.number);
@@ -72,6 +77,8 @@ export function keyOn(item: ItemVal, fieldId: number): string {
   switch (v.kind) {
     case "option":
       return v.optionId;
+    case "options":
+      return optionsKey(v.optionIds);
     case "iteration":
       return v.iterationId;
     case "text":
@@ -91,6 +98,13 @@ export function keyName(field: FieldVal | undefined, key: string): string {
   if (option !== undefined) return option.name;
   const iteration = field.iteration?.iterations.find((i) => i.id === key);
   if (iteration !== undefined) return iteration.title;
+  if (field.dataType === "MULTI_SELECT") {
+    const ids = key.split(",");
+    return field.options
+      .filter((o) => ids.includes(o.id))
+      .map((o) => o.name)
+      .join(", ");
+  }
   if (/^d:\d{4}-\d{2}-\d{2}$/.test(key)) return dayName(key.slice(2));
   return /^[tnd]:/.test(key) ? key.slice(2) : key;
 }
@@ -170,7 +184,8 @@ export interface RawSet {
  * field (a date YYYY-MM-DD, an option's or iteration's id, a number, text; empty clears it), and
  * `clear=1` to clear every field the form names. A form that shows several fields may say what each
  * held as it was drawn, `was:<fieldId>`: a value posted unchanged is left out, so the write and its
- * outcome name only what the person changed (unless nothing changed, when every value stays).
+ * outcome name only what the person changed (unless nothing changed, when every value stays). A
+ * multi-select's options come as `pick:<fieldId>`, one for each, and an empty one so that none clears it.
  */
 export interface SetForm {
   readonly op: "set";
@@ -733,6 +748,20 @@ export function writeFormOf(
       if (fieldId === undefined)
         return { bad: "the form's values aren't fields" };
       const raw = v.trim();
+      sets.push({ fieldId, raw: clear || raw === "" ? null : raw });
+    }
+    // A multi-select's boxes: `pick:<fieldId>` for each one checked, and an empty one always.
+    const picks = new Set(
+      [...form.keys()].filter((k) => k.startsWith("pick:")),
+    );
+    for (const k of picks) {
+      const fieldId = id(k.slice("pick:".length));
+      if (fieldId === undefined)
+        return { bad: "the form's values aren't fields" };
+      const raw = form
+        .getAll(k)
+        .flatMap((v) => (typeof v === "string" && v !== "" ? [v] : []))
+        .join(",");
       sets.push({ fieldId, raw: clear || raw === "" ? null : raw });
     }
     if (sets.length === 0) return { bad: "the form sets nothing" };

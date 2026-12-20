@@ -9,7 +9,7 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { auditOf, auditWord } from "../../../../lib/account/audit";
 import { readOrg } from "../../../../lib/account/orgs";
 
-import { keyAt, keyLinks } from "../../../../lib/paging";
+import { keyAt, keyLinks, seqKey } from "../../../../lib/paging";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -20,7 +20,7 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
-const at = keyAt(Astro.url);
+const at = keyAt(Astro.url, seqKey);
 const page = await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), what, why });
 const links = keyLinks(Astro.url, at, page.next);
 const narrowed = what !== null || why !== null;
@@ -41,7 +41,7 @@ const narrowed = what !== null || why !== null;
               <li id={`entry-${r.seq}`} class="al-entry">
                 <p class="al-line">
                   <span class="al-sentence">{r.sentence}{r.admin && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-                  <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} /></span>
+                  <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} />{r.restored && " · from a backup"}</span>
                 </p>
                 {r.changes.length > 0 && (
                   <table class="al-changes">

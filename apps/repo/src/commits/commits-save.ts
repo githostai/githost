@@ -83,12 +83,14 @@ type Merge =
 /**
  * The engine's three-way merge (merge3.rs) of the caller's bytes with the file now. `base` is from
  * the client, so it's listed for the engine's read-by-id check: a blob this repository doesn't
- * reach is never read back (`readable`, taken with `grant`). One call.
+ * reach is never read back (`readable`, taken with `grant`, or the file's own text in the history of
+ * `at`). One call.
  */
 async function merge3(
   context: Repo.Context,
   grant: CodeGranted,
   readable: ReturnType<typeof readableFor> | undefined,
+  at: CodeActions["merge3"]["params"]["at"],
   base: Repo.Oid | null,
   theirs: Repo.Oid,
   ours: Uint8Array,
@@ -101,6 +103,7 @@ async function merge3(
       theirs,
       ours: toBase64(ours),
       ...(readable === undefined ? {} : { readable }),
+      ...(at === undefined ? {} : { at }),
     },
   );
   if (!r.ok) {
@@ -140,11 +143,19 @@ async function saveFile(
   // between the two lists.
   const look = async (base: Repo.Oid | null) => {
     const at = readAt(context, req);
+    // Only a branch vouches for its file's history: a commit the caller named may be one they can't read.
+    const branch = req.from === undefined || !OID.test(req.from);
     const readable = base === null ? undefined : readableFor(context, [base]);
     const grant = await codeGrant(context, answer.subject.accountId);
     const now =
       at === undefined ? null : await fileNow(context, grant, at, was);
-    return { now, grant, readable };
+    return {
+      now,
+      grant,
+      readable,
+      history:
+        at === undefined || !branch ? undefined : { commit: at, path: was },
+    };
   };
   const unsaved = (
     reason: "changed" | "gone" | "binary",
@@ -193,11 +204,19 @@ async function saveFile(
       if (renames && seen.now?.blob === base)
         return refuse(409, "exists", "there's already a file at " + path);
     }
-    const { now, grant, readable } = seen;
+    const { now, grant, readable, history } = seen;
     const ours = text.decode(bytes);
     if (now === null) return unsaved("gone", null, ours, []);
     if (now.content === null) return unsaved("binary", now, ours, []);
-    const m = await merge3(context, grant, readable, base, now.blob, bytes);
+    const m = await merge3(
+      context,
+      grant,
+      readable,
+      history,
+      base,
+      now.blob,
+      bytes,
+    );
     if ("passages" in m) return unsaved("changed", now, m.draft, m.passages);
     if (round === 1) return unsaved("changed", now, text.decode(m.merged), []);
     base = now.blob;

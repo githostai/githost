@@ -24,7 +24,7 @@ import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, readOrg } from "../../../lib/account/orgs";
-import { cancelInvite, holdersBelow, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -56,8 +56,9 @@ if (Astro.request.method === "POST") {
         await cancelInvite(services, o, Number(form.get("id")));
         return go(`${login}'s invitation is canceled.`);
       case "remove-member":
-        await removeMember(services, o, login);
-        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `Any agents of theirs lost everything they were given in ${o.login}, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
+        const keep = form.get("keep") === "on" && !login.includes("/");
+        await removeMember(services, o, login, keep);
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -76,16 +77,22 @@ const total = list !== null ? exactly(list.total) : null;
 const links = keyLinks(Astro.url, at, list === null ? null : list.next);
 const q = Astro.url.searchParams;
 const removing = owner && q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login")) : undefined;
-// Taking an agent off takes the roles of those below it too, so the question says how many.
-const below = removing?.type === "Bot" ? await holdersBelow(services, o, removing.login) : undefined;
-const alsoLose =
-  below === undefined || below.agents === 0
-    ? ""
-    : below.more
-      ? `, and so do more than ${below.agents} agents it made`
-      : below.agents === 1
-        ? ", and so does the agent it made"
-        : `, and so do the ${below.agents} agents it made`;
+// Taking anyone off takes the roles of the agents below them too, so the question says what goes.
+const goes = removing === undefined ? undefined : await leaving(services, o, removing.login);
+const agentsGone =
+  goes === undefined || goes.agents === 0 ? null : goes.more ? `more than ${goes.agents} agents` : goes.agents === 1 ? "the agent" : `the ${goes.agents} agents`;
+const one = goes?.agents === 1 && !goes.more;
+const alsoLose = agentsGone === null ? "" : `, and so ${one ? "does" : "do"} ${agentsGone} ${removing?.type === "Bot" ? "it" : "they"} made`;
+// The repositories a person was given by name: offered to keep, the first of them named.
+const given = goes?.repositories;
+const named = given?.names.map((n) => `${o.login}/${n}`) ?? [];
+const others = given === undefined ? 0 : given.count - named.length;
+const rest = given?.more ? `more than ${others} more` : others > 0 ? `${others} more` : null;
+const listed = [...named, ...(rest === null ? [] : [rest])];
+const keepWords =
+  given === undefined || given.count === 0
+    ? null
+    : `Keep the ${given.more ? "repositories" : given.count === 1 ? "repository" : `${given.count} repositories`} they were given directly: ${listed.length > 1 ? `${listed.slice(0, -1).join(", ")} and ${listed.at(-1)}` : listed.join("")}`;
 // Giving up your own ownership asks first: only another owner can give it back.
 const steppingDown = owner && q.get("confirm") === "step-down" ? members?.find((m) => m.login === me?.name && m.role === "owner") : undefined;
 const canceling = owner && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
@@ -141,9 +148,10 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           )}
           {removing === m && (
             <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? `Take ${m.login} off` : `Remove ${m.login}`} cancel={back({})}>
-              {m.type !== "Bot"
-                ? `They lose what membership gave them at once: the base permissions and their teams. Their direct access to repositories stays. Any agents of theirs, and the agents those made, lose everything they were given in ${o.login}, repositories they were added to included. Agents of ${o.login}’s that they made stop until an owner adopts them.`
-                : `It loses every role it has here${alsoLose}. You can give roles back by hand.`}
+              {m.type === "Bot"
+                ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
+                : `They lose every role they have here${alsoLose}. Agents of ${o.login}’s that they made stop until an owner adopts them.`}
+              {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
               <input slot="fields" type="hidden" name="login" value={m.login} />
             </Confirm>
           )}

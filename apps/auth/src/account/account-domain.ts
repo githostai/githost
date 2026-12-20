@@ -325,9 +325,17 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
       case "POST /tokens/made-by":
-        return await CredentialDomain.postTokensMadeBy(access, request);
+        return await CredentialDomain.postTokensMadeBy(access, request, "left");
+      case "POST /tokens/owner-demoted":
+        return await CredentialDomain.postTokensMadeBy(
+          access,
+          request,
+          "demoted",
+        );
       case "POST /agents/member-left":
-        return await AgentsDomain.postMemberLeft(access, request);
+        return await AgentsDomain.postStandingLost(access, request, "left");
+      case "POST /agents/owner-demoted":
+        return await AgentsDomain.postStandingLost(access, request, "demoted");
       case "POST /tokens/:tokenId/exported":
         return CredentialDomain.postTokenExported(
           access,
@@ -652,6 +660,8 @@ class AccountDomain extends DurableObject<Env> {
         return await BudgetDomain.getReaders(access, url);
       case "GET /budget/spare":
         return await BudgetDomain.getSpare(access);
+      case "GET /budget/above":
+        return await BudgetDomain.getAbove(access);
       case "GET /budget/used":
         return BudgetDomain.getUsed(access, url);
       case "POST /budget/ask":
@@ -795,6 +805,8 @@ class AccountDomain extends DurableObject<Env> {
         kind: entity.type,
         ownerId: entity.ownerId,
         name: entity.name,
+        // A restore's, or a placeholder's identity's: what its owner's lists show.
+        ...(entity.createdAt === now ? {} : { createdAt: entity.createdAt }),
       },
       now,
     );

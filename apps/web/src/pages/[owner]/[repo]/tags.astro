@@ -3,14 +3,17 @@
  * Code → Tags: a page of tags, newest commit first, each with its commit, the commit's date and
  * author, and its release if one is published. The repository (2 calls), then a page of tags.
  */
+import Blankslate from "../../../components/Blankslate.astro";
 import DataTable from "../../../components/DataTable.astro";
+import Button from "../../../components/Button.astro";
 import Oid from "../../../components/Oid.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Pagination from "../../../components/Pagination.astro";
 import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { archivePath, commitPath, plural, releasePath, releasesPath, repoParam, tagsPath, treePath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { viewerCan } from "../../../lib/can";
+import { archivePath, commitPath, newReleasePath, plural, releasePath, releasesPath, repoParam, tagsPath, treePath } from "../../../lib/format";
+import { loadFound } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -18,16 +21,20 @@ const pageNo = Math.max(1, Number.parseInt(Astro.url.searchParams.get("page") ??
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const code = await Astro.locals.services.code();
-const data = await load(Astro, () => code.tags(name, { page: pageNo }));
+const data = await loadFound(Astro, "This repository's tags", () => code.tags(name, { page: pageNo }));
 if (data instanceof Response) return data;
 const { tags, total, listed, perPage } = data;
+const writer = viewerCan(found.detail, "contents:write");
 const pages = Math.max(1, Math.ceil((listed ?? total) / perPage));
 const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${p}`);
 ---
 <Layout title={`Tags · ${name}`} repo={{ name, tab: "code", code: "tags", detail: found.detail, openPulls: found.openPulls }}>
   <PageHeader title="Tags" named><Fragment slot="description">{total > 0 && plural(total, "tag")}{listed !== undefined && ` · the ${listed.toLocaleString("en")} latest are listed`}{pages > 1 && ` · page ${pageNo} of ${pages}`}{total > 0 && " · "}<a href={releasesPath(name)}>Releases</a></Fragment></PageHeader>
   {total === 0 ? (
-    <div class="empty stack"><p>No tags yet. A writer pushes one (<code>git push origin v1.0.0</code>) or publishes a release.</p></div>
+    <Blankslate icon="tag" level={2} title="No tags yet">
+      {writer ? <>A tag gives a commit a name that doesn't move, such as a version. Push one with <code class="nowrap">git push origin v1.0.0</code>, or draft a release, which makes its tag.</> : "Versions and other commits given a name show here."}
+      {writer && <Button slot="action" href={newReleasePath(name)}>Draft a new release</Button>}
+    </Blankslate>
   ) : (
     <>
       <DataTable caption="Tags, newest commit first" captionHidden tallLinks>

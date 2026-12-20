@@ -1,4 +1,4 @@
-// The listing aspect's ops (MECHANISMS.md §1, "Reading agents as a team"). GET /agents/listing:
+// The listing aspect's ops (docs/contributing/agents.md#the-row-every-list-reads). GET /agents/listing:
 // a page of the owner's agents' rows in tree order (or a subtree), newest change first (or only
 // those ready for their owner), or by when each last spoke (or only those one agent
 // made), for whoever reads the Tenant's people (an org's members too, as /feed/agents). Each row's
@@ -6,6 +6,7 @@
 // owners), and what it's on only to a reader of its repository; for anyone else each is withheld and
 // says so. Asked `with_me`, each row also has the reader's own conversation with the agent: their
 // newest message, when it was heard, the first it sent them after, and who's above it. No calls.
+import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
@@ -408,6 +409,7 @@ function rows(
   ids: readonly number[],
 ): Listing.Rows {
   if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
+  countItems(ids.length);
   const { sql } = access.context;
   return {
     agents: listedOf(

@@ -163,6 +163,9 @@ function fakes(
         owns: async () => false,
         issueTypes: async () => [],
         approvers: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async (_t, slugs, _actor, after) => {
           calls.push(
             `expandTeams ${slugs.join(",")}${after === 0 ? "" : " after " + String(after)}`,
@@ -2211,17 +2214,6 @@ describe("the collab fixtures, replayed against the Domain", () => {
   }
 });
 
-describe("the record over HTTP", () => {
-  it("reads as pending before the first pass, and a private record is refused to outsiders", async () => {
-    const pub = await repo("public", fakes());
-    const page = await call(pub.stub, null, "GET", "/record");
-    expect(page.status).toBe(200);
-    expect(page.body).toMatchObject({ pending: true, projects: [] });
-    const priv = await repo("private", fakes());
-    expect((await call(priv.stub, null, "GET", "/record")).status).toBe(404);
-  });
-});
-
 describe("mods' runs over HTTP", () => {
   it("are read signed out on a public repository, and a private one's are refused to outsiders", async () => {
     const pub = await repo("public", fakes());
@@ -2232,16 +2224,6 @@ describe("mods' runs over HTTP", () => {
     expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(
       404,
     );
-  });
-});
-
-describe("an empty repository's record", () => {
-  it("reads as empty, never an error, for every page before the first push (sh-cfdeploy's Projects 500)", async () => {
-    const empty = await repo("public", fakes());
-    for (const path of ["/record", "/record/projects"]) {
-      const read = await call(empty.stub, OWNER, "GET", path);
-      expect({ path, status: read.status }).toEqual({ path, status: 200 });
-    }
   });
 });
 

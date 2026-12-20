@@ -114,6 +114,8 @@ impl Computer {
         c.args(["join", code, "--host", host])
             .env("HOME", &self.0)
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
+            // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
+            .env("GITHOSTD_BWRAP_PATH", self.0.join("bin"))
             .env("CLAUDE_CONFIG_DIR", self.0.join("claude"))
             .env_remove("GITHOSTD_HOME")
             .env_remove("CLAUDECODE");

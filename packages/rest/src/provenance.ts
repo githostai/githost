@@ -1,4 +1,4 @@
-// Provenance's own writes (docs/api/record.md, "Provenance"): attaching a session to commits whose
+// Provenance's own writes (docs/api/provenance.md, "Provenance"): attaching a session to commits whose
 // push the Repo object recorded. The Repo object decides everything (contents:write, then per
 // commit its pusher, the pusher's owner or a repository admin, once per commit); this is its answer
 // as the fronts give it, the gateway's shape: 201 with the session, or the refusal naming the
@@ -42,7 +42,7 @@ export function attachShape(
     body: {
       message: answer.message,
       commits: answer.commits,
-      documentation_url: origin + "/docs/api/record#provenance",
+      documentation_url: origin + "/docs/api/provenance#provenance",
     },
   };
 }

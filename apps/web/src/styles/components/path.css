@@ -1,0 +1,12 @@
+/* A path's parts (components/Path.astro, and Login on it): "ines/" and
+   "migration-planner-for-legacy-billing-v2" each keep together, so a path or a login wraps after
+   its "/" first, and inside a part only when the part alone is wider than the line, never at a
+   hyphen that happens to fit ("builder-" | "7", githost#388). Aligned at the top, a part that has
+   to wrap still sets its first line on the row's baseline. A link's underline doesn't reach into
+   an inline block by itself. */
+.path-part {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  text-decoration: inherit;
+}

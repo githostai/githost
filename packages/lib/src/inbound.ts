@@ -8,7 +8,7 @@
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
-// `MemberLeftMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
+// `MemberLeftMessage` and `OwnerDemotedMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
 // repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
@@ -415,11 +415,25 @@ interface InboundMemberLeftMessage {
   readonly at: number;
 }
 
+/**
+ * An owner of an organization became a member of it: the credentials they made for its agents end,
+ * but for agents they head. `at` is the Tenant's clock at the change; being made an owner again after
+ * it doesn't bring them back.
+ */
+interface InboundOwnerDemotedMessage {
+  readonly kind: "owner-demoted";
+  readonly orgId: number;
+  readonly memberId: number;
+  readonly at: number;
+}
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
-function isMemberLeftMessage(v: unknown): v is InboundMemberLeftMessage {
+function isMemberLeftMessage(
+  v: unknown,
+): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
   return (
     isRecord(v) &&
-    v["kind"] === "member-left" &&
+    (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
     isId(v["orgId"]) &&
     isId(v["memberId"]) &&
     isTime(v["at"])
@@ -694,6 +708,8 @@ interface InboundCredentialLeakedMessage {
   readonly accountId: number;
   readonly hashes: readonly string[];
   readonly where: string;
+  /** Whether the write that held them wasn't stopped, so they may be there to read; not said is yes. */
+  readonly kept?: boolean;
 }
 
 /** Is `v` a message auth's `githost-credential-leaked` consumer accepts? */
@@ -703,6 +719,7 @@ function isCredentialLeakedMessage(
   if (!isRecord(v)) return false;
   const hashes = v["hashes"];
   const where = v["where"];
+  const kept = v["kept"];
   return (
     v["kind"] === "credential-leaked" &&
     isId(v["accountId"]) &&
@@ -712,7 +729,8 @@ function isCredentialLeakedMessage(
     hashes.every((h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) &&
     typeof where === "string" &&
     where.length > 0 &&
-    where.length <= LEAKED_WHERE
+    where.length <= LEAKED_WHERE &&
+    (kept === undefined || typeof kept === "boolean")
   );
 }
 
@@ -733,6 +751,7 @@ export type {
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
+  InboundOwnerDemotedMessage as OwnerDemotedMessage,
   InboundUsageAgent as UsageAgent,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,

@@ -215,6 +215,11 @@ interface SessionView {
    * then to carry on. Null otherwise.
    */
   readonly waitsUntil: number | null;
+  /**
+   * Starting, or asleep and asked awake, while as many of its owner's agents run as may at once: it goes
+   * on when one finishes. Absent otherwise.
+   */
+  readonly queued?: boolean | undefined;
   /** Whether it runs under Remote Control: its runner has said its link. */
   readonly remoteControl: boolean;
   /**
@@ -260,7 +265,10 @@ interface SessionView {
    * the reader can't see: show it only to someone who reads that repository.
    */
   readonly wokenFrom: Inbound.WakeFrom | null;
-  /** On githost, though its agent runs on a computer first: why it wasn't that. Null otherwise. */
+  /**
+   * Not where it would have run first, and why: on githost, though its agent runs on a computer first; or
+   * on another computer than the one its conversation was on, which was offline (githost#237). Null otherwise.
+   */
   readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
@@ -360,8 +368,14 @@ interface SessionStartBody {
   readonly runner: string | null;
   readonly goal: SessionGoal | null;
   readonly message: string | null;
-  /** The role to read from `program`; null: none. */
-  readonly role: { readonly program: string; readonly role: string } | null;
+  /**
+   * The role to read from `program`; null: none. Left out, a renew and a start that goes on from a
+   * stopped session keep the role that one had.
+   */
+  readonly role?:
+    | { readonly program: string; readonly role: string }
+    | null
+    | undefined;
   /** The repositories the runner clones, `owner/name` each (parseRepos); left out: the goal's. */
   readonly repos?: readonly string[] | undefined;
   /** End a live session and start a new one in its folder. */

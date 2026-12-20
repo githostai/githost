@@ -2429,6 +2429,24 @@ export class RepoDomain {
     // atlas's protected branches: main, a pull request with one approval, test required from
     // githost's runner. A PUT that loses the rest of main's rule (its reviews, its bypass team) is
     // refused, so a page that writes back only what it changed fails; nothing is kept.
+    // atlas's roles: one whose file names a model, one that names nothing, and one that can't be read.
+    if (request.method === "GET" && url.pathname === "/starts/roles")
+      return json({
+        folder: "roles",
+        commit: oid(0xa1),
+        roles: [
+          ["broken", null, "roles/broken.md isn’t UTF-8 text"],
+          ["reviewer", "claude-haiku-5-5", null],
+          ["worker", null, null],
+        ].map(([role, model, wrong]) => ({
+          role,
+          path: `roles/${String(role)}.md`,
+          model,
+          effort: null,
+          wrong,
+        })),
+        more: false,
+      });
     if (request.method === "GET" && url.pathname === "/protection")
       return json([
         {
@@ -2515,6 +2533,7 @@ export class RepoDomain {
           createdAt: now - 72 * H,
           updatedAt: now - 2 * H,
           pushedAt: now - 2 * H,
+          archivedAt: null,
         },
         // ada administers atlas; her agent builder-1 (its own seal) only reads it.
         permission:
@@ -3379,6 +3398,14 @@ export class RepoDomain {
         next: all.length > limit ? (items.at(-1)?.name ?? null) : null,
       });
     }
+    // A read that fails after the page has found atlas (githost#393): asked for releases before
+    // 404, it answers 404, as a read of something there can when it goes wrong.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/releases" &&
+      url.searchParams.get("before") === "404"
+    )
+      return json({ type: "not-found", message: "Not Found" }, 404);
     // Its releases: v0.1 published by ada with notes and one asset, and a draft v0.2 (ada may write).
     if (request.method === "GET" && url.pathname === "/releases")
       // The latest is repo's to say (make_latest): v0.1, the newest published one.
@@ -4009,11 +4036,21 @@ const TENANTS: Record<
         updatedAt: now,
       });
     }
-    if (
-      method === "GET" &&
-      url.pathname === `/reach/members/${String(SCOUT)}/below`
-    )
-      return json({ agents: 3, more: false });
+    const goes = /^\/reach\/members\/(\d+)\/leaving$/.exec(url.pathname);
+    if (method === "GET" && goes !== null)
+      return json(
+        goes[1] === String(SCOUT)
+          ? {
+              agents: 3,
+              more: false,
+              repositories: { count: 0, more: false, names: [] },
+            }
+          : {
+              agents: 1,
+              more: false,
+              repositories: { count: 3, more: false, names: ["atlas", "site"] },
+            },
+      );
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");
@@ -5620,6 +5657,7 @@ function auditPage(now: number): Audit.Page {
       { id: SCOUT, name: "acceptance/scout" },
     ],
     teams: [{ id: 1, name: "core" }],
+    projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",
     entry: {
       v: 1,
@@ -5640,6 +5678,13 @@ function auditPage(now: number): Audit.Page {
   const hopper = { kind: "account", id: 103 } as const;
   return {
     entries: [
+      entry(5, "admin", {
+        what: "role",
+        who: hopper,
+        on: { kind: "project", id: 5 },
+        before: null,
+        after: { role: "admin" },
+      }),
       entry(4, "take", {
         what: "role",
         who: { kind: "team", id: 1 },

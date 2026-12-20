@@ -11,6 +11,7 @@
  * commit (1, which gives the folder's latest too) and, signed in on a branch, the viewer's watches
  * here (1), 7 in all.
  */
+import Blankslate from "../../../components/Blankslate.astro";
 import CodeHome from "../../../components/CodeHome.astro";
 import { codeHomeData, newestOf } from "../../../lib/code-home";
 import CloneMenu from "../../../components/CloneMenu.astro";
@@ -26,6 +27,7 @@ import type { Tree, TreeCommits } from "../../../lib/api";
 import { ApiError } from "../../../lib/api-error";
 import { findWatch, folderGlob, watchable, watchRef } from "../../../lib/watch";
 import { archivePath, blobPath, branchesPath, cloneUrl, newBranchPath, refName, repoParam, shortRef, tagsPath, treePath } from "../../../lib/format";
+import { alreadyFound } from "../../../lib/already-found";
 import { flash, load } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -48,7 +50,7 @@ const canWatch = Astro.locals.me !== null && ref !== "" && watchable(ref);
 const code = home === undefined ? await s.code() : null;
 const data = home !== undefined ? null : await load(Astro, () =>
   Promise.all([
-    readRefs(s, found),
+    alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(s, found)),
     // The folder at the ref; a path that isn't a folder is a file (below), a ref with no such path the 404.
     ref === "" ? Promise.resolve(null) : code!.tree(name, { ref, path: path || undefined, limit: PAGE_MAX }).catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 404) return "missing" as const;
@@ -85,7 +87,7 @@ const head = newestOf(entryCommits);
 ---
 {home !== undefined ? <CodeHome name={name} asked={asked} {...home} /> : (
 <Layout title={`${path || "Files"} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls, primary: true }}>
-  {!tree ? <p class="empty">This repository is empty.</p> : (
+  {!tree ? <Blankslate icon="repo" level={2} title="This repository is empty">Its files show here once something is pushed.</Blankslate> : (
     <div class="stack">
       {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
       <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={ref} branches={branches} tags={tags} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={refsRead?.capped} path={path}>
