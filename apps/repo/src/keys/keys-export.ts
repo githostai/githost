@@ -150,6 +150,8 @@ function restoreKeys(
     throw refusal(422, "validation", "keys: each number and name once");
   const scope = Keys.keysName({ repoId: body.source });
   return KeysOps.write(access, body, now, () => {
+    // Counted once and kept as keys go and come: counting for each key read every key each time.
+    let count = KeysSql.countKeys(sql);
     for (const key of keys) {
       for (const clash of KeysExportSql.selectClash(
         sql,
@@ -162,9 +164,9 @@ function restoreKeys(
             "keys-here",
             "This repository has keys of its own saved: a restore's go only into one that has none",
           );
-        KeysSql.deleteKey(sql, { number: clash.number });
+        if (KeysSql.deleteKey(sql, { number: clash.number })) count -= 1;
       }
-      if (KeysSql.countKeys(sql) >= Keys.MAX_KEYS)
+      if (count >= Keys.MAX_KEYS)
         throw refusal(
           422,
           "keys-full",
@@ -175,6 +177,7 @@ function restoreKeys(
         key,
         KeyPlace.formatKeyId({ scope, number: key.number }),
       );
+      count += 1;
       if (key.workflows !== null)
         KeysSql.putWorkflows(sql, { number: key.number, ...key.workflows });
       KeysExportSql.raiseNext(sql, key.number);
@@ -195,15 +198,19 @@ function restoreUsers(
   const { sql } = access.context;
   return KeysOps.write(access, body, now, () => {
     const restored = KeysExportSql.selectRestoredNumbers(sql);
+    // How many each key is given to, counted once a key and kept as this page adds: reading every giving
+    // of the key for each one added read up to MAX_USERS rows a giving.
+    const counts = new Map<number, number>();
     let n = 0;
     for (const u of body.users) {
       if (!restored.has(u.number)) continue;
       const ref = { number: u.number, agentId: u.agent, fromId: u.from ?? 0 };
-      if (
-        KeysSql.selectUser(sql, ref) === undefined &&
-        KeysSql.selectUsers(sql, ref).length >= Keys.MAX_USERS
-      )
-        continue;
+      if (KeysSql.selectUser(sql, ref) === undefined) {
+        const given =
+          counts.get(u.number) ?? KeysExportSql.countUsers(sql, u.number);
+        if (given >= Keys.MAX_USERS) continue;
+        counts.set(u.number, given + 1);
+      }
       KeysSql.upsertUser(sql, {
         ...ref,
         ownerId: u.owner,
