@@ -6669,6 +6669,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A codespace set up in one container, then woken in another with githostd's record put back
+    /// and everything outside its home gone, as a sleep leaves it: its setup runs again, so what
+    /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
+    /// that failed on a later wake is tried again at the next, without keeping the session from starting.
+    #[test]
+    fn a_codespace_in_a_new_container_is_set_up_again() {
+        let d = std::env::temp_dir().join(format!("githostd-rebuild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (home, workspace, system) = (d.join("githostd"), d.join("work/app"), d.join("usr"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        let at = |name: &str| system.join(name).display().to_string();
+        let dc: crate::devcontainer::Devcontainer = serde_json::from_value(json!({
+            "path": ".devcontainer/devcontainer.json",
+            "commit": "0123456789abcdef",
+            // A package outside the home folder, as `apt-get install` puts one.
+            "onCreateCommand": format!("mkdir -p {0} && echo installed > {0}/pkg", system.display()),
+            "updateContentCommand": format!("echo updated >> {}", at("updates")),
+            "postCreateCommand": format!("[ ! -f {0} ] || exit 7; echo post > {1}", at("fail-post"), at("post")),
+            "postStartCommand": "true"
+        }))
+        .unwrap();
+        let login = "o/a";
+        r.save_codespace(
+            login,
+            &Codespace {
+                config: dc,
+                workspace: workspace.clone(),
+                ..Codespace::default()
+            },
+        );
+        let s: Session = serde_json::from_value(json!({
+            "session": "s1", "agent": { "login": login, "name": "a", "email": "a@x.example" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": "/w",
+            "state": "running", "started": 0
+        }))
+        .unwrap();
+        // A new container: githostd's record as saved, from another start, and nothing outside the home.
+        let new_container = |cut: Option<&str>| {
+            let mut cs = r.codespace(login).unwrap();
+            cs.boot = "another-container-start".into();
+            if let Some(phase) = cut {
+                cs.phase = Some(phase.into());
+            }
+            r.save_codespace(login, &cs);
+            let _ = std::fs::remove_dir_all(&system);
+        };
+        let phase = || r.codespace(login).unwrap().phase;
+        let failed = || r.codespace(login).unwrap().failed;
+        let read = |name: &str| std::fs::read_to_string(system.join(name)).unwrap_or_default();
+
+        r.apply_codespace(&s);
+        assert_eq!(read("pkg"), "installed\n");
+        assert_eq!(phase().as_deref(), Some("started"));
+
+        // Woken in a new container: the package is there again, and every command ran once more.
+        new_container(None);
+        r.apply_codespace(&s);
+        assert_eq!(read("pkg"), "installed\n", "after a new container");
+        assert_eq!(read("updates"), "updated\n");
+        assert_eq!(read("post"), "post\n");
+
+        // githostd started again in the same container: nothing runs again.
+        r.apply_codespace(&s);
+        assert_eq!(read("updates"), "updated\n");
+
+        // A container that ended after onCreateCommand: the next one finishes the setup.
+        new_container(Some("created"));
+        r.apply_codespace(&s);
+        assert_eq!(
+            (read("pkg"), read("post")),
+            ("installed\n".into(), "post\n".into())
+        );
+        assert_eq!(phase().as_deref(), Some("started"));
+
+        // A command that fails on a wake: the log names it, and the next new container tries again.
+        new_container(None);
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("fail-post"), "").unwrap();
+        r.apply_codespace(&s);
+        assert_eq!(failed().as_deref(), Some("postCreateCommand failed"));
+        let log = std::fs::read_to_string(r.codespace_path(login, "log")).unwrap();
+        assert!(log.contains("postCreateCommand failed"), "{log}");
+        new_container(None);
+        r.apply_codespace(&s);
+        assert_eq!((failed(), read("post")), (None, "post\n".into()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn two_containers_on_one_kernel_are_two_starts() {
         let stat = |name: &str, start: u64| {
