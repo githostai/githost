@@ -52,6 +52,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.sha || github.sha }}
+      # GitHub lists a run under the commit its workflow file came from, which is main's whatever was tested
+      # (a deploy was held over two failures read that way). So the run's page says which commit it checked out.
+      - name: What this tests
+        run: |
+          echo "Tests $(git log -1 --format='%H %s'), not the commit GitHub lists for this run." | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -89,6 +94,12 @@ jobs:
           }
       - name: Install
         run: pnpm install --frozen-lockfile
+      # The crates the lockfile names, which pnpm install's postinstall fetches only without
+      # GITHOST_SKIP_PREBUILD: the build runs cargo --offline, so a crate added or upgraded since the
+      # cached registry was saved failed every build ("attempting to make an HTTP request, but
+      # --offline was specified"). From the cache when it has them.
+      - name: Crates
+        run: cargo fetch --locked
       - name: Build
         run: pnpm build
       - name: Run

@@ -59,9 +59,7 @@ function githostWith(answer: (asked: Asked) => Response | Promise<Response>): {
     githost: {
       origin: ORIGIN,
       serviceKeys: engine,
-      claudeKeys: "",
       claudeApi: "",
-      claudeToken: { account: "", token: undefined },
       keys: { open: undefined, seal: "" },
       send: async (request) => {
         const url = new URL(request.url);
@@ -525,5 +523,30 @@ void describe("a CI job's keys", () => {
       Object.keys(AgentKeys.TRUST_ENV).join(" "),
     );
     assert.equal(withKeys["NODE_EXTRA_CA_CERTS"], AgentKeys.INTERCEPT_CA);
+  });
+});
+
+void describe("githost's own hosts", () => {
+  void it("are every host the instance answers on, for held-back secrets and saved keys alike", () => {
+    const env = {
+      RUNNER_GATEWAY: "https://githost.example",
+      OWN_HOSTS: "api.githost.example, mcp.githost.example,www.githost.example",
+    };
+    const own = [
+      "api.githost.example",
+      "githost.example",
+      "mcp.githost.example",
+      "www.githost.example",
+    ];
+    assert.deepEqual([...AgentKeys.githostHosts(env)].sort(), own);
+    assert.deepEqual(
+      [...AgentKeys.answeredElsewhere(env, "https://claude.example")].sort(),
+      [...own, "api.anthropic.com", "claude.example"].sort(),
+    );
+    // Locally, the gateway's host alone.
+    assert.deepEqual(
+      [...AgentKeys.githostHosts({ RUNNER_GATEWAY: "http://localhost:8787" })],
+      ["localhost"],
+    );
   });
 });

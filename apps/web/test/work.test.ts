@@ -57,3 +57,26 @@ void test("an approval that came without its pull's title takes it from another 
 void test("with no title anywhere, the number names it", () => {
   assert.equal(workOf([untitledApproval])[0]?.title, "#17");
 });
+
+void test("a comment it wrote is quoted in plain words, and opens whole in its Markdown", () => {
+  const saying = (body: string): GitEvent => ({
+    ...on17,
+    id: 3,
+    at: 3,
+    type: "issue_comment",
+    action: "created",
+    title: "Count rows",
+    body,
+  });
+  const row = (body: string) => {
+    const [r] = workOf([saying(body)]);
+    return [r?.kind, r?.said, r?.whole];
+  };
+  assert.deepEqual(row("**Tried on** the 40 oldest `orders`."), [
+    "Said",
+    "Tried on the 40 oldest orders.",
+    undefined,
+  ]);
+  const two = "**Tried on** the 40 oldest orders.\n\n- none failed";
+  assert.deepEqual(row(two), ["Said", "Tried on the 40 oldest orders.", two]);
+});

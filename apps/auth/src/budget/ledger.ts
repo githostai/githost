@@ -7,6 +7,8 @@ import * as Prices from "../usage/prices.ts";
 import * as Budget from "./budget.ts";
 
 const DAY_MS = 86_400_000;
+/** What's spent is told on (to an agent's home, an issue's or a rule's repository) at most this often. */
+const SPEND_EVERY_MS = 5 * 60_000;
 /** Spending is summed in slots this long, and its pace is read from them. */
 const SLOT_MS = 300_000;
 /** The slots the pace by the hour is taken over: the latest hour it was working. */
@@ -14,11 +16,13 @@ const HOUR_SLOTS = 12;
 /** The slots in a day. */
 const DAY_SLOTS = 288;
 
-/** A row of the ledger (migrations/ledger/0001-ledger.sql). */
+/** A row of the ledger (migrations/ledger). */
 interface LedgerEntry {
   readonly id: string;
   readonly kind: "open" | "transfer" | "close" | "spend";
   readonly at: number;
+  /** A spend of many calls: when the last was. */
+  readonly lastAt?: number | null | undefined;
   readonly microUsd: number;
   readonly agentId: number;
   readonly otherId: number | null;
@@ -36,6 +40,43 @@ interface LedgerEntry {
 interface LedgerSpend extends LedgerEntry {
   readonly kind: "spend";
   readonly model: string;
+}
+
+/**
+ * What an agent has spent from a budget above it since the total began, for one session, goal, rule and
+ * model on one day. It sends the budget the total, never what's new, and the budget keeps the larger: one
+ * told twice, late or out of order changes nothing.
+ */
+interface LedgerRun {
+  /** Random, so a total begun after a restore is never taken for one begun before it. */
+  readonly id: string;
+  readonly budgetId: number;
+  /** That budget let these calls go, so it takes them even where the agent has a share since. */
+  readonly letGo: boolean;
+  /** Nothing more is added to it (budget-spend-ops.ts endRuns). */
+  readonly ended?: true | undefined;
+  readonly at: number;
+  readonly lastAt: number;
+  readonly session: string | null;
+  readonly goal: string | null;
+  readonly rule: string | null;
+  readonly model: string;
+  /** Spent: positive. */
+  readonly microUsd: number;
+  readonly uncached: number;
+  readonly cached: number;
+  readonly output: number;
+}
+
+/** The most running totals one request carries. */
+const MAX_RUNS = 100;
+
+/** What the sums can't be told from entries of many calls, kept beside them. */
+interface LedgerStanding {
+  readonly exhaustedAt: number | null;
+  readonly fundedAt: number;
+  readonly eased: { readonly soon: number; readonly day: number };
+  readonly slots: readonly (readonly [number, number])[];
 }
 
 /** What an agent used on one day in one session, for one goal and rule, on one model. */
@@ -105,8 +146,14 @@ interface LedgerBooks {
   readonly asked: { soon: number | null; day: number | null; dayAt: number };
 }
 
-/** A day's total, closed (ledger-sql.ts closeDays): its id starts so. */
+/** An entry of many calls: its id starts so. */
 const CLOSED = "day:";
+/** The entry that takes an agent's own budget away while it works on: its id starts so. */
+const REMOVED = "removed:";
+
+/** Whether an entry of this agent's own takes its budget away, where a retirement's close ends it. */
+const isRemoval = (self: number, e: LedgerEntry): boolean =>
+  e.kind === "close" && e.agentId === self && e.id.startsWith(REMOVED);
 
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
@@ -140,8 +187,9 @@ function shareOf(books: LedgerBooks, agentId: number): LedgerShare {
   return share;
 }
 
-function addSpend(books: LedgerBooks, e: LedgerEntry): void {
+function addSpend(books: LedgerBooks, e: LedgerEntry, merged: boolean): void {
   const microUsd = -e.microUsd;
+  const lastAt = e.lastAt ?? e.at;
   const day = dayOf(e.at);
   const model = e.model ?? "";
   const key = JSON.stringify([
@@ -166,7 +214,7 @@ function addSpend(books: LedgerBooks, e: LedgerEntry): void {
       cached: e.cached,
       output: e.output,
       firstAt: e.at,
-      lastAt: e.at,
+      lastAt,
     });
   else {
     was.microUsd += microUsd;
@@ -174,23 +222,27 @@ function addSpend(books: LedgerBooks, e: LedgerEntry): void {
     was.cached += e.cached;
     was.output += e.output;
     was.firstAt = Math.min(was.firstAt, e.at);
-    was.lastAt = Math.max(was.lastAt, e.at);
+    was.lastAt = Math.max(was.lastAt, lastAt);
   }
   books.spent += microUsd;
   if (e.id.startsWith(CLOSED)) return;
   const slot = Math.floor(e.at / SLOT_MS) * SLOT_MS;
   books.slots.set(slot, (books.slots.get(slot) ?? 0) + microUsd);
-  if (books.openSince === null || e.at < books.openSince)
+  if (!merged && (books.openSince === null || e.at < books.openSince))
     books.openSince = e.at;
 }
 
-/** Add one entry to the sums. An entry of this ledger's own money, or of an agent's share of it. */
-function add(books: LedgerBooks, e: LedgerEntry): void {
-  if (e.kind === "spend") addSpend(books, e);
+/**
+ * Add one entry to the sums: of this ledger's own money, or of an agent's share of it. `merged`: a spend
+ * that's added to an entry of many calls, so it has no day to be closed into.
+ */
+function add(books: LedgerBooks, e: LedgerEntry, merged = false): void {
+  if (e.kind === "spend") addSpend(books, e, merged);
   else {
     books.money.push(e);
     if (e.agentId === books.self) {
-      if (e.kind === "close") {
+      if (isRemoval(books.self, e)) books.limited = false;
+      else if (e.kind === "close") {
         books.closedAt = e.at;
         return;
       }
@@ -220,6 +272,24 @@ function add(books: LedgerBooks, e: LedgerEntry): void {
   const low = Budget.lowOf(stateOf(books), paceOf(books, e.at));
   if (!low.soon) books.eased.soon = books.fundedAt;
   if (!low.day) books.eased.day = books.fundedAt;
+}
+
+/** What's kept beside the entries. */
+const standingOf = (books: LedgerBooks, now: number): LedgerStanding => ({
+  exhaustedAt: books.exhaustedAt,
+  fundedAt: books.fundedAt,
+  eased: { ...books.eased },
+  slots: [...books.slots].filter(([at]) => at > now - DAY_SLOTS * SLOT_MS),
+});
+
+/** Put back what was kept beside the entries, once they're added up. */
+function restand(books: LedgerBooks, was: LedgerStanding): void {
+  books.exhaustedAt = was.exhaustedAt;
+  books.fundedAt = was.fundedAt;
+  books.eased.soon = was.eased.soon;
+  books.eased.day = was.eased.day;
+  books.slots.clear();
+  for (const [at, microUsd] of was.slots) books.slots.set(at, microUsd);
 }
 
 /** What's left to spend or hand on; null: no limit. Its agent's retirement doesn't change it. */
@@ -291,10 +361,11 @@ interface LedgerPart {
   readonly since: number;
 }
 
-/** Whose money it is now, oldest first: what came from each, less what went back. */
+/** Whose money it is now, oldest first: what came from each, less what went back, since it last had none. */
 function partsOf(books: LedgerBooks): LedgerPart[] {
   const parts = new Map<number | null, LedgerPart>();
   for (const e of books.money) {
+    if (isRemoval(books.self, e)) parts.clear();
     if (e.agentId !== books.self || e.kind === "close") continue;
     const was = parts.get(e.otherId);
     parts.set(e.otherId, {
@@ -383,6 +454,7 @@ function linesOf(books: LedgerBooks): Budget.Line[] {
 function kindOf(self: number, e: LedgerEntry): Budget.Kind {
   if (e.kind === "spend") return "spend";
   if (e.agentId === self) {
+    if (isRemoval(self, e)) return "removed";
     if (e.kind === "open") return "set";
     if (e.kind === "close") return "return";
     if (e.microUsd >= 0) return "fund";
@@ -403,7 +475,12 @@ function lineOf(
     id: e.id,
     at: e.at,
     kind,
-    amount: kind === "set" ? (after.budget ?? 0) : Math.abs(e.microUsd),
+    amount:
+      kind === "set"
+        ? (after.budget ?? 0)
+        : kind === "removed"
+          ? Math.max(0, -e.microUsd)
+          : Math.abs(e.microUsd),
     by: e.byId,
     other:
       e.agentId === self ? (e.kind === "spend" ? null : e.otherId) : e.agentId,
@@ -442,12 +519,17 @@ export type {
   LedgerBooks as Books,
   LedgerEntry as Entry,
   LedgerPart as Part,
+  LedgerRun as Run,
   LedgerSpend as Spend,
+  LedgerStanding as Standing,
   LedgerTaken as Taken,
   LedgerUsed as Used,
 };
 export {
+  MAX_RUNS,
+  SPEND_EVERY_MS,
   CLOSED,
+  REMOVED,
   DAY_MS,
   SLOT_MS,
   add,
@@ -459,7 +541,9 @@ export {
   paceOf,
   paceOfSlots,
   partsOf,
+  restand,
   spentAt,
+  standingOf,
   stateOf,
   take,
   usedBy,

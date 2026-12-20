@@ -1,4 +1,4 @@
-// The Tenant's retention (design/tenant.md, `retention/prune`): the feed keeps 90 days, as does a
+// The Tenant's retention (`retention/prune`): the feed keeps 90 days, as does a
 // home's copy of its agents' activity, the review index drops what closed more than 90 days ago,
 // and rejected events go with the feed's window.
 // Pruning goes in bounded steps, however much a day wrote: one step deletes at most PRUNE_PAGE rows
@@ -10,6 +10,7 @@ import * as FeedSql from "../feed/feed-sql.ts";
 import * as IngestSql from "../ingest/ingest-sql.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as ViewsSql from "../views/views-sql.ts";
+import * as WaitingOps from "../waiting/waiting-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as RetentionSql from "./retention-sql.ts";
 
@@ -49,6 +50,7 @@ function prune(context: Tenant.Context, now: number): void {
       ReviewsSql.pruneClosed(sql, cutoff, PRUNE_PAGE),
       IngestSql.pruneRejected(sql, cutoff, PRUNE_PAGE),
       ViewsSql.pruneActed(sql, cutoff, PRUNE_PAGE),
+      WaitingOps.prune(context, now, PRUNE_PAGE),
     ].some((n) => n === PRUNE_PAGE);
     if (full) arm(context, now);
     else if (

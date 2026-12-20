@@ -375,9 +375,9 @@ export async function v3Checks(t: Helpers) {
   await check(
     "v3: setup an org with members, a team and repositories",
     async () => {
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: `Bearer ${uma.token}`,
-        body: { login: org, baseRole: "read" },
+        body: { login: org },
       });
       await ok("PUT", `/api/v3/orgs/${org}/memberships/${mo.name}`, {
         auth: `Bearer ${uma.token}`,
@@ -499,15 +499,16 @@ export async function v3Checks(t: Helpers) {
   await check(
     "v3: org and user repositories, paged with Link, only what the viewer reads",
     async () => {
+      // GitHub's default for an org's list: newest first.
       const first = await asMo.rest.repos.listForOrg({ org, per_page: 2 });
       eq(
         first.data.map((r) => r.name),
-        ["a1", "a2"],
+        ["a3", "a2"],
         "page 1",
       );
       expect(
         /rel="next"/.test(first.headers.link ?? "") &&
-          /cursor=/.test(first.headers.link!),
+          /[?&]after=[^>]*&page=2>/.test(first.headers.link!),
         `link ${first.headers.link}`,
       );
       const firstRepo = must(first.data[0], "page 1's first repository");
@@ -522,15 +523,25 @@ export async function v3Checks(t: Helpers) {
         },
         "member: base role read",
       );
-      eq(firstRepo.full_name, `${org}/a1`, "full_name");
+      eq(firstRepo.full_name, `${org}/a3`, "full_name");
       const all = await asMo.paginate(asMo.rest.repos.listForOrg, {
         org,
         per_page: 2,
       });
       eq(
         all.map((r) => r.name),
-        ["a1", "a2", "a3"],
+        ["a3", "a2", "a1"],
         "paginate",
+      );
+      const byName = await asMo.paginate(asMo.rest.repos.listForOrg, {
+        org,
+        sort: "full_name",
+        per_page: 2,
+      });
+      eq(
+        byName.map((r) => r.name),
+        ["a1", "a2", "a3"],
+        "paginate by full_name",
       );
       eq(
         must(
@@ -1397,7 +1408,7 @@ export async function v3Checks(t: Helpers) {
     "v3: org invitations: pending until accepted; listed, declined, cancelled; an org's agent joins at once",
     async () => {
       const io = `v3-io-${stamp}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: `Bearer ${uma.token}`,
         body: { login: io },
       });
@@ -2820,7 +2831,7 @@ export async function v3Checks(t: Helpers) {
       const r = await ghApi(
         mo.token,
         "--paginate",
-        `${baseUrl}/orgs/${org}/repos?per_page=1`,
+        `${baseUrl}/orgs/${org}/repos?sort=full_name&per_page=1`,
         "--jq",
         ".[].name",
       );

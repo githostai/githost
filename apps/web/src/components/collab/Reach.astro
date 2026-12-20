@@ -2,8 +2,8 @@
 /**
  * The reach line: under a comment box, above its buttons, one row per agent the draft mentions. Each
  * says what the agent is doing and when it will read the comment: after the step it's on, or woken.
- * There's no choice to make: the comment is the act, the same whoever writes it (program repo
- * projects/design/review/reach-agent/DESIGN.md; the frames' decisions in projects/design/reach-ui/NOTES.md).
+ * There's no choice to make: the comment is the act, the same whoever writes it (docs/api/pulls.md,
+ * "Reaching an agent from a comment").
  *
  * Nothing shows until the draft mentions an agent in prose. Each completed mention is read once
  * (lib/reach.ts reachUrl). Without JavaScript nothing shows, and the comment reaches each agent the
@@ -15,7 +15,7 @@ import type { ReachHere } from "../../lib/reach";
 interface Props {
   /** The repository the comment is in, for the read. */
   repo: string;
-  /** The page's own issue, issue file or pull request, so an agent working on it reads "this issue". */
+  /** The page's own issue or pull request, so an agent working on it reads "this issue". */
   here: ReachHere;
 }
 const { repo, here } = Astro.props;
@@ -88,6 +88,13 @@ const viewer = Astro.locals.me?.name ?? "";
     if (!form || !text) continue;
     const repo = box.dataset.repo ?? "";
     const viewer = box.dataset.viewer ?? "";
+    // What a row says aloud: its words, without what's only drawn (the mark's letter is aria-hidden).
+    const spoken = (n: HTMLElement): string => {
+      const state = n.querySelector(".reach-state")?.cloneNode(true) as HTMLElement | undefined;
+      if (state === undefined) return "";
+      for (const h of state.querySelectorAll("[aria-hidden='true']")) h.remove();
+      return (state.textContent ?? "").replace(/\s+/g, " ").trim();
+    };
     const here = JSON.parse(box.dataset.here ?? "null") as ReachHere;
     const more = box.querySelector<HTMLElement>(".reach-more")!;
     const live = box.querySelector<HTMLElement>("[data-reach-live]")!;
@@ -108,8 +115,10 @@ const viewer = Astro.locals.me?.name ?? "";
     let turn = 0;
     const update = async () => {
       const mine = (turn += 1);
-      // Reads only for completed mentions, and only so many a draft.
-      const named = mentions(text.value).filter((l) => l !== viewer.toLowerCase());
+      // Reads only for completed mentions, and only so many a draft. A name is finished once the caret
+      // has left it; out of the box, nobody is typing, so every name is.
+      const caret = document.activeElement === text ? text.selectionStart : Number.MAX_SAFE_INTEGER;
+      const named = mentions(text.value, caret).filter((l) => l !== viewer.toLowerCase());
       const asked = named.filter((l) => reads.has(l) || reads.size < MAX_READS);
       const got = await Promise.all(asked.map(async (l) => [l, await read(l)] as const));
       if (mine !== turn) return; // a newer draft is on its way
@@ -134,11 +143,11 @@ const viewer = Astro.locals.me?.name ?? "";
       more.textContent = rest > 0 ? moreWords(rest) : "";
       box.classList.toggle("reach-on", rows.size > 0);
       if (fresh.length > 0)
-        live.textContent = fresh
-          .map((n) => n.querySelector(".reach-state")?.textContent?.replace(/\s+/g, " ").trim() ?? "")
-          .join(" ");
+        live.textContent = fresh.map(spoken).join(" ");
     };
     text.addEventListener("input", () => void update());
+    // The caret leaving a name finishes it, by arrow, click or leaving the box: nothing typed.
+    for (const e of ["keyup", "click", "blur"]) text.addEventListener(e, () => void update());
     // A posted form resets: the rows go with the draft.
     form.addEventListener("reset", () => queueMicrotask(() => void update()));
     void update();
@@ -148,14 +157,14 @@ const viewer = Astro.locals.me?.name ?? "";
   /* One quiet block between the box and its buttons; each agent a row: who it is and what it's doing,
      and when it reads the comment. Global: the rows are built by the script. */
   .reach:not(.reach-on) { display: none; }
-  .reach { display: grid; gap: var(--space-2); }
-  .reach-row { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: var(--space-1); font-size: var(--text-sm); }
-  .reach-state { margin: 0; display: flex; gap: var(--space-2); align-items: baseline; }
+  .reach { display: grid; gap: var(--space-inline); }
+  .reach-row { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: var(--space-pair); font-size: var(--text-sm); }
+  .reach-state { margin: 0; display: flex; gap: var(--space-inline); align-items: baseline; }
   /* The mark at the name, on the first line, however the sentence wraps (20px mark, 20px line). */
-  .reach-state > .mark { flex: none; align-self: flex-start; margin-block-start: calc((1lh - 20px) / 2); }
+  .reach-state > .mark { flex: none; align-self: flex-start; margin-block-start: calc((1lh - 20px) / 2); } /* spacing: centers on its line, whatever the type's size */
   .reach-who { font-weight: var(--fw-semibold); color: var(--fg-default); }
   .reach-told .reach-state > span { color: var(--fg-muted); }
   .reach-ref { color: var(--fg-muted); }
   .reach-go { white-space: nowrap; }
-  .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-2)); }
+  .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
 </style>

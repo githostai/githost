@@ -6,6 +6,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { ZERO_OID } from "../../refs/refs.ts";
+import { isAgentId } from "@githost/directory/read";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -328,7 +329,7 @@ const SIG_TEAMS = 100;
 /**
  * The reader's role signature here: a hash of every input of the rule its pages depend on, so two
  * readers with one signature see the same pages (org-views-design.md, "Pages by role signature").
- * Per link of the chain, its member role and sorted teams; the org's base role; an agent grant's
+ * Of the reader and the person at its chain's root, the member role and sorted teams; the org's base role; an agent grant's
  * repositories and a token's. A reader the inputs don't describe gets NO_SIG: an owner here (the
  * owner term reads the account itself), a direct grant, an expiring grant, or too many teams.
  */
@@ -347,20 +348,17 @@ async function signature(
   const { sql } = context;
   if (reader.grant !== null && reader.grant.expiresAt !== null) return NO_SIG;
   const links: {
-    readonly maker?: true | undefined;
     readonly m: string | null;
     readonly t: readonly number[];
   }[] = [];
   for (const [i, accountId] of reader.accounts.entries()) {
+    // The agents between a reader and its person cap nothing (ReachSql.lowestRank).
+    if (i > 0 && isAgentId(accountId)) continue;
     if (ReachSql.ownsHere(sql, accountId) || ReachSql.hasAccess(sql, accountId))
       return NO_SIG;
     const teams = ReachSql.teamsOf(sql, accountId);
     if (teams.length >= SIG_TEAMS) return NO_SIG;
-    const maker = ReachSql.inherits(reader.accounts, i);
-    // Shut out of a repository here: a fact about that one, as a direct grant is.
-    if (maker && ReachSql.isShutOutAnywhere(sql, accountId)) return NO_SIG;
     links.push({
-      ...(maker ? { maker } : {}),
       m: ReachSql.selectMember(sql, accountId)?.role ?? null,
       t: teams,
     });
@@ -393,7 +391,7 @@ async function signature(
 /**
  * `GET /feed/pull`: one page for the merge, ranked for the reader as its own read would rank it
  * (each scans at most 2,000 rows), with the reader's signature and the Tenant's epoch. Repositories
- * by name, reviews by last update, events newest first: the orders the merge merges by.
+ * in the order asked, reviews by last update, events newest first: the orders the merge merges by.
  */
 async function pull(
   context: Tenant.Context,
@@ -412,24 +410,8 @@ async function pull(
         reader,
         {
           ownerId: null,
-          sort: "name",
-          direction: "asc",
-          cursor: q.cursor,
-          limit: q.limit,
-        },
-        now,
-      );
-      return { repos: page.repos, cursor: page.next, ...ranked };
-    }
-    case "recent":
-    case "pushed": {
-      const page = await DirectoryOps.listRepos(
-        context,
-        reader,
-        {
-          ownerId: null,
-          sort: q.kind === "pushed" ? "pushed" : "updated",
-          direction: "desc",
+          sort: q.order?.sort ?? "name",
+          direction: q.order?.direction ?? "asc",
           cursor: q.cursor,
           limit: q.limit,
         },
@@ -481,6 +463,7 @@ async function pull(
         cursor: page.cursor,
         ...(page.total === undefined ? {} : { total: page.total }),
         ...(page.withheld === undefined ? {} : { withheld: page.withheld }),
+        ...(page.incomplete === true ? { incomplete: true } : {}),
         ...ranked,
         sig: filter === "all" ? ranked.sig : NO_SIG,
       };

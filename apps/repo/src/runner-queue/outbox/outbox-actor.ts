@@ -1,5 +1,5 @@
 // The outbox aspect's message: `outbox/send`, which takes up to 100 unsent moves in seq order and
-// sends them in one sendBatch to githost-session-moved (design/runner-queue.md, "Queue"), as many
+// sends them in one sendBatch to githost-session-moved, as many
 // of them as fit a batch's bytes (SEND_BATCH_BYTES); the rest go in the next send.
 //
 // Must not be lost: a move never told leaves the agent's Account showing the wrong state. So the
@@ -104,7 +104,10 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
     workdir: m.workdir,
     until: m.until,
     remoteControlUrl: m.remoteControlUrl,
+    remoteControlLink: m.remoteControlLink,
+    ran: m.ran,
     ...(m.incident === null ? {} : { incident: m.incident }),
+    ...(m.cut === null || m.cut === undefined ? {} : { cut: m.cut }),
     kept:
       m.kept?.map((k) => ({
         repo: k.repo,
@@ -162,6 +165,7 @@ const outboxPolicies: Queue.Policies<OutboxMessage> = {
     kind: "must-not-be-lost",
     why: "A move never told leaves the agent's Account showing the wrong state. Queued so sends run one at a time, in seq order, off the request path.",
     cost: 1,
+    rows: { read: 30, written: 9 },
   },
 };
 

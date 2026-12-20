@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { Courier, port } from "../../plugins/githost/hooks/register.ts";
 import { session } from "../../plugins/githost/test/live.ts";
-import type { Helpers } from "./types.ts";
+import { joinComputer } from "../runner/join.ts";
+import { type Helpers, must } from "./types.ts";
 
 interface Agent {
   readonly login: string;
@@ -85,11 +86,13 @@ export async function run(t: Helpers): Promise<void> {
     from: Agent,
     tool: string,
     args: Record<string, unknown>,
-  ): Promise<void> => {
+  ): Promise<string> => {
     const s = await session(t.BASE, from.token);
     try {
       const r = await s.client.callTool({ name: tool, arguments: args });
-      assert.notEqual(r.isError, true, JSON.stringify(r.content));
+      const said = JSON.stringify(r.content);
+      assert.notEqual(r.isError, true, said);
+      return said;
     } finally {
       await s.client.close();
     }
@@ -97,14 +100,11 @@ export async function run(t: Helpers): Promise<void> {
 
   /** A runner with `a` asleep on it: its next job within `s` seconds. */
   const asleep = async (a: Agent): Promise<(s: number) => Promise<Job>> => {
-    const runner = await ok<{ id: string; token: string }>(
-      "POST",
-      "/api/v3/user/runners",
-      {
-        auth: bearer(own),
-        body: { name: a.login.split("/").at(-1), capacity: 1 },
-      },
-    );
+    const runner = await joinComputer(t.BASE, {
+      session: must(own.session, "the owner's session"),
+      name: a.login.split("/").at(-1) ?? a.login,
+      capacity: 1,
+    });
     const started = await ok<{ id: string }>("POST", `${at(a)}/sessions`, {
       auth: bearer(own),
       body: { runner: runner.id },
@@ -193,7 +193,12 @@ export async function run(t: Helpers): Promise<void> {
       assert.equal(j, null);
       assert.deepEqual(await holds(none), ["mention"]);
 
-      await told(theirs, "send", { to: none.login, text: "Do this too." });
+      const answer = await told(theirs, "send", {
+        to: none.login,
+        text: "Do this too.",
+      });
+      say("3. what send answers another owner's agent", answer);
+      assert.match(answer, /may not read this right away/);
       j = await job(NO_WAKE_S);
       say("3. asleep, another owner's agent's message", {
         job: j,
@@ -206,6 +211,11 @@ export async function run(t: Helpers): Promise<void> {
       j = await job(30);
       say("5. the same issue, then someone who writes there", { job: j });
       assert.equal(j?.kind, "wake");
+      const inside = await told(waits, "send", {
+        to: none.login,
+        text: "From the same owner.",
+      });
+      assert.doesNotMatch(inside, /right away/);
     },
   );
 

@@ -1,4 +1,4 @@
-// What the Repo Domain writes in D1's directory (program design/directory.md): repo is the single
+// What the Repo Domain writes in D1's directory: repo is the single
 // writer of `directory.repos`. One interface, so the shell codes against it while the directory
 // module moves from the gateway (apps/gateway/src/directory/repos-d1.ts). Each call is one D1
 // subrequest, and each is idempotent: a second call changes nothing and doesn't error. One read,
@@ -104,12 +104,6 @@ interface DirectoryPort {
     /** "retired-too" for naming who acted (a restore's history), never for who may act. */
     agents?: "live" | "retired-too",
   ): Promise<ReadonlyMap<string, number>>;
-  /**
-   * Which of `ids` (at most the directory's MAX_NAMED) are revoked or retired, people and agents
-   * alike, in one D1 batch: whom a decision mustn't be asked of or handed to. An id not found is
-   * left out (the Tenant's reach answers whether it exists here).
-   */
-  ended(ids: readonly number[]): Promise<ReadonlySet<number>>;
   /**
    * Which of `names` (at most RETIRE_NAMES) any of `ownerIds` has a repository by, lowercased: a
    * retire hand-back's free name. One read.

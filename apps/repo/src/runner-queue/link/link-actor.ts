@@ -16,6 +16,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as LinkOps from "./link-ops.ts";
+import * as ToldActor from "./told-actor.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 
@@ -27,6 +28,9 @@ interface LostMessage {
 
 /** How long a runner may be gone before it's lost. */
 const GRACE_MS = 5 * 60_000;
+
+/** Why a session its computer went away under is asleep: agent-life's cause, in `why` until moveSession takes status and cause. */
+const LOST_WHY = "machine-lost: its computer went offline";
 
 /** In the caller's transaction: the runner's last socket closed at `now`. */
 function queueLost(context: Ctx.Context, now: number): void {
@@ -53,10 +57,12 @@ function receiveLostMessage(
     for (const s of SessionsSql.selectLive(context.sql))
       if (s.state === "running")
         SessionsOps.moveSession(context, s.id, "asleep", now, {
-          // agent-life's cause, in `why` until moveSession takes status and cause.
-          why: "machine-lost: its computer went offline",
+          why: LOST_WHY,
           incident,
         });
+    // A shutdown was told as it left.
+    if (context.entity.leftHow !== "shutdown")
+      ToldActor.queueTold(context, now);
   });
   return Promise.resolve();
 }
@@ -72,6 +78,7 @@ const lostPolicies: Queue.Policies<LostMessage> = {
 export type { LostMessage as Message };
 export {
   GRACE_MS,
+  LOST_WHY,
   lostPolicies as policies,
   queueLost,
   receiveLostMessage as receive,

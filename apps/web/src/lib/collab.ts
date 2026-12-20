@@ -1,9 +1,7 @@
-// Issues and pull requests: GitHub's v3 shapes as the gateway serves them under
-// /api/repos/:repo/{issues,pulls,labels,milestones,assignees} (docs/api/pulls.md, "Issues and pull
-// requests"), the client calls the pages make, and what the viewer may do on each.
+// Issues and pull requests in GitHub's v3 shapes (docs/api/pulls.md, "Issues and pull requests"), as
+// lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ReachMark } from "./reach";
 import type { Kind, Me, RepoDetail } from "./api";
-import type { TimelineWindow } from "./timeline";
 import { agentShown } from "./format";
 import type * as Issues from "@githost/repo/issues";
 
@@ -11,7 +9,7 @@ export interface User {
   login: string;
   type: "Bot" | "User" | "Organization";
   site_admin?: boolean;
-  /** A Bot's owner, whom it acts for; older rows have none, and type null where it wasn't kept. */
+  /** A Bot's owner, whom it acts for; none for githost's own (a job's token), and type null where the read doesn't say. */
   agent_owner?: AgentOwner | null;
   /**
    * An imported identity: a placeholder agent for someone who wrote before githost (the directory's
@@ -24,7 +22,7 @@ export interface User {
 }
 /**
  * Someone as a sentence names them: an agent by its own name ("builder-1"), where the page has said
- * whom it acts for (design-head); anyone else by their login.
+ * whom it acts for; anyone else by their login.
  */
 export const sentenceName = (u: User): string =>
   agentShown(u.login, u.agent_owner?.login ?? undefined);
@@ -72,10 +70,11 @@ export const REACTIONS: readonly {
   { content: "rocket", emoji: "🚀", name: "rocket" },
   { content: "eyes", emoji: "👀", name: "eyes" },
 ];
-export type Reactions = { total_count: number } & Record<
-  ReactionContent,
-  number
->;
+export type Reactions = {
+  total_count: number;
+  /** Those the viewer gave, shown pressed: pressing one again takes it back. */
+  mine?: readonly ReactionContent[] | undefined;
+} & Record<ReactionContent, number>;
 
 /** Abilities as the API reports them (`viewer` on an issue or pull request). */
 export type Ability =
@@ -135,15 +134,15 @@ export interface GroupCheck {
   check_run_id: number | null;
   workflow: boolean;
   url: string | null;
-  /** The source the rule wants: 15368, githost's runner, or null, any (absent from an older gateway). */
-  app_id?: number | null;
-  reported_by?: string | null;
+  /** The source the rule wants: 15368, githost's runner, or null, any. */
+  app_id: number | null;
+  reported_by: string | null;
 }
 
 /** GitHub Actions' app id: a required check that asks for it counts only githost's own run of the job. */
 export const RUNNER_APP_ID = 15368;
 
-/** Where a required check's answer came from (the gateway's ci/store.ts CheckSource). */
+/** Where a required check's answer came from. */
 export interface CheckSource {
   type: "check_run" | "status";
   id: number;
@@ -160,16 +159,6 @@ export interface RequiredCheck {
   state: "success" | "pending" | "failure" | "missing" | "reported";
   satisfied_by: CheckSource | null;
   reported_by: CheckSource | null;
-}
-export interface MergeQueue {
-  branch: string;
-  url: string;
-  configuration: {
-    merge_method: "MERGE" | "SQUASH" | "REBASE";
-    required_checks: string[];
-    check_response_timeout_minutes: number;
-  };
-  entries: QueueEntry[];
 }
 
 /**
@@ -200,26 +189,17 @@ export function queueAbilities(
   return { enqueue: of("can_enqueue"), dequeue: of("can_dequeue") };
 }
 
-/**
- * Where an imported issue or comment came from (the Repo's Issues.ImportedFrom): the commit, the
- * identity it named, and how githost credited it.
- */
-export interface ImportedFrom {
-  sha: string | null;
-  identity: string;
-  credit: "push" | "mapped" | "placeholder" | "ghost";
-  mapped_in: string | null;
-}
-
 export interface Issue {
   number: number;
   state: "open" | "closed";
   state_reason: "completed" | "not_planned" | "reopened" | null;
   title: string;
   body: string | null;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   user: User;
+  /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
+  via?: string | null | undefined;
   labels: Label[];
   assignees: User[];
   milestone: Milestone | null;
@@ -227,6 +207,8 @@ export interface Issue {
   parent?: number | undefined;
   /** Its sub-issues, counted; absent for none. */
   sub_issues?: { total: number; completed: number } | undefined;
+  /** Whether an open issue blocks it. */
+  blocked?: boolean | undefined;
   /** Its organization's issue type; absent for none. */
   type?:
     | { name: string; description: string | null; color: string | null }
@@ -235,27 +217,55 @@ export interface Issue {
   comments: number;
   pull_request?: { merged_at: string | null };
   closed_at: string | null;
-  created_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
+  created_at: string | null; // null: not known yet (an import githost couldn't date)
   updated_at: string;
   closed_by: User | null;
   reactions: Reactions;
   viewer?: Viewer;
-  /** Where it was imported from; absent when it wasn't. */
-  imported_from?: ImportedFrom | undefined;
+}
+/** One end of an issue dependency, as the other's page links it. */
+export interface IssueDependency {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  state_reason: string | null;
+}
+/** One end of a dependency in another repository the viewer reads, which this one keeps by its number alone. */
+export interface IssueDependencyElsewhere {
+  /** Its `owner/name`. */
+  repo: string;
+  number: number;
+  /** Null where this repository's counts don't say which of several are open, and always for one this issue blocks. */
+  state: "open" | "closed" | null;
+}
+/** What an issue is blocked by and what it blocks, as far as the viewer may know. */
+export interface IssueDependencies {
+  blocked_by: IssueDependency[];
+  blocking: IssueDependency[];
+  /** Those in other repositories the viewer reads. */
+  elsewhere: {
+    blocked_by: IssueDependencyElsewhere[];
+    blocking: IssueDependencyElsewhere[];
+  };
+  /**
+   * It's blocked by an issue the viewer can't see: said, with nothing of what it is, so nobody starts
+   * on it unaware. One it blocks that they can't see isn't said: it gives them nothing to act on.
+   */
+  hidden: boolean;
 }
 export interface IssueComment {
   id: number;
   body: string;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   user: User;
-  created_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
-  updated_at: string | null; // null: not known yet (an issue file whose commit the record hasn't found)
+  /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
+  via?: string | null | undefined;
+  created_at: string | null; // null: not known yet (an import githost couldn't date)
+  updated_at: string | null; // null: not known yet (an import githost couldn't date)
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;
-  /** Where it was imported from; absent when it wasn't. */
-  imported_from?: ImportedFrom | undefined;
   /**
    * The agents it @-mentions, in mention order, and when each heard it (program#379), for everyone;
    * a page shows a viewer only theirs to see (heardBy).
@@ -290,6 +300,8 @@ export function heardBy(c: IssueComment, me: string | null): Mentioned[] {
 export interface IssueEvent {
   id: number;
   actor: User | null;
+  /** Ours: the program its actor did it through, their token's name (githost#112); null or absent for their own. */
+  via?: string | null | undefined;
   event: string;
   created_at: string;
   /** removed_from_merge_queue: GitHub's removal reason (CI_FAILURE, MANUAL, …); auto_merge_refused: the push hook's lines. */
@@ -297,8 +309,8 @@ export interface IssueEvent {
   /** removed_from_merge_queue: what the removal's reason was about (a push hook's lines, the rules' hints). */
   detail?: string | null;
   commit_id: string | null;
-  /** referenced: the commit closes it by its words, and the path rule held it open: why. */
-  held_open?: string | undefined;
+  /** head_ref_pushed and _force_pushed: the head the push moved (commit_id is the new one). */
+  before?: string | undefined;
   label?: { name: string; color?: string };
   assignee?: User;
   requested_reviewer?: User;
@@ -307,19 +319,16 @@ export interface IssueEvent {
   /** Stopping an agent: whose merge this put down, and the login of who stopped it, null when it was revoked or retired (auto_merge_disabled, removed_from_merge_queue). */
   stopped?: { agent: User; by: string | null } | undefined;
   rename?: { from: string; to?: string };
-  /** An issue file's moved (the column) or reordered (the rank): before and after. */
+  /** moved: the board's column before and after. */
   from?: string | null;
   to?: string | null;
-  /** A run of board moves and reorders drawn as one row (lib/entries.ts fileEntries). */
-  run?: {
-    from: string | null;
-    to: string | null;
-    moves: number;
-    reordered: boolean;
-  };
   milestone?: { number: number; title?: string };
-  /** sub_issue_added and _removed: the sub-issue; parent_issue_added and _removed: the parent. */
-  related?: { number: number };
+  /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
+  related?: {
+    number: number;
+    /** In another repository the viewer reads: its `owner/name`. Absent: this repository. */
+    repo?: string | undefined;
+  };
   /** issue_type_added, _changed and _removed: the type's name now, and before. */
   issue_type?: { name: string | null; from: string | null };
   state_reason?: string | null;
@@ -335,6 +344,8 @@ export interface IssueEvent {
       title: string;
       html_url: string;
       repository: { full_name: string };
+      /** Who opened it; absent for one in another repository. */
+      user?: User;
       pull_request?: { url: string; merged_at?: string | null };
       state?: "open" | "closed";
       state_reason?: string | null;
@@ -353,7 +364,7 @@ export interface PullOverlap {
   pull_request: { number: number; html_url: string } | null;
   /** Who pushed there last; null when no one by account. */
   agent: { login: string; type: string } | null;
-  /** Absent in a stranger's answer (the gateway's auth/strangers.ts): whom an agent acts for is people's business. */
+  /** Absent in a stranger's answer (whom an agent acts for is people's business). */
   on_behalf_of?: { login: string } | null | undefined;
   pushed_at: string;
   paths: string[];
@@ -364,15 +375,25 @@ export interface Pull {
   state: "open" | "closed";
   title: string;
   body: string | null;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   user: User;
+  /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
+  via?: string | null | undefined;
   labels: Label[];
   milestone: Milestone | null;
   assignees: User[];
   requested_reviewers: User[];
   /** `fork`: the head is in another repository, so its commits open through the pull (pullCommitPath). */
-  head: { ref: string; sha: string; fork?: boolean | undefined };
+  head: {
+    ref: string;
+    sha: string;
+    fork?: boolean | undefined;
+    /** The fork's owner, where the reader may read it (withHeadOwner): the header writes `owner:branch`, as GitHub does. */
+    owner?: string | undefined;
+    /** The fork holding it was deleted. */
+    gone?: boolean | undefined;
+  };
   base: { ref: string; sha: string | null };
   /** Why this repository has no copy of a fork's head, as a sentence: the pull request needs its fork. */
   head_not_copied?: string | null;
@@ -396,6 +417,8 @@ export interface Pull {
   code_owners?: { file: string | null; error?: string };
   /** What stands between it and its merge under the base's protection rule, in order (open pulls only). */
   merge_blockers?: Blocker[];
+  /** Those of `merge_blockers` the viewer may skip, when nothing else is in their way: merging now bypasses the rule. */
+  merge_bypass?: Blocker[];
   merged_at: string | null;
   merged_by: User | null;
   merge_commit_sha: string | null;
@@ -416,7 +439,7 @@ export interface Pull {
   merge_method: string | null;
   conflicts: string[] | null;
   waiting_on: WaitingOn;
-  /** Per merge method, once the engine has checked (collab-engine). */
+  /** Per merge method, once the engine has checked. */
   mergeability?: Partial<
     Record<
       "merge" | "squash" | "rebase",
@@ -444,7 +467,7 @@ export interface PullProvenance {
   agents: {
     login: string;
     id: number | null;
-    /** Absent in a stranger's answer (the gateway's auth/strangers.ts). */
+    /** Absent in a stranger's answer. */
     on_behalf_of?: { login: string; id: number | null } | null | undefined;
   }[];
   truncated: boolean;
@@ -457,7 +480,7 @@ export interface CommitProvenance {
     type: "Bot" | "User";
     kind: "agent" | "user" | "admin";
   } | null;
-  /** Absent in a stranger's answer (the gateway's auth/strangers.ts). */
+  /** Absent in a stranger's answer. */
   on_behalf_of?: { login: string; id: number | null } | null | undefined;
   sessions: SessionLink[];
   origin?: string;
@@ -492,8 +515,10 @@ export const ownersOf = (p?: PullProvenance, users: User[] = []) =>
 export interface PullReview {
   id: number;
   user: User;
+  /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
+  via?: string | null | undefined;
   body: string | null;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED";
   commit_id: string | null;
@@ -516,8 +541,10 @@ export interface ReviewComment {
   commit_id: string | null;
   original_commit_id: string | null;
   user: User;
+  /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
+  via?: string | null | undefined;
   body: string;
-  /** The body's Markdown as HTML, from the page bundles (gateway bodies.ts); absent where it isn't rendered. */
+  /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
   created_at: string;
   updated_at: string;
@@ -557,7 +584,7 @@ export interface PullFile {
   changes: number;
   patch?: string;
   /** githost's: why the diff budget left `patch` out (docs/api/repositories.md). */
-  omitted?: "budget" | "large" | "binary" | "generated";
+  omitted?: "budget" | "large" | "binary" | "generated" | "whitespace";
   previous_filename?: string;
   /** With hl=1 (ours): per patch line, highlighting tokens or null (as compare's files[]). */
   hl?: (Array<[string, string]> | null)[];
@@ -571,447 +598,6 @@ export interface ListPage<T> {
   last: number;
   /** The list's size when the API says it (x-total-count, githost's addition). */
   total?: number;
-}
-
-type Query = Record<string, string | number | undefined | null>;
-interface Wire {
-  call: <T>(
-    method: string,
-    path: string,
-    query?: Query,
-    body?: unknown,
-  ) => Promise<T>;
-  list: <T>(path: string, query?: Query) => Promise<ListPage<T>>;
-  repo: (r: string) => string;
-  seg: (s: string) => string;
-  error: (
-    status: number,
-    message: string,
-    body: Record<string, unknown>,
-  ) => Error;
-}
-
-/** One part of a page bundle (`…/issues/:n/page`, `…/pulls/:n/page`): a GET's status, body and Link. */
-type Part = {
-  status: number;
-  body: unknown;
-  link: string | null;
-  /** x-total-count, when the part sent one (a newer gateway). */
-  total?: number | null;
-};
-
-/** The client calls for issues and pull requests, merged into `api()`. */
-export function collabApi({ call, list, repo, seg, error }: Wire) {
-  const n = (x: number | string) => seg(String(x));
-  // A bundle part as its own call would have answered: the body, or the error it would throw.
-  const one = <T>(x: Part | undefined): T => {
-    if (x === undefined || x.status >= 300) {
-      const b = (
-        typeof x?.body === "object" && x.body !== null ? x.body : {}
-      ) as Record<string, unknown>;
-      throw error(
-        x?.status ?? 502,
-        typeof b.message === "string" ? b.message : `HTTP ${x?.status ?? 502}`,
-        b,
-      );
-    }
-    return x.body as T;
-  };
-  const many = <T>(x: Part | undefined, page = 1): ListPage<T> => {
-    // A part's body is whatever the gateway sent: a list part's may be null.
-    const items = one<T[] | null>(x) ?? [];
-    const rel = (r: string) => {
-      const m = new RegExp(`<([^>]*)>; rel="${r}"`).exec(x?.link ?? "");
-      const v =
-        m !== null
-          ? Number(new URL(m[1]!, "http://x").searchParams.get("page"))
-          : NaN;
-      return Number.isFinite(v) ? v : null;
-    };
-    return {
-      items,
-      page,
-      next: rel("next"),
-      prev: rel("prev"),
-      last: rel("last") ?? page,
-      ...(typeof x?.total === "number" ? { total: x.total } : {}),
-    };
-  };
-  return {
-    issues: (
-      r: string,
-      q: {
-        state?: string;
-        labels?: string;
-        assignee?: string;
-        milestone?: string;
-        creator?: string;
-        sort?: string;
-        direction?: string;
-        pulls?: "true" | "false";
-        page?: number;
-        per_page?: number;
-      } = {},
-    ) => list<Issue>(`${repo(r)}/issues`, q),
-    issue: (r: string, i: number | string) =>
-      call<Issue>("GET", `${repo(r)}/issues/${n(i)}`),
-    /** An issue's or pull request's conversation in one call (one subrequest): the issue, and
-     *  its timeline's window (lib/timeline.ts): its ends, and with `from` the slice Load more
-     *  asked for. */
-    issuePage: async (
-      r: string,
-      i: number | string,
-      q: { from?: number | null } = {},
-    ) => {
-      const b = await call<Record<string, Part>>(
-        "GET",
-        `${repo(r)}/issues/${n(i)}/page`,
-        q.from !== undefined && q.from !== null
-          ? { timeline_from: q.from }
-          : undefined,
-      );
-      return {
-        issue: one<Issue>(b.issue),
-        timeline: one<TimelineWindow>(b.timeline),
-      };
-    },
-    /** The repository's labels, open milestones and assignees in one call, for the triage sidebar's
-     *  menus; `q` narrows each on the server (a menu past its first page: MenuFilter). */
-    triageLists: async (
-      r: string,
-      i: number | string,
-      q: { labels?: string; milestones?: string; assignees?: string } = {},
-    ) => {
-      const b = await call<Record<string, Part>>(
-        "GET",
-        `${repo(r)}/issues/${n(i)}/lists`,
-        {
-          labels_q:
-            q.labels !== undefined && q.labels !== "" ? q.labels : undefined,
-          milestones_q:
-            q.milestones !== undefined && q.milestones !== ""
-              ? q.milestones
-              : undefined,
-          assignees_q:
-            q.assignees !== undefined && q.assignees !== ""
-              ? q.assignees
-              : undefined,
-        },
-      );
-      return {
-        labels: many<Label>(b.labels),
-        milestones: many<Milestone>(b.milestones),
-        assignees: many<User>(b.assignees),
-      };
-    },
-    createIssue: (
-      r: string,
-      b: {
-        title: string;
-        body?: string;
-        labels?: string[];
-        assignees?: string[];
-        milestone?: number;
-      },
-    ) => call<Issue>("POST", `${repo(r)}/issues`, undefined, b),
-    updateIssue: (
-      r: string,
-      i: number | string,
-      b: {
-        title?: string | undefined;
-        body?: string | undefined;
-        state?: "open" | "closed" | undefined;
-        state_reason?: string | undefined;
-        labels?: string[] | undefined;
-        assignees?: string[] | undefined;
-        milestone?: number | null | undefined;
-      },
-    ) => call<Issue>("PATCH", `${repo(r)}/issues/${n(i)}`, undefined, b),
-    issueComments: (
-      r: string,
-      i: number | string,
-      q: { page?: number; per_page?: number } = {},
-    ) =>
-      list<IssueComment>(`${repo(r)}/issues/${n(i)}/comments`, {
-        per_page: 100,
-        ...q,
-      }),
-    issueComment: (r: string, i: number | string, body: string) =>
-      call<IssueComment>(
-        "POST",
-        `${repo(r)}/issues/${n(i)}/comments`,
-        undefined,
-        { body },
-      ),
-    issueEvents: (r: string, i: number | string) =>
-      list<IssueEvent>(`${repo(r)}/issues/${n(i)}/events`, { per_page: 100 }),
-    react: (
-      r: string,
-      target:
-        | { issue: number | string }
-        | { comment: number | string }
-        | { reviewComment: number | string },
-      content: ReactionContent,
-    ) =>
-      call<{ id: number }>(
-        "POST",
-        "issue" in target
-          ? `${repo(r)}/issues/${n(target.issue)}/reactions`
-          : "comment" in target
-            ? `${repo(r)}/issues/comments/${n(target.comment)}/reactions`
-            : `${repo(r)}/pulls/comments/${n(target.reviewComment)}/reactions`,
-        undefined,
-        { content },
-      ),
-    /** The first 100 labels; `q` (ours) narrows them by name on the server, past the first page. */
-    labels: (r: string, q = "") =>
-      list<Label>(`${repo(r)}/labels`, {
-        per_page: 100,
-        q: q !== "" ? q : undefined,
-      }),
-    milestones: (r: string, state = "open", q = "") =>
-      list<Milestone>(`${repo(r)}/milestones`, {
-        state,
-        per_page: 100,
-        q: q !== "" ? q : undefined,
-      }),
-    assignees: (r: string, q = "") =>
-      list<User>(`${repo(r)}/assignees`, {
-        per_page: 100,
-        q: q !== "" ? q : undefined,
-      }),
-
-    pulls: (
-      r: string,
-      q: {
-        state?: string;
-        sort?: string;
-        direction?: string;
-        base?: string;
-        head?: string;
-        page?: number;
-        per_page?: number;
-      } = {},
-    ) => list<Pull>(`${repo(r)}/pulls`, q),
-    pull: (r: string, p: number | string) =>
-      call<Pull>("GET", `${repo(r)}/pulls/${n(p)}`),
-    /** The pull request page's own reads in one call (one subrequest): the pull (as GET pull), its reviews and review comments. */
-    pullPage: async (r: string, p: number | string) => {
-      const b = await call<Record<string, Part>>(
-        "GET",
-        `${repo(r)}/pulls/${n(p)}/page`,
-      );
-      // Ours (V3): other work changing this pull request's files; absent from an older gateway.
-      const overlaps =
-        b.overlaps?.status === 200 ? (b.overlaps.body as PullOverlap[]) : [];
-      // The base's required checks with their sources; absent without checks:read or from an older gateway.
-      const requiredChecks =
-        b.required_checks?.status === 200
-          ? (b.required_checks.body as RequiredCheck[])
-          : [];
-      return {
-        pull: one<Pull>(b.pull),
-        reviews: many<PullReview>(b.reviews),
-        reviewComments: many<ReviewComment>(b.review_comments),
-        // The viewer's draft, or null (absent from an older gateway).
-        pending:
-          b.pending_review?.status === 200
-            ? (b.pending_review.body as PendingReview | null)
-            : null,
-        overlaps,
-        requiredChecks,
-      };
-    },
-    updatePull: (
-      r: string,
-      p: number | string,
-      b: { title?: string; body?: string; state?: "open" | "closed" },
-    ) => call<Pull>("PATCH", `${repo(r)}/pulls/${n(p)}`, undefined, b),
-    pullCommits: (r: string, p: number | string, page = 1) =>
-      list<PullCommit>(`${repo(r)}/pulls/${n(p)}/commits`, {
-        per_page: 100,
-        page,
-      }),
-    pullFiles: (
-      r: string,
-      p: number | string,
-      q: { page?: number; hl?: 1 } = {},
-    ) =>
-      list<PullFile>(`${repo(r)}/pulls/${n(p)}/files`, { per_page: 100, ...q }),
-    pullReviews: (r: string, p: number | string) =>
-      list<PullReview>(`${repo(r)}/pulls/${n(p)}/reviews`, { per_page: 100 }),
-    submitReview: (
-      r: string,
-      p: number | string,
-      b: {
-        event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT";
-        body?: string;
-        commit_id?: string;
-      },
-    ) =>
-      call<PullReview>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews`,
-        undefined,
-        b,
-      ),
-    /** Start your pending review with its first line comment (POST …/reviews without event). */
-    startPending: (
-      r: string,
-      p: number | string,
-      b: { comments: Record<string, unknown>[]; commit_id?: string },
-    ) =>
-      call<{ id: number }>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews`,
-        undefined,
-        b,
-      ),
-    addPendingComment: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      b: Record<string, unknown>,
-    ) =>
-      call<ReviewComment>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}/comments`,
-        undefined,
-        b,
-      ),
-    submitPending: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      b: { event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"; body?: string },
-    ) =>
-      call<PullReview>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}/events`,
-        undefined,
-        b,
-      ),
-    deletePending: (r: string, p: number | string, id: number | string) =>
-      call<unknown>("DELETE", `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}`),
-    /** A submitted review's body, changed by its author (GitHub's PUT …/reviews/:id). */
-    editReview: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      body: string,
-    ) =>
-      call<unknown>(
-        "PUT",
-        `${repo(r)}/pulls/${n(p)}/reviews/${n(id)}`,
-        undefined,
-        { body },
-      ),
-    editReviewComment: (r: string, id: number | string, body: string) =>
-      call<ReviewComment>(
-        "PATCH",
-        `${repo(r)}/pulls/comments/${n(id)}`,
-        undefined,
-        { body },
-      ),
-    deleteReviewComment: (r: string, id: number | string) =>
-      call<unknown>("DELETE", `${repo(r)}/pulls/comments/${n(id)}`),
-    /** A page of a pull request's line comments, oldest first (100 a page). */
-    reviewComments: (r: string, p: number | string, page = 1) =>
-      list<ReviewComment>(`${repo(r)}/pulls/${n(p)}/comments`, {
-        per_page: 100,
-        page,
-      }),
-    reviewComment: (
-      r: string,
-      p: number | string,
-      b: {
-        body: string;
-        path: string;
-        line?: number;
-        side?: "LEFT" | "RIGHT";
-        start_line?: number;
-        commit_id?: string;
-        subject_type?: "line" | "file";
-      },
-    ) =>
-      call<ReviewComment>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/comments`,
-        undefined,
-        b,
-      ),
-    replyReviewComment: (
-      r: string,
-      p: number | string,
-      id: number | string,
-      body: string,
-    ) =>
-      call<ReviewComment>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/comments/${n(id)}/replies`,
-        undefined,
-        { body },
-      ),
-    mergePull: (
-      r: string,
-      p: number | string,
-      b: {
-        merge_method: "merge" | "squash" | "rebase";
-        commit_title?: string;
-        commit_message?: string;
-        sha?: string;
-      },
-    ) =>
-      call<{
-        sha: string;
-        merged: boolean;
-        message: string;
-        merge_method?: string;
-      }>("PUT", `${repo(r)}/pulls/${n(p)}/merge`, undefined, b),
-    /** Ready for review (false) or back to a draft (true): PATCH pulls/:n's `draft`, githost's own. */
-    setDraft: (r: string, p: number | string, draft: boolean) =>
-      call<Pull>("PATCH", `${repo(r)}/pulls/${n(p)}`, undefined, { draft }),
-    /** "Merge when ready" on a queue base: auto-merge, which joins the queue once it's ready. */
-    mergeWhenReady: (r: string, p: number | string) =>
-      call<Pull>("PUT", `${repo(r)}/pulls/${n(p)}/auto-merge`, undefined, {}),
-    /** Into the queue now (enqueuePullRequest), or 422 with what keeps it out. */
-    enqueue: (r: string, p: number | string, expected?: string) =>
-      call<QueueEntry>(
-        "PUT",
-        `${repo(r)}/pulls/${n(p)}/queue`,
-        undefined,
-        expected !== undefined && expected !== ""
-          ? { expected_head_sha: expected }
-          : {},
-      ),
-    /** Out of the queue (an entry) or off auto-merge (still waiting to join). */
-    dequeue: (r: string, p: number | string, queued: boolean) =>
-      call<unknown>(
-        "DELETE",
-        `${repo(r)}/pulls/${n(p)}/${queued ? "queue" : "auto-merge"}`,
-      ),
-    /** A branch's merge queue, its entries in order (one subrequest). */
-    mergeQueue: (r: string, branch: string) =>
-      call<MergeQueue>("GET", `${repo(r)}/merge-queue`, { branch }),
-    /** Apply the suggestion blocks of these review comments as one commit on the head (collab-engine). */
-    applySuggestions: (
-      r: string,
-      p: number | string,
-      ids: (number | string)[],
-      commit_message?: string,
-    ) =>
-      call<{ sha: string; applied: number[]; revision: number }>(
-        "POST",
-        `${repo(r)}/pulls/${n(p)}/suggestions`,
-        undefined,
-        {
-          comments: ids.map(Number),
-          ...(commit_message !== undefined && commit_message !== ""
-            ? { commit_message }
-            : {}),
-        },
-      ),
-  };
 }
 
 /** The identity kind of a v3 user, for IdentityMark / Who. */
@@ -1033,7 +619,7 @@ export interface Can {
   why: string;
 }
 
-/** One thing blocking a merge (the gateway's pulls/gate.ts). scope pull: blocks everyone; you: only the viewer. */
+/** One thing blocking a merge (repo's merge gate). scope pull: blocks everyone; you: only the viewer. */
 export interface Blocker {
   rule: string;
   reason: string;
@@ -1080,9 +666,9 @@ const yes: Can = { ok: true, why: "" };
 const no = (why: string): Can => ({ ok: false, why });
 
 /**
- * What the signed-in viewer may do on an issue or pull request, and why not. Uses the API's
- * `viewer` block when it is there (its hint, else today's wording for the same refusal); without
- * it, today's rules from the repository role (docs/api/pulls.md, "Who may do what").
+ * What the signed-in viewer may do on an issue or pull request, and why not. The answer's
+ * `viewer` block decides, where there is one. The repository role's rules (docs/api/pulls.md, "Who
+ * may do what") word its refusals, and decide for an issue not yet made.
  */
 export function abilities(
   me: Me | null,
@@ -1090,11 +676,10 @@ export function abilities(
     archived?: boolean | undefined;
   },
   item: Issue | Pull,
-  reviews: PullReview[] = [],
 ): Abilities {
   if (me === null) return SIGNED_OUT;
   if (repo.archived === true) return ARCHIVED;
-  const rules = roleRules(me, repo, item, reviews);
+  const rules = roleRules(me, repo, item);
   const v = item.viewer;
   if (v === undefined) return rules;
   const out = {} as Abilities;
@@ -1106,7 +691,7 @@ export function abilities(
       v[k] === true
         ? yes
         : no(
-            // Where the role rule refuses too, its words, as the page has always said them
+            // Where the role rule refuses too, its words
             // ("Only people with write access can set labels…"); repo's hint only for a refusal
             // the rule doesn't foresee.
             !rules[k].ok
@@ -1158,7 +743,6 @@ function roleRules(
   me: Me | null,
   repo: Pick<RepoDetail, "role" | "protected">,
   item: Issue | Pull,
-  reviews: PullReview[],
 ): Abilities {
   const pull = "review_state" in item ? item : null;
   const admin =
@@ -1201,17 +785,9 @@ function roleRules(
     review = no(
       "Only people with write access to the base branch can approve or request changes.",
     );
+  // What the base's rule asks for is repo's to say (its reasons, in `viewer`), never guessed here.
   let merge: Can = yes;
   if (pull !== null) {
-    const iApproved =
-      me !== null &&
-      reviews.some(
-        (r) =>
-          r.user.login === me.name &&
-          r.state === "APPROVED" &&
-          r.revision === pull.revision,
-      );
-    const isProtected = branchProtected(repo, pull.base.ref);
     if (merged) merge = no("It's merged.");
     else if (closed) merge = no("It's closed. Reopen it to merge.");
     else if (pull.draft)
@@ -1224,23 +800,7 @@ function roleRules(
       merge = no(
         `It has conflicts with ${pull.base.ref}; the branch needs a rebase onto it.`,
       );
-    else if (isProtected && author)
-      merge = no(
-        `${pull.base.ref} is protected: someone other than the author approves and merges.`,
-      );
-    else if (isProtected && !iApproved)
-      merge = no(
-        `${pull.base.ref} is protected: merging takes your approval of the current head.`,
-      );
   } else merge = no("Not a pull request.");
-  const base = () => ({
-    can_comment: comment,
-    can_edit: edit,
-    can_close: close,
-    can_label: label,
-    can_review: review,
-    can_merge: merge,
-  });
   const apply =
     pull !== null && !merged && !closed && (author || writer)
       ? yes
@@ -1249,15 +809,15 @@ function roleRules(
             ? "Only the author and people with write access can apply suggestions to an open pull request."
             : "Not a pull request.",
         );
-  // Applying needs collab-engine's /suggestions route, which ships with per-method `mergeability`.
-  if (pull !== null && apply.ok && pull.mergeability === undefined)
-    return {
-      ...base(),
-      can_apply_suggestion: no(
-        "Applying suggestions isn't available on this host yet: copy the change by hand.",
-      ),
-    };
-  return { ...base(), can_apply_suggestion: apply };
+  return {
+    can_comment: comment,
+    can_edit: edit,
+    can_close: close,
+    can_label: label,
+    can_review: review,
+    can_merge: merge,
+    can_apply_suggestion: apply,
+  };
 }
 
 /** Whether one of the repository's protection rules covers `branch` (its short name). */
@@ -1290,4 +850,24 @@ const sentence = (s: string) => {
 export function names(xs: string[]): string {
   if (xs.length <= 1) return xs[0] ?? "";
   return `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+}
+
+const conflictAt = (p: Pull) =>
+  `${p.head.sha.slice(0, 8)} conflicts with \`${p.base.ref}\``;
+
+/** The comment "Ask … to rebase" posts. It names the head it's about, so a later push can be asked again. */
+export const rebaseNote = (p: Pull) =>
+  `${conflictAt(p)}${(p.conflicts ?? []).length > 0 ? ` in ${(p.conflicts ?? []).join(", ")}` : ""}. Please rebase onto \`${p.base.ref}\` and push.`;
+
+/** The viewer's latest request to rebase the head as it stands; null when they haven't asked since its last push. */
+export function askedToRebase(
+  p: Pull,
+  comments: readonly IssueComment[],
+  me: string | undefined,
+): { at: number; id: number | string } | null {
+  if (me === undefined) return null;
+  const c = comments.findLast(
+    (x) => x.user.login === me && x.body.startsWith(conflictAt(p)),
+  );
+  return c === undefined ? null : { at: ms(c.created_at), id: c.id };
 }

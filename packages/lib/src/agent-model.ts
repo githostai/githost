@@ -1,8 +1,8 @@
-// Which model an agent runs on and how hard it thinks (program projects/product/notebooks/models.md):
-// chosen by whoever starts it, in its harness's own words, so a new model or another harness's levels
-// need nothing here. What nobody chose comes from its role's file, else from the agent that made it,
-// else from DEFAULT_RUNS_ON (auth's session-ops.ts runsOnFor), and each session records what it got
-// and where that came from.
+// Which model an agent runs on and how hard it thinks (the wiki's Agents-and-their-goals, "Model and
+// effort"): chosen by whoever starts it, in its harness's own words, so a new model or another
+// harness's levels need nothing here. What nobody chose comes from its role's file, else from the
+// agent that made it, else from DEFAULT_RUNS_ON (auth's session-ops.ts runsOnFor), and each session
+// records what it got and where that came from.
 
 /** A model and an effort as somebody chose them: null where nobody did. */
 interface ModelChoice {
@@ -14,6 +14,15 @@ interface ModelChoice {
 interface RunsOn {
   readonly model: string;
   readonly effort: string;
+}
+
+/**
+ * What a session's newest answer really ran on, as its runner read it: the model that answered, and the
+ * effort sent with the request, null when that model has no effort setting.
+ */
+interface RanOn {
+  readonly model: string;
+  readonly effort: string | null;
 }
 
 /** Where a session's model or effort came from: its own choice, its role's file, its maker, or githost. */
@@ -40,6 +49,13 @@ const MODELS: readonly string[] = [
 /** Claude Code's effort levels, least first: suggestions, as MODELS. */
 const EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"];
 
+/**
+ * The model Claude Code makes its own small calls on (titles, summaries) unless told otherwise. A
+ * session held to models that don't include it is told to use its own model for them, so its door
+ * doesn't refuse them (githostd's small_model).
+ */
+const CLAUDE_CODE_SMALL_MODEL = "claude-haiku-5-5";
+
 /** A model as a sentence names it: "claude-opus-5-5" is "Opus 5.5"; one that reads otherwise is kept. */
 function modelLabel(model: string): string {
   const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?$/.exec(model);
@@ -63,9 +79,20 @@ const MODEL_SAID =
 const EFFORT_SAID =
   'effort is an effort level as its harness names it, such as "medium" or "high"';
 
-export type { ModelChoice, RunsOn, RunsOnFrom };
+/** What ran, as a runner says it; undefined for anything that isn't (dropped, never refused). */
+function ranOnOf(v: unknown): RanOn | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const model: unknown = Reflect.get(v, "model");
+  const effort: unknown = Reflect.get(v, "effort") ?? null;
+  return isModelName(model) && (effort === null || isEffortName(effort))
+    ? { model, effort }
+    : undefined;
+}
+
+export type { ModelChoice, RanOn, RunsOn, RunsOnFrom };
 export {
   DEFAULT_RUNS_ON,
+  CLAUDE_CODE_SMALL_MODEL,
   EFFORTS,
   EFFORT_SAID,
   MODELS,
@@ -73,4 +100,5 @@ export {
   isEffortName,
   isModelName,
   modelLabel,
+  ranOnOf,
 };

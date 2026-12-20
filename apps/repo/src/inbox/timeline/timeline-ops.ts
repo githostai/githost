@@ -12,27 +12,27 @@
 // Timeline.MAX_TEXT bytes each, the message caps), and queues its successor while rows are left.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as Timeline from "../../tenant/timeline/timeline.ts";
 import type * as Ctx from "../inbox-context.ts";
-import { SUCCESSOR, armMark, takeMark } from "../inbox-marks.ts";
 import type * as Inbox from "../inbox.ts";
 import * as TimelineSql from "./timeline-sql.ts";
 
 /** timeline/send: carry one home's waiting copies. Must not be lost; 1 subrequest. */
 interface SendMessage {
   readonly type: "timeline/send";
-  /** The delay class that enqueued it (inbox-marks.ts). */
-  readonly bit: number;
 }
 
-const sendMessage = (bit: number): SendMessage => ({
-  type: "timeline/send",
-  bit,
-});
+/** Send at `at`, or sooner if a send already waits: the outbox says what there is to carry. */
+function sendAt(sql: Ctx.Context["sql"], at: number): void {
+  QueueSql.ensure<SendMessage>(
+    sql,
+    { type: "timeline/send" },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+  );
+}
 
-/** The class a message's keep arms under. */
-const KEPT_BIT = 1;
 /**
  * What drops a home's copies: it's gone (404, 410), or they won't fit (413, 422). Anything else,
  * a seal refused during a key rotation (401, 403) or a limit (429) among them, is asked again.
@@ -49,6 +49,7 @@ const sendPolicy: Queue.TypePolicy = {
     "after RETRY_MS; one that's gone (404, 410), or that they won't fit (413, 422), has its rows " +
     "dropped. Never thrown.",
   cost: 1,
+  rows: { read: 40, written: 7 },
 };
 
 /** One message as it was taken, with where each end is homed. */
@@ -59,6 +60,8 @@ interface Kept {
     readonly id: number;
     readonly kind: Inbox.Sender["kind"];
     readonly home: number;
+    /** The program a person sent it through (Inbox.Sender's via). */
+    readonly via?: string | undefined;
   };
   readonly to: { readonly id: number; readonly home: number };
   readonly text: string;
@@ -87,6 +90,7 @@ function keep(context: Ctx.Context, k: Kept): void {
     toKind,
     text: k.text,
     session: k.session,
+    via: k.from.via ?? null,
   };
   let kept = false;
   if (k.from.kind === "agent") {
@@ -114,8 +118,7 @@ function keep(context: Ctx.Context, k: Kept): void {
     });
     kept = true;
   }
-  if (kept)
-    armMark(sql, TimelineSql.SEND_MARK, k.at, KEPT_BIT, sendMessage(KEPT_BIT));
+  if (kept) sendAt(sql, k.at);
 }
 
 /**
@@ -124,30 +127,18 @@ function keep(context: Ctx.Context, k: Kept): void {
  */
 function hear(context: Ctx.Context, home: number, heard: Timeline.Heard): void {
   TimelineSql.insertOut(context.sql, home, { kind: "heard", heard });
-  armMark(
-    context.sql,
-    TimelineSql.SEND_MARK,
-    heard.at,
-    KEPT_BIT,
-    sendMessage(KEPT_BIT),
-  );
+  sendAt(context.sql, heard.at);
 }
 
 /** timeline/send: the oldest waiting home's copies, one call; the rest wait for the successor. */
-async function send(
-  access: Queue.ReceiveAccess<Ctx.Context>,
-  message: SendMessage,
-): Promise<void> {
+async function send(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const now = context.ports.now();
-  const batch = storage.transactionSync(() =>
-    takeMark(sql, TimelineSql.SEND_MARK, message.bit, now, message) === "run"
-      ? TimelineSql.selectBatch(sql, Timeline.MAX_RECORD)
-      : null,
-  );
+  const batch = TimelineSql.selectBatch(sql, Timeline.MAX_RECORD);
   if (batch === null) return;
-  let next = now;
+  // What's written while this runs queues its own send.
+  let next = batch.more ? now : undefined;
   const messages = batch.rows.flatMap((r) =>
     r.out?.kind === "message" ? [r.out.recorded] : [],
   );
@@ -182,16 +173,7 @@ async function send(
       next = now + RETRY_MS;
     }
   }
-  storage.transactionSync(() => {
-    if (TimelineSql.anyOut(sql))
-      armMark(
-        sql,
-        TimelineSql.SEND_MARK,
-        next,
-        SUCCESSOR,
-        sendMessage(SUCCESSOR),
-      );
-  });
+  if (next !== undefined) sendAt(sql, next);
 }
 
 export type { Kept, SendMessage };

@@ -60,7 +60,7 @@ export interface Services {
   signInInfo(): Promise<Service.SignInInfo>;
   /** Charge the caller's address one refusal on the AnonLimiter: whether it's still under. */
   chargeAddress(): Promise<boolean>;
-  /** The directory's reads (names for ids, display only), from the browser's read-your-writes bookmark. */
+  /** The directory's reads (names for ids, display only). */
   directory(): Promise<Reads>;
   /**
    * What @githost/rest's functions take, for this viewer, on the seal `on` (withSeal's, so a grant
@@ -80,7 +80,6 @@ export interface ServicesInit {
   rid: string;
   budget: Budget;
   address: Address;
-  bookmark: string | null;
   /** A fresh seal from auth for the request's session cookie; null when auth refuses it now. */
   reverify: () => Promise<string | null>;
 }
@@ -103,7 +102,7 @@ function grantRefusal(r: object): void {
 }
 
 export function services(init: ServicesInit): Services {
-  const { env, viewerId, rid, budget, address, bookmark, reverify } = init;
+  const { env, viewerId, rid, budget, address, reverify } = init;
   const held = sealHolder(init.seal, reverify, (why, calls) =>
     budget.retry(why, calls),
   );
@@ -281,17 +280,20 @@ export function services(init: ServicesInit): Services {
       return code;
     },
     async directory() {
-      dir ??= reads((await env()).directory, bookmark ?? undefined);
+      dir ??= reads((await env()).directory);
       return dir;
     },
     async chargeAddress() {
       const e = await env();
-      return chargeAddress(address.key, {
-        AnonLimiter: e.AnonLimiter,
-        spend: (what) => budget.spend(what),
-        now: Date.now(),
-        over: address.over,
-      });
+      return chargeAddress(
+        address.key,
+        { name: "AnonLimiter", binding: e.AnonLimiter },
+        {
+          spend: (what) => budget.spend(what),
+          now: Date.now(),
+          over: address.over,
+        },
+      );
     },
   };
 }

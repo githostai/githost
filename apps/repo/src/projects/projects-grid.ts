@@ -23,6 +23,8 @@ interface GridInput {
   /** The caller's role, and every view (for its tabs). */
   readonly role: Projects.ProjectRole;
   readonly views: readonly Projects.ViewVal[];
+  /** An export's (projects-ops.ts exportView): each cell whole, not a page of MAX_PER_CELL. */
+  readonly whole?: true;
 }
 
 const lc = (s: string): string => s.toLowerCase();
@@ -324,6 +326,8 @@ function sorted(
 
 /** A redacted item's title, as GitHub's own board words it. */
 const REDACTED_TITLE = "You don't have permission to access this item";
+/** An item hidden because its repository's owner wasn't asked (Projects.MAX_OWNERS_ASKED): only why. */
+const UNASKED_TITLE = "Not checked yet: from another owner's repository";
 
 function rowOf(
   i: Projects.ItemVal,
@@ -348,6 +352,8 @@ function rowOf(
       labels: [],
       parent: null,
       subIssues: { total: 0, completed: 0 },
+      linkedPulls: [],
+      reviewers: [],
       updatedAt: i.updatedAt,
       itemUpdatedAt: i.updatedAt,
       values,
@@ -357,7 +363,8 @@ function rowOf(
       itemId: i.itemId,
       position: i.position,
       type: "Redacted",
-      title: REDACTED_TITLE,
+      ...(i.content.unasked === true ? { unasked: true as const } : {}),
+      title: i.content.unasked === true ? UNASKED_TITLE : REDACTED_TITLE,
       number: null,
       repo: null,
       state: null,
@@ -370,6 +377,8 @@ function rowOf(
       labels: [],
       parent: null,
       subIssues: { total: 0, completed: 0 },
+      linkedPulls: [],
+      reviewers: [],
       updatedAt: i.updatedAt,
       itemUpdatedAt: i.updatedAt,
       values,
@@ -385,16 +394,16 @@ function rowOf(
     state: f.state,
     stateReason: f.stateReason,
     merged: f.merged,
-    draft: f.draft ?? false,
+    draft: f.draft,
     blocked: f.state === "open" && f.blocked === true,
     issueType: f.type,
     assignees: f.assignees,
     labels: f.labels.map((l) => ({ name: l.name, color: l.color })),
     parent:
-      f.parent === null
-        ? null
-        : { number: f.parent, title: f.parentTitle ?? null },
+      f.parent === null ? null : { number: f.parent, title: f.parentTitle },
     subIssues: f.subIssues,
+    linkedPulls: f.linkedPulls,
+    reviewers: f.reviewers,
     updatedAt: f.updatedAt,
     itemUpdatedAt: i.updatedAt,
     values,
@@ -424,6 +433,22 @@ function offsetOf(prefix: string, cursor: string | null): number {
   }
   const m = new RegExp("^" + prefix + "(\\d{1,6})$").exec(s);
   return m === null ? badCursor() : Number(m[1]);
+}
+
+/**
+ * Where a cell's next page starts. A board its columns drew (projects-ops.ts boardInOrder) gives an
+ * item's place, and the next page may come here instead: the caller has lost a repository since, or
+ * the columns are being filled again. It goes on after that place, in the order both draw.
+ */
+function cellFrom(all: readonly Projects.ItemVal[], after: string): number {
+  const at = Projects.parseItemCursor(after);
+  if (at === null) return offsetOf("C", after);
+  const next = all.findIndex(
+    (i) =>
+      i.position > at.position ||
+      (i.position === at.position && i.itemId > at.itemId),
+  );
+  return next === -1 ? all.length : next;
 }
 
 // ---- the grid ----
@@ -604,7 +629,10 @@ function build(input: GridInput): {
     allHeads.length === 1 || cells.has(NONE)
       ? allHeads
       : allHeads.filter((h) => h.key !== NONE);
-  const perCell = Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
+  const perCell =
+    input.whole === true
+      ? items.length
+      : Math.max(1, Math.min(Projects.MAX_PER_CELL, query.perCell));
   const cellOf = (g: string, c: string, from: number): Projects.GridCell => {
     const all = cells.get(g)?.get(c) ?? [];
     const page = all.slice(from, from + perCell);
@@ -650,6 +678,9 @@ function build(input: GridInput): {
     fields,
     columns,
     total: items.length,
+    unasked: input.items.some(
+      (i) => i.content.type === "Redacted" && i.content.unasked === true,
+    ),
     slice,
   };
   const page = query.page;
@@ -664,6 +695,7 @@ function build(input: GridInput): {
           groupsAfter: null,
           groupsBefore: 0,
           groupsMore: 0,
+          groupsPrevious: null,
         },
         cells,
       };
@@ -672,12 +704,20 @@ function build(input: GridInput): {
         ...base,
         groups: [
           groupOf(h, [
-            cellOf(h.key, page.cell.column, offsetOf("C", page.cell.after)),
+            cellOf(
+              h.key,
+              page.cell.column,
+              cellFrom(
+                cells.get(h.key)?.get(page.cell.column) ?? [],
+                page.cell.after,
+              ),
+            ),
           ]),
         ],
         groupsAfter: null,
         groupsBefore: 0,
         groupsMore: 0,
+        groupsPrevious: null,
       },
       cells,
     };
@@ -698,6 +738,14 @@ function build(input: GridInput): {
     heads.push(h);
   }
   const next = from + heads.length;
+  // The page before: as many groups back as a page going forward would hold, by the same rule.
+  let back = from;
+  let backRows = 0;
+  while (back > 0 && from - back < Projects.MAX_GROUPS) {
+    backRows += firstRows(groupHeads[back - 1]?.key ?? "");
+    if (back < from && backRows > Projects.MAX_GROUP_ROWS) break;
+    back--;
+  }
   return {
     grid: {
       ...base,
@@ -710,6 +758,13 @@ function build(input: GridInput): {
       groupsAfter: next < groupHeads.length ? cursorOf("G", next) : null,
       groupsBefore: from,
       groupsMore: groupHeads.length - next,
+      groupsPrevious:
+        from === 0
+          ? null
+          : {
+              after: back === 0 ? null : cursorOf("G", back),
+              count: from - back,
+            },
     },
     cells,
   };
@@ -797,7 +852,7 @@ function roadmap(
   const win = query.window;
   const { grid: g, cells } = build({
     ...input,
-    view: { ...view, layout: "roadmap" },
+    // The query says the layout; the view stays as saved, so the page knows it's an unsaved change.
     query: { ...query, layout: "roadmap" },
   });
   const fieldOf = (id: number | null) =>
@@ -944,5 +999,114 @@ function viewItems(
   };
 }
 
-export type { GridInput };
-export { datesGuessed, grid, headingsOf, keysOf, roadmap, sorted, viewItems };
+// ---- insights ----
+
+/** What an insights chart is drawn from: the chart as resolved (its fields exist), every item not archived. */
+interface ChartInput {
+  readonly fields: readonly Projects.FieldVal[];
+  readonly chart: Projects.ChartVal;
+  readonly items: readonly Projects.ItemVal[];
+  readonly callerLogin: string | undefined;
+  readonly now: number;
+}
+
+/**
+ * GitHub's Insights chart (current charts): the filter's items, counted (or a number field summed)
+ * under each X value and, grouped, each group. An item with several assignees or labels counts under
+ * each, as GitHub's does. "No <field>" is left out where nothing falls under it.
+ */
+function chart(
+  input: ChartInput,
+): Pick<
+  Projects.Insights,
+  "x" | "groups" | "values" | "more" | "total" | "filterErrors"
+> {
+  const { fields, chart: c, now } = input;
+  const { match, errors } = ProjectsFilter.compile(c.filter ?? "", {
+    fields,
+    callerLogin: input.callerLogin,
+    now,
+  });
+  const items = input.items.filter(match);
+  const fieldOf = (id: number | null): Projects.FieldVal | undefined =>
+    id === null ? undefined : fields.find((f) => f.fieldId === id);
+  const xField = fieldOf(c.xField);
+  const groupField = fieldOf(c.groupField);
+  const sumField = fieldOf(c.sumField);
+  const amountOf = (i: Projects.ItemVal): number => {
+    if (sumField === undefined) return 1;
+    const v = valueOf(i, sumField.fieldId);
+    return v?.kind === "number" ? v.number : 0;
+  };
+  const keys = (
+    i: Projects.ItemVal,
+    f: Projects.FieldVal | undefined,
+  ): string[] => {
+    if (f === undefined) return [ALL];
+    const ks = keysOf(i, f);
+    return ks.length === 0 ? [NONE] : ks;
+  };
+  const cells = new Map<string, number>();
+  const xTotals = new Map<string, number>();
+  const groupTotals = new Map<string, number>();
+  let total = 0;
+  for (const i of items) {
+    const n = amountOf(i);
+    total += n;
+    const xs = keys(i, xField);
+    const gs = keys(i, groupField);
+    for (const x of xs) xTotals.set(x, (xTotals.get(x) ?? 0) + n);
+    for (const g of gs) groupTotals.set(g, (groupTotals.get(g) ?? 0) + n);
+    for (const x of xs)
+      for (const g of gs) {
+        const k = x + "\u0000" + g;
+        cells.set(k, (cells.get(k) ?? 0) + n);
+      }
+  }
+  // "No <field>" only where something falls under it.
+  const used = (
+    hs: Projects.Heading[],
+    totals: Map<string, number>,
+  ): Projects.Heading[] => hs.filter((h) => h.key !== NONE || totals.has(NONE));
+  const allX =
+    xField === undefined ? [] : used(headingsOf(xField, items, now), xTotals);
+  const allGroups =
+    groupField === undefined
+      ? [
+          heading(
+            ALL,
+            sumField === undefined ? "Count" : "Sum of " + sumField.name,
+          ),
+        ]
+      : used(headingsOf(groupField, items, now), groupTotals);
+  const x = allX.slice(0, Projects.MAX_CHART_KEYS);
+  const groups = allGroups.slice(0, Projects.MAX_CHART_KEYS);
+  return {
+    x,
+    groups,
+    values: x.map((h) =>
+      groups.map((g) => cells.get(h.key + "\u0000" + g.key) ?? 0),
+    ),
+    more: {
+      x: allX.length - x.length,
+      groups: allGroups.length - groups.length,
+    },
+    total,
+    filterErrors: errors,
+  };
+}
+
+export type { ChartInput, GridInput };
+export {
+  ALL,
+  NONE,
+  appliedOf,
+  chart,
+  datesGuessed,
+  grid,
+  headingsOf,
+  keysOf,
+  roadmap,
+  sorted,
+  viewItems,
+};

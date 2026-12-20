@@ -1,4 +1,4 @@
-//! The runner's configuration: `<home>/config.json`, written by `githostd register` and edited by
+//! The runner's configuration: `<home>/config.json`, written by `githostd join` and edited by
 //! the person. Every field but `host` has a default.
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,12 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     /// githost's base URL.
     pub host: String,
+    /// Whose computer it is on githost, as `join` was told it. For the person to read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Whether that account is an organization, whose computers are in its own settings.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -19,7 +25,8 @@ pub struct Config {
     /// The `claude` program: a bare name found on PATH, or an absolute path. Not a relative one:
     /// sessions start from inside each agent's folder.
     pub claude: String,
-    /// githost's plugin (the mod), passed as `--plugin-dir`. None: no plugin.
+    /// githost's plugin (the mod), passed as `--plugin-dir`, to use another than githostd's own.
+    /// None: the one it carries (plugin.rs).
     pub plugin_dir: Option<PathBuf>,
     /// `--permission-mode` for sessions, if any.
     pub permission_mode: Option<String>,
@@ -101,6 +108,8 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             host: String::new(),
+            account: None,
+            organization: false,
             capacity: 4,
             root: None,
             helper: None,
@@ -130,13 +139,22 @@ impl Config {
     pub fn load(home: &Path) -> Result<Config, String> {
         let p = home.join("config.json");
         let raw = std::fs::read(&p)
-            .map_err(|e| format!("{}: {e} (run `githostd register` first)", p.display()))?;
+            .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
         let c: Config =
             serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
         if c.host.is_empty() {
             return Err(format!("{}: `host` is required", p.display()));
         }
         Ok(c)
+    }
+
+    /// The page that lists this computer, for the person to open.
+    pub fn computers(&self) -> String {
+        let host = self.host();
+        match &self.account {
+            Some(org) if self.organization => format!("{host}/orgs/{org}/settings/runners"),
+            _ => format!("{host}/settings/runners"),
+        }
     }
 
     pub fn root(&self, home: &Path) -> PathBuf {
@@ -185,6 +203,8 @@ impl Config {
             idle_sleep_secs: secs("GITHOSTD_IDLE_SECS", 120)?,
             // What's wrong (unsaved work, Claude not answering) is said in a report.
             report_secs: secs("GITHOSTD_REPORT_SECS", 240)?,
+            // Unset by githost: for a machine that refuses Unix sockets, as the tests' may.
+            helper: env("GITHOSTD_HELPER").filter(|v| !v.is_empty()),
             container: Some(Container {
                 gateway: need("GITHOST_GATEWAY")?.trim_end_matches('/').into(),
                 save_secs: secs("GITHOSTD_SAVE_SECS", 60)?,
@@ -219,12 +239,24 @@ impl Config {
     }
 }
 
-/// The runner's home: `--home`, else `$GITHOSTD_HOME`, else `~/.githostd`.
-pub fn home(arg: Option<PathBuf>) -> PathBuf {
+/// The runner's home: `--home`, else `$GITHOSTD_HOME`, else the person's default (`default_home`).
+pub fn home(arg: Option<PathBuf>, container: bool) -> PathBuf {
     arg.or_else(|| std::env::var_os("GITHOSTD_HOME").map(PathBuf::from))
         .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".githostd")
+            let person = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+            default_home(&person, container)
         })
+}
+
+/// `~/.githost-runner`; in a container, `~/.githostd`. What's saved of an agent there is put back by
+/// its path under the home (memory.rs), and Claude Code finds a conversation by its folder's path, so
+/// under another name every agent saved so far would wake without its work or its memory.
+fn default_home(person: &Path, container: bool) -> PathBuf {
+    person.join(if container {
+        ".githostd"
+    } else {
+        ".githost-runner"
+    })
 }
 
 /// The runner credential: `$GITHOSTD_TOKEN`, else `<home>/runner-token` (mode 0600).
@@ -237,13 +269,28 @@ pub fn runner_token(home: &Path) -> Result<String, String> {
     }
     let p = home.join("runner-token");
     let t = std::fs::read_to_string(&p)
-        .map_err(|e| format!("{}: {e} (run `githostd register` first)", p.display()))?;
+        .map_err(|e| format!("{}: {e} (run `githost-runner join` first)", p.display()))?;
     Ok(t.trim().to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computers_page_is_its_owners() {
+        let mut c = Config {
+            host: "https://githost.ai/".into(),
+            account: Some("acme".into()),
+            ..Config::default()
+        };
+        assert_eq!(c.computers(), "https://githost.ai/settings/runners");
+        c.organization = true;
+        assert_eq!(
+            c.computers(),
+            "https://githost.ai/orgs/acme/settings/runners"
+        );
+    }
 
     fn container(extra: &[(&str, &str)]) -> Config {
         let mut vars = vec![
@@ -258,6 +305,13 @@ mod tests {
                 .map(|(_, v)| v.to_string())
         })
         .unwrap()
+    }
+
+    #[test]
+    fn a_containers_home_is_the_one_its_saved_files_name() {
+        let p = Path::new("/home/agent"); // paths-ok: the container's own home
+        assert_eq!(default_home(p, true), p.join(".githostd"));
+        assert_eq!(default_home(p, false), p.join(".githost-runner"));
     }
 
     #[test]

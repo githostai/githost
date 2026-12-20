@@ -1,0 +1,196 @@
+/* ---- Button. Variants: default (secondary), primary, danger, outline-danger, invisible, link.
+   Sizes: sm 28px, md 32px (default), lg 40px. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-inline);
+  min-height: var(--control-md);
+  padding: 0 var(--space-3) /* spacing: a control's own padding */;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover {
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+/* Pressed: a step darker than hover and the raised shadow gone, so a click shows before the page answers. */
+.btn:active {
+  background: var(--bg-active);
+  box-shadow: none;
+}
+/* Focus keeps its halo: a button's own shadow (raised, or none for the quiet kinds) would otherwise
+   win over :focus-visible's. */
+.btn:focus-visible {
+  box-shadow: var(--focus-halo);
+}
+.btn .octicon {
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+.btn-sm {
+  min-height: var(--control-sm);
+  padding: 0 var(--space-inline);
+  font-size: var(--text-xs);
+}
+.btn-lg {
+  min-height: var(--control-lg);
+  padding: 0 var(--gap-rows);
+  font-size: var(--text-md);
+}
+.btn-xl {
+  min-height: 2.75rem;
+  padding: 0 1.375rem; /* spacing: a control's own anatomy */
+  font-size: var(--text-md);
+}
+.btn.btn-block,
+.btn.wide {
+  width: 100%;
+}
+.btn-primary,
+.btn.primary {
+  color: var(--fg-on-primary);
+  background: var(--bg-primary);
+  border-color: transparent;
+  font-weight: var(--fw-semibold);
+}
+.btn-primary:hover,
+.btn.primary:hover {
+  background: var(--bg-primary-hover);
+}
+.btn-primary:active,
+.btn.primary:active {
+  background: var(--bg-primary-active);
+}
+/* Merging is the one green action: it is what "approved and clean" leads to. */
+.btn.btn-merge,
+.btn.merge {
+  border-color: transparent;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-on-emphasis);
+  background: var(--bg-success-emphasis);
+}
+.btn.btn-merge:hover,
+.btn.merge:hover {
+  background: var(--bg-success-emphasis-hover);
+}
+.btn.btn-merge:active,
+.btn.merge:active {
+  background: var(--bg-success-emphasis-active);
+}
+.btn-primary .octicon,
+.btn.primary .octicon,
+.btn.merge .octicon,
+.btn.btn-merge .octicon {
+  color: inherit;
+}
+.btn-danger,
+.btn.danger {
+  color: var(--fg-on-emphasis);
+  background: var(--bg-danger-emphasis);
+  border-color: transparent;
+  font-weight: var(--fw-semibold);
+}
+.btn-danger:hover,
+.btn.danger:hover {
+  background: var(--bg-danger-emphasis-hover);
+}
+.btn-danger:active,
+.btn.danger:active {
+  background: var(--bg-danger-emphasis-active);
+}
+/* Pressed without the pointer over it (Space on a focused button, a touch press): the same
+   white-on-red as :hover, never the outline's red text on the dark red fill. */
+.btn-outline-danger:active,
+.btn.danger-outline:active {
+  color: var(--fg-on-emphasis);
+  background: var(--bg-danger-emphasis-active);
+  border-color: transparent;
+}
+.btn-outline-danger:active .octicon,
+.btn.danger-outline:active .octicon {
+  color: inherit;
+}
+.btn-danger .octicon,
+.btn.danger .octicon {
+  color: inherit;
+}
+.btn-outline-danger,
+.btn.danger-outline {
+  color: var(--fg-danger);
+}
+.btn-outline-danger:hover,
+.btn.danger-outline:hover {
+  color: var(--fg-on-emphasis);
+  background: var(--bg-danger-emphasis);
+  border-color: transparent;
+}
+.btn-outline-danger:hover .octicon,
+.btn.danger-outline:hover .octicon {
+  color: inherit;
+}
+/* Invisible: a quiet act beside the thing it acts on (Mark as read, Clear, Edit). Muted at rest so
+   a row of them doesn't stripe the page in clay; clay on hover and focus, like a link. */
+.btn-invisible {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--fg-muted);
+}
+.btn-invisible:is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+  color: var(--fg-accent);
+}
+.btn-link,
+.btn.link {
+  min-height: 24px;
+  padding: 0 var(--space-pair);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--fg-accent);
+  font-weight: var(--fw-normal);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
+.btn-link:hover,
+.btn.link:hover {
+  background: none;
+}
+.btn[disabled],
+.btn[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.btn .counter {
+  margin-left: 0;
+}
+.btn-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-inline);
+}
+
+/* ---- Approve: outlined, with a green check; Merge stays the one filled green. */
+.btn-approve .octicon {
+  color: var(--fg-success);
+}
+/* A title followed by its number, as on GitHub: same size, muted, normal weight. */
+.title-with-number .muted {
+  font-weight: var(--fw-normal);
+}
+/* "verified" as an icon in a column header; the words are in its title and for screen readers. */
+.verified {
+  color: var(--fg-success);
+  vertical-align: middle;
+}

@@ -4,21 +4,27 @@
 // - A secret's value goes in and never comes out of the API: it's kept sealed under DATA_KEYS
 //   (webhooks-seal.ts, under its own HKDF use), opened only for a run's registration answer, which
 //   its runner alone reads, and never for a fork's pull (its run gets no secrets).
-// - A value arrives in clear over HTTPS, or sealed to the repository's public key as `gh secret set`
-//   sends it (libsodium's sealed box: X25519 and XSalsa20-Poly1305, its nonce BLAKE2b's), which is
-//   opened here with the private key, itself kept sealed.
+// - A value arrives only sealed to the repository's public key, as `gh secret set` sends it (GitHub's
+//   sealed box, secret-seal.ts), and is opened here with the private key, itself kept sealed. A value in
+//   clear is refused, as GitHub refuses it (MECHANISMS.md §9).
 // - A variable is configuration, readable by readers and not masked: every dispatch sends them all
-//   (`vars`), at most MAX_VARIABLES and MAX_VARIABLES_TOTAL bytes, so a dispatch's size is bounded.
+//   (`vars`), at most MAX_VARIABLES and MAX_VARIABLES_TOTAL bytes, so a dispatch's size is bounded. The
+//   organization's that apply here go under them, in the room they leave.
 //
-// Names are lib's one rule (secret-names.ts), GitHub's for an Actions secret. Without DATA_KEYS nothing is sealed, so a secret is refused with 503.
-import { blake2b } from "@noble/hashes/blake2.js";
+// Names are lib's one rule (secret-names.ts), GitHub's for an Actions secret. Without DATA_KEYS nothing
+// is sealed, so a secret is refused with 503.
 import { HttpError } from "@githost/lib/http-error";
 import { nameAt, secretName } from "@githost/lib/secret-names";
 import nacl from "tweetnacl";
+import * as Codespaces from "../codespaces/codespaces.ts";
+import * as CodespacesClient from "../codespaces/codespaces-client.ts";
+import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as OrgVariablesClient from "../org-variables/org-variables-client.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import type * as Ci from "./ci.ts";
 import * as CiSecretsSql from "./ci-secrets-sql.ts";
+import { b64, sealOpen, sealTo, unb64 } from "./secret-seal.ts";
 
 /** Most secrets a repository keeps (GitHub's 100). */
 const MAX_SECRETS = 100;
@@ -65,51 +71,6 @@ function nameOf(raw: unknown, what: "secret" | "variable"): string {
 }
 
 const bytesOf = (s: string): number => encoder.encode(s).length;
-
-// ---- sealed boxes (crypto_box_seal), as GitHub's secrets API uses ----
-
-const KEY_BYTES = nacl.box.publicKeyLength;
-const OVERHEAD = KEY_BYTES + nacl.box.overheadLength;
-
-function nonceFor(epk: Uint8Array, pk: Uint8Array): Uint8Array {
-  const both = new Uint8Array(epk.length + pk.length);
-  both.set(epk);
-  both.set(pk, epk.length);
-  return blake2b(both, { dkLen: nacl.box.nonceLength });
-}
-
-/** crypto_box_seal_open: the plaintext, or undefined if it wasn't sealed to `pk`. */
-function sealOpen(
-  c: Uint8Array,
-  pk: Uint8Array,
-  sk: Uint8Array,
-): Uint8Array | undefined {
-  if (c.length < OVERHEAD) return undefined;
-  const epk = c.subarray(0, KEY_BYTES);
-  return (
-    nacl.box.open(c.subarray(KEY_BYTES), nonceFor(epk, pk), epk, sk) ??
-    undefined
-  );
-}
-
-/** crypto_box_seal, what `gh secret set` does (tests seal with it). */
-function sealTo(m: Uint8Array, pk: Uint8Array): Uint8Array {
-  const e = nacl.box.keyPair();
-  const box = nacl.box(m, nonceFor(e.publicKey, pk), pk, e.secretKey);
-  const out = new Uint8Array(KEY_BYTES + box.length);
-  out.set(e.publicKey);
-  out.set(box, KEY_BYTES);
-  return out;
-}
-
-const b64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));
-const unb64 = (s: string): Uint8Array | undefined => {
-  try {
-    return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  } catch {
-    return undefined;
-  }
-};
 
 const seal = (context: Repo.Context, value: string): Promise<string> =>
   context.env.DATA_KEYS === ""
@@ -170,10 +131,10 @@ function parseSecretPut(body: unknown): Ci.SecretPut {
       invalid("a secret is at most " + String(MAX_SECRET_BYTES) + " bytes");
     return { encrypted, keyId };
   }
-  const value = get("value");
-  if (typeof value !== "string")
-    return invalid("send encrypted_value and key_id, or value (a string)");
-  return { value };
+  // GitHub's PUT only: a value in clear is never taken (MECHANISMS.md §9). githost's own pages seal first.
+  return invalid(
+    "send encrypted_value and key_id: the value sealed to actions/secrets/public-key, as gh secret set does",
+  );
 }
 
 /** The clear value a PUT carries, opened with the private key when it came sealed. */
@@ -181,7 +142,6 @@ async function valueOf(
   context: Repo.Context,
   put: Ci.SecretPut,
 ): Promise<string> {
-  if ("value" in put) return put.value;
   const pair = CiSecretsSql.selectKey(context.sql);
   if (pair === undefined || pair.keyId !== put.keyId)
     return invalid(
@@ -210,6 +170,23 @@ async function valueOf(
   } catch {
     return invalid("the decrypted secret is not UTF-8");
   }
+}
+
+/**
+ * `value` as a PUT carries it: sealed to this repository's public key, as `gh secret set` seals it. For a
+ * caller inside repo holding a value in clear (tests; a page's server seals with secret-seal.ts sealValue).
+ */
+async function sealedFor(
+  context: Repo.Context,
+  value: string,
+): Promise<Ci.SecretPut> {
+  const key = await publicKey(context);
+  const pk = unb64(key.key);
+  if (pk === undefined) throw new Error("ci secrets: no public key");
+  return {
+    encrypted: b64(sealTo(encoder.encode(value), pk)),
+    keyId: key.keyId,
+  };
 }
 
 /** PUT actions/secrets/:name: kept sealed. `created` when it's new. 422 past MAX_SECRETS or bytes. */
@@ -268,7 +245,10 @@ async function secretsFor(
   context: Repo.Context,
   names: readonly string[] | "all",
 ): Promise<Readonly<Record<string, string>>> {
-  const out: Record<string, string> = {};
+  // The owner's organization secrets first, so the repository's own of the same name wins, as on GitHub.
+  const out: Record<string, string> = {
+    ...(await orgSecretsFor(context, names)),
+  };
   for (const { name, value } of CiSecretsSql.selectSealed(
     context.sql,
     MAX_SECRETS,
@@ -278,6 +258,66 @@ async function secretsFor(
     if (opened === null) {
       console.error(
         `ci: secret ${name} of r${String(context.entity.repoId)} doesn't open with DATA_KEYS`,
+      );
+      continue;
+    }
+    out[name] = opened;
+  }
+  return out;
+}
+
+/** CI's own call to its organization's keys object, for what its runs read there. */
+const orgAccessOf = async ({
+  env,
+}: Repo.Context): Promise<CodespacesClient.Access> => ({
+  KeysDomain: env.KeysDomain,
+  token: await mintRepoSeal(env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "actions-job", anonymous: true },
+    rid: crypto.randomUUID(),
+  }),
+});
+
+/**
+ * The repository's organization's Actions secrets that apply to it (visibility all, private, or selected
+ * for it), opened: one call to the organization's object (`o<ownerId>`, Codespaces.Scope's `actions`). An
+ * owner that's a person has none there. One that doesn't open is logged and left out; an organization
+ * whose object can't be reached costs the job its organization's secrets, never the run.
+ */
+async function orgSecretsFor(
+  context: Repo.Context,
+  names: readonly string[] | "all",
+): Promise<Record<string, string>> {
+  const { env, entity } = context;
+  const out: Record<string, string> = {};
+  if (env.DATA_KEYS === "") return out;
+  const scope: Codespaces.Scope = {
+    kind: "account",
+    accountId: entity.ownerId,
+    actions: true,
+  };
+  let found: Codespaces.StartAnswer;
+  try {
+    found = await CodespacesClient.forStart(await orgAccessOf(context), scope, {
+      repoId: entity.repoId,
+      private: entity.visibility !== "public",
+    });
+  } catch (error) {
+    console.error(
+      `ci: the organization secrets of a${String(entity.ownerId)} for r${String(entity.repoId)} weren't read: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return out;
+  }
+  for (const { name, box } of found.secrets) {
+    if (box === null || (names !== "all" && !names.includes(name))) continue;
+    const opened = await openSecret(
+      env.DATA_KEYS,
+      entity.ownerId,
+      box,
+      Codespaces.ACTIONS_USE,
+    );
+    if (opened === null) {
+      console.error(
+        `ci: organization secret ${name} of a${String(entity.ownerId)} doesn't open with DATA_KEYS`,
       );
       continue;
     }
@@ -386,12 +426,44 @@ function deleteVariable(context: Repo.Context, rawName: string): void {
     notFound("variable");
 }
 
-/** Every variable, as a dispatch sends them (`vars`): bounded by MAX_VARIABLES and their total. */
-function varsOf(context: Repo.Context): Readonly<Record<string, string>> {
-  const out: Record<string, string> = {};
+/**
+ * Every variable, as a dispatch sends them (`vars`): bounded by MAX_VARIABLES and their total. `org` is
+ * the organization's the run was planned with (orgVarsFor), and the repository's own value wins.
+ */
+function varsOf(
+  context: Repo.Context,
+  org: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const out: Record<string, string> = { ...org };
   for (const v of CiSecretsSql.selectVariables(context.sql, MAX_VARIABLES, 0))
     out[v.name] = v.value;
   return out;
+}
+
+/** Whether a workflow file may read `vars`: without the word in it, it can't. */
+const namesVars = (source: string): boolean => /\bvars\b/.test(source);
+
+/**
+ * The organization's variables a run here reads, as they are now, in the room the repository's own leave:
+ * one call to the organization's object, where an owner that's a person has none. A throw is the caller's
+ * to try again: a run that read one as `''` could deploy to the wrong place.
+ */
+async function orgVarsFor(
+  context: Repo.Context,
+): Promise<Readonly<Record<string, string>>> {
+  const { repoId, ownerId, visibility } = context.entity;
+  const own = Object.entries(varsOf(context, {}));
+  const { vars } = await OrgVariablesClient.forRun(
+    await orgAccessOf(context),
+    ownerId,
+    {
+      repoId,
+      private: visibility !== "public",
+      except: own.map(([name]) => name),
+      room: MAX_VARIABLES_TOTAL - own.reduce((n, [, v]) => n + bytesOf(v), 0),
+    },
+  );
+  return vars;
 }
 
 export {
@@ -406,6 +478,8 @@ export {
   getVariable,
   listSecrets,
   listVariables,
+  namesVars,
+  orgVarsFor,
   parseSecretPut,
   parseVariableWrite,
   publicKey,
@@ -413,6 +487,7 @@ export {
   putVariable,
   sealOpen,
   sealTo,
+  sealedFor,
   secretsFor,
   unb64,
   valueOf as openSecretPut,

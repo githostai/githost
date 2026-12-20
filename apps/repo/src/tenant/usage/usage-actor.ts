@@ -4,8 +4,11 @@
 // crossing (usage-ops ciCharge records each level once a period) or settled it (settle), and sent on
 // `githost-usage-notice`: repo never calls auth.
 import type { UsageNoticeMessage } from "@githost/lib/inbound";
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Tenant from "../tenant.ts";
+import * as UsageOps from "./usage-ops.ts";
 
 /** The payer crossed `level` percent of its storage, or of its CI minutes in `period`. */
 interface UsageNoticeQueued {
@@ -13,10 +16,12 @@ interface UsageNoticeQueued {
   readonly metric: UsageNoticeMessage["metric"];
   readonly period: string;
   readonly level: 80 | 100;
-  /** Used and included when the level was crossed: bytes, or the period's CI minutes. */
+  /** Used and included when the level was crossed: bytes, the period's CI minutes, or micro-dollars. */
   readonly used: number;
   readonly included: number;
   readonly plan: string;
+  /** machine: the agents that used the most. */
+  readonly agents?: UsageNoticeMessage["agents"];
   readonly at: number;
 }
 
@@ -29,6 +34,26 @@ const usagePolicies: Queue.Policies<UsageMessage> = {
     cost: 1,
   },
 };
+
+/** Stored bytes that crossed 80% or 100% of the plan, queued in the transaction that counted them. */
+function enqueueCrossing(
+  sql: SqlStorage,
+  crossed: UsageOps.StorageCrossing | null,
+  now: number,
+): void {
+  if (crossed === null) return;
+  QueueSql.enqueue<UsageNoticeQueued>(
+    sql,
+    {
+      type: "usage/notice",
+      metric: "storage",
+      period: UsageOps.periodOf(now),
+      ...crossed,
+      at: now,
+    },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
 
 async function receiveUsageMessage(
   access: Queue.ReceiveAccess<Tenant.Context>,
@@ -44,10 +69,15 @@ async function receiveUsageMessage(
     used: message.used,
     included: message.included,
     plan: message.plan,
+    ...(message.agents === undefined ? {} : { agents: message.agents }),
     at: message.at,
   };
   await context.env.UsageNoticeQueue.send(sent);
 }
 
 export type { UsageMessage as Message };
-export { usagePolicies as policies, receiveUsageMessage as receive };
+export {
+  usagePolicies as policies,
+  enqueueCrossing,
+  receiveUsageMessage as receive,
+};

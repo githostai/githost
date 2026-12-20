@@ -13,12 +13,12 @@
 // the directory, whom auth confirms is one (GET /service/site-admin) on every request. Every other
 // request with this claim is 403, decided here before any route runs (service.ts calls exportReader
 // first), so no route needs to know of it to refuse it. That list is what keeps it read-only: the
-// one POST starts a snapshot, and the one DELETE ends it, both RepoService's export alone; nothing
+// POSTs each start a snapshot of a repository or a Project, and the DELETEs end it; nothing
 // with it restores, grants, or changes an account.
 //
 // What's recorded: downstream, each call acts `for` that administrator: S(api, admin) to repo for the
 // export, and to auth S(api, instance-export) for the four Account reads (a purpose of its own, which
-// no other api call mints: rev-auth) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
+// no other api call mints) or S(api, tree), so auth's and repo's records show the backup as that administrator's reads
 // (docs/selfhost/backup.md, "Scheduled backups").
 //
 // githost/program#375's `instance_export: read` token, for an operator's backup run outside a
@@ -56,11 +56,12 @@ const LIMIT_KEY = "instance-export";
 
 /** A segment: anything but a slash (a name the route looks up, never passes on as a path). */
 const NAME = "[^/]+";
-/** A repository as backup.ts names it, `owner%2Fname`: never the owner form, whose `:repo` slot is another route's. */
-const REPO = "[A-Za-z0-9_-][A-Za-z0-9._-]*%2[Ff][A-Za-z0-9_-][A-Za-z0-9._-]*";
+/** A repository as backup.ts names it, `owner/name`. */
+const REPO = "[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*";
 /** An export's id or a table's name: no dot first, so never `.` or `..` in RepoService's URL. */
 const ID = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
 const EXPORT = "/api/repos/" + REPO + "/export";
+const PROJECT_EXPORT = "/api/admin/projects/[0-9]+/export";
 
 /**
  * The requests a backup makes (scripts/backup.ts backupAll, exportAccounts, exportRepo), by method
@@ -70,10 +71,15 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", /^\/api\/admin\/export\/accounts$/],
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "$")],
   ["GET", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
+  // An owner's agents holding all of its repositories (admin-agents-all.ts), as each holds it now.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/agents-all$")],
   ["GET", /^\/api\/admin\/signin$/],
   ["GET", /^\/api\/admin\/repos$/],
-  ["GET", new RegExp("^/api/orgs/" + NAME + "/(members|teams)$")],
-  ["GET", new RegExp("^/api/orgs/" + NAME + "/teams/" + NAME + "/members$")],
+  ["GET", new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams)$")],
+  [
+    "GET",
+    new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
+  ],
   ["POST", new RegExp("^" + EXPORT + "$")],
   ["GET", new RegExp("^" + EXPORT + "/" + ID + "$")],
   ["DELETE", new RegExp("^" + EXPORT + "/" + ID + "$")],
@@ -89,8 +95,19 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
     ),
   ],
   // The repository's saved keys (program#364, backup.ts exportKeys): each box still sealed to the
-  // instance's engine, so the backup can't open one; `users` and `used` a page at a time.
-  ["GET", new RegExp("^" + EXPORT + "/" + ID + "/keys/(keys|users|used)$")],
+  // instance's engine, so the backup can't open one; `users`, `used` and its Codespaces secrets (`secrets`) a page at a time.
+  [
+    "GET",
+    new RegExp("^" + EXPORT + "/" + ID + "/keys/(keys|users|used|secrets)$"),
+  ],
+  // Each owner's statuses (admin/admin-statuses.ts), a page at a time.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
+  // Every Project on the instance (admin/admin-projects.ts), by its id: its export, and nothing else of it.
+  ["GET", /^\/api\/admin\/projects$/],
+  ["POST", new RegExp("^" + PROJECT_EXPORT + "$")],
+  ["GET", new RegExp("^" + PROJECT_EXPORT + "/" + ID + "$")],
+  ["DELETE", new RegExp("^" + PROJECT_EXPORT + "/" + ID + "$")],
+  ["GET", new RegExp("^" + PROJECT_EXPORT + "/" + ID + "/tables/" + ID + "$")],
   // The version the instance runs, recorded in the backup so the way back names it (backupAll).
   // Anyone may read it; listed so the backup's own seal isn't the one caller refused it.
   ["GET", /^\/api\/instance$/],

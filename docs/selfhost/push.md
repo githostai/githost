@@ -29,16 +29,18 @@ the push services can reach whoever runs the instance. Empty, it's the instance'
 `pnpm selfhost` turns push on for every instance. Its first deploy makes the key pair with the
 instance's other keys and keeps it in the secrets folder (in the key set in
 `githost-system.<env>.env`, [Deploying](deploy.md)). Every later deploy reuses it, gives `repo` the
-pair and `api` and `web` the public half, and sets `VAPID_SUBJECT` to `https://<host>`.
+pair and `api` and `web` the public half, and sets `VAPID_SUBJECT` to
+`https://<host>` unless you set another.
 
-What isn't there yet:
+**To give your own contact address,** set it in `githost.config.jsonc` and deploy again:
 
-- **Your own contact address.** `pnpm selfhost` always sets `VAPID_SUBJECT` to the instance's
-  origin. The `push.subject` setting in `githost.config.jsonc` was the old command's, and isn't read
-  now. Neither is a `VAPID_SUBJECT` under `vars`.
-- **Replacing the key.** `--rotate-key` takes signing keys only, and there's no command that makes a
-  new VAPID pair. Don't change it unless its private half leaked: every device subscribed with the
-  old public key stops receiving pushes and has to subscribe again from Settings › Notifications.
+```jsonc
+"vars": { "VAPID_SUBJECT": "mailto:ops@example.com" }
+```
+
+**Replacing the key isn't there yet.** `--new-signing-keys` leaves this one as it is, and no command makes a
+new pair. Don't change it unless its private half leaked: every device subscribed with the
+old public key stops receiving pushes and has to subscribe again from Settings › Notifications.
 
 Without `pnpm selfhost`, make a key pair once and keep it:
 
@@ -50,9 +52,6 @@ node scripts/vapid-keys.ts
 Set the whole JSON as `repo`'s secret `VAPID_KEYS`, and its `publicKey` as `VAPID_PUBLIC_KEY` on
 `api` and `web`. The three must agree: a browser subscribed with one public key can't receive
 pushes signed with another pair's private key.
-
-**Don't change the key** unless its private half leaked (`pnpm selfhost --rotate VAPID_KEYS`). Every device subscribed with the old public key stops receiving pushes
-and has to subscribe again from Settings › Notifications.
 
 `pnpm serve:system` makes a pair with its other keys in its state directory on first start, or takes
 `GITHOST_VAPID_KEYS`, and gives it to the three Workers the same way.

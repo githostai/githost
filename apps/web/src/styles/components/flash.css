@@ -1,0 +1,79 @@
+/* ---- Flash / Banner (and .notice, its earlier name) */
+.flash,
+.notice {
+  --c: var(--fg-accent);
+  --bgc: var(--bg-accent-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-pair) var(--space-inline);
+  padding: var(--pad-row);
+  border: 1px solid color-mix(in oklab, var(--c) 45%, transparent);
+  border-radius: var(--radius-container);
+  background: var(--bgc);
+  color: var(--fg-default);
+}
+/* Focused on load (data-focus-on-load) so a screen reader reads it at once, a flash (the outcome
+   of a post) or a confirm (the question the page asks) is not a control: its own edges are all it
+   draws, never a second ring outside them. A confirm's ring, in accent around a danger head and
+   rounded over its list's square row edges, read as a blue frame pasted on. Keyboard focus
+   moves on to its buttons, which keep theirs. */
+.flash[tabindex="-1"]:focus,
+.notice[tabindex="-1"]:focus,
+.confirm[tabindex="-1"]:focus {
+  outline: none;
+  box-shadow: none;
+}
+.notice.stack,
+.flash.stack {
+  display: block;
+}
+/* The icon belongs to the first line (a flash can run to several): on its baseline, dropped by
+   half its height less half the cap height, so its middle is the text's cap-height middle. */
+.flash > .octicon {
+  color: var(--c);
+  position: relative;
+  top: calc((16px - 1cap) / 2);
+  flex-shrink: 0;
+}
+/* The words stay beside their icon; the actions wrap below when the line is short. */
+.flash-body {
+  flex: 1 1 0;
+  min-width: min(12rem, 100%);
+}
+.flash.ok,
+.notice.ok,
+.flash-success {
+  --c: var(--fg-success);
+  --bgc: var(--bg-success-subtle);
+}
+.flash.bad,
+.notice.bad,
+.flash-danger {
+  --c: var(--fg-danger);
+  --bgc: var(--bg-danger-subtle);
+}
+.flash.warn,
+.notice.warn,
+.flash-attention {
+  --c: var(--fg-attention);
+  --bgc: var(--bg-attention-subtle);
+}
+/* Quiet: a routine outcome (a Project view's move), on the page's subtle ground, in ink. */
+.flash-quiet {
+  --c: var(--fg-muted);
+  --bgc: var(--bg-subtle);
+  border-color: var(--border-default);
+}
+.flash-quiet strong {
+  color: var(--fg-default);
+}
+.notice strong,
+.flash strong {
+  color: var(--c);
+}
+.flash-actions {
+  display: flex;
+  gap: var(--space-inline);
+  margin-left: auto;
+}

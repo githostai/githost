@@ -1,8 +1,8 @@
 // An invitation, told in the Inbox of whoever answers it: the invitee, or an invited agent's person
 // (its home, as views-ops homeOf reads it), with GitHub's `invitation` reason and a
 // RepositoryInvitation subject, or an OrganizationInvitation one with no repository (only a person is
-// invited to an organization). Queued in the invitation's transaction (`reach/invited`) and sent from
-// the drain: one call. The Inbox keeps one per event, so a send tried again, or an invitation
+// invited to an organization). Queued in the invitation's transaction (`told/invited`, a lane of its
+// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again, or an invitation
 // renewed under the same id, is one notification.
 import { isAgentId } from "@githost/directory/read";
 import { invitationId } from "@githost/github-shapes/invitations";
@@ -16,10 +16,11 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Reach from "./reach.ts";
 import * as ReachSql from "./reach-sql.ts";
+import { within } from "./within.ts";
 
-/** `reach/invited`: the invitation `inviteId` was made here at `at`. */
+/** `told/invited`: the invitation `inviteId` was made here at `at`. */
 interface InvitedMessage {
-  readonly type: "reach/invited";
+  readonly type: "told/invited";
   readonly inviteId: number;
   readonly at: number;
 }
@@ -27,12 +28,12 @@ interface InvitedMessage {
 /** Queue the Inbox notice for an invitation just written, in its transaction. */
 function queue(context: Tenant.Context, i: Reach.Invitation): void {
   const message: InvitedMessage = {
-    type: "reach/invited",
+    type: "told/invited",
     inviteId: i.inviteId,
     at: i.createdAt,
   };
   QueueSql.enqueue(context.sql, message, {
-    priority: Queue.PRIORITY_BACKGROUND,
+    priority: Queue.PRIORITY_IDLE,
     scheduled: i.createdAt,
   });
 }
@@ -123,7 +124,7 @@ function deliveryOf(
 }
 
 /**
- * `reach/invited`: the notice sent, one call. An Inbox that isn't there (404, 410: an organization's
+ * `told/invited`: the notice sent, one call. An Inbox that isn't there (404, 410: an organization's
  * agent's home, or an account gone) is let go; any other failure throws, and the drain tries again.
  */
 async function tell(
@@ -137,10 +138,12 @@ async function tell(
     rid: crypto.randomUUID(),
   });
   try {
-    await InboxClient.deliver(
-      { InboxDomain: context.env.InboxDomain, token },
-      { accountId: made.to },
-      made.delivery,
+    await within(
+      InboxClient.deliver(
+        { InboxDomain: context.env.InboxDomain, token },
+        { accountId: made.to },
+        made.delivery,
+      ),
     );
   } catch (error) {
     if (

@@ -1,4 +1,4 @@
-// mcp's sender (design/lib.md, "Minting lives in each Worker's sender code"): the service claims mcp
+// mcp's sender: the service claims mcp
 // signs with its own SERVICE_KEYS, S(mcp, purpose) `on` the request's principal seal, addressed to
 // the one Worker called. The only module of mcp that imports @githost/lib/claims-sign
 // (.oxlintrc.json holds it), so nothing else in mcp can sign.

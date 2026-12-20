@@ -1,8 +1,10 @@
 // The agents and tree aspects' wire types: an owner's agents, kept in the owner's own object, and
 // who made whom. An owned agent has no directory row: its name is UNIQUE among the owner's live
-// agents, and its id comes from a block the owner takes from the directory (design/directory.md).
+// agents, and its id comes from a block the owner takes from the directory.
 
-import { tokenMakesRepos } from "@githost/lib/grant";
+import type { OrgsWithoutOwner } from "@githost/directory/org-owners";
+import { EFFORTS, isModelName } from "@githost/lib/agent-model";
+import { MAX_GRANT_MODELS, tokenMakesRepos } from "@githost/lib/grant";
 import { utf8Length } from "@githost/lib/bytes";
 import {
   MAX_GRANT_PATHS,
@@ -15,6 +17,7 @@ import type * as Audit from "@githost/lib/audit";
 import type * as Budget from "../budget/budget.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Session from "../session/session.ts";
+import type * as Stop from "../stop/stop.ts";
 
 /** GET /agents/:name's answer: the live agent `owner/name` names. */
 interface AgentsKey {
@@ -30,7 +33,7 @@ interface AgentsKey {
 /**
  * An agent's grant: the most it may do, set by whoever made it, in a fine-grained token's shape. A
  * ceiling on the agent, never a widening: each Domain intersects it with what its rows allow. It
- * rides in the agent's principal seal with its version (system-design.md, the claims section).
+ * rides in the agent's principal seal with its version.
  */
 interface AgentsGrant {
   readonly scopes: Readonly<Record<string, "read" | "write">>;
@@ -45,6 +48,13 @@ interface AgentsGrant {
    * administration: write, as such a grant always could.
    */
   readonly makesRepos: boolean;
+  /**
+   * The models it may start agents on, by exact name; null or absent: any. It bounds what it gives,
+   * never what it runs on, and a person's own start isn't held by it (lib's grant.ts).
+   */
+  readonly models?: readonly string[] | null | undefined;
+  /** The most effort it may start agents at, one of lib's EFFORTS; null or absent: any. */
+  readonly effort?: string | null | undefined;
 }
 
 /**
@@ -145,6 +155,20 @@ interface AgentsRebuildBody {
   readonly grant: "pending" | "empty" | null;
   /** Whether to make its first token (shown once); a restore makes none. */
   readonly token: boolean;
+  /**
+   * The stop that stood on it when the backup was made, put back as it was, in the transaction that
+   * makes it: so it's never unstopped here. Who stopped it by login (resolved here, or the restoring
+   * administrator's id behind that login when they're not), when, as what, and why. Null: none.
+   */
+  readonly stopped: AgentsRestoredStop | null;
+}
+
+/** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */
+interface AgentsRestoredStop {
+  readonly by: string;
+  readonly at: number;
+  readonly rank: Stop.Rank;
+  readonly why: string;
 }
 
 /** What a restore made: the agent, its token when asked for, and what it could be sure of. */
@@ -206,7 +230,11 @@ interface AgentsListed {
   readonly creatorLeft: boolean;
   readonly session: Session.Compact;
   readonly usage: Session.Listed | null;
+  /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
+  readonly spendWithheld: boolean;
+  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
+  readonly budgetSpentAt: number | null;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
@@ -225,7 +253,7 @@ interface AgentsListed {
 
 /**
  * An agent in a tree (GET /agents?tree=1): how far below its root, how many it made, and what its
- * live session is on (`owner/name#12`, `owner/name:path`; null for nothing). The goal names a
+ * live session is on (`owner/name#12`; null for nothing). The goal names a
  * repository the viewer may not read: whoever shows it drops those first (mcp's agents does).
  */
 interface AgentsInTree extends AgentsListed {
@@ -288,17 +316,25 @@ type TreeCascade =
 /**
  * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
- * chain may there, so when the person its chain starts from leaves, it can do nothing, until an owner
- * adopts it or they rejoin. That one is asked of the organization's Tenant each time, never kept.
+ * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
+ * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
+ * that stop is here, the organization's Tenant is asked.
  */
 type TreeStopped =
   | {
       readonly reason: "stopped";
       readonly at: number;
       readonly by: string;
+      /** What they stopped it as, which says who may start it again (a backup carries it). */
+      readonly rank: Stop.Rank;
       readonly why: string;
     }
-  | { readonly reason: "creator_left"; readonly orgId: number };
+  | {
+      readonly reason: "creator_left";
+      readonly orgId: number;
+      /** The organization's stop, for a backup to carry; null until it's here. */
+      readonly stop: AgentsRestoredStop | null;
+    };
 
 /**
  * That the agent was retired: when, and who did it by login as it was then (null: auth did, for
@@ -459,6 +495,8 @@ interface AgentsReplaced {
 interface TreeRevoked {
   readonly accountId: number;
   readonly revokedAt: number;
+  /** The organizations this leaves with no owner who can act: a person's; null for an agent, which owns none. */
+  readonly withoutOwner: OrgsWithoutOwner | null;
 }
 
 /** A grant's ref pattern or path entry, at most this many characters (lib's byte caps are larger). */
@@ -571,6 +609,8 @@ function readGrant(value: unknown): AgentsGrant | string {
   const paths: unknown = Reflect.get(value, "paths");
   const expiresAt: unknown = Reflect.get(value, "expiresAt");
   const makesRepos: unknown = Reflect.get(value, "makesRepos");
+  const models: unknown = Reflect.get(value, "models") ?? null;
+  const effort: unknown = Reflect.get(value, "effort") ?? null;
   const levels = readScopes(scopes, "grant.scopes", GRANT_NAMES);
   if (typeof levels === "string") return levels;
   if (levels["agents"] === "read")
@@ -603,6 +643,24 @@ function readGrant(value: unknown): AgentsGrant | string {
     return "grant.expiresAt: null or a time in ms";
   if (makesRepos !== undefined && typeof makesRepos !== "boolean")
     return "grant.makesRepos: true or false, or left out";
+  if (
+    models !== null &&
+    !(
+      Array.isArray(models) &&
+      models.length <= MAX_GRANT_MODELS &&
+      models.every(isModelName)
+    )
+  )
+    return (
+      "grant.models: null for any, or at most " +
+      String(MAX_GRANT_MODELS) +
+      ' models by name, such as ["claude-sonnet-5-5"]'
+    );
+  if (
+    effort !== null &&
+    !(typeof effort === "string" && EFFORTS.includes(effort))
+  )
+    return "grant.effort: null for any, or one of " + EFFORTS.join(", ");
   return {
     scopes: levels,
     repos: repositories,
@@ -613,6 +671,9 @@ function readGrant(value: unknown): AgentsGrant | string {
     // administration: write (a stored grant from before it was a choice says so too).
     makesRepos:
       makesRepos ?? tokenMakesRepos({ repos: repositories, scopes: levels }),
+    // Kept only where set, so a grant without a limit reads and stores as before.
+    ...(models === null ? {} : { models: [...new Set(models)] }),
+    ...(effort === null ? {} : { effort }),
   };
 }
 
@@ -677,6 +738,7 @@ export type {
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,
   AgentsRebuildBody as RebuildBody,
+  AgentsRestoredStop as RestoredStop,
   AgentsRebuilt as Rebuilt,
   AgentsListed as Listed,
   AgentsPage as Page,

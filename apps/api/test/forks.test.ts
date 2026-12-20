@@ -87,6 +87,7 @@ describe("forks", () => {
         ownerId,
         ownerLogin,
         visibility: "public" as const,
+        archived: false,
         createdAt: 1,
         description: null,
         defaultBranch: "main",
@@ -111,6 +112,8 @@ describe("forks", () => {
           ? {
               status: 200,
               body: {
+                asOf: 0,
+                unread: { names: [], ids: [] },
                 found: [
                   reads(501, 1, "acceptance", "pin"),
                   reads(503, 101, "mona", "renamed"),

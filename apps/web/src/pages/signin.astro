@@ -13,6 +13,7 @@ import { COPY } from "../lib/brand-copy";
 import { sessionCookieName } from "../lib/session-cookie";
 import { placeOf } from "../lib/place";
 import { TOP_LEVEL } from "../lib/nav";
+import { pageAt } from "../lib/caught-page";
 
 const next = safeNext(Astro.url.searchParams.get("next"));
 // Signed in already: no second sign-in, with a token or a provider, which would only confuse whose
@@ -52,7 +53,8 @@ if (me === null && Astro.request.method === "POST") {
         Astro.locals.retryAfter = ANON_PERIOD_S;
         Astro.locals.limitedBy = "address";
         Astro.locals.retryPath = "/signin";
-        return Astro.rewrite("/429");
+        // The form is read by now, so the page is asked for anew.
+        return Astro.rewrite(pageAt("/429", Astro.request, Astro.url));
       }
       error = "That name and token don't match an identity here.";
       Astro.response.status = 401;
@@ -122,6 +124,6 @@ const again = Astro.url.searchParams.get("again") === "1" && !joining;
 </AuthSheet>
 )}
 <style>
-  .auth-signed-in { display: grid; gap: var(--space-2); }
+  .auth-signed-in { display: grid; gap: var(--space-inline); }
   .auth-back { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-align: center; overflow-wrap: anywhere; }
 </style>

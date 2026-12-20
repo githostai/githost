@@ -9,6 +9,7 @@
 // calls whatever the rule holds. Saving puts the rule back as read, with only its required checks,
 // or how a change lands, changed.
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
+import BoxWas from "../../../../../components/BoxWas.astro";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
@@ -16,8 +17,9 @@ import PageHeader from "../../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../../lib/can";
+import { box } from "../../../../../lib/form-fields";
 import { flash } from "../../../../../lib/page";
-import { LANDS, QUEUE_FIELDS, QUEUE_METHODS, SOURCES, defaultSource, landsOf, queueOf, rulePath, type RequiredRow, type Source } from "../../../../../lib/protection";
+import { LANDS, QUEUE_FIELDS, QUEUE_METHODS, SOURCES, checksAfter, defaultSource, landsOf, queueOf, rulePath, type RequiredRow, type Source } from "../../../../../lib/protection";
 import { repoPage } from "../../../../../lib/repo/page";
 import { landsBy, queueView, requiredRows, ruleView, saveLands, saveQueue, saveRule } from "../../../../../lib/repo/protection";
 
@@ -47,11 +49,16 @@ let formError: string | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
-  const strict = form.get("strict") === "on";
-  // Every row as the form has it now, in order.
+  const said = box(form, "strict");
+  // Left alone, it stays as stored, whoever set it since the form opened.
+  const strict = said?.changed === true ? said.on : found?.rule.checks?.strict === true;
+  // Every row as the form has it, in order: what it showed, which may be older than what's stored.
+  // Each action applies only its own change to the stored list (checksAfter).
   const posted: RequiredRow[] = form.getAll("check").map(String).filter(Boolean).map((context) => ({ context, source: (form.get(`source:${context}`) === "runner" ? "runner" : "any") as Source }));
   try {
-    if (action === "queue") {
+    const about = action === "queue" ? "queue" : action === "add" || action === "save" || action.startsWith("remove:") ? "strict" : null;
+    if (about !== null && box(form, about) === null) formError = `That form had no ${about === "queue" ? "merge queue" : "up-to-date"} box, so nothing changed.`;
+    else if (action === "queue") {
       if (form.get("queue") !== "on") {
         await saveQueue(services, page, pattern, found, null);
         return Astro.redirect(withQ({ done: "Pull requests land without a queue." }), 303);
@@ -66,28 +73,31 @@ if (Astro.request.method === "POST") {
       const lands = landsOf(String(form.get("lands") ?? ""));
       if (lands === null) formError = "Choose how a change lands.";
       else {
-        await saveLands(services, page, pattern, found, lands);
+        await saveLands(services, page, pattern, found, lands, form.get("block-creations") === "on");
         return Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
       }
     } else if (action.startsWith("remove:")) {
       const gone = action.slice(7);
-      await saveRule(services, page, pattern, found, posted.filter((r) => r.context !== gone), strict);
+      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "remove", context: gone }), strict);
       return Astro.redirect(withQ({ done: `${gone} is no longer required.` }), 303);
     }
-    if (action === "add") {
+    if (formError !== null) {
+      // Said below; nothing is saved.
+    } else if (action === "add") {
       const context = String(form.get("context") ?? "").trim();
       if (!context) formError = "Name the check: a workflow job's name, or the context an agent reports.";
-      else if (posted.some((r) => r.context === context)) formError = `${context} is already required.`;
+      else if (rows.some((r) => r.context === context)) formError = `${context} is already required.`;
       else {
         const source = defaultSource(context, jobs);
-        await saveRule(services, page, pattern, found, [...posted, { context, source }], strict);
+        await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "add", row: { context, source } }), strict);
         return Astro.redirect(
           withQ({ done: source === "runner" ? `${context} is required, and githost runs it: a workflow job makes it. Only githost's run counts.` : `${context} is required. Anyone with write can report it.` }),
           303,
         );
       }
     } else if (action === "save") {
-      await saveRule(services, page, pattern, found, posted, strict);
+      const sources = new Map(posted.map((r) => [r.context, r.source]));
+      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict);
       return Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
     }
   } catch (e) {
@@ -99,6 +109,7 @@ if (Astro.request.method === "POST") {
 const note = flash(Astro.url);
 const strict = found?.rule.checks?.strict === true;
 const lands = landsBy(found);
+const blockCreations = found?.rule.blockCreations === true;
 const queue = queueView(found);
 const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
 ---
@@ -111,16 +122,20 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     {formError && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
 
     <section class="set-sec" aria-labelledby="lands-h">
-      <div class="set-head"><h2 id="lands-h">How a change lands</h2></div>
+      <div class="set-head"><h2 id="lands-h">How a change gets in</h2></div>
       <div class="set-sheet">
       <form method="post" action={here}>
-        <div class="set-body">
+        <div class="set-body stack">
           <div class="field">
             <label for="lands">A change lands by</label>
             <select id="lands" name="lands" aria-describedby="lands-hint">
               {LANDS.map((l) => <option value={l.key} selected={l.key === String(lands)}>{l.label}</option>)}
             </select>
-            <span class="hint" id="lands-hint">Authors can't approve their own pull requests, so if you work here alone, choose no approval needed. Required checks hold pull requests, not pushes. githost still commits questions and issue files to the folders <code>.githost/</code> names.</span>
+            <span class="hint" id="lands-hint">Authors can't approve their own pull requests, so if you work here alone, choose no approval needed. Required checks hold pull requests, not pushes.</span>
+          </div>
+          <div class="mq-toggle">
+            <label class="mq-on"><input type="checkbox" id="block-creations" name="block-creations" checked={blockCreations} aria-describedby="block-creations-hint" /> Refuse new branches with a name this rule covers</label>
+            <span class="hint" id="block-creations-hint">Without this, anyone who can write here can start such a branch with commits nobody has reviewed, and a workflow that runs on it runs their code, with any secrets the workflow uses. The rule holds from the branch's next change on.</span>
           </div>
         </div>
         <div class="set-foot">
@@ -155,7 +170,8 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         )}
         <div class="set-body rq-foot">
           {rows.length > 0 && <p class="hint rq-help" id="rq-help">“githost runs it”: only githost's own run of the workflow job counts, never a check run or status someone posts with its name. “Anyone with write can report it”: either counts.</p>}
-          <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it lands, so checks run on what will land</label>
+          <BoxWas name="strict" on={strict} />
+          <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it merges, so checks run on what will merge</label>
         </div>
         <div class="set-foot">
           <Button type="submit" name="action" value="save">{own ? "Save checks" : "Protect " + pattern}</Button>
@@ -165,6 +181,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
       <form method="post" action={here} class="set-add">
         {rows.map((r) => <><input type="hidden" name="check" value={r.context} /><input type="hidden" name={`source:${r.context}`} value={r.source} /></>)}
         {strict && <input type="hidden" name="strict" value="on" />}
+        <BoxWas name="strict" on={strict} />
           <div class="field rq-add">
             <label for="rq-context">Add a required check</label>
             <div class="rq-addline">
@@ -187,6 +204,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
       <form method="post" action={here} class="mq-form">
         <div class="set-body stack">
           <div class="mq-toggle">
+            <BoxWas name="queue" on={queue.on} />
             <label class="mq-on"><input type="checkbox" id="mq-on" name="queue" checked={queue.on} aria-describedby="mq-hint" /> Pull requests land through a merge queue</label>
             <span class="hint" id="mq-hint">Each is tested on top of those ahead of it, and lands only when its group's required checks pass. Enter one with <strong>Merge when ready</strong>.{lands === "push" && " A push still lands directly, since this rule allows one."}</span>
           </div>
@@ -219,7 +237,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem) auto;
     align-items: center;
-    gap: var(--space-2) var(--space-3);
+    gap: var(--space-inline) var(--space-parts);
   }
   .rq-name {
     font-weight: var(--fw-medium);
@@ -228,17 +246,17 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   .rq-foot {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .rq-help { margin: 0; }
   .mq-toggle {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   .mq-on {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     align-items: baseline;
   }
   .mq-fields {
@@ -247,14 +265,14 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .mq-fields input { max-width: 8rem; }
   /* Off, the settings would only be kept for later: they show once the queue is turned on. */
   .mq-form:has(#mq-on:not(:checked)) .mq-fields { display: none; }
   .rq-strict {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     align-items: baseline;
     font-size: var(--text-sm);
   }
@@ -263,7 +281,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   .rq-addline {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .rq-addline input { flex: 1 1 auto; min-width: 0; }
   @media (max-width: 40rem) {

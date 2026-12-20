@@ -1,4 +1,4 @@
-// The merged reads (program design/tenant.md, "Service scope"; notebooks/org-views-design.md): a
+// The merged reads: a
 // reader's repositories, reviews, events and search, as their home Tenant answers them merged with
 // the org Tenants membership reaches. They run in repo's service scope, not in a Domain: the root
 // reads the home and, with two or more sources, one `sources` child on the same Worker, which reads
@@ -27,10 +27,12 @@ const PROBE_EVERY_S = 8;
 
 interface ReposQuery {
   /**
-   * By name (absent: the default); by last update, newest first (a reader's recent repositories);
-   * or by last push, newest first, one never pushed last.
+   * By name (absent: the default), creation, last update (a reader's recent repositories) or last
+   * push (one never pushed counts as never), in `direction`.
    */
-  readonly sort?: "name" | "updated" | "pushed";
+  readonly sort?: Directory.RepoSort;
+  /** Absent: the sort's own, ascending by name and newest first by a time. */
+  readonly direction?: Directory.Direction;
   readonly cursor: string | null;
   /** 1–100. */
   readonly limit: number;
@@ -83,6 +85,11 @@ interface ReviewsAnswer {
    * Absent when every source was read.
    */
   readonly omitted?: number;
+  /**
+   * A source's list of one person's open pull requests, newest first, stopped at its MAX_COUNT:
+   * the order covers what was read. Absent otherwise.
+   */
+  readonly incomplete?: true;
 }
 
 /**
@@ -141,8 +148,8 @@ interface SearchQuery {
   readonly cursor: string | null;
   readonly limit: number;
   /**
-   * "bm25": every public repository and the reader's own, by relevance over the public corpus
-   * (notebooks/search-ranking.md), paged by offset. Absent: the tier order, by cursor.
+   * "bm25": every public repository and the reader's own, by relevance over the public corpus,
+   * paged by offset. Absent: the tier order, by cursor.
    */
   readonly rank?: "bm25" | undefined;
   /** With rank=bm25: "updated", the most recently pushed first, in place of relevance. */
@@ -184,14 +191,59 @@ interface ReadableBody {
 
 /**
  * The names the reader reads, each with the repository as its Tenant lists it (its id, its current
- * owner and name). A missing name and one the reader can't see are both absent: alike.
+ * owner and name) and whether its default branch passes. A missing name and one the reader can't see
+ * are both absent: alike.
  */
 interface ReadableAnswer {
+  /** When it was read, ms since the epoch. */
+  readonly asOf: number;
+  /**
+   * An owner's repositories couldn't be read, so nothing is known of these, as asked: they may be
+   * there or not. Empty when every owner answered.
+   */
+  readonly unread: {
+    readonly names: readonly string[];
+    readonly ids: readonly number[];
+  };
   readonly found: readonly {
     /** The name as asked, `owner/name`; for an id, the repository's current `owner/name`. */
     readonly asked: string;
-    readonly repo: Directory.RepoEntry;
+    readonly repo: Directory.NamedEntry;
   }[];
+}
+
+/** An issue or pull request as words name it: its repository by name, and its number. */
+interface NamedRef {
+  readonly owner: string;
+  readonly name: string;
+  readonly number: number;
+}
+
+/** At most this many references in one named read, as many as one repository answers (Said.MAX_ISSUES). */
+const MAX_NAMED = 100;
+/** The repositories one named read asks: those named first. */
+const MAX_NAMED_REPOS = 8;
+
+/** `POST /reads/named`: what these references point to, for the reader. At most MAX_NAMED, the ones that matter most first. */
+interface NamedBody {
+  readonly refs: readonly NamedRef[];
+}
+
+/**
+ * What each reference points to, by its place in `refs`. One the reader can't see and one that isn't
+ * there are both absent from both lists: alike.
+ */
+interface NamedAnswer {
+  readonly found: readonly {
+    readonly ref: number;
+    /** The repository's `owner/name` now, whatever name was asked. */
+    readonly repo: string;
+    readonly title: string;
+    readonly isPull: boolean;
+    readonly state: "open" | "closed" | "merged";
+  }[];
+  /** In a repository the reader reads, and not looked up: past MAX_NAMED_REPOS, or it didn't answer. */
+  readonly unread: readonly { readonly ref: number; readonly repo: string }[];
 }
 
 /** `POST /reads/readable/part` (the readable read's child): names by Tenant, ≤ MAX_READABLE in all. */
@@ -204,7 +256,9 @@ interface ReadablePartBody {
 }
 
 interface ReadablePartAnswer {
-  readonly repos: readonly Directory.RepoEntry[];
+  readonly repos: readonly Directory.NamedEntry[];
+  /** Whether a Tenant couldn't be read, so its names are missing from `repos`. */
+  readonly failed: boolean;
 }
 
 /** `GET /reads/assignable`: a repository's assignee picker, by login prefix. */
@@ -242,6 +296,8 @@ interface SourcesBody {
   readonly mode: "page" | "probe";
   readonly kind: Feed.PullKind;
   readonly limit: number;
+  /** Repositories only: their order; absent, by name ascending. */
+  readonly order?: Feed.RepoOrder | undefined;
   /** Reviews only (null otherwise): whose, and which state. */
   readonly filter: Reviews.Query["filter"] | null;
   readonly state: Reviews.Query["state"] | null;
@@ -283,6 +339,9 @@ export type {
   SearchAnswer,
   AssignableQuery,
   AssignableAnswer,
+  NamedAnswer,
+  NamedBody,
+  NamedRef,
   ReadableBody,
   ReadableAnswer,
   ReadablePartBody,
@@ -291,4 +350,11 @@ export type {
   SourcesBody,
   SourcesAnswer,
 };
-export { MAX_CHILD_SOURCES, MAX_READABLE, MAX_WAIT_S, PROBE_EVERY_S };
+export {
+  MAX_CHILD_SOURCES,
+  MAX_NAMED,
+  MAX_NAMED_REPOS,
+  MAX_READABLE,
+  MAX_WAIT_S,
+  PROBE_EVERY_S,
+};

@@ -1,6 +1,6 @@
 /**
- * Reaching an agent from a comment (program repo projects/design/review/reach-agent/DESIGN.md, and
- * projects/design/reach-ui/NOTES.md for what the frames decided): the words the comment form says
+ * Reaching an agent from a comment (docs/api/pulls.md,
+ * "Reaching an agent from a comment"): the words the comment form says
  * about each agent a draft mentions, the mention parser, and the read. Pure, so the server's render,
  * the form's script and the tests share it. There's no choice to make: a mention asks the agent to look
  * now, whoever writes it, and the line says what that does before the comment is sent.
@@ -10,7 +10,6 @@
  * answers 404 (a person, or nobody), no line shows.
  */
 import { agentPath, issuePath, repoPath } from "./format.ts";
-import { issueSlug } from "@githost/lib/record-page";
 
 /** `uncertain` is all that someone outside is told, whatever is so. */
 export type ReachState =
@@ -22,12 +21,11 @@ export type ReachState =
   | "exhausted"
   | "elsewhere";
 
-/** What a session works toward: an issue (`number`) or an issue file (`path`). Never a pull request. */
+/** What a session works toward: an issue. Never a pull request. */
 export interface ReachGoal {
   repo: string;
-  number?: number | undefined;
-  path?: string | undefined;
-  /** Null when the issue file has no title. */
+  number: number;
+  /** Null when its title couldn't be read. */
   title: string | null;
 }
 
@@ -38,7 +36,7 @@ export interface OutsideRead {
   owner: string;
 }
 
-/** The read, as runner sends it (runner-lead, 2026-12-14). */
+/** The read, as runner sends it. */
 export interface ReachRead {
   /** The agent's whole name, `owner/name`, however the draft named it. */
   login: string;
@@ -52,12 +50,11 @@ export interface ReachRead {
   manage: boolean;
 }
 
-/** The page the comment box is on: an issue, an issue file, or a pull request. */
+/** The page the comment box is on: an issue or a pull request. */
 export interface ReachHere {
-  kind: "issue" | "file" | "pull";
+  kind: "issue" | "pull";
   repo: string;
-  number?: number | undefined;
-  path?: string | undefined;
+  number: number;
 }
 
 /** Agents shown with a row; more are counted in one line. */
@@ -78,27 +75,34 @@ export const isWorking = (state: ReachState): boolean =>
 
 /**
  * Mentions in a draft: `@login`, or an agent's `@owner/name`, in prose (not in fenced or inline code,
- * not in a quote), and only once something follows the name, so a name still being typed reads
- * nothing. Lowercased, in order, once each.
+ * not in a quote). A name still being typed reads nothing: one the caret is at the end of isn't
+ * counted, wherever it is in the draft and whatever already follows it (a line comment's box starts
+ * with a suggested change and its newline). Lowercased, in order, once each.
  */
-export function mentions(draft: string): string[] {
+export function mentions(draft: string, caret = -1): string[] {
+  // What isn't prose is blanked, not cut, so a match's place is its place in the draft.
+  const blank = (t: string) => t.replace(/[^\n]/g, " ");
   let fence = false;
   const prose = draft
     .split("\n")
-    .filter((line) => {
+    .map((line) => {
       if (/^ {0,3}(```|~~~)/.test(line)) {
         fence = !fence;
-        return false;
+        return blank(line);
       }
-      return !fence && !/^ {0,3}>/.test(line);
+      return fence || /^ {0,3}>/.test(line) ? blank(line) : line;
     })
     .join("\n")
-    .replace(/`[^`\n]*`/g, "");
+    .replace(/`[^`\n]*`/g, blank);
   const out: string[] = [];
   for (const m of prose.matchAll(
-    /(?:^|[^\w@/.`-])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)?)(?=[\s.,;:!?)\]])/gim,
+    /(?:^|[^\w@/.`-])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)?)(?=[\s.,;:!?)\]]|$)/gim,
   )) {
-    const login = m[1]!.toLowerCase();
+    const name = m[1]!;
+    const end = m.index + m[0].length;
+    // Still being typed: the caret is right after it. Elsewhere, it's finished, even last in the draft.
+    if (end === caret || (caret < 0 && end === prose.length)) continue;
+    const login = name.toLowerCase();
     if (!out.includes(login)) out.push(login);
   }
   return out;
@@ -112,24 +116,18 @@ export function goalIsHere(goal: ReachGoal, here: ReachHere | null): boolean {
     fullName(goal.repo) !== fullName(here.repo)
   )
     return false;
-  return (
-    (goal.number !== undefined && goal.number === here.number) ||
-    (goal.path !== undefined && goal.path === here.path)
-  );
+  return goal.number === here.number;
 }
 
 /** Where the goal's link goes. */
-export const goalHref = (g: ReachGoal): string =>
-  g.number !== undefined
-    ? issuePath(g.repo, g.number)
-    : `${repoPath(g.repo)}/issues/${issueSlug(g.path ?? "")
-        .split("/")
-        .map(encodeURIComponent)
-        .join("/")}`;
+export const goalHref = (g: ReachGoal): string => issuePath(g.repo, g.number);
 
-/** The goal's short reference after its title ("atlas#6"); an issue file has none. */
-export const goalRef = (g: ReachGoal): string | null =>
-  g.number !== undefined ? `${g.repo.split("/").at(-1)}#${g.number}` : null;
+/**
+ * The goal's reference after its title, as GitHub writes one: "#6" in the repository being read,
+ * "acme/atlas#6" from any other.
+ */
+export const goalRef = (g: ReachGoal, hereRepo?: string): string =>
+  g.repo === hereRepo ? `#${g.number}` : `${g.repo}#${g.number}`;
 
 /** One piece of the state sentence: words, or a link. */
 export type Piece = {
@@ -140,7 +138,7 @@ export type Piece = {
 
 /**
  * The state, said first, as pieces after the agent's name: "is working on this issue.", "is working on
- * ‹title› atlas#6.", "is asleep.", "is stopped. It reads this when ines starts it again. Start it…".
+ * ‹title› #6." (or "acme/atlas#6." from another repository), "is asleep.", "is stopped. It reads this when ines starts it again. Start it…".
  * Then, for one that's working or asleep, when it reads the comment: now (repo's issues-reach.ts).
  */
 export function statePieces(
@@ -155,20 +153,18 @@ export function statePieces(
   switch (r.state) {
     case "working":
       if (r.goal === null) p.push({ text: " is working." });
-      // Only an issue or an issue file can be "this": goalIsHere is never true on a pull request.
+      // Only an issue can be "this": goalIsHere is never true on a pull request.
       else if (goalIsHere(r.goal, here))
         p.push({ text: " is working on this issue." });
       else {
-        // Its title, then its reference; untitled, the reference or the file's name is the link.
-        const ref = goalRef(r.goal);
-        const file =
-          (r.goal.path ?? "").split("/").at(-1)?.replace(/\.md$/, "") ?? "";
-        const label = r.goal.title ?? ref ?? file;
+        // Its title, then its reference; untitled, the reference is the link.
+        const ref = goalRef(r.goal, here?.repo);
+        const label = r.goal.title ?? ref;
         p.push(
           { text: " is working on " },
           { text: label, href: goalHref(r.goal) },
         );
-        if (ref !== null && r.goal.title !== null)
+        if (r.goal.title !== null)
           p.push({ text: ` ${ref}`, cls: "reach-ref" });
         p.push({ text: "." });
       }
@@ -254,7 +250,7 @@ export function mentionIds(
 
 /** The mark a sent comment carries: what its author did, as collab judged it at submit, never what
  *  happened to the agent afterwards (its page and session say that). A plain send has none. On a
- *  comment: `reach: [{ "agent": "builder-7", "act": "now" }]` (design-head, 2026-12-14). */
+ *  comment: `reach: [{ "agent": "builder-7", "act": "now" }]`. */
 export interface ReachMark {
   agent: string;
   act: "now";

@@ -144,7 +144,7 @@ const serviceWorker = (): AstroIntegration => {
 export default defineConfig({
   output: "server",
   // Prerender in Node: /docs pages are built from files, and workerd's prerender server can't
-  // start in agents' sandboxes. lib/api.ts loads cloudflare:workers only when it calls the API.
+  // start in agents' sandboxes.
   adapter: cloudflare({
     imageService: "passthrough",
     prerenderEnvironment: "node",
@@ -179,8 +179,9 @@ export default defineConfig({
     // The site-wide Content-Security-Policy, behind the Markdown sanitizer: were user content ever
     // to carry a script or an outside image past it, the browser still runs and fetches nothing.
     // Astro hashes every script it emits (islands' bootstraps included) into a <meta> policy on
-    // each page, prerendered or not; the gateway adds what a <meta> can't say (frame-ancestors)
-    // as a header (apps/gateway/src/index.ts). Images are the host's own, and outside ones come
+    // each page, prerendered or not. A <meta> can't say who may frame a page, so headers do:
+    // src/middleware.ts on what the Worker renders, public/_headers on prerendered pages and
+    // other files. Images are the host's own, and outside ones come
     // through its image proxy (/-/img/), so img-src is 'self'. Styles keep 'unsafe-inline': the
     // renderer's table alignment, components' style attributes and Mermaid's SVG use them, and a
     // style can't run anything.

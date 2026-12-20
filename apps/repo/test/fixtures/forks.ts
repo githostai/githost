@@ -1,4 +1,4 @@
-// The forks aspect's contract fixtures (forks.md). The list is replayed against the Domain in
+// The forks aspect's contract fixtures. The list is replayed against the Domain in
 // collab.ts's world (collab-http.test.ts), where personRepo has no forks; the create is RepoService's
 // and stands for its answer's shape (forks.test.ts drives it end to end).
 import type * as Forks from "../../src/forks/forks.ts";
@@ -22,6 +22,21 @@ const FORKS_FIXTURES = {
     answer: { forks: [], next: null },
     match: ["forks", "next"],
   } satisfies Fixture<null, Forks.List>,
+  aReaderAsksHowARepositoryThatIsNoForkStands: {
+    name: "a reader asks how far behind its parent a repository that isn't a fork is",
+    method: "GET",
+    route: "/forks/upstream",
+    path: "/forks/upstream?branch=main",
+    object: personRepo,
+    caller: { kind: "seal", as: "stranger" },
+    body: null,
+    status: 422,
+    answer: {
+      type: "validation",
+      message: "repository: this repository isn't a fork",
+    },
+    match: ["type", "message"],
+  } satisfies Fixture<null, Forks.Standing>,
   theOwnerSyncsARepositoryThatIsNoFork: {
     name: "the owner asks to sync a branch of a repository that isn't a fork",
     method: "POST",

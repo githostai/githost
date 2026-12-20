@@ -45,7 +45,6 @@ type Row = {
   readonly repoId: number | null;
   readonly repo: string | null;
   readonly number: number | null;
-  readonly path: string | null;
   readonly at: number;
 };
 
@@ -81,19 +80,19 @@ function fromRow(ownerId: number, r: Row): Listing.Row {
     retiredAt: r.retiredAt,
     run: { state: "none", since: null, session: null },
     goal: null,
+    held: null,
     stop: null,
     incident: null,
     spend: null,
     choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
+    machine: null,
     status: {
       id: r.statusId,
       text: r.text,
       issue:
-        r.repo === null || r.repoId === null
+        r.repo === null || r.repoId === null || r.number === null
           ? null
-          : r.number !== null
-            ? { repo: r.repo, repoId: r.repoId, number: r.number }
-            : { repo: r.repo, repoId: r.repoId, path: r.path ?? "" },
+          : { repo: r.repo, repoId: r.repoId, number: r.number },
       at: r.at,
     },
     changedAt: r.retiredAt,
@@ -113,7 +112,7 @@ function page(
     .exec<Row>(
       "SELECT r.account_id AS accountId, a.login, a.name, a.chain, a.retired_at AS retiredAt, " +
         "a.revoked_at AS revokedAt, s.seq AS statusId, s.text, s.issue_repo_id AS repoId, " +
-        "s.issue_repo AS repo, s.issue_number AS number, s.issue_path AS path, r.said_at AS at " +
+        "s.issue_repo AS repo, s.issue_number AS number, r.said_at AS at " +
         "FROM agent_retired r INDEXED BY agent_retired_said " +
         "CROSS JOIN accounts a ON a.account_id = r.account_id " +
         "CROSS JOIN status s ON s.seq = r.status_id " +

@@ -206,13 +206,7 @@ function parseReceiveStart(body: unknown): ReceiveStart {
     commands: commands(body.commands),
     atomic: bool(body.atomic, "atomic"),
     declared: body.declared === null ? null : size(body.declared, "declared"),
-    // Absent from an older RepoService: none given.
-    hooksOption:
-      body.hooksOption === undefined
-        ? null
-        : nullableStr(body.hooksOption, "hooksOption"),
-    // From a RepoService before the stage route only (git.ts ReceiveStart.staged).
-    staged: body.staged === undefined ? false : bool(body.staged, "staged"),
+    hooksOption: nullableStr(body.hooksOption, "hooksOption"),
   };
 }
 
@@ -226,6 +220,9 @@ function tips(v: unknown): TipInfo[] {
     oid: str(t.oid, at + ".oid"),
     kind: str(t.kind, at + ".kind"),
     peeled: nullableStr(t.peeled, at + ".peeled"),
+    ...(t.workflows === undefined
+      ? {}
+      : { workflows: bool(t.workflows, at + ".workflows") }),
     ...(t.subject === undefined
       ? {}
       : { subject: str(t.subject, at + ".subject") }),
@@ -369,6 +366,7 @@ function tokensOf(v: unknown): readonly TokensFound[] {
         ? {}
         : { commit: str(f.commit, at + ".commit") }),
       ...(f.path === undefined ? {} : { path: str(f.path, at + ".path") }),
+      ...(f.line === undefined ? {} : { line: size(f.line, at + ".line") }),
     };
   });
 }
@@ -388,6 +386,14 @@ function carriedBy(v: unknown, commits: unknown): readonly number[] | null {
   return v as number[];
 }
 
+/** `POST /git/still-reads`'s body: whom the clone reads for, as its plan said. */
+function parseReader(body: unknown): Acts.Def {
+  return (
+    Acts.parse(Reflect.get(Object(body), "reader")) ??
+    contract("reader must be the plan's, as it came")
+  );
+}
+
 function parseReceiveCommit(body: unknown): ReceiveCommit {
   if (!isRecord(body)) return contract("Body must be an object");
   return {
@@ -403,18 +409,15 @@ function parseReceiveCommit(body: unknown): ReceiveCommit {
       Acts.parseWhole(body.act) ?? contract("act must be start's, as it came"),
     outcome: outcome(body.outcome),
     hooks: parseVerdict(body.hooks),
-    // Absent from an older RepoService: no session named.
-    session:
-      body.session === undefined ? null : nullableStr(body.session, "session"),
+    session: nullableStr(body.session, "session"),
     propose: proposeOptions(body.propose),
-    // Absent from an older RepoService: the engine stored the pack, as it did then.
-    staged: body.staged === undefined ? false : bool(body.staged, "staged"),
+    repoPath: nullableStr(body.repoPath, "repoPath"),
+    staged: bool(body.staged, "staged"),
   };
 }
 
-/** `propose`: the push's refs/for options; absent from an older RepoService, none given. */
+/** `propose`: the push's refs/for options. */
 function proposeOptions(v: unknown): ProposeOptions {
-  if (v === undefined) return { title: null, description: null, topic: null };
   if (!isRecord(v)) return contract("propose must be an object");
   return {
     title: nullableStr(v.title, "propose.title"),
@@ -426,6 +429,7 @@ function proposeOptions(v: unknown): ProposeOptions {
 export {
   isRecord,
   outcome as parseOutcome,
+  parseReader,
   parseFetchHead,
   parseReceiveCommit,
   parseReceiveHead,

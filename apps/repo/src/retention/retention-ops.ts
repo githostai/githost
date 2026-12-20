@@ -11,8 +11,8 @@
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as CiSql from "../ci/ci-sql.ts";
-import * as Notify from "../notify/notify.ts";
-import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as EventsWindow from "../events/events-window.ts";
+import * as SiteAdmins from "../notify/site-admins.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RetentionSql from "./retention-sql.ts";
 
@@ -45,15 +45,35 @@ function written(context: Arming, now: number): void {
   if (due === undefined || due < now - DAY_MS) arm(context, now + DAY_MS);
 }
 
-/** `retention/step`: clear the mark, delete a page of each table, and queue the next. Then the warning. */
+/**
+ * `retention/step`: clear the mark, delete a page of each table and move a page of the event log past
+ * its window to R2, and queue the next for the soonest any of them is due. Then the warning.
+ */
 async function step(context: Repo.Context, now: number): Promise<void> {
   const { sql } = context;
+  let next: number | undefined;
+  const soonest = (at: number | undefined): void => {
+    if (at !== undefined) next = next === undefined ? at : Math.min(next, at);
+  };
   context.storage.transactionSync(() => {
     RetentionSql.setDue(sql, undefined);
     const annotations = CiSql.pruneAnnotations(sql, now, PRUNE_PAGE);
-    if (annotations > 0) arm(context, now);
-    else if (CiSql.anyAnnotations(sql)) arm(context, now + DAY_MS);
+    if (annotations > 0) soonest(now);
+    else if (CiSql.anyAnnotations(sql)) soonest(now + DAY_MS);
   });
+  // A failed segment write leaves the rows where they are, for tomorrow's step.
+  soonest(
+    await EventsWindow.moveExpired(context, now).catch((error: unknown) => {
+      console.error(
+        "retention: the event log's segment wasn't written:",
+        error,
+      );
+      return now + DAY_MS;
+    }),
+  );
+  // At most one step a day for what isn't due at once (rule 5): the next expiry, or a day.
+  if (next !== undefined)
+    arm(context, next <= now ? now : Math.max(next, now + 60_000));
   await warn(context, now, WARN_EVERY);
 }
 
@@ -84,7 +104,7 @@ async function warn(
   console.warn(
     `retention: r${String(repo.repoId)}'s database holds ${gb(bytes)} GB of the ${gb(CAP)} GB an object can; rows at most: ${largest}`,
   );
-  let who: Awaited<ReturnType<Repo.Ports["directory"]["siteAdmins"]>>;
+  let who: SiteAdmins.SiteAdmins;
   try {
     who = await context.ports.directory.siteAdmins(repo.ownerId);
   } catch (error) {
@@ -93,37 +113,22 @@ async function warn(
   }
   context.storage.transactionSync(() => {
     RetentionSql.setWarned(sql, level);
-    const name = `${who.owner ?? "r" + String(repo.repoId)}/${repo.name}`;
-    const outbox = ReplicationOps.inboxOutbox(context, repo, now);
-    for (const id of who.ids)
-      outbox.put(Notify.inboxDest(id), {
-        type: "inbox/delivery",
-        at: now,
-        delivery: {
-          event: `database-size:${String(repo.repoId)}:${String(level)}:${String(now)}`,
-          repo: null,
-          subject: {
-            type: "AccountNotice",
-            title: `${name}'s database holds ${gb(bytes)} GB. At ${gb(CAP)} GB nothing more can be written to the repository.`,
-            url:
-              who.owner === null
-                ? "/"
-                : "/" +
-                  encodeURIComponent(who.owner) +
-                  "/" +
-                  encodeURIComponent(repo.name),
-          },
-          reason: "account",
-          involved: null,
-          actor: null,
-          retiredMentionId: null,
-          watch: null,
-          state: null,
-          look: false,
-          admin: false,
-          at: now,
-        },
-      });
+    SiteAdmins.tell(
+      context,
+      who,
+      {
+        event: `database-size:${String(repo.repoId)}:${String(level)}:${String(now)}`,
+        title: `${SiteAdmins.nameFor(repo, who)}'s database holds ${gb(bytes)} GB. At ${gb(CAP)} GB nothing more can be written to the repository.`,
+        url:
+          who.owner === null
+            ? "/"
+            : "/" +
+              encodeURIComponent(who.owner) +
+              "/" +
+              encodeURIComponent(repo.name),
+      },
+      now,
+    );
   });
 }
 

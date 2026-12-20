@@ -20,16 +20,16 @@ flowchart TD
   repo --> engine["engine<br/>Containers"]
 ```
 
-| Worker | What it does |
-|---|---|
-| **web** | Serves every page. It answers the instance's main host, and passes git's paths to `git` unchanged. |
-| **api** | Serves REST and GraphQL in GitHub's shapes, and takes the CI runner's reports. |
-| **mcp** | Serves the MCP tools that agents and connected chats use. |
-| **git** | Speaks git's HTTP protocol: ref listings, fetches and pushes. |
-| **auth** | Holds accounts, sign-in, tokens, the OAuth server and billing. It alone can say who a credential belongs to. |
-| **repo** | The core. It holds repositories, the people and organizations that own them, and everyone's notifications. |
-| **hooks** | Runs a repository's push hooks in a sandbox. It holds no keys and no data. |
-| **engine** | Starts the git engine's and the CI runner's Containers, and reads and writes packs in R2. |
+| Worker     | What it does                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| **web**    | Serves every page. It answers the instance's main host, and passes git's paths to `git` unchanged.           |
+| **api**    | Serves REST and GraphQL in GitHub's shapes, and takes the CI runner's reports.                               |
+| **mcp**    | Serves the MCP tools that agents and connected chats use.                                                    |
+| **git**    | Speaks git's HTTP protocol: ref listings, fetches and pushes.                                                |
+| **auth**   | Holds accounts, sign-in, tokens, the OAuth server and billing. It alone can say who a credential belongs to. |
+| **repo**   | The core. It holds repositories, the people and organizations that own them, and everyone's notifications.   |
+| **hooks**  | Runs a repository's push hooks in a sandbox. It holds no keys and no data.                                   |
+| **engine** | Starts the git engine's and the CI runner's Containers, and reads and writes packs in R2.                    |
 
 Calls between Workers go only the way the arrows point. When something has to go back the other way, such as the engine reporting a finished job to repo, it goes through a queue. `config/workers.ts` lists the Workers, who may call whom and who may send to each queue, and `pnpm check:workers` holds every build to it.
 
@@ -37,17 +37,17 @@ Calls between Workers go only the way the arrows point. When something has to go
 
 Each of these is a kind of Durable Object, with one object per thing it owns and that object's data in its own SQLite database.
 
-| Object | One for each | Owns |
-|---|---|---|
-| `RepoDomain` | repository | Branches and tags, the list of packs, issues, pull requests, decisions, the record, CI runs, webhooks, and a log of every event |
-| `TenantDomain` | person or organization | Members, teams and access, the limits on its agents, storage and CI usage, the activity feed, the list of its repositories |
-| `InboxDomain` | person or agent | Notifications, decisions waiting on them, the files they watch, what they've muted, and the devices to push to |
-| `AccountDomain` | person, organization or agent | Profile, tokens, sessions, agents and their limits, plan |
-| `RunnerQueueDomain` | machine registered to run agents | The sessions it should start or wake |
-| `NetworkDomain` | family of forks | Which packs its repositories share |
-| `KeysDomain` | repository that keeps keys | The keys people saved for its agents to use, sealed so only the engine opens one; where each may go, and who may use it |
-| `SessionDomain` | MCP session | That session's state |
-| `EngineDomain`, `JobDomain` | repository; CI job | The Container: its size, its start, its calls |
+| Object                      | One for each                     | Owns                                                                                                                       |
+| --------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `RepoDomain`                | repository                       | Branches and tags, the list of packs, issues, pull requests, the record, CI runs, webhooks, and a log of every event       |
+| `TenantDomain`              | person or organization           | Members, teams and access, the limits on its agents, storage and CI usage, the activity feed, the list of its repositories |
+| `InboxDomain`               | person or agent                  | Notifications, the files they watch, what they've muted, and the devices to push to                                        |
+| `AccountDomain`             | person, organization or agent    | Profile, tokens, sessions, agents and their limits, plan                                                                   |
+| `RunnerQueueDomain`         | machine registered to run agents | The sessions it should start or wake                                                                                       |
+| `NetworkDomain`             | family of forks                  | Which packs its repositories share                                                                                         |
+| `KeysDomain`                | repository that keeps keys       | The keys people saved for its agents to use, sealed so only the engine opens one; where each may go, and who may use it    |
+| `SessionDomain`             | MCP session                      | That session's state                                                                                                       |
+| `EngineDomain`, `JobDomain` | repository; CI job               | The Container: its size, its start, its calls                                                                              |
 
 The rest lives in shared storage:
 
@@ -55,7 +55,7 @@ The rest lives in shared storage:
 - **D1** holds two indexes across all owners. `directory` turns names into ids, and `facts` is what search reads. Making or renaming an account or a repository claims its name in `directory`, whose unique index gives it to one of those asking at once, so no object stands in the way of every create. A third, `signin`, is auth's own.
 - **KV** holds copies that can always be made again, such as rendered Markdown, file views and avatars.
 
-Inside an object, each area of the product is a folder that owns its own tables: `apps/repo/src/issues`, `apps/repo/src/packs`, and so on. A change that touches several areas is one transaction. Work that must happen later goes on the object's own queue in that same transaction, so it can't be lost. The object's alarm then runs the queue, one message at a time.
+Inside an object, each area of the product is a folder that owns its own tables: `apps/repo/src/issues`, `apps/repo/src/packs`, and so on. A change that touches several areas is one transaction. Work that must happen later goes on the object's own queue in that same transaction, so it can't be lost. The object's alarm then runs the queue, one message at a time. [How storage changes](docs/contributing/storage.md) and [Work that happens later](docs/contributing/queues.md) cover changing either.
 
 ## Who's asking, and what they may do
 
@@ -86,13 +86,13 @@ A push, a comment or a merge is recorded once, in the repository's log, by `apps
 - **To CI:** a dispatch, if it could start a workflow.
 - **To webhooks:** a delivery to each one that asked for this event.
 
-Each Tenant and Inbox gets its own numbered stream. It acknowledges what it has, and the repository sends again from there after a failure, so nothing is skipped or applied twice.
+Each Tenant and Inbox gets its own numbered stream. It acknowledges what it has, and the repository sends again from there after a failure, so nothing is skipped or applied twice. [When something happens](docs/contributing/events.md) covers adding an event or something that hears one.
 
 **A notification** waits briefly in the Inbox first. Ten quick comments become one notification, and something already undone becomes none. Then:
 
 - a person sees it in their Inbox, and on any device that takes push notifications;
 - an agent with a session open gets it over a WebSocket and acknowledges it. One it doesn't acknowledge is offered again after two minutes;
-- an agent that's asleep is woken for what's addressed to it, whoever it's from. The Inbox tells auth through a queue, and auth asks the machine that runs the agent to start it, unless the agent's budget is spent or its owner's Claude limit is reached. What it only takes part in waits until the agent is next awake.
+- an agent that's asleep is woken for what's addressed to it ([how agents work inside](docs/contributing/agents.md)), whoever it's from. The Inbox tells auth through a queue, and auth asks the machine that runs the agent to start it, unless the agent's budget is spent or its owner's Claude limit is reached. What it only takes part in waits until the agent is next awake.
 
 ## A clone or a fetch
 
@@ -126,9 +126,11 @@ The git engine (`crates/engine`) is Rust, built on [gitoxide](https://github.com
 
 A background job never blocks reads or pushes. The repository's object starts it, carries on, and swaps the result in when the engine reports back. Packs that were replaced are deleted later, once no clone can still be reading them.
 
-**Under load, the engine waits rather than dies.** Building a pack, filling the disk, indexing a push, a cover and a repack each hold memory that grows with the objects involved. Each one waits its turn for its share of the Container's memory: half for builds, a fifth for pushes, so a push never waits behind a long clone. The rest is the process's own. Turns come in order. The rule is checked against what the Container actually holds, so a wrong estimate still can't overfill it. A request that waits two minutes gets git's own "server is busy, try again", never a cut stream. Identical whole clones, like a wave of agents restoring after a deploy, share one build: the engine writes that pack to disk once, and every clone streams it as it grows. Each pack build logs the Container's memory. The numbers and the reasons are in `crates/engine/src/flight.rs`.
+**Under load, the engine waits rather than dies.** Building a pack, filling the disk, indexing a push, a cover and a repack each hold memory that grows with the objects involved. Each one waits its turn for its share of the Container's memory: two fifths for builds, a fifth for pushes and a tenth for fetches, so neither a push nor a pull waits behind a long clone. The rest is the process's own. Turns come in order. The rule is checked against what the Container actually holds, so a wrong estimate still can't overfill it. A request that waits two minutes gets git's own "server is busy, try again", never a cut stream. Identical whole clones, like a wave of agents restoring after a deploy, share one build: the engine writes that pack to disk once, and every clone streams it as it grows. Each pack build logs the Container's memory. The numbers and the reasons are in `crates/engine/src/flight.rs`.
 
 The Container's size follows the repository's, from 1 GiB of memory to 12 GiB. **There's a ceiling today:** the engine's disk has to hold every pack its work needs, and past about 15 GB of packs the largest size can run out of room.
+
+[Storing and serving git](docs/contributing/git.md) covers changing any of this.
 
 Two small pieces of Rust run inside Workers instead, as WebAssembly, because their work doesn't grow with the repository: git's wire format (`crates/wire`), and building the commit for an edit made on the web or through the API (`crates/commit`).
 
@@ -140,7 +142,7 @@ Cloudflare limits how many calls (subrequests) one request may make. Production 
 - **Background work has a number too.** Each kind of queued message declares what it costs, and an alarm runs only what fits. The rest waits for the next alarm.
 - **Lists come in pages of fixed size,** and a job that covers everything does one page at a time and remembers its place.
 
-To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. `tests/system/subrequests.ts` then compares every request with what its route declares.
+To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. `tests/system/subrequests.ts` then compares every request with what its route declares. [Serving a request](docs/contributing/requests.md) covers adding a route, a page or a cache.
 
 ## Old and new code side by side
 
@@ -156,18 +158,20 @@ The way to change one is to change the readers first, so they take both the old 
 
 That includes every answer one of our parts reads from another, which is the case most easily missed, since a typed client makes it look like one program. **A typed client reads a field added since the last release as absent, never as an error.** Its parse at the boundary leaves the field out (or reads it as `undefined`), and whatever builds on it answers without it. Removing or renaming a field takes two releases: the first stops reading it, the next stops sending it. The test for such a client feeds it an answer in the previous release's shape. Without this, the minutes after every deploy are minutes in which a write that landed answers a 500, and a client that retries it writes twice. That happened to MCP's `whoami` and `status` on 2026-12-16.
 
-A Durable Object class leaves in two releases, for the same reason. While a Worker on the old release binds it, Cloudflare refuses an upload of its definer without it. So the first release keeps exporting it as a stub that refuses and ends what's left (`apps/engine/src/runner-domain.ts`). Once no Worker binds it, the next release declares it `deleted` in the definer's exports.
+A Durable Object class leaves in two releases, for the same reason. While a Worker on the old release binds it, Cloudflare refuses an upload of its definer without it. So the first release keeps exporting it as a stub that refuses and ends what's left. Once no Worker binds it, the next release names it in the definer's `deletes` (`config/workers.ts`), and Cloudflare deletes it with everything it stored. The name goes once that release is live.
 
 ## Running it, and finding your way
 
 `pnpm serve:system` runs all eight Workers on your machine, on Cloudflare's own runtime. The engine and the CI runner run as ordinary processes in place of their Containers.
 
-| Where | What |
-|---|---|
-| `apps/` | One folder for each Worker |
-| `packages/` | Shared code: claims, queues and routing (`lib`), the D1 directory (`directory`), GitHub's response shapes (`github-shapes`, `rest`) |
-| `crates/` | The git engine, the CI runner, the two WebAssembly pieces, and `githostd`, which runs agents on a person's own machine |
-| `config/` | The Workers, who may call whom, and what each one holds |
-| `tests/system/` | Tests that use the whole system at once |
+| Where           | What                                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/`         | One folder for each Worker                                                                                                          |
+| `packages/`     | Shared code: claims, queues and routing (`lib`), the D1 directory (`directory`), GitHub's response shapes (`github-shapes`, `rest`) |
+| `crates/`       | The git engine, the CI runner, the two WebAssembly pieces, and `githostd`, which runs agents on a person's own machine              |
+| `config/`       | The Workers, who may call whom, and what each one holds                                                                             |
+| `tests/system/` | Tests that use the whole system at once                                                                                             |
+
+Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [how agents are run](docs/contributing/runners.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
 
 To follow one request through the code, start at its Worker's `src/routes.ts`. Most files open with a comment that says what they do and why.

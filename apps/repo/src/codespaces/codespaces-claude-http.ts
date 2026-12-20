@@ -61,24 +61,6 @@ function holdOf(b: Record<string, unknown>): CodespacesClaude.LoginHold {
   };
 }
 
-function carryOf(b: Record<string, unknown>): CodespacesClaude.LoginCarry {
-  const holder = b["holder"];
-  return {
-    box: boxOf(b["box"], "box"),
-    expiresAt: timeOf(b["expiresAt"], "expiresAt"),
-    generation: idOf(b["generation"], "generation"),
-    by: idOf(b["by"], "by"),
-    holder:
-      holder === null || holder === undefined
-        ? null
-        : {
-            boot: bootOf(Reflect.get(Object(holder), "boot")),
-            agentId: idOf(Reflect.get(Object(holder), "agentId"), "agentId"),
-            until: timeOf(Reflect.get(Object(holder), "until"), "until"),
-          },
-  };
-}
-
 async function answer(
   context: CodespacesClaudeOps.Context,
   request: Request,
@@ -95,9 +77,23 @@ async function answer(
       type: "forbidden",
       message: "This claim isn't for these secrets",
     });
+  // auth asks whether there's a credential and who holds the login; everything that answers a box is api's alone.
+  const auths =
+    route.path === "/codespaces/claude/kept" ||
+    route.path === "/codespaces/claude/login/holder";
+  if (opened.iss !== (auths ? "auth" : "api"))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "This claim isn't for these secrets",
+    });
   const now = Date.now();
   const b = await readObject(request);
   switch (route.path) {
+    case "/codespaces/claude/kept":
+      return json(
+        CodespacesClaudeOps.kept(context, idOf(b["agentId"], "agentId")),
+      );
     case "/codespaces/claude/runtime":
       // None named, as while a deploy has replaced this Worker and not yet its callers: only a credential
       // that's for all the person's agents, so no running agent's call fails and none gets one it isn't for.
@@ -107,6 +103,8 @@ async function answer(
           b["agentId"] === undefined ? 0 : idOf(b["agentId"], "agentId"),
         ),
       );
+    case "/codespaces/claude/login/holder":
+      return json(CodespacesClaudeOps.holder(context, now));
     case "/codespaces/claude/login/ask":
       return json(
         CodespacesClaudeOps.ask(
@@ -131,8 +129,6 @@ async function answer(
         now,
       );
       return new Response(null, { status: 204 });
-    case "/codespaces/claude/login/carry":
-      return json(CodespacesClaudeOps.carry(context, carryOf(b), now));
     default:
       throw new HttpError({
         status: 404,

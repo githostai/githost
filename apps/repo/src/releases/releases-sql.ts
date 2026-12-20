@@ -3,18 +3,23 @@
 // in one query. Every write to a release or its assets
 // bumps the release's version.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/releases/0001-releases.sql";
-import migration0002 from "../../migrations/releases/0002-latest.sql";
-import migration0003 from "../../migrations/releases/0003-parts.sql";
+import migration0003 from "../../migrations/releases/0003-tables.sql";
+import migration0004 from "../../migrations/releases/0004-roots-log.sql";
+import migration0005 from "../../migrations/releases/0005-roots-by-index.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Releases from "./releases.ts";
 import { LISTED_ASSETS } from "./releases.ts";
 
 const releasesMigrations: readonly Migration[] = [
-  { aspect: "releases", version: 1, name: "releases", sql: migration0001 },
-  { aspect: "releases", version: 2, name: "latest", sql: migration0002 },
-  { aspect: "releases", version: 3, name: "parts", sql: migration0003 },
+  { aspect: "releases", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "releases", version: 4, name: "roots-log", sql: migration0004 },
+  {
+    aspect: "releases",
+    version: 5,
+    name: "roots-by-index",
+    sql: migration0005,
+  },
 ];
 
 type ReleaseRow = {
@@ -31,6 +36,7 @@ type ReleaseRow = {
   readonly version: number;
   readonly createdAt: number;
   readonly publishedAt: number | null;
+  readonly latestAt: number | null;
 };
 
 type AssetRow = {
@@ -52,7 +58,7 @@ type AssetRow = {
 const RELEASE_COLUMNS =
   "release_id AS releaseId, repo_id AS repoId, tag, target, name, body, draft, prerelease, " +
   "author_id AS authorId, author_owner_id AS authorOwnerId, version, " +
-  "created_at AS createdAt, published_at AS publishedAt";
+  "created_at AS createdAt, published_at AS publishedAt, latest_at AS latestAt";
 
 const ASSET_COLUMNS =
   "asset_id AS assetId, repo_id AS repoId, release_id AS releaseId, name, label, " +
@@ -94,6 +100,7 @@ function fromReleaseRow(
     assets,
     createdAt: r.createdAt,
     publishedAt: r.publishedAt,
+    neverLatest: r.latestAt === -1,
   };
 }
 
@@ -114,11 +121,10 @@ function listAssetsOf(
         " FROM (SELECT asset_id, repo_id, release_id, name, label, content_type, bytes, state, " +
         "uploader_id, uploader_owner_id, downloads, created_at, updated_at, " +
         "ROW_NUMBER() OVER (PARTITION BY release_id ORDER BY asset_id) AS n " +
-        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (" +
-        releaseIds.map(() => "?").join(", ") +
-        ")) WHERE n <= ? ORDER BY release_id, asset_id",
+        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (SELECT value FROM json_each(?))" +
+        ") WHERE n <= ? ORDER BY release_id, asset_id",
       uploading ? 1 : 0,
-      ...releaseIds,
+      JSON.stringify(releaseIds),
       LISTED_ASSETS,
     )
     .toArray()
@@ -257,7 +263,7 @@ interface ReleaseInsert {
   readonly author: Repo.Actor;
   readonly createdAt: number;
   readonly publishedAt: number | null;
-  /** latest_at (0002-latest.sql). */
+  /** latest_at. */
   readonly latestAt: number | null;
 }
 
@@ -295,7 +301,7 @@ interface ReleaseUpdate {
   readonly draft?: boolean | undefined;
   readonly prerelease?: boolean | undefined;
   readonly publishedAt?: number | null | undefined;
-  /** latest_at (0002-latest.sql). */
+  /** latest_at. */
   readonly latestAt?: number | null | undefined;
 }
 
@@ -523,7 +529,7 @@ function deleteAsset(
 }
 
 /**
- * An asset's R2 multipart upload id (0003-parts.sql): null for one uploaded in a single request,
+ * An asset's R2 multipart upload id: null for one uploaded in a single request,
  * undefined when the asset is gone.
  */
 function selectUploadId(

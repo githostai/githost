@@ -45,7 +45,8 @@ async function readRepos(
       "GET",
       "/reads/repos" +
         query({
-          sort: q.sort === "updated" || q.sort === "pushed" ? q.sort : null,
+          sort: q.sort ?? null,
+          direction: q.direction ?? null,
           cursor: q.cursor,
           limit: q.limit,
           skip: skipOf(q),
@@ -155,6 +156,16 @@ async function readReadable(
   ).json<Reads.ReadableAnswer>();
 }
 
+/** `POST /reads/named` (a front's `reads`): what ≤ 100 references point to, one the reader can't see answered as a missing one. */
+async function readNamed(
+  access: Reads.Access,
+  body: Reads.NamedBody,
+): Promise<Reads.NamedAnswer> {
+  return (
+    await callReads(access, "POST", "/reads/named", body)
+  ).json<Reads.NamedAnswer>();
+}
+
 /** `POST /reads/readable/part` (repo `readable`): the readable read's child. */
 async function readReadablePart(
   access: Reads.Access,
@@ -178,6 +189,7 @@ async function readSources(
 export {
   readAssignable as assignable,
   readEvents as events,
+  readNamed as named,
   readReadable as readable,
   readReadablePart as readablePart,
   readRepos as repos,

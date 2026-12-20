@@ -25,7 +25,11 @@ const INTERNAL = {
   sqlite_sequence: "SQLite's own: the last id of each AUTOINCREMENT table",
 } as const;
 
-/** The audit log's tables (lib's audit.ts), in the Tenant and the Project alike. */
+/**
+ * The audit log's tables (lib's audit.ts), in the Tenant and the Project alike. Whoever exports
+ * `audit_log` must move its ids too: a restore writes entries of its own before the export's rows are
+ * in, and a row put in under the same id would replace one.
+ */
 const AUDIT = {
   missing: {
     audit_log:
@@ -53,11 +57,12 @@ const TENANT_TABLES: OwnerTables = {
     agent_keys:
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
+    status: "_statuses/tables/<owner>.jsonl: every status, whole",
+    agent_grants:
+      "accounts.jsonl: each agent's grant and the stop that stands on it, from its own Account, which tells this home both again as the restore makes it; the rest says what tokens and runs from before may still do, and nothing from before comes back",
   },
   missing: {
     // What people and agents said.
-    status:
-      "every status: what each agent said it was doing, in its own words. One about an issue also stands in that issue's repository (`said`), which is exported; one that names no issue is nowhere else",
     timeline_message:
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
@@ -69,14 +74,18 @@ const TENANT_TABLES: OwnerTables = {
       "invitations not yet accepted, to the organization and to its repositories: each has to be made again",
     ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
-    agent_grants:
-      "that an agent was stopped, by whom and when: its grant itself is in accounts.jsonl",
     agent_made_repos:
       "which repositories an agent made, and so may reach beyond the ones its grant names",
+    agent_all:
+      "which agents work on all of the owner's repositories, and at what role: each has to be given again",
+    withdrawals:
+      "which repositories were taken from which agents, and when, until the rows of the agents below them are deleted: a backup taken meanwhile carries those rows",
     usage_caps:
       "the number of repositories a site administrator let the account own",
     place_limits:
       "how many jobs and agents' sessions a site administrator let the account run at once",
+    machine_limit:
+      "the most a site administrator let the account's cloud machines cost a month",
   },
   leftOut: {
     ...INTERNAL,
@@ -92,6 +101,8 @@ const TENANT_TABLES: OwnerTables = {
     repo_counts: "derived: how many repositories there are",
     archived_backfill: "work in flight: a backfill's place",
     accounts: "a copy of the directory's: made again with the accounts",
+    account_chain_since:
+      "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
     logins: "a copy of the directory's logins for its members",
     member_logins_state: "when those are next read again",
     reviews:
@@ -102,12 +113,24 @@ const TENANT_TABLES: OwnerTables = {
     reviews_fts_data: "FTS5's own table for reviews_fts",
     reviews_fts_docsize: "FTS5's own table for reviews_fts",
     reviews_fts_idx: "FTS5's own table for reviews_fts",
+    wiki_text:
+      "derived: each repository's wiki pages, as its stream says: told again by the restored ones",
+    wiki_text_fts: "derived: the search over wiki_text",
+    wiki_text_fts_config: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_content: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_data: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_docsize: "FTS5's own table for wiki_text_fts",
+    wiki_text_fts_idx: "FTS5's own table for wiki_text_fts",
     review_verdicts: "derived, with reviews",
     review_people: "derived, with reviews",
     review_labels: "derived, with reviews",
     review_queue: "derived, with reviews",
     repo_labels: "derived, with reviews",
     facts_out: "facts in flight to the directory",
+    refused_replay:
+      "which code this object last woke with, and a replay's place: the target's starts its own",
+    owners_told:
+      "whether the directory has this organization's owners: the target's starts untold and tells it",
     facts_state: "how far those are sent",
     agent_listing: "derived: what each agent's account and its statuses say",
     agent_listing_fill: "work in flight: the listing's backfill",
@@ -129,6 +152,8 @@ const TENANT_TABLES: OwnerTables = {
     feed_events:
       "derived: the recent events of its repositories, whose own logs (repo_events) are exported; pruned with age",
     feed_window: "where that feed starts now",
+    mention_asked:
+      "derived from that feed: whom an agent mentioned and hasn't heard from, for a day at most",
     feed_replaced:
       "where each ref's history was last taken back, in that feed's own numbering",
     retention_state: "when the next pruning is due",
@@ -156,37 +181,59 @@ const TENANT_TABLES: OwnerTables = {
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
     ci_charges: "which CI charges are counted: with usage_periods",
+    machine_months: "what its cloud machines cost each month on the source",
+    machine_spend: "the same for each agent",
+    machines: "which cloud machines are running now",
+    machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
-    agent_spend:
-      "what each agent spent here, told by its account: the source's, and shown only to whoever may read that agent's budget",
-    agent_spend_total: "derived, with agent_spend",
+    agent_spend_total:
+      "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },
 };
 
-/** The Project's (projects-domain.ts): one object for each Project. */
+/**
+ * The Project's (projects-domain.ts): one object for each Project. Its own export holds them
+ * (projects/projects-export.ts, whose EXPORTED names the same tables with their id columns).
+ */
 const PROJECT_TABLES: OwnerTables = {
-  carried: {},
-  missing: {
+  carried: {
     project:
-      "the Project: its title, description, README, who sees it, and its base role",
+      "the Project: its title, description, README and base role. It comes back private",
     fields: "its fields",
     field_options: "the options of its single-select fields",
     field_iterations: "the iterations of its iteration fields",
     items:
       "its items: which issues and pulls it holds, in what order, and its drafts, whose title and text are nowhere else",
     item_values: "each item's value of each field",
+    item_states:
+      "each item's history as its burn-up counts it: when it was added, and each time it opened or closed",
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",
     workflows: "its workflows: which are on, and what each sets",
-    ...AUDIT.missing,
+    charts: "its insights charts: what each counts, by what, and its filter",
+    status_updates:
+      "its status updates: where it stood, by whom, with what dates and words",
+    auto_adds:
+      "its auto-adds: which repositories' new issues and pulls it takes, by what filter, and who set each up. One for a repository that didn't come back is left out",
+    auto_archive: "its auto-archive: whether it's on, and its filter",
+    auto_archive_kept:
+      "the items somebody restored that auto-archive leaves alone until its filter stops matching them",
   },
+  missing: AUDIT.missing,
   leftOut: {
     ...INTERNAL,
     ...AUDIT.leftOut,
+    open_values:
+      "each open item's column in each field, made again from its items and values",
+    open_value_counts: "how many open items each column holds, made again",
+    open_fields: "how far the making of open_values is",
     audit_send: "how the sending of audit entries to other Tenants is going",
+    exports: "the export's own: the one open",
+    export_pins: "the export's own, for a repository's packs",
+    export_people: "the export's own: who its rows name",
   },
 };
 

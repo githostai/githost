@@ -1,11 +1,11 @@
 // What agents spent on a repository's issues, worked out from the Repo's rows and the owners'
 // answers (program #389): which owners to ask, and which rows may be counted. Pure, so the rule
-// rev-auth checks (a row counts only when its own owner named its agent) is tested without a Worker.
+// (a row counts only when its own owner named its agent) is tested without a Worker.
 // The reads are ./issue-spend.ts.
 
 import type * as Spend from "@githost/repo/spend";
 
-/** The most owners asked: a repository's own organization, and one more (product-head). */
+/** The most owners asked: a repository's own organization, and one more. */
 export const MAX_OWNERS = 2;
 /** The most agents asked of one owner: auth's bound (Budget.MAX_READERS). */
 export const MAX_PER_OWNER = 100;
@@ -36,9 +36,8 @@ export interface SpentHere {
   readonly withheld: boolean;
 }
 
-/** An issue's key, as the Repo keeps it: "#12", or ":path" for an issue file without a number. */
-export const keyOf = (issue: Spend.Issue): string =>
-  "number" in issue ? "#" + String(issue.number) : ":" + issue.path;
+/** An issue's key, as the Repo keeps it: "#12". */
+export const keyOf = (issue: Spend.Issue): string => "#" + String(issue.number);
 
 /**
  * Which rows may be counted, from the rows and each asked owner's answer: a row counts only when its
@@ -132,7 +131,7 @@ export function askOf(
   );
 }
 
-/** Dollars and cents, always (design-head): "$12.40", rounded down so it never claims more. */
+/** Dollars and cents, always: "$12.40", rounded down so it never claims more. */
 export function dollars(microUsd: number): string {
   const cents = Math.floor(Math.max(0, microUsd) / 10_000);
   return (

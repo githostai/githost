@@ -1,5 +1,5 @@
-// The code that runs inside the Dynamic Worker beside register.ts (program project/hooks
-// notebooks/design.md, "Middleware"). It is shipped as source: `sandboxRuntime.toString()`, so the
+// The code that runs inside the Dynamic Worker beside register.ts
+// (docs/contributing/mods.md, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
 // function must be self-contained: no imports, nothing from outside its body (types are erased).
 // It never throws across the call: every hook's throw is caught here and returned as a run.
 import {
@@ -22,6 +22,7 @@ import {
 /** What register.ts exports, as the runtime reads it. */
 export interface ProgramModule {
   register?: unknown;
+  permissions?: unknown;
 }
 
 export interface Runtime {
@@ -337,7 +338,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
   const done = (v: unknown): void => {
     if (typeof v === "object" && v !== null && "refuse" in v)
       throw new Error(
-        'too late to refuse: this has already happened. Use on("pre-receive", …) to refuse a push before it lands',
+        'too late to refuse: this has already happened. Use on("pre-receive", …) to refuse a push before it goes in',
       );
   };
 
@@ -524,6 +525,9 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             ...(e.start === null ? {} : { start: e.start }),
             ...(e.schedule === null ? {} : { schedule: e.schedule }),
           })),
+          ...(mod.permissions === undefined
+            ? {}
+            : { permissions: mod.permissions }),
         };
       } catch (e) {
         return { error: message(e) };
@@ -661,15 +665,14 @@ export const RUNTIME_SOURCE = sandboxRuntime.toString();
 
 /**
  * The Dynamic Worker's main module: the runtime, then a fetch handler over register.ts with three
- * JSON routes, POST /register, /pre-receive and /event (program design/hooks-runtime.md: JSON,
+ * JSON routes, POST /register, /pre-receive and /event (JSON,
  * not RPC, between the hooks Worker and what it loads). Each answers the runtime's result as JSON; the
  * runtime never throws across it (a hook's throw is a run), so a non-2xx is the module failing.
  *
  * `__name`: esbuild's keepNames helper, which wrangler's bundle references inside functions; the
  * shipped source has no module around it to define it. register.ts is imported on the first call,
  * not as the isolate starts: its top level then runs inside a call, under the Loader's cpuMs,
- * rather than in a startup the docs don't say is capped (program project/hooks
- * issues/stranger-safety-review.md R7). A top level that throws is register.ts throwing, said as
+ * rather than in a startup the docs don't say is capped. A top level that throws is register.ts throwing, said as
  * the runtime says it.
  */
 const MAIN_SOURCE = `const __name = (f) => f;

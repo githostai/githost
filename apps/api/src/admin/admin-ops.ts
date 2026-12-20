@@ -28,6 +28,7 @@ import { authenticate, type CallerRequest } from "../caller/caller-ops.ts";
 import { bearerOf, type Caller } from "../caller/caller.ts";
 import { ANON_PERIOD_S, chargeAddress } from "@githost/lib/shed";
 import { exportTokenReader } from "./export-token.ts";
+import { isRestoreCaller, restoreWriter } from "./instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
 import {
@@ -89,6 +90,9 @@ const badRequest = (message: string): never => {
 async function adminCaller(call: AdminCall): Promise<AdminWho> {
   const reader = await exportReader(call);
   if (reader !== undefined) return reader;
+  // A restore's request, as the administrator who started it (instance-restore.ts).
+  const writer = await restoreWriter(call);
+  if (writer !== undefined) return writer;
   const { env, request } = call;
   const ip = request.headers.get("cf-connecting-ip");
   const credential = bearerOf(request.headers.get("authorization"));
@@ -176,11 +180,15 @@ async function adminCaller(call: AdminCall): Promise<AdminWho> {
   return { caller: who.caller, req };
 }
 
-/** S(api, admin) for auth, acting for the caller's account (or the administrator a backup acts for). */
+/**
+ * S(api, admin) for auth, acting for the caller's account (or the administrator a backup or a restore
+ * acts for). `tree` for an agent's GET /tree, which takes a front's `tree` and not `admin`.
+ */
 async function adminAccess(
   env: Bindings,
   caller: { readonly principal: { readonly id: number } },
   req: { readonly rid: string; readonly now: number },
+  purpose: "admin" | "tree" = "admin",
 ): Promise<{
   readonly AuthService: Bindings["AuthService"];
   readonly token: string;
@@ -191,7 +199,7 @@ async function adminAccess(
       env.SERVICE_KEYS,
       {
         callee: "auth",
-        purpose: "admin",
+        purpose,
         acting: { kind: "for", id: caller.principal.id },
         rid: req.rid,
       },
@@ -209,7 +217,7 @@ async function adminAccess(
  */
 async function siteAdmin(call: AdminCall): Promise<AdminWho> {
   const who = await adminCaller(call);
-  if (isExportCaller(who.caller)) return who;
+  if (isExportCaller(who.caller) || isRestoreCaller(who.caller)) return who;
   await checkSiteAdmin(await adminAccess(call.env, who.caller, who.req));
   return who;
 }

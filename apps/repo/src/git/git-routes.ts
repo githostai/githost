@@ -10,6 +10,9 @@
 //   which needs no reach, ≤ 3 (ci-checkout.ts): whether this repository holds the wants no ref is
 //   at, the head's loan of its packs, and when that's refused, whether this repository holds the
 //   run's commit.
+// - `POST /git/still-reads` ({reader} → {reads}): S(repo, git-follow), RepoService's: whether whom a
+//   followed clone reads for may still read this repository (follow.ts). ≤ 2 (can()'s reach, an
+//   agent's home grant).
 // - `POST /git/receive/start` (ReceiveStart → ReceiveStarted) and `POST /git/receive/commit`
 //   (ReceiveCommit → {report}): S(git, push), a push's two halves (git-receive.ts). Start ≤ 2 (the
 //   reach, the reservation); commit 0 (its settle goes by queue).
@@ -17,6 +20,7 @@ import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { borrowedByRun, isJobs } from "../ci/ci-checkout.ts";
+import type * as Acts from "../acts/acts.ts";
 import type { Env } from "../cloudflare.ts";
 import type {
   FetchHead,
@@ -24,7 +28,7 @@ import type {
   RefsResult,
   Refused,
 } from "../packs/packs.ts";
-import { allows, subjectOf } from "../repo/can.ts";
+import { allows, allowsAs, canStill, subjectOf } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as CoverOps from "../packs/cover-ops.ts";
@@ -35,6 +39,7 @@ import {
   type ReceiveStarted,
   type Report,
   GIT_FETCH,
+  GIT_FOLLOW,
   GIT_PUSH,
   RECEIVE_CAPABILITIES,
   anonymous,
@@ -46,6 +51,7 @@ import { commitReceive, stageReceive, startReceive } from "./git-receive.ts";
 import * as GitSql from "./git-sql.ts";
 import {
   parseFetchHead,
+  parseReader,
   parseReceiveCommit,
   parseReceiveStage,
   parseReceiveStart,
@@ -55,6 +61,7 @@ import {
 const json = (
   body:
     | RefsResult
+    | { reads: boolean }
     | FetchPlan
     | ReceiveStarted
     | { report: Report }
@@ -94,6 +101,14 @@ async function routeGit(
       if ("wait" in planned) return waitLines(access, head, planned);
       return lines ? linesOf(planned) : json(planned);
     }
+    case "still-reads":
+      requireService(opened(access), GIT_FOLLOW);
+      return json({
+        reads: await stillReads(
+          access,
+          parseReader(await readJson(routing.request)),
+        ),
+      });
     case "receive/start":
       return json(
         await startReceive(
@@ -120,15 +135,32 @@ async function routeGit(
   }
 }
 
+/** Whether `reader`, whom a fetch was planned for, may still read here, as their account stands now. */
+async function stillReads(
+  access: Repo.ContextAccess,
+  reader: Acts.Def,
+): Promise<boolean> {
+  try {
+    await canStill(access, reader, "contents:read");
+    return true;
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return false;
+    throw error;
+  }
+}
+
 /** A fetch's plan: read is required, and the grant names whom it serves. */
 async function fetchPlan(
   access: Repo.ContextAccess,
   head: FetchHead,
   canWait: boolean,
 ): Promise<FetchPlan | FetchWait> {
+  let reader: Acts.Def | null;
   try {
     requireService(opened(access), GIT_FETCH);
-    await allows(access, "contents:read");
+    const act = await allowsAs(access, "contents:read");
+    // A job reads by its run's token, which no account stands for later (canStill).
+    reader = isJobs(access) ? null : act;
   } catch (error) {
     const refusal = refusalOf(error, anonymous(access));
     if (refusal === undefined) throw error;
@@ -151,6 +183,7 @@ async function fetchPlan(
     canWait,
     // A job's fork commits are its run's alone (ci-checkout.ts): a pull_request_target job's never.
     !isJobs(access),
+    reader,
   );
 }
 
@@ -205,7 +238,7 @@ function waitLines(
   const isGone = (): boolean => gone.signal.aborted;
   const run = async (): Promise<void> => {
     // With its follow, when the cover is built as a flight: RepoService then follows it and reads
-    // no more of these lines (cover-flight.md).
+    // no more of these lines.
     await put({
       wait: {
         stream: first.wait.stream,
@@ -244,6 +277,8 @@ function waitLines(
         forId,
         [],
         failed === undefined && builds < MAX_BUILDS,
+        false,
+        first.wait.reader,
       );
       if ("wait" in plan) {
         jobId = plan.wait.jobId;
@@ -282,7 +317,11 @@ function waitLines(
   return new Response(readable, { headers: { "Content-Type": LINES } });
 }
 
-/** The advertisement: the refs a client sees, HEAD, and what repo adds to git's capabilities. */
+/**
+ * The advertisement: the refs a client sees, HEAD, and what repo adds to git's capabilities. A push
+ * isn't told of pull requests' heads, as GitHub hides them from one: it can't write them, and there's
+ * one for every pull request there has been.
+ */
 async function refs(
   access: Repo.ContextAccess,
   req: RefsRequest,
@@ -300,13 +339,17 @@ async function refs(
   const target = "refs/heads/" + entity.defaultBranch;
   return {
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
-    refs: GitSql.selectAdvertised(
-      sql,
-      entity.repoId,
-      req.refPrefixes,
-      req.peel,
-      !push,
-    ),
+    refs: push
+      ? RefsSql.selectForPush(sql).map(({ name, oid, peeled }) =>
+          req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
+        )
+      : GitSql.selectAdvertised(
+          sql,
+          entity.repoId,
+          req.refPrefixes,
+          req.peel,
+          true,
+        ),
     capabilities: push ? [...RECEIVE_CAPABILITIES] : [],
   };
 }

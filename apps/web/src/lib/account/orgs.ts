@@ -1,7 +1,6 @@
-// Organizations as the org pages read them, on the target clients with the viewer's seal: the
+// Organizations as the org pages read them, on auth's and repo's clients with the viewer's seal: the
 // org's name in the directory, its profile from its Account (auth), and its membership and teams
-// from its Tenant (repo), never the Account's. The shapes are lib/orgs.ts's, so the pages render
-// as they did on the gateway.
+// from its Tenant (repo), never the Account's. The shapes are lib/orgs.ts's.
 //
 // Bounds, in subrequests: readOrg 3 (the directory's login lookup, then the Account's profile
 // and the Tenant's members/which, together), 4 with the base role (the Tenant's GET /, for a
@@ -168,15 +167,17 @@ async function readOrgOf(
           }),
     ]);
   });
-  // How the viewer stands is the Tenant's to say (#64): an agent inside has no member row.
+  // How the viewer stands is the Tenant's to say: an agent inside has no member row.
   const viewerRole = viewer === null || which === null ? null : which.caller;
-  const base =
+  // Null where the page didn't ask for it: a role nobody read isn't "no access".
+  const baseRole =
     opts.base && viewerRole !== null
       ? await s.withSeal(async (on) => {
           s.budget.spend("tenant get");
-          return (
-            await Tenant.get(await tenantAccess(s, on), { tenantId: org.id })
-          ).base;
+          return baseRoleOf(
+            (await Tenant.get(await tenantAccess(s, on), { tenantId: org.id }))
+              .base,
+          );
         })
       : null;
   return {
@@ -188,7 +189,7 @@ async function readOrgOf(
     createdAt: profile.createdAt,
     publicRepos: null,
     viewerRole,
-    baseRole: viewerRole === null ? null : baseRoleOf(base),
+    baseRole,
   };
 }
 
@@ -245,9 +246,10 @@ export function membersNamed(
       login,
       type: agent !== undefined ? "Bot" : "User",
       role: m.role === "owner" ? "owner" : "member",
+      revoked: agent === undefined && person?.revoked === true,
     });
   }
-  // In the Tenant's order: by lowercased login, as the gateway listed them, across pages.
+  // In the Tenant's order: by lowercased login, across pages.
   return { items, next: answer.cursor, total: answer.total };
 }
 
@@ -291,8 +293,9 @@ export async function myOrgs(
     s.budget.spend("tenant view sources");
     return Tenant.viewSources(await tenantAccess(s, on), { tenantId: viewer });
   });
+  // Only those it's a member of: a repository's collaborator (no member role) isn't one, as on GitHub.
   // The directory names at most MAX_LOOKUP at once: past that many orgs, the first of them.
-  const listed = sources.slice(0, MAX_LOOKUP);
+  const listed = sources.filter((x) => x.role !== null).slice(0, MAX_LOOKUP);
   if (listed.length === 0) return [];
   s.budget.spend("directory accounts by id");
   const names = await accountsByIds(

@@ -1,5 +1,5 @@
 [package]
-name = "githost-runner"
+name = "githost-job-runner"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 path = "src/lib.rs"
 
 [[bin]]
-name = "githost-runner"
+name = "githost-job-runner"
 path = "src/main.rs"
 
 [dependencies]
@@ -21,11 +21,11 @@ serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 crc32fast = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 shlex = "2"
 githost-wire = { path = "../wire" }
 githost-workflow = { path = "../workflow" }
 regex = "1"
 
 [build-dependencies]
-sha2 = "0.10"
+sha2 = "0.11"

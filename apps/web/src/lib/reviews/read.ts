@@ -40,6 +40,8 @@ export interface ReviewsPage {
   readonly omitted: number;
   /** The matches, when the ask counted and this was a first page (repo's Reviews.Total). */
   readonly total?: ReadsClient.ReviewsAnswer["total"];
+  /** A list of one person's open pull requests, newest first, stopped at a source's cap. */
+  readonly incomplete: boolean;
 }
 
 export interface ReviewsAsk {
@@ -60,7 +62,7 @@ export interface ReviewsAsk {
 
 /**
  * A User as a row names it: by its full login (an agent's `owner/name`, which Who shortens where
- * its owner follows, design-head), and an agent's owner as rows show it (lib/collab.ts shownOwner).
+ * its owner follows), and an agent's owner as rows show it (lib/collab.ts shownOwner).
  */
 export function namedOf(u: User): Named {
   if (u.type !== "Bot")
@@ -137,8 +139,9 @@ export async function reviewsPage(
   const entries = answer.reviews;
   const omitted = answer.omitted ?? 0;
   const counted = answer.total === undefined ? {} : { total: answer.total };
+  const incomplete = answer.incomplete === true;
   if (entries.length === 0)
-    return { rows: [], next: answer.cursor, omitted, ...counted };
+    return { rows: [], next: answer.cursor, omitted, incomplete, ...counted };
   const [who, repo] = await Promise.all([
     people(s, reviewIds(entries)),
     repoNames(
@@ -150,6 +153,7 @@ export async function reviewsPage(
     rows: reviewRows(entries, who, repo),
     next: answer.cursor,
     omitted,
+    incomplete,
     ...counted,
   };
 }

@@ -18,6 +18,8 @@ interface AuthEnv {
   readonly TenantDomain: DurableObjectNamespace;
   readonly InboxDomain: DurableObjectNamespace;
   readonly RunnerQueueDomain: DurableObjectNamespace;
+  /** repo's too: an account's secrets, asked only whether a model credential is kept for an agent. */
+  readonly KeysDomain: DurableObjectNamespace;
   /** D1: sign-in's identities, settings and invites (auth's own), and the directory (accounts' writer). */
   readonly signin: D1Database;
   readonly directory: D1Database;
@@ -37,23 +39,10 @@ interface AuthEnv {
   readonly PRINCIPAL_PUBLIC_KEYS: string;
   readonly SERVICE_PUBLIC_KEYS: string;
   /**
-   * What a Claude key is sealed to as it's given, `{kid: jwk}`: the engine holds the private half, and
-   * auth can't open what it keeps. "": this instance keeps none, so it runs no agents itself.
-   */
-  readonly CLAUDE_PUBLIC_KEYS: string;
-  /**
-   * "on", the default: this instance runs agents in its own containers, on a key given here or the
-   * operator's token. Anything else runs none, whatever keys it has, for an operator who'd rather
-   * not (Claude.containersOn).
+   * "on", the default: this instance runs agents in its own containers, on their owner's
+   * Codespaces secret. Anything else runs none, for an operator who'd rather not (Claude.containersOn).
    */
   readonly AGENT_CONTAINERS: string;
-  /**
-   * Claude's API, where a key is checked as it's given (claude-ops.ts): Anthropic's, or a stand-in's
-   * on a test instance, which is sent only made-up keys. The engine's CLAUDE_API, the same.
-   */
-  readonly CLAUDE_API: string;
-  /** The account whose agents run on the engine's CLAUDE_TOKEN (claude.ts runsOnToken), or "". */
-  readonly CLAUDE_TOKEN_ACCOUNT: string;
   /** Sign-in providers, each on when both of its pair are set (providers.ts). */
   readonly GITHUB_CLIENT_ID?: string | undefined;
   readonly GITHUB_CLIENT_SECRET?: string | undefined;

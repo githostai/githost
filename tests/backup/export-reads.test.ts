@@ -18,7 +18,8 @@ import {
 } from "../../scripts/backup.ts";
 
 const BASE = "http://instance.test";
-const REPO = "/api/repos/acme%2Fpin";
+const REPO = "/api/repos/acme/pin";
+const PROJECT = "/api/admin/projects/7/export";
 const EXPORT_ID = "e1";
 const PACK = "abc";
 
@@ -39,8 +40,19 @@ function answer(
 ): Response | undefined {
   const path = url.pathname;
   const at = `${REPO}/export/${EXPORT_ID}`;
-  if (method === "DELETE" && path === at)
+  if (
+    method === "DELETE" &&
+    (path === at || path === `${PROJECT}/${EXPORT_ID}`)
+  )
     return new Response(null, { status: 204 });
+  if (method === "POST" && path === PROJECT)
+    return json(
+      {
+        id: EXPORT_ID,
+        tables: [{ name: "people", columns: ["id", "login"], rows: 1 }],
+      },
+      201,
+    );
   if (method === "POST" && path === `${REPO}/export`)
     return json(
       {
@@ -64,7 +76,15 @@ function answer(
         invites: [],
       });
     case "/api/admin/export/accounts":
-      return json([{ name: "mona" }, { name: "acme" }, { name: "mona/scout" }]);
+      return json([
+        { name: "mona", type: "User" },
+        { name: "acme", type: "Organization" },
+        { name: "mona/scout", type: "Bot" },
+      ]);
+    case "/api/admin/accounts/mona/statuses":
+      return json({ statuses: [{ id: 1, by: "mona/scout" }], next: null });
+    case "/api/admin/accounts/acme/statuses":
+      return json({ statuses: [], next: null });
     case "/api/admin/accounts/mona":
       return json({ login: "mona", type: "User" });
     case "/api/admin/accounts/acme":
@@ -74,11 +94,37 @@ function answer(
     case "/api/v3/admin/accounts/mona/plan":
     case "/api/v3/admin/accounts/acme/plan":
       return json({ assignment: { plan: "free" } });
-    case "/api/orgs/acme/members":
-    case "/api/orgs/acme/teams/core/members":
-      return firstPage(url, [{ login: "mona" }]);
-    case "/api/orgs/acme/teams":
-      return firstPage(url, [{ slug: "core", name: "Core" }]);
+    // scout holds all of mona's repositories, given by itself (its own tree's first agent).
+    case "/api/admin/accounts/mona/agents-all":
+      return json({
+        agents: [
+          { login: "mona/scout", role: "read", giverRoot: "mona/scout" },
+        ],
+        unnamed: [],
+        next: null,
+      });
+    case "/api/admin/accounts/acme/agents-all":
+      return json({ agents: [], unnamed: [], next: null });
+    case "/api/admin/orgs/acme/members":
+    case "/api/admin/orgs/acme/teams/core/members":
+      // The first page has nobody who can come back, and the list goes on after it.
+      return json(
+        {
+          "": [
+            { id: 2, login: "acme/old", role: "maintainer", retired: true },
+            { id: 3, login: null, role: "member", retired: false },
+          ],
+          "3": [{ id: 4, login: "mona", role: "member", retired: false }],
+        }[url.searchParams.get("after") ?? ""] ?? [],
+      );
+    case "/api/admin/orgs/acme/teams":
+      return firstPage(url, [{ id: 1, slug: "core", name: "Core" }]);
+    case "/api/admin/projects":
+      return json([{ id: 7, owner: "mona", number: 1 }]);
+    case `${PROJECT}/${EXPORT_ID}`:
+      return json({ id: EXPORT_ID });
+    case `${PROJECT}/${EXPORT_ID}/tables/people`:
+      return json({ rows: [[101, "mona"]], next: null });
     case "/api/admin/repos":
       return json(listing.map((full_name) => ({ full_name })));
     case at:
@@ -99,6 +145,7 @@ function answer(
       return json({ keys: [] });
     case `${at}/keys/users`:
     case `${at}/keys/used`:
+    case `${at}/keys/secrets`:
       return json({ rows: [], next: null });
     default:
       return undefined;
@@ -152,6 +199,8 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       done: ["acme/pin"],
       failed: [],
       gone: ["acme/gone"],
+      projects: ["mona/1"],
+      statuses: { owners: 1, statuses: 1 },
       // The fake's pack isn't one git wrote.
       storeDamaged: [{ repo: "acme/pin", packs: ["packs/p1"] }],
     });
@@ -159,12 +208,33 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       readFileSync(join(dir, "backup.json"), "utf8"),
     ) as { version?: unknown };
     assert.equal(manifest.version, "v1");
+    // Who belongs to the organization: those who can come back, however the pages fall.
+    const acme = readFileSync(join(dir, "accounts.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (l) =>
+          JSON.parse(l) as {
+            login?: string;
+            members?: unknown;
+            teams?: unknown;
+          },
+      )
+      .find((x) => x.login === "acme");
+    assert.deepEqual(acme?.members, [{ login: "mona", role: "member" }]);
+    assert.deepEqual(acme.teams, [
+      { slug: "core", name: "Core", members: ["mona"], maintainers: [] },
+    ]);
     // Each kind of read happened, so the check below held something to the list.
     for (const want of [
       "GET /api/instance",
-      "GET /api/orgs/acme/teams/core/members",
+      "GET /api/admin/orgs/acme/teams/core/members",
       `GET ${REPO}/export/${EXPORT_ID}/keys/used`,
+      `GET ${REPO}/export/${EXPORT_ID}/keys/secrets`,
       `DELETE ${REPO}/export/${EXPORT_ID}`,
+      `GET ${PROJECT}/${EXPORT_ID}/tables/people`,
+      `DELETE ${PROJECT}/${EXPORT_ID}`,
+      "GET /api/admin/accounts/mona/statuses",
     ])
       assert.ok(sent.includes(want), want);
     const refused = sent.filter((s) => {

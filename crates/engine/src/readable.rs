@@ -1,4 +1,4 @@
-//! What a read by id may be given (program design/clone-carries.md, steps 3 and 4).
+//! What a read by id may be given.
 //!
 //! A repository's packs can hold objects nothing in the repository reaches: a refused push's, a commit a kept tip
 //! held until it was let go. Read by its id (a fetch's want, the git database API, a commit or blob
@@ -42,6 +42,14 @@ impl Readable {
             None | Some(serde_json::Value::Null) => Ok(None),
             Some(v) => Ok(Some(serde_json::from_value(v.clone()).map_err(|e| format!("readable: {e}"))?)),
         }
+    }
+}
+
+impl Readable {
+    /// What an id was refused by, for the log: whether a listed pack holds it, and what was asked.
+    pub(crate) fn says(&self, stored: bool) -> String {
+        let held = if stored { "though a listed pack holds it" } else { "and no listed pack holds it" };
+        format!("{held} (reachable set {}, {} packs listed since)", self.reach.as_deref().unwrap_or("none"), self.fresh.len())
     }
 }
 

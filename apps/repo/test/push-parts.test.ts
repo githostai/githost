@@ -1,5 +1,5 @@
-// A push's pack written to R2 in uniform parts from one pool of buffers per isolate (push-parts.ts,
-// program push-via-r2.md): memory bounded by the pool, never by the number of pushes, and every
+// A push's pack written to R2 in uniform parts from one pool of buffers per isolate
+// (push-parts.ts): memory bounded by the pool, never by the number of pushes, and every
 // buffer back in the pool however a push ends.
 import { describe, expect, it } from "vitest";
 import {

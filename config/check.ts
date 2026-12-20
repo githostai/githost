@@ -1,7 +1,8 @@
 // The Workers' check (`pnpm check:workers`): builds every Worker's cloudflare.config.ts as cf does,
 // locally and as an instance deploys it, and holds what they produced to config/workers.ts:
 // - each Worker binds exactly the Workers and classes its entry says, and nothing that isn't one;
-// - the call graph has no cycle, so a deploy from the leaves never names a missing Worker;
+// - the call graph has no cycle but through engine → api, the one edge against its order, so a deploy
+//   from the leaves never names a missing Worker but that one (config/workers.ts Edge.against);
 // - every Durable Object class has exactly one defining Worker;
 // - every queue has exactly one consumer, and only the Workers QUEUES names send to it;
 // - every Worker's fetch goes out as the internet's does (global_fetch_strictly_public);
@@ -298,9 +299,21 @@ for (const c of CASES) {
         );
         deepStrictEqual(
           Object.keys(b.exports).sort(),
-          [...spec.defines, ...(spec.cached ?? [])].sort(),
+          [
+            ...spec.defines,
+            ...(spec.deletes ?? []),
+            ...(spec.cached ?? []),
+          ].sort(),
         );
-        // Its cached entrypoints, and only those, have Workers Caching on (edge-cache.md).
+        for (const c of spec.deletes ?? []) {
+          deepStrictEqual(
+            b.exports[c],
+            { type: "durable-object", state: "deleted" },
+            `${spec.role} declares ${c} deleted`,
+          );
+          strictEqual(b.env[c], undefined, `${spec.role} still binds ${c}`);
+        }
+        // Its cached entrypoints, and only those, have Workers Caching on.
         for (const e of spec.cached ?? [])
           deepStrictEqual(
             b.exports[e],
@@ -366,7 +379,7 @@ for (const c of CASES) {
         );
       });
 
-    void it("the call graph has no cycle, and each class has one definer", () => {
+    void it("the call graph has no cycle but engine → api, and each class has one definer", () => {
       const graph = new Map<Role, Set<Role>>();
       const definer = new Map<string, Role>();
       for (const spec of specs) {
@@ -387,6 +400,15 @@ for (const c of CASES) {
       // The pending Workers' edges, from the data, so a cycle through them is still caught.
       for (const w of WORKERS.filter((x) => PENDING.has(x.role)))
         graph.set(w.role, new Set(edgesIn(w, c.mode).map((e) => e.to)));
+      // The one edge against the order (workers.ts Edge.against): engine → api, and no other. The rest
+      // is a DAG, so a deploy from the leaves never names a missing Worker but that one.
+      const against = WORKERS.flatMap((w) =>
+        edgesIn(w, c.mode)
+          .filter((e) => e.against === true)
+          .map((e) => `${w.role} → ${e.to}`),
+      );
+      deepStrictEqual(against, ["engine → api"]);
+      graph.get("engine")?.delete("api");
       strictEqual(cycleIn(graph)?.join(" → "), undefined);
     });
 
@@ -645,8 +667,9 @@ void it("MCP_ORIGIN is the instance's own host, and an instance can't set it for
 void it("OWN_HOSTS, which keys never go to, names every host the instance answers on, and only config sets it", () => {
   const base = readInstance({ GITHOST_INSTANCE: instanceFile() });
   ok(base !== undefined);
-  // KeysDomain is repo's: it reads the set.
+  // KeysDomain is repo's, and the engine's key door keeps held-back secrets and keys off them: both read the set.
   ok(OWN_HOSTS in RESOURCES.repo("production").vars);
+  ok(OWN_HOSTS in RESOURCES.engine("production").vars);
   const own = new Set(ownHostsOf("repo", base).split(","));
   ok(own.has(base.host), base.host);
   for (const w of WORKERS) {

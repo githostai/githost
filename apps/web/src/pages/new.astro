@@ -99,28 +99,28 @@ if (!owners.includes(owner)) owner = me.name;
 </Layout>
 <style>
   /* The form takes the column beside its notes (ui.md, "Widths"). */
-  .nr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--space-6); align-items: start; }
-  .nr-sheet { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--card-pad); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .nr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
+  .nr-sheet { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   /* Owner / name, one row at every width, as the clone URL reads: the owner as wide as its name
      (up to 40%), the repository's name the rest. */
-  .nr-name { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); align-items: end; gap: var(--space-2); }
+  .nr-name { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); align-items: end; gap: var(--space-inline); }
   .nr-name .field { min-width: 0; }
   .nr-name select { max-width: 40vw; }
-  .nr-slash { font-size: var(--text-lg); color: var(--fg-muted); padding-bottom: var(--space-1); }
-  .nr-hint { margin-top: calc(-1 * var(--space-3)); }
-  .nr-vis { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-3); }
-  .nr-vis legend { grid-column: 1 / -1; padding: 0; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-medium); }
-  .nr-choice { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--space-2); align-items: start; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); cursor: pointer; }
+  .nr-slash { font-size: var(--text-lg); color: var(--fg-muted); padding-bottom: var(--space-pair); }
+  .nr-hint { margin-top: calc(-1 * var(--space-parts)); }
+  .nr-vis { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-inline) var(--space-parts); }
+  .nr-vis legend { grid-column: 1 / -1; padding: 0; margin-bottom: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .nr-choice { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--space-inline); align-items: start; padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); cursor: pointer; }
   .nr-choice:has(input:checked) { border-color: var(--fg-default); background: var(--bg-subtle); }
-  .nr-choice input { margin: 3px 0 0; }
-  .nr-choice > :global(svg) { color: var(--fg-muted); margin-top: 2px; }
+  .nr-choice input { margin: 3px 0 0; } /* spacing: sets it on the line beside it by eye */
+  .nr-choice > :global(svg) { color: var(--fg-muted); margin-top: 2px; } /* global: an icon this page draws (Icon's svg carries no scope) */ /* spacing: sets it on the line beside it by eye */
   .nr-choice-h { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .nr-choice-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
-  .nr-foot { display: flex; justify-content: flex-end; padding-top: var(--space-4); border-top: 1px solid var(--border-muted); }
+  .nr-foot { display: flex; justify-content: flex-end; padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   /* What comes after creating: the few steps that make it useful, so the form isn't a dead end. */
-  .nr-next h2 { margin: 0 0 var(--space-3); font-size: var(--text-md); }
-  .nr-next ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); color: var(--fg-default); }
-  .nr-next li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-2); }
+  .nr-next h2 { margin: 0 0 var(--space-parts); font-size: var(--text-md); }
+  .nr-next ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); font-size: var(--text-sm); color: var(--fg-default); }
+  .nr-next li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-inline); }
   .nr-step { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); font-size: var(--text-xs); font-weight: var(--fw-medium); }
   .nr-next strong { font-weight: var(--fw-medium); }
   @media (max-width: 63.24rem) { .nr { grid-template-columns: minmax(0, 1fr); } }

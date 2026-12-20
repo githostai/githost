@@ -1,7 +1,7 @@
 // Branch protection in the settings (pages/[owner]/[repo]/settings/branches/[...pattern].astro):
 // a rule's required checks as the page shows them, each with who may answer it, and where a rule's
 // page is. lib/repo/protection.ts reads and writes the rules on the Repo object.
-import { repoSettingsPath } from "./format";
+import { repoSettingsPath } from "./format.ts";
 
 export type Source = "runner" | "any";
 export interface RequiredRow {
@@ -13,7 +13,37 @@ export interface RequiredRow {
 export const defaultSource = (context: string, jobs: string[]): Source =>
   jobs.includes(context) ? "runner" : "any";
 
-/** How a change lands on the branch: by a push too, or only by a pull request with this many approvals. */
+/** One change the required checks' form asks for: add one, remove one, or say who may answer each. */
+export type ChecksChange =
+  | { kind: "add"; row: RequiredRow }
+  | { kind: "remove"; context: string }
+  | { kind: "sources"; sources: ReadonlyMap<string, Source> };
+
+/**
+ * The required checks after `change`, applied to `stored`, the list as it is now: never the list the
+ * form loaded, which another tab or person may have changed since. So a check added meanwhile stays,
+ * one removed meanwhile isn't brought back, and a save changes only who may answer the checks it shows.
+ */
+export function checksAfter(
+  stored: readonly RequiredRow[],
+  change: ChecksChange,
+): RequiredRow[] {
+  switch (change.kind) {
+    case "add":
+      return stored.some((r) => r.context === change.row.context)
+        ? [...stored]
+        : [...stored, change.row];
+    case "remove":
+      return stored.filter((r) => r.context !== change.context);
+    case "sources":
+      return stored.map((r) => ({
+        context: r.context,
+        source: change.sources.get(r.context) ?? r.source,
+      }));
+  }
+}
+
+/** How a change gets onto the branch: by a push too, or only by a pull request with this many approvals. */
 export type Lands = "push" | number;
 
 /** The most approvals a rule asks for, as GitHub's. */
@@ -87,9 +117,9 @@ export const QUEUE_FIELDS: {
     min: 1,
     max: 100,
   },
-  { key: "minMerge", label: "Fewest landed together", min: 1, max: 100 },
+  { key: "minMerge", label: "Fewest merged together", min: 1, max: 100 },
   { key: "minWait", label: "Minutes to wait for that many", min: 0, max: 360 },
-  { key: "maxMerge", label: "Most landed together", min: 1, max: 100 },
+  { key: "maxMerge", label: "Most merged together", min: 1, max: 100 },
   {
     key: "timeout",
     label: "Minutes a required check may take",

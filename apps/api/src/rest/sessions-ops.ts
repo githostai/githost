@@ -26,6 +26,8 @@
 // Subrequests, past the caller's (CALLER_CALLS): the agent by login (1); then list 2 (the page, the
 // names), start 2 (the start, the names), PATCH 3 (the live session, the set, the names), renew 3,
 // cancel 2, suspend 2, remove 2, wake 2, transcript 1, usage 1.
+import { updateProfile } from "@githost/auth/account-client";
+import type { RemoteControlLink } from "@githost/lib/remote-control";
 import * as Budget from "@githost/auth/budget";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
@@ -75,8 +77,8 @@ const PAGE = 30;
 const MAX_PAGE = 100;
 /** A session's id, as auth mints them. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
-/** A runner's id. */
-const RUNNER_ID = /^[0-9a-f]{16}$/;
+/** A runner's id, "githost", or one of the owner's computers by name (auth's MAX_RUNNER_NAME). */
+const MAX_RUNNER = 100;
 /** A repository, `owner/name`. */
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 /** A role: the file roles/<role>.md in its program. */
@@ -93,6 +95,10 @@ const notFound = (): HttpError => fail(404, "Not Found");
 
 const iso = (ms: number | null): string | null =>
   ms === null ? null : new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** A Remote Control link's state: live or not, since when, and the cause when it isn't. */
+const linkOut = (link: RemoteControlLink | null): unknown =>
+  link === null ? null : { ...link, since: iso(link.since) };
 
 /** The caller's seal, and the agent the path names. */
 interface Resolved {
@@ -218,6 +224,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
+    place: s.place,
   });
   return e === null
     ? null
@@ -233,7 +240,8 @@ function endingOut(
 /**
  * What set it off when nobody started it by hand, in a workflow run's names (GitHub's `event` and
  * `triggering_actor`), with the rule that started it as a run names its workflow. Null fields for a
- * start by hand. docs/api/runners.md, "What started it".
+ * start by hand. An assignment is GitHub's `issues` (or `pull_request`) event, its assigner the actor;
+ * the issue is the session's goal. docs/api/runners.md, "What started it".
  */
 function causeOut(c: Session.Cause | null): {
   event: string | null;
@@ -241,7 +249,12 @@ function causeOut(c: Session.Cause | null): {
   rule: { repository: string; name: string } | null;
 } {
   if (c === null) return { event: null, triggering_actor: null, rule: null };
-  // Only a mod starts one by a cause today; an assignment adds its own branch.
+  if (c.kind === "assignment")
+    return {
+      event: c.pull === true ? "pull_request" : "issues",
+      triggering_actor: c.by.login,
+      rule: null,
+    };
   return {
     event: c.event,
     triggering_actor: c.by.login,
@@ -259,6 +272,7 @@ function sessionOut(
     agent,
     runner: s.runner,
     harness: s.harness,
+    place: s.place,
     state: s.state,
     since: iso(s.since),
     started_at: iso(s.startedAt),
@@ -271,6 +285,8 @@ function sessionOut(
     goal_version: s.goalVersion,
     ended_by: login(s.endedBy),
     kept: s.kept,
+    // On githost because its agent's computer was "offline" or "full".
+    overflowed: s.overflowed ?? null,
     ...(s.state === "asleep" && s.wakeRefused !== null
       ? { wake_refused: s.wakeRefused.replace(/^failed: /, "") }
       : {}),
@@ -309,11 +325,15 @@ function sessionOut(
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
     remote_control_url: s.remoteControlUrl,
+    // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
+    remote_control_link: linkOut(s.remoteControlLink),
     // What it runs on, in its harness's own words, and where each came from.
     model: s.model,
     effort: s.effort,
     model_from: s.modelFrom,
     effort_from: s.effortFrom,
+    // What its newest answer really ran on; absent from an auth older than it: nobody has said.
+    ran: s.ran ?? null,
     failed: failedOut(s.failed),
     ending: endingOut(s, login),
     role: s.guide?.role ?? null,
@@ -357,8 +377,8 @@ function budgetOut(b: Budget.State) {
 // ---- bodies ----
 
 /**
- * `goal`: undefined when left out, null to clear, else an issue, an issue file, or words, an issue's
- * or file's with words too (auth's readGoal; 422).
+ * `goal`: undefined when left out, null to clear, else an issue, with words too if it has them, or
+ * words alone (auth's readGoal; 422).
  */
 function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {
   if (!("goal" in b)) return undefined;
@@ -368,9 +388,9 @@ function goalOf(b: Record<string, unknown>): Session.Goal | null | undefined {
   if (goal !== undefined) return goal;
   throw fail(
     422,
-    'goal is an issue {"repo": "owner/name", "number"}, an issue file {"repo", "path"}, or words {"text"} (up to ' +
+    'goal is an issue {"repo": "owner/name", "number"}, or words {"text"} (up to ' +
       String(Session.MAX_GOAL_TEXT) +
-      " characters), and an issue or file may take text too",
+      " characters), and an issue may take text too",
   );
 }
 
@@ -393,8 +413,17 @@ function reasonOf(b: Record<string, unknown>): string | null {
 function runnerOf(b: Record<string, unknown>): string | null {
   const v = b["runner"];
   if (v === undefined || v === null) return null;
-  if (typeof v === "string" && RUNNER_ID.test(v)) return v;
-  throw fail(422, "runner is a runner's id");
+  if (
+    typeof v === "string" &&
+    v.trim() !== "" &&
+    v.length <= MAX_RUNNER &&
+    !/\p{Cc}/u.test(v)
+  )
+    return v;
+  throw fail(
+    422,
+    "runner is a runner's id or name, or \"githost\" for a container of githost's",
+  );
 }
 
 /** `repos`: the repositories the runner clones; undefined when left out (the goal's). */
@@ -479,15 +508,15 @@ function sizeOf(b: Record<string, unknown>): AgentSize | undefined {
   throw fail(422, "size is one of " + agentSizesSaid());
 }
 
-/** The model and effort from this start on (lib's agent-model.ts); each left out, as it was chosen. */
+/** The model and effort from this start on (lib's agent-model.ts): null chooses none; left out, as it was. */
 function modelOf(b: Record<string, unknown>): {
-  readonly model?: string;
-  readonly effort?: string;
+  readonly model?: string | null;
+  readonly effort?: string | null;
 } {
-  const model = b["model"] ?? undefined;
-  const effort = b["effort"] ?? undefined;
-  if (model !== undefined && !isModelName(model)) throw fail(422, MODEL_SAID);
-  if (effort !== undefined && !isEffortName(effort))
+  const { model, effort } = b;
+  if (model !== undefined && model !== null && !isModelName(model))
+    throw fail(422, MODEL_SAID);
+  if (effort !== undefined && effort !== null && !isEffortName(effort))
     throw fail(422, EFFORT_SAID);
   return {
     ...(model === undefined ? {} : { model }),
@@ -625,7 +654,12 @@ async function startedOut(
 ): Promise<Response> {
   const name = await namesOf(call, [s]);
   return json(
-    { ...sessionOut(r.agent, s, name), pending: s.pending },
+    {
+      ...sessionOut(r.agent, s, name),
+      pending: s.pending,
+      // Its computer is "offline" or "full": it starts there when it isn't.
+      waits: s.waits ?? null,
+    },
     s.again ? 200 : 202,
   );
 }
@@ -749,21 +783,26 @@ async function suspendedRoute(
 
 /**
  * Choose the model and effort the agent's next session starts on, `{model?, effort?}`, null choosing
- * none. Nothing is started, and a live session goes on with what it has. auth decides who may.
+ * none; or read what's chosen. Nothing is started, and a live session goes on with what it has. auth
+ * decides who may.
  *
+ * @route GET /api/v3/users/:agent/model
  * @route PUT /api/v3/users/:agent/model
  */
 async function modelRoute(call: RestCall, login: string): Promise<Response> {
+  if (call.request.method === "GET") {
+    const r = await resolve(call, login, false);
+    const chosen = await SessionClient.getSessionModel(access(call, r), ref(r));
+    return json({ model: chosen.model, effort: chosen.effort });
+  }
   if (call.request.method !== "PUT") throw notAllowed();
   const b = await bodyOf(call.request);
   const r = await resolve(call, login, true);
-  const { model, effort } = modelOf(b);
-  const chosen = await SessionClient.setSessionModel(access(call, r), ref(r), {
-    ...(b["model"] === null ? { model: null } : {}),
-    ...(b["effort"] === null ? { effort: null } : {}),
-    ...(model === undefined ? {} : { model }),
-    ...(effort === undefined ? {} : { effort }),
-  });
+  const chosen = await SessionClient.setSessionModel(
+    access(call, r),
+    ref(r),
+    modelOf(b),
+  );
   return json({ model: chosen.model, effort: chosen.effort });
 }
 
@@ -1109,7 +1148,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
     throw fail(422, "amount_usd is the US dollars to add, more than 0");
   const amount = Math.round(dollars * 1_000_000);
   if (amount < 1) throw fail(422, "amount_usd is too small to add");
-  // A retry with the same Idempotency-Key applies once and answers as the first did.
+  // A retry with the same Idempotency-Key applies once, then answers with the budget as it stands.
   const key = call.request.headers.get("idempotency-key") ?? undefined;
   if (key !== undefined && !Budget.IDEMPOTENCY_KEY.test(key))
     throw fail(422, "Idempotency-Key is 1 to 255 printable ASCII characters");
@@ -1132,18 +1171,21 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
 }
 
 /**
- * {budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (null: it had
- * none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
+ * {budget_usd, was_usd}: set the agent's budget to a number, or take it away (null), from the one the
+ * caller saw (null: it had none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
  * is the difference handed down out of its own budget (PUT /budget/children/:id, 1).
  */
 async function setBudget(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
   const dollars = b["budget_usd"];
   const wasDollars = b["was_usd"];
-  if (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
+  if (
+    dollars !== null &&
+    (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
+  )
     throw fail(
       422,
-      "budget_usd is the US dollars it may spend in all, 0 or more",
+      "budget_usd is the US dollars it may spend in all, 0 or more, or null to take its budget away",
     );
   if (
     wasDollars !== null &&
@@ -1155,10 +1197,15 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       422,
       "was_usd is its budget as you last saw it (budget_usd from GET), or null when it had none",
     );
-  const budget = Math.round(dollars * 1_000_000);
+  const budget = dollars === null ? null : Math.round(dollars * 1_000_000);
   const was = wasDollars === null ? null : Math.round(wasDollars * 1_000_000);
   const r = await resolve(call, login, true);
-  if (r.callerKind === "agent" && was !== null && budget > was) {
+  if (
+    r.callerKind === "agent" &&
+    was !== null &&
+    budget !== null &&
+    budget > was
+  ) {
     const funded = await BudgetClient.fundBy(
       access(call, r),
       { kind: r.callerKind, id: r.callerId },
@@ -1210,6 +1257,22 @@ async function budgetRoute(call: RestCall, agent: string): Promise<Response> {
 }
 
 /**
+ * {bio}: what the agent is for, in a line on its page, "" for none: auth's PATCH / at its Account (1),
+ * which decides who may (the agent itself, an owner of its organization, or whoever may set its goal).
+ *
+ * @route PUT /api/v3/users/:agent/bio
+ */
+async function bioRoute(call: RestCall, agent: string): Promise<Response> {
+  if (call.request.method !== "PUT") throw notAllowed();
+  const { bio } = await bodyOf(call.request);
+  if (typeof bio !== "string")
+    throw fail(422, 'bio is what the agent is for, in a line; "" for none');
+  const r = await resolve(call, agent, true);
+  const view = await updateProfile(access(call, r), ref(r), { bio });
+  return json({ login: r.agent, bio: view.bio === "" ? null : view.bio });
+}
+
+/**
  * What the agent used and spent by day, newest first: auth's GET /usage/days (1), which decides who
  * may read.
  *
@@ -1235,8 +1298,8 @@ async function usageRoute(call: RestCall, agent: string): Promise<Response> {
 }
 
 /**
- * What the agent spent on each goal its sessions were set on, as `owner/name#12` or
- * `owner/name:path`, the top `per_page` (10, at most 50), the rest summed, and what it spent with no
+ * What the agent spent on each goal its sessions were set on, as `owner/name#12`,
+ * the top `per_page` (10, at most 50), the rest summed, and what it spent with no
  * goal (`not_said_usd`): auth's GET /usage/goals (1), which decides who may read.
  */
 async function usageGoalsRoute(
@@ -1365,9 +1428,10 @@ async function ownWebSession(call: RestCall, id: string): Promise<Response> {
 /**
  * @route POST /api/v3/user/web-session
  *
- * {next?}: a one-time URL (60 s) that signs a browser in as the caller, a person, made with their
- * own full personal token and nothing else (auth's POST /browser/code decides: 403 otherwise). The
- * web session it opens ends no later than that token. `next` is a path on this site, "/" when absent; anything else is 422. 201
+ * {next?}: a one-time URL (60 s) that signs a browser in as the caller: a person, made with their
+ * own full personal token and nothing else, or an agent, made with its own token (not a session's or
+ * a browser's), whose browser keeps that token's limits (auth's POST /browser/code decides: 403
+ * otherwise). The web session it opens ends no later than that token. `next` is a path on this site, "/" when absent; anything else is 422. 201
  * {url, expires_at}. The URL is shown here once: whoever has it within its minute signs in as them.
  */
 async function personWebSession(call: RestCall): Promise<Response> {
@@ -1407,7 +1471,9 @@ export {
   ref,
   resolve,
   budgetOut,
+  causeOut,
   personWebSession,
+  bioRoute,
   budgetRoute,
   ownUsage,
   ownWebSession,

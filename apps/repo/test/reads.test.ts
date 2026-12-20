@@ -14,6 +14,7 @@ import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { reads } from "@githost/directory/d1";
 import { indexFacts, type RepoFacts } from "@githost/directory/facts";
 import { FACTS_MIGRATIONS } from "@githost/directory/schema";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import {
   addAccount,
@@ -357,6 +358,32 @@ describe("the merged reads", () => {
     }
     // ledger was never updated past its creation, so it's oldest.
     expect(seen).toEqual(["zeta", "notes", "ledger"]);
+    // Each order pages backward too, across the same sources.
+    const pagedAll = async (order: string): Promise<string[]> => {
+      const names: string[] = [];
+      let at: string | null = null;
+      for (let i = 0; i < 10; i++) {
+        const page = await readRepos(
+          "member",
+          "?" + order + "&limit=1" + (at === null ? "" : "&cursor=" + at),
+        );
+        names.push(...page.names);
+        at = page.cursor;
+        if (at === null) break;
+      }
+      return names;
+    };
+    expect(await pagedAll("sort=updated&direction=asc")).toEqual([
+      "ledger",
+      "notes",
+      "zeta",
+    ]);
+    expect(await pagedAll("sort=name&direction=desc")).toEqual([
+      "zeta",
+      "notes",
+      "ledger",
+    ]);
+    expect(await pagedAll("sort=created")).toHaveLength(3);
     const bad = await service(
       "GET",
       "/reads/repos?sort=stars",
@@ -487,6 +514,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       seq: number + 1,
       at: updatedAt,
       entry: {
@@ -586,6 +614,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       seq: number + 1,
       at: updatedAt,
       entry: {
@@ -694,6 +723,7 @@ describe("the merged reads", () => {
     ): Ingest.StreamEvent => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       seq: number + 1,
       at,
       entry: {
@@ -1120,7 +1150,6 @@ describe("the merged reads", () => {
       ["pulls.review_submitted", {}],
       ["runs.completed", {}],
       ["statuses.created", {}],
-      ["decisions.decided", {}],
     ] as const;
     await deliver(
       A.org,
@@ -1157,7 +1186,6 @@ describe("the merged reads", () => {
     expect((await eventsOf(bare, inRepo)).events).toEqual([]);
     const issues = await eventsOf(await claimOf({ issues: "read" }), inRepo);
     expect(inOrg(issues).toSorted()).toEqual([
-      "decisions.decided",
       "issues.comment_created",
       "issues.opened",
     ]);
@@ -1361,6 +1389,10 @@ describe("the merged reads", () => {
     });
     const stranger = await asked(strangerClaim);
     expect(stranger.found.map((f) => f.asked)).toEqual(["mona/kiosk"]);
+    // Every owner answered, so a name left out is told from one that couldn't be read.
+    expect(stranger.unread).toEqual({ names: [], ids: [] });
+    // Nothing has been said of the branch yet: not known, never "no checks".
+    expect(member.found[0]?.repo.checks).toBeNull();
     // By id, in the same read: each answered by its current name, and hidden alike.
     const ids = { names: [], ids: [REPOS.orgRepo, REPOS.personRepo, 999_999] };
     expect(
@@ -1426,6 +1458,143 @@ describe("the merged reads", () => {
     await tooMany.text();
   });
 
+  it("says what references point to, a hidden repository's and a missing issue's left out alike", async () => {
+    const places = [
+      {
+        ownerId: A.org,
+        owner: "kiosk-co",
+        repoId: REPOS.orgRepo,
+        name: "ledger",
+        visibility: "private",
+      },
+      {
+        ownerId: A.person,
+        owner: "mona",
+        repoId: REPOS.personRepo,
+        name: "kiosk",
+        visibility: "public",
+      },
+    ];
+    for (const { visibility, ...r } of places) {
+      try {
+        await addDirectoryRepo(env.directory, r);
+      } catch {
+        // Already there from an earlier test: the directory outlives buildWorld.
+      }
+      const stub = env.RepoDomain.getByName("r" + String(r.repoId));
+      const made = await stub.fetch("https://repo.local/", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + (await repoClaim("construct")) },
+        body: JSON.stringify({
+          repoId: r.repoId,
+          ownerId: r.ownerId,
+          tenantId: r.ownerId,
+          name: r.name,
+          visibility,
+        }),
+      });
+      expect(made.status).toBe(201);
+      await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          for (const [number, isPull, title, at, merged] of [
+            [1, 0, "Count the till in " + r.name, "open", null],
+            [2, 1, "Round the totals", "closed", 5],
+            [3, 1, "Drop the receipts", "closed", null],
+          ]) {
+            const { sql } = state.storage;
+            sql.exec(
+              "INSERT INTO issue_numbers (number, kind, at) VALUES (?, ?, 1)",
+              number,
+              isPull === 1 ? "pull" : "issue",
+            );
+            sql.exec(
+              "INSERT INTO issues (number, is_pull, title, body, author_id, author_relation, state, merged_at, created_at, updated_at) VALUES (?, ?, ?, '', 1, 'none', ?, ?, 1, 1)",
+              number,
+              isPull,
+              title,
+              at,
+              merged,
+            );
+          }
+        },
+      );
+    }
+    const refs: Reads.NamedRef[] = [
+      { owner: "KIOSK-CO", name: "Ledger", number: 1 },
+      { owner: "mona", name: "kiosk", number: 2 },
+      { owner: "mona", name: "kiosk", number: 3 },
+      { owner: "mona", name: "kiosk", number: 99 },
+      { owner: "mona", name: "nothing-here", number: 1 },
+    ];
+    const asked = async (token: string): Promise<Reads.NamedAnswer> => {
+      const res = await service("POST", "/reads/named", token, { refs });
+      expect(res.status).toBe(200);
+      return res.json<Reads.NamedAnswer>();
+    };
+    const open = [
+      {
+        ref: 1,
+        repo: "mona/kiosk",
+        title: "Round the totals",
+        isPull: true,
+        state: "merged",
+      },
+      {
+        ref: 2,
+        repo: "mona/kiosk",
+        title: "Drop the receipts",
+        isPull: true,
+        state: "closed",
+      },
+    ];
+    expect(await asked(await readsClaim("member"))).toEqual({
+      found: [
+        {
+          ref: 0,
+          repo: "kiosk-co/ledger",
+          title: "Count the till in ledger",
+          isPull: false,
+          state: "open",
+        },
+        ...open,
+      ],
+      unread: [],
+    });
+    // Not a member: the private repository's issue is as absent as the one that isn't there.
+    const stranger = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: {
+        kind: "service",
+        purpose: "reads",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: { ...user("member"), id: A.stranger, login: "hubot" },
+        }),
+      },
+    });
+    expect(await asked(stranger)).toEqual({ found: open, unread: [] });
+    // Nor is it there for someone who isn't signed in, who reads what a public repository's point to.
+    const visitor = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "reads", anonymous: true },
+    });
+    expect(await asked(visitor)).toEqual({ found: open, unread: [] });
+    for (const bad of [[], Array.from({ length: 101 }, () => refs[0])]) {
+      const res = await service(
+        "POST",
+        "/reads/named",
+        await readsClaim("member"),
+        { refs: bad },
+      );
+      expect(res.status).toBe(400);
+      await res.text();
+    }
+  });
+
   it("splits a readable part of more than four Tenants, and lists nothing from one that fails", async () => {
     const claim = await testSeal({
       iss: "repo",
@@ -1449,6 +1618,8 @@ describe("the merged reads", () => {
     expect(res.status).toBe(200);
     const a = await res.json<Reads.ReadablePartAnswer>();
     expect(a.repos.map((r) => r.name)).toEqual(["ledger", "kiosk"]);
+    // The Tenants that aren't there failed, and the answer says so.
+    expect(a.failed).toBe(true);
   });
 
   it("searches across sources by repo id, a page at a time", async () => {
@@ -1699,7 +1870,7 @@ describe("a search ranked by relevance (rank=bm25)", () => {
   it("ranks every public repository with the reader's own, the exact name first", async () => {
     await addRepo(A.org, 721, "quillwort", "private");
     await addRepo(A.member, 724, "quillwort-garden", "public");
-    const w = { reads: reads(env.facts), expected: FACTS_MIGRATIONS.length };
+    const w = { reads: reads(env.facts), expected: FACTS_MIGRATIONS };
     await indexFacts(w, [
       {
         ...stranger(722, "quillwort-tools", "quillwort quillwort"),
@@ -1762,6 +1933,8 @@ describe("a search ranked by relevance (rank=bm25)", () => {
   });
 });
 
+const BY_NAME = Merge.repoOrder({ sort: "name", direction: "asc" });
+
 describe("the merge", () => {
   const entry = (name: string, repoId: number) => ({
     repoId,
@@ -1783,12 +1956,12 @@ describe("the merge", () => {
 
   it("takes nothing past the nearest source that has more", () => {
     const m = Merge.mergePages(
-      Merge.REPOS,
+      BY_NAME,
       [
         {
           tenantId: 1,
           items: [entry("b", 1)],
-          cursor: Merge.REPOS.after(entry("b", 1)),
+          cursor: BY_NAME.after(entry("b", 1)),
         },
         { tenantId: 2, items: [entry("a", 2), entry("c", 3)], cursor: null },
       ],
@@ -1796,13 +1969,13 @@ describe("the merge", () => {
       10,
     );
     expect(m.items.map((e) => e.name)).toEqual(["a", "b"]);
-    expect(m.positions.get(1)).toBe(Merge.REPOS.after(entry("b", 1)));
-    expect(m.positions.get(2)).toBe(Merge.REPOS.after(entry("a", 2)));
+    expect(m.positions.get(1)).toBe(BY_NAME.after(entry("b", 1)));
+    expect(m.positions.get(2)).toBe(BY_NAME.after(entry("a", 2)));
   });
 
   it("ends a source that answered everything, and a cursor of all ends is null", () => {
     const m = Merge.mergePages(
-      Merge.REPOS,
+      BY_NAME,
       [{ tenantId: 1, items: [entry("a", 1)], cursor: null }],
       new Map(),
       10,
@@ -1882,7 +2055,7 @@ describe("the merge", () => {
 
   it("keeps a source it took nothing from on its first page", () => {
     const m = Merge.mergePages(
-      Merge.REPOS,
+      BY_NAME,
       [
         { tenantId: 1, items: [entry("a", 1)], cursor: null },
         { tenantId: 2, items: [entry("b", 2)], cursor: null },

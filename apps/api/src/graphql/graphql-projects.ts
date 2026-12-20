@@ -16,12 +16,17 @@ import {
   type DirectoryAccount,
 } from "@githost/directory/read";
 import {
-  ownerProjects as directoryOwnerProjects,
+  listAfter,
+  listCursor,
+  listedProjects,
+  NEWEST_NUMBER,
   projectByNumber,
   projectsByIds,
-  repoProjects as directoryRepoProjects,
   type DirectoryProject,
-  type ProjectsPage,
+  type ListPage,
+  type ListScope,
+  type ListSort,
+  type ProjectsSeen,
 } from "@githost/directory/project-reads";
 import {
   nodeId,
@@ -39,13 +44,20 @@ import * as ProjectsClient from "@githost/repo/projects-client";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "@githost/rest/deps";
+import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import { GqlFail, failing } from "./graphql-data.ts";
+import { ITEM_REPO_FIELDS } from "./graphql-sources.ts";
 
 /** What these resolvers read from the request's context (graphql-resolvers.ts GraphqlContext). */
 interface ProjectsContext {
   readonly origin: string;
   readonly viewer: Principal | null;
   readonly projects: ProjectData;
+  /**
+   * A repository as a Repository node answers it whole, as the caller reads it (graphql-resolvers.ts
+   * itemRepository, the `projectItemRepos` source): null when the caller can't read it.
+   */
+  readonly itemRepository: (repoId: number) => Promise<unknown>;
 }
 
 interface PageArgs {
@@ -104,10 +116,8 @@ class ProjectData {
   private readonly itemPages = new Once<Projects.FramedItems>();
   private readonly viewLists = new Once<Projects.FramedViews>();
   private readonly workflowLists = new Once<Projects.FramedWorkflows>();
-  private readonly lists = new Once<{
-    readonly page: ProjectsPage;
-    readonly inside: boolean;
-  }>();
+  private readonly statusPages = new Once<Projects.FramedStatusUpdates>();
+  private readonly lists = new Once<ListPage>();
   private readonly loaded = new Map<number, Projects.ProjectView>();
   private readonly memberships = new Once<{
     readonly page: ProjectItemsClient.ListedPage;
@@ -118,11 +128,23 @@ class ProjectData {
   }>();
   /** The caller's account id, for its own Projects; undefined for a stranger or a job. */
   private readonly viewerId: number | undefined;
+  /**
+   * The caller's account id when a list may show it its own private Projects without asking its
+   * Tenant: a person on a full credential. A fine-grained token stands outside its person's own
+   * Tenant (no user permission for Projects, as on GitHub), and an agent's own account owns none.
+   */
+  private readonly ownId: number | undefined;
 
-  constructor(access: Projects.ProjectAccess, deps: Deps, viewerId?: number) {
+  constructor(access: Projects.ProjectAccess, deps: Deps, viewer?: Principal) {
     this.access = access;
     this.deps = deps;
-    this.viewerId = viewerId;
+    this.viewerId = viewer?.id;
+    this.ownId =
+      access.token !== undefined &&
+      viewer?.kind === "user" &&
+      viewer.token === null
+        ? viewer.id
+        : undefined;
   }
 
   /** An account by login: the directory (1). */
@@ -189,7 +211,20 @@ class ProjectData {
     );
   }
 
-  /** A page of its items (1). */
+  /** A page of its status updates, newest first (1). */
+  statusUpdates(
+    id: number,
+    q: Projects.StatusUpdatesQuery,
+  ): Promise<Projects.FramedStatusUpdates> {
+    return this.statusPages.get(String(id) + JSON.stringify(q), () =>
+      ProjectsClient.statusUpdates(this.access, id, q),
+    );
+  }
+
+  /**
+   * A page of its items (1), whole: it ends before the first item whose repository's owner one read
+   * couldn't ask, and its cursor goes on from there.
+   */
   items(
     id: number,
     q: {
@@ -199,54 +234,26 @@ class ProjectData {
     },
   ): Promise<Projects.FramedItems> {
     return this.itemPages.get(String(id) + JSON.stringify(q), () =>
-      ProjectsClient.items(this.access, id, { ...q, texts: true }),
+      ProjectsClient.items(this.access, id, {
+        ...q,
+        texts: true,
+        whole: true,
+      }),
     );
   }
 
   /**
-   * An owner's Projects, a page: the directory (1), and the owner's Tenant for whether the caller
-   * sees its private ones (1), asked only when the page holds one.
+   * An owner's Projects, or a repository's linked ones, a page: the owner's Tenant for whether the
+   * caller sees its private Projects (1), asked unless the caller is the owner or a job, then the
+   * directory's page with its counts (1).
    */
-  list(
-    ownerId: number,
-    q: {
-      readonly first: number;
-      readonly before: number | undefined;
-      readonly query: string;
-    },
-  ): Promise<{ readonly page: ProjectsPage; readonly inside: boolean }> {
-    return this.lists.get(
-      "o" + String(ownerId) + JSON.stringify(q),
-      async () => {
-        const page = await directoryOwnerProjects(
-          this.deps.directory,
-          ownerId,
-          q,
-        );
-        return { page, inside: await this.inside(ownerId, page) };
-      },
-    );
-  }
-
-  /** A repository's linked Projects, a page: as `list`, the private ones its owner's people's. */
-  repoList(
-    repo: { readonly id: number; readonly ownerId: number },
-    q: {
-      readonly first: number;
-      readonly before: number | undefined;
-      readonly query: string;
-    },
-  ): Promise<{ readonly page: ProjectsPage; readonly inside: boolean }> {
-    return this.lists.get(
-      "r" + String(repo.id) + JSON.stringify(q),
-      async () => {
-        const page = await directoryRepoProjects(
-          this.deps.directory,
-          repo.id,
-          q,
-        );
-        return { page, inside: await this.inside(repo.ownerId, page) };
-      },
+  list(scope: ListScope, ownerId: number, q: ListArgs): Promise<ListPage> {
+    return this.lists.get(JSON.stringify([scope, q]), async () =>
+      listedProjects(this.deps.directory, scope, await this.seen(ownerId), {
+        ...q,
+        // The API's lists hold open and closed Projects together, in one order.
+        closed: undefined,
+      }),
     );
   }
 
@@ -309,13 +316,22 @@ class ProjectData {
     );
   }
 
-  private async inside(ownerId: number, page: ProjectsPage): Promise<boolean> {
-    if (this.access.token === undefined) return false;
-    if (page.projects.every((p) => p.public)) return false;
-    return (
-      (await TenantClient.standing(this.deps.tenant, { tenantId: ownerId }))
-        .standing !== "outside"
-    );
+  /**
+   * Which private Projects a list shows the caller: its own, and the owner's when it isn't outside
+   * the owner's Tenant (TenantClient.standing, as a Project judges it). A job's token, with no seal,
+   * is a stranger's. Another owner's private Project linked to a repository shows only to that owner.
+   */
+  private async seen(ownerId: number): Promise<ProjectsSeen> {
+    const viewerId = this.ownId;
+    if (this.access.token === undefined || viewerId === ownerId)
+      return { viewerId, insideOf: undefined };
+    const { standing } = await TenantClient.standing(this.deps.tenant, {
+      tenantId: ownerId,
+    });
+    return {
+      viewerId,
+      insideOf: standing === "outside" ? undefined : ownerId,
+    };
   }
 }
 
@@ -390,6 +406,41 @@ class ContentRepoNode {
   url(): string {
     return repoHtmlUrl(this.ctx.origin, this.r.owner, this.r.name);
   }
+}
+
+/** Whether a field's selection asks for anything but `names`, through fragments and spreads. */
+function selectsBeyond(
+  info: GraphQLResolveInfo,
+  names: ReadonlySet<string>,
+): boolean {
+  const seen = new Set<string>();
+  const within = (set: SelectionSetNode | undefined): boolean =>
+    set !== undefined &&
+    set.selections.some((sel) => {
+      if (sel.kind === Kind.FIELD)
+        return sel.name.value !== "__typename" && !names.has(sel.name.value);
+      if (sel.kind === Kind.INLINE_FRAGMENT) return within(sel.selectionSet);
+      const name = sel.name.value;
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return within(info.fragments[name]?.selectionSet);
+    });
+  return info.fieldNodes.some((f) => within(f.selectionSet));
+}
+
+/**
+ * An item's repository: its names from the item's facts, with no read; asked for anything more
+ * (whether it's private, its owner, its settings), the repository itself as the caller reads it,
+ * every item's on the page read together.
+ */
+function itemRepository(
+  ctx: ProjectsContext,
+  r: RepoRef,
+  info: GraphQLResolveInfo,
+): ContentRepoNode | Promise<unknown> {
+  return selectsBeyond(info, ITEM_REPO_FIELDS)
+    ? ctx.itemRepository(r.id)
+    : new ContentRepoNode(ctx, r);
 }
 
 /** A list already in hand, as a connection (an item's labels, assignees; a Project's fields). */
@@ -578,8 +629,71 @@ class ContentNode {
   milestone() {
     return milestoneOf(this.ctx, this.f);
   }
-  repository(): ContentRepoNode {
-    return new ContentRepoNode(this.ctx, repoRefOf(this.f));
+  repository(
+    _a: unknown,
+    _c: unknown,
+    info: GraphQLResolveInfo,
+  ): ContentRepoNode | Promise<unknown> {
+    return itemRepository(this.ctx, repoRefOf(this.f), info);
+  }
+}
+
+/**
+ * A pull request that names an item's issue (its Linked pull requests), from what the item keeps of
+ * it: number, title, state and draft. Anything more is the pull's own, read through `repository`.
+ */
+class LinkedPullNode {
+  readonly __typename = "PullRequest";
+  private readonly ctx: ProjectsContext;
+  private readonly of: Projects.ContentFacts;
+  private readonly p: Projects.LinkedPull;
+  constructor(
+    ctx: ProjectsContext,
+    of: Projects.ContentFacts,
+    p: Projects.LinkedPull,
+  ) {
+    this.ctx = ctx;
+    this.of = of;
+    this.p = p;
+  }
+  id(): string {
+    return nodeId("PullRequest", repoRefOf(this.of), this.p.number);
+  }
+  number(): number {
+    return this.p.number;
+  }
+  title(): string {
+    return this.p.title;
+  }
+  url(): string {
+    return (
+      repoHtmlUrl(this.ctx.origin, this.of.owner, this.of.repo) +
+      "/pull/" +
+      String(this.p.number)
+    );
+  }
+  resourcePath(): string {
+    return new URL(this.url()).pathname;
+  }
+  state(): string {
+    if (this.p.merged) return "MERGED";
+    return this.p.state === "closed" ? "CLOSED" : "OPEN";
+  }
+  closed(): boolean {
+    return this.p.state === "closed";
+  }
+  merged(): boolean {
+    return this.p.merged;
+  }
+  isDraft(): boolean {
+    return this.p.draft;
+  }
+  repository(
+    _a: unknown,
+    _c: unknown,
+    info: GraphQLResolveInfo,
+  ): ContentRepoNode | Promise<unknown> {
+    return itemRepository(this.ctx, repoRefOf(this.of), info);
   }
 }
 
@@ -919,6 +1033,60 @@ class WorkflowNode {
   }
 }
 
+/** A status update: where its Project stands, in its writer's words. */
+class StatusUpdateNode {
+  readonly __typename = "ProjectV2StatusUpdate";
+  private readonly ctx: ProjectsContext;
+  private readonly projectId: number;
+  private readonly u: Projects.StatusUpdateVal;
+  constructor(
+    ctx: ProjectsContext,
+    projectId: number,
+    u: Projects.StatusUpdateVal,
+  ) {
+    this.ctx = ctx;
+    this.projectId = projectId;
+    this.u = u;
+  }
+  id(): string {
+    return projectNodeId("ProjectV2StatusUpdate", this.projectId, this.u.id);
+  }
+  /** Its number: a Project's status updates are counted from 1 in each. */
+  databaseId(): number {
+    return this.u.id;
+  }
+  fullDatabaseId(): string {
+    return String(this.u.id);
+  }
+  status(): Projects.StatusUpdateStatus | null {
+    return this.u.status;
+  }
+  startDate(): string | null {
+    return this.u.startDate;
+  }
+  targetDate(): string | null {
+    return this.u.targetDate;
+  }
+  body(): string {
+    return this.u.body;
+  }
+  creator(): PersonNode {
+    return new PersonNode(this.ctx, this.u.creator);
+  }
+  createdAt(): string | null {
+    return iso(this.u.createdAt);
+  }
+  updatedAt(): string | null {
+    return iso(this.u.updatedAt);
+  }
+  async project(): Promise<ProjectNode> {
+    return ProjectNode.ofView(
+      this.ctx,
+      await this.ctx.projects.view(this.projectId),
+    );
+  }
+}
+
 /** A Project. What it carries depends on how it was reached (graphql-sources.ts' levels). */
 class ProjectNode {
   readonly __typename = "ProjectV2";
@@ -1171,6 +1339,46 @@ class ProjectNode {
     );
     return all.find((w) => w.number() === a.number) ?? null;
   }
+  /** A page of its status updates, newest first: one read, at most MAX_STATUS_UPDATES_PAGE a page. */
+  async statusUpdates(
+    a: PageArgs & {
+      readonly orderBy: { readonly direction: string } | null | undefined;
+    },
+  ) {
+    if (
+      given(a.before) !== undefined ||
+      (given(a.last) !== undefined && given(a.first) === undefined) ||
+      given(a.orderBy)?.direction === "ASC"
+    )
+      throw unprocessable(
+        "A Project's status updates page from the newest here: use first and after.",
+      );
+    const first = Math.max(
+      0,
+      Math.min(Projects.MAX_STATUS_UPDATES_PAGE, given(a.first) ?? 30),
+    );
+    const after = given(a.after);
+    // A count alone still reads one: the Project's page holds at least one.
+    const got = await this.ctx.projects.statusUpdates(this.projectId, {
+      first: Math.max(1, first),
+      after: after === undefined || after === "" ? null : after,
+    });
+    const edges = got.updates.slice(0, first).map((u) => ({
+      node: new StatusUpdateNode(this.ctx, this.projectId, u),
+      cursor: String(u.id),
+    }));
+    return {
+      nodes: edges.map((e) => e.node),
+      edges,
+      totalCount: got.total,
+      pageInfo: {
+        hasNextPage: got.after !== null || got.updates.length > first,
+        hasPreviousPage: after !== undefined && after !== "",
+        startCursor: edges[0]?.cursor ?? null,
+        endCursor: edges.at(-1)?.cursor ?? null,
+      },
+    };
+  }
   /** A page of items, in order: one read; `first: 0` (a count alone) from its counts. */
   async items(
     a: PageArgs & {
@@ -1282,8 +1490,18 @@ class ItemNode {
   fullDatabaseId(): string {
     return String(this.item.itemId);
   }
+  /** The item's content, or a failure when its repository's owner didn't answer: not REDACTED, which says no. */
+  private checked(): Projects.ItemContent {
+    const c = this.item.content;
+    if (c.type === "Redacted" && c.unasked === true)
+      throw new GqlFail(
+        "INTERNAL",
+        "Whether you can read this item's repository couldn't be checked just now: try again",
+      );
+    return c;
+  }
   type(): string {
-    const t = this.item.content.type;
+    const t = this.checked().type;
     return t === "DraftIssue"
       ? "DRAFT_ISSUE"
       : t === "Issue"
@@ -1309,7 +1527,7 @@ class ItemNode {
   }
   /** null for a redacted item: its repository isn't the caller's to read (GitHub's REDACTED). */
   content(): ContentNode | DraftNode | null {
-    const c = this.item.content;
+    const c = this.checked();
     if (c.type === "DraftIssue")
       return new DraftNode(
         this.ctx,
@@ -1394,8 +1612,32 @@ class ItemNode {
           : {
               __typename: "ProjectV2ItemFieldRepositoryValue",
               field,
-              repository: new ContentRepoNode(this.ctx, repoRefOf(facts)),
+              repository: (
+                _a: unknown,
+                _c: unknown,
+                info: GraphQLResolveInfo,
+              ) => itemRepository(this.ctx, repoRefOf(facts), info),
             };
+      case "LINKED_PULL_REQUESTS": {
+        const linked = facts?.linkedPulls ?? [];
+        if (facts === undefined || linked.length === 0) return null;
+        const pulls = linked.map((p) => new LinkedPullNode(this.ctx, facts, p));
+        return {
+          __typename: "ProjectV2ItemFieldPullRequestValue",
+          field,
+          pullRequests: (a: PageArgs) => listConnection(pulls, a),
+        };
+      }
+      case "REVIEWERS": {
+        const reviewers = facts?.reviewers ?? [];
+        if (reviewers.length === 0) return null;
+        const people = reviewers.map((r) => new PersonNode(this.ctx, r.person));
+        return {
+          __typename: "ProjectV2ItemFieldReviewerValue",
+          field,
+          reviewers: (a: PageArgs) => listConnection(people, a),
+        };
+      }
       default:
         break;
     }
@@ -1589,53 +1831,74 @@ async function ownerProject(
   return ProjectNode.ofView(ctx, v);
 }
 
-interface ProjectsArgs extends PageArgs {
-  readonly query: string | null | undefined;
+/** GitHub's ProjectV2Order: by NUMBER, TITLE, CREATED_AT or UPDATED_AT, ASC or DESC. */
+interface ProjectsOrder {
+  readonly field: string;
+  readonly direction: string;
 }
 
-/** A page of Projects from the directory: those the caller may see, newest number first. */
-function projectsConnection(
-  ctx: ProjectsContext,
-  got: { readonly page: ProjectsPage; readonly inside: boolean },
-) {
-  const shown = got.page.projects.filter((p) => got.inside || p.public);
-  const edges = shown.map((p) => ({
+interface ProjectsArgs extends PageArgs {
+  readonly query: string | null | undefined;
+  readonly orderBy?: ProjectsOrder | null | undefined;
+}
+
+/** A list's page as the directory reads it (listedProjects): `after` is the last row's id. */
+interface ListArgs {
+  readonly first: number;
+  readonly after: number | undefined;
+  readonly query: string;
+  readonly sort: ListSort;
+}
+
+const ORDER_FIELDS: Readonly<Record<string, ListSort["by"]>> = {
+  NUMBER: "number",
+  TITLE: "title",
+  CREATED_AT: "created",
+  UPDATED_AT: "updated",
+};
+
+/** A page of Projects from the directory: those the caller may see, in `orderBy`'s order. */
+function projectsConnection(ctx: ProjectsContext, page: ListPage) {
+  const edges = page.projects.map((p) => ({
     node: new ProjectNode(ctx, { id: p.id, row: p }),
-    cursor: b64u("P" + String(p.number)),
+    cursor: listCursor(p.id),
   }));
-  const last = got.page.projects.at(-1);
   return {
     nodes: edges.map((e) => e.node),
     edges,
-    totalCount: got.inside ? got.page.total : shown.length,
+    totalCount: page.open + page.closed,
     pageInfo: {
-      hasNextPage: got.page.more,
+      hasNextPage: page.next !== undefined,
       hasPreviousPage: false,
       startCursor: edges[0]?.cursor ?? null,
-      endCursor: last === undefined ? null : b64u("P" + String(last.number)),
+      endCursor: edges.at(-1)?.cursor ?? null,
     },
   };
 }
 
-function listQuery(a: ProjectsArgs) {
+function listQuery(a: ProjectsArgs): ListArgs {
   if (
     given(a.before) !== undefined ||
     (given(a.last) !== undefined && given(a.first) === undefined)
   )
     throw unprocessable("Projects page forward here: use first and after.");
   const raw = given(a.after);
-  const before =
-    raw === undefined || raw === ""
-      ? undefined
-      : Number(/^P(\d{1,12})$/.exec(unb64u(raw) ?? "")?.[1]);
-  if (before !== undefined && !Number.isSafeInteger(before))
+  const after = raw === undefined || raw === "" ? undefined : listAfter(raw);
+  if (after === "invalid")
     throw unprocessable(
       "`" + String(raw) + "` does not appear to be a valid cursor.",
     );
+  const order = given(a.orderBy);
+  const by = order === undefined ? undefined : ORDER_FIELDS[order.field];
   return {
     first: Math.max(0, Math.min(100, given(a.first) ?? 30)),
-    before,
+    after,
     query: given(a.query) ?? "",
+    // GitHub's default: NUMBER, DESC. The schema holds field and direction to its enums.
+    sort:
+      order === undefined || by === undefined
+        ? NEWEST_NUMBER
+        : { by, dir: order.direction === "ASC" ? "asc" : "desc" },
   };
 }
 
@@ -1646,7 +1909,7 @@ async function ownerProjects(
 ) {
   return projectsConnection(
     ctx,
-    await ctx.projects.list(ownerId, listQuery(a)),
+    await ctx.projects.list({ owner: ownerId }, ownerId, listQuery(a)),
   );
 }
 
@@ -1657,7 +1920,7 @@ async function repoProjects(
 ) {
   return projectsConnection(
     ctx,
-    await ctx.projects.repoList(repo, listQuery(a)),
+    await ctx.projects.list({ repo: repo.id }, repo.ownerId, listQuery(a)),
   );
 }
 
@@ -1750,7 +2013,13 @@ async function projectNode(
   ctx: ProjectsContext,
   id: string,
 ): Promise<
-  ProjectNode | ItemNode | DraftNode | FieldNode | ViewNode | WorkflowNode
+  | ProjectNode
+  | ItemNode
+  | DraftNode
+  | FieldNode
+  | ViewNode
+  | WorkflowNode
+  | StatusUpdateNode
 > {
   const n = idOf(id, [
     "ProjectV2",
@@ -1758,6 +2027,7 @@ async function projectNode(
     "DraftIssue",
     "ProjectV2View",
     "ProjectV2Workflow",
+    "ProjectV2StatusUpdate",
     ...FIELD_TYPES,
   ]);
   const access = ctx.projects.access;
@@ -1780,6 +2050,20 @@ async function projectNode(
         "Could not resolve to a node with the global id of '" + id + "'.",
       );
     return w;
+  }
+  if (n.type === "ProjectV2StatusUpdate") {
+    // The newest of those before the next id: this one, unless it's gone.
+    const { updates } = await ctx.projects.statusUpdates(n.projectId, {
+      first: 1,
+      after: String(key + 1),
+    });
+    const u = updates.find((x) => x.id === key);
+    if (u === undefined)
+      throw new GqlFail(
+        "NOT_FOUND",
+        "Could not resolve to a node with the global id of '" + id + "'.",
+      );
+    return new StatusUpdateNode(ctx, n.projectId, u);
   }
   if (n.type === "ProjectV2Item" || n.type === "DraftIssue") {
     const got = await failing(ProjectsClient.item(access, n.projectId, key));
@@ -1806,6 +2090,14 @@ const isProjectId = (id: string): boolean =>
 const mutationId = (i: {
   readonly clientMutationId: string | null | undefined;
 }) => i.clientMutationId ?? null;
+
+/** What a status update says, as its mutations take it. */
+interface StatusUpdateInput {
+  readonly status: Projects.StatusUpdateStatus | null | undefined;
+  readonly startDate: string | null | undefined;
+  readonly targetDate: string | null | undefined;
+  readonly body: string | null | undefined;
+}
 
 interface OptionInput {
   readonly name: string;
@@ -2256,6 +2548,7 @@ const projectMutations = {
         name: given(i.name) ?? null,
         options: os === undefined ? null : optionsOf(os),
         iteration: c === undefined ? null : iterationSaveOf(c),
+        expectUpdatedAt: null,
       }),
     );
     return {
@@ -2406,6 +2699,72 @@ const projectMutations = {
     return {
       clientMutationId: mutationId(i),
       projectV2View: ViewNode.ofFramed(ctx, got),
+    };
+  },
+
+  async createProjectV2StatusUpdate(
+    { input: i }: Mutation<{ readonly projectId: string } & StatusUpdateInput>,
+    ctx: ProjectsContext,
+  ) {
+    const { projectId } = idOf(i.projectId, ["ProjectV2"]);
+    const made = await failing(
+      ProjectsClient.createStatusUpdate(ctx.projects.access, projectId, {
+        status: given(i.status) ?? null,
+        startDate: given(i.startDate) ?? null,
+        targetDate: given(i.targetDate) ?? null,
+        body: given(i.body) ?? "",
+      }),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      statusUpdate: new StatusUpdateNode(ctx, projectId, made),
+    };
+  },
+
+  /** What's left out stays; null clears it. */
+  async updateProjectV2StatusUpdate(
+    {
+      input: i,
+    }: Mutation<{ readonly statusUpdateId: string } & StatusUpdateInput>,
+    ctx: ProjectsContext,
+  ) {
+    const n = idOf(i.statusUpdateId, ["ProjectV2StatusUpdate"]);
+    const saved = await failing(
+      ProjectsClient.patchStatusUpdate(
+        ctx.projects.access,
+        n.projectId,
+        n.key ?? 0,
+        {
+          ...(i.status === undefined ? {} : { status: i.status }),
+          ...(i.startDate === undefined ? {} : { startDate: i.startDate }),
+          ...(i.targetDate === undefined ? {} : { targetDate: i.targetDate }),
+          ...(i.body === undefined ? {} : { body: i.body ?? "" }),
+        },
+      ),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      statusUpdate: new StatusUpdateNode(ctx, n.projectId, saved),
+    };
+  },
+
+  async deleteProjectV2StatusUpdate(
+    { input: i }: Mutation<{ readonly statusUpdateId: string }>,
+    ctx: ProjectsContext,
+  ) {
+    const n = idOf(i.statusUpdateId, ["ProjectV2StatusUpdate"]);
+    await failing(
+      ProjectsClient.deleteStatusUpdate(
+        ctx.projects.access,
+        n.projectId,
+        n.key ?? 0,
+      ),
+    );
+    return {
+      clientMutationId: mutationId(i),
+      deletedStatusUpdateId: i.statusUpdateId,
+      projectV2: async () =>
+        ProjectNode.ofView(ctx, await ctx.projects.view(n.projectId)),
     };
   },
 
@@ -2761,7 +3120,7 @@ async function linkRepository(
   );
 }
 
-export type { ProjectsContext };
+export type { ProjectsArgs, ProjectsContext };
 export {
   FieldNode,
   ItemNode,

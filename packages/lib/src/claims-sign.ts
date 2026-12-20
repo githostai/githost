@@ -4,7 +4,7 @@
 // the key the kind's ring and the payload's `iss` and `kid` name, so a Worker that sets another
 // issuer's name signs a seal no one opens.
 //
-// A Worker's keys are rings (design/secrets.md): its SERVICE_KEYS secret, and auth's
+// A Worker's keys are rings: its SERVICE_KEYS secret, and auth's
 // PRINCIPAL_KEYS too, each `[{kid, privateJwk}]` with privateJwk `{kty: "OKP", crv: "Ed25519", d,
 // x}`; the first entry signs, and the rest are there to be listed until a rotation drops them. The
 // issuer is the Worker's own role, which it passes: a ring names no issuer. Cloudflare's Web Crypto
@@ -170,10 +170,20 @@ function principalRefusal(principal: Principal): string | undefined {
       ? principal.credential.id
       : principal.credential.kind === "connector"
         ? principal.credential.app
-        : "";
+        : principal.credential.kind === "instance-restore"
+          ? principal.credential.restore
+          : "";
   if (!withinBound(named, MAX_CLAIMS_NAME))
     return (
       "a seal's credential is over " + String(MAX_CLAIMS_NAME) + " characters"
+    );
+  if (
+    principal.credential.kind === "token" &&
+    principal.credential.via !== undefined &&
+    !withinBound(principal.credential.via, MAX_CLAIMS_NAME)
+  )
+    return (
+      "a seal's token name is over " + String(MAX_CLAIMS_NAME) + " characters"
     );
   // The verifier refuses any other pairing, so a sender that forgot the version learns it here.
   if (principal.kind === "agent") {

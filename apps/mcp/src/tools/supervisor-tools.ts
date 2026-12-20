@@ -103,7 +103,7 @@ const AGENT = {
 const GRANT = {
   type: "object",
   description:
-    'Make it first, with this grant, anything its owner allows (only a grant a person chose for you bounds it): `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "budget_usd"?, "make_repositories"?}`. `budget_usd` gives it a budget of its own, set aside out of the one you spend from; left out, it spends from yours. Leave `grant` out to start an agent that exists.',
+    'Make it first, with this grant, anything its owner allows (only a grant a person chose for you bounds it): `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "budget_usd"?, "make_repositories"?, "models"?, "max_effort"?}`. `budget_usd` gives it a budget of its own, set aside out of the one you spend from; left out, it spends from yours. Leave `grant` out to start an agent that exists.',
   properties: {
     permissions: {
       type: "object",
@@ -138,6 +138,18 @@ const GRANT = {
       description:
         "Whether it may make repositories under its owner, and reach each it makes besides those named. You can give it only if you may make them yourself. Default: false.",
     },
+    models: {
+      type: ["array", "null"],
+      items: { type: "string" },
+      maxItems: 64,
+      description:
+        'The models it may start agents on, each by its full name ("claude-sonnet-5-5"), matched exactly; it limits what it gives, never what it runs on itself. Default: any.',
+    },
+    max_effort: {
+      type: ["string", "null"],
+      enum: ["low", "medium", "high", "xhigh", "max", null],
+      description: "The most effort it may start agents at. Default: any.",
+    },
   },
   required: ["permissions", "repositories"],
   additionalProperties: false,
@@ -145,15 +157,15 @@ const GRANT = {
 const GOAL = {
   type: ["object", "null"],
   description:
-    'Its goal: an issue `{"repo": "owner/name", "number": 12}`, an issue file `{"repo", "path": "issues/x.md"}`, or words `{"text": "Make the login page load under a second"}`; an issue or file can take `text` too. An issue is the better goal when there is one: its comments and subscribers carry corrections to the agent.',
+    'Its goal: `text`, one sentence that will be true when the agent is done and that makes sense by itself, since it\'s what people read beside what the agent says: `{"text": "New customers can sign up with an email link"}`. With an issue that carries the work, name it too: `{"repo": "owner/name", "number": 12, "text": …}`: its comments and subscribers carry corrections to the agent. What else it should know goes in `message`.',
   properties: {
     repo: { type: "string" },
     number: { type: "integer", minimum: 1 },
-    path: { type: "string" },
     text: {
       type: "string",
       maxLength: 2000,
-      description: "What it's for, in words: up to 2,000 characters.",
+      description:
+        "What will be true when it's done, in a sentence that makes sense by itself: up to 2,000 characters.",
     },
   },
   additionalProperties: false,
@@ -211,6 +223,12 @@ interface Report {
   readonly owner: number;
 }
 
+/** A report as the directory has it. */
+interface FoundReport extends Report {
+  /** Whether its owner is an organization. */
+  readonly ofOrg: boolean;
+}
+
 /** The owner whose agents the caller names by bare name: its own, or an agent's person owner. */
 /** A session's failure as it's answered; absent from an auth older than it, as none. */
 function failedOut(
@@ -238,7 +256,7 @@ function ownerLogin(ctx: ToolContext): string {
 async function reportOf(
   ctx: ToolContext,
   a: ToolArgs,
-): Promise<Report | ToolResult> {
+): Promise<FoundReport | ToolResult> {
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given))
     return badArguments("agent is a login");
@@ -252,10 +270,15 @@ async function reportOf(
       { error: "no agent " + login },
       "no agent " + login + " you can see",
     );
-  return { id: found.id, login: found.login, owner: found.ownerId };
+  return {
+    id: found.id,
+    login: found.login,
+    owner: found.ownerId,
+    ofOrg: found.ownerType === "Organization",
+  };
 }
 
-const isReport = (r: Report | ToolResult): r is Report => "id" in r;
+const isReport = <R extends Report>(r: R | ToolResult): r is R => "id" in r;
 
 /** `agent` and `to`, found in the directory together (1 read), or the tool error saying why not. */
 async function reportPairOf(
@@ -279,7 +302,11 @@ async function reportPairOf(
         { error: "no agent " + login },
         "no agent " + login + " you can see",
       );
-    reports.push({ id: report.id, login: report.login, owner: report.ownerId });
+    reports.push({
+      id: report.id,
+      login: report.login,
+      owner: report.ownerId,
+    });
   }
   const [agent, to] = reports;
   if (agent === undefined || to === undefined)
@@ -345,7 +372,6 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
   if (typeof g !== "object" || Array.isArray(g)) return "goal is an object";
   const repo: unknown = Reflect.get(g, "repo");
   const number: unknown = Reflect.get(g, "number");
-  const path: unknown = Reflect.get(g, "path");
   const text: unknown = Reflect.get(g, "text");
   if (
     text !== undefined &&
@@ -355,18 +381,15 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
   )
     return "goal.text is words, up to 2,000 characters";
   const words = typeof text === "string" ? { text } : {};
-  if (repo === undefined && number === undefined && path === undefined)
+  if (repo === undefined && number === undefined)
     return typeof text === "string"
       ? { text }
-      : "goal names an issue, an issue file, or its words (text)";
+      : "goal names an issue, or its words (text)";
   if (typeof repo !== "string" || !REPO.test(repo))
     return "goal.repo is owner/name";
-  if (number !== undefined && path !== undefined)
-    return "goal names a number or a path, not both";
   if (typeof number === "number" && Number.isInteger(number) && number >= 1)
     return { repo, number, ...words };
-  if (typeof path === "string" && path !== "") return { repo, path, ...words };
-  return "goal names an issue number or a file path";
+  return "goal names an issue's number";
 }
 
 /** The message argument: undefined when absent, or the message why it isn't one. */
@@ -417,6 +440,7 @@ function endingOut(
     waitsUntil: s.waitsUntil ?? null,
     exhausted: false,
     by: loginOf(named, s.endedBy),
+    place: s.place,
   });
   return e === null
     ? {}
@@ -466,6 +490,16 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
     effort: s.effort,
     model_from: s.modelFrom,
     effort_from: s.effortFrom,
+    ran: s.ran ?? null,
+    // Under Remote Control: whether the Claude app can reach it, since when, and why not.
+    ...(s.remoteControlLink === null
+      ? {}
+      : {
+          remote_control_link: {
+            ...s.remoteControlLink,
+            since: iso(s.remoteControlLink.since),
+          },
+        }),
     ...(s.resumes !== null
       ? { resumes: s.resumes, resumed: s.resumed, fresh_why: s.freshWhy }
       : {}),
@@ -709,7 +743,7 @@ function nowOut(n: TenantClient.Status.AgentNow | null) {
 }
 
 /**
- * A goal key's repository, lower-cased: `owner/name` of `owner/name#12` or `owner/name:path`; ""
+ * A goal key's repository, lower-cased: `owner/name` of `owner/name#12`; ""
  * for a goal in words (`"…"`, Session.goalKey), which names none.
  */
 function goalRepo(goal: string): string {
@@ -894,29 +928,35 @@ async function grantView(
     paths: grant.paths,
     expires_at: grant.expiresAt === null ? null : iso(grant.expiresAt),
     make_repositories: grant.makesRepos,
+    models: grant.models ?? null,
+    max_effort: grant.effort ?? null,
   };
 }
 
-// ---- start, set_goal, stop, renew ----
+// ---- start, stop, renew ----
 
 const MODEL = {
-  type: "string",
+  type: ["string", "null"],
   description:
-    'The model it runs on from this start on, as its harness names it (Claude Code: "claude-opus-5-5", "claude-sonnet-5-5"). Left out, it keeps the one chosen for it; with none chosen, its role\'s file\'s `model`, else yours.',
+    'The model it runs on from this start on, as its harness names it (Claude Code: "claude-opus-5-5", "claude-sonnet-5-5"). Left out, it keeps the one chosen for it; null chooses none. With none chosen, its role\'s file\'s `model`, else yours.',
 } as const;
 const EFFORT = {
-  type: "string",
+  type: ["string", "null"],
   description:
-    'How hard it thinks from this start on, as its harness names it (Claude Code: "low", "medium", "high", "xhigh", "max"). Left out, it keeps the one chosen for it; with none chosen, its role\'s file\'s `effort`, else yours.',
+    'How hard it thinks from this start on, as its harness names it (Claude Code: "low", "medium", "high", "xhigh", "max"). Left out, it keeps the one chosen for it; null chooses none. With none chosen, its role\'s file\'s `effort`, else yours.',
 } as const;
 
 /** A start's or renew's model and effort, or why they aren't right. */
 function runsOnOf(
   a: Record<string, unknown>,
-): { readonly model?: string; readonly effort?: string } | string {
+):
+  | { readonly model?: string | null; readonly effort?: string | null }
+  | string {
   const { model, effort } = a;
-  if (model !== undefined && !isModelName(model)) return MODEL_SAID;
-  if (effort !== undefined && !isEffortName(effort)) return EFFORT_SAID;
+  if (model !== undefined && model !== null && !isModelName(model))
+    return MODEL_SAID;
+  if (effort !== undefined && effort !== null && !isEffortName(effort))
+    return EFFORT_SAID;
   return {
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
@@ -927,7 +967,7 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, githost picks your person's runner: an online one with room, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, githost picks: its own container when your person keeps a Claude credential for it, else a computer of theirs, an online one with room first, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record.",
   inputSchema: object(
     {
       agent: {
@@ -944,7 +984,8 @@ const startAgent: Tool = {
       message: MESSAGE,
       runner: {
         type: "string",
-        description: "A runner's id, to choose it yourself.",
+        description:
+          "A runner's id or a computer's name, or \"githost\" for a container of githost's, to choose it yourself. Two of your person's computers with the name are refused, with both ids; one that isn't theirs is refused with those you may start on.",
       },
       role: ROLE,
       program: PROGRAM,
@@ -1093,56 +1134,11 @@ function startingWords(
   );
 }
 
-const setGoal: Tool = {
-  name: "set_goal",
-  title: "Set an agent's goal",
-  description:
-    "Give a report's live session a new goal (null: none), with your words to go with it. A running session hears it at once; an asleep one is woken to it.",
-  inputSchema: object({ agent: AGENT, goal: GOAL, message: MESSAGE }, [
-    "agent",
-    "goal",
-  ]),
-  annotations: { title: "Set an agent's goal", ...WRITE_ONCE },
-  purpose: "session",
-  // The directory read, the goal.
-  bound: 2,
-  write: true,
-  async handler(a, ctx) {
-    const goal = goalOf(a);
-    if (typeof goal === "string") return badArguments(goal);
-    if (goal === undefined)
-      return badArguments("goal is required (null clears it)");
-    const message = messageOf(a);
-    if (typeof message === "object") return badArguments(message.bad);
-    const report = await reportOf(ctx, a);
-    if (!isReport(report)) return report;
-    const set = await ctx.call("auth", (token) =>
-      SessionClient.setSessionGoal(
-        at(ctx, token),
-        { accountId: report.id },
-        { goal, message: message ?? null },
-      ),
-    );
-    return toolResult(
-      false,
-      {
-        agent: report.login,
-        session: set.id,
-        state: set.state,
-        goal: set.goal,
-      },
-      set.state === "asleep"
-        ? "Goal set; it was asleep and is waking to it."
-        : "Goal set; it hears it now.",
-    );
-  },
-};
-
 const cancelSession: Tool = {
   name: "cancel_session",
   title: "Cancel an agent's session",
   description:
-    "Cancel an agent's session, as GitHub cancels a run: \"stop what you're doing now\". Its runner pushes what's unpushed and ends the session (`agent` then says where it kept it). The agent isn't suspended: it stays reachable, and the next thing addressed to it, or a start, wakes it with its memory. Whoever may suspend it may cancel its session. To keep it from acting anywhere, `suspend_agent` (pages say Stop).",
+    "Cancel an agent's session, as GitHub cancels a run: \"stop what you're doing now\". Its runner pushes what's unpushed and ends the session (`agent` then says where it kept it). The agent isn't suspended: it stays reachable, and the next thing you, its owner or anyone else above it addresses to it, or a start, wakes it with its memory. Whoever may suspend it may cancel its session. To keep it from acting anywhere, `suspend_agent` (pages say Stop).",
   inputSchema: object({ agent: AGENT }, ["agent"]),
   annotations: { title: "Cancel an agent's session", ...DESTRUCTIVE },
   purpose: "session",
@@ -1158,7 +1154,7 @@ const cancelSession: Tool = {
     return toolResult(
       false,
       { agent: report.login, state: "stopping" },
-      "Canceled: its session ends when its runner answers. It isn't suspended, and is woken by what's next addressed to it.",
+      "Canceled: its session ends when its runner answers. It isn't suspended: what you, its owner or anyone else above it next addresses to it wakes it.",
     );
   },
 };
@@ -1396,7 +1392,7 @@ const reassign: Tool = {
   name: "reassign",
   title: "Hand a report to another",
   description:
-    "Hand one of your reports to another of your reports: from then on it answers to `to`, which may fund, steer and stop it, and its budget goes with it: what's left of its own stays its own, and without one it spends from `to`'s from then on. Only your own direct reports, both of them; deeper down, hand it on in steps. When you retire, your reports pass up to whoever answers for you; a suspension leaves them with you.",
+    "Hand one of your reports to another of your reports: from then on it answers to `to`, which may fund, steer and stop it, and its budget goes with it: what's left of its own stays its own, and without one it spends from `to`'s from then on. `to` reads its messages and transcripts from then on, not the ones before. Only your own direct reports, both of them; deeper down, hand it on in steps. When you retire, your reports pass up to whoever answers for you; a suspension leaves them with you.",
   inputSchema: object(
     {
       agent: {
@@ -1446,7 +1442,7 @@ const adopt: Tool = {
   name: "adopt",
   title: "Take an agent as your report",
   description:
-    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, and you may fund, steer, stop and set it. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. Taking one you already have changes nothing.",
+    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. Taking one you already have changes nothing.",
   inputSchema: object(
     {
       agent: {
@@ -1480,10 +1476,25 @@ const adopt: Tool = {
         creator: ctx.principal.login,
         chain_length: adopted.chain.length,
       },
-      report.login + " answers to you now.",
+      report.login +
+        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told.",
     );
   },
 };
+
+/**
+ * What follows from an organization's agent going from every repository to some: what it made loses
+ * its access, on the ones named too, and nothing gives it back by itself. Empty when nothing does.
+ */
+function belowLose(
+  report: Pick<FoundReport, "ofOrg">,
+  before: Pick<Agents.GrantAnswer, "covers">,
+  after: "all" | readonly unknown[],
+): string {
+  return report.ofOrg && before.covers?.repos === "all" && after !== "all"
+    ? " Agents it made lose access too. Give it back to the ones that still need it."
+    : "";
+}
 
 const setGrant: Tool = {
   name: "set_grant",
@@ -1496,7 +1507,7 @@ const setGrant: Tool = {
       grant: {
         ...GRANT,
         description:
-          'Its whole grant from now on: `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "make_repositories"?}`. Its budget is `fund`\'s and `set_budget`\'s.',
+          'Its whole grant from now on: `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "make_repositories"?, "models"?, "max_effort"?}`. Its budget is `fund`\'s and `set_budget`\'s.',
       },
       change: {
         type: "object",
@@ -1544,13 +1555,11 @@ const setGrant: Tool = {
       return badArguments("version is the grant's version you read");
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const version =
-      given ??
-      (
-        await ctx.call("auth", (token) =>
-          AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
-        )
-      ).version;
+    // The grant it has now: for its version when none was given, and for what narrowing it takes away.
+    const read = await ctx.call("auth", (token) =>
+      AgentsClient.getGrant(at(ctx, token), { accountId: report.id }),
+    );
+    const version = given ?? read.version;
     const view = await withGrant(
       asked,
       (names) =>
@@ -1586,7 +1595,8 @@ const setGrant: Tool = {
             report.login +
             "'s grant (version " +
             String(view.version) +
-            ").",
+            ")." +
+            belowLose(report, read, asked.repositories),
     );
   },
 };
@@ -1672,6 +1682,8 @@ async function changeGrant(
       permissions: next.scopes,
       repositories: next.repos === "all" ? "all" : next.repos.length,
       make_repositories: next.makesRepos,
+      models: next.models ?? null,
+      max_effort: next.effort ?? null,
     },
     view.version === read.version
       ? report.login + " already has that grant."
@@ -1950,7 +1962,7 @@ const budget: Tool = {
   name: "budget",
   title: "A budget and its ledger",
   description:
-    "An agent's budget (yours, or a report's): what it may spend in US dollars at list prices, what it and the agents without a budget of their own below it have spent, what it handed down to agents with one, and what's left (`headroom_usd`); with its ledger, newest first. A `spend` is what an agent spent in one session on one day, with its tokens: `with` names it when it's another agent spending from this budget. A `set` says what it moved the budget from (`from_usd`); `returned` is what came back from an agent this one gave it to, with what that one spent (`spent_usd`). `budget_usd` is null for an agent with no budget of its own: it spends from `spends_from`'s.",
+    "An agent's budget (yours, or a report's): what it may spend in US dollars at list prices, what it and the agents without a budget of their own below it have spent, what it handed down to agents with one, and what's left (`headroom_usd`); with its ledger, newest first. A `spend` is what an agent spent in one session on one day, with its tokens: `with` names it when it's another agent spending from this budget. A `set` says what it moved the budget from (`from_usd`); a `removed` took it away, and its amount is what was left; `returned` is what came back from an agent this one gave it to, with what that one spent (`spent_usd`). `budget_usd` is null for an agent with no budget of its own: it spends from `spends_from`'s.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2018,7 +2030,7 @@ const fund: Tool = {
         minLength: 1,
         maxLength: 255,
         description:
-          "Any text naming this funding, so asking again (after a timeout, say) adds it once: the same key and amount for the same agent answers what the first did. Optional.",
+          "Any text naming this funding, so asking again (after a timeout, say) adds it once: the same key and amount for the same agent moves nothing and answers with its budget as it stands. Optional.",
       },
     },
     ["agent", "amount_usd"],
@@ -2078,14 +2090,15 @@ const setBudget: Tool = {
   name: "set_budget",
   title: "Set an agent's budget",
   description:
-    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget; with agents: write on an organization, it lowers one it funded by its own part alone.",
+    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget; with agents: write on an organization, it lowers one it funded by its own part alone. `budget_usd` null takes its budget away: what's left goes back the same way, and it spends from its maker's budget, or with no limit when a person made it. An agent takes away only a budget that came from money it could lower, never one a person gave.",
   inputSchema: object(
     {
       agent: AGENT,
       budget_usd: {
-        type: "number",
+        type: ["number", "null"],
         minimum: 0,
-        description: "US dollars it may spend in all.",
+        description:
+          "US dollars it may spend in all; null takes its budget away.",
       },
       was_usd: {
         type: ["number", "null"],
@@ -2104,8 +2117,13 @@ const setBudget: Tool = {
   async handler(a, ctx) {
     const usd = a.budget_usd;
     const wasUsd = a.was_usd;
-    if (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0)
-      return badArguments("budget_usd is a number, 0 or more");
+    if (
+      usd !== null &&
+      (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0)
+    )
+      return badArguments(
+        "budget_usd is a number, 0 or more, or null to take its budget away",
+      );
     if (
       wasUsd !== null &&
       (typeof wasUsd !== "number" || !Number.isFinite(wasUsd) || wasUsd < 0)
@@ -2113,12 +2131,17 @@ const setBudget: Tool = {
       return badArguments(
         "was_usd is its budget_usd as you last read it, or null when it had none",
       );
-    const amount = micro(usd);
+    const amount = usd === null ? null : micro(usd);
     const was = wasUsd === null ? null : micro(wasUsd);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     // An agent raising one it made hands the difference down out of its own budget.
-    if (ctx.principal.kind === "agent" && was !== null && amount > was) {
+    if (
+      ctx.principal.kind === "agent" &&
+      was !== null &&
+      amount !== null &&
+      amount > was
+    ) {
       const funded = await ctx.call("auth", (token) =>
         BudgetClient.fundBy(
           at(ctx, token),
@@ -2146,14 +2169,15 @@ const setBudget: Tool = {
       ),
     );
     const view = budgetView(answer.state);
-    const now = (answer.state.budget ?? 0) / 1e6;
+    const { budget: stands } = answer.state;
+    const now = (stands ?? 0) / 1e6;
     if (!answer.set)
       return toolResult(
         true,
         { agent: report.login, set: false, ...view },
         report.login +
-          "'s budget changed since you read it, so nothing was set. It's " +
-          asSet(now) +
+          "'s budget changed since you read it, so nothing was set. " +
+          (stands === null ? "It has none" : "It's " + asSet(now)) +
           " now: set it again from that.",
       );
     const headroom = view.headroom_usd;
@@ -2167,10 +2191,10 @@ const setBudget: Tool = {
         back_usd: answer.back / 1e6,
         resumed: answer.resumed,
       },
-      "Set " +
-        report.login +
-        "'s budget to " +
-        asSet(now) +
+      (amount === null
+        ? report.login +
+          " has no budget of its own now: it spends from its maker's, or with no limit if a person made it"
+        : "Set " + report.login + "'s budget to " + asSet(now)) +
         (answer.floor
           ? ", what it had already spent and handed on, so it stops until it's raised"
           : typeof headroom === "number"
@@ -2179,7 +2203,10 @@ const setBudget: Tool = {
         (answer.back > 0
           ? "; " +
             asSet(answer.back / 1e6) +
-            " goes back to the agent that made it"
+            " goes back to " +
+            (amount === null
+              ? "the agents that gave it"
+              : "the agent that made it")
           : "") +
         (answer.resumed ? "; it goes on." : "."),
     );
@@ -2188,6 +2215,7 @@ const setBudget: Tool = {
 
 export {
   applyChange,
+  belowLose,
   parseChange,
   ORG,
   treeOf,
@@ -2200,7 +2228,15 @@ export {
   reassign,
   adopt,
   retireAgent,
-  setGoal,
+  AGENT,
+  GOAL,
+  MESSAGE,
+  WRITE_ONCE,
+  at,
+  goalOf,
+  isReport,
+  messageOf,
+  reportOf,
   setGrant,
   startAgent,
   removeFolder,

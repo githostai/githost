@@ -51,6 +51,7 @@ function fakes(
       jobs: NO_JOBS,
       planner: NO_PLANNER,
       tenant: {
+        approvers: () => Promise.resolve([]),
         roles: () => Promise.reject(new Error("no roles batch here")),
         role: async (_t, q) => {
           calls.push("role " + String(q.accountId));
@@ -148,7 +149,6 @@ function fakes(
         codeOwners: async () => ({ owner: null, ids: new Map() }),
         logins: async () => new Map(),
         move: async () => "moved" as const,
-        ended: async () => new Set<number>(),
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),

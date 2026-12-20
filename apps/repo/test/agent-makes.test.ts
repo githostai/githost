@@ -349,6 +349,21 @@ describe("an agent that makes a repository", () => {
     expect(owner.status).toBe(201);
   });
 
+  it("is refused in words that name no account it can't name by login", async () => {
+    // A creator this organization has never held a row for: known to it only by id.
+    const stranger = 4409;
+    const refused = await make(agent(ORG_AGENT, ORG, [stranger]), "/repos", {
+      owner: { id: ORG },
+      name: "by-a-stranger",
+      visibility: "private",
+    });
+    expect(refused).toMatchObject({ status: 403, type: "forbidden" });
+    expect(refused.message).toBe(
+      "This agent can do only what each account that started it can, and one of them can't create repositories under works: ask an owner of works to make it",
+    );
+    expect(String(refused.message)).not.toContain(String(stranger));
+  });
+
   it("is the admin of a private repository's fork", async () => {
     const parent = await make(scout, "/repos", {
       owner: { id: PERSON },
@@ -481,6 +496,11 @@ describe("an agent that makes a repository", () => {
     expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
       "admin",
     );
+    // An older revocation arriving late changes nothing: what it made stays its.
+    await resend(6, 1, { ...LIST, scopes: {}, repos: [], makesRepos: false });
+    expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
+      "admin",
+    );
     // Revoked, then restored with a grant that makes repositories: what it made before isn't its,
     // and nor is the admin role making it gave it there (#105).
     const rolesOf = (id: number) =>
@@ -497,8 +517,8 @@ describe("an agent that makes a repository", () => {
     expect(await rolesOf(LISTED)).toEqual([
       { repoId: own.repoId, role: "admin" },
     ]);
-    await resend(6, 3, { ...LIST, scopes: {}, repos: [], makesRepos: false });
-    await resend(7, 4, { ...LIST, repos: [999_999] });
+    await resend(7, 3, { ...LIST, scopes: {}, repos: [], makesRepos: false });
+    await resend(8, 4, { ...LIST, repos: [999_999] });
     expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 4))).toBe(
       404,
     );
@@ -553,20 +573,10 @@ describe("an agent that makes a repository", () => {
     expect(await roleOn(made.repoId, lead)).toBe(404);
   });
 
-  it("reads a grant from before makesRepos as what it could do then", () => {
-    const before = {
-      scopes: { contents: "write", administration: "write" },
-      repos: "all",
-      refs: null,
-      paths: null,
-      expiresAt: null,
-    };
-    expect(grantOf(before)?.makesRepos).toBe(true);
-    expect(grantOf({ ...before, repos: [7] })?.makesRepos).toBe(false);
-    expect(
-      grantOf({ ...before, scopes: { contents: "write" } })?.makesRepos,
-    ).toBe(false);
-    expect(grantOf({ ...before, makesRepos: false })?.makesRepos).toBe(false);
-    expect(grantOf({ ...before, makesRepos: "yes" })).toBeUndefined();
+  it("reads no grant that doesn't say whether it makes repositories", () => {
+    const { makesRepos: _, ...unsaid } = WHOLE;
+    expect(grantOf(WHOLE)).toEqual(WHOLE);
+    expect(grantOf(unsaid)).toBeUndefined();
+    expect(grantOf({ ...WHOLE, makesRepos: "yes" })).toBeUndefined();
   });
 });

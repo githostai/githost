@@ -16,6 +16,7 @@ import { API_ROUTES } from "../../apps/api/src/routes.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { countSubrequests, describeCount } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -86,8 +87,9 @@ void describe("a credential on a public repository it leaves out", () => {
     path: string,
     credential: string,
     body: unknown,
+    method = "POST",
   ): Promise<unknown> {
-    const res = await call(path, credential, { method: "POST", body });
+    const res = await call(path, credential, { method, body });
     const text = await res.text();
     strictEqual(res.status, 201, path + ": " + text);
     return JSON.parse(text);
@@ -181,20 +183,23 @@ void describe("a credential on a public repository it leaves out", () => {
         ),
       ),
     );
-    // An agent whose grant is set as a restore sets it: the API's way to give one a list.
+    // An agent whose grant is set as a restore sets it: the API's way to give one a list. A role its
+    // grant leaves out is refused, so it's given both repositories, then its owner narrows the grant.
     const agent = OWNER + "/granted";
-    const bot = await made("/api/principals", token, {
-      name: agent,
-      kind: "agent",
-      owner: OWNER,
-      restore: { creator: OWNER, grant: "empty" },
-    });
+    const bot = await made(
+      `/api/admin/accounts/${encodeURIComponent(agent)}`,
+      token,
+      { restore: { creator: OWNER, grant: "empty" } },
+      "PUT",
+    );
     const set = await call(
       `/api/admin/accounts/${encodeURIComponent(agent)}/grant`,
       token,
       {
         method: "PUT",
-        body: { grant: { permissions, repositories: listed } },
+        body: {
+          grant: { permissions, repositories: [...listed, owner + "/open"] },
+        },
       },
     );
     strictEqual(set.status, 200, await set.text());
@@ -208,6 +213,19 @@ void describe("a credential on a public repository it leaves out", () => {
       );
       ok(added.ok, `${name}: ${String(added.status)} ${await added.text()}`);
     }
+    const itsGrant = `/api/v3/agents/${owner}/granted/grant`;
+    const had: unknown = await (await call(itsGrant, admin.session)).json();
+    const narrowed = await call(itsGrant, admin.session, {
+      method: "PUT",
+      body: {
+        version: field(had, "version"),
+        grant: { permissions, repositories: listed },
+      },
+    });
+    ok(
+      narrowed.ok,
+      `narrowed: ${String(narrowed.status)} ${await narrowed.text()}`,
+    );
     // Both credentials work where they're meant to, so what they read of `open` isn't a stranger's
     // answer to a bad one.
     for (const [who, credential] of outside) {
@@ -376,6 +394,13 @@ void describe("a credential on a public repository it leaves out", () => {
     }
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every invocation within its route's subrequest bound", async () => {
     const count = await countSubrequests(base);
     const mine = <T>(of: readonly T[], at: (v: T) => number): T[] =>

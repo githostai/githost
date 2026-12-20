@@ -46,7 +46,6 @@ function landedOf(
     : {
         by: landing.act.login,
         pull: landing.pull,
-        problem: PushHooksLanding.cannotComment(landing.act),
         startProblem:
           registration?.hooks.some((h) => h.start !== undefined) === true
             ? PushHooksLanding.cannotStart(landing.act)
@@ -71,10 +70,13 @@ async function routePushHooks(
   const writes = await readerMayWrite(access);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
-  const registration =
-    PushHooksSql.selectRegistration(sql)?.registration ?? null;
+  const registration = PushHooksSql.selectRegistration(sql);
   const listing: Listing = {
     registration,
+    permissions:
+      registration === null
+        ? null
+        : PushHooksLanding.permissionsOf(registration),
     landed: landedOf(registration, PushHooksSql.selectLanding(sql)),
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),

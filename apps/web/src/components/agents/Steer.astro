@@ -1,0 +1,87 @@
+---
+/**
+ * What the viewer last said to an agent, under its line in a list: their words, when it heard them, and
+ * the first thing it sent them after. The line above it is said to everyone who can see the list; this
+ * is between them, so it looks different and says who can read it. Nothing links what the agent sent to
+ * what it was told, so the block claims only the order.
+ *
+ * `data-steer-waits` marks one that isn't heard yet (or a send the list hasn't caught up with), which
+ * AgentsSaid.astro asks about again until it is.
+ *
+ * @example <Steer agent={spoke} shown="maps" viewer="ines" writeHref="/agents?write=ines%2Fmaps#a-maps" sent={false} open={false} />
+ */
+import IdentityMark from "../IdentityMark.astro";
+import ReadersLine from "./ReadersLine.astro";
+import Time from "../Time.astro";
+import { aboveIt } from "../../lib/account/readers";
+import { unheardYet, whenRead, wordsStay, type Spoke } from "../../lib/account/spoke-words";
+import { accountPath } from "../../lib/format";
+import { statusHtml } from "../../lib/status-html";
+import type { RefsNow } from "../../lib/status-refs";
+
+interface Props {
+  agent: Spoke;
+  shown: string;
+  /** The viewer's login. */
+  viewer: string;
+  writerAgent: boolean;
+  links: RefsNow;
+  writeHref: string;
+  /** The viewer has just written to it: said here until the list has the words. */
+  sent: boolean;
+  /** Its box is open, so there's no second way in. */
+  open: boolean;
+}
+const { agent: a, shown, viewer, writerAgent, links, writeHref, sent, open } = Astro.props;
+const w = a.withMe;
+const now = Date.now();
+/** A send the list hasn't heard of yet: its words reach the agent's home a moment after they're taken. */
+const JUST_MS = 60_000;
+const last = w?.last ?? null;
+const catching = sent && (last === null || now - last.at > JUST_MS);
+const words = w !== null && last !== null && !catching && wordsStay(a, now);
+const waits = w !== null && words && unheardYet(w);
+const home = a.said?.issue?.repo ?? null;
+const page = accountPath(a.login, "agent");
+---
+{catching ? (
+  <div class="st" data-steer-waits role="status"><p class="st-by">Sent to {shown}. Your words show here in a moment.</p></div>
+) : words && w !== null && last !== null && (
+  <div class="st" data-steer-waits={waits ? "" : undefined}>
+    <div class="st-line">
+      <IdentityMark name={viewer} kind={writerAgent ? "agent" : "user"} size={24} />
+      <div>
+        <p class="st-by"><b>You</b> <Time at={last.at} format="words" />{last.heardAt !== null ? <>. Heard <Time at={last.heardAt} format="words" />.</> : waits ? <>. <span class="st-wait">Not heard yet.</span> {whenRead(a)}</> : "."}</p>
+        <div class="st-words markdown status-md" set:html={statusHtml(last.text, { home, links })} />
+        {last.cut && <p class="st-by"><a href={page}>The rest, on its page</a></p>}
+      </div>
+    </div>
+    {w.next !== null && (
+      <div class="st-line">
+        <IdentityMark name={a.login} kind="agent" size={24} />
+        <div>
+          <p class="st-by"><a class="st-agent" href={page}>{shown}</a> <Time at={w.next.at} format="words" /></p>
+          <div class="st-words markdown status-md" set:html={statusHtml(w.next.text, { home, links })} />
+          {w.next.cut && <p class="st-by"><a href={page}>The rest, on its page</a></p>}
+          {!open && !a.retired && <a class="st-back" href={writeHref} data-write-open={a.login}>Write back<span class="sr-only"> to {shown}</span></a>}
+        </div>
+      </div>
+    )}
+    {!open && <p class="st-by st-who"><ReadersLine short={shown} above={w.readers === null ? null : aboveIt(w.readers, viewer, a.login)} writerAgent={writerAgent} /></p>}
+  </div>
+)}
+<style>
+  .st { display: flex; flex-direction: column; gap: var(--space-parts); max-width: 40rem; margin-top: var(--space-parts); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-subtle); }
+  .st-line { display: flex; gap: var(--space-inline); align-items: flex-start; }
+  .st-line > div { flex: 1; min-width: 0; }
+  .st-by { font-size: var(--text-meta); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .st-by b { font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .st-agent { font-weight: var(--fw-semibold); color: var(--fg-agent); }
+  .st-wait { color: var(--fg-attention); }
+  .st-words { margin-top: var(--space-line); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .st-back { display: inline-flex; align-items: center; min-height: 32px; margin-top: var(--space-inline); padding: 0 var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font-size: var(--text-sm); font-weight: var(--fw-medium); text-decoration: none; }
+  .st-back:hover { background: var(--bg-hover); }
+  @container status (max-width: 42rem) {
+    .st-back { min-height: 44px; }
+  }
+</style>

@@ -1,5 +1,5 @@
-// GitHub's Projects REST (docs.github.com/en/rest/projects; program projects/design/idb-projects/
-// PROJECTS-V2.md): projects, fields, items and drafts, for an organization or a person.
+// GitHub's Projects REST (docs.github.com/en/rest/projects;
+// docs/contributing/projects.md): projects, fields, items and drafts, for an organization or a person.
 //
 //   GET    /orgs/:org/projectsV2                          → the org's Projects the caller sees
 //   GET    /orgs/:org/projectsV2/:n                       → a Project
@@ -20,11 +20,20 @@
 // repository and number reads that repository's id from the directory first.
 import { batch, reads, type Query, type Reads } from "@githost/directory/read";
 import {
-  ownerProjects,
+  listAfter,
+  listCursor,
+  listedProjects,
+  NEWEST_NUMBER,
   projectByNumber,
   type DirectoryProject,
+  type ProjectsSeen,
 } from "@githost/directory/project-reads";
-import { nodeId, projectNodeId } from "@githost/github-shapes/ids";
+import {
+  issueId,
+  issueOf,
+  nodeId,
+  projectNodeId,
+} from "@githost/github-shapes/ids";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
@@ -44,12 +53,14 @@ import { json } from "./rest-http.ts";
 
 /** Each route's subrequests beyond the caller's. */
 const BOUNDS = {
-  /** The owner and the page (2), the owner's Tenant for what the caller sees (1). */
+  /** The owner (1), the owner's Tenant for what the caller sees (1), the page with its counts (1). */
   list: 3,
   /** The Project in the directory (1), the Project (1). */
   one: 2,
   /** Items, a page, one read or changed: as `one`, and what their issues say now (1). */
   items: 3,
+  /** As `items`, and up to 2 more while a filtered or sorted view's items' owners are being checked. */
+  viewItems: 5,
   /** As `items`, and the repository's id from the directory (1). */
   addItem: 4,
   /** And the owner's login by its id, GitHub's `/user/:user_id` path (1). */
@@ -297,6 +308,14 @@ function contentShape(
       created_at: iso(item.createdAt),
       updated_at: iso(item.updatedAt),
     };
+  // Its repository's owner didn't answer: not the same as no, so it's never answered as redacted.
+  if (c.type === "Redacted" && c.unasked === true)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message:
+        "Whether you can read this item's repository couldn't be checked just now: try again",
+    });
   // A redacted item (its repository not the caller's to read) has no content, as GitHub answers.
   if (c.type === "Redacted") return null;
   const f = c.facts;
@@ -360,7 +379,7 @@ function valueOf(
               ...rawHtml(facts.title),
               number: facts.number,
               url: contentUrls(origin, facts).html_url,
-              issue_id: facts.number,
+              issue_id: issueId(facts.repoId, facts.number),
               state: facts.state,
               state_reason: facts.stateReason,
               is_draft: false,
@@ -432,8 +451,23 @@ function valueOf(
           };
     }
     case "LINKED_PULL_REQUESTS":
+      return (facts?.linkedPulls ?? []).map((p) => ({
+        number: p.number,
+        title: p.title,
+        state: p.state,
+        merged: p.merged,
+        draft: p.draft,
+        html_url:
+          origin +
+          "/" +
+          (facts?.owner ?? "") +
+          "/" +
+          (facts?.repo ?? "") +
+          "/pull/" +
+          String(p.number),
+      }));
     case "REVIEWERS":
-      return [];
+      return (facts?.reviewers ?? []).map((r) => person(origin, r.person));
   }
 }
 
@@ -546,32 +580,52 @@ async function getProjects(
   if (call.url.searchParams.get("before") !== null)
     return unprocessable("before isn't served: page with after");
   const perPage = perPageOf(call.url);
-  const after = call.url.searchParams.get("after");
-  const before = after === null ? undefined : numberOf(after);
+  const raw = call.url.searchParams.get("after");
+  const after = raw === null || raw === "" ? undefined : listAfter(raw);
+  if (after === "invalid") return unprocessable("after isn't a valid cursor");
   const q = call.url.searchParams.get("q") ?? "";
-  const page = await ownerProjects(r, account.id, {
-    query: q,
-    first: perPage,
-    before,
-  });
-  // Its private Projects are its people's: one Tenant call says whether the caller is one.
-  const inside =
-    caller.principal !== undefined &&
-    (
-      await TenantClient.standing(
-        { TenantDomain: call.env.TenantDomain, token: caller.seal },
-        { tenantId: account.id },
-      )
-    ).standing !== "outside";
-  const shown = page.projects.filter((x) => inside || x.public);
-  const last = page.projects.at(-1);
+  // Open and closed together, newest number first, as GitHub lists them.
+  const page = await listedProjects(
+    r,
+    { owner: account.id },
+    await seenBy(call, caller, account.id),
+    {
+      query: q,
+      closed: undefined,
+      sort: NEWEST_NUMBER,
+      first: perPage,
+      after,
+    },
+  );
   return json(
-    shown.map((x) => listedShape(origin, x)),
+    page.projects.map((x) => listedShape(origin, x)),
     200,
-    page.more && last !== undefined
-      ? { Link: nextLink(origin, call.url, String(last.number)) }
+    page.next !== undefined
+      ? { Link: nextLink(origin, call.url, listCursor(page.next)) }
       : {},
   );
+}
+
+/**
+ * Which private Projects an owner's list shows the caller: its people's (anyone not outside its
+ * Tenant, on the caller's seal: one call), and a person's own on a full credential without asking.
+ * A fine-grained token stands outside its person's own Tenant (GitHub has no user permission for
+ * Projects), so it asks too. A stranger and a job see the public ones alone.
+ */
+async function seenBy(
+  call: RestCall,
+  caller: RestCaller,
+  ownerId: number,
+): Promise<ProjectsSeen> {
+  const p = caller.principal;
+  if (p === undefined) return { viewerId: undefined, insideOf: undefined };
+  const viewerId = p.kind === "user" && p.token === null ? p.id : undefined;
+  if (viewerId === ownerId) return { viewerId, insideOf: undefined };
+  const { standing } = await TenantClient.standing(
+    { TenantDomain: call.env.TenantDomain, token: caller.seal },
+    { tenantId: ownerId },
+  );
+  return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
 }
 
 /** @route GET /api/v3/{orgs,users}/:owner/projectsV2/:project_number */
@@ -754,10 +808,18 @@ async function getItems(call: RestCall, path: ProjectPath): Promise<Response> {
   const caller = await callerOf(call, READ_METER);
   if (call.url.searchParams.get("before") !== null)
     return unprocessable("before isn't served: page with after");
-  const q = call.url.searchParams.get("q");
-  if (q !== null && q.trim() !== "")
+  // Of GitHub's filters, `q` takes only is:archived (the archived items) and -is:archived (the
+  // rest, as with no q); a view's own filter is read through its items (…/views/:n/items).
+  const q = (call.url.searchParams.get("q") ?? "").trim().toLowerCase();
+  const archived =
+    q === "is:archived"
+      ? "yes"
+      : q === "" || q === "-is:archived"
+        ? "no"
+        : null;
+  if (archived === null)
     return unprocessable(
-      "q isn't served yet: githost filters items with a Project's views",
+      "q takes is:archived or -is:archived; for any other filter, read a view's items (…/views/:view_number/items)",
     );
   const asked = fieldIdsOf(call.url);
   const found = await located(call, path);
@@ -766,10 +828,11 @@ async function getItems(call: RestCall, path: ProjectPath): Promise<Response> {
     fields: all,
     page,
   } = await ProjectsClient.items(access(call, caller), found.id, {
-    archived: "no",
+    archived,
     first: perPageOf(call.url),
     after: call.url.searchParams.get("after") ?? undefined,
     texts: true,
+    whole: true,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -814,8 +877,8 @@ async function getItem(
 }
 
 /**
- * POST …/items's body: `type` and the issue by `owner`, `repo` and `number`. GitHub's `id` alone
- * can't name one here, where an issue's id is its number in its repository.
+ * POST …/items's body: `type`, and the issue by its `id` or by `owner`, `repo` and `number`. Adding it
+ * asks its repository as the caller, so an issue they can't read and one that isn't there answer alike.
  */
 async function itemAddOf(
   call: RestCall,
@@ -824,6 +887,30 @@ async function itemAddOf(
   const type = b["type"];
   if (type !== "Issue" && type !== "PullRequest")
     return unprocessable("type must be Issue or PullRequest");
+  const id = b["id"];
+  if (id !== undefined) {
+    const named = typeof id === "number" ? issueOf(id) : undefined;
+    if (named === undefined)
+      return unprocessable(
+        "id is the issue's id, as its JSON gives it, and not its number",
+      );
+    const [at] = await rows<{ id: number; owner: string; name: string }>(
+      reads(call.env.directory),
+      {
+        sql:
+          "SELECT r.id, a.login AS owner, r.name FROM repos r JOIN accounts a ON a.id = r.owner_id " +
+          "WHERE r.id = ? AND r.state = 'ready'",
+        params: [named.repoId],
+      },
+    );
+    if (at === undefined) return notFound();
+    return {
+      repoId: at.id,
+      owner: at.owner,
+      repo: at.name,
+      number: named.number,
+    };
+  }
   const owner = b["owner"];
   const repo = b["repo"];
   const number = b["number"];
@@ -832,9 +919,7 @@ async function itemAddOf(
     typeof repo !== "string" ||
     typeof number !== "number"
   )
-    return unprocessable(
-      "give owner, repo and number: on githost an issue's id is its number in its repository",
-    );
+    return unprocessable("give the issue's id, or its owner, repo and number");
   const [row] = await rows<{ id: number; owner: string; name: string }>(
     reads(call.env.directory),
     {
@@ -1249,10 +1334,12 @@ async function getViewItems(
     project,
     fields: all,
     page,
+    unasked,
   } = await ProjectsClient.viewItems(access(call, caller), found.id, view, {
     first: perPageOf(call.url),
     after: call.url.searchParams.get("after"),
     texts: true,
+    whole: true,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -1263,7 +1350,9 @@ async function getViewItems(
   const shown = shownFields(all, asked);
   return json(
     page.rows.map((i) => itemShape(origin, project, i, shown, texts)),
-    200,
+    // Still checking which of its items the caller reads: nothing yet, as GitHub answers what it's
+    // still working out, and the Link goes on with it.
+    unasked ? 202 : 200,
     page.after === null ? {} : { Link: nextLink(origin, call.url, page.after) },
   );
 }
@@ -1386,6 +1475,7 @@ async function routeProjects(
 
 export {
   BOUNDS,
+  escapeHtml,
   fieldShape,
   itemShape,
   projectShape,

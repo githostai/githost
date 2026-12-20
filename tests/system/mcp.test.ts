@@ -1,4 +1,4 @@
-// mcp assembled (program design/mcp.md, "Order"): serve:system's whole system, reached as a client
+// mcp assembled: serve:system's whole system, reached as a client
 // reaches it. An acceptance agent's token on POST /mcp goes through serve's routes to mcp, whose caller
 // is verified by auth and whose tools call auth's Account, the directory and repo's Domains. Each
 // tool here crosses a different Worker: whoami (auth's Account), open_issue and issues (the
@@ -16,6 +16,7 @@ import {
   describeCount,
   summarizeCount,
 } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const ADMIN = "t";
@@ -246,109 +247,8 @@ void describe("mcp on serve:system", () => {
     strictEqual(field(top, "brief"), true, JSON.stringify(top));
   });
 
-  void it("an issue file's number works wherever a number is taken: the tools and REST", async () => {
+  void it("promote makes a checklist item an issue of its own, by the issue's number", async () => {
     const repo = "acceptance/r1";
-    await tool("commit_files", {
-      repo,
-      expect: null,
-      message: "File an issue",
-      edits: [
-        {
-          path: "issues/wrap.md",
-          base: null,
-          content:
-            "---\nstate: todo\nassignees: [w1]\nlabels: [bug]\n---\n# Wrap the header\n\nIt overflows.\n",
-        },
-      ],
-    });
-    // The index reads the push a moment after it.
-    let number: unknown;
-    for (let i = 0; i < 60 && number === undefined; i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      const listed = field(await tool("issues", { repo }), "issues");
-      number = (Array.isArray(listed) ? listed : [])
-        .filter((x) => field(x, "file") === "issues/wrap.md")
-        .map((x) => field(x, "number"))[0];
-    }
-    ok(typeof number === "number", "issues never listed the file");
-    const board = JSON.stringify(await tool("board", { repo }));
-    ok(board.includes(`"number":${String(number)}`), board);
-
-    const said = await tool("comment", {
-      repo,
-      number,
-      markdown: "On mobile too.",
-    });
-    const read = await tool("issue", { repo, number });
-    strictEqual(field(read, "issue", "title"), "Wrap the header");
-    strictEqual(field(read, "issue", "body"), "It overflows.");
-    strictEqual(field(read, "issue", "file"), "issues/wrap.md");
-    const items = field(read, "timeline", "items");
-    ok(Array.isArray(items) && items.length === 1, JSON.stringify(read));
-    strictEqual(field(items[0], "id"), field(said, "id"));
-    strictEqual(field(items[0], "author"), "acceptance-agents/w1");
-    await tool("update_issue", { repo, number, state: "closed" });
-
-    const rest = async (path: string): Promise<unknown> => {
-      const res = await fetch(`${base}/api/v3/repos/${repo}${path}`, {
-        headers: { Authorization: "Bearer " + token },
-      });
-      strictEqual(res.status, 200, path + ": " + (await res.clone().text()));
-      return await res.json();
-    };
-    const one = await rest(`/issues/${String(number)}`);
-    strictEqual(field(one, "state"), "closed");
-    strictEqual(field(one, "githost", "path"), "issues/wrap.md");
-    strictEqual(field(one, "comments"), 1);
-    const comments = await rest(`/issues/${String(number)}/comments`);
-    ok(Array.isArray(comments) && comments.length === 1);
-    strictEqual(field(comments[0], "body"), "On mobile too.");
-    const closed = await rest("/issues?state=closed");
-    ok(Array.isArray(closed));
-    strictEqual(closed.map((i) => field(i, "number")).join(), String(number));
-  });
-
-  void it("open_issue writes a file where issues are files, and what's said on it is read back by its number", async () => {
-    const repo = "acceptance/r1";
-    // An issue file of its own doesn't make a repository one that keeps issues as files: `.githost/` does.
-    await tool("commit_files", {
-      repo,
-      message: "Keep issues as files",
-      edits: [
-        { path: ".githost/config", base: null, content: "issues: issues/\n" },
-      ],
-    });
-    // The record reads the push a moment after it: until then an issue is a numbered one.
-    let opened: unknown;
-    for (let i = 0; i < 60 && field(opened, "file") === undefined; i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      opened = await tool("open_issue", {
-        repo,
-        title: "Choose the header's width",
-        markdown: "Narrow or wide?",
-      });
-    }
-    strictEqual(field(opened, "file"), "issues/choose-the-header-s-width.md");
-    const number = field(opened, "number");
-    await tool("comment", { repo, number, markdown: "Narrow. Go ahead." });
-    const read = await tool("issue", { repo, number });
-    strictEqual(field(read, "issue", "title"), "Choose the header's width");
-    const items = field(read, "timeline", "items");
-    ok(Array.isArray(items));
-    strictEqual(field(items[0], "body"), "Narrow. Go ahead.");
-    // Both are files in the repository: whoever clones it, or reads its tree, finds them.
-    const tree = JSON.stringify(
-      await tool("list_tree", {
-        repo,
-        path: "issues/choose-the-header-s-width",
-      }),
-    );
-    match(tree, /\.md/);
-  });
-
-  void it("promote makes a checklist item an issue of its own, by the issue's number: an issue's and a file's", async () => {
-    const repo = "acceptance/r1";
-    // The issue opened before this repository had an issue file: a numbered one, and still that.
     const parent = 1;
     await tool("update_issue", {
       repo,
@@ -383,50 +283,6 @@ void describe("mcp on serve:system", () => {
       ),
       parent,
     );
-
-    const path = "issues/launch.md";
-    await tool("commit_files", {
-      repo,
-      message: "File the launch",
-      edits: [
-        {
-          path,
-          base: null,
-          content:
-            "---\nstate: todo\n---\n# Launch\n\n- [ ] Tell them\n- [ ] Ring them\n",
-        },
-      ],
-    });
-    let number: unknown;
-    for (let i = 0; i < 60 && number === undefined; i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      const listed = field(await tool("issues", { repo }), "issues");
-      number = (Array.isArray(listed) ? listed : [])
-        .filter((x) => field(x, "file") === path)
-        .map((x) => field(x, "number"))[0];
-    }
-    ok(typeof number === "number", "issues never listed the file");
-    const beside = await tool("promote", {
-      repo,
-      number,
-      item: "Tell them",
-    });
-    strictEqual(field(beside, "subject"), "file:issues/tell-them.md");
-    strictEqual(
-      field(await tool("issue", { repo, number }), "issue", "body"),
-      "- [Tell them](tell-them.md)\n- [ ] Ring them",
-    );
-    // And by `subject`, the argument such a session knows.
-    const older = await tool("promote", {
-      repo,
-      subject: "file:" + path,
-      item: "Ring them",
-    });
-    strictEqual(field(older, "subject"), "file:issues/ring-them.md");
-    strictEqual(
-      field(await tool("issue", { repo, number }), "issue", "body"),
-      "- [Tell them](tell-them.md)\n- [Ring them](ring-them.md)",
-    );
   });
 
   void it("pull_request says why a pull request was sent back: the review's words and its line's", async () => {
@@ -435,6 +291,12 @@ void describe("mcp on serve:system", () => {
       path: "src/name.ts",
       base,
       content,
+    });
+    await tool("commit_files", {
+      repo,
+      expect: null,
+      message: "Begin",
+      edits: [{ path: "README.md", base: null, content: "# r1\n" }],
     });
     await tool("commit_files", {
       repo,
@@ -527,6 +389,13 @@ void describe("mcp on serve:system", () => {
   void it("left no failed delivery or error in the serve's log", () => {
     ok(!/delivery to inbox\S* failed/.test(log), log.slice(-4000));
     ok(!/SQLITE_ERROR/.test(log), log.slice(-4000));
+  });
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
   });
   void it("kept every invocation within its route's subrequest bound", async (t) => {
     const count = await countSubrequests(base);

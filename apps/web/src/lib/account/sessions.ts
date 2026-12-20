@@ -2,13 +2,14 @@
 // seal: the agent pages (/agents/<name>, its sessions) and their live tail (/-/read/transcript).
 // auth decides who may read: the agent's owner and those it grants; anyone else gets its 404.
 import type * as Budget from "@githost/auth/budget";
+import * as Ending from "@githost/auth/ending";
 import * as BudgetClient from "@githost/auth/budget-client";
 import type * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import {
   agentsByLogins,
   isAgentId,
-  namedByIds,
+  namedByIdsWithRepos,
   type DirectoryAgent,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -20,9 +21,10 @@ import {
   shownEvents,
   type EventsAsk,
 } from "../events/read";
+import * as IssuesClient from "@githost/repo/issues-client";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
-import { people } from "../repo/collab";
+import { onRepo, people } from "../repo/collab";
 import { repoNames } from "../reviews/read";
 import {
   keptListOf,
@@ -35,7 +37,11 @@ import {
 } from "../sessions";
 import type { Services } from "../services/request";
 import type { StartCause } from "../started";
+import type { HeaderFacts } from "./agent-header";
+import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import { isCurrent, sessionIds } from "./page-parts";
 import { listRunners } from "./runners";
+import { wokenFromOf, wokenOn } from "./woken-from";
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -74,17 +80,17 @@ export interface TranscriptChunk {
   readonly end: number;
 }
 
-/** How many of the agent's latest shown acts a session page reads, as main's did. */
+/** How many of the agent's latest shown acts a session page reads. */
 const ACTS_SHOWN = 50;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
-/** Transcript `session`'s page from byte `from`, on agent `id`'s Account. */
+/** Transcript `session`'s page from byte `from`, or its latest one, on agent `id`'s Account. */
 export async function transcriptPage(
   s: Services,
   id: number,
   session: string,
-  from: number,
+  from: number | "latest",
 ): Promise<TranscriptChunk> {
   const page: Session.TranscriptPage = await s.withSeal(async (on) => {
     s.budget.spend("auth transcript page");
@@ -92,7 +98,7 @@ export async function transcriptPage(
       await accountAccess(s, on),
       { accountId: id },
       session,
-      { from },
+      from === "latest" ? { latest: true } : { from },
     );
   });
   // auth cuts a page at a character; a chunk ends at a line, so its next one starts a whole line
@@ -131,7 +137,7 @@ export async function transcriptChunk(
 }
 
 /** The agent's Account, on the viewer's seal. */
-const onAccount = <T>(
+export const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,
@@ -167,7 +173,13 @@ function usageOf(u: Session.Detail["usage"]): Usage | null {
 /** What started a session, in the pages' terms (lib/started.ts): a mod's hook is "a rule in" its repository. */
 export function startCauseOf(c: Session.Cause | null): StartCause | null {
   if (c === null) return null;
-  // Only a mod starts one by a cause today; an assignment adds its own branch.
+  if (c.kind === "assignment")
+    return {
+      kind: "assignment",
+      repo: c.repo.name,
+      number: c.issue,
+      pull: c.pull === true,
+    };
   return { kind: "rule", repo: c.repo.name, hook: c.hook };
 }
 
@@ -194,6 +206,7 @@ export function sessionFrom(
     agent,
     runner: d.runner,
     harness: d.harness,
+    place: d.place,
     state: d.state,
     since: d.since,
     startedAt: d.startedAt,
@@ -210,8 +223,22 @@ export function sessionFrom(
     endedWhy: d.endedWhy,
     endedBy: d.endedBy === null ? null : who(d.endedBy),
     unheardSince: d.unheardAt,
+    asleepWhy:
+      d.state !== "asleep"
+        ? null
+        : Ending.endingOf({
+            state: d.state,
+            endedWhy: null,
+            wakeRefused: d.wakeRefused,
+            waitsUntil: d.waitsUntil,
+            exhausted: false,
+            by: null,
+            place: d.place,
+          }),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
+    wokenFrom: null,
+    overflowed: d.overflowed ?? null,
     role:
       d.guide === null
         ? null
@@ -223,6 +250,10 @@ export function sessionFrom(
           },
     usage: usageOf(d.usage),
     resumes: d.resumes,
+    model: d.model,
+    effort: d.effort,
+    modelFrom: d.modelFrom,
+    effortFrom: d.effortFrom,
     remoteControl: d.remoteControl,
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
     resumed: d.resumed,
@@ -260,23 +291,34 @@ export interface SessionPage {
   readonly resumedFrom: AgentSession | undefined;
   /** The agent's budget, while this is its live session; null otherwise or with none. */
   readonly budget: WebBudget | null;
-  readonly transcript: TranscriptChunk;
+  /** Null where the viewer may see the session and not what's said in it. */
+  readonly transcript: TranscriptChunk | null;
+  /** With no transcript: the agent answers to the viewer, and only since the conversation began. */
+  readonly answersSince: boolean;
+  /** With no transcript: who deleted it for good, and when. */
+  readonly transcriptDeleted: {
+    readonly by: string;
+    readonly at: number | null;
+  } | null;
   readonly runners: readonly Runner[];
   readonly events: readonly GitEvent[];
+  /** The agent itself, for the header its page has (agent-header.ts). */
+  readonly about: HeaderFacts;
 }
 
 /**
  * Agent `login`'s session `id` with what its page shows, its transcript from byte `from`. 404
  * (HttpError) for an agent or session the viewer can't see.
  *
- * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, its budget 1,
- * the transcript 1, names 1, runners 1, the agent's activity 4: 12 at most.
+ * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, the agent itself 1
+ * (auth's page read) and what it may use 2, the transcript 1, names 1, runners 1, the agent's activity 4,
+ * what woke it 1: 15 at most.
  */
 export async function sessionPage(
   s: Services,
   login: string,
   id: string,
-  from: number,
+  from: number | "latest",
 ): Promise<SessionPage> {
   const agent = await agentNamed(s, login, "retired-too");
   const ref = { accountId: agent.id };
@@ -291,52 +333,81 @@ export async function sessionPage(
             SessionClient.getSessionById(a, ref, other),
           ),
         );
-  // Its budget is the agent's, shown on its current session: live and not renewed.
-  const live = d.state !== "ended" && d.renewedBy === null;
-  const [older, resumed, budget, transcript, runners, feed] = await Promise.all(
-    [
-      byId(d.renews),
-      d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
-      live
-        ? onAccount(s, "auth budget", (a) =>
-            BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
-          ).then((b) => b.state)
-        : Promise.resolve(null),
-      transcriptPage(s, agent.id, id, from),
-      listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
-        (e: unknown): Runner[] => {
-          // Another owner's runners aren't the viewer's to list: the page names the runner by id.
-          if (e instanceof HttpError && e.status < 500) return [];
-          throw e;
-        },
+  const [older, resumed, self, read, runners, feed, on] = await Promise.all([
+    byId(d.renews),
+    d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
+    readAbout(s, agent),
+    transcriptPage(s, agent.id, id, from).catch(
+      (e: unknown): TranscriptChunk | null | "deleted" => {
+        if (e instanceof HttpError && e.status === 404) return null;
+        // Deleted for good by a person (requirements §7): said as that, not as unreadable.
+        if (e instanceof HttpError && e.status === 410) return "deleted";
+        throw e;
+      },
+    ),
+    listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
+      (e: unknown): Runner[] => {
+        // Another owner's runners aren't the viewer's to list: the page names the runner by id.
+        if (e instanceof HttpError && e.status < 500) return [];
+        throw e;
+      },
+    ),
+    // Its acts, wherever it acted, in repositories the viewer reads.
+    agentActivity(s, agent, null, ACTS_SHOWN),
+    wokenOn(d.wokenFrom, agent.id, (from) =>
+      onRepo(s, "repo issue", (a) =>
+        IssuesClient.get(a, from.repoId, from.number),
       ),
-      // Its acts, wherever it acted, in repositories the viewer reads.
-      agentActivity(s, agent, null, ACTS_SHOWN),
-    ],
-  );
+    ),
+  ]);
+  const deleted = read === "deleted";
+  const transcript = deleted ? null : read;
+  const viewer = s.viewerId;
+  const answersSince =
+    transcript === null &&
+    !deleted &&
+    viewer !== null &&
+    "value" in self.page.tree &&
+    self.page.tree.value.chain.includes(viewer);
   const followed = d.resumes === d.renews ? older : resumed;
   const ids = [
+    ...aboutIds(self),
     ...[d, older, followed].flatMap((x) =>
-      x === undefined
-        ? []
-        : [
-            x.startedBy,
-            x.goalSetBy,
-            ...(x.endedBy === null ? [] : [x.endedBy]),
-            ...(x.wokenBy === null ? [] : [x.wokenBy]),
-          ],
+      x === undefined ? [] : sessionIds(x),
     ),
     ...(d.renewedBy === null ? [] : [d.renewedBy.startedBy]),
+    // Only for who could read it: to anyone else its transcript is as if there were none.
+    ...(deleted && d.transcriptDeleted !== null
+      ? [d.transcriptDeleted.by]
+      : []),
   ];
   s.budget.spend("directory names by id");
-  const named = await namedByIds(await s.directory(), ids);
+  const woke = d.wokenFrom;
+  const named = await namedByIdsWithRepos(
+    await s.directory(),
+    ids,
+    woke === null || on === null ? [] : [woke.repoId],
+  );
   const who = (n: number): string =>
     (isAgentId(n)
       ? named.agents.get(n)?.login
       : named.accounts.get(n)?.login) ?? "someone";
+  const about = aboutOf(
+    self,
+    who,
+    (n) => named.accounts.get(n)?.revoked === true,
+  );
   return {
     agent,
-    session: sessionFrom(d, agent.login, who),
+    about,
+    session: {
+      ...sessionFrom(d, agent.login, who),
+      wokenFrom: wokenFromOf(
+        woke,
+        on,
+        woke === null ? undefined : named.repos.get(woke.repoId),
+      ),
+    },
     renewedBy:
       d.renewedBy === null
         ? null
@@ -351,11 +422,34 @@ export async function sessionPage(
       followed === undefined
         ? undefined
         : sessionFrom(followed, agent.login, who),
-    budget: budget === null ? null : budgetFrom(budget),
+    // The agent's, so it tells how its current session stands, and no other.
+    budget: isCurrent(d) ? (about.sessions?.budget ?? null) : null,
     transcript,
+    answersSince,
+    transcriptDeleted: !deleted
+      ? null
+      : d.transcriptDeleted === null
+        ? // Deleted since the session was read.
+          { by: "someone", at: null }
+        : { by: who(d.transcriptDeleted.by), at: d.transcriptDeleted.at },
     runners,
     events: feed.events,
   };
+}
+
+/**
+ * Delete agent `login`'s session `id`'s transcript for good, as the viewer: auth decides who may
+ * (a person who answers for it), and 404s anyone else. 2 subrequests: the directory, then auth.
+ */
+export async function deleteTranscript(
+  s: Services,
+  login: string,
+  id: string,
+): Promise<void> {
+  const agent = await agentNamed(s, login, "retired-too");
+  await onAccount(s, "auth delete transcript", (a) =>
+    SessionClient.deleteTranscript(a, { accountId: agent.id }, id),
+  );
 }
 
 /** What a live session page polls besides its transcript: its state and the agent's latest acts. */
@@ -424,7 +518,7 @@ export async function agentActivity(
   cursor: string | null,
   limit: number,
 ): Promise<AgentActivity> {
-  // Its home shows it to whoever auth shows its sessions (plat-git aligns the readers).
+  // Its home shows it to whoever auth shows its sessions.
   const answer = await s.withSeal(async (on) => {
     s.budget.spend("tenant agent activity");
     return Tenant.agentActivity(

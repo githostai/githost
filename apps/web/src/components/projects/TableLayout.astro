@@ -2,7 +2,7 @@
 /**
  * A Project view as a table (VIEWS.md LayoutProps): one `<table>`, its columns the view's visible
  * fields (the address's `fields=`, else the view's; Title first, always), ending in GitHub's "+",
- * whose menu shows or hides each field (an unsaved change until Save), its rows each group's items in the view's order. When the view
+ * whose menu shows or hides each field (an unsaved change until Save); each heading's own menu sorts by it, moves it or hides it (HeadingMenu), its rows each group's items in the view's order. When the view
  * groups its rows, each group is a row group headed by its name and count (an assignee's mark, an
  * iteration's dates). A cell's values draw as a card's do (FieldValue); the built-in fields from
  * the row itself. A group with more than its first page ends in a Load more row, which reloads the
@@ -11,7 +11,9 @@
  * A board view shown as a table (`layout=table`) keeps its columns in the Grid: their rows follow
  * one another, column by column, each with its own Load more.
  *
- * For someone who may write (lib/projects/steer.ts): a first column with each row's Move menu;
+ * For someone who may write (lib/projects/steer.ts): a first column with each row's checkbox and
+ * Move menu; with any checked, a bar that archives them together (PickBar); the keys, copy and
+ * paste of a spreadsheet (TableKeys);
  * a single select's cell as a native `<select>` in a form posting `op=set` (on change, with
  * JavaScript; by its Set button without), its option's dot beside it (ProjectDrag keeps it with the
  * selection); an Add item row ending each group. In a table view (one
@@ -21,11 +23,11 @@
  *
  * @example <TableLayout project={p} view={v} read={grid} href={href} can={can} gap={undefined} />
  */
-import type { FieldVal, Grid, GridRow } from "@githost/repo/projects";
+import type { FieldVal, Grid, GridRow, SortDirection } from "@githost/repo/projects";
 import { settable, type KeySet } from "../../lib/projects/moves";
 import { movesOf, steerOf } from "../../lib/projects/steer";
 import type { LayoutProps } from "../../lib/projects/layout";
-import { colorClass, fieldsById, rowHref, rowRef, spansRepos } from "../../lib/projects/rows";
+import { colorClass, fieldsById, rowRef, spansRepos } from "../../lib/projects/rows";
 import { PER_CELL } from "../../lib/projects/view-href";
 import { paneHref } from "../../lib/projects/item-pane";
 import Icon from "../Icon.astro";
@@ -34,12 +36,19 @@ import Label from "../Label.astro";
 import TitleText from "../TitleText.astro";
 import FieldValue from "./FieldValue.astro";
 import GroupPages from "./GroupPages.astro";
+import HeadingMenu from "./HeadingMenu.astro";
 import HeadingName from "./HeadingName.astro";
 import SumWords from "./SumWords.astro";
 import ItemState from "./ItemState.astro";
 import AddItem from "./AddItem.astro";
+import { fieldPath, isCustom } from "../../lib/projects/project-fields";
+import LinkedPulls from "./LinkedPulls.astro";
 import MoveMenu from "./MoveMenu.astro";
+import ReviewerList from "./ReviewerList.astro";
 import OptionDot from "./OptionDot.astro";
+import PickBar from "./PickBar.astro";
+import GroupFold from "./GroupFold.astro";
+import TableKeys from "./TableKeys.astro";
 
 type Props = LayoutProps<Grid>;
 const { view, read: grid, href, gap, can, marked } = Astro.props;
@@ -60,11 +69,28 @@ const drags = moves !== undefined && grid.columns.length === 1 && grid.columns[0
 // The "+" column: which fields the table shows, GitHub's. Each field toggles, keeping the order.
 const pickable = grid.fields.filter((f) => f.dataType !== "TITLE");
 const shownIds = others.map((f) => f.fieldId);
-const toggled = (id: number): string => {
-  const next = shownIds.includes(id) ? shownIds.filter((x) => x !== id) : [...shownIds, id];
-  const same = next.length === view.visibleFields.filter((x) => x !== title?.fieldId).length && next.every((x, i) => x === view.visibleFields.filter((y) => y !== title?.fieldId)[i]);
-  return href.with({ visibleFields: same ? undefined : title === undefined ? next : [title.fieldId, ...next] });
+const savedIds = view.visibleFields.filter((x) => x !== title?.fieldId);
+/** The view showing these fields after the title, in this order; as saved, when that's what they are. */
+const showing = (next: readonly number[]): string =>
+  href.with({ visibleFields: next.length === savedIds.length && next.every((x, i) => x === savedIds[i]) ? undefined : title === undefined ? next : [title.fieldId, ...next] });
+const toggled = (id: number): string => showing(shownIds.includes(id) ? shownIds.filter((x) => x !== id) : [...shownIds, id]);
+/** The view with a field one place to the left (-1) or right (1); undefined at the end. */
+const moved = (id: number, by: -1 | 1): string | undefined => {
+  const at = shownIds.indexOf(id);
+  const other = shownIds[at + by];
+  return at < 0 || other === undefined ? undefined : showing(shownIds.map((x, i) => (i === at ? other : i === at + by ? id : x)));
 };
+const sort = grid.applied.sortBy[0];
+const sortedBy = (id: number): SortDirection | undefined => (sort?.fieldId === id ? sort.direction : undefined);
+const sortHref = (id: number) => (direction: SortDirection | undefined): string => {
+  const [first, ...more] = view.sortBy;
+  const saved = direction === undefined ? first === undefined : more.length === 0 && first?.fieldId === id && first.direction === direction;
+  return href.with({ sortBy: saved ? undefined : direction === undefined ? [] : [{ fieldId: id, direction }] });
+};
+/** The Project's own address: its settings, a field's page. */
+const projectPath = href.base.replace(/\/views\/\d+$/, "");
+// GitHub's "New field": a page of its own, which comes back to this view with the new column shown.
+const newField = `${projectPath}/settings/fields/new?${new URLSearchParams({ back: href.with({ visibleFields: [...(title === undefined ? [] : [title.fieldId]), ...shownIds] }) }).toString()}`;
 const span = Math.max(columns.length, 1) + 1 + (moves === undefined ? 0 : 1);
 // A new item takes the slice's value, else it would be out of the view it was added in.
 const sliced: KeySet[] = grid.slice === null || grid.slice.applied === null || grid.slice.applied === "none" || !settable(grid.slice.applied) ? [] : [{ fieldId: grid.slice.field, key: grid.slice.applied }];
@@ -75,6 +101,8 @@ const optionKey = (r: GridRow, f: FieldVal): string => {
 const only = grid.groups[0];
 const grouped = !(grid.groups.length === 1 && only !== undefined && only.key === "all");
 const columnName = (key: string): string => grid.columns.find((c) => c.key === key)?.name ?? key;
+/** A filter that matches nothing, where the table is still drawn: a slice keeps the view (ProjectView). */
+const unmatched = grid.total === 0 && (grid.applied.filter ?? "") !== "";
 const several = grid.columns.filter((c) => !c.hidden).length > 1;
 const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === f.fieldId);
 ---
@@ -97,8 +125,10 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
     <caption class="sr-only">{view.name}</caption>
     <thead>
       <tr>
-        {moves !== undefined && <th scope="col" class="pj-t-move"><span class="sr-only">Move</span></th>}
-        {columns.map((f) => <th scope="col" class:list={{ "pj-t-title": f.dataType === "TITLE", "pj-t-num": f.dataType === "NUMBER" || f.dataType === "SUB_ISSUES_PROGRESS" }}>{f.name}</th>)}
+        {moves !== undefined && <th scope="col" class="pj-t-move"><span class="sr-only">Select and move</span><input type="checkbox" class="pick-all" data-pick-all form="pj-picks" aria-label="Select every item shown" /></th>}
+        {columns.map((f) => <th scope="col" data-field={f.dataType === "TITLE" ? undefined : f.fieldId} class:list={{ "pj-t-title": f.dataType === "TITLE", "pj-t-num": f.dataType === "NUMBER" || f.dataType === "SUB_ISSUES_PROGRESS" }} aria-sort={sortedBy(f.fieldId) === undefined ? undefined : sortedBy(f.fieldId) === "asc" ? "ascending" : "descending"}>
+          <HeadingMenu name={f.name} sorted={sortedBy(f.fieldId)} sortHref={sortHref(f.fieldId)} left={moved(f.fieldId, -1)} right={moved(f.fieldId, 1)} hide={f.dataType === "TITLE" ? undefined : toggled(f.fieldId)} settings={can.write && isCustom(f) ? fieldPath(projectPath, f.fieldId) : undefined} deletable={f.name !== "Status"} />
+        </th>)}
         {columns.length === 0 && <th scope="col">Title</th>}
         <th scope="col" class="pj-t-plus">
           <button type="button" class="btn btn-sm btn-invisible" popovertarget="pj-fields" aria-label="Fields: show or hide a column" style="anchor-name: --pj-fields-anchor"><Icon name="plus" /></button>
@@ -110,38 +140,41 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                 return <li><a href={toggled(f.fieldId)} aria-current={on ? "true" : undefined}><Icon name={on ? "eye" : "eye-closed"} class={on ? "" : "pj-fields-off"} />{f.name}{on && <Icon name="check" class="pj-fields-on" />}</a></li>;
               })}
             </ul>
+            {can.write && <a class="pj-fields-new" href={newField}><Icon name="plus" />New field</a>}
           </div>
         </th>
       </tr>
     </thead>
     {grid.groups.map((g) => (
-      <tbody class="pj-g" {...(drags ? { "data-pj-list": "", "data-col": "all", "data-lane": g.key, "data-name": grouped ? g.name : view.name } : {})}>
+      <tbody class="pj-g" data-fold-box={grouped ? "" : undefined} {...(drags ? { "data-pj-list": "", "data-col": "all", "data-lane": g.key, "data-name": grouped ? g.name : view.name } : {})}>
         {grouped && (
           <tr class="pj-ghead">
-            <th scope="rowgroup" colspan={span}><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></th>
+            <th scope="rowgroup" colspan={span}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></th>
           </tr>
         )}
-        {g.cells.every((c) => c.rows.length === 0) && <tr class="pj-none"><td colspan={span} class="small muted">None</td></tr>}
+        {/* With nothing in it, Add item is enough for who can add. Who can't is told, and so is anyone whose filter left nothing. */}
+        {g.cells.every((c) => c.rows.length === 0) && (moves === undefined || unmatched) && <tr class="pj-none"><td colspan={span} class="small muted">{unmatched ? "No items match this filter" : "No items"}</td></tr>}
         {g.cells.map((c) => {
           const gapAt = gap !== undefined && gap.group === g.key && gap.column === c.column ? Math.min(PER_CELL, c.rows.length) : -1;
           return (
             <>
               {c.rows.map((r, ri) => {
-                const link = rowHref(r);
                 const ref = rowRef(r, spans);
                 return (
                   <>
                     {ri === gapAt && <tr class="pj-gap"><td colspan={span} class="small muted">Earlier items here are on the page before. <a href={href.with({})}>Back to the first ones</a></td></tr>}
                     <tr class:list={["pj-row", { "pj-landed": r.itemId === marked }]} data-item={r.itemId} {...(drags ? { "data-pj-item": "", "data-title": r.title, "data-expect": String(r.itemUpdatedAt) } : {})}>
-                      {moves !== undefined && <td class="pj-t-move"><MoveMenu steer={steerOf(moves, g, c, r)} /></td>}
+                      {moves !== undefined && <td class="pj-t-move"><span class="pj-t-acts"><input type="checkbox" name="item" value={r.itemId} form="pj-picks" data-pick aria-label={`Select “${r.title}”`} /><MoveMenu steer={steerOf(moves, g, c, r)} /></span></td>}
                       {columns.map((f) => {
                         if (f.dataType === "TITLE")
                           return (
                             <th scope="row" class="pj-t-title">
                               <span class="pj-t-line">
                                 <ItemState row={r} />
-                                {link !== undefined ? <a href={link}><TitleText text={r.title} /></a> : r.type === "DraftIssue" ? <a href={paneHref(href, r.itemId)}><TitleText text={r.title} /></a> : <span class="pj-t-draft"><TitleText text={r.title} /></span>}
-                                {ref !== "" && <span class="small muted pj-t-ref">{ref}</span>}
+                                <span class="pj-t-text">
+                                  <a href={paneHref(href, r.itemId)}><TitleText text={r.title} /></a>
+                                  {ref !== "" && <span class="small muted pj-t-ref">{ref}</span>}
+                                </span>
                               </span>
                             </th>
                           );
@@ -157,6 +190,8 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                         if (f.dataType === "REPOSITORY") return <td class="pj-t-nowrap">{r.repo === null ? "" : `${r.repo.owner}/${r.repo.name}`}</td>;
                         if (f.dataType === "PARENT_ISSUE") return <td>{r.parent === null ? "" : (r.parent.title ?? `#${r.parent.number}`)}</td>;
                         if (f.dataType === "SUB_ISSUES_PROGRESS") return <td class="pj-t-num">{r.subIssues.total > 0 ? `${r.subIssues.completed} of ${r.subIssues.total}` : ""}</td>;
+                        if (f.dataType === "LINKED_PULL_REQUESTS") return <td><LinkedPulls row={r} /></td>;
+                        if (f.dataType === "REVIEWERS") return <td><ReviewerList reviewers={r.reviewers} /></td>;
                         if (f.dataType === "ISSUE_TYPE") return <td>{r.issueType ?? ""}</td>;
                         if (f.dataType === "SINGLE_SELECT" && moves !== undefined) {
                           const now = optionKey(r, f);
@@ -232,16 +267,85 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
         {moves !== undefined && (
           <tr class="pj-add-tr" data-list-end>
             <td colspan={span}>
-              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.lane !== undefined && g.key !== "none" ? [{ fieldId: moves.lane.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
+              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.lane !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.lane.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
             </td>
           </tr>
         )}
       </tbody>
     ))}
   </table>
+  {moves !== undefined && <PickBar id="pj-picks" action={moves.action} op="archive" />}
 </div>
+{moves !== undefined && <TableKeys />}
 <GroupPages read={grid} href={href} />
 <script>
+  // A heading dragged along the row reorders the columns, as Move left and Move right do: an unsaved
+  // change to the view, its address naming the fields (`fields=`) in their new order. The menu's
+  // Move left and Move right stay, for keys. The title keeps its place, first.
+  type HeadDrag = { th: HTMLTableCellElement; x: number; moved: boolean; to: number };
+  let head: HeadDrag | null = null;
+  const heads = (th: Element): HTMLTableCellElement[] => [...(th.parentElement?.querySelectorAll<HTMLTableCellElement>("th[data-field]") ?? [])];
+  /** The view with its fields in `order`, from a Move link's address (which carries every other change). */
+  const orderHref = (th: Element, order: readonly string[]): string | undefined => {
+    const link = th.closest("tr")?.querySelector<HTMLAnchorElement>(".hm a[data-move]");
+    if (link == null) return undefined;
+    const url = new URL(link.href);
+    const title = (url.searchParams.get("fields") ?? "").split(",")[0] ?? "";
+    const named = heads(th).map((h) => h.dataset.field ?? "");
+    // The Move link's first field is the title when the view has one, else a field of its own.
+    url.searchParams.set("fields", [...(named.includes(title) ? [] : [title]), ...order].filter((x) => x !== "").join(","));
+    return url.pathname + url.search;
+  };
+  function slotOf(x: number, all: readonly HTMLTableCellElement[]): number {
+    const i = all.findIndex((h) => x < h.getBoundingClientRect().left + h.getBoundingClientRect().width / 2);
+    return i === -1 ? all.length : i;
+  }
+  function mark(all: readonly HTMLTableCellElement[], to: number | null) {
+    for (const [i, h] of all.entries()) {
+      h.toggleAttribute("data-drop-before", to === i);
+      h.toggleAttribute("data-drop-after", to === all.length && i === all.length - 1);
+    }
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !(e.target instanceof Element)) return;
+    const th = e.target.closest<HTMLTableCellElement>(".pj-table thead th[data-field]");
+    if (th === null || e.target.closest(".hm-b") === null || heads(th).length < 2) return;
+    head = { th, x: e.clientX, moved: false, to: -1 };
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (head === null) return;
+    if (!head.moved && Math.abs(e.clientX - head.x) < 8) return;
+    if (!head.moved) {
+      head.moved = true;
+      head.th.setAttribute("data-dragging", "");
+      document.documentElement.classList.add("pj-heading-drag");
+    }
+    const all = heads(head.th);
+    head.to = slotOf(e.clientX, all);
+    mark(all, head.to);
+  });
+  const endHead = (drop: boolean) => {
+    const d = head;
+    head = null;
+    if (d === null || !d.moved) return;
+    const all = heads(d.th);
+    mark(all, null);
+    d.th.removeAttribute("data-dragging");
+    document.documentElement.classList.remove("pj-heading-drag");
+    // The click that ends a drag doesn't open the heading's menu.
+    document.addEventListener("click", (c) => { c.preventDefault(); c.stopPropagation(); }, { capture: true, once: true });
+    const from = all.indexOf(d.th);
+    if (!drop || d.to < 0 || d.to === from || d.to === from + 1) return;
+    const order = all.map((h) => h.dataset.field ?? "");
+    const [moving] = order.splice(from, 1);
+    order.splice(d.to > from ? d.to - 1 : d.to, 0, moving ?? "");
+    const to = orderHref(d.th, order);
+    if (to !== undefined) location.assign(to);
+  };
+  document.addEventListener("pointerup", () => endHead(true));
+  document.addEventListener("pointercancel", () => endHead(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && head !== null) endHead(false); });
+
   // A date typed into an empty cell shows as it's typed, and after, whatever comes of saving it.
   document.addEventListener("input", (e) => {
     const t = e.target;
@@ -249,51 +353,82 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   });
 </script>
 <style>
-  .pj-t-plus { width: 1%; padding-inline: var(--space-1) !important; text-align: end; }
+  /* A heading being dragged, and where it would land: a line in the accent at that edge. */
+  :global(html.pj-heading-drag), :global(html.pj-heading-drag *) { cursor: grabbing !important; user-select: none; }
+  .pj-table thead th[data-dragging] { opacity: 0.5; }
+  .pj-table thead th[data-drop-before] { box-shadow: inset 2px 0 0 var(--fg-accent); }
+  .pj-table thead th[data-drop-after] { box-shadow: inset -2px 0 0 var(--fg-accent); }
+  .pj-g[data-folded] > tr:not(.pj-ghead) { display: none; }
+  .pj-t-plus { width: 1%; padding-inline: var(--space-pair) !important; text-align: end; }
   .pj-fields { min-width: 14rem; max-height: min(28rem, 70vh); overflow-y: auto; }
-  .pj-fields-head { margin: 0 0 var(--space-1); padding: var(--space-1) var(--space-4) var(--space-2); border-bottom: 1px solid var(--border-muted); font-weight: normal; }
+  .pj-fields-head { margin: 0 0 var(--space-pair); padding: var(--space-pair) var(--gap-rows) var(--space-inline); border-bottom: 1px solid var(--border-muted); font-weight: normal; }
+  .pj-fields-new { display: flex; align-items: center; gap: var(--space-inline); margin-top: var(--space-pair); padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); color: var(--fg-default); font-weight: normal; text-decoration: none; }
+  .pj-fields-new:hover { background: var(--bg-hover); }
   .pj-fields :global(.pj-fields-off) { color: var(--fg-muted); }
   .pj-fields :global(.pj-fields-on) { margin-inline-start: auto; color: var(--fg-muted); }
   .pj-table-wrap { position: relative; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); overflow-x: auto; overscroll-behavior-x: contain; }
   .pj-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
-  .pj-table :is(th, td) { padding: var(--space-2) var(--space-3); text-align: start; vertical-align: middle; border-top: 1px solid var(--border-muted); font-weight: var(--fw-normal); }
+  .pj-table :is(th, td) { padding: var(--space-inline) var(--space-parts); text-align: start; vertical-align: middle; border-top: 1px solid var(--border-muted); font-weight: var(--fw-normal); }
   .pj-table thead th { position: sticky; top: 0; z-index: 2; border-top: 0; min-height: 36px; background: var(--bg-subtle); color: var(--fg-muted); font-weight: var(--fw-semibold); white-space: nowrap; }
   /* Group heads: a band with the name and its count. */
-  .pj-ghead th { padding-block: var(--space-2); background: var(--bg-subtle); border-top: 1px solid var(--border-default); font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .pj-ghead th { padding-block: var(--space-inline); background: var(--bg-subtle); border-top: 1px solid var(--border-default); font-weight: var(--fw-semibold); color: var(--fg-default); }
   .pj-row { background: var(--bg-canvas); }
-  .pj-row:hover { background: var(--bg-hover-subtle, var(--bg-subtle)); }
+  .pj-row:hover { background: var(--bg-subtle); }
   .pj-t-title { min-width: 16rem; width: 40%; }
-  .pj-t-line { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-  .pj-t-line > :global(.pj-state) { align-self: center; }
-  .pj-t-title a, .pj-t-draft { font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
+  /* The icon sits on the first line; the number follows the title's last word, as it does on GitHub,
+     rather than standing apart at the cell's edge when the title wraps. */
+  .pj-t-line { display: inline-flex; align-items: flex-start; gap: var(--space-inline); min-width: 0; }
+  .pj-t-line > :global(.pj-state) { height: 1lh; }
+  .pj-t-text { min-width: 0; }
+  .pj-t-ref { margin-inline-start: var(--space-inline); }
+  .pj-t-title a { font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .pj-t-title a:hover { text-decoration: underline; }
   .pj-t-ref, .pj-t-nowrap { white-space: nowrap; }
   .pj-t-num { text-align: end !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .pj-t-people { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .pj-t-person { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
-  .pj-t-labels { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .pj-t-people { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .pj-t-person { display: inline-flex; align-items: center; gap: var(--space-pair); white-space: nowrap; }
+  .pj-t-labels { display: flex; flex-wrap: wrap; gap: var(--space-pair); }
   .pj-gap td { border-top-style: dashed; }
   /* Writing: the Move menu's narrow first column, a single select's cell as a select, Add item. */
-  .pj-table .pj-t-move { width: 1%; padding-inline: var(--space-1) 0; }
-  .pj-t-set { padding-block: var(--space-1) !important; }
-  .pj-set { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
-  .pj-set-dot { display: inline-flex; padding-inline-start: var(--space-1); }
-  /* No option: its room kept, so every row's value starts at the same edge. */
-  .pj-set-dot[hidden] { display: inline-flex; visibility: hidden; }
+  .pj-table .pj-t-move { width: 1%; padding-inline: var(--space-inline) 0; }
+  .pj-t-acts { display: flex; align-items: center; gap: var(--space-pair); }
+  .pj-t-set { padding-block: var(--space-pair) !important; }
+  .pj-set { display: flex; align-items: center; gap: var(--space-pair); margin: 0; }
+  .pj-set-dot { display: inline-flex; }
+  /* No option: its room kept, so every row's value starts at the same edge. The base sheet's
+     [hidden] is display: none !important, so keeping the room takes the same weight. */
+  .pj-set-dot[hidden] { display: inline-flex !important; visibility: hidden; }
   /* Quiet as the cell's text it stands for, its chevron always there; its edge shows on hover and focus. */
-  .pj-set-s { width: auto; min-width: 9rem; max-width: 14rem; min-height: 28px; padding-block: 0; padding-inline-start: var(--space-2); border-color: transparent; background-color: transparent; }
+  .pj-set-s { width: auto; min-width: 9rem; max-width: 14rem; min-height: 28px; padding-block: 0; padding-inline-start: var(--space-inline); border-color: transparent; background-color: transparent; }
+  /* With no dot before it, its text starts where its heading's does; so does an input's, below. */
+  .pj-set:not(:has(.pj-set-dot)) .pj-set-s { margin-inline-start: calc(-1 * var(--space-inline) - 1px); } /* spacing: the 1px is its border's */
   .pj-row:hover .pj-set-s, .pj-set-s:hover { border-color: var(--border-control); background-color: var(--bg-canvas); }
   @media (pointer: coarse) { .pj-set-s { min-height: 44px; } }
+  /* A row with no value is an empty cell, as on GitHub: "No Status" down the column would drown the
+     rows that have one. It names the group and the column, and the cell says it on hover and focus
+     (a screen reader hears it always). Its list keeps its own color. */
+  .pj-row:not(:hover) .pj-set-s:has(> option[value=""]:checked):not(:focus, :hover) { color: transparent; background-image: none; }
+  .pj-set-s option { color: var(--fg-default); }
   /* A text, number or date cell reads as its value until it's hovered or focused. */
-  .pj-set-i { width: 100%; min-width: 7rem; max-width: 14rem; min-height: 28px; padding-block: 0; border-color: transparent; background-color: transparent; }
+  .pj-set-i { flex: 1 1 100%; min-width: 7rem; max-width: 14rem; min-height: 28px; margin-inline: calc(-1 * var(--space-inline) - 1px); padding: 0 var(--space-inline); border-color: transparent; background-color: transparent; } /* spacing: the 1px is its border's */
   .pj-set-i:not(:focus) { text-overflow: ellipsis; }
-  .pj-t-num .pj-set-i { text-align: end; }
+  /* A number ends where its heading does: no room kept for a spinner nobody sees until they hover. */
+  .pj-t-num .pj-set { justify-content: flex-end; }
+  .pj-t-num .pj-set-i { text-align: end; appearance: textfield; }
+  .pj-set-i::-webkit-inner-spin-button { appearance: none; margin: 0; }
   /* An unset date is an empty cell until someone goes to set it, not "mm/dd/yyyy" down the column. */
   .pj-row:not(:hover) .pj-set-i[data-empty]:not(:focus, :hover) { color: transparent; }
   .pj-row:not(:hover) .pj-set-i[data-empty]:not(:focus, :hover)::-webkit-calendar-picker-indicator { opacity: 0; }
   .pj-row:hover .pj-set-i, .pj-set-i:hover, .pj-set-i:focus { border-color: var(--border-control); background-color: var(--bg-canvas); }
   @media (pointer: coarse) { .pj-set-i { min-height: 44px; } }
   :global(html.pj-js) .pj-set-go { display: none; }
-  .pj-add-tr td { padding-block: var(--space-1); }
+  .pj-add-tr td { padding-block: var(--space-pair); }
+  /* On a phone the title stays, narrow, as the table scrolls sideways, so a cell always says whose it is. */
+  @media (max-width: 719.98px) {
+    .pj-table .pj-t-title { position: sticky; left: 0; width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; box-shadow: inset -1px 0 0 var(--border-muted); }
+    .pj-row > .pj-t-title { z-index: 1; background: inherit; }
+    .pj-table thead .pj-t-title { z-index: 3; }
+    .pj-table-wrap { scroll-padding-inline-start: 9.5rem; }
+  }
   .pj-row.pj-landed > :first-child { box-shadow: inset 3px 0 0 var(--fg-accent); }
 </style>

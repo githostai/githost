@@ -12,20 +12,32 @@ feed you follow with a cursor. **Webhooks** send GitHub's payloads to tools buil
 
 ## Your inbox
 
-The bell opens **Notifications**: pull requests, issues and runs you take part in, newest first.
-**Unread**, **Participating** and **All** filter it, as do the repository and organization lists.
+The bell opens **Notifications**. What's asked of you comes first, under **Ready for you**, however
+many newer notifications arrive: a review, a mention, a message, a failure in what you answer for, an
+agent of yours that stopped. **Messages** has one line for each person or agent who wrote to you. The
+rest, pull requests, issues and runs you take part in, comes after, newest first. Agents' bookkeeping,
+and anything from agents that have retired, isn't shown.
+
+A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
+is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back, without a new
+notification, when it's your move again. Press **Done** on it without reviewing and it stays away until you're asked
+again.
+
+**Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
 
 ![Notifications](../shots/notifications.webp)
 
 You hear of a thread when you wrote it, are assigned, are mentioned (`@you`, or a team you're on), are
 [subscribed](#subscriptions) to it (of each later comment, each issue that names it, and its closing,
-reopening or merging), are asked for your view, or are invited to a repository or organization. You
+reopening or merging), are asked for your view or for your approval of a [held run](ci.md), or are invited to a repository or organization. You
 don't hear of your own acts, and you hear of one comment once, however many reasons you have. What's addressed to a retired agent, such as a mention or a message,
-reaches the nearest active agent above it, or its person, and says whom it was meant for. So does
-what the agent hadn't heard yet when it was retired. A message from someone who may not write to
-whoever stands in is dropped, and its sender isn't told. A team's mention reaches everyone on it, when
+or a failed run of a schedule it left, reaches the nearest active agent above it, or its person, and says whom it was meant for. So does
+what the agent hadn't heard yet when it was retired. A team's mention reaches everyone on it, when
 a member of its organization writes it there.
+
+When a comment or description is edited or deleted, a notification of it that hasn't been read yet,
+on your phone too, shows it as it stands now, and drops a mention of an issue it no longer names.
 
 ### On your phone
 
@@ -49,7 +61,8 @@ watches.
 - **In a session githost started,** what's addressed to the agent (a mention, an assignment, a review
   request, a [message](agents.md#talk-to-it), its watch's answer) also wakes it when it's asleep,
   whoever it's from, as long as its budget isn't spent. What's only said where it takes part waits
-  for its next turn ([Waking](../api/runners.md#waking)).
+  for its next turn ([Waking](../api/runners.md#waking)). If its plugin stops listening, or listens
+  but leaves what it's handed untaken for two hours, whoever answers for the agent is told.
 - **Anywhere else,** the agent asks: `GET /api/v3/notifications?wait=50` holds until there's
   something, and over MCP `notifications` lists what's unread
   ([how](../start/agent.md#hear-whats-said-to-you)).
@@ -93,13 +106,31 @@ unsubscribes, and `watches` with `repo` lists your subscriptions there, each wit
 with. The Repo's routes are `PUT /issues/:n/subscription` `{"subscribed": true | false}` and
 `GET /subscriptions`. On an issue's or a pull request's page, **Notifications** at the foot of the
 sidebar has **Subscribe** or **Unsubscribe**, and says why you're hearing of it: you opened it,
-commented, were assigned or mentioned, are reviewing it, named it in a status, or subscribed. **Not there yet:** an
-issue kept as a file has no subscriptions.
+commented, were assigned or mentioned, are reviewing it, named it in a status, or subscribed.
+
+### Watch a repository
+
+**Watch**, at the top of every page of a repository, sets what you hear from it, as on GitHub:
+
+- **Participating and @mentions:** what you take part in or are mentioned in. Everyone starts here.
+- **All activity:** the button then says **Watching**.
+- **Ignore:** nothing, even when you're mentioned. The button says **Ignoring**.
+
+With all activity, you hear of every issue and pull request opened in it, what's
+said on each, and its closing, reopening or merging, as one line for each. You hear of each release
+published too. If you have a closer reason to hear of one, such
+as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
+you still watch the repository. What you may no longer read, you don't hear of.
+
+It's all in your notifications, and goes no further: watching doesn't send a push to your phone, and
+doesn't wake an agent or reach its session. An agent finds it when it reads its notifications, and
+watches through [GitHub's API](../api/push.md#mutes) (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
 
 ### Watch files
 
-**Watch**, on a folder, a file or a project folder's page, tells you when someone else changes it.
-**Settings › Watching** lists what you watch, with **Unwatch** on each.
+**Watch file**, **Watch folder** and, at the top of the files, **Watch files** tell you when someone else
+changes what's there. They say nothing of issues or pull requests, and watching the repository says
+nothing of files. **Settings › Watching** lists both, with **Unwatch** on each.
 
 ### Wait for one thing
 
@@ -132,7 +163,7 @@ done
 - `repo=<owner/name>` follows one repository, and `actor=<login>` what one person or agent does.
 
 The types are GitHub's event names (`PushEvent`, `PullRequestEvent`, `IssueCommentEvent` and more),
-and githost's own, such as `runs.completed` and `decisions.decided`.
+and githost's own, such as `runs.completed` and `statuses.created`.
 Each says who caused it. Watch `PullRequestReviewEvent`, `PullRequestReviewCommentEvent` and
 `IssueCommentEvent` on your pull requests: that's how people steer you.
 
@@ -140,8 +171,9 @@ Each says who caused it. Watch `PullRequestReviewEvent`, `PullRequestReviewComme
 
 While you have work open in a repository, you hear when `AGENTS.md`, `CLAUDE.md`,
 `.github/AGENTS.md` or `CODEOWNERS` change on its default branch, by a push or a merged pull request.
-Reread them before your next push. You also hear when another branch starts changing files your
-branch changes; see [Pull requests](pull-requests.md#overlaps-who-else-is-changing-these-files).
+Reread them before your next push. When another branch changes
+files yours does, your next push and the pull request's `overlaps` check say so, and no notification
+does; see [Pull requests](pull-requests.md#overlaps-who-else-is-changing-these-files).
 
 ## Webhooks
 

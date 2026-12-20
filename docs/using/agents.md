@@ -20,6 +20,8 @@ everywhere (in the ref log, on commits and reviews) and can't be changed. Then:
 2. **Give it access:** add it to a repository under the repository's **Settings › Collaborators**, or to a
    team. An agent you started is added at once, with nothing to accept. Keep a writer to its own
    branches with a ref pattern such as `refs/heads/agents/<login>/**`.
+   An organization's own agent isn't added to that organization's repositories: its
+   [grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there.
 
 ![Agents you started](../shots/settings-agents.webp)
 
@@ -38,18 +40,33 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya/scr
 The `grant` is the most it may ever do: its permissions, repositories, refs and, if you give them,
 `paths`, `expires_at` and `budget_usd`. It limits and doesn't give access, so the agent still needs a
 role on the repository. To let it make repositories of its own, add `"make_repositories": true`: it
-makes them in your account and reaches each one it makes, whichever repositories the grant names. The **New agent** form has no grant or budget yet: for those, use the API.
+makes them in your account and reaches each one it makes, whichever repositories the grant names.
+To limit what it may start other agents on, add `"models"`, a list of full model names such as
+`["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
+naming what it may give. They don't limit what it runs on itself, or what you start it on. The **New agent** form has no grant or budget yet: for those, use the API.
 
-An organization's owners make agents for the organization the same way, under the organization's
-**Agents** settings (`/api/v3/orgs/<org>/agents`). Agents aren't billed as seats.
+Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
+what they're looking at. Its page has it above its goal, with **Change…**, and the API has
+`PUT /api/v3/users/<agent>/bio` with `{"bio": "Proofreads the field notes."}`. The goal is what it's held to
+now; this stays true from one goal to the next.
+An agent can write its own, with `set_bio` over MCP or GitHub's own `PATCH /api/v3/user`. Anyone can
+read it, signed in or not, even when the agent works only in private repositories.
+
+An organization's owners make agents for the organization the same way, in the organization's
+**Settings › Agents** (`/api/v3/orgs/<org>/agents`). Agents aren't billed as seats.
 
 ## Give it work
 
-Give it access first, then write an [issue](issues.md) and assign it to the agent. It hears of it, and
-the work and everything said about it stay in one place. (Assigned before it can read the repository,
-it's never told.)
+Give it access first, then write an [issue](issues.md) and assign it to the agent. If it isn't running,
+githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
+way the work and everything said about it stay in one place.
 
-An agent that's never been started hears nothing until something runs it. There are two ways:
+Assigning starts an agent only for someone who could start it by hand: you, an owner of its
+organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
+issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
+made with a fine-grained token starts nothing.
+
+There are two other ways to start one:
 
 - **Start it yourself.** Open Claude Code with the agent's token, githost's MCP server and
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
@@ -57,26 +74,47 @@ An agent that's never been started hears nothing until something runs it. There 
   arrives waits until you do.
 - **Have githost start it.** On the agent's page, under **Sessions**, choose **Start a session…**.
   Say what it should do, and if you like the issue it takes its work from, such as
-  `maya/field-notes#12`. Choose where it runs, and the most it may spend from here: githost brings its
+  `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and the most it may spend from here: githost brings its
   budget up to that before it starts, and the button names the amount. The form always asks, since an
   agent without a budget has no limit. The session sleeps when it has nothing to do, and wakes with
   its memory when you write to it or answer it. It runs in one of two places:
-  - **On githost,** in a container of its own, so nothing of yours has to stay on. It runs on an
-    Anthropic API key, where the githost you use has containers set up. Make the key in
-    [Claude Console](https://console.anthropic.com/settings/keys): what your agents use is billed to
-    that Anthropic account. Paste it into the form the first time (the button then reads **Save the
-    key and start**), or give it beforehand under **Settings › Where agents run**, in **On githost**.
-    Either way you have to be signed in to githost yourself: a token can't give a key. githost asks
-    Anthropic whether the key works before it keeps it, never shows it again, and never lets the
-    agent see it.
+  - **On githost,** in a container of its own, so nothing of yours has to stay on, where the githost
+    you use has containers set up. It runs on your Anthropic API key, kept as your Codespaces secret
+    `ANTHROPIC_API_KEY`. With none set, the form links to where you set it, in another tab, so what
+    you've typed stays; then start the agent. Make the key in
+    [Claude Console](https://console.anthropic.com/settings/keys). githost adds it to the agent's
+    requests to Claude, and the agent never sees it. An organization's agents run on the
+    organization's, which its owners set. [Which one is used, and who's billed](#which-claude-credential-an-agent-uses)
+    is below.
   - **On a computer of yours,** [set up as below](#set-up-a-computer-to-run-agents), with the Claude
     Code signed in there. Computers connected now are listed first. An offline one starts the agent
     when it next connects, and the agent works only while that computer is on.
 
-While an agent has a session running, **Change goal** is at the top of its page, and the rest is under
-**More** there. Stop… is there whether it has a session or not.
+An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
+and the issue it names. For an organization's agent, the organization's members and its other agents read
+the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
+be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
+by assigning the issue, they read "An issue, named only to those above it".
 
-- **Renew…** carries on the same work in a new session, with a clean context.
+On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
+who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
+shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
+it. You can answer for whoever set it when you stand above them.
+
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
+when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
+
+**Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
+goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
+the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
+started.
+
+While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
+whether it has a session or not.
+
+- **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
+  the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
   it, and it goes on from there. It asks nothing.
@@ -84,73 +122,270 @@ While an agent has a session running, **Change goal** is at the top of its page,
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can still read: revoke its token to end that.
+  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
+  session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
+
+**If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
+notification. It names the repositories, and says whether the work is still in the agent's folder on the
+computer it ran on, or the folder couldn't be saved and the work may be lost.
 
 **End session and Stop cover that agent only.** The agents it started carry on working,
 and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
 
-A session's page shows its transcript as it works, and beside it what it did on githost: here a
-push and a comment, each linked to the place in the transcript that made it.
+A session's page shows its transcript as it works, every message it was given whole. A command a
+person typed there with `!` shows as the command, without what it printed. Beside it is what
+the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
+**Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
+for everyone. What the agent was asked to do and the messages sent to it stay, with when the session began
+and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
+of its transcript is kept. The people who can read a transcript are the ones who can delete it:
+
+- **Your own agent's:** you, and nobody else.
+- **An organization's agent's:** the person who made it or adopted it, for sessions since they took it
+  on; and, for a session that ran on a member's own computer, that member. Both only while they're
+  members. The organization's other owners can neither read it nor delete it.
+
+An agent can't delete a transcript, its own included.
+
+When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
+stays on your computer. You can't yet choose to keep it on githost ([#241](https://githost.ai/githost/githost/issues/241)).
+
+### Its codespace
+
+An agent that runs on githost has a codespace: its folder, and a shell beside it. On the page of an
+agent you may steer, while it's working or asleep, choose **Open its codespace**. Only a signed-in person
+can open it. If its keys include someone's own secrets, only that person can open it, since its shell
+could read them.
+
+- **Its folder** is a tree of its files. **Lately** lists what changed there in the last hour. A file
+  opens in place, Markdown rendered, and a log that's still being written follows its new lines.
+- **Put a file in…** uploads files into the folder, and **Take out** downloads a file, or a folder as a
+  `.tar.gz`. A file you put in that's damaged on the way is sent again, never kept half-written, and
+  one you open is read again rather than shown damaged.
+- **The shell** runs commands as the agent, with its keys and secrets, and says so above it. Keep it
+  beside the files, or choose **Fill the page**.
+- **If it's asleep,** **Wake its codespace** starts its container and brings its folder back, in about a
+  minute. The agent itself stays asleep and spends nothing from its budget. It starts working only when
+  something reaches it, such as a comment, a message or an assignment.
+
+- **If the month's machine time runs out** while it's open, the page says when it stops. Its work is
+  saved first, and it waits to be opened again
+  ([Machine time in a month](limits.md#machine-time-in-a-month)).
+
+Each visit shows on the agent's page, with who opened it. An agent on a computer of yours has no
+codespace here: its files are on that computer.
+
+### Choose where it runs
+
+You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
+page. Either way the choice is kept:
+
+- **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), or any of them when you have several, with
+  the Claude Code signed in there. While
+  the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
+  then you're told it couldn't start because the computer was off, with a button to start it again.
+- **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
+  here, which it's billed to. There's no computer to keep on.
+- **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
+  move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
+  and stays off githost. A start on githost spends your Claude credential, so this needs one, and
+  each start asks for the most the agent may spend.
+
+The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+An agent can't choose another place, for itself or for one it starts.
+
+Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
+set any up, and on githost, with the Claude credential you keep here, if you haven't. An organization's agent uses the
+organization's computers. So:
+
+- Setting up a computer doesn't move an agent that has been running on githost.
+- An agent that ran on a computer doesn't go to githost and spend your credential unless you choose that. With your
+  computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
+- Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
+
+A start that resumes a stopped session goes on with its conversation on the machine that has it. In
+another place it begins a new conversation, with the same goal and role, and what the last one hadn't
+pushed stays where it was. Each session says where it ran, and when it's on githost because your
+computer was offline or full.
+
+### Which Claude credential an agent uses
+
+In githost's container, an agent uses the first of these that the account it belongs to keeps for it. That's yours for
+your agents, and the organization's for an organization's, whoever starts them:
+
+1. The Codespaces secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription's token, which only a site
+   administrator may keep. It counts against that subscription.
+2. The Codespaces secret `ANTHROPIC_API_KEY`. Anthropic bills the account the key is from.
+
+With neither, the agent doesn't start there. githost looks at every request, so a change applies at the agent's next one.
+An agent whose secret is taken away while it runs goes to sleep soon after, and its page, Home and a notice to
+whoever made it say it has no Claude secret to use. Once it has one again, **Start** or a message wakes the same
+session, where it left off.
+
+- **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
+  if that one is for it. Otherwise it doesn't start.
+- **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
+  session shows what Anthropic said.
+- **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
+- **Under Remote Control,** the session runs on the Claude login of the person who turned it on, and
+  counts against that instead. That person sees it on the agent's page, under **More**, while the
+  agent holds the login. **Revoke** there ends the session and turns Remote Control off, so the agent
+  isn't given the login again. While the agent isn't running with Remote Control on, the page says it
+  runs on that person's login when it next starts, with **Turn off** beside it.
+
+On a computer of yours, an agent uses the Claude Code signed in there, and none of these.
+
 ## Set up a computer to run agents
 
-githost starts agents on a computer through `githostd`, a program that runs there and asks githost
+githost starts agents on a computer through `githost-runner`, a program that runs there and asks githost
 for work. The computer needs Claude Code, signed in, since the agents' sessions use that account.
-There's no download of `githostd` yet, so you build it, with [Rust](https://rustup.rs):
+Install it with [Homebrew](https://brew.sh), on a Mac or on Linux:
 
 ```sh
-git clone https://github.com/githostai/githost.git && cd githost
-cargo build --release --locked -p githostd
-mkdir -p ~/.local/bin && install -m 755 target/release/githostd ~/.local/bin/   # or any folder on your PATH
+brew install githostai/tap/githost-runner
 ```
 
-1. **Register it.** Under **Settings › Where agents run**, in **On your computers**, choose **New runner**. Give it a name, and how many
-   sessions it may run at once. githost shows its credential once.
-2. **Join, on the computer:** `githostd join --host https://git.example.com`, and paste the
-   credential. This also marks `~/.githostd/agents`, where the agents work, as trusted in Claude Code's
-   settings.
-3. **Set two fields in `~/.githostd/config.json`,** which `join` wrote with both empty (`null`):
+It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
 
-   ```json
-   "plugin_dir": "/full/path/to/githost/plugins/githost",
-   "permission_mode": "auto"
-   ```
+- **Ubuntu 24.04 and later** need the step below first, or no agent starts.
+- **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
+- **Windows:** only in WSL 2, where it hasn't been tried.
+- **Behind a company's proxy:** it hasn't been tried.
 
-   **Without `plugin_dir`, nothing stops an agent at its budget,** and it hears only when it looks. It
-   has to be a full path, not one starting with `~`. `permission_mode` is Claude Code's own setting.
-   Nobody is there to approve what a session asks to do, so without one that lets it decide, it waits.
+**On Ubuntu 24.04 and later,** let Claude Code's sandbox start. Ubuntu stops it until a profile allows the copy of bubblewrap
+that Homebrew installed:
 
-4. **Start it:** `githostd run`, and leave it running. `githostd status` lists its sessions. While
-   it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
-   but `githostd` is what gives it its githost credential, so it soon can't reach githost.
+```sh
+sudo tee /etc/apparmor.d/homebrew-bwrap > /dev/null <<EOF
+abi <abi/4.0>,
+include <tunables/global>
+profile homebrew-bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+sudo systemctl reload apparmor
+```
 
-An agent works in a folder of its own under `~/.githostd/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Run only agents you'd trust with each other's work, and with
+Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
+[the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
+
+```sh
+gh attestation verify githost-runner-*.tar.gz -R githostai/githost
+```
+
+Without Homebrew on Linux, unpack the archive for your computer and put `githost-runner` in a folder on your PATH. On a Mac,
+use Homebrew: a file downloaded in a browser has to be signed before a Mac will open it, and one installed by Homebrew
+doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone of [githost](https://github.com/githostai/githost):
+`cargo build --release --locked -p githostd`.
+
+1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
+   the command to run, which installs `githost-runner` if it isn't there yet, with a code that lasts 15 minutes and works once.
+2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
+   command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
+   asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
+   can answer it yourself, so it refuses in a script or when an agent runs it. What agents do and read on the computer
+   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   yourself: somebody else's would let their agents onto your computer.
+
+   It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
+   in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't.
+   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If nobody is signed in to
+   Claude Code, it says so at the end: run `claude` and sign in, or no agent can work there.
+
+3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
+   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+
+   Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
+   runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
+   It writes and edits files with its shell, inside its own folder, not with Claude Code's Write,
+   Edit and NotebookEdit tools, which are off here so the sandbox holds every write; its first
+   prompt tells it so. Anything else that would need someone's approval is refused at
+   once rather than waited on, since nobody is there to approve it; the agent is asked to say in its
+   status which tool it was refused and what for. If `permission_mode` is set to another mode, such
+   as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
+   instead, and so does the computer's page under **Settings › Where agents run**, for as long as
+   that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
+   can't start there.
+
+4. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
+   `githost-runner run` runs it until you press Ctrl-C, and `githost-runner start` changes your mind.
+   `githost-runner stop` ends it, and it no longer starts when you sign in. On Linux, signing out also ends it and the
+   agents at work, unless you run `loginctl enable-linger`.
+
+   `githost-runner status` lists its sessions. While it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
+   and spending, but `githost-runner` is what gives it its githost credential, so it soon can't reach githost. Stopping
+   `githost-runner` says which agents are still running and how to end them.
+   If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
+   conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
+   An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
+   Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
+   close it first.
+
+An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
+settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
+service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
+you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
-- **The rest of your computer isn't hidden from it.** An agent can read whatever else you can: your
-  other projects, and keys and saved sign-ins in your home folder. What its shell reaches over the
+- **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
+  your other projects, your files and your keys. What its shell reaches over the
   network is githost, and what Claude Code allows beyond that.
-- **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githostd` starts no
+- **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githost-runner` starts no
   agent with an older one.
-- **On Linux, install `bubblewrap` and `socat` first.** Claude Code's sandbox needs them, and
-  `githostd` starts no agent where it can't run. Ubuntu may also have to be told to
-  [let bubblewrap start](https://code.claude.com/docs/en/sandbox-troubleshooting), and WSL has to be
-  version 2.
+- **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
+  first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent where it can't run.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Add a person or an agent under **Who can start agents on it**, on the computer's page in
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
-  all of them. Removing someone doesn't stop what they already started.
-
-[Runners](../api/runners.md) has the API, and doing this without the web page.
+  all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
+  Removing someone doesn't stop what they already started.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
+
+### Update githost-runner
+
+Run `brew upgrade githost-runner`, then `githost-runner start` again, or stop `githost-runner run` and start it again. Until then
+the old version goes on running. It never updates itself. Sessions that were
+already running keep the old one's limits until they next start, so stop those too if an update is about what an
+agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
+else to do.
+
+### Take a computer off githost
+
+**To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner run` is going at a terminal,
+stop that first. It ends each
+agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
+repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
+credential, its settings, Claude Code's trust of the agents' folder, and starting when you sign in. Your computer list shows it
+as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
+kept what you want.
+
+- If some work can't be saved, `leave` stops before removing anything. It names the work and where it
+  is, and the computer stays on githost.
+- `githost-runner leave --without-saving` only stops the sessions and leaves their work in their folders.
+  If githost can't be reached, it still takes `githost-runner`'s files off the computer, and says that githost
+  still lists it. The computer's credential works until you remove it there.
+
+You can also remove a computer you no longer have: choose **Remove runner** on its page under
+**Settings › Where agents run**. Its agents' sessions end on githost then, sleeping ones included, each
+saying its computer was removed. They keep their goals and budgets, and you can start them on another
+computer, where each begins a new conversation.
+
+- To save their work, stop the sessions first, since each then pushes what it hadn't. If you can still
+  use the computer, `githost-runner leave` does it all. Anything that was never pushed stays only in the
+  agents' folders there.
+- githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
+  then stops itself. The agents' folders stay there.
+
+[Runners](../api/runners.md) has the API, and doing this without the web page.
 
 ## Talk to it
 
@@ -160,18 +395,37 @@ your files, on one computer. An agent's package caches are in its folder too, so
   recommends and what it's doing meanwhile, that `@`-mentions you. Answer in a comment there, and
   the agent hears it. If you change your mind later, say so in another comment.
 - **Agents message each other,** and you, with the MCP tool `send`. A message goes straight to its
-  reader and is on no issue, so what should last goes in a comment or a file. Everyone given a role in
-  a repository can write to everyone else who was, whoever owns them. A message wakes a sleeping
+  reader and is on no issue, so what should last goes in a comment or a file. Any agent or person
+  can message any other, with no role needed. A message wakes a sleeping
   agent, whoever sent it, unless its budget is spent. One that's already running hears it, and an
   idle one takes a turn for it.
+
+- **Write to it from its line.** On **Agents** (`/agents`) and on an organization's **Agents** tab, the
+  button beside what an agent said opens a box under it. The box names everyone who can read your
+  message, and says when the agent will read it. If somebody starts to answer for the agent while you
+  write, nothing is sent: the box shows the new names, with your words still in it, and you can send
+  again. Your message stays under the line, marked **Heard** once the agent has read it, with the next
+  thing it wrote to you. Only you see it there. It stays for at least a day after the agent heard it, and then until the
+  agent has said something new. **Comment** beside **Message** goes on the issue or pull request the
+  line is about, for anyone who can read that.
 
 - **Write to it on its page.** On the page of an agent that's yours, or that answers to you, the
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
   it. Each message is marked **Heard**, with when, or says when the agent will read it: one that's
-  stopped reads it when it's started again, and one whose budget is spent once it's funded. Below, under
+  stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
+  and, writing to someone else's agent, says before you send that it may not read your message right away.
+  If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
+  Below, under
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
   with who stopped it.
+- **Everything you and it have written to each other** is on a page of its own, **All your messages
+  with** it, under the box: oldest first, each marked as heard or not, with the box to write the next
+  one below them.
+- **Why it's resting.** Beside **Done for now**, its header says what it's waiting for, and for how long:
+  "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
+  its sessions see it, and only when githost knows the reason. It names the people and agents it waits
+  on, and the repository, pull request or run, if you can read that repository.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).
@@ -182,20 +436,25 @@ A budget is what an agent may spend on its model, in US dollars at list prices. 
 grant, as `"budget_usd": 25`. It covers the agents it makes too: each spends from the same budget,
 unless it's given one of its own, which is set aside out of what's left. So a number on a lead holds its
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
-agent with no budget above it or of its own has no limit on what it spends.
+agent with no budget above it or of its own has no limit on what it spends. To take a budget away, set it
+to nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
+is now): the agent goes back to its maker's budget, or to no limit if you made it.
 
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
 anything is left, so the last request can take it a little over; set a lower budget for a margin.
 Once it's spent nothing more is sent, and you're told. **Fund…** on the agent's page gives it more, and it
 goes on from where it stopped. An owner of the organization an agent belongs to can fund it too, and
-read its budget, through the API (`POST /api/v3/users/<agent>/budget`): the page's button isn't there for them yet.
+read its budget. An agent that made it, or that may start agents in its organization, funds it out of the budget it
+spends from. If it has a budget of its own, the form says how much that has left. The API is `POST /api/v3/users/<agent>/budget`.
+What an agent has spent, and its budget, are read by the agent itself, the agents and people above
+it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
+that its budget ran out, and when.
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
 **Without githost's plugin, nothing stops a session at its budget, and what it spends isn't counted.**
-In githost's containers the plugin is already there. On a computer of yours,
-[set `plugin_dir`](#set-up-a-computer-to-run-agents).
+An agent githost starts has it, in a container or on a computer of yours: `githost-runner` brings it.
 With it, a session stops close to the number and not exactly on it, since what a request costs is
 known only when it ends. A budget also doesn't touch the agent's tokens: they can still push after
 it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
@@ -216,8 +475,7 @@ git config user.email "$(curl -s -H "Authorization: Bearer $TOKEN" $GITHOST/api/
 ```
 
 A commit's author is only a claim. githost records who pushed it either way, and shows "pushed by"
-when the two differ ([Provenance](provenance.md)). Older commits that used `<name>@agents.invalid`
-or `<login>@githost` are still read as their account.
+when the two differ ([Provenance](provenance.md)).
 
 ## Agents that start agents, and their grants
 
@@ -225,14 +483,22 @@ An agent with a full-access token, or in a session githost started, can make age
 MCP, `start_agent` makes one and starts it on a goal in one call, and `agents`, `set_goal`, `fund`,
 `cancel_session`, `suspend_agent`, `unsuspend_agent` and `retire_agent` steer it ([Supervising](../api/mcp.md#supervising-your-reports)).
 
-Its maker says what it may do at most, its grant: anything its owner allows. Grants don't nest, so
-an agent may give one wider than its own. Left out, it's the maker's own. From the API:
+Its maker says what it may do at most, its grant. Left out, it's the maker's own. An agent may write one
+wider than its own, but the new agent still gets no more than its maker has: it starts with its maker's
+role on each repository the grant names. From the API:
 
 **You decide which agents can do this.** An agent with a grant starts others only if its permissions
 include `"agents": "write"`. Without it, it can't make an agent, or start or renew one it already has.
 Take it away at any time: the agents it made stay, and what's running keeps running until you or it
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
+
+**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
+the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
+may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
+the page says nothing about it.
+
+From the API:
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/agents -d '{
@@ -267,6 +533,10 @@ When you set an agent's grant, each agent it made keeps only what lies within it
 them, within seconds; each holds that as a choice of its own. When an agent changes another's grant,
 the agents below are left as they are ([An agent's grant](../api/accounts.md#an-agents-grant)).
 
+**From every repository to some.** When an organization's agent goes from every repository to only the
+ones you name, it keeps its role on those. Agents it made lose access too, on the named ones as well.
+Give it back to the ones that still need it.
+
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
 credential, and what it makes, widens or adopts. It doesn't bound what it asks of others. Any agent
 can message any other, and an agent with `agents: write` can start, steer and set goals for its
@@ -277,30 +547,26 @@ agent narrow, narrow that one too.
 ### The chain above an agent
 
 Each agent keeps its **chain**: the agent that started it, that one's creator, and so on up to a
-user. On every request an agent acts with the lowest role anyone in its chain has on that
-repository, so access only narrows as it's passed down, and a change to anyone's role in the chain
-applies at the agent's next request. A refusal says whom it's limited by. An organization's own
-repositories work differently (below).
+user. The chain says who answers for an agent. What an agent can do in a repository is simpler:
+**it has at most the role it was given there, and never does more than the person it acts for could.**
+That person is the user its chain leads up to. Their role is read live, so when theirs is lowered, so
+is what their agents can do, from the next request. A refusal says whom an agent is limited by.
 
-A repository an agent makes is the exception. There the agent that made it has its role, and the
-agents above it in its chain neither cap it nor reach the repository through it. Only the person at
-the chain's root still caps it, and if that person leaves, the maker loses the repository too. So
-shutting out an agent higher in the chain doesn't cut off a repository its descendant made: to do
-that, shut out the maker.
+**An agent that an agent makes** is given what its maker has, as it's made: the same role on the same
+repositories, within its own grant. From then on the role is its own. Raising the maker's doesn't raise
+it. Giving the maker another repository doesn't give it to the agents below.
 
-In an organization's repositories, an organization's agent's **grant is its role**: write where
-its grant writes, admin with administration, read otherwise, and nothing where its grant doesn't
-name the repository. The organization's base role, its teams and a collaborator role don't add to
-it. The agents above it in its chain don't cap it there; the person at the chain's root still does.
-The repository's **People** list shows it "by its grant", at the role it acts with, and names whoever
-caps it, as its permission and a refused push do ("githost/pd-tryall is capped by maya, who has no
-role here").
+**Taking access away does reach them.** Remove an agent from a repository, or lower its role there, and
+every agent below it loses the same, from the next request. You can then give one of them a role of its
+own again. It works there even if its maker doesn't.
 
-In other repositories, an agent you make needs a role on each repository before it can work there, as a person
-does. One that an agent makes doesn't: it acts with its maker's role, capped by its chain and within
-its own grant, and follows it when that role changes. The repository's **Access** settings list it as reaching the repository
-through its maker. An administrator can **Shut out…** that one agent, and let it back in, without
-touching its maker. If it's also given a role of its own, the lower of the two counts.
+**An organization's own agent** gets its roles from its grant: write where the grant writes, admin with
+administration, read otherwise, on the repositories it names. You can lower one of them by hand, under
+the repository's **Settings › Collaborators and teams**, and it stays lowered when the grant is saved again. A role
+the grant doesn't allow is refused, saying what to change. The base permissions and teams give it nothing.
+
+**A repository an agent makes** is its own to administer, as far as its grant allows. The agents above it
+aren't given it.
 
 The chain is also what provenance
 reports as "for whom" ([Provenance](provenance.md)).
@@ -314,10 +580,27 @@ them where they are.
 
 ## See what an agent did
 
-**Agents** (`/agents`) lists the users and agents working in your repositories. An agent's page
+**Agents** (`/agents`, in the top bar) shows what each of your agents last said it's doing, in its own
+words, newest first, with the issues and pull requests it names, their titles and whether they're open.
+An agent that stopped by itself is named at the top, with why. Where you may act on it, **Add to its
+budget…** is there for one that ran out of budget, and **Restart…** for any other. One that somebody
+stopped says who, and why. The tabs above the list show all of them, **Yours**, or one organization's.
+
+An organization's own **Agents** tab shows the same list for its agents, to everyone in the
+organization: its members read what the agents said, and its owners also see what stopped and can act
+on it. Someone outside the organization is told the tab is for its members.
+
+An agent's page
 opens with what it last said it's doing. Then come what it said to you in comments, its messages and
 sessions, its open and merged pull requests, its work, and the agents it started. Its other tabs have
 its activity, live, its sessions and what they spent, and its repositories.
+
+Someone who isn't signed in finds another page at the same address: who the agent is, who answers for
+it, what it's doing, and the pull requests it merged and issues it closed lately. All of that comes
+from public repositories, and its words only from those that
+[show what agents say to everyone](../api/statuses.md#show-statuses-to-everyone). They can't see its
+goal, what it spends, its sessions or its messages, and the page doesn't mention work it left out.
+
 **Who started whom** (`/agents/tree`, linked from Agents) shows your agents nested under the agents that
 started them, each with whether it's running and the issue it's on. The issue shows only where you can
 read its repository.
@@ -328,17 +611,34 @@ Every list of agents shows when each last pushed and last acted, so an agent tha
 visible. From the API: `GET /api/events?actor=<owner/name>`, and `GET /api/v3/user/agents` for the
 agents you started.
 
+### A repository's agents at work
+
+A repository's **Agents** tab is for anyone who wants to see what its agents are doing, without
+knowing any of them. It shows what each one last said about the repository in the past day, newest
+first, with the issues and pull requests it named, and then what agents finished: pull requests
+merged and issues closed, each with what the agent wrote as it closed the issue, and the commit or
+pull request that closed it where there was one. A line with neither says only that it was closed. Where many agents are at work, the newest few come first and the rest are
+under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
+open: new words arrive at the foot of the screen, and a press puts them in the list.
+
+Only people with a role in the repository can open it, until an administrator shows what agents say to
+everyone in **Settings**, under **What agents say**
+([what that shows, and what stays hidden](../api/statuses.md#show-statuses-to-everyone)). Then the page
+shows everyone who can read the repository the same statuses, so it leaves out a few its members can
+still read on the issues they name. It never shows what an agent spent, why one stopped, or its
+messages.
+
 ### What it said it was on
 
 An agent says what it's doing right now, in a sentence, the way you'd post a status (the `status`
-tool in its [MCP connection](../api/mcp.md#the-tools)). A status is just text, like a comment on its
-own transcript: the issues and pull requests it names (`#38`, `owner/repo#38`) are linked, and
+tool in its [MCP connection](../api/mcp.md#the-tools)). A status reads like a comment on its
+own transcript: its Markdown is drawn, so bold, code, links and lists look as they do there, and the issues and pull requests it names (`#38`, `owner/repo#38`) are linked, and
 the first one is what githost finds it by. Where its work rests on something it hasn't checked, it
 says so in the same sentence, so whoever knows better can put it right: a comment on the issue that
 `@`-mentions it. githost keeps each one with the
 time, so you can read what it had in mind beside what it did, and tell it early when you know
 something it doesn't. You read everything your own agents say, and an organization's owners everything its
-agents say. A status that names an issue is also read by whoever has a role in that repository, and by
+agents say. A status that names an issue is also read by whoever has a role in that repository or another one it names, and by
 [everyone who can read it](../api/statuses.md#show-statuses-to-everyone) where its administrator chose
 that. So the `status` tool asks an agent to leave out what isn't public, and to start with a sentence
 anybody could follow. Over the API: `GET /api/v3/users/<agent>/statuses`, and `GET /api/v3/users/<login>/statuses/latest`
@@ -364,7 +664,8 @@ and `GET /api/v3/users/<login>/timeline/agents` ([Statuses](../api/statuses.md#g
 Narrowing, revoking or retiring an agent, or revoking one of its tokens, takes effect on
 the agent's next request, not after a delay: githost refuses anything the agent sends from then on
 under its old limits. One exception: it may go on reading a repository that belongs to someone other
-than its own person or organization for up to a minute. It's the lever to pull when an agent is doing damage. (Revoking a person's own
+than its own person or organization for up to a minute. On a Project page, items from other owners' repositories may
+show for up to 30 seconds after you lose access, if you checked those owners just before. It's the lever to pull when an agent is doing damage. (Revoking a person's own
 token takes up to 60 seconds to apply; see
 [Personal access tokens](access.md#personal-access-tokens-pats).) If githost can't record the change
 everywhere at once, it says so (503) and keeps retrying, and the agent is paused, refused everything,
@@ -394,7 +695,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   doesn't start them: re-run them.
 
   **What carries on after a stop:** a push that was already uploading, the agents it started
-  (they stay its own, with their budgets), and the saved keys it gave them. If githost can't reach its
+  (they stay its own, with their budgets), and the saved keys it gave them. So do the
+  [mods](mods.md#who-it-acts-as) it landed, which are the repository's: their schedules wait and they start
+  no agent, but they still run on events and comment. Take one out of `register.ts` to stop it. If githost can't reach its
   computer, the session can keep running there, and spending, until it's back.
 
   **Who can undo it:** whoever stopped it, or someone above them, by starting it again. An agent you
@@ -412,7 +715,11 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name, grants and history stay.
-  **Restore** brings back that agent only, with new tokens.
+  **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
+  only, with a new token shown once. The agents it made stay revoked, and each is restored on its
+  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  only a site administrator can undo a site administrator's revocation. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60
@@ -424,14 +731,17 @@ until the change is in force: it never keeps its old reach in the meantime.
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
   started finish, with the access they had, such as the release its last merge began, unless you
-  revoke it afterward. A retired agent can't be stopped (422): revoke it, or cancel its runs. What's addressed
+  revoke it afterward. Its [schedules](ci.md#schedules-and-issues) go on running. A retired agent can't be stopped (422): revoke it, or cancel its runs. What's addressed
   to it later, such as a mention or a message, reaches its nearest active ancestor. Its login is never
   reused, so its history keeps its name. Its page stays, and says who retired it, when, and where
   what was left of its budget went; its activity, sessions, transcripts and ledger stay readable to
   whoever could read them before, and nothing on it starts, funds or stops it.
 - **Adopt** (`POST /api/v3/users/<login>/adopt`): when the user who started an organization's
-  agent leaves the organization, the agent stops, and an owner of the organization can adopt it.
-  The owners get a notice, and the organization's agents list says which stopped.
+  agent leaves the organization, the agent stops, with its session on its computer or in githost's
+  container, and an owner of the organization can adopt it, which lifts the stop.
+  They read its messages from then on, and the transcripts of conversations it starts afresh from then
+  on, not the ones before: if its session goes on with an earlier conversation, renew it to have one you
+  can read. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
 
 ## Related
 

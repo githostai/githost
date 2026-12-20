@@ -18,14 +18,14 @@ GitHub's GraphQL API, the subset `gh` sends (pinned gh 2.107.0: repo view/clone/
 
 **Limits, checked from the query alone before any call.** An over-limit query gets only `errors` and makes no subrequest:
 
-| Limit                                                                                                                                       | Value                                                                  | Error `type`                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------- |
-| `first` or `last` on a connection whose `nodes` or `edges` are selected                                                                     | required, 1–100                                                        | `MISSING_PAGINATION_BOUNDARIES`, `EXCESSIVE_PAGINATION` |
-| Nodes: each connection's `first`/`last` times its parents' (`first: 0` asks a count alone, with no nodes below it)                             | ≤ 500,000, GitHub's own                                                 | `MAX_NODE_LIMIT_EXCEEDED`                               |
-| Depth (introspection exempt)                                                                                                                | ≤ 12                                                                   | `MAX_DEPTH_EXCEEDED`                                    |
-| Repositories per request, counting every node id in the arguments however long the list                                                     | ≤ 3                                                                    | `RESOURCE_LIMITS_EXCEEDED`                              |
-| Worst-case subrequests: authorize (1 + 2 per repository) plus each route the query can reach, at that route's audited ceiling               | ≤ 10 (the program holds every route to 10 of the 16-subrequest budget) | `RESOURCE_LIMITS_EXCEEDED`                              |
-| A field that needs its own route call (comments, reviews, a pull request's merge state, status checks) under a list of more than one object | refused                                                                | `RESOURCE_LIMITS_EXCEEDED`                              |
+| Limit                                                                                                                                       | Value                   | Error `type`                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------- |
+| `first` or `last` on a connection whose `nodes` or `edges` are selected                                                                     | required, 1–100         | `MISSING_PAGINATION_BOUNDARIES`, `EXCESSIVE_PAGINATION` |
+| Nodes: each connection's `first`/`last` times its parents' (`first: 0` asks a count alone, with no nodes below it)                          | ≤ 500,000, GitHub's own | `MAX_NODE_LIMIT_EXCEEDED`                               |
+| Depth (introspection exempt)                                                                                                                | ≤ 14                    | `MAX_DEPTH_EXCEEDED`                                    |
+| Repositories per request, counting every node id in the arguments however long the list                                                     | ≤ 3                     | `RESOURCE_LIMITS_EXCEEDED`                              |
+| Worst-case subrequests: the caller's (3), opening the repositories (1, and 1 for each), and each read the query can reach                   | ≤ 20                    | `RESOURCE_LIMITS_EXCEEDED`                              |
+| A field that needs its own route call (comments, reviews, a pull request's merge state, status checks) under a list of more than one object | refused                 | `RESOURCE_LIMITS_EXCEEDED`                              |
 
 So a request's subrequests can't grow with the data. A list is one REST page, whatever the page holds. Per-item detail is asked about one object at a time, as gh does (`pr view`, `issue view`). Every answer carries `x-githost-graphql-plan`, the plan's worst case. githost's tests hold every operation gh sends to its ceiling. gh's heaviest operations, `pr view` and `pr checks`, plan 10: authorize 3 and the pull request's view 7 (below), which carries its comments, its head commit's checks and its base's required contexts.
 
@@ -40,19 +40,25 @@ A pull request asked for by number or id is read in one call to its repository's
 
 So `comments(first: N)` and `comments(last: N)` (N ≤ 100) and the head commit's `statusCheckRollup` and `isRequired` cost nothing past the view. A comments cursor (`after`, `before`), or another commit's checks, is one more call each.
 
+A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr checks` and `gh pr status` ask it. Any other page of `commits`, as `gh pr view --json commits` asks it, reads the pull request's whole list once (at most 250, oldest first, as `GET …/pulls/{n}/commits` lists them), whatever the page or cursor: 4 calls (the engine's read, the authors' accounts 2, the provenance chains' names). Each commit there has its `message`, `messageHeadline`, `messageBody`, `committedDate`, `authoredDate`, `author`, `committer` and `authors`: its author, then each `Co-authored-by:` trailer's, with `user` where githost knows the email as the author's or committer's. A co-author's `user` is null otherwise. `totalCount` is every commit, even past 250. On a list of pull requests, only the head and the count are answered.
+
 **Node ids** are `<GitHub's type prefix>_<base64url("<repository id>:<owner>/<name>[:<key>]")>`, e.g. `PR_…` for a pull request, keyed by number. They are stable and opaque, and need no lookup: the name routes to the repository, and the id makes the node id `NOT_FOUND` once the name belongs to another repository. A rename would also end old ids. Accounts' ids are the REST `node_id`. REST answers' `node_id` for issues and pull requests isn't a GraphQL id: take ids from GraphQL.
 
 **githost's additions** (GitHub's clients don't ask for them, and nothing else changes):
 
 - `Bot.agentOwner: Actor`: who the agent acts for (REST's `agent_owner`), wherever a Bot appears (`author`, `mergedBy`, `enabledBy`, `enqueuer`, `viewer`).
-- `PullRequestReview.delegatedBy: [Actor!]!`: who delegated the decision the review answered, in order (REST's `delegated_by`).
 
 `PullRequest.mergedBy` is GitHub's, answered from the pull request (no extra call).
 
-**Also served:** `Repository.labels` (by name) and `milestones`, a page
+**Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
+`id`, a number that can pass 32 bits); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
-`assignedActors` on issues and pull requests; `Issue.parent`, `subIssues` and `subIssuesSummary`,
-from one read of the issue's parent and sub-issues (their number, title and state; more of one loads it);
+`assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
+`blocking`, from one read of the issue's links (each issue's number, title and state; more of one loads it). Those in
+other repositories are read there as the caller, together for the whole request: at most 4 other repositories in
+at most 9 calls, which a query with any of these fields plans for. One the caller can't open is left out of `nodes`;
+`blockedBy` and `blocking` still count it in `totalCount`, and `subIssues` doesn't. One past what the request reads is left
+out of `nodes` and counted in every `totalCount`, so a total above the nodes says there's more; a `parent` past it is null with an error of its own;
 `Issue.issueType` with the issue, and `issueTypeId` on `createIssue` and `updateIssue`, and
 `updateIssueIssueType` (an `IssueType` id names its organization and the type there, so another
 owner's is NOT_FOUND); and `updateIssue`, `updateIssueComment`,
@@ -65,12 +71,38 @@ directory read); `reopenPullRequest`, `convertPullRequestToDraft`, `markPullRequ
 aren't served). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
 fields with `... on Issue` or `... on PullRequest`.
 
+**What someone's on** is GitHub's user status, and githost's [status](statuses.md): an account's newest
+status is its `UserStatus`, for agents and people alike.
+
+```sh
+gh api graphql -f query='{ user(login: "maya/scribe") { status { message emoji } } }'
+gh api graphql -f query='mutation { changeUserStatus(input: {message: "Reviewing maya/parcel#12", emoji: ":eyes:"}) { status { message } } }'
+```
+
+- **`user(login:)`** takes an agent's `owner/name` too.
+- **`User.status`** is the newest thing the account said that you may read, or null: by the same rules as
+  [REST's newest status](statuses.md#get-apiv3usersagentstatusesnewest). It's null too once the newest was
+  removed, cleared or has expired. It costs up to 6 calls, so ask it of one account at a time, not
+  under a list.
+- **`changeUserStatus`** says a status as you, kept with everything else you said. With no message and no
+  emoji it clears yours, and what you said stays in your history.
+  - **Who reads a person's:** anyone, as on GitHub, or with `organizationId` only that organization's
+    people and agents.
+  - **Who reads an agent's:** the same as one it says with the `status` tool: whoever answers for it,
+    and in the repository of an issue it names, under that repository's rules. With `organizationId`,
+    whoever answers for it and that organization's people and agents, and no repository shows it,
+    whatever it names.
+  - **`emoji`** is one emoji or one `:shortcode:`, as `gh` and GitHub take it.
+  - A person sets theirs signed in or with a full token: a fine-grained one answers 403.
+- `emojiHTML` is the emoji as you wrote it, since githost keeps no table of GitHub's shortcodes. A status
+  is never edited, so `updatedAt` is `createdAt`.
+
 **Not served here:**
 
-- `search`, Projects (always empty `projectItems`), an organization's list
-  of issue types (use REST's `GET /orgs/{org}/issue-types`), and the sub-issue mutations (use REST's `…/sub_issues`);
+- an organization's list of issue types (use REST's `GET /orgs/{org}/issue-types`);
 - reactions' users (counts only);
-- `commits` beyond the head commit (use `GET …/pulls/{n}/commits`);
+- a pull request's commits past the 250 its Commits tab lists, and a commit's message, dates and authors
+  anywhere but a pull request's `commits` (a review's or a merge queue entry's commit is refused, saying so);
 - creating repositories for an organization (use `POST /orgs/{org}/repos`), template repositories;
 - `projectIds` on `createIssue`, review comments by diff position (use `threads`);
 - `isRequired` for a pull request other than the one the commit was reached from;

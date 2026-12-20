@@ -1,0 +1,62 @@
+/* ---- Confirm (a dialog-less confirmation: the page itself asks, at a URL) */
+/* A sheet that asks one thing: its question in a head tinted by what's at stake (danger, or
+   neutral for what's undoable), what happens in reading-size words, then the act and Cancel.
+   The sheet's own edge is the plain border in both themes; the head alone says danger. */
+.confirm {
+  border: 1px solid var(--border-surface);
+  border-radius: var(--radius-container);
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-card);
+}
+.confirm-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-inline);
+  padding: var(--pad-row);
+  background: var(--bg-danger-subtle);
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--border-danger) 40%, var(--border-default));
+  color: var(--fg-danger);
+}
+.confirm-head > :where(svg) {
+  align-self: baseline;
+  position: relative;
+  top: calc((16px - 1cap) / 2);
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
+  flex-shrink: 0;
+} /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+.confirm-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-default);
+  overflow-wrap: anywhere;
+}
+.confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-rows);
+  padding: var(--gap-rows) var(--pad-inline) var(--pad-inline);
+}
+.confirm-text {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  max-width: 44rem;
+}
+.confirm-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-parts);
+  margin: 0;
+}
+.confirm-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-inline);
+}
+.confirm.confirm-neutral .confirm-head {
+  background: var(--bg-subtle);
+  border-bottom-color: var(--border-default);
+  color: var(--fg-muted);
+}

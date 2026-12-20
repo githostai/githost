@@ -1,110 +1,111 @@
 ---
 /**
- * A repository's Overview, its root: the most important of each of its own parts, each shown
- * because its files are there and as far as they go. Its description and README; how to start with
- * it (empty, the way to a first push; otherwise a quiet Clone in About); who has access; recent
- * ref updates and open pull requests; and, where the files hold them, what is assigned to you, the status,
- * projects, latest changes and notes. Code's front page is /tree; a root asked for at a ref
- * (`?ref=`, an older link) goes there.
+ * A repository's Overview, its root, as GitHub's: its README leads, with how it stands beside a fork's
+ * parent, the viewer's recent pushes, and its open pull requests below; About at the side (its
+ * description, a quiet Clone, who has access, recent ref updates). Empty, it shows the way to a first
+ * push. Code's front page is /tree.
  *
- * Subrequests, at most 14: the repository (2); then side by side the refs (2, and their totals 1
- * when a page of them is capped), the ref log (1), the
- * open pull requests (1), who is added directly (1), the README (1) and the root's record summary (1), the last two not in an
- * empty repository; the people they name (1); then, where the record holds a project, together its
- * status rendered (1), the viewer's read marker (1) and their watches here (1).
+ * Subrequests, at most 17: the repository (2); then side by side, on a fork, its parent and how it
+ * stands (3, lib/repo/forks.ts), the refs (2, and their totals 1 when a page of them is capped), the
+ * ref log (1), the open pull requests (1), who is added directly (1) and the README (1, not in an
+ * empty repository); then the people they name (1), and with no README the files in its place and
+ * each one's last commit (2). "Starts agents here" is a server island with its own (RulesHere.astro).
  */
 import Layout from "../../../layouts/Layout.astro";
-import RecordHome from "../../../components/record/RecordHome.astro";
+import Button from "../../../components/Button.astro";
+import FileList from "../../../components/FileList.astro";
+import Flash from "../../../components/Flash.astro";
 import RecentPushes from "../../../components/collab/RecentPushes.astro";
+import ForkStanding from "../../../components/repo/ForkStanding.astro";
 import RepoPulls from "../../../components/repo/RepoPulls.astro";
 import RepoReadme from "../../../components/repo/RepoReadme.astro";
 import RepoSide from "../../../components/repo/RepoSide.astro";
 import RepoStart from "../../../components/repo/RepoStart.astro";
+import RulesHere from "../../../components/repo/RulesHere.astro";
 import { viewerCan } from "../../../lib/can";
-import { missingDefault, sideIds, sideOf, sideReads } from "../../../lib/code-home";
+import { missingDefault, newestOf, sideIds, sideOf, sideReads } from "../../../lib/code-home";
 import NoDefault from "../../../components/repo/NoDefault.astro";
-import { cloneUrl, repoParam, treePath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { addFilePath, cloneUrl, refName, repoParam } from "../../../lib/format";
+import { flash, load } from "../../../lib/page";
 import { recentPushes } from "../../../lib/propose";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
-import { readRootRecord, rootRecord } from "../../../lib/repo/project-overview";
-import { recordPeople } from "../../../lib/repo/record-summary";
+import { forkOf, forkShown } from "../../../lib/repo/forks";
 import { proposedTips } from "../../../lib/repo/ref-log";
 
 const name = repoParam(Astro.params);
-const asked = Astro.url.searchParams.get("ref");
-if (asked !== null && asked !== "") return Astro.redirect(treePath(name, asked), 301);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const s = Astro.locals.services;
-// Nothing pushed yet: no branch, so no README and no record to read.
+// Nothing pushed yet: no branch, so no README to read.
 const empty = found.view.empty;
 const code = await s.code();
-// One fixed set of reads, side by side: refs, the ref log, open pull requests, the README, and the
-// root's record (its status and projects, where there are any). A ref without a README: null.
+// One fixed set of reads, side by side: refs, the ref log, open pull requests and the README. A ref
+// without a README: null.
 const reads = await load(Astro, () =>
   Promise.all([
     sideReads(s, found),
     empty ? null : code.readme(name, {}),
-    empty ? null : readRootRecord(s, found),
+    forkOf(s, found, repo.defaultBranch === null ? null : refName(repo.defaultBranch)),
   ]),
 );
 if (reads instanceof Response) return reads;
-const [sideRead, readme, summary] = reads;
-// Every repository's record answers now; the Overview rolls it up only where it holds a project.
-const holds = summary !== null && !summary.pending && (summary.project !== null || summary.projects.length > 0);
-const who = await people(s, [...sideIds(sideRead), ...(holds ? recordPeople(summary) : [])]);
-const data = sideOf(sideRead, who);
-const own = holds ? await rootRecord(Astro, name, found, summary, who) : null;
+const [sideRead, readme, fork] = reads;
+const header = fork === null ? repo : { ...repo, forked_from: fork.parent };
+const back = Astro.url.pathname + Astro.url.search;
 const url = cloneUrl(repo.url, Astro.url.origin);
 // Nothing pushed yet: no branch.
-const noBranch = empty || !data.refs.some((r) => r.name.startsWith("refs/heads/"));
+const noBranch = empty || !sideRead.refs.some((r) => r.name.startsWith("refs/heads/"));
 const ref = repo.defaultBranch ?? "";
 // The default branch isn't there (others are): the page says so where its README would be, and
 // shows no README read from whichever branch stood in for it.
-const missing = noBranch ? undefined : missingDefault(repo.defaultBranch, data.refs, data.capped);
+const missing = noBranch ? undefined : missingDefault(repo.defaultBranch, sideRead.refs, sideRead.capped);
+// No README: the files stand in its place, so the page still says what's here. Beside the people's names.
+const bare = !noBranch && missing === undefined && readme === null;
+const rest = await load(Astro, () =>
+  Promise.all([
+    people(s, sideIds(sideRead)),
+    bare ? code.tree(name, {}) : null,
+    // The list shows sizes instead where this read fails.
+    bare ? code.treeCommits(name, {}).catch(() => null) : null,
+  ]),
+);
+if (rest instanceof Response) return rest;
+const [who, tree, entryCommits] = rest;
+const data = sideOf(sideRead, who);
+const canWrite = viewerCan(repo, "contents:write");
 const side = { name, repo, refs: data.refs, capped: data.capped, log: data.log, openPulls: data.openPulls, added: data.added, description: repo.description ?? null, url: noBranch ? undefined : url, pulls: false };
 // "Compare & pull request" for the viewer's own recent pushes, as on Code.
-const pushes = viewerCan(repo, "contents:write") ? recentPushes(Astro.locals.me?.name, data.log, proposedTips(data.refs, data.log), data.openPulls.items.map((p) => p.head.ref), repo.defaultBranch) : { shown: [], more: 0 };
-// Where the record has no status, the README says what the repository is: it leads, ahead of the
-// latest changes, as a repository's front page does everywhere. With a status, the status leads.
-const leading = own !== null && own.record.status === null && missing === undefined ? readme : null;
-// Just after a push the status and projects may still be being read: the rest of the page doesn't wait.
-const reading = !noBranch && summary !== null && summary.pending;
+const pushes = canWrite ? recentPushes(Astro.locals.me?.name, data.log, proposedTips(data.refs, data.log), data.openPulls.items.map((p) => p.head.ref), repo.defaultBranch) : { shown: [], more: 0 };
+// What a sync of this fork did.
+const note = flash(Astro.url);
 ---
-<Layout title={`Overview · ${repo.name}`} repo={{ name, tab: "overview", detail: repo, openPulls: found.openPulls, primary: true }}>
-  {own !== null ? (
-    <RecordHome repo={name} record={own.record} statusHtml={own.statusHtml} seenAt={own.seenAt} watches={own.watches} planHtml={own.planHtml} board={own.board} canWrite={viewerCan(repo, "contents:write")}>
-      <Fragment slot="before">
-        <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
-        {missing !== undefined && <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} />}
-        {leading !== null && <RepoReadme name={name} ref={ref} readme={leading} fold />}
-      </Fragment>
-      <RepoSide slot="side" {...side} />
-      <Fragment slot="after">
-        {readme !== null && leading === null && missing === undefined && <RepoReadme name={name} ref={ref} readme={readme} fold />}
-        <RepoPulls name={name} openPulls={data.openPulls} />
-      </Fragment>
-    </RecordHome>
-  ) : (
-    <div class="cols">
-      <div class="stack-lg main">
-        <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
-        {reading && <p class="small muted reading" role="status">Reading the status and projects from the latest push: reload in a moment.</p>}
-        {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref={ref} readme={readme} fold /> : (
-          <p class="muted no-readme">No README yet. A README.md at the top says what {repo.name} is, and shows here. <a href={treePath(name, ref)}>Browse the files</a></p>
-        )}
-        <RepoPulls name={name} openPulls={data.openPulls} />
-      </div>
-      <aside class="stack-lg" aria-label="About this repository">
-        <RepoSide {...side} />
-      </aside>
+<Layout title={`Overview · ${repo.name}`} repo={{ name, tab: "overview", detail: header, openPulls: found.openPulls, primary: true }}>
+  <div class="cols">
+    <div class="stack-lg main">
+      {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+      <ForkStanding repo={repo} fork={fork} back={back} />
+      <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
+      {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref={ref} readme={readme} fold /> : (
+        <>
+          {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
+          <div class="no-readme">
+            <p class="muted">{canWrite ? `No README yet. A README.md at the top says what ${repo.name} is, and shows here.` : `${repo.name} has no README yet.`}</p>
+            {canWrite && <Button size="sm" href={addFilePath(name, refName(ref), "", "README.md")}>Add a README</Button>}
+          </div>
+        </>
+      )}
+      <RepoPulls name={name} openPulls={data.openPulls} />
     </div>
-  )}
+    <aside class="stack-lg" aria-label="About this repository">
+      <RepoSide {...side}>
+        {!noBranch && <RulesHere slot="about-after" server:defer repoId={found.repoId} name={name} ref={ref} />}
+      </RepoSide>
+    </aside>
+  </div>
 </Layout>
 <style>
-  .no-readme,
-  .reading { margin: 0; }
+  .no-readme { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }
+  .no-readme p { margin: 0; flex: 1 1 18rem; }
 </style>

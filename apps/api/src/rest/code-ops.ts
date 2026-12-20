@@ -4,6 +4,9 @@
 //
 // Subrequests: the caller (CALLER_CALLS), then rest's own (BOUNDS.getCommit 5, getProvenance 2,
 // searchCode and searchCommits 5: one a named repository).
+import { repoByName } from "@githost/directory/read";
+import * as SearchClient from "@githost/repo/search-client";
+import { signedIn } from "@githost/rest/names";
 import * as Code from "@githost/rest/code";
 import { linkHeader } from "@githost/github-shapes/paging";
 import * as Commits from "@githost/rest/commits";
@@ -11,7 +14,7 @@ import * as Search from "@githost/rest/search";
 import * as Tags from "@githost/rest/tags";
 import type { CodeBytes } from "@githost/repo/packs";
 import { HttpError } from "@githost/lib/http-error";
-import { READ_METER, depsOf, type RestCall } from "./rest-ops.ts";
+import { READ_METER, WRITE_METER, depsOf, type RestCall } from "./rest-ops.ts";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 
 /** A positive integer query parameter, or null when absent; 422 otherwise. */
@@ -89,11 +92,26 @@ async function getProvenance(
 function searched(
   call: RestCall,
   origin: string,
-  body: Readonly<Record<string, unknown>>,
-  what: "code" | "commits" | "meta",
+  body: Search.MetaBody,
+  what: "code" | "commits" | "meta" | "ranked",
   q: string,
 ): Response {
   const p = call.url.searchParams;
+  const next = body[Search.NEXT];
+  if (next !== undefined) {
+    // Issue search in its own order: the next page is the number naming where it resumes.
+    const at = (page: string | undefined): string => {
+      const u = new URL(call.url.pathname + call.url.search, origin);
+      if (page === undefined) u.searchParams.delete("page");
+      else u.searchParams.set("page", page);
+      return "<" + u.href + ">";
+    };
+    const link = [
+      ...(next === null ? [] : [at(next) + '; rel="next"']),
+      at(undefined) + '; rel="first"',
+    ].join(", ");
+    return json(body, 200, { link });
+  }
   const given = (k: string, def: number): number => {
     const v = p.get(k);
     return v === null || v === "" ? def : Number(v);
@@ -170,6 +188,25 @@ async function searchIndex(
   return json(await Search.searchIndex(deps, owner, name));
 }
 
+/** @route POST /api/v3/search/index/:owner/:repo */
+async function rebuildIndex(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  signedIn(deps);
+  const repoId = (await repoByName(deps.directory, owner, name))?.id;
+  if (repoId === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  const held = await SearchClient.rebuild(deps.collab, repoId);
+  return json(Search.indexShape(owner, name, held), 202);
+}
+
 /** The meta searches' query params as given. */
 function metaQuery(call: RestCall): Search.MetaSearchQuery {
   const p = call.url.searchParams;
@@ -207,7 +244,7 @@ async function searchRepositories(call: RestCall): Promise<Response> {
     call,
     deps.origin,
     await Search.searchRepositories(deps, query),
-    "meta",
+    Search.rankedOrder(query) ? "ranked" : "meta",
     query.q,
   );
 }
@@ -393,7 +430,7 @@ async function listCommits(
     path: q.get("path") ?? undefined,
     perPage,
     page: countOf(call.url, "page") ?? 1,
-    cursor: q.get("cursor") ?? undefined,
+    cursor: q.get("after") ?? undefined,
   });
   return pageResponse(deps.origin, call.url, page);
 }
@@ -517,6 +554,7 @@ async function getGitTag(
 }
 
 export {
+  rebuildIndex,
   searchIndex,
   listTags,
   getGitRefs,

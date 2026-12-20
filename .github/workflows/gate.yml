@@ -1,7 +1,7 @@
 # The gate as githost's required check, on a githost instance that lands githost through its own
-# merge queue (program repo: projects/selfhost/LANDING-ON-GITHOST.md).
+# merge queue (docs/contributing/checks.md).
 #
-#   pull_request: what the change bears on (scripts/check.ts): the format and lint of its files, the
+#   pull_request: what the change bears on (scripts/check.ts): the format of its files, lint over the whole tree, the
 #                 types of the packages it touches and of those that import what it changed, and the
 #                 nearest tests. One machine, a couple of minutes. A landing runs the same.
 #   merge_group:  typecheck, lint and format on the merged result: what two changes that each passed
@@ -169,6 +169,26 @@ jobs:
       # from the registry otherwise: a new Container's store is empty, and --offline fails on it.
       - name: Install
         run: pnpm install --frozen-lockfile --prefer-offline
+      # The ui suite drives Google Chrome (tests/ui/run.ts: Playwright's `chrome` channel, at
+      # /opt/google/chrome), which GitHub's runners carry and githost's job image doesn't: without it
+      # every ui part fails at launch. Only the part that runs ui, and only where it's missing.
+      - name: Chrome
+        if: contains(format(',{0},', matrix.part), ',ui,')
+        run: |
+          if [ ! -x /opt/google/chrome/chrome ]; then
+            deb="$(mktemp -d)/chrome.deb"
+            curl -fsSLo "$deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$deb"
+            rm -f "$deb"
+          fi
+          /opt/google/chrome/chrome --version
+      # The crates the lockfile names, which pnpm install's postinstall fetches only without
+      # GITHOST_SKIP_PREBUILD: the build runs cargo --offline, so a crate added or upgraded since the
+      # cached registry was saved failed every build ("attempting to make an HTTP request, but
+      # --offline was specified"). From the cache when it has them.
+      - name: Crates
+        run: cargo fetch --locked
       # One machine's share of the plan: suites by name, as `gate.ts --plan` cut them.
       - name: Gate
         env:

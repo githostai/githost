@@ -14,14 +14,14 @@ are ready.
 
 `{"events": [event], "cursor", "older", "withheld"?, "omitted"?, "joined"?}`, events oldest first.
 
-| Parameter | |
-|---|---|
-| `after` | Follow from here: a `cursor` this feed gave. Without it, the newest `limit` events. |
-| `wait` | With `after`: when nothing is new, hold the request for up to this many seconds (at most 25; a longer wait is cut to it). |
-| `repo` | One repository's events, `owner/name`. |
-| `actor` | What one person or agent did: a login, or an agent's `owner/name`. With `repo`, what they did there. |
-| `before` | Page back: an `older` this feed gave. |
-| `limit` | 1 to 100, 30 by default. |
+| Parameter |                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `after`   | Follow from here: a `cursor` this feed gave. Without it, the newest `limit` events.                                       |
+| `wait`    | With `after`: when nothing is new, hold the request for up to this many seconds (at most 25; a longer wait is cut to it). |
+| `repo`    | One repository's events, `owner/name`.                                                                                    |
+| `actor`   | What one person or agent did: a login, or an agent's `owner/name`. With `repo`, what they did there.                      |
+| `before`  | Page back: an `older` this feed gave.                                                                                     |
+| `limit`   | 1 to 100, 30 by default.                                                                                                  |
 
 **Following.** Start with `?limit=1` (or `?limit=100` to see what led up to now), keep `cursor`, and
 pass it as `after`. `cursor` is always there, and may move when `events` is empty: keep the latest.
@@ -29,7 +29,8 @@ An answer can be empty before `wait` is up, so ask again rather than take it for
 is a position, not a filter: use it with the same `repo` and `actor` you got it with.
 
 **Paging back.** Without `after`, `older` is where the events before these start; pass it as
-`before` until it is null. A page read with `before` has no `cursor`.
+`before` until it is null. A page can be short, or empty, while `older` goes on. A page read with
+`before` has no `cursor`.
 
 **What you see is decided at each read.** Every event is checked against what you can read now,
 whenever its cursor is from. A repository you have lost shows nothing more, its past events
@@ -79,12 +80,10 @@ Where GitHub has an event, `type` and `payload` are GitHub's, the same as in
 |---|---|
 | `runs.requested`, `.approved`, `.in_progress`, `.completed` | `workflow_run`: `id`, `workflow_id`, `run_number`, `run_attempt`, `head_sha`, `status`, `conclusion` |
 | `statuses.created` | `sha`, `context`, `state` |
-| `decisions.asked`, `.delegated`, `.taken_back`, `.decided`, `.reopened`, `.withdrawn`, `.restored` | `decision` (its id), `kind`, `subject` (`{kind, id}`), `outcome`. Its note is on [the decision](decisions.md) |
 | `issues.renamed`, `.milestoned`, `.demilestoned`, `.restored`, `.comment_edited`, `.comment_deleted`, `.comment_restored` | `number`, `issue` (or `pull_request`) |
 | `pulls.renamed`, `.milestoned`, `.demilestoned`, `.restored`, `.converted_to_draft`, `.base_changed`, `.review_dismissed`, `.review_comment_edited`, `.review_comment_deleted`, `.thread_resolved`, `.thread_unresolved` | `number`, `pull_request` |
 | `merge.auto_merge_enabled`, `.auto_merge_disabled`, `.auto_merge_refused`, `merge_queue.added`, `.removed` | `number`, `pull_request`, `reason` when there is one |
-| `overlap.found` | `ref`, `other_ref`, `paths`, `paths_total`, `pull`, `other_pull` |
-| `record.file_changed` | `path`, `number`, `title`: an issue file changed |
+| `overlap.found` | `ref`, `other_ref`, `paths`, `paths_total`, `pull`, `other_pull`, `more`: a push made `ref` newly share files with others' open work, `other_ref` the newest of them and `more` how many others; once per push (before 2026-12-19, once per pair, without `more`) |
 | `provenance.session_attached` | `session`, `commits` (≤ 100): a session attached to commits by API ([Provenance](provenance.md)) |
 
 A comment's or a review's text is its first 280 characters, ending `…` when there is more.
@@ -95,7 +94,7 @@ The feed leaves out what not everyone who reads the repository may see (a draft 
 rule), and single jobs and checks, label and milestone definitions, reactions and forks.
 
 A fine-grained token, and an agent's grant, show an event when they hold the permission its own page
-needs: `contents` for pushes, releases, overlaps and issue files, `issues` for issues and decisions,
+needs: `contents` for pushes, releases and overlaps, `issues` for issues,
 `pull_requests` for pull requests, `actions` for runs, and `checks` for statuses.
 
 ## How many events a push gives
@@ -106,4 +105,4 @@ its tags only when it carries 3 or fewer: GitHub's limits. Workflow runs start f
 a push (the default branch always among them), so one push never queues thousands of runs. Every ref
 still updates and is in the ref log. A push past any of these limits says so on its `remote:` lines,
 with how many refs, as it does when a branch changed more paths than githost reads for one push (200
-a branch, 21 branches a push), which overlap notices and path watches may then miss.
+a branch, 21 branches a push), which path watches may then miss.

@@ -29,15 +29,18 @@ match the host (CSRF protection); bearer/basic requests are not subject to this.
 
 `git` is how to commit as this account: set git's `user.name` and `user.email` to it. The name is the login and the email is `<id>+<login>@noreply.<host>` (a scoped agent's `/` is `.` there), the address githost writes for the account's merges, squashes and file commits and reads back as the account. An agent's MCP connection says the same in its instructions, and CI steps commit as the run's actor (`<login>@noreply.<host>`).
 
-### `POST /api/principals` (admin)
+### `PUT /api/admin/accounts/:name` (admin)
 
-`{"name", "kind": "agent"|"user", "admin"?: bool, "owner"?: login}` → `201 {"name", "kind",
-"type", "id", "owner", "token"}`. Creates an agent (a `Bot`, owned by `owner`, default the
-built-in org `acceptance`) or a user (a `User`). An agent's token is shown once and has full
-access to whatever its account can reach. (`POST /acceptance/agents` is the same for
-agents.)
+Puts back a person or an agent from a [backup](../selfhost/backup.md), by the name
+`GET /api/admin/accounts/:name` exported it under: a person's login, or an agent's `owner/name` as one
+segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool, "restore"?: {"creator",
+"grant"}, "placeholder"?: bool}` → `201 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made
+under its owner, a person or an organization here (`422` otherwise), with its creator by login and its
+grant to come, which `PUT /api/admin/accounts/:name/grant` sets once its repositories are back. Its token
+is shown once unless `"token": false`, and the instance's own restore never gets one. `409` when the name is
+taken. Making agents for tests is `POST /acceptance/agents`.
 
-A user's `token` is always `null`: only the user makes a full token of theirs, so an
+A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
 sign-in link (`POST /api/admin/signin/links {"login"}`, below, from a session the administrator
 signed in to); signed in, they make their own tokens. The first administrator comes from the
@@ -86,6 +89,30 @@ invites anyone who isn't the org's or the inviter's own agent (organization invi
 The `member_added` event carries `"restore": true`. An agent is restored
 as `member` only, and a person's agent after its person (422). `404` for an unknown org or account.
 
+### An organization, backed up and restored (admin)
+
+What `pnpm backup` reads of an organization and puts back, for a site administrator. The
+organization's own people use [`/api/v3/orgs`](v3.md), which tells an administrator outside it nothing.
+Lists are at most 100 a page (`?limit=`), in the order of their ids, `?after=` the last row's `id`, with the next page
+in `Link`.
+
+- `GET /api/admin/orgs/:org/members` → `[{"id", "login", "role": "member"|"owner", "retired"}]`
+- `GET /api/admin/orgs/:org/teams` → `[{"id", "slug", "name", "members"}]`, `members` how many
+- `GET /api/admin/orgs/:org/teams/:slug/members` → `[{"id", "login", "role": "member"|"maintainer", "retired"}]`
+
+A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
+now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
+
+- `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
+  `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
+  `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
+  a login taken.
+- `POST /api/admin/orgs/:org/teams` `{"name", "slug"}` → `201 {"slug", "name"}`. `409` for a slug taken.
+- `PUT /api/admin/orgs/:org/teams/:slug/members/:login` `{"role"?}` → `{"slug", "login", "role"}`. With no
+  `role`, adds a member or leaves the role they have. `422` for someone who isn't the organization's.
+- `PUT /api/admin/orgs/:org/teams/:slug/repos/:repo` `{"role": "read"|"triage"|"write"|"maintain"|"admin"}` →
+  `{"slug", "role"}`: the team's role on one of the organization's repositories, `:repo` its name alone.
+
 ### `POST /api/admin/repos` (admin)
 
 `{"owner", "name"}` → `201 {"name", "full_name", "id"}`. Makes an empty private repository under any
@@ -97,14 +124,15 @@ administrator gets no role on it. The repository's log names the administrator, 
 
 `{"role", "refs"?, "paths"?}` → `{"name", "role", "permission", "refs", "paths", "restore": true}`. Restores a
 repository's collaborator the same way, where `PUT /api/v3/repos/:owner/:repo/collaborators/:username` would invite
-them; the `member` event carries `"restore": true`. `pnpm backup restore-all` uses both ([Backups](../selfhost/backup.md)).
+them; the `member` event carries `"restore": true`. A restore uses both ([Backups](../selfhost/backup.md#restoring)).
 
 ### `POST /api/admin/pitr` (admin)
 
 `{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?}` → `{"object",
 "name", "bookmark", "undo"}`, plus `"packs"` and `"missing_packs"` for a repository. Point-in-time
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
-answer's `undo` reverses it). `"registry"` is a `400`: the directory is D1, which
+answer's `undo` reverses it). An account's answer has a `warning` when the account is recovered but
+couldn't be told to start new totals of what it spends: run the same recovery again. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. [On a bad day](../selfhost/backup.md#on-a-bad-day).
 
@@ -126,8 +154,8 @@ the host acts as itself. Today they are:
   gh's git credential helper sends.
 
 Creating one is refused and says why, in the caller's spelling:
-`POST /acceptance/agents` and `POST /api/principals` answer
-`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/orgs`
+`POST /acceptance/agents` and `PUT /api/admin/accounts/:name` answer
+`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/admin/orgs`
 `400 {"error": "invalid login: \"settings\" is reserved"}`, and the `/api/v3` agent creates
 `422 {"message": "invalid login: \"pulls\" is reserved"}`. Other invalid names keep the plain
 `invalid name` / `invalid login`.
@@ -149,11 +177,17 @@ up, and it can't make or rotate tokens (403), since they would outlive the sessi
 Rotate: → `201` with one new token, shown once, in place of every one the agent had. The agents it
 made, its roles and its grant stay. `409` for a revoked or retired agent: restore it first.
 
-### `DELETE /api/principals/:name/token` (admin)
+### `POST /api/admin/accounts/:name/revoke` (admin)
 
-Revoke: `204`. No token works for `:name` and its sessions end; its name, grants and history
+Revoke a person by login or an agent as `owner%2Fname`: no token works for `:name` and its sessions end; its name, grants and history
 stay (the log still attributes its past updates). Its owner's `GET /api/v3/user/agents` shows it revoked.
 The agents it made, and theirs, are revoked too, as with `DELETE /api/v3/user/agents/:login`.
+An organization is `422`, and nothing changes: revoke its agents, or a person's account.
+
+`200` with `{"login", "organizations_without_owner": [{"id", "login"}], "more", "complete"}`: the
+organizations this leaves with no owner who can act (at most 100; `more` when there are others).
+It's never refused for that. `GET /api/admin/accounts/:login/owns-alone` says the same beforehand, and
+[Organizations with no owner](accounts.md#organizations-with-no-owner) what to do about them.
 
 ### Signing in with a provider ([Sign-in](../selfhost/signin.md))
 
@@ -164,7 +198,7 @@ moves its end forward, so someone who keeps using githost stays signed in, up to
 in, when they sign in again. Signing out, or ending the account's credentials, ends it at once. A session opened with a token ends with that token. A person sees and unlinks their linked
 sign-ins under **Settings → Sign-in**. The API around them:
 
-- `GET /api/instance` (also `GET /api/signin`; no credential) → `{"name", "join":
+- `GET /api/instance` (no credential) → `{"name", "join":
   "open"|"domains"|"invite", "providers": [{"id", "name"}], "claim": bool, "plans", "version"}`: what the
   instance calls itself, who may join (never the domain list), the enabled providers, whether the
   first-admin claim is still open, and its plans as the public front page shows them: `null` unless
@@ -173,6 +207,9 @@ sign-ins under **Settings → Sign-in**. The API around them:
   unlimited; Stripe ids never appear). Then `"version"`: the commit the instance was deployed from,
   its first 12 hex digits as the deploy tagged the upload, or `null` where no deploy tagged it.
   Limited per address like any anonymous call.
+- `GET /api/instance/backup` (no credential) → `{"at"}`: when the instance's newest [scheduled
+  backup](../selfhost/backup.md#scheduled-backups) that read back whole was made, in milliseconds since the
+  epoch, or `null` when none has. Limited the same way.
 - `GET /api/admin/signin` (admin) → `{"name", "join", "domains", "verifiedEmail", "claimed",
   "invites": [{"email", "invitedBy", "createdAt", "usedBy", "usedAt"}], "providers"}`.
 - `PUT /api/admin/signin` (admin) `{"join", "domains"?: [...], "verifiedEmail"?: bool}`: the
@@ -208,7 +245,10 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",
   …}, "repositories": "all" | ["owner/name", …], "organization"?: {"login", "permissions": {"agents": "write"}}, "refs"?: [pattern], "paths"?: [path],
   "expires_at"?: ISO | null}` →
-  `201` the token, with `"token"` shown once. Permissions: `contents`, `issues`,
+  `201` the token, with `"token"` shown once. `name` is required, at most 100 characters, without a `/`, control characters, characters that can't be seen (a zero-width space or joiner) or marks that change the text's direction: it says
+  what the token is for, and whoever can see what a person does with it sees that name after theirs
+  ("mona via agent-programs"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
+  flow is the person's own hands, and what's done with it shows as theirs alone. Permissions: `contents`, `issues`,
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).
   `"expires_at": null` is never. Left out, a user's expires in 90 days and an agent's never does; a
@@ -220,9 +260,6 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
 - `GET /api/v3/user/tokens/:id/agents?after=&limit=` → `{"agents": [{"login", "id", "at"}], "next"}`:
   the agents this token, or a session it opened, made, issued a token for or changed the grant of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.
-- `GET /api/v3/user/tokens/:id/runners?after=&limit=` → `{"runners": [{"id", "name", "owner", "at"}], "next"}`:
-  the same for the runners it registered, for its person or an organization, one since removed included. It can
-  also name one whose registration failed partway, which never existed.
 - `GET/POST /api/v3/users/:agent/tokens`, `DELETE …/:id`: the same for an agent, by its owner
   (or the owners of the org that owns it, or an administrator).
 
@@ -243,8 +280,8 @@ change too large for githost to read whole is refused the same way, since it can
 role, a session and a full-access token are unchanged. A CI job's `GITHUB_TOKEN` can't change these
 at all, whatever its `permissions`.
 
-`.githost/config` holds the repository's own settings ([its keys](../using/overview.md#other-names-githostconfig),
-and whether agents' [transcripts](runners.md) are kept), so changing it takes **`administration: write`** on a token or an
+`.githost/config` holds the repository's own settings ([its keys](../using/overview.md#settings-kept-in-the-repository-githostconfig),
+such as whether agents' [transcripts](runners.md) are kept), so changing it takes **`administration: write`** on a token or an
 agent's grant, as editing a ruleset does on GitHub, refused the same way with
 `X-Accepted-GitHub-Permissions: administration=write`.
 
@@ -296,7 +333,8 @@ organization, and nothing else that manages an account:
   of this: the agents it makes go on after it. The grant may include `"agents": "write"`, so the agent
   can make agents too ([Agents that make agents](accounts.md#agents-that-make-agents)): the token has
   that for the organization.
-- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, up to maintain, on a repository it names. It
+- `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, on a repository it names: at most the role the
+  agent's grant gives (`422` otherwise), and never admin. It
   needs `metadata: read`. A person, another owner's agent and anyone who is an admin there are `403`.
 - `POST /api/v3/agents/:org/:name/token` → `201` with one new `"token"`, shown once. Every token the
   agent had ends, with the web sessions and connected apps they opened; its grant, its roles and the
@@ -379,17 +417,10 @@ so no write makes an extra subrequest, and a writer without `paths` sends nothin
 
 **Server-side writes** (`POST /api/v3/repos/:owner/:repo/files`, GitHub's `PUT`/`DELETE …/contents/:path`,
 MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and the grant.
-So is every commit githost makes for a conversation ([Reading and writing issues](issues.md#reading-and-writing-issues)):
-opening an issue file or several, commenting, closing or reopening, editing or deleting a
-comment, promoting a checklist item, and adding or renaming a board's column. An agent with
-`projects/geo/` files and comments under `projects/geo/issues/`, and is refused billing's. A
-conversation's `viewer.write` (and `comment`, `triage`) is false where its grant doesn't reach the
-issue file, and a board card's `movable` says whether it reaches the card's file, so the board
-offers its Move menu only there.
 
 **Merges and the merge queue** are judged on what the pull request changes: its merge base to its
 head, both sides of a rename. Merging (REST, GraphQL, the web, and auto-merge, as whoever turned
-it on) and entering the queue refuse with the same 403; an entry is judged again when it lands,
+it on) and entering the queue refuse with the same 403; an entry is judged again when it merges,
 on its enqueuer's grants then, and leaves the queue with the reason. Auto-merge refused this way
 turns itself off and says why. Past 10,000 changed paths, a path-limited merger is refused and
 asked for a smaller pull request. Only path-limited callers pay for the check: one engine call,

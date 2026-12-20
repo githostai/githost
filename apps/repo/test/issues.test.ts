@@ -23,13 +23,15 @@ import {
   thrown,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import migration0025 from "../migrations/issues/0025-no-paths.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
 const other = acting(OTHER, "read");
 
 describe("issues: opening", () => {
-  it("numbers issues and issue files from one sequence, and drops a reader's labels as GitHub does", async () => {
+  it("numbers issues and pull requests from one sequence, and drops a reader's labels as GitHub does", async () => {
     const out = await withCollab((access) => {
       const a = IssuesOps.openIssue(
         access,
@@ -40,12 +42,7 @@ describe("issues: opening", () => {
         },
         T0,
       );
-      const file = IssuesSql.allocateNumber(
-        access.context.sql,
-        "file",
-        "issues/x.md",
-        T0,
-      );
+      const file = IssuesSql.allocateNumber(access.context.sql, "pull", T0);
       const b = IssuesOps.openIssue(
         access,
         person,
@@ -68,6 +65,41 @@ describe("issues: opening", () => {
       "issues.assigned",
       "issues.opened",
     ]);
+  });
+
+  it("keeps every number and its sequence when issues/0025 makes the table again, with the issues on them", async () => {
+    const out = await withCollab((access) => {
+      const { sql, storage } = access.context;
+      const open = (title: string) =>
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title }, mentions: [] },
+          T0,
+        ).number;
+      const a = open("A");
+      const pull = IssuesSql.allocateNumber(sql, "pull", T0);
+      const gone = open("C");
+      // A number given and then gone, as a purge leaves it: never given again.
+      sql.exec("DELETE FROM issues WHERE number = ?", gone);
+      sql.exec("DELETE FROM issue_numbers WHERE number = ?", gone);
+      storage.transactionSync(() => sql.exec(migration0025));
+      return {
+        numbers: sql
+          .exec("SELECT number, kind FROM issue_numbers ORDER BY number")
+          .toArray(),
+        next: open("D"),
+        dangling: sql.exec("PRAGMA foreign_key_check").toArray(),
+        a,
+        pull,
+      };
+    });
+    expect(out.numbers).toEqual([
+      { number: out.a, kind: "issue" },
+      { number: out.pull, kind: "pull" },
+    ]);
+    expect(out.next).toBe(out.pull + 2);
+    expect(out.dangling).toEqual([]);
   });
 
   it("refuses a blank or overlong title", async () => {
@@ -113,7 +145,7 @@ describe("issues: promoting a checklist item", () => {
           T0 + 1,
         );
       const made = promote(person, { item: " Ship it " });
-      const child = IssuesOps.mustIssue(access, made.number ?? 0);
+      const child = IssuesOps.mustIssue(access, made.number);
       const after = IssuesOps.mustIssue(access, n).body;
       const types = eventTypes(access);
       const refused = [
@@ -128,7 +160,7 @@ describe("issues: promoting a checklist item", () => {
         types,
         refused,
         unchanged: IssuesOps.mustIssue(access, n).body === after,
-        next: IssuesSql.allocateNumber(sql, "issue", null, T0 + 2),
+        next: IssuesSql.allocateNumber(sql, "issue", T0 + 2),
         timeline: IssuesSql.selectEvents(
           sql,
           access.context.entity.repoId,
@@ -147,8 +179,6 @@ describe("issues: promoting a checklist item", () => {
     // An author may promote their issue's item; a sub-issue takes triage, so this one isn't.
     expect(out.made).toEqual({
       number: 2,
-      path: null,
-      commit: null,
       parentRefused: "sub-issues need triage access",
     });
     expect(out.child).toMatchObject({
@@ -276,6 +306,85 @@ describe("issues: editing", () => {
     expect(out.issue?.locked).toBe(true);
     expect(out.issue?.lockReason).toBe("too heated");
     expect(out.issue?.comments).toBe(1);
+  });
+});
+
+describe("issues: two people editing the same text", () => {
+  it("refuses an edit whose text changed since it was read, whole, and takes one that says what's there now", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Wrap", body: "One\nline" }, mentions: [] },
+        T0,
+      ).number;
+      const edit = (patch: Issues.Patch, at: number) =>
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number: n, patch, mentions: [] },
+          T0 + at,
+        );
+      // A form sends its line endings as CRLF: the same text, so no conflict.
+      edit({ body: "Theirs", bodyWas: "One\r\nline" }, 1);
+      const refused = thrown(() =>
+        edit(
+          {
+            title: "Mine",
+            titleWas: "Wrap",
+            body: "Mine",
+            bodyWas: "One\nline",
+          },
+          2,
+        ),
+      ).status;
+      const kept = IssuesOps.mustIssue(access, n);
+      // What's there already, from an old copy, is no conflict.
+      edit({ body: "Theirs", bodyWas: "One\nline" }, 3);
+      const saved = edit({ body: "Mine", bodyWas: "Theirs" }, 4);
+      const title = thrown(() =>
+        edit({ title: "Late", titleWas: "Before" }, 5),
+      ).status;
+      // GitHub's API says no `was`, and replaces what's there.
+      const plain = edit({ title: "Plain" }, 6);
+      return { refused, kept, saved, title, plain };
+    });
+    expect(out.refused).toBe(409);
+    expect([out.kept.title, out.kept.body]).toEqual(["Wrap", "Theirs"]);
+    expect(out.saved.body).toBe("Mine");
+    expect(out.title).toBe(409);
+    expect(out.plain.title).toBe("Plain");
+  });
+
+  it("refuses a comment's edit the same way", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Wrap" }, mentions: [] },
+        T0,
+      ).number;
+      const commentId = IssuesOps.commentOn(
+        access,
+        owner,
+        { number: n, body: "First", mentions: [] },
+        T0 + 1,
+      ).commentId;
+      const edit = (body: string, bodyWas: string | undefined, at: number) =>
+        IssuesOps.editComment(
+          access,
+          owner,
+          { commentId, body, bodyWas, mentions: [] },
+          T0 + at,
+        ).body;
+      return [
+        edit("Second", "First", 2),
+        thrown(() => edit("Mine", "First", 3)).status,
+        edit("Mine", "Second", 4),
+        edit("Any", undefined, 5),
+      ];
+    });
+    expect(out).toEqual(["Second", 409, "Mine", "Any"]);
   });
 });
 
@@ -617,6 +726,8 @@ describe("actingOf", () => {
         kind: "user" as const,
         chain: [],
         app: null,
+        via: null,
+        viaApp: null,
       });
       const answer = (accountId: number, role: "read" | "write") => ({
         role,
@@ -654,6 +765,8 @@ describe("actingOf", () => {
             kind: "user" as const,
             chain: [],
             app: null,
+            via: null,
+            viaApp: null,
           },
           pushes: true,
           withheld: [],
@@ -1237,13 +1350,16 @@ describe("issues: a comment's reach", () => {
           )
           .toArray()
           .map((r) => (JSON.parse(r.payload) as { reach?: unknown }).reach),
-        excerpts: sql
-          .exec<{ payload: string }>(
-            "SELECT json_extract(event, '$.payload') AS payload FROM replication_out " +
-              "WHERE json_extract(event, '$.kind') = 'issues.comment_created' ORDER BY seq",
+        excerpts: ReplicationOps.pending(access.context)
+          .map(
+            (r) =>
+              JSON.parse(r.event) as {
+                kind?: unknown;
+                payload?: { excerpt?: unknown };
+              },
           )
-          .toArray()
-          .map((r) => (JSON.parse(r.payload) as { excerpt?: unknown }).excerpt),
+          .filter((e) => e.kind === "issues.comment_created")
+          .map((e) => e.payload?.excerpt),
       };
     });
     // The first five mentioned are asked to look now; the sixth is past the mark.

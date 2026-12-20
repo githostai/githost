@@ -1,5 +1,6 @@
 // The codespaces-claude aspect's typed client (backend-client): one function a route, each one call to an
-// account's keys object (`a<id>`), on api's own `codespaces-claude` claim.
+// account's keys object (`a<id>`), on a `codespaces-claude` claim: auth's for `kept` and `holder`, api's for the
+// rest.
 import {
   type DomainStub,
   fetchDomain,
@@ -40,6 +41,37 @@ async function call<T>(
   if (response.status === 204) return undefined;
   return await response.json<T>();
 }
+
+/** Whether the account keeps a model credential for this agent (auth's claim, acting for the account). */
+const kept = async (
+  access: Access,
+  ref: AccountRef,
+  body: CodespacesClaude.RuntimeAsk,
+): Promise<CodespacesClaude.RuntimeKept> => {
+  const answer = await call<CodespacesClaude.RuntimeKept>(
+    access,
+    ref,
+    "/kept",
+    body,
+  );
+  if (answer === undefined) throw new Error("keys: kept answered nothing");
+  return answer;
+};
+
+/** Which agent holds the account's login now (auth's claim, acting for the account). */
+const holder = async (
+  access: Access,
+  ref: AccountRef,
+): Promise<CodespacesClaude.LoginHolding> => {
+  const answer = await call<CodespacesClaude.LoginHolding>(
+    access,
+    ref,
+    "/login/holder",
+    {},
+  );
+  if (answer === undefined) throw new Error("keys: holder answered nothing");
+  return answer;
+};
 
 const runtime = async (
   access: Access,
@@ -93,20 +125,5 @@ async function refuse(
   await call(access, ref, "/login/refuse", body);
 }
 
-async function carry(
-  access: Access,
-  ref: AccountRef,
-  body: CodespacesClaude.LoginCarry,
-): Promise<CodespacesClaude.LoginCarried> {
-  const answer = await call<CodespacesClaude.LoginCarried>(
-    access,
-    ref,
-    "/login/carry",
-    body,
-  );
-  if (answer === undefined) throw new Error("keys: carry answered nothing");
-  return answer;
-}
-
 export type { Access, AccountRef };
-export { ask, carry, hold, refuse, release, runtime };
+export { ask, hold, holder, kept, refuse, release, runtime };

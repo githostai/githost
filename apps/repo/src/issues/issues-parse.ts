@@ -45,7 +45,6 @@ function typeRefOf(v: unknown): Issues.TypeRef | null | undefined {
 const MAX_TEXT = 65_536;
 const MAX_PATH = 4096;
 const MAX_NAME = 100;
-const MAX_LIST = 100;
 
 function within<T extends string | null | undefined>(
   v: T,
@@ -58,19 +57,6 @@ function within<T extends string | null | undefined>(
       type: "validation",
       message: `${field} is at most ${String(max)} characters`,
     });
-  return v;
-}
-
-/** A list of short strings (assignees' logins, labels): at most MAX_LIST of at most MAX_NAME each. */
-function names(v: string[] | undefined, field: string): string[] | undefined {
-  if (v === undefined) return v;
-  if (v.length > MAX_LIST)
-    throw new HttpError({
-      status: 422,
-      type: "validation",
-      message: `${field} has at most ${String(MAX_LIST)} entries`,
-    });
-  v.forEach((x, i) => within(x, `${field}[${String(i)}]`, MAX_NAME));
   return v;
 }
 
@@ -276,7 +262,6 @@ function parseIssueOpen(body: unknown): {
     create: {
       title: str(b["title"], "title"),
       body: optStr(b["body"], "body"),
-      project: optStr(b["project"], "project")?.replace(/^\/+|\/+$/g, ""),
       labels: optStrs(b["labels"], "labels"),
       assignees: optIds(b["assignees"], "assignees"),
       milestone: milestone === null ? null : optId(milestone, "milestone"),
@@ -299,7 +284,9 @@ function parseIssuePatch(body: unknown): {
   return {
     patch: {
       title: optStr(b["title"], "title"),
+      titleWas: optStr(b["titleWas"], "titleWas"),
       body: optStr(b["body"], "body"),
+      bodyWas: optStr(b["bodyWas"], "bodyWas"),
       state: optOneOf(STATES, b["state"], "state"),
       stateReason:
         reason === null ? null : optOneOf(STATE_REASONS, reason, "stateReason"),
@@ -345,6 +332,10 @@ function parseCrossReference(body: unknown): CrossRefsPort.Source {
       b["said"] === undefined || b["said"] === null
         ? undefined
         : parseSaid(b["said"]),
+    ...(b["commentId"] === undefined || b["commentId"] === null
+      ? {}
+      : { commentId: id(b["commentId"], "commentId") }),
+    ...(b["rewrite"] === true ? { rewrite: true } : {}),
     // Only beside a public source's words (CrossRefsPort.Source.by).
     ...(b["by"] === undefined ||
     b["by"] === null ||
@@ -381,20 +372,6 @@ function parseSaid(v: unknown): CrossRefsPort.Said {
   };
 }
 
-/** POST /issues/import: `{path}`, an issue file's path in the repository. */
-function parseImport(body: unknown): { readonly path: string } {
-  const b = record(body);
-  const path = str(b["path"], "path");
-  if (
-    path === "" ||
-    path.length > MAX_PATH ||
-    path.startsWith("/") ||
-    path.split("/").includes("..")
-  )
-    contract("path must be an issue file's path in the repository");
-  return { path };
-}
-
 /** PUT /issues/:n/lock (an empty body locks without a reason). */
 function parseLock(body: unknown): Issues.Lock {
   const b = body === null ? {} : record(body);
@@ -407,12 +384,15 @@ function parseLock(body: unknown): Issues.Lock {
 /** A body and its resolved mentions: comments, and edits of a body. */
 function parseText(body: unknown): {
   readonly body: string;
+  /** On an edit, the text it began from (IssuesOps.mustBeAsRead). */
+  readonly bodyWas: string | undefined;
   readonly mentions: readonly Repo.AccountId[];
   readonly teams: readonly string[];
 } {
   const b = record(body);
   return {
     body: str(b["body"], "body"),
+    bodyWas: optStr(b["bodyWas"], "bodyWas"),
     mentions: mentionIds(b["mentions"], "mentions") ?? [],
     teams: teamSlugs(b),
   };
@@ -466,15 +446,143 @@ function parseBlockedByChange(body: unknown): Issues.BlockedByChange {
 /** PATCH /issues/:n/sub_issues/priority: {sub_issue_id, after_id | before_id}, exactly one of the two. */
 function parseSubIssueMove(body: unknown): Issues.SubIssueMove {
   const b = record(body);
+  // Each named by its number here, or with `*_repo`, in another repository.
+  const key = (n: number, repo: string): Issues.SubIssueKey => ({
+    repoId: optId(b[repo], repo) ?? null,
+    number: n,
+  });
   const after = optId(b["after_id"], "after_id");
   const before = optId(b["before_id"], "before_id");
   if ((after === undefined) === (before === undefined))
     return contract("give one of after_id and before_id");
-  return { subIssue: id(b["sub_issue_id"], "sub_issue_id"), after, before };
+  return {
+    subIssue: key(id(b["sub_issue_id"], "sub_issue_id"), "sub_issue_repo"),
+    after: after === undefined ? undefined : key(after, "after_repo"),
+    before: before === undefined ? undefined : key(before, "before_repo"),
+  };
+}
+
+/** An issue in another repository, `{repo_id, number}`. */
+function parseElsewhere(body: unknown): Issues.Elsewhere {
+  const b = record(body);
+  return {
+    repoId: id(b["repo_id"], "repo_id"),
+    number: id(b["number"], "number"),
+  };
+}
+
+/** PUT /issues/:n/parent-elsewhere: {repo_id, number, replace_parent?}. */
+function parseParentElsewhereTake(body: unknown): Issues.ParentElsewhereTake {
+  return {
+    parent: parseElsewhere(body),
+    replaceParent:
+      optBool(record(body)["replace_parent"], "replace_parent") ?? false,
+  };
+}
+
+/** POST /issues/:n/sub-issues-elsewhere: {repo_id, number, below}. */
+function parseSubIssueElsewhereAdd(body: unknown): Issues.SubIssueElsewhereAdd {
+  return {
+    sub: parseElsewhere(body),
+    below: id(record(body)["below"], "below"),
+  };
+}
+
+const isAccountId = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+/**
+ * A told link's `actor`, who changed it at the other end ({accountId, ownerId, via?, viaApp?}), or
+ * null: githost's own, or a message queued before the actor was sent.
+ */
+function parseToldActor(v: unknown): Repo.Actor | null {
+  if (v === undefined || v === null) return null;
+  const a = record(v);
+  const { accountId, via, viaApp } = a;
+  const ownerId = a["ownerId"] ?? null;
+  if (!isAccountId(accountId) || (ownerId !== null && !isAccountId(ownerId)))
+    throw new HttpError({
+      status: 400,
+      type: "validation",
+      message: "actor must be {accountId, ownerId}",
+    });
+  return {
+    accountId,
+    ownerId,
+    ...(typeof via === "string" ? { via } : {}),
+    ...(isAccountId(viaApp) ? { viaApp } : {}),
+  };
+}
+
+/** DELETE /issues/:n/sub-issue-link: {end, repo_id, number, actor}, from the other end's repository. */
+function parseSubLinkDrop(body: unknown): {
+  readonly end: "parent" | "sub";
+  readonly other: Issues.Elsewhere;
+  readonly actor: Repo.Actor | null;
+} {
+  return {
+    end: oneOf(["parent", "sub"] as const, record(body)["end"], "end"),
+    other: parseElsewhere(body),
+    actor: parseToldActor(record(body)["actor"]),
+  };
+}
+
+const DEPENDENCY_SIDES = ["blocked_by", "blocking"] as const;
+
+/** PUT /issues/:n/dependencies-elsewhere: {side, repo_id, number, open, other_owner}. */
+function parseDependencyElsewhereAdd(
+  body: unknown,
+): Issues.DependencyElsewhereAdd {
+  const b = record(body);
+  return {
+    side: oneOf(DEPENDENCY_SIDES, b["side"], "side"),
+    other: parseElsewhere(body),
+    open: bool(b["open"], "open"),
+    otherOwner: bool(b["other_owner"], "other_owner"),
+    told: optBool(b["told"], "told"),
+  };
+}
+
+/** DELETE /issues/:n/dependencies-elsewhere: {side, repo_id, number}. */
+function parseDependencyElsewhere(body: unknown): {
+  readonly side: Issues.DependencySide;
+  readonly other: Issues.Elsewhere;
+} {
+  return {
+    side: oneOf(DEPENDENCY_SIDES, record(body)["side"], "side"),
+    other: parseElsewhere(body),
+  };
+}
+
+/** POST /issues/:n/dependency-link: {side, repo_id, number, open: boolean | null, actor}, from the other end. */
+function parseDependencyTell(body: unknown): Issues.DependencyTell {
+  const b = record(body);
+  return {
+    side: oneOf(DEPENDENCY_SIDES, b["side"], "side"),
+    other: parseElsewhere(body),
+    open: b["open"] === null ? null : bool(b["open"], "open"),
+    actor: parseToldActor(b["actor"]),
+  };
 }
 
 function parseReaction(body: unknown): Issues.Reaction {
   return oneOf(Issues.REACTIONS, record(body)["content"], "content");
+}
+
+/** POST /issues/:number/picked-up: {ownerId}, the owner of the agent that picked it up. */
+function parsePickedUp(body: unknown): number {
+  const { ownerId } = record(body);
+  if (
+    typeof ownerId !== "number" ||
+    !Number.isSafeInteger(ownerId) ||
+    ownerId <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "ownerId: an account's id",
+    });
+  return ownerId;
 }
 
 function reactionParam(
@@ -578,7 +686,6 @@ function parseIssueQuery(url: URL): Issues.Query {
     sort: queryOneOf(url, "sort", ["created", "updated", "comments"]),
     direction: queryOneOf(url, "direction", ["asc", "desc"]),
     pulls: q.get("pulls") === "true",
-    files: q.get("files") === "true",
     cursor: q.get("cursor") ?? undefined,
   };
 }
@@ -619,13 +726,11 @@ function parseSubscribed(body: unknown): boolean {
 }
 
 export {
-  parseImport,
   parseSubscribed,
   MAX_TEXT,
   MAX_PATH,
   MAX_NAME,
   within,
-  names,
   teamSlugs,
   contract,
   record,
@@ -664,9 +769,17 @@ export {
   parseSubIssueAdd,
   parseSubIssueId,
   parseSubIssueMove,
+  parseElsewhere,
+  parseParentElsewhereTake,
+  parseSubIssueElsewhereAdd,
+  parseSubLinkDrop,
+  parseDependencyElsewhereAdd,
+  parseDependencyElsewhere,
+  parseDependencyTell,
   parseBlockedBy,
   parseBlockedByChange,
   parseReaction,
+  parsePickedUp,
   reactionParam,
   parseLabelSave,
   parseMilestoneSave,

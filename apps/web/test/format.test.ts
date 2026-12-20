@@ -1,20 +1,24 @@
-// Dates in the UI are American English with an explicit locale (the owner's rule), never the
+// Dates in the UI are American English with an explicit locale, never the
 // runtime's default.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   accountPath,
+  bytes,
   clock,
+  dateValue,
   dayOf,
   longDate,
   longDay,
   moment,
   momentDay,
+  momentOn,
   profilePath,
   setZoneSource,
   shortDate,
   refName,
   relative,
+  lasting,
   relativeWords,
   shortRef,
 } from "../src/lib/format.ts";
@@ -35,7 +39,7 @@ void test("long dates are American English: December 3, 2026", () => {
 });
 
 void test("past a month, a relative time is the site's day", () => {
-  // The year only when it isn't the current one (design-head, 2026-12-15).
+  // The year only when it isn't the current one.
   assert.equal(relative(dec3, dec3 + 40 * 86_400_000), "Dec 3, 2026");
   assert.equal(relative(Date.UTC(2026, 9, 6, 9), dec3), "Oct 6");
 });
@@ -78,6 +82,13 @@ void test("where the zone is unknown, a moment reads relative, never as UTC", ()
   assert.doesNotMatch(moment(dec3), /UTC/);
 });
 
+void test("a state that still holds says how long, and past a month since when", () => {
+  const hour = 3_600_000;
+  assert.equal(lasting(dec3 - 14 * hour, dec3), "for 14\u00a0h");
+  assert.equal(lasting(dec3 - 1000, dec3), "just now");
+  assert.match(lasting(dec3 - 40 * 24 * hour, dec3), /^since [A-Z]/);
+});
+
 void test("a relative time's number and unit never part at a line's end", () => {
   const hour = 3_600_000;
   assert.equal(relative(dec3 - 5 * 24 * hour, dec3), "5 d ago");
@@ -97,10 +108,52 @@ void test("a future time reads forward, not as just now", () => {
   assert.equal(relative(dec3 + 40 * 24 * hour, dec3), "Jan 12, 2027");
 });
 
+void test("a size is in B, KB, MB or GB, each 1,024 of the last", () => {
+  for (const [n, said] of [
+    [0, "0 B"],
+    [1023, "1023 B"],
+    [1024, "1.0 KB"],
+    [3 * 1024 ** 2, "3.0 MB"],
+    [2 * 1024 ** 3, "2.0 GB"],
+  ] as const)
+    assert.equal(bytes(n), said);
+  assert.equal(bytes(null), "");
+});
+
 void test("a ref's short name is what git takes back; its label is for reading", () => {
   // The branch picker links tags by short name: `refs/tags/tag v1` was a 404.
   assert.equal(shortRef("refs/tags/v1"), "v1");
   assert.equal(shortRef("refs/tags/deployed/x/1"), "deployed/x/1");
   assert.equal(shortRef("refs/heads/main"), "main");
   assert.equal(refName("refs/tags/v1"), "tag v1");
+});
+
+void test("a day chosen in a date field is the reader's day, across a clock change", () => {
+  setZoneSource(() => "America/Los_Angeles");
+  const end = "23:59:59.999";
+  assert.equal(
+    momentOn("2026-10-31", end),
+    Date.UTC(2026, 10, 1, 6, 59, 59, 999),
+  );
+  assert.equal(
+    momentOn("2026-11-01", end),
+    Date.UTC(2026, 10, 2, 7, 59, 59, 999),
+  );
+  assert.equal(
+    momentOn("2026-03-08", "12:00:00.000"),
+    Date.UTC(2026, 2, 8, 19),
+  );
+  assert.equal(dateValue(Date.UTC(2026, 11, 4, 3)), "2026-12-03");
+  setZoneSource(() => "Asia/Tokyo");
+  assert.equal(
+    momentOn("2026-12-03", "12:00:00.000"),
+    Date.UTC(2026, 11, 3, 3),
+  );
+  setZoneSource(() => undefined);
+  assert.equal(
+    momentOn("2026-12-03", end),
+    Date.UTC(2026, 11, 3, 23, 59, 59, 999),
+  );
+  for (const no of ["", "2026-02-30", "2026-13-01", "Dec 3", "2026-12-03T00"])
+    assert.equal(momentOn(no, end), undefined);
 });

@@ -1,4 +1,4 @@
-// Making people, organizations and agents over REST (program design/api.md: the gateway's legacy
+// Making people, organizations and agents over REST (the gateway's legacy
 // /api/principals isn't ported; these replace it):
 // - `POST /api/v3/admin/users {login, name?}` and `POST /api/v3/admin/organizations {login,
 //   profile_name?, admin?}`: GitHub Enterprise's site-administrator routes, onto auth's
@@ -328,8 +328,9 @@ async function postAgent(
                 asked.expiresAt === null || asked.expiresAt === undefined
                   ? null
                   : new Date(asked.expiresAt).toISOString(),
-
               make_repositories: asked.makesRepos,
+              models: asked.models,
+              max_effort: asked.effort,
             },
       budget: budgetOut({ ...NONE, budget: asked?.budget ?? null }),
     },
@@ -422,6 +423,8 @@ function grantAnswer(
             paths: grant.paths,
             expires_at: grant.expiresAt === null ? null : iso(grant.expiresAt),
             make_repositories: grant.makesRepos,
+            models: grant.models ?? null,
+            max_effort: grant.effort ?? null,
           },
     unlisted_repositories:
       grant === null || grant.repos === "all"

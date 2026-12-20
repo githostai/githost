@@ -24,6 +24,7 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A Container job's report (PackJobReport → {job_id, state}), from repo's githost-pack-jobs consumer: recorded on a running job, with packs/swap enqueued; a repeat or a late report answers the state it finds. 404 a job this repository never started.",
+    rows: { read: 10, written: 9 },
   },
   {
     aspect: "packs",
@@ -33,6 +34,7 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Reclaim's state (Packs.ReclaimState): the first 200 listed packs with what the last scan found in each, the totals, when the next step is due, the job under way, and why reclaim does what it does next or nothing. An administrator's, through api's `reclaim-state` seal.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "packs",
@@ -59,7 +61,7 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     accepts: [service(CHECK.iss, CHECK.purpose)],
     subrequests: 0,
     summary:
-      "A check's state (Packs.CheckState): 202 {id, running} until its report swaps, then 200 with the engine's answer {objects, roots, missing_total, complete, missing, set_apart_total, set_apart}, or {id, error}. 404 for an id that isn't a check of this repository.",
+      "A check's state (Packs.CheckState): 202 {id, running} until its report swaps, then 200 with the engine's answer {objects, roots, missing_total, complete, missing, set_apart_total, set_apart, names}, names counting the walked trees' entries a push is now refused for, by kind (dot_git, linked_gitmodules, too_long, other), never a name,, or {id, error}. 404 for an id that isn't a check of this repository.",
   },
 ];
 

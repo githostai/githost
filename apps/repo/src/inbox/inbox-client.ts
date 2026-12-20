@@ -110,6 +110,7 @@ async function listInboxThreads(
           repoId: q.repoId,
           place: q.place ?? null,
           reason: q.reason ?? null,
+          ready: q.ready === true ? true : null,
           cursor: q.cursor,
           limit: q.limit,
           skip: skipOf(q),
@@ -191,6 +192,39 @@ async function takeInboxDeliveries(
       "/deliveries/take" + (turn ? "?turn=1" : ""),
     )
   ).json<Inbox.TakeAnswer>();
+}
+
+/** `GET /deliveries/waiting` (the owner): what a take beside a turn would hand over now, not leased. */
+async function waitingInboxDeliveries(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<Inbox.TakeAnswer> {
+  return (
+    await callInbox(access, ref, "GET", "/deliveries/waiting")
+  ).json<Inbox.TakeAnswer>();
+}
+
+/** `GET /ready` (the owner): what's ready for them, gone wrong first, at most `limit` (20). */
+async function readyInbox(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  q: {
+    readonly limit?: number | undefined;
+    readonly since?: number | undefined;
+    readonly times?: boolean | undefined;
+    /** Only these kinds (Home leaves out what it says went wrong). */
+    readonly kinds?: readonly Inbox.AskKind[] | undefined;
+  } = {},
+): Promise<Inbox.ReadyAnswer> {
+  const p = new URLSearchParams();
+  if (q.limit !== undefined) p.set("limit", String(q.limit));
+  if (q.since !== undefined) p.set("since", String(q.since));
+  if (q.times === true) p.set("times", "1");
+  if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
+  const query = p.size === 0 ? "" : "?" + p.toString();
+  return (
+    await callInbox(access, ref, "GET", "/ready" + query)
+  ).json<Inbox.ReadyAnswer>();
 }
 
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */
@@ -317,43 +351,33 @@ async function listInboxWatches(
   ).json<Inbox.WatchesAnswer>();
 }
 
-// decisions
-
-/** `POST /feed` (repo `feed`). Applied by version. */
-async function feedInboxDecisions(
+/** `GET /watches/waiting` (the owner). */
+async function waitingOnInboxWatch(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
-  body: Inbox.FeedBody,
-): Promise<void> {
-  await callInbox(access, ref, "POST", "/feed", body);
+): Promise<Inbox.WatchesWaiting> {
+  return (
+    await callInbox(access, ref, "GET", "/watches/waiting")
+  ).json<Inbox.WatchesWaiting>();
 }
 
-/** `GET /decisions` (the owner). */
-async function listInboxDecisions(
+// subscriptions
+
+/** `GET /subscriptions` (the owner). */
+async function listInboxSubscriptions(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
-  q: Inbox.DecisionsQuery,
-): Promise<Inbox.DecisionsAnswer> {
+  q: Inbox.PageQuery,
+): Promise<Inbox.SubscriptionsAnswer> {
   return (
     await callInbox(
       access,
       ref,
       "GET",
-      "/decisions" +
-        query({ repoIds: q.repoIds, cursor: q.cursor, limit: q.limit }),
+      "/subscriptions" +
+        query({ cursor: q.cursor, limit: q.limit, skip: skipOf(q) }),
     )
-  ).json<Inbox.DecisionsAnswer>();
-}
-
-/** `GET /decisions/repos` (the owner). */
-async function listInboxDecisionRepos(
-  access: Inbox.DomainAccess,
-  ref: Inbox.Ref,
-  limit: number,
-): Promise<Inbox.DecisionReposAnswer> {
-  return (
-    await callInbox(access, ref, "GET", "/decisions/repos" + query({ limit }))
-  ).json<Inbox.DecisionReposAnswer>();
+  ).json<Inbox.SubscriptionsAnswer>();
 }
 
 // involved
@@ -582,6 +606,16 @@ async function markInbox(
   ).json<Inbox.MarkAnswer>();
 }
 
+/** `POST /visit` (the owner): a look at Home, answering where "since" counts from. */
+async function visitInbox(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<Inbox.VisitAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/visit")
+  ).json<Inbox.VisitAnswer>();
+}
+
 /** `PUT /retired` (auth `retire`): the agent is retired. Idempotent. */
 async function retireInbox(
   access: Inbox.DomainAccess,
@@ -628,8 +662,11 @@ export {
   forwardInboxMessage as forwardMessage,
   heldInbox as held,
   takeInboxDeliveries as take,
+  waitingInboxDeliveries as waiting,
+  readyInbox as ready,
   waitForInboxDelivery as waitForDelivery,
   markInbox as mark,
+  visitInbox as visit,
   messageInbox as message,
   messageStateInbox as messageState,
   ackInboxDelivery as ack,
@@ -639,7 +676,6 @@ export {
   deleteInboxDevice as deleteDevice,
   deleteInboxMute as deleteMute,
   deliverToInbox as deliver,
-  feedInboxDecisions as feed,
   getInbox as get,
   getInboxMute as getMute,
   getInboxThread as thread,
@@ -647,13 +683,13 @@ export {
   inboxLetIn as letIn,
   inboxStats as stats,
   inboxViewing as viewing,
-  listInboxDecisionRepos as decisionRepos,
-  listInboxDecisions as decisions,
   listInboxDevices as devices,
   listInboxMutes as mutes,
   listInboxOpenWork as openWork,
   listInboxThreads as threads,
+  listInboxSubscriptions as subscriptions,
   listInboxWatches as watches,
+  waitingOnInboxWatch as waitingOnWatch,
   markInboxRead as markRead,
   markInboxSubjectsRead as markSubjectsRead,
   markInboxThreadDone as markThreadDone,

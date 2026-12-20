@@ -4,8 +4,8 @@
 // (ui.test builds them from @githost/auth/fixtures/credential): VERIFIED for verify, SIGN_IN for the
 // sign-in info, TOKEN, the one personal token POST /sessions takes, opening OPENED, and ACCOUNT,
 // ada's Account as she reads it herself (GET /; PATCH / answers it changed, bounded as auth), and
-// RUNNER, the one runner ada and the acceptance org each have (r1 and r2: register answers a new
-// one with its credential, capacity answers it resized, remove answers 204), and AGENTS, ada's and
+// RUNNER, the one runner ada and the acceptance org each have (r1 and r2: a code adds a computer
+// that's ready for the page's yes, capacity answers it resized, remove answers 204), and AGENTS, ada's and
 // the org's agents (list, create with its token, resolve by name; revoke and restore on the agent's
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
@@ -35,8 +35,11 @@ interface Env {
 
 /** ada/old-scribe, retired (test/mock/repo-worker.ts has its directory row). */
 const OLD_SCRIBE = 2 ** 40 + 40;
-const json = (body: string): Response =>
-  new Response(body, { headers: { "content-type": "application/json" } });
+const json = (body: string, status = 200): Response =>
+  new Response(body, {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 
 /** An Account: POST /verify answers every session with the one fixture Verified (builder-1's, as the
  * agent); POST /sessions
@@ -65,6 +68,9 @@ export class AccountDomain {
           headers: { "content-type": "application/json", "retry-after": "5" },
         },
       );
+    // ada decides on her own secrets and the acceptance org's.
+    if (request.method === "POST" && path === "/codespaces/claim")
+      return json(JSON.stringify({ token: "codespaces-claim", by: 101 }));
     if (request.method === "POST" && path === "/verify")
       return json(
         this.name === `a${2 ** 40 + 1}`
@@ -79,6 +85,194 @@ export class AccountDomain {
               ? this.env.VERIFIED_BY_TOKEN
               : this.env.VERIFIED,
       );
+    // ledger-bot's goal, with its brief: a change must keep that brief, and a next goal has none.
+    // Anything else, the sentence the test has refused, or any other agent's, is refused.
+    if (path === "/goal" && this.name === `a${String(2 ** 40 + 5)}`) {
+      if (request.method === "GET")
+        return json(
+          JSON.stringify({
+            goal: {
+              sentence: "The March ledger balances",
+              body: "Both refunds count.",
+              issue: null,
+              state: "working",
+              stateAt: 1,
+              setBy: 2 ** 40 + 1,
+              setAt: Date.UTC(2026, 11, 1),
+              version: 2,
+              claim: null,
+            },
+            // ada said not yet to its claim on this goal: the page says who, when and why.
+            lastCall: {
+              verdict: "not_yet",
+              reason: "The refunds aren't in it yet.\nSee the March sheet.",
+              evidence: [],
+              overrules: null,
+              seq: 3,
+              by: 101,
+              at: Date.UTC(2026, 11, 2),
+              version: 2,
+            },
+            met: null,
+            mayCall: true,
+          }),
+        );
+      const sent = (await request.json()) as {
+        goal: { sentence: string; body: string; issue: unknown };
+      };
+      if (
+        request.method === "PUT" &&
+        sent.goal.sentence !== "Refused, as the test asks" &&
+        (sent.goal.body === "Both refunds count." || sent.goal.body === "")
+      )
+        return json(
+          JSON.stringify({
+            goal: null,
+            lastCall: null,
+            met: null,
+            mayCall: false,
+          }),
+        );
+    }
+    if (request.method === "PUT" && path === "/goal")
+      return new Response(JSON.stringify({ message: "Not yours to set" }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      });
+    // An answer to builder-1's goal goes through, with a reason as auth requires of every call (Done's
+    // too); any other agent's is refused.
+    if (request.method === "POST" && path === "/goal/calls") {
+      const { reason } = (await request.json()) as { reason?: unknown };
+      if (typeof reason !== "string" || reason.trim() === "")
+        return new Response(JSON.stringify({ message: "reason: why" }), {
+          status: 422,
+          headers: { "content-type": "application/json" },
+        });
+      return this.name === `a${2 ** 40 + 1}`
+        ? json(
+            JSON.stringify({
+              goal: null,
+              lastCall: null,
+              met: null,
+              mayCall: false,
+            }),
+          )
+        : new Response(JSON.stringify({ message: "Not yours to call" }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          });
+    }
+    // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
+    // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
+    if (
+      request.method === "GET" &&
+      path === "/grant" &&
+      this.name === `a${2 ** 40 + 1}`
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read", agents: "write" },
+        repos: "all",
+        refs: ["refs/heads/agent/*"],
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+        models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
+        effort: "high",
+      };
+      return json(
+        JSON.stringify({ grant, version: 3, covers: grant, chosen: null }),
+      );
+    }
+    // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
+    if (request.method === "GET" && path === "/goal")
+      return this.name === `a${2 ** 40 + 1}`
+        ? json(
+            JSON.stringify({
+              goal: {
+                sentence: "Atlas's index loads in under a second",
+                body: "Measure first.\nThen fix the slowest query.",
+                issue: { repository: "ada/atlas", number: 3 },
+                state: "working",
+                stateAt: 1,
+                setBy: 101,
+                setAt: Date.UTC(2026, 11, 1),
+                version: 1,
+                claim: null,
+              },
+              lastCall: null,
+              met: null,
+              mayCall: true,
+            }),
+          )
+        : this.name === `a${String(2 ** 40 + 9)}`
+          ? // x-sync's, read as by someone outside its chain: the brief withheld.
+            json(
+              JSON.stringify({
+                goal: {
+                  sentence: "Sync keeps up with every push",
+                  body: null,
+                  issue: null,
+                  state: "working",
+                  stateAt: 1,
+                  setBy: 101,
+                  setAt: Date.UTC(2026, 11, 1),
+                  version: 1,
+                  claim: null,
+                },
+                lastCall: null,
+                met: null,
+                mayCall: false,
+              }),
+            )
+          : new Response("not in the mock", { status: 404 });
+    // GET /page: each part as its own route answers it here, a refusal (403, 404) kept as that part's.
+    if (request.method === "GET" && path === "/page") {
+      const q = new URL(request.url).searchParams;
+      const part = async (route: string): Promise<unknown> => {
+        const r = await this.fetch(
+          new Request(new URL(route, request.url), {
+            headers: request.headers,
+          }),
+        );
+        if (r.status === 403 || r.status === 404) return { refused: r.status };
+        if (!r.ok) throw new Error(`page part ${route}: ${String(r.status)}`);
+        const value: unknown = await r.json();
+        return { value };
+      };
+      const [account, tree, grant, goal, sessions, budget, tokens] =
+        await Promise.all([
+          part("/"),
+          part("/tree"),
+          part("/grant"),
+          part("/goal"),
+          part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
+          part(`/budget?limit=${q.get("ledger") ?? "1"}`),
+          q.get("tokens") === "1" ? part("/tokens") : Promise.resolve(null),
+        ]);
+      return json(
+        JSON.stringify({
+          account,
+          tree,
+          grant,
+          goal,
+          sessions,
+          budget,
+          tokens,
+          // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
+          may: {
+            goal: true,
+            bio: true,
+            start: true,
+            wake: true,
+            stop: true,
+            fund: true,
+            give: false,
+            revoke: true,
+            restore: true,
+          },
+        }),
+      );
+    }
     const runners = await runnerRoutes(this, request.method, path, request);
     if (runners !== undefined) return runners;
     // An administrator signs a person out everywhere (auth's DELETE /credentials).
@@ -270,8 +464,6 @@ async function runnerRoutes(
     ...record(JSON.parse(at.env.RUNNER)),
     ...(at.name === "a1" ? { id: "r2", name: "rack" } : {}),
   };
-  // Where agents run asks for the Claude key beside the runners: none given yet, and this
-  // instance runs containers, so the page offers to take one.
   // ada's claude.ai sign-in, held by builder-1 for Remote Control: its page says so, with Revoke.
   if (method === "GET" && path === "/claude-login" && at.name === "a101")
     return json(
@@ -280,25 +472,88 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  if (method === "GET" && path === "/claude-key")
-    return json(JSON.stringify({ key: null, containers: true, tokens: false }));
-  if (method === "GET" && path === "/runners")
-    return json(JSON.stringify({ runners: [mine] }));
-  if (method === "POST" && path === "/runners") {
-    const b = record(await request.json());
+  // Where agents run asks whether this instance runs containers, and the start form whether the agent could run in
+  // one: it does, and no Claude credential is kept.
+  if (method === "GET" && path === "/claude")
+    return json(
+      JSON.stringify({ containers: true, credential: { state: "none" } }),
+    );
+  // Where an agent runs: nobody chose, until a form does (its answer isn't kept here), so on ada's computer,
+  // where its sessions ran.
+  if (method === "GET" && path.startsWith("/places/"))
     return json(
       JSON.stringify({
-        runner: {
-          ...mine,
-          id: "r9",
-          name: b.name,
-          capacity: typeof b.capacity === "number" ? b.capacity : 4,
-          lastUsedAt: null,
-        },
-        token: "ghn_shownonce",
+        chosen: null,
+        holds: null,
+        next: { place: "computer", runner: null },
       }),
     );
+  if (method === "PUT" && path.startsWith("/places/")) {
+    const choice: unknown = await request.json();
+    return json(
+      JSON.stringify({ chosen: choice, holds: choice, next: choice }),
+    );
   }
+  // ada's old laptop took itself off two hours ago (githostd leave).
+  if (method === "GET" && path === "/runners")
+    return json(
+      JSON.stringify({
+        runners: [mine],
+        removed:
+          at.name === "a101"
+            ? [
+                {
+                  ...mine,
+                  id: "r9",
+                  name: "old laptop",
+                  revokedAt: Date.now() - 2 * 3_600_000,
+                  revokedBy: "self",
+                },
+              ]
+            : [],
+      }),
+    );
+  // A code to add a computer, and the one computer that answered it, ready for the page's yes.
+  const joinId = `${at.name.slice(1)}-${"0".repeat(31)}1`;
+  if (method === "POST" && path === "/joins")
+    return json(
+      JSON.stringify({
+        id: joinId,
+        code: "7QK2-M4XD-9TWH",
+        expiresAt: Date.now() + 900_000,
+      }),
+      201,
+    );
+  const joinView = (state: string) =>
+    JSON.stringify({
+      id: joinId,
+      state,
+      expiresAt: Date.now() + 600_000,
+      computer: {
+        name: "Sam’s MacBook",
+        system: "macOS 26.1 (arm64)",
+        ip: "192.0.2.1",
+        place: "Lisbon, PT",
+        words: ["apple", "river", "stone"],
+        answeredAt: Date.now() - 60_000,
+      },
+      runnerId: state === "adding" ? "r9" : null,
+    });
+  if (method === "GET" && path === `/joins/${joinId}`)
+    return json(joinView("ready"));
+  if (method === "POST" && path === `/joins/${joinId}/add`) {
+    const b = record(await request.json());
+    return b.words === "apple river stone"
+      ? json(joinView("adding"))
+      : json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404);
+  }
+  if (method === "POST" && path === `/joins/${joinId}/refuse`)
+    return new Response(null, { status: 204 });
+  if (path.startsWith("/joins/"))
+    return json(
+      JSON.stringify({ type: "not-found", message: "Not Found" }),
+      404,
+    );
   if (path === `/runners/${mine.id}`) {
     if (method === "GET") return json(JSON.stringify(mine));
     if (method === "DELETE") return new Response(null, { status: 204 });
@@ -471,14 +726,6 @@ async function agentRoutes(
               ] ?? { agents: [], next: null },
             ),
           );
-    // The agents one of them made (?creator=), for its Revoke confirm.
-    const creator = asked.get("creator");
-    if (method === "GET" && path === "/agents" && creator !== null)
-      return json(
-        JSON.stringify(
-          record(fixture.made)[creator] ?? { agents: [], next: null, total: 0 },
-        ),
-      );
     if (method === "GET" && path === "/agents")
       return json(JSON.stringify(page));
     if (method === "POST" && path === "/agents") {
@@ -509,6 +756,19 @@ async function agentRoutes(
   }
   // An agent's own Account (a<id>, id ≥ 2^40): revoke, and restore with a new token.
   const id = Number(at.name.slice(1));
+  // grace's, revoked by an administrator: it leaves quarry, which she owns alone, with no owner.
+  if (id === 102 && method === "POST" && path === "/revoke")
+    return json(
+      JSON.stringify({
+        accountId: 102,
+        revokedAt: Date.now(),
+        withoutOwner: {
+          organizations: [{ id: 122, login: "quarry" }],
+          more: false,
+          complete: true,
+        },
+      }),
+    );
   if (id < 2 ** 40) return undefined;
   const all = Object.values(owners).flatMap((p) => {
     const list: unknown = record(p).agents;
@@ -538,7 +798,12 @@ const view = (
   login,
   type,
   name,
-  bio: type === "User" ? "Compilers, mostly." : "",
+  bio:
+    type === "User"
+      ? "Compilers, mostly."
+      : login === "ada/ledger-bot"
+        ? "Keeps the books balanced."
+        : "",
   // As the directory has them: people since January 5, agents since November 3.
   createdAt: type === "User" ? Date.UTC(2026, 0, 5) : Date.UTC(2026, 10, 3),
   retiredAt: null,
@@ -576,6 +841,15 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     {
       ownerId: 101,
       revokedAt: Date.UTC(2026, 10, 20),
+    },
+  ),
+  [`a${String(2 ** 40 + 5)}`]: view(
+    2 ** 40 + 5,
+    "ada/ledger-bot",
+    "Bot",
+    "ledger-bot",
+    {
+      ownerId: 101,
     },
   ),
   [`a${String(2 ** 40 + 9)}`]: view(
@@ -705,6 +979,9 @@ export default {
         : json(JSON.stringify(OAUTH_REQUEST));
     if (request.method === "GET" && path === "/service/signin/identities")
       return json(JSON.stringify(IDENTITIES));
+    // ada, who signs in to these pages, is a site administrator.
+    if (request.method === "GET" && path === "/service/site-admin")
+      return new Response(null, { status: 204 });
     if (request.method === "GET" && path === "/service/signin/settings")
       return json(JSON.stringify(SETTINGS));
     // An administrator's one-time sign-in link: grace's is made; nobody else is there.
@@ -794,7 +1071,12 @@ async function sessionRoutes(
           : null,
         cascade: null,
         stopped: stops.has(accountId)
-          ? { reason: "stopped", by: "ada", ...stops.get(accountId) }
+          ? {
+              reason: "stopped",
+              by: "ada",
+              rank: "person",
+              ...stops.get(accountId),
+            }
           : null,
       }),
     );
@@ -861,6 +1143,16 @@ async function sessionRoutes(
   if (method === "GET" && path.startsWith("/transcripts/")) {
     const id = decodeURIComponent(path.slice("/transcripts/".length));
     if (byId[id] === undefined) return notFound();
+    // Its latest page starts past its first words.
+    if (id === "s3" && new URL(request.url).searchParams.get("latest") === "1")
+      return json(
+        JSON.stringify({
+          from: 5_000_000,
+          text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
+          next: null,
+          final: false,
+        }),
+      );
     // s3's first page is cut mid-line, as auth cuts a page at a character.
     if (id === "s3")
       return json(

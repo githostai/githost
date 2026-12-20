@@ -1,5 +1,5 @@
-// Retiring an agent (V2-3; docs/api/accounts.md "Retiring an agent"; program projects/platform/notebooks/
-// agents-tree.md "Retiring hands back"). The program's own four-level tree, person → lead →
+// Retiring an agent (V2-3; docs/api/accounts.md "Retiring an agent"). The program's own
+// four-level tree, person → lead →
 // project lead → worker, with real git clients: the worker authors a pull request (auto-merge on,
 // waiting on a check), is asked to review another, and is assigned an issue. Its project lead
 // retires it: the worker stops at once and for good, its open work moves to the project lead
@@ -494,7 +494,7 @@ export async function run(t: Helpers) {
       );
       const n = notices.find((x) => x.subject.title.includes(workerLogin));
       expect(
-        /3 open items were handed to you; 1 item in a repository you can't reach was left unassigned; 1 agent it made reports to you now$/.test(
+        /3 open items were handed to you; 1 item couldn't be handed to anyone and was left unassigned; 1 agent it made reports to you now$/.test(
           n!.subject.title,
         ),
         `notice: ${n!.subject.title}`,

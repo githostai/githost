@@ -1,4 +1,5 @@
-// The said aspect's ops: a status that names an issue here is read as a comment on it is.
+// The said aspect's ops: a status that names this repository is read here, and one that names an issue
+// here is read as a comment on it is. The same status may have a copy in each repository it names.
 //
 // Who may put one here: an agent with a role in this repository whose token and grant allow
 // issues:write. The role matters on a public repository, where anyone signed in may comment: without
@@ -10,8 +11,8 @@
 // for both (said-names-ops.ts). One that isn't the reader's is answered as one that isn't here. A
 // removal still finds it.
 //
-// Removing is judged where it's asked for and done in both places, the other one first. So a failure
-// leaves the status listed where the caller saw it, and asking again finishes.
+// Removing is judged where it's asked for and done everywhere, the home and the other copies first.
+// So a failure leaves the status listed where the caller saw it, and asking again finishes.
 import { HttpError } from "@githost/lib/http-error";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { allows, can } from "../repo/can.ts";
@@ -20,7 +21,6 @@ import { rank } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Status from "../tenant/status/status.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import { reposNamedIn } from "./said-names.ts";
 import * as SaidNamesOps from "./said-names-ops.ts";
 import * as Said from "./said.ts";
@@ -46,17 +46,22 @@ async function keep(
       message: "You have no role in this repository",
     });
   const { context } = access;
-  const names = await SaidNamesOps.namesOf(context, def.text);
+  const names = await SaidNamesOps.namesOf(
+    context,
+    def.text,
+    def.first?.repoId ?? null,
+  );
   context.storage.transactionSync(() => {
     SaidSql.insert(context.sql, accountId, def, {
       names,
       visibility: context.entity.visibility,
     });
     // Naming an issue subscribes the agent to it, as taking part would: it hears what's said there
-    // until it unsubscribes itself, whatever it names next (issues-sql.ts subscribe).
-    const named = def.issue;
+    // until it unsubscribes itself, whatever it names next (issues-sql.ts subscribe). The one it names
+    // first: the rest are named in passing.
+    const named = def.first === null ? def.issue : null;
     if (
-      "number" in named &&
+      named !== null &&
       IssuesSql.selectRow(context.sql, named.number) !== undefined
     )
       IssuesSql.subscribe(
@@ -124,7 +129,9 @@ function namesOf(
   kept: SaidSql.Kept,
 ): SaidNamesOps.Names {
   if (kept.names !== undefined) return kept.names;
-  const { text } = kept.said;
+  const { text, issue, removed } = kept.said;
+  // Only a removal, of one that was never kept here: nothing was said, so there's no place to keep.
+  if (issue === null && removed !== null) return "hidden";
   const named = reposNamedIn(text, context.env.PUBLIC_ORIGIN);
   const first = Status.namedIn(text);
   return named.length === 0 ||
@@ -226,41 +233,26 @@ async function remove(
     });
   if (said.removed !== null) return;
   const removed = { by, at: now };
-  // One restored here has no original at its home.
-  if (ref.statusId < Said.RESTORED)
-    await context.ports.tenant.removeStatus(ref.homeId, ref.statusId, {
-      repoId: context.entity.repoId,
-      ...removed,
-    });
+  await context.ports.tenant.removeStatus(ref.homeId, ref.statusId, {
+    repoId: context.entity.repoId,
+    ...removed,
+    // A copy a restore brought back has a number of its own: its home finds what was said then.
+    ...(ref.statusId < Said.RESTORED
+      ? {}
+      : { said: { agentId: said.agentId, at: said.at } }),
+  });
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
-/** `GET /statuses/issues`, once the caller may read them. An issue file may hold a number. */
-function issues(
+/** `GET /statuses/issues`, once the caller may read them. */
+const issues = (
   { context: { sql } }: Repo.ContextAccess,
   numbers: readonly number[],
-  paths: readonly string[],
-): Said.IssueNow[] {
-  const numbered = IssuesSql.selectFilePaths(sql, numbers);
-  const files = new Map(
-    RecordOps.titles(sql, [...paths, ...numbered.map((f) => f.path)]).map(
-      (f) => [f.path, f],
-    ),
-  );
-  const file = (path: string, issue: Said.Issue): Said.IssueNow[] => {
-    const f = files.get(path);
-    return f === undefined ? [] : [{ issue, title: f.title, open: f.open }];
-  };
-  return [
-    ...IssuesSql.selectTitles(sql, numbers).map(({ number, title, open }) => ({
-      issue: { number },
-      title,
-      open,
-    })),
-    ...numbered.flatMap((f) => file(f.path, { number: f.number })),
-    ...paths.flatMap((path) => file(path, { path })),
-  ];
-}
+): Said.IssueNow[] =>
+  IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
+    issue: { number },
+    ...now,
+  }));
 
 export {
   get,

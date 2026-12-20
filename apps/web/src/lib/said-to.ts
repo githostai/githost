@@ -2,11 +2,9 @@
 // newest first, and for each whether the agent's session heard it (the comment's own `mentioned`,
 // kept when a session took the mention in). An agent's own page carries it, beside the notes sent to it.
 //
-// Where it reads from (the seam): today, one page of one repository's comments of the last few days,
+// Where it reads from: one page of one repository's comments of the last few days,
 // the repository the agent's newest status names, so it only ever says what it found there: a comment
-// past that page, or in another repository, isn't claimed absent, it's just not shown. agents-routes
-// is adding the agent's own mentions as a route (its Inbox, by author, with heard), across every
-// repository; when it lands, readSaidTo reads that instead, and the entries keep their shape.
+// past that page, or in another repository, isn't claimed absent, it's just not shown.
 //
 // Subrequests: 1 (the repository's comments), or 0 with no repository or no viewer.
 
@@ -27,7 +25,7 @@ export interface SaidTo {
   readonly commentId: number;
   /** owner/name. */
   readonly repo: string;
-  /** The issue's number, a numbered issue file's included. */
+  /** The issue's number. */
   readonly issue: number;
   readonly at: number;
   /** Its first line past its mentions, as a page quotes it. */

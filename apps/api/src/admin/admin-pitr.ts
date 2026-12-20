@@ -1,6 +1,5 @@
-// Point-in-time recovery of one repository's or account's Durable Object (the gateway's
-// `POST /api/admin/pitr`; docs/selfhost/backup.md, "On a bad day"; program tests/parity/engine.ts
-// E-21..E-25):
+// Point-in-time recovery of one repository's or account's Durable Object
+// (docs/selfhost/backup.md, "On a bad day"):
 //
 //   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark}
 //     → 200 {object, name, bookmark, undo}
@@ -15,11 +14,17 @@
 // moment (400), the name (400), then the name on the directory's primary (404 where main would
 // have recovered an object nobody names). The object's `POST /pitr` refusing the moment (local
 // development keeps no history; Cloudflare, nothing past 30 days) is 422 with its reason. Then
-// `POST /pitr/restart` ends the object's session, a call that always fails.
+// `POST /pitr/restart` ends the object's session, a call that always fails, and an account's
+// `POST /pitr/ended`, on the recovered one, ends the totals it was sending the budgets above it. Tried
+// twice; when neither gets there the answer's `warning` says so.
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), the
-// object's /pitr and /pitr/restart (2).
-import { pitrAccount, restartAccount } from "@githost/auth/account-client";
+// object's /pitr and /pitr/restart (2), an account's /pitr/ended (at most 2).
+import {
+  endPitr,
+  pitrAccount,
+  restartAccount,
+} from "@githost/auth/account-client";
 import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
@@ -108,6 +113,9 @@ const noSuch = (object: string): never => {
   });
 };
 
+const NOT_ENDED =
+  "The account is recovered, but it couldn't be told to start new totals of what it spends, so some of what it spends next may not be counted in a budget above it. Run the same recovery again";
+
 /**
  * @route POST /api/admin/pitr
  */
@@ -143,6 +151,7 @@ async function postPitr(call: AdminCall): Promise<Response> {
     );
 
   let done: PitrAnswer;
+  let warning: string | undefined;
   let name: string;
   if (ask.object === "repo") {
     const repo = repos[0] ?? noSuch("repo");
@@ -167,12 +176,19 @@ async function postPitr(call: AdminCall): Promise<Response> {
     const ref = { accountId: account.id };
     done = await pitrAccount(access, ref, ask.to);
     await restartAccount(access, ref).catch(() => {});
+    warning = await endPitr(access, ref)
+      .catch(() => endPitr(access, ref))
+      .then(
+        () => undefined,
+        () => NOT_ENDED,
+      );
   }
   return Response.json({
     object: ask.object,
     name,
     bookmark: done.bookmark,
     undo: done.undo,
+    ...(warning === undefined ? {} : { warning }),
   });
 }
 

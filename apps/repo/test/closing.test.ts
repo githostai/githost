@@ -1,5 +1,5 @@
 // "Closes #n" (issues-closing.ts) over real DO SQL, with an engine that answers `log` from a list of
-// commits: a move of the default branch arms one range per pusher (widened while it waits), each step
+// commits: each move of the default branch queues a range of its own, kept in a row only once there's more to do than one step; each step
 // reads one page of `new ^old` and closes the issues its commits (and a merged pull's body) name,
 // crediting the merger or the pusher, and nothing else: no other repository, no pull request, nothing
 // in code, no other branch.
@@ -15,24 +15,20 @@ import { describe, expect, it } from "vitest";
 import * as IssuesClosing from "../src/issues/issues-closing.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
-import * as ProjectItemsSql from "../src/project-items/project-items-sql.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
-import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
-import type * as Refs from "../src/refs/refs.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import {
-  AGENT,
   OTHER,
+  AGENT,
   OWNER,
   PERSON,
   T0,
   acting,
-  queued,
   withCollab,
 } from "./fixtures/collab-world.ts";
 
@@ -267,6 +263,7 @@ describe("closes #n", () => {
           registration: {
             tree: "f".repeat(40),
             bundle: "e".repeat(40),
+            permissions: null,
             hooks: [
               {
                 module: "register.ts",
@@ -319,91 +316,34 @@ describe("closes #n", () => {
     ]);
   });
 
-  it("widens a waiting range for the same pusher, and keeps another pusher's apart", async () => {
+  it("queues a range for each push, as its pusher's, and writes no row for one", async () => {
     const out = await withCollab((access) => {
       move(access, PERSON, "refs/heads/main", ZERO, A);
       move(access, PERSON, "refs/heads/main", A, B);
       move(access, PERSON, "refs/heads/main", B, C);
       move(access, OTHER, "refs/heads/main", C, A);
-      // Not past OTHER's: PERSON's range would take in OTHER's commits.
-      move(access, PERSON, "refs/heads/main", A, D);
+      const { sql } = access.context;
       return Promise.resolve({
-        ranges: access.context.sql
-          .exec<{ actor_id: number; old: string; new: string }>(
-            "SELECT actor_id, old, new FROM issue_closing ORDER BY id",
+        ranges: sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'issues/closes' ORDER BY messageId",
           )
-          .toArray(),
-        steps: queued(access).filter((m) => m.type === "issues/closes").length,
+          .toArray()
+          .map(({ payload }) => {
+            const m = JSON.parse(payload) as IssuesClosing.ClosesMessage;
+            return "id" in m
+              ? m
+              : [ActsSql.select(sql, m.act).accountId, m.old, m.new];
+          }),
+        rows: sql.exec("SELECT id FROM issue_closing").toArray(),
       });
     });
     expect(out.ranges).toEqual([
-      { actor_id: PERSON, old: A, new: C },
-      { actor_id: OTHER, old: C, new: A },
-      { actor_id: PERSON, old: A, new: D },
+      [PERSON, A, B],
+      [PERSON, B, C],
+      [OTHER, C, A],
     ]);
-    expect(out.steps).toBe(3);
-  });
-
-  it("closes nothing by the words of an issue or a comment githost wrote, alone or between two pushes", async () => {
-    const calls: LogParams[] = [];
-    const out = await withCollab(async (plain) => {
-      const aimed = issue(plain, "Aimed at");
-      const fixed = issue(plain, "Fixed");
-      const access = withLog(
-        plain,
-        chain([
-          commitOf(D, "Fixes #" + String(fixed)),
-          commitOf(C, "Open Fixes #" + String(aimed)),
-          commitOf(B, "Work"),
-          commitOf(A, "Start"),
-        ]),
-        calls,
-      );
-      const opened = (old: string, oid: string): void => {
-        const write: Refs.Write = {
-          act: actOf(OTHER),
-          reason: "push",
-          session: null,
-          as: "issue",
-        };
-        access.context.storage.transactionSync(() => {
-          RefsOps.apply(
-            access,
-            [{ name: "refs/heads/main", old, new: oid }],
-            write,
-            T0,
-            true,
-          );
-          ProvenanceSql.recordCommits(access.context.sql, [oid], write, 1, T0);
-        });
-      };
-      const states = () =>
-        [aimed, fixed].map(
-          (n) => IssuesSql.selectRow(access.context.sql, n)?.state,
-        );
-      move(access, PERSON, "refs/heads/main", ZERO, A);
-      move(access, PERSON, "refs/heads/main", A, B);
-      await drain(access);
-      opened(B, C);
-      const armed = queued(access).filter(
-        (m) => m.type === "issues/closes",
-      ).length;
-      await drain(access);
-      const alone = states();
-      // Back to before both, then all three with nothing read between: one range over the issue's commit.
-      move(access, PERSON, "refs/heads/main", C, A);
-      await drain(access);
-      calls.length = 0;
-      move(access, PERSON, "refs/heads/main", A, B);
-      opened(B, C);
-      move(access, PERSON, "refs/heads/main", C, D);
-      await drain(access);
-      return { armed, alone, after: states() };
-    });
-    expect(out.armed).toBe(0);
-    expect(out.alone).toEqual(["open", "open"]);
-    expect(calls).toEqual([{ start: [D], hide: [A], limit: 100 }]);
-    expect(out.after).toEqual(["open", "closed"]);
+    expect(out.rows).toEqual([]);
   });
 
   it("pages a long push a hundred commits at a time", async () => {
@@ -622,39 +562,39 @@ describe("closes #n", () => {
       }));
       move(access, PERSON, "refs/heads/main", ZERO, A);
       move(access, PERSON, "refs/heads/main", A, B);
-      const id = access.context.sql
-        .exec<{ id: number }>("SELECT id FROM issue_closing")
-        .one().id;
+      const waiting = () =>
+        access.context.sql
+          .exec<{ payload: string; scheduled: number }>(
+            "SELECT payload, scheduled FROM actor_queue WHERE type = 'issues/closes'",
+          )
+          .one();
+      const step = () =>
+        JSON.parse(waiting().payload) as IssuesClosing.ClosesMessage;
+      const ranges = () =>
+        access.context.sql.exec("SELECT id FROM issue_closing").toArray()
+          .length;
       const delays: number[] = [];
       let at = T0;
       for (let i = 0; i < 12; i += 1) {
+        const message = step();
         access.context.sql.exec(
           "DELETE FROM actor_queue WHERE type = 'issues/closes'",
         );
-        await IssuesClosing.closesStep(
-          access,
-          { type: "issues/closes", id },
-          at,
-        );
-        const next = access.context.sql
-          .exec<{ scheduled: number }>(
-            "SELECT scheduled FROM actor_queue WHERE type = 'issues/closes'",
-          )
-          .one().scheduled;
+        await IssuesClosing.closesStep(access, message, at);
+        const next = waiting().scheduled;
         delays.push(next - at);
         at = next;
       }
-      const kept =
-        IssuesSql.selectClosing(access.context.sql, id) !== undefined;
+      const kept = ranges() === 1;
       await IssuesClosing.closesStep(
         access,
-        { type: "issues/closes", id },
+        step(),
         T0 + IssuesClosing.CLOSING_GIVE_UP_MS,
       );
       return {
         delays,
         kept,
-        dropped: IssuesSql.selectClosing(access.context.sql, id) === undefined,
+        dropped: ranges() === 0,
       };
     });
     const minute = 60_000;
@@ -927,260 +867,40 @@ describe("closes #n", () => {
   });
 });
 
-describe("closes #n for issue files", () => {
-  it("queues the issue files a commit names as record/close jobs of twenty, as the pusher, leaving the database's own to close here", async () => {
-    const out = await withCollab(async (plain) => {
-      const one = issue(plain, "One");
-      // Twenty-five numbers held by issue files (the record aspect numbers them in the same sequence).
-      const files = Array.from({ length: 25 }, (_, i) =>
-        plain.context.sql
-          .exec<{ number: number }>(
-            "INSERT INTO issue_numbers (kind, path, at) VALUES ('file', ?, ?) RETURNING number",
-            "issues/file-" + String(i) + ".md",
-            T0,
-          )
-          .one(),
-      ).map((r) => r.number);
-      const access = withLog(
-        plain,
-        [
-          commitOf(
-            C,
-            "Fixes #" +
-              String(one) +
-              "\n\n" +
-              files.map((n) => "closes #" + String(n)).join(", "),
-          ),
-        ],
-        [],
-      );
-      move(access, PERSON, "refs/heads/main", ZERO, A);
-      move(access, PERSON, "refs/heads/main", A, C);
-      await drain(access);
-      return {
-        files,
-        state: IssuesSql.selectRow(access.context.sql, one)?.state,
-        jobs: access.context.sql
-          .exec<{ payload: string }>(
-            "SELECT payload FROM actor_queue WHERE type = 'record/close' ORDER BY messageId",
-          )
-          .toArray()
-          .map((r) => JSON.parse(r.payload) as { readonly act: number })
-          .map(({ act, ...job }) => {
-            const { accountId, chain } = ActsSql.select(
-              access.context.sql,
-              act,
-            );
-            return { ...job, by: { accountId, chain } };
-          }),
-      };
-    });
-    expect(out.state).toBe("closed");
-    expect(out.jobs).toEqual([
-      {
-        type: "record/close",
-        numbers: out.files.slice(0, 20),
-        pull: null,
-        commit: C,
-        by: { accountId: PERSON, chain: [] },
-        tries: 0,
-      },
-      {
-        type: "record/close",
-        numbers: out.files.slice(20),
-        pull: null,
-        commit: C,
-        by: { accountId: PERSON, chain: [] },
-        tries: 0,
-      },
-    ]);
-  });
-
-  it("closes as the act that pushed, and starts a new range once what the pusher could do changed", async () => {
+describe("closes #n as each push", () => {
+  it("closes as the act that pushed: each push's range has its own, with what its pusher could do then", async () => {
     const out = await withCollab(async (plain) => {
       const { sql } = plain.context;
-      const file = sql
-        .exec<{ number: number }>(
-          "INSERT INTO issue_numbers (kind, path, at) VALUES ('file', 'issues/a.md', ?) RETURNING number",
-          T0,
-        )
-        .one().number;
+      const fixed = issue(plain, "Fixed");
       const access = withLog(
         plain,
-        chain([commitOf(D, "More"), commitOf(C, "Fixes #" + String(file))]),
+        chain([commitOf(D, "More"), commitOf(C, "Fixes #" + String(fixed))]),
         [],
       );
       const narrowed = { credential: onToken(["issues/"]) };
       move(access, AGENT, "refs/heads/main", ZERO, A, OWNER);
       move(access, AGENT, "refs/heads/main", A, C, OWNER);
       move(access, AGENT, "refs/heads/main", C, D, OWNER, narrowed);
-      const acts = (from: string) =>
-        sql
-          .exec<{ act: number }>("SELECT " + from)
-          .toArray()
-          .map((r) => {
-            const {
-              accountId,
-              chain: above,
-              credential,
-            } = ActsSql.select(sql, r.act);
-            return [accountId, above, credential.paths.length];
-          });
-      const ranges = acts("act FROM issue_closing ORDER BY id");
+      const ranges = sql
+        .exec<{ act: number }>(
+          "SELECT payload ->> '$.act' AS act FROM actor_queue WHERE type = 'issues/closes' ORDER BY messageId",
+        )
+        .toArray()
+        .map((r) => {
+          const {
+            accountId,
+            chain: above,
+            credential,
+          } = ActsSql.select(sql, r.act);
+          return [accountId, above, credential.paths.length];
+        });
       await drain(access);
-      return {
-        ranges,
-        jobs: acts(
-          "payload ->> '$.act' AS act FROM actor_queue WHERE type = 'record/close'",
-        ),
-      };
+      return { ranges, state: IssuesSql.selectRow(sql, fixed)?.state };
     });
     expect(out.ranges).toEqual([
       [AGENT, [OWNER], 0],
       [AGENT, [OWNER], 1],
     ]);
-    // An organization's agent holds a role only through its chain: the job judges it with it.
-    expect(out.jobs).toEqual([[AGENT, [OWNER], 0]]);
-  });
-
-  it("closes an issue of a folder's Project only when the pusher's paths cover the folder, else says why it stays open", async () => {
-    const HOOKS = 70;
-    const out = await withCollab(async (plain) => {
-      const { sql } = plain.context;
-      ProjectItemsSql.setFolder(sql, HOOKS, "projects/hooks");
-      const filed = (title: string): number => {
-        const n = issue(plain, title);
-        ProjectItemsSql.join(sql, n, { projectId: HOOKS, itemId: n }, T0);
-        return n;
-      };
-      const outside = filed("Outside the token");
-      const loose = issue(plain, "In no folder");
-      const inside = filed("Within the token");
-      const queuedOne = filed("Moved by nobody");
-      const access = withLog(
-        plain,
-        chain([
-          commitOf(D, "Fixes #" + String(queuedOne)),
-          commitOf(C, "Fixes #" + String(inside)),
-          commitOf(
-            B,
-            "Fixes #" + String(outside) + ", fixes #" + String(loose),
-          ),
-        ]),
-        [],
-      );
-      // As can() records a token held to `paths`.
-      const on = (old: string, next: string, paths: readonly string[]): void =>
-        move(access, OWNER, "refs/heads/main", old, next, null, {
-          credential: onToken(paths),
-        });
-      const state = (n: number) => IssuesSql.selectRow(sql, n)?.state;
-      const held = (n: number) =>
-        sql
-          .exec<{ why: string | null }>(
-            "SELECT json_extract(data, '$.heldOpen') AS why FROM issue_events WHERE number = ? AND json_extract(data, '$.event') = 'referenced'",
-            n,
-          )
-          .toArray()
-          .map((r) => r.why);
-      on(ZERO, A, ["projects/other/"]);
-      on(A, B, ["projects/other/"]);
-      await drain(access);
-      const first = {
-        outside: state(outside),
-        loose: state(loose),
-        why: held(outside),
-      };
-      on(B, C, ["projects/hooks/"]);
-      await drain(access);
-      // Moved by nobody githost can name: nothing says what they may do, so nothing closes.
-      move(access, OWNER, "refs/heads/main", C, D, null, Acts.nobody);
-      await drain(access);
-      return {
-        first,
-        inside: state(inside),
-        queued: state(queuedOne),
-        queuedWhy: held(queuedOne),
-      };
-    });
-    expect(out.first.outside).toBe("open");
-    expect(out.first.loose).toBe("closed");
-    expect(out.first.why).toHaveLength(1);
-    expect(out.first.why[0]).toContain("projects/hooks/");
-    expect(out.inside).toBe("closed");
-    expect(out.queued).toBe("open");
-    expect(out.queuedWhy[0]).toContain("can't write here now");
-  });
-
-  it("closes an issue of a folder's Project from a queue's landing on its enqueuer's token as they enqueued (githost#58)", async () => {
-    const TEAM = 71;
-    const out = await withCollab(async (plain) => {
-      const { sql } = plain.context;
-      ProjectItemsSql.setFolder(sql, TEAM, "team");
-      const filed = (title: string): number => {
-        const n = issue(plain, title);
-        ProjectItemsSql.join(sql, n, { projectId: TEAM, itemId: n }, T0);
-        return n;
-      };
-      const covered = filed("Landed on a token for team/");
-      const elsewhere = filed("Landed on a token for other/");
-      const unlimited = filed("Landed on a token with no paths");
-      const access = withLog(
-        plain,
-        chain([
-          commitOf(D, "Closes #" + String(unlimited)),
-          commitOf(C, "Closes #" + String(elsewhere)),
-          commitOf(B, "Closes #" + String(covered)),
-        ]),
-        [],
-      );
-      // The landing as queueApplyLand writes it: queued work (no caller's claims), as the act that
-      // entered it in the queue (merge-queue-ops.ts enqueue).
-      const land = (old: string, next: string, paths: readonly string[]) =>
-        access.context.storage.transactionSync(() =>
-          RefsOps.apply(
-            access,
-            [{ name: "refs/heads/main", old, new: next }],
-            {
-              act: actOf(OWNER, null, { credential: onToken(paths) }),
-              reason: "queue",
-              session: null,
-            },
-            T0,
-            true,
-          ),
-        );
-      const state = (n: number) => IssuesSql.selectRow(sql, n)?.state;
-      const events = (n: number) =>
-        sql
-          .exec<{ actor: number | null; why: string | null }>(
-            "SELECT actor_id AS actor, json_extract(data, '$.heldOpen') AS why FROM issue_events WHERE number = ? AND json_extract(data, '$.event') IN ('referenced', 'closed') ORDER BY rowid",
-            n,
-          )
-          .toArray();
-      move(access, OWNER, "refs/heads/main", ZERO, A);
-      land(A, B, ["team/"]);
-      await drain(access);
-      land(B, C, ["other/"]);
-      await drain(access);
-      land(C, D, []);
-      await drain(access);
-      return {
-        covered: { state: state(covered), events: events(covered) },
-        elsewhere: { state: state(elsewhere), events: events(elsewhere) },
-        unlimited: state(unlimited),
-      };
-    });
-    // A token covering team/ closes it, credited to the enqueuer.
-    expect(out.covered.state).toBe("closed");
-    expect(out.covered.events).toContainEqual({ actor: OWNER, why: null });
-    // A token for other/ holds it open, saying the folder and the token, not queued work.
-    expect(out.elsewhere.state).toBe("open");
-    const why = out.elsewhere.events.map((e) => e.why).find((w) => w !== null);
-    expect(why).toContain("team/");
-    expect(why).toContain("token");
-    expect(why).not.toContain("queued work");
-    // A token with no paths narrows nothing: the role's grants (an admin's) cover the folder.
-    expect(out.unlimited).toBe("closed");
+    expect(out.state).toBe("closed");
   });
 });

@@ -1,6 +1,6 @@
 // Who makes a person's full-access token: the person, in a session they signed in to, on that
 // session's own text (POST /tokens/full). Every credential here goes through the real sign-in and
-// the real POST /verify, and tries the seal it got too, not a seal a fixture made up (rev-authority).
+// the real POST /verify, and tries the seal it got too, not a seal a fixture made up.
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";

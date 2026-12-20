@@ -1,12 +1,12 @@
-// `pnpm serve:system`, and `pnpm acceptance:serve`: githost as it's deployed (program
-// design/worker-config.md). Every Worker in config/workers.ts (less the pending ones) in one
-// Miniflare (scripts/system.ts, scripts/workers.ts) on 127.0.0.1:$PORT, web first, with the
-// native engine standing in for the engine's Container: EngineDomain forwards to it at ENGINE_URL,
-// and it reaches R2 back through the engine Worker's EngineEgress entrypoint on a direct socket
-// (as apps/engine/test/engine-domain.test.ts wires it). web takes the port's requests, as it takes
-// the instance's host, and hands git's paths to git; api, mcp and auth take their paths by
-// Miniflare's routes (config/workers.ts localRoutes), which nothing deploys. Prints a line
-// containing "ready" once web answers.
+// `pnpm serve:system`, and `pnpm acceptance:serve`: githost as it's deployed. Every Worker in
+// config/workers.ts (less the pending ones) in one Miniflare (scripts/system.ts,
+// scripts/workers.ts) on 127.0.0.1:$PORT, web first, with the native engine standing in for the
+// engine's Container: EngineDomain forwards to it at ENGINE_URL, and it reaches R2 back through the
+// engine Worker's EngineEgress entrypoint on a direct socket (as
+// apps/engine/test/engine-domain.test.ts wires it). web takes the port's requests, as it takes the
+// instance's host, and hands git's paths to git; api, mcp and auth take their paths by Miniflare's
+// routes (config/workers.ts localRoutes), which nothing deploys. Prints a line containing "ready"
+// once web answers.
 //
 // Environment: PORT (default 8787), ACCEPTANCE_TOKEN (admin bearer token), GITHOST_STATE_DIR
 // (default: a fresh temporary directory per run, removed when serve stops), PUBLIC_ORIGIN (the origin
@@ -15,10 +15,12 @@
 // GITHOST_TEST_RECEIVERS=1 (auth fetches a test's client documents, and repo delivers a test's webhooks, on loopback by a public name),
 // GITHOST_COUNT_SUBREQUESTS=1 (record each invocation's subrequests for tests/system/subrequests.ts),
 // ADMIN_CLAIM and AUTH_* (sign-in's providers), GITHOST_PLANS and GITHOST_STRIPE_* (plans and billing),
-// GITHOST_CLAUDE_API (Claude's API for auth and the engine; by default a stand-in on loopback,
+// GITHOST_CLAUDE_API (Claude's API for the engine; by default a stand-in on loopback,
 // scripts/claude-key-stand-in.ts, which takes made-up keys, sk-ant-stand-in-…),
 // GITHOST_ENGINE_CLASS_OBJECTS and _BYTES (the engine's classes' first limits, apps/engine/src/engine-size.ts),
-// GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1).
+// GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1),
+// GITHOST_AGENT_CONTAINERS=1 (agents run in githost's own containers here too: githostd under Docker,
+// scripts/agent-container-host.ts, which says what else it takes).
 //
 // The CI runner (crates/runner) stands in for each JobDomain's Container the same way: a native
 // process on loopback at RUNNER_URL, behind a door secret made fresh each start (RUNNER_SECRET), that
@@ -37,10 +39,7 @@ import type { Miniflare } from "miniflare";
 import { keysIn } from "../config/keys.ts";
 // By path, as config/keys.ts imports lib: the root package doesn't depend on @githost/lib.
 import { readPrivateRing } from "../packages/lib/src/claims-sign.ts";
-import {
-  engineInbound,
-  engineProxyKey,
-} from "../apps/engine/src/egress-auth.ts";
+import { engineInbound } from "../apps/engine/src/egress-auth.ts";
 import {
   buildNative,
   buildWasm,
@@ -220,6 +219,13 @@ const runnerSecret = ownRunner
   : (process.env.RUNNER_SECRET ?? "");
 const egressHeld = await holdPort();
 const egressPort = egressHeld.port;
+// Agents' containers, opt-in (GITHOST_AGENT_CONTAINERS=1): githostd under Docker, standing in for the
+// Containers platform (scripts/agent-container-host.ts), reached by ContainerDomain at its host and
+// calling back in through the engine's AgentContainerDoor on a direct socket.
+const agentContainers = process.env.GITHOST_AGENT_CONTAINERS === "1";
+const agentHostHeld = agentContainers ? await holdPort() : undefined;
+const agentDoorHeld = agentContainers ? await holdPort() : undefined;
+const agentSecret = agentContainers ? randomBytes(32).toString("hex") : "";
 
 // ---- a turn on the machine (scripts/turns.ts), before anything heavy ----
 
@@ -257,7 +263,7 @@ if (prebuilt !== undefined) {
     await shutdown(1);
   }
   engineBin = join(prebuilt, "githost-engine");
-  runnerBin = join(prebuilt, "githost-runner");
+  runnerBin = join(prebuilt, "githost-job-runner");
 } else await buildHere();
 
 /** Build in the checkout, under its build lock. */
@@ -270,7 +276,7 @@ async function buildHere(): Promise<void> {
       buildNative({
         onBinary: (name, path) => {
           if (name === "githost-engine") engineBin = path;
-          if (name === "githost-runner") runnerBin = path;
+          if (name === "githost-job-runner") runnerBin = path;
         },
       }),
       Promise.resolve().then(() => {
@@ -318,6 +324,12 @@ vars.engine = {
   ENGINE_URL: `http://127.0.0.1:${String(enginePort)}`,
   RUNNER_URL: runnerUrl,
   RUNNER_SECRET: runnerSecret,
+  ...(agentHostHeld === undefined
+    ? {}
+    : {
+        AGENT_CONTAINER_HOST: `http://127.0.0.1:${String(agentHostHeld.port)}`,
+        AGENT_CONTAINER_SECRET: agentSecret,
+      }),
 };
 // Sign-in (docs/selfhost/signin.md), passed through as serve.ts passes it: ADMIN_CLAIM, each
 // provider's AUTH_<P>_CLIENT_ID and _SECRET (auth's <P>_CLIENT_ID and _SECRET), and the provider
@@ -353,10 +365,9 @@ for (const name of [
   if (v !== undefined) billing[name] = v;
 }
 vars.auth = { ...vars.auth, ...signIn, ...billing };
-// Claude's API: given, or a stand-in on loopback, so a key can be given and checked with no network.
+// Claude's API: given, or a stand-in on loopback, so a key is checked as a container starts with no network.
 const claudeApi =
   env("GITHOST_CLAUDE_API") ?? (await startClaudeKeyStandIn()).origin;
-vars.auth = { ...vars.auth, CLAUDE_API: claudeApi };
 vars.engine = { ...vars.engine, CLAUDE_API: claudeApi };
 // The engine's classes (apps/engine/src/engine-size.ts), smaller to be crossed: tests/api/engine-size.ts.
 for (const name of ["ENGINE_CLASS_OBJECTS", "ENGINE_CLASS_BYTES"]) {
@@ -398,6 +409,15 @@ const projects = systemProjects({
               port: egressPort,
               entrypoint: "EngineEgress",
             },
+            ...(agentDoorHeld === undefined
+              ? []
+              : [
+                  {
+                    host: "127.0.0.1",
+                    port: agentDoorHeld.port,
+                    entrypoint: "AgentContainerDoor",
+                  },
+                ]),
           ],
         },
       }
@@ -407,6 +427,7 @@ const projects = systemProjects({
 );
 try {
   await egressHeld.free();
+  await agentDoorHeld?.free();
   miniflare = await startWorkers({
     // gh's local hosts last: the first Worker takes what no route does (tests/gh, tests/serve).
     workers: [
@@ -454,7 +475,6 @@ const secrets = readPrivateRing("SERVICE_KEYS", engineRing).map(
 const engineEnv = {
   ...process.env,
   GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-  GITHOST_PROXY_KEY: await engineProxyKey(secrets),
 };
 const engineData = join(state, "engine");
 /** The engine as a Container starts it: a fresh process. Its exit ends the serve, unless it's being restarted. */
@@ -542,6 +562,33 @@ await until(
 console.log(`githost ready on http://127.0.0.1:${String(port)}`);
 if (kept) machineTurn.release();
 
+// ---- agents' containers under Docker (GITHOST_AGENT_CONTAINERS=1), after "ready" ----
+
+if (agentHostHeld !== undefined && agentDoorHeld !== undefined) {
+  await agentHostHeld.free();
+  const host = spawn(
+    process.execPath,
+    [
+      join(import.meta.dirname, "agent-container-host.ts"),
+      "--listen",
+      `127.0.0.1:${String(agentHostHeld.port)}`,
+      "--door",
+      `http://127.0.0.1:${String(agentDoorHeld.port)}`,
+    ],
+    {
+      env: { ...process.env, AGENT_CONTAINER_SECRET: agentSecret },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    },
+  );
+  children.push(host);
+  forward(host.stdout, "[agent-containers]");
+  forward(host.stderr, "[agent-containers]");
+  host.on("exit", (code, sig) => {
+    if (!stopping) log(`agent container host exited (${String(sig ?? code)})`);
+  });
+}
+
 // ---- the native runner, standing in for each job's Container, after "ready" ----
 
 // The runner's port, held for it, goes back unless the runner starts below (it then binds it).
@@ -549,8 +596,8 @@ if (!ownRunner) await runnerHeld.free();
 if (ownRunner) {
   const why =
     runnerBin === undefined
-      ? "cargo built no githost-runner"
-      : staleBinary("githost-runner", runnerBin);
+      ? "cargo built no githost-job-runner"
+      : staleBinary("githost-job-runner", runnerBin);
   if (why !== null || runnerBin === undefined) {
     await runnerHeld.free();
     log(`runner not started: ${why ?? "no binary"}; serving on without it`);

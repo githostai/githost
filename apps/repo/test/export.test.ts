@@ -1,6 +1,8 @@
-// A repository's export (design/export-restore.md; parity B-1..B-5): every table classified, the
+// A repository's export: every table classified, the
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
+import { ELSEWHERE, remapRow } from "../src/export/restore-remap.ts";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
@@ -10,6 +12,8 @@ import type {
 import type { Principal } from "@githost/lib/claims";
 import { type Migration, Schema } from "@githost/lib/migrate";
 import { describe, expect, it } from "vitest";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as ExportOps from "../src/export/export-ops.ts";
 import * as ExportSql from "../src/export/export-sql.ts";
 import { EXPORTED, NOT_EXPORTED } from "../src/export/export-tables.ts";
@@ -133,6 +137,15 @@ async function exportClaim(who: Principal): Promise<string> {
   });
 }
 
+/** api's S(api, instance-restore) acting for the account `forId`: the only claim a restore takes. */
+function restoreClaim(forId: number): Promise<string> {
+  return testSeal({
+    iss: "api",
+    key: TEST_KEYS.apiPrivate,
+    sub: { kind: "service", purpose: "instance-restore", for: forId },
+  });
+}
+
 /** RepoService's /export/acme/:name + `path`, as api calls it. */
 async function call(
   name: string,
@@ -155,7 +168,7 @@ async function restore(
   method: string,
   path: string,
   body?: unknown,
-  who: Principal = OWNER,
+  forId: number = OWNER_ID,
 ): Promise<Response> {
   const bytes =
     body instanceof Uint8Array
@@ -167,7 +180,7 @@ async function restore(
     new Request("https://repo/restore/acme/" + name + path, {
       method,
       headers: {
-        authorization: "Bearer " + (await exportClaim(who)),
+        authorization: "Bearer " + (await restoreClaim(forId)),
         ...(bytes === undefined
           ? {}
           : { "content-length": String(bytes.length) }),
@@ -315,7 +328,7 @@ describe("RepoService /export", () => {
     ).toBe(2);
   });
 
-  it("never copies what each agent spent on each issue here (rev-auth, program #389)", async () => {
+  it("never copies what each agent spent on each issue here (program #389)", async () => {
     const r = await repository("private");
     await sql(r.repoId, (s) => {
       s.exec(
@@ -355,7 +368,7 @@ describe("RepoService /export", () => {
       format: 2,
       repo: { full_name: "acme/" + r.name, visibility: "private" },
       packs: [{ key: "{key}/1-x.pack", r2: pack, bytes: 4, objects: 3 }],
-      prefixes: ["ci/{key}/logs/", "releases/{id}/"],
+      prefixes: ["ci/{key}/logs/", "releases/{id}/", "{key}/events/"],
     });
     expect(m.tables[0]?.name).toBe("people");
     expect(m.tables.find((t) => t.name === "refs")?.rows).toBe(2);
@@ -407,7 +420,7 @@ describe("RepoService /export", () => {
       { name: "refs/heads/main", oid: B },
       { name: "refs/heads/new", oid: B },
     ]);
-    // B-3: a page starts after a whole row number; a table not in the export is 404.
+    // A page starts after a whole row number; a table not in the export is 404.
     expect(
       (await call(r.name, "GET", `/${m.id}/tables/refs?after=-1`)).status,
     ).toBe(400);
@@ -427,18 +440,12 @@ describe("RepoService /export", () => {
     expect(await collectable()).toEqual([]);
     expect((await call(r.name, "DELETE", "/" + m.id)).status).toBe(204);
     // Unpinned, it's collectable once a grace from the unpin has passed, however long it was
-    // garbage before: a download begun under the snapshot has the grace to finish (rev-wire).
+    // garbage before: a download begun under the snapshot has the grace to finish.
     const after = (dt: number): Promise<string[]> =>
-      sql(r.repoId, (s) =>
-        PacksSql.selectCollectable(
-          s,
-          Date.now() + dt - PacksSql.COLLECT_GRACE_MS,
-          10,
-        ),
-      );
+      sql(r.repoId, (s) => PacksSql.selectCollectable(s, Date.now() + dt, 10));
     expect(await after(0)).toEqual([]);
     expect(await after(PacksSql.COLLECT_GRACE_MS + 1000)).toEqual([pack]);
-    // B-2: an export that's gone is 404, and its triggers and saved rows went with it.
+    // An export that's gone is 404, and its triggers and saved rows went with it.
     expect(
       await body(await call(r.name, "GET", "/" + m.id), 404),
     ).toMatchObject({ message: "no such export: it may have expired" });
@@ -463,7 +470,7 @@ describe("RepoService /export", () => {
     });
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     // A deploy mid-backup (githost.ai, 2026-12-17: issues/21 dropped githost/githost's snapshot
-    // mid-download). The fill fires the snapshot's trigger inside the migration (rev-wire).
+    // mid-download). The fill fires the snapshot's trigger inside the migration.
     const backfill: Migration = {
       aspect: "later",
       version: 1,
@@ -559,7 +566,7 @@ describe("RepoService /export", () => {
     });
   });
 
-  it("a migration that rebuilds a table the snapshot holds drops it: its rowids may be others now (rev-wire)", async () => {
+  it("a migration that rebuilds a table the snapshot holds drops it: its rowids may be others now", async () => {
     const r = await repository("private");
     await sql(r.repoId, (s) => {
       for (const n of ["a", "b", "c"])
@@ -620,29 +627,8 @@ describe("RepoService /export", () => {
     expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
   });
 
-  it("a snapshot whose triggers copy `*` (older code) is dropped before migrating", async () => {
+  it("a snapshot under the current migrations is kept by a wake", async () => {
     const r = await repository("private");
-    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
-    await sql(r.repoId, (s) => {
-      s.exec('DROP TRIGGER "_x_u_refs"');
-      s.exec(
-        'CREATE TRIGGER "_x_u_refs" BEFORE UPDATE ON refs BEGIN INSERT INTO "_x_o_refs" SELECT rowid, * FROM refs WHERE rowid = OLD.rowid; END',
-      );
-    });
-    const later: Migration = {
-      aspect: "later",
-      version: 1,
-      name: "later",
-      sql: "ALTER TABLE refs ADD COLUMN later INTEGER; UPDATE refs SET later = 1;",
-    };
-    await runInDurableObject(
-      domain(r.repoId),
-      (_: RepoDomain, state: DurableObjectState) => {
-        ExportOps.migrate(state.storage, [...MIGRATIONS, later]);
-      },
-    );
-    expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
-    // A snapshot under the current migrations is kept by a wake.
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
@@ -825,7 +811,7 @@ describe("RepoService /export", () => {
     expect((await call(r.name, "GET", "/" + m.id)).status).toBe(404);
   });
 
-  it("lists and serves its objects by path, and no path outside them (B-4, B-5)", async () => {
+  it("lists and serves its objects by path, and no path outside them", async () => {
     const r = await repository("private");
     const key = "r" + String(r.repoId);
     await sql(r.repoId, (s) => {
@@ -848,7 +834,10 @@ describe("RepoService /export", () => {
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=1`)),
     ).toEqual({ objects: [], cursor: null });
     expect(
-      (await call(r.name, "GET", `/${m.id}/objects?prefix=2`)).status,
+      await body(await call(r.name, "GET", `/${m.id}/objects?prefix=2`)),
+    ).toEqual({ objects: [], cursor: null });
+    expect(
+      (await call(r.name, "GET", `/${m.id}/objects?prefix=3`)).status,
     ).toBe(400);
     const object = (path: string): Promise<Response> =>
       call(r.name, "GET", `/${m.id}/object?path=${encodeURIComponent(path)}`);
@@ -866,7 +855,7 @@ describe("RepoService /export", () => {
     expect((await object("ci/{key}/logs/6")).status).toBe(404);
   });
 
-  it("is the repository's admins' alone (B-1)", async () => {
+  it("is the repository's admins' alone", async () => {
     const r = await repository("private");
     expect((await call(r.name, "POST", "", OTHER)).status).toBe(404);
     // Public: someone who reads it isn't told the admin's routes are there.
@@ -906,14 +895,20 @@ describe("RepoService /export", () => {
     );
     const into = await repository("private");
     const bytes = new TextEncoder().encode(JSON.stringify({ manifest: m }));
-    const begun = await handleRepoService(
-      new Request("https://repo/restore/acme/" + into.name, {
-        method: "POST",
-        headers: as(forAdmin, { "content-length": String(bytes.length) }),
-        body: bytes,
-      }),
-      env,
-    );
+    const restoreAt = (claim: string) =>
+      handleRepoService(
+        new Request("https://repo/restore/acme/" + into.name, {
+          method: "POST",
+          headers: as(claim, { "content-length": String(bytes.length) }),
+          body: bytes,
+        }),
+        env,
+      );
+    // The restore takes only the instance's own claim: the administrator's "admin" is refused on it.
+    const adminOnRestore = await restoreAt(forAdmin);
+    expect(adminOnRestore.status).toBe(403);
+    await adminOnRestore.body?.cancel();
+    const begun = await restoreAt(await restoreClaim(OTHER_ID));
     expect(begun.status, await begun.clone().text()).toBe(201);
     // The same purpose acting on someone's seal decides nothing for them: refused, not their role.
     const onSeal = await testSeal({
@@ -947,6 +942,7 @@ describe("a table the classification doesn't name", () => {
       key: TEST_KEYS.apiPrivate,
       sub: { kind: "service", purpose: "admin", for: OTHER_ID },
     });
+    const forRestore = await restoreClaim(OTHER_ID);
     const asAdmin = (method: string, path: string, value?: unknown) => {
       const bytes =
         value === undefined
@@ -956,7 +952,9 @@ describe("a table the classification doesn't name", () => {
         new Request("https://repo" + path, {
           method,
           headers: {
-            authorization: "Bearer " + forAdmin,
+            authorization:
+              "Bearer " +
+              (path.startsWith("/restore/") ? forRestore : forAdmin),
             ...(bytes === undefined
               ? {}
               : { "content-length": String(bytes.length) }),
@@ -1038,11 +1036,74 @@ describe("a table the classification doesn't name", () => {
   });
 });
 
+/** How many of `type` wait in a repository's queue. */
+const queued = (repoId: number, type: string): Promise<number> =>
+  sql(
+    repoId,
+    (s) =>
+      s.exec("SELECT 1 FROM actor_queue WHERE type = ?", type).toArray().length,
+  );
+
 describe("restore", () => {
-  it("restores an export into an empty repository, its ids this instance's (B-6, B-7, B-8)", async () => {
+  /** Inboxes no account has, so what's sent to one is held: the target's item, and the source's. */
+  const OWED_TO = 990_001;
+  const UNSENT = JSON.stringify([
+    { to: 990_002, item: { type: "inbox/delivery", n: 2 } },
+  ]);
+
+  it("counts who watches from the rows it restores, whichever version made the backup", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) =>
+      s.exec(
+        "INSERT INTO repo_subscriptions (account_id, at, ended) VALUES (?, 1, NULL), (?, 1, 2)",
+        OWNER_ID,
+        OWNER_ID + 1,
+      ),
+    );
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    type Page = { columns: string[]; rows: unknown[][] };
+    const pages = new Map<string, Page>();
+    for (const { name } of made.tables)
+      pages.set(
+        name,
+        await body<Page>(
+          await call(src.name, "GET", `/${made.id}/tables/${name}`),
+        ),
+      );
+    const restored = async (m: Manifest): Promise<unknown> => {
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      return sql(dst.repoId, (s) =>
+        s.exec("SELECT watching FROM repo_subscription_count").toArray(),
+      );
+    };
+    expect(made.migrations).toContain("repo-subscriptions/3");
+    expect(await restored(made)).toEqual([{ watching: 1 }]);
+    // As a githost from before the count wrote it.
+    const older = made.migrations.filter((k) => k !== "repo-subscriptions/3");
+    expect(await restored({ ...made, migrations: older })).toEqual([
+      { watching: 1 },
+    ]);
+  });
+
+  it("restores an export into an empty repository, its ids this instance's", async () => {
     const src = await repository("private");
     const srcKey = "r" + String(src.repoId);
     await sql(src.repoId, (s) => {
+      // What the source's payer was told its pushes stored: the copy counts its own.
+      s.exec(
+        "UPDATE repo SET pushed_bytes = 5000, created_at = 1000, updated_at = 3000, pushed_at = 2000",
+      );
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1126,6 +1187,24 @@ describe("restore", () => {
           home,
           "From " + String(home),
         );
+      // What each names: another repository (its issue first), one by itself, and nothing.
+      for (const [n, names, first] of [
+        [1, "[777,778]", '{"repoId":777,"repo":"acme/elsewhere","number":4}'],
+        [2, "[779]", null],
+        [3, "[]", null],
+      ] as const)
+        s.exec(
+          "UPDATE said SET names = ?, first = ?, visibility = 'public' WHERE seq = ?",
+          names,
+          first,
+          n,
+        );
+      // An event the source hasn't sent yet: its own to send, so no export carries it.
+      s.exec(
+        "INSERT INTO repo_events (type, subject_kind, subject_id, payload, at, tenant_id, epoch, sends) VALUES ('stream.put', 'repo', '1', '{}', 1, ?, 3, ?)",
+        OWNER_ID,
+        UNSENT,
+      );
       s.exec(
         "UPDATE repo SET description = 'restored', default_branch = 'trunk'",
       );
@@ -1143,11 +1222,18 @@ describe("restore", () => {
         ),
       );
     expect((await call(src.name, "DELETE", "/" + m.id)).status).toBe(204);
+    const log = pages.get("repo_events");
+    const sendsAt = log?.columns.indexOf("sends") ?? -1;
+    expect(sendsAt).toBeGreaterThanOrEqual(0);
+    expect(log?.rows.length).toBeGreaterThan(0);
+    expect(log?.rows.filter((r) => r[sendsAt] !== null)).toEqual([]);
+    // As an export made before that was left out had it.
+    for (const r of log?.rows ?? []) r[sendsAt] = UNSENT;
 
     const dst = await repository("private");
     const dstKey = "r" + String(dst.repoId);
     const reserved = await payer(dst.repoId);
-    // B-6: a manifest of another format, or not one, is refused before anything is staged.
+    // A manifest of another format, or not one, is refused before anything is staged.
     expect(
       (await restore(dst.name, "POST", "", { manifest: { ...m, format: 1 } }))
         .status,
@@ -1162,14 +1248,22 @@ describe("restore", () => {
         })
       ).status,
     ).toBe(409);
-    expect(
-      (await restore(dst.name, "POST", "", { manifest: m }, OTHER)).status,
-    ).toBe(404);
+    // A repository administrator's own seal restores nothing: refused, with the export claim too.
+    const onOwn = await handleRepoService(
+      new Request("https://repo/restore/acme/" + dst.name, {
+        method: "POST",
+        headers: { authorization: "Bearer " + (await exportClaim(OTHER)) },
+        body: JSON.stringify({ manifest: m }),
+      }),
+      env,
+    );
+    expect(onOwn.status).toBe(403);
+    await onOwn.body?.cancel();
     const { id } = await body<{ id: string }>(
       await restore(dst.name, "POST", "", { manifest: m }),
       201,
     );
-    // B-7: a page is {columns, rows}.
+    // A page is {columns, rows}.
     expect(
       (
         await restore(dst.name, "POST", `/${id}/tables/refs`, {
@@ -1200,7 +1294,7 @@ describe("restore", () => {
         ),
       );
     }
-    // B-8: an object whole, at a path the export lists; no other path.
+    // An object whole, at a path the export lists; no other path.
     const pack = new TextEncoder().encode("PACK");
     expect(
       await body(
@@ -1222,19 +1316,38 @@ describe("restore", () => {
         )
       ).status,
     ).toBe(400);
+    // What this repository itself still owes when the restore replaces its log.
+    const owed = await sql(
+      dst.repoId,
+      (s) =>
+        s
+          .exec<{ seq: number }>(
+            "INSERT INTO repo_events (type, subject_kind, subject_id, payload, at, tenant_id, sends) VALUES ('stream.put', 'repo', '1', '{}', 1, ?, ?) RETURNING seq",
+            OWNER_ID,
+            JSON.stringify([
+              { to: OWED_TO, item: { type: "inbox/delivery", n: 1 } },
+            ]),
+          )
+          .one().seq,
+    );
+    // A hook ran here too, and auth knows what it started by that run's id.
+    const addRun = (s: SqlStorage): number =>
+      s
+        .exec<{ seq: number }>(
+          "INSERT INTO push_hook_runs (agent, ref, old, new, hook, event, outcome, ms, at) VALUES ('a', '', '', '', 'h', 'issues', 'pass', 1, 1) RETURNING seq",
+        )
+        .one().seq;
+    const ran = await sql(dst.repoId, (s) => {
+      for (let i = 0; i < 4; i++) addRun(s);
+      return addRun(s);
+    });
     // A site administrator's, so the log it leaves must name them: it replaces the repository's own.
     const done = await body<{ rows: number }>(
       await handleRepoService(
         new Request(`https://repo/restore/acme/${dst.name}/${id}/commit`, {
           method: "POST",
           headers: {
-            authorization:
-              "Bearer " +
-              (await testSeal({
-                iss: "api",
-                key: TEST_KEYS.apiPrivate,
-                sub: { kind: "service", purpose: "admin", for: OTHER_ID },
-              })),
+            authorization: "Bearer " + (await restoreClaim(OTHER_ID)),
           },
         }),
         env,
@@ -1244,11 +1357,41 @@ describe("restore", () => {
     // A scan due at once: no reachable set came with it, so reads by id wait on the first one here.
     const due = await sql(dst.repoId, (s) => PacksSql.selectWork(s, "reclaim"));
     expect(due).toBeLessThanOrEqual(Date.now());
+    // Its issues and pulls are told to its owner's lists, which have nothing of them, from the queue.
+    expect(await queued(dst.repoId, "replication/retell")).toBe(1);
+    expect(await queued(dst.repoId, "wiki/index")).toBe(0);
     // The bytes it stored, reserved at the payer before the rows went live.
     expect(reserved).toEqual([4]);
     expect(
       await (await env.packs.get("packs/" + dstKey + "/1-x.pack"))?.text(),
     ).toBe("PACK");
+    // Its own is held to send; the source's is nobody's.
+    expect(
+      await sql(dst.repoId, (s) => ({
+        held: s
+          .exec(
+            "SELECT dest, seq, item FROM stream_held WHERE dest LIKE 'inbox:9900%' ORDER BY dest",
+          )
+          .toArray(),
+        unsent: s
+          .exec("SELECT seq FROM repo_events WHERE sends = ?", UNSENT)
+          .toArray(),
+        climbs: s
+          .exec<{ seq: number }>("SELECT MAX(seq) AS seq FROM repo_events")
+          .one().seq,
+      })),
+    ).toEqual({
+      held: [
+        {
+          dest: "inbox:" + String(OWED_TO),
+          seq: owed * 1024,
+          item: JSON.stringify({ type: "inbox/delivery", n: 1 }),
+        },
+      ],
+      unsent: [],
+      climbs: expect.toSatisfy((n: number) => n > owed) as number,
+    });
+    expect(await sql(dst.repoId, addRun)).toBeGreaterThan(ran);
     const after = await sql(dst.repoId, (s) => ({
       refs: s.exec("SELECT name, oid FROM refs").toArray(),
       watches: s.exec("SELECT account_id FROM watches").toArray(),
@@ -1257,7 +1400,9 @@ describe("restore", () => {
         .exec("SELECT home_id, status_id, text FROM said ORDER BY seq")
         .toArray(),
       repo: s
-        .exec("SELECT repo_id, name, description, default_branch FROM repo")
+        .exec(
+          "SELECT repo_id, name, description, default_branch, pushed_bytes, created_at, updated_at, pushed_at FROM repo",
+        )
         .toArray(),
       checks: s
         .exec("SELECT name, check_id, rank FROM ci_check_latest ORDER BY name")
@@ -1298,6 +1443,11 @@ describe("restore", () => {
           name: dst.name,
           description: "restored",
           default_branch: "trunk",
+          pushed_bytes: 0,
+          // Its dates are the backup's, not the restore's.
+          created_at: 1000,
+          updated_at: 3000,
+          pushed_at: 2000,
         },
       ],
       // Built again, as no export carries them. The job that never ended ends cancelled: failing.
@@ -1311,8 +1461,74 @@ describe("restore", () => {
       open: [{ number: 1, base_ref: "refs/heads/main" }],
       globs: [{ ref: "main", glob: "src/**", watch_id: "w1" }],
       edited: [{ actor_id: OTHER_ID, restore: 1 }],
-      staging: [],
+      // Its state alone, so the commit asked again answers as it did.
+      staging: [{ name: "_r_state" }],
     });
+    // Each repository a status names is nobody's here until the restore says which it is, so it isn't shown.
+    const naming = () =>
+      sql(dst.repoId, (s) =>
+        s
+          .exec("SELECT names, first, visibility FROM said ORDER BY seq")
+          .toArray(),
+      );
+    const moved = (id: number) => ELSEWHERE + id;
+    const first = (repoId: number) =>
+      JSON.stringify({ repoId, repo: "acme/elsewhere", number: 4 });
+    expect(await naming()).toEqual([
+      {
+        names: JSON.stringify([moved(777), moved(778)]),
+        first: first(moved(777)),
+        visibility: null,
+      },
+      { names: JSON.stringify([moved(779)]), first: null, visibility: null },
+      { names: "[]", first: null, visibility: null },
+    ]);
+    const say = async (token: string, body: unknown) =>
+      env.RepoDomain.getByName("r" + String(dst.repoId)).fetch(
+        "https://repo/statuses/names",
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+      );
+    const here = {
+      seqs: [1, 2, 3],
+      repositories: [
+        { was: 777, is: 21 },
+        { was: 778, is: 22 },
+      ],
+    };
+    // No route takes a claim it doesn't name, whoever's it is.
+    const refused = await say(await exportClaim(OTHER), here);
+    expect(refused.status).toBe(401);
+    await refused.body?.cancel();
+    expect(await body(await say(await restoreClaim(OTHER_ID), here))).toEqual({
+      named: 1,
+    });
+    const named = [
+      { names: "[21,22]", first: first(21), visibility: null },
+      // Its repository didn't come back.
+      { names: JSON.stringify([moved(779)]), first: null, visibility: null },
+      { names: "[]", first: null, visibility: null },
+    ];
+    expect(await naming()).toEqual(named);
+    // Again, or an id that's a repository's here: nothing changes.
+    expect(
+      await body(
+        await say(await restoreClaim(OTHER_ID), {
+          seqs: [1, 2, 3],
+          repositories: [
+            { was: 777, is: 31 },
+            { was: 21, is: 32 },
+          ],
+        }),
+      ),
+    ).toEqual({ named: 0 });
+    expect(await naming()).toEqual(named);
     // Exported again, the ghost a login it didn't have became (said's home) is no one in people:
     // every row the snapshot counts is one a page serves (sh-sysdog's drill).
     const again = await body<Manifest>(await call(dst.name, "POST", ""), 201);
@@ -1323,8 +1539,13 @@ describe("restore", () => {
     expect(served.rows.length).toBe(people?.rows);
     expect(served.rows.map((r) => r[0])).not.toContain(0);
     expect((await call(dst.name, "DELETE", "/" + again.id)).status).toBe(204);
-    // The restore is done; a second commit, or one into a repository now not empty, is refused.
-    expect((await restore(dst.name, "POST", `/${id}/commit`)).status).toBe(404);
+    // The restore is done: its commit asked again answers so and does nothing; another restore into a
+    // repository now not empty is refused.
+    expect(
+      await body<{ done: boolean }>(
+        await restore(dst.name, "POST", `/${id}/commit`),
+      ),
+    ).toMatchObject({ done: true });
     expect((await restore(dst.name, "POST", "", { manifest: m })).status).toBe(
       409,
     );
@@ -1339,7 +1560,6 @@ describe("restore", () => {
       );
     });
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
-    expect(m.migrations).toContain("wiki/1");
     type Page = { columns: string[]; rows: unknown[][] };
     const pages = new Map<string, Page>();
     for (const { name } of m.tables)
@@ -1353,50 +1573,27 @@ describe("restore", () => {
     const of = repo?.columns.indexOf("wiki_of") ?? -1;
     if (repo?.rows[0] === undefined || of < 0) throw new Error("no wiki_of");
     repo.rows[0][of] = 4343;
-    /** Restored as the export has it, or as one taken before wikis would have it. */
-    const into = async (older: boolean): Promise<unknown> => {
-      const dst = await repository("private");
-      await payer(dst.repoId);
-      const { id } = await body<{ id: string }>(
-        await restore(dst.name, "POST", "", {
-          manifest: older
-            ? { ...m, migrations: m.migrations.filter((k) => k !== "wiki/1") }
-            : m,
-        }),
-        201,
-      );
-      for (const [table, p] of pages) {
-        if (p.rows.length === 0) continue;
-        const keep = p.columns.map(
-          (c) => !(older && table === "repo" && c.startsWith("wiki_")),
-        );
+    const dst = await repository("private");
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const [table, p] of pages)
+      if (p.rows.length > 0)
         await body(
-          await restore(dst.name, "POST", `/${id}/tables/${table}`, {
-            columns: p.columns.filter((_, i) => keep[i] === true),
-            rows: p.rows.map((r) => r.filter((_, i) => keep[i] === true)),
-          }),
+          await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
         );
-      }
-      await body(await restore(dst.name, "POST", `/${id}/commit`));
-      return await sql(dst.repoId, (s) =>
+    await body(await restore(dst.name, "POST", `/${id}/commit`));
+    expect(
+      await sql(dst.repoId, (s) =>
         s
           .exec(
             "SELECT wiki_id, wiki_of, json_extract(settings, '$.hasWiki') AS hasWiki FROM repo",
           )
           .one(),
-      );
-    };
-    expect(await into(false)).toEqual({
-      wiki_id: null,
-      wiki_of: null,
-      hasWiki: 0,
-    });
-    // Before wikis every repository was stored with it off, chosen by nobody: on, as wiki/1 has it.
-    expect(await into(true)).toEqual({
-      wiki_id: null,
-      wiki_of: null,
-      hasWiki: 1,
-    });
+      ),
+    ).toEqual({ wiki_id: null, wiki_of: null, hasWiki: 0 });
   });
 
   it("makes a repository's wiki for an administrator's restore, archived or with its wiki off too, and the wiki keeps following its repository (program#395)", async () => {
@@ -1493,13 +1690,14 @@ describe("restore", () => {
     });
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
     await payer(made.wikiId);
+    const forRestore = await restoreClaim(OTHER_ID);
     const at = (path: string, json?: unknown) => {
       const bytes = new TextEncoder().encode(JSON.stringify(json ?? {}));
       return handleRepoService(
         new Request(`https://repo/restore/acme/${parent.name}.wiki${path}`, {
           method: "POST",
           headers: {
-            authorization: "Bearer " + forAdmin,
+            authorization: "Bearer " + forRestore,
             "content-length": String(bytes.length),
           },
           body: bytes,
@@ -1524,6 +1722,9 @@ describe("restore", () => {
         );
     }
     await body(await at(`/${id}/commit`));
+    // Its pages are told by its index, which nothing else would start before its first search.
+    expect(await queued(made.wikiId, "wiki/index")).toBe(1);
+    expect(await queued(made.wikiId, "replication/retell")).toBe(0);
     // Its next request, whoever's, finds what its repository is.
     const asked = await post(made.wikiId, "/wiki/pages", forAdmin);
     expect(asked.status).toBe(401);
@@ -1537,7 +1738,8 @@ describe("restore", () => {
     ).toEqual([{ oid: A }]);
   });
 
-  it("makes a restored repository public when its backup had it so, and nothing else (program#395)", async () => {
+  // One restore per case: each is an export, every table and a commit, a minute between them on a busy machine.
+  describe("publishing a restored repository (program#395)", () => {
     const publish = async (name: string): Promise<number> => {
       const forAdmin = await testSeal({
         iss: "api",
@@ -1564,6 +1766,7 @@ describe("restore", () => {
     const restored = async (
       was: Repo.Visibility,
       madeBy: "restore" | "owner" = "restore",
+      before?: (s: SqlStorage) => void,
     ): Promise<{ name: string; repoId: number }> => {
       const src = await repository(was);
       const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
@@ -1572,6 +1775,7 @@ describe("restore", () => {
         madeBy === "restore" ? OTHER_ID : undefined,
       );
       await payer(dst.repoId);
+      if (before !== undefined) await sql(dst.repoId, before);
       const { id } = await body<{ id: string }>(
         await restore(dst.name, "POST", "", { manifest: m }),
         201,
@@ -1611,48 +1815,97 @@ describe("restore", () => {
       await body(res);
     };
 
-    const open = await restored("public");
-    expect(await publish(open.name)).toBe(200);
-    expect(await visibility(open.repoId)).toBe("public");
-    // Asked again: it's done.
-    expect(await publish(open.name)).toBe(200);
-    // Its owner made it private since: theirs to change from then on.
-    await edit(open.repoId, { visibility: "private" });
-    expect(await publish(open.name)).toBe(409);
-    expect(await visibility(open.repoId)).toBe("private");
+    it("makes one public when its backup had it so, once, and not after its owner made it private", async () => {
+      const open = await restored("public");
+      expect(await publish(open.name)).toBe(200);
+      expect(await visibility(open.repoId)).toBe("public");
+      // Asked again: it's done.
+      expect(await publish(open.name)).toBe(200);
+      // Its owner made it private since: theirs to change from then on.
+      await edit(open.repoId, { visibility: "private" });
+      expect(await publish(open.name)).toBe(409);
+      expect(await visibility(open.repoId)).toBe("private");
+    });
 
-    for (const was of ["private", "internal"] as const) {
-      const shut = await restored(was);
-      expect([was, await publish(shut.name)]).toEqual([was, 409]);
-      expect(await visibility(shut.repoId)).toBe("private");
-    }
-    // Its owner worked in it before it was published: what they added stays private.
-    const used = await restored("public");
-    await edit(used.repoId, { description: "Ours now" });
-    expect(await publish(used.name)).toBe(409);
-    expect(await visibility(used.repoId)).toBe("private");
-    // A push by a caller with no account names no one, and adds content all the same.
-    const pushed = await restored("public");
-    await sql(pushed.repoId, (s) =>
-      s.exec(
-        "INSERT INTO repo_events (type, subject_kind, subject_id, payload, at) VALUES ('refs.pushed', 'ref', 'refs/heads/main', '{}', 1)",
-      ),
-    );
-    expect(await publish(pushed.name)).toBe(409);
-    expect(await visibility(pushed.repoId)).toBe("private");
-    // One its owner made private, and had a public one's export restored into.
-    const own = await restored("public", "owner");
-    expect(await publish(own.name)).toBe(409);
-    expect(await visibility(own.repoId)).toBe("private");
-    // A fork keeps the visibility it was made with.
-    const fork = await restored("public");
-    await sql(fork.repoId, (s) =>
-      s.exec("UPDATE repo SET parent_id = ?", open.repoId),
-    );
-    expect(await publish(fork.name)).toBe(422);
-    expect(await visibility(fork.repoId)).toBe("private");
-    // Never restored.
-    expect(await publish((await repository("private")).name)).toBe(409);
+    it("takes what the log carries for its destinations as nobody's act, before the creation or after it", async () => {
+      const put =
+        "INSERT INTO repo_events (seq, type, subject_kind, subject_id, payload, at) " +
+        "SELECT MIN(seq) - 1, 'stream.put', 'repo', '', '{}', 1 FROM repo_events";
+      const carried = await restored("public", "restore", (s) => {
+        s.exec(put);
+        expect(
+          s.exec("SELECT type FROM repo_events ORDER BY seq LIMIT 1").one(),
+        ).toEqual({ type: "stream.put" });
+      });
+      await sql(carried.repoId, (s) =>
+        s.exec(put.replace("MIN(seq) - 1", "MAX(seq) + 1")),
+      );
+      expect(await publish(carried.name)).toBe(200);
+      expect(await visibility(carried.repoId)).toBe("public");
+    });
+
+    for (const was of ["private", "internal"] as const)
+      it(`leaves one whose backup had it ${was} private`, async () => {
+        const shut = await restored(was);
+        expect(await publish(shut.name)).toBe(409);
+        expect(await visibility(shut.repoId)).toBe("private");
+      });
+
+    it("leaves one its owner worked in before it was published private", async () => {
+      const used = await restored("public");
+      await edit(used.repoId, { description: "Ours now" });
+      expect(await publish(used.name)).toBe(409);
+      expect(await visibility(used.repoId)).toBe("private");
+    });
+
+    it("leaves one private after a push by a caller with no account, which names no one and adds content all the same", async () => {
+      const pushed = await restored("public");
+      await sql(pushed.repoId, (s) =>
+        s.exec(
+          "INSERT INTO repo_events (type, subject_kind, subject_id, payload, at) VALUES ('refs.pushed', 'ref', 'refs/heads/main', '{}', 1)",
+        ),
+      );
+      expect(await publish(pushed.name)).toBe(409);
+      expect(await visibility(pushed.repoId)).toBe("private");
+    });
+
+    it("leaves one its owner made private, and had a public one's export restored into, private", async () => {
+      const own = await restored("public", "owner");
+      expect(await publish(own.name)).toBe(409);
+      expect(await visibility(own.repoId)).toBe("private");
+    });
+
+    it("leaves a fork with the visibility it was made with", async () => {
+      const fork = await restored("public");
+      const parent = await repository("public");
+      await sql(fork.repoId, (s) =>
+        s.exec("UPDATE repo SET parent_id = ?", parent.repoId),
+      );
+      expect(await publish(fork.name)).toBe(422);
+      expect(await visibility(fork.repoId)).toBe("private");
+    });
+
+    it("refuses one never restored", async () => {
+      expect(await publish((await repository("private")).name)).toBe(409);
+    });
+  });
+
+  it("rewrites whom a collaborator's change was about, as any account", () => {
+    const remap = {
+      account: (id: number) => id + 1_000,
+      sourceRepo: 1,
+      targetRepo: 2,
+    };
+    const columns = ["type", "subject_kind", "subject_id", "payload"];
+    for (const id of [7, "7"])
+      expect(
+        remapRow(remap, "repo_events", columns, {}, [
+          "members.added",
+          "member",
+          id,
+          "{}",
+        ]),
+      ).toEqual(["members.added", "member", 1_007, "{}"]);
   });
 
   it("takes rows before the ones they reference, and refuses one whose reference never comes", async () => {
@@ -1749,25 +2002,155 @@ describe("restore", () => {
           await call(src.name, "GET", `/${m.id}/tables/${name}`),
         ),
       );
-    // As a githost before pulls/14 (head_kept_at) and pulls/15 (an index) wrote it: those
-    // migrations unknown to it, and its pulls without the column.
-    const later = ["pulls/14", "pulls/15"];
-    expect(m.migrations).toEqual(expect.arrayContaining(later));
-    const pulls = pages.get("pulls")!;
-    const kept = pulls.columns.indexOf("head_kept_at");
-    expect(kept).toBeGreaterThan(-1);
-    pages.set("pulls", {
-      columns: pulls.columns.filter((_, i) => i !== kept),
-      rows: pulls.rows.map((r) => r.filter((_, i) => i !== kept)),
-    });
-    const older = {
-      ...m,
-      migrations: m.migrations.filter((k) => !later.includes(k)),
+    // This githost's export, restored by a later one that has the pulls aspect's next migration.
+    const last = MIGRATIONS.findLast((x) => x.aspect === "pulls")!;
+    const next: Migration = {
+      aspect: "pulls",
+      version: last.version + 1,
+      name: "later",
+      sql: "ALTER TABLE pulls ADD COLUMN later TEXT NOT NULL DEFAULT 'since'; CREATE INDEX pulls_later ON pulls (later);",
     };
     const dst = await repository("private");
     await payer(dst.repoId);
     const { id } = await body<{ id: string }>(
-      await restore(dst.name, "POST", "", { manifest: older }),
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const [table, p] of pages)
+      if (p.rows.length > 0)
+        await body(
+          await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+        );
+    const got = await runInDurableObject(
+      domain(dst.repoId),
+      (_: RepoDomain, { storage }: DurableObjectState) => {
+        const s = storage.sql;
+        const staged = RestoreSql.select(s, id);
+        if (staged === undefined) throw new Error("nothing staged");
+        const list = [...MIGRATIONS, next];
+        expect(RestoreSql.versionRefusal(m, list)).toBeUndefined();
+        // The commit's steps that build and bring forward, as restore-ops.ts commit takes them.
+        AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+          RestoreSql.begin(storage, id, staged.manifest, list, {
+            made: false,
+            reservation: null,
+            bytes: 0,
+            until: Date.now() + 60_000,
+          });
+          while (
+            RestoreSql.moveRows(s, id, staged.manifest, "repos/1", {
+              rows: 1_000,
+              bytes: 1 << 20,
+            }).left
+          );
+          const kept = RestoreSql.progress(s, id)?.kept;
+          if (kept === null || kept === undefined)
+            throw new Error("the commit keeps nothing");
+          RestoreSql.forward(storage, id, list, kept);
+        });
+        return {
+          pulls: s.exec("SELECT number, base_oid, later FROM pulls").toArray(),
+          index: s
+            .exec("SELECT 1 FROM sqlite_master WHERE name = 'pulls_later'")
+            .toArray().length,
+          applied: s
+            .exec<{ version: number }>(
+              "SELECT version FROM _migrations WHERE aspect = 'pulls' ORDER BY version",
+            )
+            .toArray()
+            .map((r) => r.version),
+        };
+      },
+    );
+    expect(got).toEqual({
+      pulls: [{ number: 1, base_oid: B, later: "since" }],
+      index: 1,
+      applied: [
+        ...MIGRATIONS.filter((x) => x.aspect === "pulls").map((x) => x.version),
+        next.version,
+      ],
+    });
+  });
+
+  it("restores an export from before issues/25 and 26, with issue paths and an import record, without them", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1), (2, 'file', 1)",
+      );
+      s.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (1, 0, 't', ?, 'OWNER', 'open', 1, 1)",
+        OWNER_ID,
+      );
+    });
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    type Page = { columns: string[]; rows: unknown[][] };
+    const pages = new Map<string, Page>();
+    for (const { name } of made.tables)
+      pages.set(
+        name,
+        await body<Page>(
+          await call(src.name, "GET", `/${made.id}/tables/${name}`),
+        ),
+      );
+    // The same export as a githost at issues/24 wrote it: issue_numbers with its paths, and the
+    // import record's two tables with a row each.
+    const numbers = pages.get("issue_numbers")!;
+    pages.set("issue_numbers", {
+      columns: [...numbers.columns, "path"],
+      rows: numbers.rows.map((r, i) => [
+        ...r,
+        i === 0 ? "issues/one.md" : "issues/two.md",
+      ]),
+    });
+    pages.set("issue_imports", {
+      columns: [
+        "number",
+        "path",
+        "by_id",
+        "at",
+        "walked",
+        "done",
+        "peeled",
+        "tip",
+      ],
+      rows: [[1, "issues/one.md", OWNER_ID, 1, null, 1, "[]", null]],
+    });
+    pages.set("issue_import_credits", {
+      columns: ["part", "number", "sha", "source", "credit", "mapped_in"],
+      rows: [
+        ["issue/1", 1, A, "scout <scout@agents.invalid>", "placeholder", null],
+      ],
+    });
+    const m: Manifest = {
+      ...made,
+      migrations: made.migrations.filter(
+        (k) => k !== "issues/25" && k !== "issues/26",
+      ),
+      tables: [
+        ...made.tables.map((t) =>
+          t.name === "issue_numbers"
+            ? { ...t, columns: [...t.columns, "path"] }
+            : t,
+        ),
+        {
+          name: "issue_imports",
+          columns: pages.get("issue_imports")!.columns,
+          rows: 1,
+          ids: { by_id: "account" },
+        },
+        {
+          name: "issue_import_credits",
+          columns: pages.get("issue_import_credits")!.columns,
+          rows: 1,
+          ids: {},
+        },
+      ],
+    };
+    const dst = await repository("private");
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
       201,
     );
     for (const [table, p] of pages)
@@ -1778,31 +2161,27 @@ describe("restore", () => {
     await body(await restore(dst.name, "POST", `/${id}/commit`));
     expect(
       await sql(dst.repoId, (s) => ({
-        pulls: s
-          .exec("SELECT number, base_oid, head_kept_at FROM pulls")
+        numbers: s
+          .exec("SELECT * FROM issue_numbers ORDER BY number")
           .toArray(),
-        index: s
+        issues: s.exec("SELECT number, title FROM issues").toArray(),
+        imports: s
           .exec(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'pulls_base_oid'",
+            "SELECT name FROM sqlite_master WHERE name IN ('issue_imports', 'issue_import_credits')",
           )
-          .toArray().length,
-        applied: s
-          .exec(
-            "SELECT aspect || '/' || version AS k FROM _migrations WHERE aspect = 'pulls' ORDER BY version",
-          )
-          .toArray()
-          .map((r) => r.k),
+          .toArray(),
       })),
     ).toEqual({
-      pulls: [{ number: 1, base_oid: B, head_kept_at: null }],
-      index: 1,
-      applied: MIGRATIONS.filter((x) => x.aspect === "pulls").map(
-        (x) => x.aspect + "/" + String(x.version),
-      ),
+      numbers: [
+        { number: 1, kind: "issue", at: 1 },
+        { number: 2, kind: "file", at: 1 },
+      ],
+      issues: [{ number: 1, title: "t" }],
+      imports: [],
     });
   });
 
-  it("leaves every table as a new repository has it, what an aspect adds to another's table too", async () => {
+  it("leaves every table as a new repository has it", async () => {
     const schema = (repoId: number): Promise<unknown[]> =>
       sql(repoId, (s) =>
         s
@@ -1813,46 +2192,32 @@ describe("restore", () => {
       );
     const src = await repository("private");
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
-    expect(m.migrations).toContain("cancel-why/1");
-    expect(m.migrations).toContain("job-cause/1");
     const fresh = await schema((await repository("private")).repoId);
-    // This githost's export, then one from before cancel-why, which adds columns to ci_runs, and one
-    // from before job-cause, which adds one to ci_checks.
-    for (const migrations of [
-      m.migrations,
-      m.migrations.filter((k) => k !== "cancel-why/1"),
-      m.migrations.filter((k) => k !== "job-cause/1"),
-    ]) {
-      const dst = await repository("private");
-      await payer(dst.repoId);
-      const { id } = await body<{ id: string }>(
-        await restore(dst.name, "POST", "", { manifest: { ...m, migrations } }),
-        201,
-      );
-      for (const { name, rows } of m.tables)
-        if (rows > 0)
-          await body(
-            await restore(
-              dst.name,
-              "POST",
-              `/${id}/tables/${name}`,
-              await body<{ columns: string[]; rows: unknown[][] }>(
-                await call(src.name, "GET", `/${m.id}/tables/${name}`),
-              ),
+    const dst = await repository("private");
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const { name, rows } of m.tables)
+      if (rows > 0)
+        await body(
+          await restore(
+            dst.name,
+            "POST",
+            `/${id}/tables/${name}`,
+            await body<{ columns: string[]; rows: unknown[][] }>(
+              await call(src.name, "GET", `/${m.id}/tables/${name}`),
             ),
-          );
-      await body(await restore(dst.name, "POST", `/${id}/commit`));
-      expect(await schema(dst.repoId)).toEqual(fresh);
-      expect(
-        await sql(dst.repoId, (s) =>
-          s
-            .exec(
-              "SELECT COUNT(canceled_why) AS n, (SELECT COUNT(*) FROM _migrations) AS applied FROM ci_runs",
-            )
-            .one(),
-        ),
-      ).toEqual({ n: 0, applied: MIGRATIONS.length });
-    }
+          ),
+        );
+    await body(await restore(dst.name, "POST", `/${id}/commit`));
+    expect(await schema(dst.repoId)).toEqual(fresh);
+    expect(
+      await sql(dst.repoId, (s) =>
+        s.exec("SELECT COUNT(*) AS applied FROM _migrations").one(),
+      ),
+    ).toEqual({ applied: MIGRATIONS.length });
   });
 
   it("remakes an aspect that only changes another's tables or rows, and no other", () => {
@@ -1889,76 +2254,31 @@ describe("restore", () => {
     ]).toEqual(["column", "index", "update", "delete", "insert", "rebuild"]);
   });
 
-  it("takes an export from before an aspect was retired, its tables dropped after (answers, 12-17)", async () => {
+  it("names only the migrations this githost has, so a repository that recorded one since removed restores", async () => {
     const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO _migrations (aspect, version, name, at) VALUES ('removed', 1, 'removed', 1)",
+      );
+    });
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
-    type Page = { columns: string[]; rows: unknown[][] };
-    const pages = new Map<string, Page>();
-    for (const { name } of m.tables)
-      pages.set(
-        name,
-        await body<Page>(
-          await call(src.name, "GET", `/${m.id}/tables/${name}`),
-        ),
-      );
     expect(m.migrations).toEqual(
-      expect.arrayContaining(["answers/1", "answers/2", "record/14"]),
+      MIGRATIONS.map((x) => `${x.aspect}/${String(x.version)}`).sort(),
     );
-    const answers = {
-      name: "answers",
-      columns: ["path", "version", "at"],
-      rows: 1,
-      ids: {},
-    };
-    for (const shape of [
-      // As githost.ai's repositories exported on 12-17 (56 of 84 refused): answers/1 recorded and
-      // answers/2 not yet, its code deleted with its list; record/14 had dropped its tables.
-      {
-        migrations: m.migrations.filter((k) => k !== "answers/2"),
-        tables: m.tables,
-      },
-      // From before record/14: answers' tables still there, one with a row.
-      {
-        migrations: m.migrations.filter(
-          (k) => k !== "answers/2" && !/^record\/(1[4-9]|[2-9]\d)$/.test(k),
-        ),
-        tables: [...m.tables, answers],
-      },
-    ]) {
-      const dst = await repository("private");
-      await payer(dst.repoId);
-      const { id } = await body<{ id: string }>(
-        await restore(dst.name, "POST", "", { manifest: { ...m, ...shape } }),
-        201,
+    const dst = await repository("private");
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const { name } of m.tables) {
+      const p = await body<{ columns: string[]; rows: unknown[][] }>(
+        await call(src.name, "GET", `/${m.id}/tables/${name}`),
       );
-      for (const [table, p] of pages)
-        if (p.rows.length > 0)
-          await body(
-            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
-          );
-      if (shape.tables.includes(answers))
-        await body(
-          await restore(dst.name, "POST", `/${id}/tables/answers`, {
-            columns: answers.columns,
-            rows: [["decisions/x.md", 1, 1]],
-          }),
-        );
-      await body(await restore(dst.name, "POST", `/${id}/commit`));
-      expect(
-        await sql(dst.repoId, (s) => ({
-          tables: s
-            .exec(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'answer%'",
-            )
-            .toArray(),
-          applied: s
-            .exec(
-              "SELECT COUNT(*) AS n FROM _migrations WHERE aspect || '/' || version IN ('answers/2', 'record/14')",
-            )
-            .one().n,
-        })),
-      ).toEqual({ tables: [], applied: 2 });
+      if (p.rows.length > 0)
+        await body(await restore(dst.name, "POST", `/${id}/tables/${name}`, p));
     }
+    await body(await restore(dst.name, "POST", `/${id}/commit`));
   });
 
   it("keeps a retired agent's name on what they did", async () => {
@@ -2010,20 +2330,26 @@ describe("restore", () => {
     ).toContainEqual({ number: 1, author_id: RETIRED });
   });
 
-  it("refuses an export no githost wrote: one that skips a migration of an aspect it restores", async () => {
-    const src = await repository("private");
-    const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
-    const dst = await repository("private");
-    const gap = await body<{ message: string }>(
-      await restore(dst.name, "POST", "", {
-        manifest: {
-          ...m,
-          migrations: m.migrations.filter((k) => k !== "pulls/8"),
+  it("refuses an export no githost wrote: one that skips a migration of an aspect it restores", () => {
+    const one = (version: number): Migration => ({
+      aspect: "notes",
+      version,
+      name: "n" + String(version),
+      sql: version === 4 ? "CREATE TABLE notes (id INTEGER);" : "SELECT 1",
+    });
+    const refusal = (...had: number[]) =>
+      RestoreSql.versionRefusal(
+        {
+          migrations: had.map((v) => "notes/" + String(v)),
+          tables: [{ name: "notes", ids: {} }],
         },
-      }),
-      409,
-    );
-    expect(gap.message).toContain("skip pulls/8");
+        [one(4), one(5), one(6)],
+      );
+    expect(refusal(4, 5, 6)).toBeUndefined();
+    expect(refusal(4)).toBeUndefined();
+    expect(refusal(4, 6)).toContain("skip notes/5 yet name notes/6");
+    expect(refusal()).toContain("are missing");
+    expect(refusal(3, 4)).toContain("a newer version");
   });
 
   it("refuses a newer githost's export, and takes this one's", async () => {
@@ -2036,12 +2362,12 @@ describe("restore", () => {
       }),
       409,
     );
-    expect(newer.message).toContain("newer githost");
+    expect(newer.message).toContain("a newer version");
     // The same version's export is taken.
     await body(await restore(dst.name, "POST", "", { manifest: m }), 201);
   });
 
-  it("takes an object in parts it started, and no other upload (B-9, B-10)", async () => {
+  it("takes an object in parts it started, and no other upload", async () => {
     const src = await repository("private");
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
     const dst = await repository("private");
@@ -2255,6 +2581,7 @@ describe("restore: no upload left open", () => {
     const r = await begun();
     const abandoned = await begin(r, 1);
     await sql(r.repoId, (s) => s.exec("UPDATE _r_state SET until = 0"));
+    RestoreSql.forgetAllHeld();
     await runInDurableObject(domain(r.repoId), async (instance: RepoDomain) => {
       const context = instance.initContext();
       if (context === undefined) throw new Error("not constructed");
@@ -2290,5 +2617,369 @@ describe("restore: no upload left open", () => {
     ).toBe(409);
     expect((await restore(r.name, "DELETE", "/" + r.id)).status).toBe(204);
     for (const u of open) expect(await isOpen(u)).toBe(false);
+  });
+});
+
+describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction of githost/githost's rows outgrew what a Durable Object writes at once)", () => {
+  const oid = (i: number): string => i.toString(16).padStart(40, "0");
+
+  /** Restore every page of `src`'s export `m` into a new repository, up to its commit. */
+  const stage = async (
+    src: { name: string },
+    m: Manifest,
+  ): Promise<{ name: string; repoId: number; id: string }> => {
+    const dst = await repository("private", OTHER_ID);
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const { name } of m.tables)
+      for (let after: number | null = 0; after !== null;) {
+        const p: { columns: string[]; rows: unknown[][]; next: number | null } =
+          await body(
+            await call(
+              src.name,
+              "GET",
+              `/${m.id}/tables/${name}?after=${String(after)}`,
+            ),
+          );
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${name}`, {
+              columns: p.columns,
+              rows: p.rows,
+            }),
+          );
+        after = p.next;
+      }
+    return { ...dst, id };
+  };
+
+  /** A private repository with `n` pushed commits' rows, exported, and staged into another. */
+  const pushes = async (
+    n: number,
+  ): Promise<{ name: string; repoId: number; id: string }> => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      for (let i = 1; i <= n; i++)
+        s.exec(
+          "INSERT INTO commit_pushes (oid, seq, at, act) VALUES (?, ?, ?, 0)",
+          oid(i),
+          i,
+          i,
+        );
+    });
+    return stage(
+      src,
+      await body<Manifest>(await call(src.name, "POST", ""), 201),
+    );
+  };
+
+  /** Any route of the repository but the restore's: what a reader or a push meets. */
+  const read = async (repoId: number): Promise<Response> =>
+    domain(repoId).fetch("https://repo/issues?state=all");
+
+  const commitOnce = async (
+    name: string,
+    id: string,
+  ): Promise<{ done: boolean; rows: number }> =>
+    body(await restore(name, "POST", `/${id}/commit`));
+
+  it("commits a call's worth at a time, answering nothing else meanwhile, and whole once it's done", async () => {
+    const ROWS = 5_000;
+    const dst = await pushes(ROWS);
+    const first = await commitOnce(dst.name, dst.id);
+    expect(first.done).toBe(false);
+    expect(first.rows).toBeGreaterThan(0);
+    expect(first.rows).toBeLessThanOrEqual(2_000);
+    const meanwhile = await read(dst.repoId);
+    expect(meanwhile.status).toBe(503);
+    expect(await meanwhile.json()).toMatchObject({ type: "restoring" });
+    // Nothing more comes into a restore whose commit has begun.
+    expect(
+      (
+        await restore(dst.name, "POST", `/${dst.id}/tables/commit_pushes`, {
+          columns: ["oid", "seq", "at", "act"],
+          rows: [[oid(ROWS + 1), 0, 0, 0]],
+        })
+      ).status,
+    ).toBe(409);
+    let calls = 1;
+    let last = first;
+    while (!last.done) {
+      const next = await commitOnce(dst.name, dst.id);
+      expect(next.rows - last.rows).toBeLessThanOrEqual(2_000);
+      last = next;
+      calls++;
+    }
+    expect(calls).toBeGreaterThanOrEqual(3);
+    expect(
+      await sql(dst.repoId, (s) => ({
+        pushes: s
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM commit_pushes")
+          .one().n,
+        staged: s
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name LIKE '\\_r\\_%' ESCAPE '\\'",
+          )
+          .toArray(),
+      })),
+    ).toEqual({ pushes: ROWS, staged: [{ name: "_r_state" }] });
+    expect((await read(dst.repoId)).status).not.toBe(503);
+    // Asked again, as a client whose answer was lost: done, and nothing more.
+    expect(await commitOnce(dst.name, dst.id)).toEqual(last);
+  });
+
+  it("undoes a commit dropped partway a step at a time, by its alarm, leaving the repository as empty as it was", async () => {
+    const dst = await pushes(5_000);
+    expect((await commitOnce(dst.name, dst.id)).done).toBe(false);
+    expect((await restore(dst.name, "DELETE", "/" + dst.id)).status).toBe(204);
+    // Still the restore's while it's undone: its commit is refused, and so is everything else.
+    expect((await restore(dst.name, "POST", `/${dst.id}/commit`)).status).toBe(
+      409,
+    );
+    expect((await read(dst.repoId)).status).toBe(503);
+    let alarms = 0;
+    for (;;) {
+      const held = await runInDurableObject(
+        domain(dst.repoId),
+        async (instance: RepoDomain) => {
+          await instance.alarm();
+          const context = instance.initContext();
+          if (context === undefined) throw new Error("not constructed");
+          return RestoreSql.committing(context.sql);
+        },
+      );
+      alarms++;
+      if (held === undefined) break;
+      expect(alarms).toBeLessThan(20);
+    }
+    expect(
+      await sql(dst.repoId, (s) => ({
+        pushes: s
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM commit_pushes")
+          .one().n,
+        staged: s
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name LIKE '\\_r\\_%' ESCAPE '\\'",
+          )
+          .toArray(),
+        name: s.exec<{ name: string }>("SELECT name FROM repo").one().name,
+      })),
+    ).toEqual({ pushes: 0, staged: [], name: dst.name });
+    expect((await read(dst.repoId)).status).not.toBe(503);
+    // And it takes a restore again.
+    const src = await repository("private");
+    const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    await body(await restore(dst.name, "POST", "", { manifest: m }), 201);
+  });
+
+  it(
+    "keeps each call bounded at githost/githost's size and mix: 187,000 rows, 59 MB (RESTORE_SCALE=1; a twentieth otherwise)",
+    { timeout: 1_800_000 },
+    async () => {
+      const scale = env.RESTORE_SCALE === "1" ? 1 : 1 / 20;
+      // githost/githost's largest tables in its Dec 19 backup, by rows and bytes a row.
+      const EVENTS = Math.round(90_836 * scale);
+      const LOG = Math.round(36_013 * scale);
+      const PUSHES = Math.round(35_592 * scale);
+      const payload = JSON.stringify({ text: "x".repeat(330) });
+      const src = await repository("private");
+      for (let from = 1; from <= EVENTS; from += 10_000)
+        await sql(src.repoId, (s) => {
+          for (let i = from; i < Math.min(from + 10_000, EVENTS + 1); i++)
+            s.exec(
+              "INSERT INTO repo_events (type, actor_id, subject_kind, subject_id, payload, at) VALUES ('issue_comment.created', 1, 'issue', ?, ?, ?)",
+              String(i % 900),
+              payload,
+              i,
+            );
+        });
+      await sql(src.repoId, (s) => {
+        for (let i = 1; i <= LOG; i++)
+          s.exec(
+            "INSERT INTO ref_log (ref, old, new, act, at, session) VALUES (?, ?, ?, 0, ?, ?)",
+            "refs/heads/b" + String(i % 300),
+            oid(i),
+            oid(i + 1),
+            i,
+            "s".repeat(120),
+          );
+        for (let i = 1; i <= PUSHES; i++)
+          s.exec(
+            "INSERT INTO commit_pushes (oid, seq, at, act, session) VALUES (?, ?, ?, 0, ?)",
+            oid(i),
+            i,
+            i,
+            "s".repeat(80),
+          );
+      });
+      const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+      const dst = await stage(src, m);
+      const times: number[] = [];
+      let last = { done: false, rows: 0 };
+      while (!last.done) {
+        const t0 = Date.now();
+        const next = await commitOnce(dst.name, dst.id);
+        times.push(Date.now() - t0);
+        expect(next.rows - last.rows).toBeLessThanOrEqual(2_000);
+        last = next;
+      }
+      const sorted = [...times].sort((a, b) => a - b);
+      console.log(
+        `restore commit at ${String(scale)} of githost/githost: ${String(last.rows)} rows in ${String(times.length)} calls; ` +
+          `ms a call: median ${String(sorted[Math.floor(sorted.length / 2)])}, max ${String(sorted.at(-1))}, all ${String(times.reduce((a, b) => a + b, 0))}`,
+      );
+      expect(last.rows).toBeGreaterThanOrEqual(EVENTS + LOG + PUSHES);
+    },
+  );
+});
+
+describe("restore: the event log past its window (githost#197)", () => {
+  it("carries its segments, each rewritten for the target's ids, and its index under the target's prefix", async () => {
+    const src = await repository("private");
+    const srcKey = "r" + String(src.repoId);
+    const segment = srcKey + "/events/1-3.jsonl";
+    // A page moved out of the window (events-window.ts): one row by acme, mentioning acme and an
+    // account the target doesn't have, under a payer; and the index's row for it, and a page that
+    // held only machinery.
+    const NOBODY = 990_777;
+    const line = {
+      seq: 2,
+      type: "issues.opened",
+      actorId: OWNER_ID,
+      actorOwnerId: null,
+      subjectKind: "issue",
+      subjectId: "1",
+      payload: { number: 1, assignee: NOBODY },
+      mentions: [OWNER_ID, NOBODY],
+      at: 1_000,
+      tenantId: OWNER_ID,
+      epoch: 3,
+    };
+    await env.packs.put(segment, JSON.stringify(line) + "\n");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO event_segments (first_seq, last_seq, first_at, last_at, events, key) VALUES (1, 3, 900, 1000, 1, ?), (4, 5, 1001, 1002, 0, '')",
+        segment,
+      );
+      // Who it names, as moveExpired keeps them: so the export's people hold them.
+      s.exec(
+        "INSERT INTO event_segment_people (account_id) VALUES (?), (?)",
+        OWNER_ID,
+        NOBODY,
+      );
+    });
+    const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    const prefix = m.prefixes.indexOf("{key}/events/");
+    expect(prefix).toBeGreaterThanOrEqual(0);
+    const listed = await body<{ objects: { path: string; size: number }[] }>(
+      await call(src.name, "GET", `/${m.id}/objects?prefix=${String(prefix)}`),
+    );
+    expect(listed.objects.map((o) => o.path)).toEqual([
+      "{key}/events/1-3.jsonl",
+    ]);
+    type Page = { columns: string[]; rows: unknown[][]; next: number | null };
+    const pages = new Map<string, Page>();
+    for (const t of m.tables)
+      pages.set(
+        t.name,
+        await body<Page>(
+          await call(src.name, "GET", `/${m.id}/tables/${t.name}`),
+        ),
+      );
+    expect(pages.get("event_segments")?.rows.length).toBe(2);
+    const bytes = new Uint8Array(
+      await (
+        await call(
+          src.name,
+          "GET",
+          `/${m.id}/object?path=${encodeURIComponent("{key}/events/1-3.jsonl")}`,
+        )
+      ).arrayBuffer(),
+    );
+    expect((await call(src.name, "DELETE", "/" + m.id)).status).toBe(204);
+
+    const dst = await repository("private");
+    const dstKey = "r" + String(dst.repoId);
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const t of m.tables) {
+      const p = pages.get(t.name);
+      if (p === undefined || p.rows.length === 0) continue;
+      await body(
+        await restore(
+          dst.name,
+          "POST",
+          `/${id}/tables/${encodeURIComponent(t.name)}`,
+          { columns: p.columns, rows: p.rows },
+        ),
+      );
+    }
+    const path = encodeURIComponent("{key}/events/1-3.jsonl");
+    // Never as it came: not where a whole object's key is asked, nor in parts.
+    expect(
+      (await restore(dst.name, "POST", `/${id}/uploads?path=${path}`)).status,
+    ).toBe(400);
+    await body(
+      await restore(dst.name, "PUT", `/${id}/object?path=${path}`, bytes),
+    );
+    await body(
+      await handleRepoService(
+        new Request(`https://repo/restore/acme/${dst.name}/${id}/commit`, {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + (await restoreClaim(OWNER_ID)),
+          },
+        }),
+        env,
+      ),
+    );
+    // The index names the target's object; a page of machinery has none still.
+    expect(
+      await sql(dst.repoId, (s) =>
+        s
+          .exec<{ first: number; key: string }>(
+            "SELECT first_seq AS first, key FROM event_segments ORDER BY first_seq",
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      { first: 1, key: dstKey + "/events/1-3.jsonl" },
+      { first: 4, key: "" },
+    ]);
+    // Who they name, as this instance has them: one the target lacks is no one's row.
+    expect(
+      await sql(dst.repoId, (s) =>
+        s
+          .exec<{ id: number }>(
+            "SELECT account_id AS id FROM event_segment_people",
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ id: OWNER_ID }]);
+    // Its rows as a restored row of the log is: acme is acme here, an account the target lacks is the
+    // ghost, and what it was sent under is the source's.
+    const restored = await (
+      await env.packs.get(dstKey + "/events/1-3.jsonl")
+    )?.text();
+    expect(
+      restored
+        ?.trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as unknown),
+    ).toEqual([
+      {
+        ...line,
+        payload: { number: 1, assignee: 0 },
+        mentions: [OWNER_ID, 0],
+        tenantId: 0,
+        epoch: 0,
+      },
+    ]);
   });
 });

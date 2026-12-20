@@ -1,10 +1,9 @@
-// The engine Worker's route table (lib's route-table.ts; program system-design.md, "Depth and
-// subrequests, by construction"): what one invocation of each of its entries makes at most.
-// EngineService (index.ts, service.ts) serves repo's streams and storage; EngineDomain
-// (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is the
-// Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is the
-// most of these (resources.ts). Plain data: config reads it, and the code takes its caps from here,
-// so a bound can't drift from what the code does.
+// The engine Worker's route table (lib's route-table.ts): what one invocation of each of its
+// entries makes at most. EngineService (index.ts, service.ts) serves repo's streams and storage;
+// EngineDomain (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is
+// the Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is
+// the most of these (resources.ts). Plain data: config reads it, and the code takes its caps from
+// here, so a bound can't drift from what the code does.
 //
 // Each call to the Container may start it first and ask /health until it answers: HEALTH_TRIES
 // times at most, waiting longer after each (HEALTH_WAITS_MS), so a slow start costs time, never
@@ -14,6 +13,7 @@ import {
   packs,
   service,
   type Method,
+  type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
 
@@ -23,7 +23,7 @@ const MAX_CONCAT = 8;
 /**
  * Most R2 gets one POST /packs/concat makes, its route's declared subrequests (below): a key's
  * one, a parted pack's one a part. A clone streams a base and a rest, each a cover that may be
- * parted (at most COVER_PARTS_MAX parts: RepoDomain sizes a cover's parts so, cover-flight.md), and
+ * parted (at most COVER_PARTS_MAX parts: RepoDomain sizes a cover's parts so), and
  * the packs since: 2 × 20 + MAX_CONCAT. A clone streamed from the stored packs alone, with no cover,
  * makes one get a pack: as many as this (repo's MAX_CLONE_PACKS). RepoDomain plans no stream past
  * it; that clone's pack is built by the engine, or a cover.
@@ -73,20 +73,20 @@ const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "backup",
     method: "GET",
+    path: "/backup/newest",
+    accepts: [service(["api"], "backup.newest")],
+    subrequests: 1,
+    summary:
+      "When the newest run whose copy read back whole ended, for anyone who asks api: BackupDomain.instance (1). {at}, epoch ms or null (lib's backup-run.ts NewestBackup), and nothing else of it.",
+  },
+  {
+    aspect: "backup",
+    method: "GET",
     path: "/instance",
     accepts: [service(["api"], "backup")],
     subrequests: 1,
     summary:
-      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs, the last deploy recorded. {version, deployed_at, backup, backup_running, deploy} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
-  },
-  {
-    aspect: "backup",
-    method: "POST",
-    path: "/instance/deploy",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      'A deploy, as the deploying tool records it at its end: {version, outcome: "held" | "rolled_back", why} (lib\'s parseDeploy; why a sentence when it rolled back, else null), kept by BackupDomain.deployed (1). 201 the record with its at; 400 another shape; 413 past 4 KB.',
+      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs. {version, deployed_at, backup, backup_running} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
   },
   {
     aspect: "plan",
@@ -111,9 +111,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/packs/concat",
     accepts: [packs],
-    subrequests: MAX_CONCAT_GETS,
+    subrequests: MAX_CONCAT_GETS + 1,
     summary:
-      "The grant's packs back to back: one ranged R2 get a key, one a part of a parted pack, at most MAX_CONCAT_GETS. Framed, a clone's tail (POST /tail, at most MAX_TAIL_BYTES) follows the request and its entries the packs': no get of its own.",
+      "The grant's packs back to back: one ranged R2 get a key, one a part of a parted pack, at most MAX_CONCAT_GETS. With a tail, one EngineDomain call (POST /tail) before the first byte, its entries streamed before the packs'.",
   },
   {
     aspect: "packs",
@@ -189,16 +189,19 @@ const SERVICE_ROUTES: readonly Route[] = [
 ];
 
 const DOMAIN_ROUTES: readonly Route[] = [
-  ...(
-    ["receive-pack", "upload-pack", "tail", "warm", "import", "adopt"] as const
-  ).map((action): Route => ({
-    aspect: "engine",
-    method: "POST",
-    path: "/" + action,
-    accepts: [packs],
-    subrequests: FORWARD,
-    summary: "Forwarded to the repository's Container (FORWARD).",
-  })),
+  ...(["receive-pack", "upload-pack", "tail", "import", "adopt"] as const).map(
+    (action): Route => ({
+      aspect: "engine",
+      method: "POST",
+      path: "/" + action,
+      accepts: [packs],
+      subrequests: FORWARD,
+      // send() writes the repository's size when the call grows it (a push), and the running
+      // Container's kid when it started before EngineDomain kept one: two kv rows at most.
+      rows: { read: 20, written: 2 },
+      summary: "Forwarded to the repository's Container (FORWARD).",
+    }),
+  ),
   {
     aspect: "engine",
     method: "POST",
@@ -207,6 +210,8 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: FORWARD,
     summary:
       "A flight's events from a part on, under a follow grant (or the fetch's own): forwarded to the repository's Container (FORWARD). Only part numbers pass, never a pack's bytes.",
+    // Forwarded through send(), as the actions above: its size and kid writes.
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "code",
@@ -216,6 +221,7 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: FORWARD,
     summary:
       "A code read, forwarded to the Container (FORWARD); archive's is below.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "code",
@@ -225,6 +231,18 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: 2 * (FORWARD + 1) + 1,
     summary:
       "Built, then once more forced if its tmp object is gone: each pass a FORWARD and an R2 head; then the get it streams.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "code",
+    method: "POST",
+    path: "/search/query",
+    accepts: [packs],
+    subrequests: FORWARD,
+    summary:
+      "A code search over this repository's own index, under a search grant: the one Container call (FORWARD). The segments its manifest names, at most twice SEARCH_MAX_SEGMENTS, the Container reads through its egress, which are its subrequests, not this Worker's.",
+    // Nothing is written (the rows suite: read 1, written 0). The egress's mint is crypto alone.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "logs",
@@ -243,6 +261,7 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: FORWARD + 1,
     summary:
       "202, then in waitUntil: the job forwarded (FORWARD) and its report sent to githost-pack-jobs (1).",
+    rows: { read: 20, written: 6 },
   },
 ];
 
@@ -318,6 +337,15 @@ const CONTAINER_ROUTES: readonly Route[] = [
     summary:
       "A file put into an agent's machine: its body streamed to githostd's door in one call.",
   },
+  {
+    aspect: "container",
+    method: "POST",
+    path: "/machine/down",
+    accepts: [service(["repo"], "container.machine")],
+    subrequests: 1,
+    summary:
+      "A person's codespace stop (program#394), for an asleep agent's machine woken for a visit: githost's view of its runner (GET /api/runner, 1), then githostd asked to save and exit as an idle container is (a signal). 409 agent-working when a job is open or a session isn't asleep; a session started after is cut and woken. {stopping}: false when it isn't up.",
+  },
 ];
 
 /** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal. */
@@ -330,7 +358,12 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
   ["GET", "/api/runner", 1, "The runner's view, as this Container's runner."],
   ["POST", "/api/runner/*", 1, "githostd's jobs, reports and session tokens."],
   ["PUT", "/api/runner/*", 1, "githostd's transcript appends."],
-  ["POST", "/claude/*", 2, "May the agent spend (1), then Claude's API (1)."],
+  [
+    "POST",
+    "/claude/*",
+    4,
+    "May the agent spend (1), then Claude's API (1); then what the call used, handed to the container's object (1), once more if that fails (1).",
+  ],
   ["GET", "/claude/*", 2, "May the agent spend (1), then Claude's models (1)."],
   ["GET", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
   ["PUT", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
@@ -424,6 +457,7 @@ const READER_ROUTES: readonly Route[] = [
     subrequests: FORWARD,
     summary:
       "Admitted by its estimated memory, then forwarded to the reader's Container (FORWARD); a 503 reader-busy before the client's request is read when there's no room.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "reader",
@@ -453,6 +487,18 @@ function engineMaxSubrequests(): number {
   return maxSubrequests([...ENGINE_ROUTES, ...READER_ROUTES], []);
 }
 
+/**
+ * Each Domain class's own rows (route-table's ObjectRows): what every request pays before its route's
+ * own `rows`, and an alarm's rows outside its messages. EngineDomain keeps almost nothing in rows (its
+ * uploads), so its requests pay none. tests/system/rows.test.ts holds each use to them.
+ */
+const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
+  EngineDomain: {
+    request: { read: 0, written: 0 },
+    alarm: { read: 20, written: 4 },
+  },
+};
+
 export {
   DOMAIN_ROUTES,
   EGRESS_ROUTES,
@@ -463,6 +509,7 @@ export {
   JOB_ROUTES,
   MAX_CONCAT,
   MAX_CONCAT_GETS,
+  OBJECT_ROWS,
   SERVICE_ROUTES,
   engineMaxSubrequests,
 };

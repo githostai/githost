@@ -1,8 +1,7 @@
 // The collaboration pages' reads on repo's collab clients (issues, pulls), as the pages render them:
 // repo's values carry people as account ids, so a page names everyone it shows in one directory
 // batch (people()), then maps repo's values onto the page types it already draws (lib/collab.ts
-// Pull, Label, Milestone; lib/conversations-model.ts Subject). What repo doesn't answer yet is a
-// gap (lib/gaps.ts), rendered absent.
+// Pull, Label, Milestone). What repo doesn't answer is rendered absent.
 //
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
 // viewer's seal through services.withSeal.
@@ -16,6 +15,7 @@ import {
   batch,
   builtinBot,
   isAgentId,
+  reposByIds,
 } from "@githost/directory/read";
 import { bodiesHtml, candidates } from "@githost/rest/bodies";
 import { NOBODY } from "@githost/repo/issues";
@@ -26,8 +26,7 @@ import * as ReadsClient from "@githost/repo/reads";
 import * as Pulls from "@githost/repo/pulls";
 import type * as Merge from "@githost/repo/merge";
 import type * as MergeQueue from "@githost/repo/merge-queue";
-import type * as Overlap from "@githost/repo/overlap";
-import type * as Decisions from "@githost/repo/decisions";
+import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Repo from "@githost/repo/repo";
 import {
   RUNNER_APP_ID,
@@ -36,8 +35,10 @@ import {
   type PullCommit,
   type CheckSource,
   type GroupCheck,
-  type ImportedFrom,
   type Issue,
+  type IssueDependencies,
+  type IssueDependency,
+  type IssueDependencyElsewhere,
   type IssueEvent,
   type Label,
   type Milestone,
@@ -55,13 +56,11 @@ import {
   type Viewer,
   type WaitingOn,
 } from "../collab";
-import type { Account, Named } from "../board-order";
-import type { CheckRun, CommitStatus, Decision, DiffFile } from "../api";
+import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
 import type { ReachMark } from "../reach";
 import type { Commented, TimelineEntry, TimelineWindow } from "../timeline";
-import type { Subject } from "../conversations-model";
 import type { Services } from "../services/request";
 
 /**
@@ -95,94 +94,43 @@ export async function people(
   s: Services,
   ids: readonly number[],
 ): Promise<People> {
-  return (await peopleAndNames(s, ids, [], "")).who;
+  return (await peopleStanding(s, ids)).who;
 }
 
-/**
- * The people `ids` name, and the account each of `names` (as an issue's `assignees:` writes them)
- * is, from the same one directory batch. A name with a "/" is an agent's login. A bare one is read
- * as the record reads it, `owner`'s agent of that name first, then the person's login; then, to
- * draw it, the one agent of that name among `ids` (who has worked here). Undefined where none is,
- * or where two owners' agents share the name: a page never guesses whose it is.
- */
-export async function peopleAndNames(
+/** The people `ids` name, and whether each one's account still stands, from one directory batch. */
+export async function peopleStanding(
   s: Services,
   ids: readonly number[],
-  names: readonly string[],
-  owner: string,
 ): Promise<{
   who: People;
-  named: Named;
   /** Whether an id is an agent whose credentials are revoked: it can do nothing until it's restored. */
   revoked: (id: number) => boolean;
+  /** Whether an id is a person whose account is revoked: they can't sign in, and it can't be undone. */
+  personRevoked: (id: number) => boolean;
 }> {
   const unique = [...new Set(ids)].slice(0, PEOPLE_NAMED);
-  const key = (n: string) => n.replace(/^@/, "").toLowerCase();
-  const bare = [...new Set(names.map(key))]
-    .filter((n) => n !== "" && !n.includes("/"))
-    .slice(0, PEOPLE_NAMED);
-  // Agents named whole ("owner/name"): looked up too, in the same batch, only for whether each is
-  // revoked, which a page says beside the name (a revoked agent still assigned does nothing).
-  const whole = [...new Set(names.map(key))]
-    .filter((n) => n.includes("/"))
-    .slice(0, PEOPLE_NAMED);
-  const accountsNamed = new Map<string, Account>();
-  const wholeNamed = new Map<string, Account>();
-  const named: Named = (n) =>
-    n.includes("/")
-      ? (wholeNamed.get(key(n)) ?? {
-          login: n.replace(/^@/, ""),
-          kind: "agent",
-        })
-      : accountsNamed.get(key(n));
-  if (unique.length === 0 && bare.length === 0 && whole.length === 0)
-    return {
-      who: (id) => userOf({ accounts: new Map(), agents: new Map() }, id),
-      named,
-      revoked: () => false,
-    };
+  const accounts = new Map<number, NamedAccount>();
+  const agents = new Map<number, NamedAgent>();
+  const revoked = new Set<number>();
+  const people = new Set<number>();
+  const known: Names = { accounts, agents };
+  const standing = {
+    who: (id: number) => userOf(known, id),
+    revoked: (id: number) => revoked.has(id),
+    personRevoked: (id: number) => people.has(id),
+  };
+  if (unique.length === 0) return standing;
   const chunks = <T>(xs: T[]): T[][] =>
     Array.from({ length: Math.ceil(xs.length / MAX_LOOKUP) }, (_, i) =>
       xs.slice(i * MAX_LOOKUP, (i + 1) * MAX_LOOKUP),
     );
-  const accountChunks = chunks(unique.filter((id) => !isAgentId(id)));
-  const agentChunks = chunks(unique.filter(isAgentId));
-  const nameChunks = chunks(bare);
-  const wholeChunks = chunks(whole);
   s.budget.spend("directory people by id");
-  const all = await batch(await s.directory(), [
-    ...accountChunks.map((c) => accountsByIdsQuery(c)),
-    ...agentChunks.map((c) => agentsByIdsQuery(c)),
-    ...nameChunks.map((c) => accountsByLoginsQuery(c)),
-    ...nameChunks.map((c) =>
-      agentsByLoginsQuery(c.map((n) => `${owner}/${n}`)),
+  const rows = await batch(await s.directory(), [
+    ...chunks(unique.filter((id) => !isAgentId(id))).map((c) =>
+      accountsByIdsQuery(c),
     ),
-    ...wholeChunks.map((c) => agentsByLoginsQuery(c)),
+    ...chunks(unique.filter(isAgentId)).map((c) => agentsByIdsQuery(c)),
   ]);
-  const rows = all.slice(0, accountChunks.length + agentChunks.length);
-  const byName = all.slice(rows.length, all.length - wholeChunks.length);
-  // The people first, then the owner's agents over them.
-  for (const x of byName.flat())
-    if ("asked" in x && typeof x.asked === "string") {
-      if ("owner_id" in x)
-        accountsNamed.set(x.asked.slice(x.asked.indexOf("/") + 1), {
-          login: `${x.owner}/${x.name}`,
-          kind: "agent",
-          ...(x.revoked === 1 ? { revoked: true } : {}),
-        });
-      else if (x.type === "User")
-        accountsNamed.set(x.asked, { login: x.login, kind: "user" });
-    }
-  for (const x of all.slice(all.length - wholeChunks.length).flat())
-    if ("asked" in x && typeof x.asked === "string" && "owner_id" in x)
-      wholeNamed.set(x.asked, {
-        login: `${x.owner}/${x.name}`,
-        kind: "agent",
-        ...(x.revoked === 1 ? { revoked: true } : {}),
-      });
-  const accounts = new Map<number, NamedAccount>();
-  const agents = new Map<number, NamedAgent>();
-  const revoked = new Set<number>();
   // An agents query's rows carry their owner; an accounts query's don't.
   for (const x of rows.flat())
     if ("owner_id" in x) {
@@ -193,23 +141,11 @@ export async function peopleAndNames(
         placeholder: x.placeholder === 1,
       });
       if (x.revoked === 1) revoked.add(x.id);
-    } else accounts.set(x.id, { login: x.login, type: x.type });
-  for (const n of bare.filter((b) => !accountsNamed.has(b))) {
-    const here = new Set(
-      [...agents.values()]
-        .map((a) => a.login)
-        .filter((l) => l.slice(l.indexOf("/") + 1).toLowerCase() === n),
-    );
-    const [login] = here;
-    if (login !== undefined && here.size === 1)
-      accountsNamed.set(n, { login, kind: "agent" });
-  }
-  const known: Names = { accounts, agents };
-  return {
-    who: (id) => userOf(known, id),
-    named,
-    revoked: (id) => revoked.has(id),
-  };
+    } else {
+      accounts.set(x.id, { login: x.login, type: x.type });
+      if (x.type === "User" && x.revoked === 1) people.add(x.id);
+    }
+  return standing;
 }
 
 interface NamedAccount {
@@ -259,8 +195,8 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null): string | null =>
   ms === null ? null : iso(ms);
 /**
- * When an issue or comment was written, or null where nobody knows yet: an issue file whose adding
- * commit the record hasn't found (its time is 0), shown as nothing rather than as 1970.
+ * When an issue or comment was written, or null where nobody knows: an import githost couldn't
+ * date (its time is 0), shown as nothing rather than as 1970.
  */
 const writtenAt = (ms: number): string | null => (ms === 0 ? null : iso(ms));
 
@@ -305,7 +241,7 @@ function waitingOf(w: Pulls.Stored["waitingOn"], who: People): WaitingOn {
   return { kind: w.kind, logins: w.accounts.map((id) => who(id).login) };
 }
 
-/** The gateway's review state, from repo's reviews and the pull's state. */
+/** A pull's review state as the pages say it, from repo's reviews and the pull's state. */
 function reviewStateOf(p: Pulls.Stored): Pull["review_state"] {
   if (p.merged !== null) return "merged";
   if (p.issue.state === "closed") return "closed";
@@ -393,7 +329,7 @@ export function requiredChecksOf(
   return checks.map((c) => ({
     context: c.context,
     app_id: c.runner ? RUNNER_APP_ID : null,
-    // Nothing reported yet reads as pending at the gate, as on main.
+    // Nothing reported yet reads as pending at the gate.
     state: c.state,
     satisfied_by: null,
     reported_by: c.state === "reported" ? sourceOf(c.context) : null,
@@ -426,6 +362,7 @@ export function pullOf(
     title: i.title,
     body: i.body,
     user: who(i.author.accountId),
+    via: i.author.via ?? null,
     labels: i.labels.map(labelOf),
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
     assignees: i.assignees.map(who),
@@ -434,12 +371,10 @@ export function pullOf(
       ref: p.head.ref.replace(/^refs\/heads\//, ""),
       sha: p.head.oid,
       fork: p.head.repoId !== p.repoId,
+      gone: p.head.goneAt !== null,
     },
     base: { ref: p.base.ref.replace(/^refs\/heads\//, ""), sha: p.base.oid },
-    head_not_copied:
-      p.headCopy?.missing == null
-        ? null
-        : Pulls.HEAD_MISSING[p.headCopy.missing],
+    head_not_copied: Pulls.headMissing(p),
     draft: p.draft,
     merged: p.merged !== null,
     mergeable: p.mergeable === "unknown" ? null : p.mergeable === "clean",
@@ -471,57 +406,44 @@ export function pullOf(
   };
 }
 
-/**
- * Who opened an issue, as a row names them. Credited to nobody (an issue file's author with no
- * account here, or an import githost couldn't tie to one), it's the name its commit wrote, unlinked,
- * never the account id 0.
- */
-function openerOf(i: Issues.Val, who: People): Subject["author"] {
-  if (i.author.accountId === NOBODY) {
-    const named =
-      i.file?.author ??
-      i.importedFrom?.identity.replace(/\s*<[^>]*>$/, "") ??
-      null;
-    return { login: null, name: named ?? "ghost", kind: null, pushed_by: null };
-  }
-  const author = who(i.author.accountId);
-  return {
-    login: author.login,
-    name: author.login,
-    kind: author.type === "Bot" ? "agent" : "user",
-    pushed_by: null,
-  };
+/** An issue as a row of the Issues list. */
+export interface IssueRow {
+  readonly number: number;
+  readonly title: string;
+  readonly state: "open" | "closed";
+  readonly assignees: readonly string[];
+  readonly labels: readonly string[];
+  readonly author: Opener;
+  /** When it was opened; null where githost doesn't know. */
+  readonly created: string | null;
+  readonly comments: number;
+  /** Whether an open issue blocks it, while it's open. */
+  readonly blocked: boolean;
 }
 
-/**
- * An issue as a row of the Issues list (the gateway's conversations subject): a database issue, or,
- * from the list's `files` read, an issue file, under the number it's reached by either way.
- */
-export function subjectOf(i: Issues.Val, who: People): Subject {
+/** Who opened an issue: an account, or nobody's ("ghost"), with no login. */
+type Opener =
+  | { readonly login: string; readonly kind: "user" | "agent" }
+  | { readonly login: null; readonly name: string };
+
+/** Who opened an issue, as a row names them. Opened by nobody, it's "ghost", unlinked, never the account id 0. */
+function openerOf(i: Issues.Val, who: People): Opener {
+  if (i.author.accountId === NOBODY) return { login: null, name: "ghost" };
+  const { login, type } = who(i.author.accountId);
+  return { login, kind: type === "Bot" ? "agent" : "user" };
+}
+
+export function issueRowOf(i: Issues.Val, who: People): IssueRow {
   return {
-    id: `issue:${i.number}`,
-    kind: "issue",
-    diverged: false,
+    number: i.number,
     title: i.title,
     state: i.state,
-    // An issue file's board column, as its front matter says it.
-    column: i.file?.column ?? null,
-    rank: null,
-    // A file's assignees as its front matter writes them, so one with no account here still shows.
-    assignees:
-      i.file?.assignees.map((a) => a.replace(/^@/, "")) ??
-      i.assignees.map((id) => who(id).login),
+    assignees: i.assignees.map((id) => who(id).login),
     labels: i.labels.map((l) => l.name),
     author: openerOf(i, who),
     created: writtenAt(i.createdAt),
-    updated: writtenAt(i.updatedAt),
     comments: i.comments,
-    due: null,
-    past_due: false,
-    path: null,
-    project: null,
-    branch: null,
-    number: i.number,
+    blocked: i.state === "open" && i.dependencies.blockedBy > 0,
   };
 }
 
@@ -594,6 +516,9 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
     const d = e.data;
     return [
       ...(e.actor === null ? [] : [e.actor.accountId]),
+      ...(e.source == null || e.source.author === null
+        ? []
+        : [e.source.author]),
       ...("assignee" in d ? [d.assignee] : []),
       ...("reviewer" in d && d.reviewer !== null ? [d.reviewer] : []),
       ...("handedFrom" in d ? [d.handedFrom.accountId] : []),
@@ -602,9 +527,21 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
   });
 }
 
+/** The events that link this issue to another: a sub-issue, its parent, a blocker, one it blocks. */
+const LINKS: ReadonlySet<string> = new Set([
+  "sub_issue_added",
+  "sub_issue_removed",
+  "parent_issue_added",
+  "parent_issue_removed",
+  "blocked_by_added",
+  "blocked_by_removed",
+  "blocking_added",
+  "blocking_removed",
+]);
+
 /**
- * The other repositories the window's cross-references come from, for the page's one readable
- * read (readableNames): at most MAX_READABLE, the rest left unnamed and so undrawn.
+ * The other repositories the window's cross-references and links come from, for the page's one
+ * readable read (readableNames): at most MAX_READABLE, the rest left unnamed and so undrawn.
  */
 export function sourceRepoIds(
   w: Issues.TimelineWindow,
@@ -612,12 +549,14 @@ export function sourceRepoIds(
 ): number[] {
   const ids = new Set<number>();
   for (const t of windowItems(w))
-    if (
-      t.kind === "event" &&
-      t.event.source !== null &&
-      t.event.source.repoId !== hereId
-    )
-      ids.add(t.event.source.repoId);
+    if (t.kind === "event") {
+      if (t.event.source !== null && t.event.source.repoId !== hereId)
+        ids.add(t.event.source.repoId);
+      // A link to an issue in another repository: named only if the viewer reads it.
+      const d = t.event.data;
+      if (LINKS.has(d.event) && "repoId" in d && d.repoId !== hereId)
+        ids.add(d.repoId);
+    }
   return [...ids].slice(0, ReadsClient.MAX_READABLE);
 }
 
@@ -674,9 +613,23 @@ const windowItems = (w: Issues.TimelineWindow): Issues.TimelineItem[] => [
   ...w.tail,
 ];
 
-export function reactionsOf(r: Issues.ReactionCounts): Reactions {
+/** The viewer's own reactions on one comment of a page (Issues.Viewer.reacted). */
+export const mineOn = (
+  viewer: Issues.Viewer,
+  subject: Issues.ReactionSubject,
+  id: number,
+): Issues.Reaction[] =>
+  (viewer.reacted ?? [])
+    .filter((r) => r.subject === subject && r.subjectId === id)
+    .map((r) => r.content);
+
+export function reactionsOf(
+  r: Issues.ReactionCounts,
+  mine: readonly Issues.Reaction[] = [],
+): Reactions {
   return {
     total_count: r.total,
+    mine,
     "+1": r.counts["+1"],
     "-1": r.counts["-1"],
     laugh: r.counts.laugh,
@@ -692,6 +645,7 @@ export function commentOf(
   c: Issues.CommentVal,
   who: People,
   html: string | undefined,
+  mine: readonly Issues.Reaction[],
 ): Commented {
   const user = who(c.author.accountId);
   return {
@@ -699,12 +653,12 @@ export function commentOf(
     body: c.body,
     ...(html === undefined ? {} : { body_html: html }),
     user,
+    via: c.author.via ?? null,
     actor: user,
     created_at: writtenAt(c.createdAt),
     updated_at: writtenAt(c.updatedAt ?? c.createdAt),
-    reactions: reactionsOf(c.reactions),
+    reactions: reactionsOf(c.reactions, mine),
     event: "commented",
-    ...importedOf(c.importedFrom),
     ...(c.reach === undefined || c.reach.length === 0
       ? {}
       : {
@@ -725,22 +679,6 @@ export function commentOf(
   };
 }
 
-/** An imported issue's or comment's `imported_from`, present only when it was imported. */
-function importedOf(f: Issues.ImportedFrom | undefined): {
-  imported_from?: ImportedFrom;
-} {
-  return f === undefined
-    ? {}
-    : {
-        imported_from: {
-          sha: f.sha,
-          identity: f.identity,
-          credit: f.credit,
-          mapped_in: f.mappedIn,
-        },
-      };
-}
-
 /** Where the page names the repositories, for cross-references: this one. */
 export interface Places {
   readonly origin: string;
@@ -751,6 +689,7 @@ export interface Places {
 
 function sourceOf(
   src: Issues.Source,
+  who: People,
   places: Places,
 ): IssueEvent["source"] | undefined {
   // Another repository is named only when the page's readable read says the viewer reads it; a
@@ -769,6 +708,7 @@ function sourceOf(
       title: src.title ?? "",
       html_url: places.origin + path,
       repository: { full_name: full },
+      ...(src.author === null ? {} : { user: who(src.author) }),
       ...(pull
         ? { pull_request: { url: path, merged_at: isoOrNull(src.mergedAt) } }
         : {}),
@@ -777,7 +717,7 @@ function sourceOf(
   };
 }
 
-/** An event as EventRow draws it; undefined for one the gateway never listed (decisions). */
+/** An event as EventRow draws it; undefined for a review (drawn as the review itself). */
 export function eventOf(
   e: Issues.EventVal,
   who: People,
@@ -787,6 +727,7 @@ export function eventOf(
   const base = {
     id: e.eventId,
     actor: e.actor === null ? null : who(e.actor.accountId),
+    via: e.actor?.via ?? null,
     event: d.event,
     created_at: iso(e.at),
     commit_id: null,
@@ -796,7 +737,6 @@ export function eventOf(
   const stopped = (s: Issues.StoppedAgent | undefined) =>
     s === undefined ? {} : { stopped: { agent: who(s.accountId), by: s.by } };
   switch (d.event) {
-    case "decision":
     case "reviewed":
       return undefined;
     case "closed":
@@ -829,29 +769,60 @@ export function eventOf(
     case "sub_issue_removed":
     case "parent_issue_added":
     case "parent_issue_removed":
-      return { ...base, related: { number: d.issue } };
+    case "blocked_by_added":
+    case "blocked_by_removed":
+    case "blocking_added":
+    case "blocking_removed": {
+      // One in another repository is named only where the page's readable read says the reader can
+      // open it, and left out where it doesn't, as a mention from one is (sourceOf): the line would
+      // tell them of an issue they can't see.
+      if (d.repoId === undefined || d.repoId === places.here.repoId)
+        return { ...base, related: { number: d.issue } };
+      const there = places.readable?.get(d.repoId);
+      return there === undefined
+        ? undefined
+        : { ...base, related: { number: d.issue, repo: there } };
+    }
     case "issue_type_added":
     case "issue_type_changed":
     case "issue_type_removed":
       return { ...base, issue_type: { name: d.typeName, from: d.fromName } };
+    case "base_ref_deleted":
+      return { ...base, from: d.ref };
+    case "base_ref_changed":
+      return { ...base, from: d.from, to: d.to };
+    case "automatic_base_change_succeeded":
+      return {
+        ...base,
+        from: d.from,
+        to: d.to,
+        pull_request: {
+          number: d.pull,
+          url: `/${places.here.full}/pull/${d.pull}`,
+        },
+      };
     case "moved_columns_in_project":
-      // A numbered issue moved on the board: drawn as an issue file's move is (EventRow's "moved").
+      // A numbered issue moved on the board: EventRow's "moved".
       return { ...base, event: "moved", from: d.from, to: d.column };
     case "referenced":
       return {
         ...base,
         commit_id: d.commitOid,
-        ...(d.heldOpen === undefined ? {} : { held_open: d.heldOpen }),
       };
     case "merged":
-      return { ...base, commit_id: d.commitOid };
+      return {
+        ...base,
+        commit_id: d.commitOid,
+        ...(d.bypass === undefined ? {} : { bypass: d.bypass }),
+      };
     case "cross-referenced": {
       if (e.source === null) return base;
-      const source = sourceOf(e.source, places);
+      const source = sourceOf(e.source, who, places);
       return source === undefined ? undefined : { ...base, source };
     }
+    case "head_ref_pushed":
     case "head_ref_force_pushed":
-      return { ...base, commit_id: d.after };
+      return { ...base, commit_id: d.after, before: d.before };
     case "review_requested":
     case "review_request_removed":
       return {
@@ -882,20 +853,27 @@ export function eventOf(
 }
 
 /**
- * The timeline window as lib/timeline.ts reads it. The gateway never listed decision events, so
- * they're left out of what's drawn (the window's total still counts them).
+ * The timeline window as lib/timeline.ts reads it.
  */
 export function windowOf(
   w: Issues.TimelineWindow,
   who: People,
   places: Places,
   html: ReadonlyMap<number, string | undefined>,
+  viewer: Issues.Viewer,
   reviewed: (reviewId: number) => TimelineEntry | undefined = () => undefined,
 ): TimelineWindow {
   const entries = (items: readonly Issues.TimelineItem[]): TimelineEntry[] =>
     items.flatMap((t): TimelineEntry[] => {
       if (t.kind === "comment")
-        return [commentOf(t.comment, who, html.get(t.comment.commentId))];
+        return [
+          commentOf(
+            t.comment,
+            who,
+            html.get(t.comment.commentId),
+            mineOn(viewer, "issue-comment", t.comment.commentId),
+          ),
+        ];
       if (t.event.data.event === "reviewed") {
         const r = reviewed(t.event.data.reviewId);
         return r === undefined ? [] : [r];
@@ -948,6 +926,71 @@ export function viewerOf(v: Issues.Viewer): Viewer {
   return out;
 }
 
+/** The other repositories an issue's dependencies are in, for the page's one readable read. */
+export const dependencyRepoIds = (d: Issues.Dependencies): number[] => [
+  ...new Set(
+    [...(d.away?.blockedBy ?? []), ...(d.away?.blocking ?? [])].map(
+      (x) => x.repoId,
+    ),
+  ),
+];
+
+/**
+ * An issue's dependencies as its page shows them: those in this repository, which whoever reads the
+ * issue reads too, and those in others the viewer reads (`readable`, readableNames). Of the rest, only
+ * an open blocker is said to be there ("Blocked" is one fact for every reader).
+ */
+export function dependenciesOf(
+  i: Issues.Val,
+  d: Issues.Dependencies,
+  readable: ReadonlyMap<number, string>,
+): IssueDependencies {
+  const shown = (all: readonly Issues.Dependency[]): IssueDependency[] =>
+    all.map((x) => ({
+      number: x.number,
+      title: x.title,
+      state: x.state,
+      state_reason: x.stateReason,
+    }));
+  const side = (
+    here: readonly Issues.Dependency[],
+    away: readonly Issues.Elsewhere[],
+    open: number,
+  ) => {
+    // The issue counts its open ones wherever they are; those elsewhere are kept by number alone, so
+    // their state is known only when all of them are open, or none is.
+    const openAway = open - here.filter((x) => x.state === "open").length;
+    const state =
+      openAway <= 0 ? "closed" : openAway >= away.length ? "open" : null;
+    const named = away.flatMap((x): IssueDependencyElsewhere[] => {
+      const repo = readable.get(x.repoId);
+      return repo === undefined ? [] : [{ repo, number: x.number, state }];
+    });
+    return { named, hidden: openAway > 0 && named.length < away.length };
+  };
+  const blockedBy = side(
+    d.blockedBy,
+    d.away?.blockedBy ?? [],
+    i.dependencies.blockedBy,
+  );
+  const blocking = side(
+    d.blocking,
+    d.away?.blocking ?? [],
+    i.dependencies.blocking,
+  );
+  return {
+    blocked_by: shown(d.blockedBy),
+    blocking: shown(d.blocking),
+    elsewhere: {
+      blocked_by: blockedBy.named,
+      // Never with a state: it comes from a count that takes in those the viewer can't see, so an
+      // icon that followed it would say there's one, and on this side nothing says so.
+      blocking: blocking.named.map((x) => ({ ...x, state: null })),
+    },
+    hidden: blockedBy.hidden,
+  };
+}
+
 /** An issue as the issue page draws it (lib/collab.ts Issue). */
 export function issueOf(
   i: Issues.Val,
@@ -963,11 +1006,13 @@ export function issueOf(
     body: i.body,
     ...(html === undefined ? {} : { body_html: html }),
     user: who(i.author.accountId),
+    via: i.author.via ?? null,
     labels: i.labels.map(labelOf),
     assignees: i.assignees.map(who),
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
     ...(i.parent === null ? {} : { parent: i.parent }),
     ...(i.subIssues.total === 0 ? {} : { sub_issues: i.subIssues }),
+    blocked: i.dependencies.blockedBy > 0,
     ...(i.type === null
       ? {}
       : {
@@ -984,16 +1029,15 @@ export function issueOf(
     created_at: writtenAt(i.createdAt),
     updated_at: iso(i.updatedAt),
     closed_by: i.closedBy === null ? null : who(i.closedBy.accountId),
-    reactions: reactionsOf(i.reactions),
+    reactions: reactionsOf(i.reactions, viewer.reactions),
     viewer: viewerOf(viewer),
-    ...importedOf(i.importedFrom),
   };
 }
 
 /**
  * One entry of a base's merge queue (MergeQueueClient.readQueue) as the queue page and a pull's merge
  * box draw it: its place and state, who queued it, its pull's title and author, and its group. The
- * group's required checks are CI's (commit-checks).
+ * group's required checks are CI's.
  */
 export function queueEntryOf(
   e: MergeQueue.EntryVal,
@@ -1046,7 +1090,42 @@ export function pullQueueEntry(p: Pulls.Val, who: People): QueueEntry | null {
     : queueEntryOf(p.queueEntry, p.base.ref, who);
 }
 
-/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people (1). */
+/** What headRepoIds reads of a pull: its repository, and its head's. */
+type HeadOf = Pick<Pulls.Stored, "repoId" | "head">;
+
+/** The other repository a pull's head is in, when it isn't this one's and isn't deleted: its id, else none. */
+export const headRepoIds = (p: HeadOf): number[] =>
+  p.head.repoId === p.repoId || p.head.goneAt !== null ? [] : [p.head.repoId];
+
+/**
+ * Who owns the fork a pull's head is in, by repository id, from its directory row (1, none for a
+ * pull from this repository). Every reader of the pull is told the owner's login, as GitHub's
+ * head label (`owner:branch`) tells them, whether or not they may read the fork: never its name.
+ */
+export async function headOwners(
+  s: Services,
+  p: HeadOf,
+): Promise<ReadonlyMap<number, string>> {
+  const ids = headRepoIds(p);
+  if (ids.length === 0) return new Map();
+  s.budget.spend("directory the fork's owner");
+  const rows = await reposByIds(await s.directory(), ids);
+  return new Map([...rows].map(([id, r]) => [id, r.owner]));
+}
+
+/** The pull with its fork's owner (headOwners), where its row was found. */
+export function withHeadOwner(
+  pull: Pull,
+  p: HeadOf,
+  owners: ReadonlyMap<number, string>,
+): Pull {
+  const owner = headRepoIds(p).map((id) => owners.get(id))[0];
+  return owner === undefined
+    ? pull
+    : { ...pull, head: { ...pull.head, owner } };
+}
+
+/** A pull request as its pages' header reads it: GET /pulls/:n (1), then its people and its fork's name (1 each). */
 export async function readPull(
   s: Services,
   repoId: number,
@@ -1055,16 +1134,23 @@ export async function readPull(
   const stored = await onRepo(s, "repo pull", (a) =>
     PullsClient.get(a, repoId, number),
   );
-  const who = await people(s, [
-    ...pullIds(stored),
-    ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+  const [who, owners] = await Promise.all([
+    people(s, [
+      ...pullIds(stored),
+      ...(stored.queueEntry === null ? [] : queueIds([stored.queueEntry])),
+    ]),
+    headOwners(s, stored),
   ]);
   return {
     stored,
-    pull: {
-      ...pullOf(stored, who),
-      merge_queue_entry: pullQueueEntry(stored, who),
-    },
+    pull: withHeadOwner(
+      {
+        ...pullOf(stored, who),
+        merge_queue_entry: pullQueueEntry(stored, who),
+      },
+      stored,
+      owners,
+    ),
     who,
   };
 }
@@ -1102,7 +1188,7 @@ export function pullCommitOf(c: {
 
 /**
  * A pull's viewer as abilities() reads it: the issue part's, and whether they may give a verdict
- * (the Repo's `approve`: pulls:review's write, never on their own pull request). Commenting is the
+ * (the Repo's `approve`: whoever may comment, never on their own pull request). Commenting is the
  * issue part's can_comment.
  */
 export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
@@ -1117,7 +1203,7 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
     };
   // Applying a suggestion commits onto the head branch (repo's POST /pulls/:n/suggestions, which
   // asks the viewer may push it): offered on an open pull whose head is here, to its author and
-  // to writers, as the gateway did.
+  // to writers.
   const open = p.issue.state === "open" && p.merged === null;
   const headHere = p.head.repoId === p.repoId;
   const writer =
@@ -1142,6 +1228,7 @@ export function reviewOf(r: Pulls.ReviewVal, who: People): PullReview | null {
   return {
     id: r.reviewId,
     user: who(r.author.accountId),
+    via: r.author.via ?? null,
     body: r.body === "" ? null : r.body,
     state: r.state,
     commit_id: r.commitOid,
@@ -1170,6 +1257,7 @@ function marksOf(
 export function lineCommentOf(
   c: Pulls.ReviewCommentVal,
   who: People,
+  viewer: Issues.Viewer,
 ): ReviewComment {
   return {
     id: c.commentId,
@@ -1179,6 +1267,7 @@ export function lineCommentOf(
     commit_id: c.commitOid,
     original_commit_id: c.originalCommitOid,
     user: who(c.author.accountId),
+    via: c.author.via ?? null,
     body: c.body,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt ?? c.createdAt),
@@ -1188,7 +1277,10 @@ export function lineCommentOf(
     original_line: c.originalLine,
     side: c.side,
     subject_type: "line",
-    reactions: reactionsOf(c.reactions),
+    reactions: reactionsOf(
+      c.reactions,
+      mineOn(viewer, "review-comment", c.commentId),
+    ),
     ...marksOf(c.reach, who),
   };
 }
@@ -1269,7 +1361,7 @@ export function pullFileOf(f: DiffFile): PullFile {
   return {
     filename: f.path,
     status: f.status === "deleted" ? "removed" : f.status,
-    // Unread under the diff budget (a side past 4 MiB): 0, as main's v3 answered it.
+    // Unread under the diff budget (a side past 4 MiB): 0.
     additions: f.additions ?? 0,
     deletions: f.deletions ?? 0,
     changes: (f.additions ?? 0) + (f.deletions ?? 0),
@@ -1301,8 +1393,7 @@ export interface QueueStanding {
 }
 
 /**
- * The merge box's facts on a pull, and the viewer's merge, enqueue and dequeue, by the gateway's
- * rules (pulls/viewer.ts): "Merge when ready" for whoever may merge an open, ready, conflict-free
+ * The merge box's facts on a pull, and the viewer's merge, enqueue and dequeue: "Merge when ready" for whoever may merge an open, ready, conflict-free
  * pull that isn't queued or waiting yet, on a base that merges through a queue; out again for
  * whoever turned auto-merge on, the author, or anyone who may merge.
  */
@@ -1314,6 +1405,14 @@ export function withMergeBox(
 ): Pull {
   const g = box.gate;
   const m = g.methods;
+  // What isn't met is said to everyone alike, whoever may skip it.
+  const unmet = [...g.blockers, ...g.bypassed];
+  const blockerOf = ({ rule, reason, hint, scope }: Merge.Blocker) => ({
+    rule,
+    reason,
+    hint,
+    scope,
+  });
   const method = (x: Merge.MethodState) => ({
     state: x.state,
     conflicts: x.conflicts.length === 0 ? null : [...x.conflicts],
@@ -1325,7 +1424,7 @@ export function withMergeBox(
   const viewer = pull.viewer ?? {};
   const reasons = viewer.reasons ?? {};
   const mine = g.blockers.find((b) => b.scope === "you") ?? g.blockers[0];
-  // Write comes first, as main's: a reader is told that, not what blocks the merge for writers.
+  // Write comes first: a reader is told that, not what blocks the merge for writers.
   if (
     !box.canMerge &&
     !q.mayMerge &&
@@ -1342,7 +1441,7 @@ export function withMergeBox(
   const waiting = box.autoMerge !== null;
   // Nothing the pull request itself still needs (reviews, its checks, behind its base: a queue builds
   // on the base as it is), so it can join the queue now (MergeBox's `ready`).
-  const queueReady = !g.blockers.some(
+  const queueReady = !unmet.some(
     (b) => b.scope === "pull" && b.rule !== "strict",
   );
   const enqueue =
@@ -1374,7 +1473,7 @@ export function withMergeBox(
                     }
                   : null;
   if (enqueue !== null) reasons.can_enqueue = enqueue;
-  // Who queued it: the queue entry's enqueuer, else who turned on auto-merge (main's viewer.ts).
+  // Who queued it: the queue entry's enqueuer, else who turned on auto-merge.
   const by =
     pull.merge_queue_entry?.enqueuer.login ??
     (box.autoMerge === null
@@ -1396,12 +1495,10 @@ export function withMergeBox(
   if (dequeue !== null) reasons.can_dequeue = dequeue;
   return {
     ...pull,
-    merge_blockers: g.blockers.map((b) => ({
-      rule: b.rule,
-      reason: b.reason,
-      hint: b.hint,
-      scope: b.scope,
-    })),
+    merge_blockers: unmet.map(blockerOf),
+    ...(box.canMerge && g.bypassed.length > 0
+      ? { merge_bypass: g.bypassed.map(blockerOf) }
+      : {}),
     ...(m === null
       ? {}
       : {
@@ -1412,7 +1509,7 @@ export function withMergeBox(
           },
         }),
     conflicts: conflicted === undefined ? null : [...conflicted.conflicts],
-    merge_queue_required: g.blockers.some((b) => b.rule === "merge_queue"),
+    merge_queue_required: unmet.some((b) => b.rule === "merge_queue"),
     auto_merge:
       box.autoMerge === null
         ? null
@@ -1428,45 +1525,6 @@ export function withMergeBox(
       reasons,
     },
   };
-}
-
-/** A decision the viewer holds, as the review form reads it (lib/api.ts Decision). */
-export function decisionOf(d: Decisions.Read, who: People): Decision {
-  const v = d.viewer;
-  return {
-    id: d.id,
-    kind: d.kind,
-    state: d.state,
-    subject: { type: "pull_request", number: d.subject },
-    ...(v === null
-      ? {}
-      : {
-          viewer: {
-            approve: v.approve.allowed
-              ? { allowed: true, counts: v.approve.counts }
-              : { allowed: false },
-            feedback: { allowed: v.feedback.allowed },
-            delegate: v.delegate.allowed
-              ? {
-                  allowed: true,
-                  asker:
-                    v.delegate.asker === null ? null : who(v.delegate.asker),
-                  suggested: v.delegate.suggested.map(who),
-                }
-              : { allowed: false },
-          },
-        }),
-  };
-}
-
-/** The people a decision's viewer names (its asker and suggestions). */
-export function decisionIds(d: Decisions.Read): number[] {
-  const v = d.viewer;
-  if (v === null || !v.delegate.allowed) return [];
-  return [
-    ...(v.delegate.asker === null ? [] : [v.delegate.asker]),
-    ...v.delegate.suggested,
-  ];
 }
 
 /**
@@ -1506,7 +1564,7 @@ export function provenanceOf(
  * box's "Other branches changing these files" draws it: who pushed there last, and whom they act for.
  */
 export function overlapOf(
-  g: Overlap.Group,
+  g: Overlaps.Group,
   who: People,
   repo: string,
 ): PullOverlap {
@@ -1526,7 +1584,7 @@ export function overlapOf(
 }
 
 /** The account ids an overlap read names: each group's pusher and whom they act for. */
-export function overlapIds(o: Overlap.Groups): number[] {
+export function overlapIds(o: Overlaps.Groups): number[] {
   return o.groups.flatMap((g) => [
     ...(g.agentId === null ? [] : [g.agentId]),
     ...(g.ownerId === null ? [] : [g.ownerId]),

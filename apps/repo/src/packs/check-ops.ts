@@ -11,16 +11,15 @@
 //    row (pack_jobs.result). GET /packs/check/:id reads it.
 //
 // It writes nothing but its roots object, garbage a grace after the job's deadline (collect).
-import type { Job } from "@githost/engine/contract";
+import type { Job, PackJobReport } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { grantFor, storageKey } from "../git/git-fetch.ts";
+import { grantFor } from "../git/git-fetch.ts";
 import type * as Repo from "../repo/repo.ts";
 import { JOB_DEADLINE_MS, type SwapMessage } from "./jobs.ts";
 import type * as Packs from "./packs.ts";
-import * as JobsOps from "./jobs-ops.ts";
 import * as PacksSql from "./packs-sql.ts";
 import { objectsOf } from "./plan.ts";
 import * as ReclaimOps from "./reclaim-ops.ts";
@@ -91,12 +90,27 @@ async function start(
   const asked = PacksSql.selectJob(sql, message.jobId);
   if (asked?.kind !== "check" || asked.state !== "running") return;
   // The roots first, then the packs, so every root's objects are in a pack the check is given.
-  await ReclaimOps.copyRoots(context);
-  const now = Date.now();
+  const { done } = await ReclaimOps.copyRoots(
+    context,
+    ReclaimOps.ROOT_QUERIES,
+    { self: message.jobId },
+  );
+  if (!done) {
+    QueueSql.enqueue<PacksCheckMessage>(sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+    });
+    return;
+  }
   const started = context.storage.transactionSync(() => {
     const job = PacksSql.selectJob(sql, message.jobId);
     if (job?.kind !== "check" || job.state !== "running") return undefined;
-    const { count } = PacksSql.countJobRoots(sql);
+    // The roots object in force and the change since (reclaim-ops.ts syncRoots).
+    const roots = ReclaimOps.jobRoots(sql, context.entity.repoId);
+    if (roots === undefined) {
+      end(context, job.jobId, "no roots object to start from");
+      return undefined;
+    }
+    const { count } = roots;
     if (count > ReclaimOps.MAX_ROOTS) {
       end(
         context,
@@ -105,34 +119,22 @@ async function start(
       );
       return undefined;
     }
-    const rootsKey = `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.roots`;
-    PacksSql.insertGarbage(
-      sql,
-      rootsKey,
-      "a job's roots",
-      now + JOB_DEADLINE_MS,
-    );
     const packs = PacksSql.select(sql);
     // The roots a clone may reach are copied first (copyRoots): what they reach in a hidden pack
     // alone, the check says is set apart.
     const job2: Job = {
       kind: "check",
-      rootsKey,
-      visible: PacksSql.countJobRoots(sql).visible,
+      ...roots.job,
+      visible: roots.visible,
       hidden: packs.filter((p) => p.hidden).map((p) => p.key),
     };
-    return { job: job2, packs, count };
+    return { job: job2, packs };
   });
   if (started === undefined) return;
-  const { job, packs, count } = started;
+  const { job, packs } = started;
   try {
+    await ReclaimOps.noteRootsSent(context, message.jobId, job);
     const granted = await grantFor(context, "job", null, packs);
-    await context.ports.engine.putRoots(
-      granted,
-      job.rootsKey,
-      ReclaimOps.rootsBody(sql),
-      count * ReclaimOps.ROOT_LINE,
-    );
     const accepted = await context.ports.engine.startJob({
       ...granted,
       objects: objectsOf(packs),
@@ -177,8 +179,12 @@ function state(sql: SqlStorage, id: string): Packs.CheckState | undefined {
   if (job.state === "running" || job.state === "reported")
     return { id, running: true };
   if (job.state === "refused") return { id, error: job.lastError ?? "refused" };
-  // Checked when its report was recorded (jobs-routes parseReport), so a throw here is a bug.
-  const result = JobsOps.parseResult(JSON.parse(job.result ?? "null"));
+  // Checked when its report was recorded (jobs-routes parseReport), and answered as it was then: a
+  // job's row is never deleted, and an older check counted less (no `set_apart`, no `names`).
+  const result = JSON.parse(job.result ?? "null") as
+    | PackJobReport["result"]
+    | null;
+  if (result === null) return { id, error: "no answer kept" };
   if (!result.ok) return { id, error: result.error };
   return result.kind === "check"
     ? { id, ...result.value }

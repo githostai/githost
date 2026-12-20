@@ -50,6 +50,7 @@ const PORTED = new Set([
   "POST /sessions",
   "POST /sessions/oidc",
   "DELETE /sessions/current",
+  "GET /apps/:appId",
   "GET /tokens",
   "POST /tokens",
   "POST /tokens/full",
@@ -61,8 +62,6 @@ const PORTED = new Set([
   "POST /tokens/ending",
   "GET /tokens/:tokenId/agents",
   "POST /tokens/:tokenId/agents",
-  "GET /tokens/:tokenId/runners",
-  "POST /tokens/:tokenId/runners",
   "POST /tokens/replace",
   "DELETE /tokens/:tokenId",
   "POST /tokens/:tokenId/rotate",
@@ -113,8 +112,10 @@ const PORTED = new Set([
   "POST /goal/turn",
   "POST /goal/rest",
   "PUT /session/goal",
+  "GET /session/model",
   "PUT /session/model",
   "GET /session/runs-on",
+  "GET /session/ran",
   "PUT /session/role",
   "POST /session/wake",
   "POST /session/undo",
@@ -126,6 +127,7 @@ const PORTED = new Set([
   "POST /session/wake-check",
   "POST /session/mod",
   "POST /session/covered",
+  "POST /session/assign",
   "POST /session/heard",
   "PUT /session/listed",
   "POST /session/retell",
@@ -146,7 +148,9 @@ const PORTED = new Set([
   "POST /budget/fundable",
   "POST /budget/give",
   "POST /budget/land",
-  "POST /runners",
+  "POST /joins",
+  "GET /joins/:id",
+  "POST /service/join",
   "GET /runners",
   "GET /runners/:id",
   "PUT /runners/:id/capacity",
@@ -155,14 +159,13 @@ const PORTED = new Set([
   "DELETE /runners/:id/allowed/:accountId",
   "DELETE /runners/:id",
   "POST /runner/verify",
+  "POST /runner/leave",
   "POST /runner/container",
-  "PUT /claude-key",
-  "GET /claude-key",
-  "DELETE /claude-key",
   "POST /claude-login",
   "PUT /claude-login",
   "POST /claude-login/lease",
   "DELETE /claude-login/lease",
+  "GET /claude",
   "POST /claude/spend",
   "POST /runners/pick",
   "POST /connector/codes",
@@ -261,6 +264,7 @@ const agentsSession = async (): Promise<void> => {
         renews: null,
         resumes: null,
         metered: false,
+        place: "computer",
       },
       Date.now(),
     );
@@ -335,7 +339,7 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
   },
   "an agent's person owner reads its spend by goal": async () => {
     await agentsSession();
-    // Its own 100 with no goal; 625 on mona/notes#7; 200 on an issue file.
+    // Its own 100 with no goal; 625 on mona/notes#7; 200 on mona/notes#8.
     const reported = async (
       goal: Session.Goal | null,
       t: Session.Turn,
@@ -368,7 +372,7 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
       turn("a1", { input: 1, output: 31, cacheRead: 5 }),
     );
     await reported(
-      { repo: "mona/notes", path: "issues/plan.md" },
+      { repo: "mona/notes", number: 8 },
       turn("a2", { input: 0, output: 10, cacheRead: 0 }),
     );
   },

@@ -10,45 +10,83 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Said from "./said.ts";
 import * as SaidNowOps from "./said-now-ops.ts";
 import * as SaidOps from "./said-ops.ts";
+import * as SaidRestoreOps from "./said-restore-ops.ts";
 import { SAID_ROUTES } from "./said-routes.ts";
 import * as SaidSql from "./said-sql.ts";
 
 const DEFAULT_LIMIT = 30;
 
+function parseIssue(value: unknown, name: string): Said.Issue | null {
+  if (value === null || value === undefined) return null;
+  const issue = Parse.record(value);
+  return { number: Parse.id(issue["number"], name + ".number") };
+}
+
+/** The status's own issue, in another repository. */
+function parseFirst(value: unknown): Said.Def["first"] {
+  const issue = parseIssue(value, "first");
+  if (issue === null) return null;
+  const { repoId, repo } = Parse.record(value);
+  return {
+    repoId: Parse.id(repoId, "first.repoId"),
+    repo: Parse.str(repo, "first.repo"),
+    ...issue,
+  };
+}
+
 function parseDef(body: unknown): Said.Def {
   const b = Parse.record(body);
-  const issue = Parse.record(b["issue"]);
+  const issue = parseIssue(b["issue"], "issue");
+  const first = parseFirst(b["first"]);
+  if (issue === null && first === null)
+    Parse.contract("issue, or first: what it names");
   return {
     homeId: Parse.id(b["homeId"], "homeId"),
     statusId: Parse.id(b["statusId"], "statusId"),
     at: Parse.id(b["at"], "at"),
     text: Parse.str(b["text"], "text"),
-    issue:
-      issue["path"] === undefined
-        ? { number: Parse.id(issue["number"], "issue.number") }
-        : { path: Parse.str(issue["path"], "issue.path") },
+    issue,
+    first,
   };
 }
 
 function parseOf(url: URL): Said.Of {
   const q = url.searchParams;
   const number = q.get("number");
-  const path = q.get("path");
   const agentId = q.get("agentId");
   const newest = q.get("newest") === "true";
-  const issue = number !== null || path !== null;
-  if ([issue, agentId !== null, newest].filter(Boolean).length > 1)
-    Parse.contract("one of an issue (number, path), agentId and newest");
+  if ([number !== null, agentId !== null, newest].filter(Boolean).length > 1)
+    Parse.contract("one of number, agentId and newest");
   if (number !== null)
-    return {
-      kind: "issue",
-      number: Parse.id(Number(number), "number"),
-      ...(path === null ? {} : { path }),
-    };
-  if (path !== null) return { kind: "issue", path };
+    return { kind: "issue", number: Parse.id(Number(number), "number") };
   if (agentId !== null)
     return { kind: "agent", agentId: Parse.id(Number(agentId), "agentId") };
   return newest ? { kind: "newest" } : { kind: "all" };
+}
+
+function parseRestoredNames(body: unknown): Said.RestoredNames {
+  const { seqs, repositories } = Parse.record(body);
+  if (
+    !Array.isArray(seqs) ||
+    !Array.isArray(repositories) ||
+    seqs.length > Said.MAX_RESTORED ||
+    repositories.length > Said.MAX_RESTORED
+  )
+    return Parse.contract(
+      "seqs and repositories: at most " +
+        String(Said.MAX_RESTORED) +
+        " of each",
+    );
+  return {
+    seqs: seqs.map((seq: unknown) => Parse.id(seq, "seqs")),
+    repositories: repositories.map((r: unknown) => {
+      const { was, is } = Parse.record(r);
+      return {
+        was: Parse.id(was, "repositories.was"),
+        is: Parse.id(is, "repositories.is"),
+      };
+    }),
+  };
 }
 
 const refOf = (params: Readonly<Record<string, string>>): Said.Ref => ({
@@ -56,19 +94,13 @@ const refOf = (params: Readonly<Record<string, string>>): Said.Ref => ({
   statusId: Parse.numberParam(params, "statusId"),
 });
 
-function parseIssues(url: URL): {
-  readonly numbers: readonly number[];
-  readonly paths: readonly string[];
-} {
-  const q = url.searchParams;
-  const numbers = q.getAll("number").map((n) => Parse.id(Number(n), "number"));
-  const paths = q.getAll("path");
-  const n = numbers.length + paths.length;
-  if (n < 1 || n > Said.MAX_ISSUES)
-    Parse.contract(
-      "number and path: from 1 to " + String(Said.MAX_ISSUES) + " in all",
-    );
-  return { numbers, paths };
+function parseNumbers(url: URL): readonly number[] {
+  const numbers = url.searchParams
+    .getAll("number")
+    .map((n) => Parse.id(Number(n), "number"));
+  if (numbers.length < 1 || numbers.length > Said.MAX_ISSUES)
+    Parse.contract("number: from 1 to " + String(Said.MAX_ISSUES));
+  return numbers;
 }
 
 async function routeSaid(
@@ -85,6 +117,13 @@ async function routeSaid(
   const now = Date.now();
   switch (route.method) {
     case "POST": {
+      if (route.path === "/statuses/names")
+        return json(
+          SaidRestoreOps.name(
+            access.context,
+            parseRestoredNames(await readBody(request)),
+          ),
+        );
       const def = parseDef(await readBody(request));
       return json(
         await SaidOps.keep(access, await can(access, "issues:write"), def),
@@ -95,11 +134,9 @@ async function routeSaid(
       if (route.path === "/agents/now")
         return json(await SaidNowOps.now(access, now));
       if (route.path === "/statuses/issues") {
-        const { numbers, paths } = parseIssues(url);
+        const numbers = parseNumbers(url);
         await allows(access, "issues:read");
-        // An issue file is a file: its title takes what reading it does.
-        if (paths.length > 0) await allows(access, "contents:read");
-        return json({ issues: SaidOps.issues(access, numbers, paths) });
+        return json({ issues: SaidOps.issues(access, numbers) });
       }
       if (params["statusId"] !== undefined)
         return json(await SaidOps.get(access, refOf(params)));
@@ -117,12 +154,18 @@ async function routeSaid(
       // The agent's home, which judged the removal and empties its own after this.
       if (opened?.iss === "repo") {
         const q = url.searchParams;
-        SaidSql.remove(
-          access.context.sql,
-          ref,
-          Parse.id(Number(q.get("agentId")), "agentId"),
-          { by: Parse.id(Number(q.get("by")), "by"), at: now },
-        );
+        const agentId = Parse.id(Number(q.get("agentId")), "agentId");
+        const at = Parse.id(Number(q.get("saidAt")), "saidAt");
+        const removed = { by: Parse.id(Number(q.get("by")), "by"), at: now };
+        const { sql, storage } = access.context;
+        storage.transactionSync(() => {
+          SaidSql.remove(sql, ref, agentId, removed);
+          SaidSql.removeRestored(
+            sql,
+            { homeId: ref.homeId, agentId, at },
+            removed,
+          );
+        });
       } else await SaidOps.remove(access, ref, now);
       return noContent();
     }

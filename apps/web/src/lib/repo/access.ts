@@ -10,7 +10,7 @@
 // 1 to 2 (the directory's id for a login, or the Tenant's for a team's slug, then the Tenant).
 
 import * as Tenant from "@githost/repo/tenant";
-import { isAgentId, namedByIds } from "@githost/directory/read";
+import { agentsByLogins, isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Collaborator, Permission, RepoTeam } from "../access";
 import { accountIdOf } from "../account/org-settings";
@@ -55,10 +55,13 @@ export interface AccessInvite {
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
 export interface AccessView {
   readonly collaborators: Collaborator[];
-  /** Agents of this page that would act with their maker's role here, but are shut out. */
+  /** Agents given all of the owner's repositories, but shut out of this one. */
   readonly shutOut: readonly {
     readonly login: string;
-    readonly maker: string;
+    readonly maker: {
+      readonly login: string;
+      readonly type: "User" | "Bot";
+    };
   }[];
   /** The Tenant's cursor the next page of direct grants starts after; null on the last. */
   readonly next: string | null;
@@ -69,7 +72,7 @@ export interface AccessView {
   /** The org's teams not granted it yet, for the add menu; null when the owner isn't an org. */
   readonly orgTeams: { slug: string; name: string }[] | null;
   readonly orgTeamsMore: boolean;
-  /** The viewer owns the org: only its owners grant its teams, as on main. */
+  /** The viewer owns the org: only its owners grant its teams. */
   readonly orgOwner: boolean;
   readonly hidden: boolean;
 }
@@ -131,7 +134,7 @@ export async function accessView(
   const [people, invitations, repoTeams, orgTeams, which] = read;
   const invites = invitations?.invitations ?? [];
   const direct = people.people.filter((p) =>
-    p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+    p.sources.some((x) => x.kind === "direct"),
   );
   s.budget.spend("directory names by id");
   const n = await namedByIds(await s.directory(), [
@@ -139,7 +142,7 @@ export async function accessView(
       ...direct.flatMap((p) => [
         p.accountId,
         ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
-        ...p.sources.flatMap((x) => (x.maker === undefined ? [] : [x.maker])),
+        ...(p.maker === undefined ? [] : [p.maker]),
       ]),
       ...people.shutOut.flatMap((a) => [a.accountId, a.maker]),
       ...invites.flatMap((i) => [i.inviteeId, i.invitedBy]),
@@ -155,27 +158,22 @@ export async function accessView(
     const a = n.agents.get(id);
     return a === undefined ? undefined : { login: a.login, type: "Bot" };
   };
-  // One an agent made away from here is kept a while after it retires: never shown.
+  // A retired agent reaches nothing again, and its rows here go in pages: never shown.
   const retired = (id: number): boolean =>
     n.agents.get(id)?.retiredAt !== undefined;
   const granted = new Set((repoTeams?.teams ?? []).map((t) => t.slug));
   return {
     collaborators: direct.flatMap((p): Collaborator[] => {
       const who = named(p.accountId);
-      const source =
-        p.sources.find((x) => x.kind === "direct") ??
-        p.sources.find((x) => x.kind === "maker");
-      const maker = source?.maker;
-      return who === undefined || (maker !== undefined && retired(p.accountId))
+      const source = p.sources.find((x) => x.kind === "direct");
+      const maker = p.maker === undefined ? undefined : named(p.maker);
+      return who === undefined || retired(p.accountId)
         ? []
         : [
             {
               login: who.login,
               type: who.type,
-              maker:
-                maker === undefined
-                  ? null
-                  : (named(maker)?.login ?? `account ${String(maker)}`),
+              maker: maker ?? null,
               // The direct grant's own role, which the row changes; the highest is People's.
               permission: PERMISSION[source?.role ?? p.role ?? "read"],
               refPatterns: p.refs === null ? null : [...p.refs],
@@ -204,7 +202,10 @@ export async function accessView(
         : [
             {
               login: who.login,
-              maker: named(a.maker)?.login ?? `account ${String(a.maker)}`,
+              maker: named(a.maker) ?? {
+                login: `account ${String(a.maker)}`,
+                type: isAgentId(a.maker) ? "Bot" : "User",
+              },
             },
           ];
     }),
@@ -248,10 +249,33 @@ export async function accessView(
   };
 }
 
+/** The agent `login`, to be given access. Whether its grant allows the role is the Tenant's to say. */
+async function agentToAdd(s: Services, login: string): Promise<number> {
+  const dir = await s.directory();
+  s.budget.spend("directory account by login");
+  const agent = (await agentsByLogins(dir, [login])).get(login.toLowerCase());
+  if (agent === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `there's no user or agent ${login}`,
+    });
+  return agent.id;
+}
+
+/** A direct grant as a form showed it. */
+export interface GrantSeen {
+  readonly role: Permission;
+  readonly refs: readonly string[] | null;
+  readonly paths: readonly string[] | null;
+}
+
 /**
  * Gives `login` the role `permission` (writes limited to `limits`' refs and paths, null: every
  * one). The grant is replaced whole, so a limit left out is lifted. An agent, or anyone already
- * holding a direct grant (`change`), is granted at once; a person is invited, with the limits.
+ * holding a direct grant (`change`), is granted at once; a person is invited, with the limits. `was`
+ * is the grant the form showed, null for none: what it left alone stays as stored, and the Tenant
+ * refuses (409) what someone else changed meanwhile.
  */
 export async function grantAccess(
   s: Services,
@@ -263,8 +287,11 @@ export async function grantAccess(
     readonly paths: readonly string[] | null;
   },
   change: boolean,
+  was: GrantSeen | null,
 ): Promise<"granted" | "invited"> {
-  const id = await accountIdOf(s, login);
+  const id = login.includes("/")
+    ? await agentToAdd(s, login)
+    : await accountIdOf(s, login);
   const role = ROLE[permission];
   return onTenant(s, async (t) => {
     if (change || isAgentId(id)) {
@@ -272,6 +299,7 @@ export async function grantAccess(
       await Tenant.putAccess(t, tenantOf(r), r.repoId, id, {
         role,
         ...limits,
+        was: was === null ? null : { ...was, role: ROLE[was.role] },
       });
       return "granted";
     }

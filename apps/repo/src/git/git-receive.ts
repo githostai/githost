@@ -1,10 +1,10 @@
-// A push's two halves in the repository's RepoDomain (system-design.md's Push): RepoService calls
+// A push's two halves in the repository's RepoDomain: RepoService calls
 // start before the engine sees a byte, and commit with what the engine answered. No byte of the
 // pack passes through here.
 //
 // - start: authorize the write and each ref (can(): the role, ref scopes, protection's lock and
-//   deletions, the merge queue's refs), reserve the bytes at the Tenant, open the receive (its row
-//   and its expiry, in one transaction), and grant the engine the push. ≤ 2 subrequests: the
+//   deletions, the merge queue's refs), reserve the bytes at the Tenant, open the receive (its row,
+//   and a page of expired ones swept: receives-ops.ts), and grant the engine the push. ≤ 2 subrequests: the
 //   Tenant's role (once, however many refs) and the reservation.
 // - commit: in one transactionSync, with no call: the receive taken (gone or past `exp`: the
 //   client is told to push again), the engine's answer checked (packs it relied on still live, or
@@ -23,6 +23,7 @@
 //
 // Interleaving: start awaits the Tenant twice. Requests run meanwhile; nothing here is read across
 // those awaits except the live packs and HEAD, read after the last one.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type {
@@ -33,15 +34,16 @@ import type {
 import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
-import * as OverlapOps from "../overlap/overlap-ops.ts";
-import * as Queue from "@githost/lib/queue";
+import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -55,7 +57,6 @@ import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "../refs/refs.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PushHooksJudge from "../pushhooks/pushhooks-judge.ts";
-import * as PushHooksLanding from "../pushhooks/pushhooks-landing.ts";
 import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
@@ -65,6 +66,8 @@ import { isRefName, ZERO_OID } from "../refs/refs.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
+import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
+import { TOKEN_TYPE_NAME } from "../secret-scanning/secret-scanning.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
@@ -88,7 +91,7 @@ import {
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
-/** An import's refs/for refs: an import brings history, and opens no pull request (G-89). */
+/** An import's refs/for refs: an import brings history, and opens no pull request. */
 const REVIEWS_NOT_YET =
   "refs/for/* reviews aren't served by this host yet; push a branch and open a pull request";
 
@@ -131,7 +134,7 @@ const MAX_PUSH_BYTES = 100 * 1024 * 1024;
  * Reserved for a push whose client sent its body chunked (git does past http.postBuffer, 1 MiB):
  * its size is unknown until stored, and the settle charges what it stored. The reservation is a
  * guard on the quota, not the charge, so it needn't be the cap: reserving the cap refused small
- * pushes near the quota and let few pushes run at once (rev-git).
+ * pushes near the quota and let few pushes run at once.
  */
 const UNDECLARED_PUSH_BYTES = 16 * 1024 * 1024;
 /**
@@ -264,26 +267,89 @@ async function leakedSent(
     : await Leaked.send(access, o.tokens, "a push");
 }
 
-/** A ref's status when its push holds a githost credential. */
-const TOKENS_FOUND = "secret scanning: holds a githost credential";
+/** A ref's status when push protection declines its push: GitHub's words, for a githost token. */
+const PUSH_DECLINED = "push declined due to repository rule violations";
 
 /**
- * What to tell someone whose push holds githost credentials: each commit and file it's in, never whose it
- * is or whether it's live (rev-auth: the refusal is by form alone, so a push is no oracle for a live token).
+ * The head of a refusal by push protection, as GitHub's says it (GH013), so a tool or an agent that reads
+ * GitHub's reads this. `ref` is the push's first.
+ */
+function gh013(ref: string): string[] {
+  return [
+    `error: GH013: Repository rule violations found for ${ref}.`,
+    "",
+    "- GITHOST PUSH PROTECTION",
+    "  —————————————————————————————————————————",
+    "    Resolve the following violations before pushing again",
+    "",
+    "    - Push cannot contain secrets",
+    "",
+  ];
+}
+
+/** A location as GitHub's push protection lists one: the commit (9 characters), and `path:line` when in a file. */
+function tokenLocation(f: TokensFound): string[] {
+  const at =
+    f.commit === undefined
+      ? `- object: ${f.object.slice(0, 9)}`
+      : `- commit: ${f.commit.slice(0, 9)}`;
+  return f.path === undefined
+    ? [at]
+    : [
+        at,
+        `  path: ${f.path}${f.line === undefined ? "" : ":" + String(f.line)}`,
+      ];
+}
+
+/**
+ * What to tell someone whose push holds githost credentials, in GitHub's shape: a block for each, its locations,
+ * and the URL where its pusher may allow it (`unblock`, its placeholder's page; null when there's none to give).
+ * Never whose it is or whether it's live (the refusal is by form alone, so a push is no oracle for a
+ * live token).
  */
 function tokensWords(
-  found: readonly TokensFound[],
+  ref: string,
+  found: readonly {
+    readonly token: TokensFound;
+    readonly unblock: string | null;
+  }[],
   more: boolean,
   sent: boolean,
 ): string[] {
   return [
-    `githost: secret scanning refused this push: it holds ${found.length === 1 && !more ? "a githost credential" : "githost credentials"}, and none of it was kept.`,
-    ...Leaked.places(found).map((w) => "githost:   " + w),
-    ...(more ? ["githost:   and more beyond these"] : []),
-    sent
-      ? "githost: if it's live, it's being revoked. Remove it from those commits (rewrite them), then push again."
-      : "githost: it couldn't be sent to be revoked just now. Push again so it is, then remove it from those commits (rewrite them) and push again.",
+    ...gh013(ref),
+    ...found.flatMap(({ token, unblock }) => [
+      `      —— ${TOKEN_TYPE_NAME} ——————————————————————`,
+      "       locations:",
+      ...tokenLocation(token).map((w) => "         " + w),
+      "",
+      ...(unblock === null
+        ? ["       (?) To push, remove secret from commit(s)."]
+        : [
+            "       (?) To push, remove secret from commit(s) or follow this URL to allow the secret.",
+            "       " + unblock,
+          ]),
+      "",
+    ]),
+    ...(more ? ["      And more beyond these: none of it was kept.", ""] : []),
+    ...(sent
+      ? Leaked.WHAT_ENDS.map((w) => "      " + w)
+      : [
+          "      It couldn't be sent to be revoked just now: push again so it is.",
+        ]),
   ];
+}
+
+/** Why a push whose tokens were let through is refused when their revocation couldn't be queued. */
+const TOKENS_UNSENT =
+  "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
+
+/** A placeholder's id, as GitHub's: 27 random base62 characters. */
+function placeholderId(): string {
+  const alphabet =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const bytes = crypto.getRandomValues(new Uint8Array(27));
+  return Array.from(bytes, (b) => alphabet[b % 62]).join("");
 }
 
 /** What opening a receive answers: as git's push is told, but a plan's refusal as the Tenant gave it. */
@@ -298,10 +364,15 @@ type ReceiveOpened =
 /**
  * A receive's start, its caller's claim already checked: git's push (startReceive), or a ref pointed
  * at an object stored already (objects-ops.ts), which is a push of an empty pack.
+ * `hold` keeps it until its commit: in a row, for a push whose commit is another request, and whose
+ * pack somebody has to clear if that never comes.
  */
 async function openReceive(
   access: Repo.ContextAccess,
   req: ReceiveStart,
+  hold: (receive: PacksSql.Receive) => void = (receive) => {
+    PacksSql.insertReceive(access.context.sql, receive);
+  },
 ): Promise<ReceiveOpened> {
   const once = roleOnce(access);
   let paths;
@@ -386,6 +457,7 @@ async function openReceive(
     bytes: reserved,
     use: "push",
     deletes,
+    counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
 
@@ -395,49 +467,30 @@ async function openReceive(
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
-  // An older RepoService's staged push (git.ts ReceiveStart.staged): its upload made here, as then,
-  // and owned by the receive from the transaction that records both.
-  const upload =
-    req.staged && !deletes
-      ? await context.env.packs.createMultipartUpload(`packs/${key}`)
-      : undefined;
-  const recorded = (): PacksSql.Val[] =>
-    context.storage.transactionSync(() => {
-      // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
-      // pack a clone is given, so no push makes a ref reach into a hidden one.
-      const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
-      PacksSql.insertReceive(context.sql, {
-        id,
-        packKey: key,
-        reservation: held.reservationId,
-        exp,
-        sealHash: access.sealHash ?? null,
-        startedAt: now,
-        reserved,
-        listed: listed.map((p) => p.key),
-        uploadId: upload?.uploadId ?? null,
-      });
-      QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-        context.sql,
-        { type: "packs/receive-expire", id },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-      );
-      return listed;
+  const packs = context.storage.transactionSync((): PacksSql.Val[] => {
+    // Not the hidden packs: what a push builds on is then always in a
+    // pack a clone is given, so no push makes a ref reach into a hidden one.
+    const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
+    hold({
+      id,
+      packKey: key,
+      reservation: held.reservationId,
+      exp,
+      sealHash: access.sealHash ?? null,
+      startedAt: now,
+      reserved,
+      listed: listed.map((p) => p.key),
+      uploadId: null,
     });
-  let packs: PacksSql.Val[];
-  try {
-    packs = recorded();
-  } catch (error) {
-    // Never owned: ended here.
-    await upload?.abort().catch(() => undefined);
-    throw error;
-  }
+    ReceivesOps.sweepReceives(context.sql, now);
+    return listed;
+  });
   const keys = packs.map((p) => p.key);
   const live = new Set(keys);
   const scope: GrantScope = {
     read: readPrefixes(keys, prefix),
     keys,
-    forget: PacksSql.selectForget(context.sql).filter((k) => !live.has(k)),
+    forget: PacksSql.selectForgetNow(context.sql, live, Date.now()),
   };
   const grant = await mintPacksGrant(context.env.SERVICE_KEYS, {
     purpose: "push",
@@ -470,7 +523,6 @@ async function openReceive(
     started: {
       id,
       notice: held.notice,
-      uploadId: upload?.uploadId ?? null,
       engine: {
         grant,
         scope,
@@ -481,6 +533,19 @@ async function openReceive(
         head: headOid === undefined ? null : { ref: headRef, oid: headOid },
         hooks: PushHooksJudge.specOf(hooks.registration),
         pathGrant: engineScopes(paths.scopes),
+        // Push protection for githost's own tokens: those this pusher took a bypass for don't refuse it, and with
+        // the repository's push protection off none does (they're still revoked).
+        tokens: {
+          allow:
+            subject.accountId === null
+              ? []
+              : SecretScanningSql.allowedFor(
+                  context.sql,
+                  subject.accountId,
+                  now,
+                ),
+          report: !repo.settings.secretScanningPushProtection,
+        },
       },
       refused,
       bypass,
@@ -494,7 +559,7 @@ async function openReceive(
 }
 
 /**
- * A push's pack outgrew what RepoService holds (push-via-r2.md): its upload, made now, and owned by
+ * A push's pack outgrew what RepoService holds: its upload, made now, and owned by
  * the receive from the transaction that records it, so the receive's expiry aborts it. Asked only
  * once RepoService has read past MAX_DIRECT, whatever git declared (at githost.ai's edge, a push
  * comes with no length). 410 when the receive has ended, its upload aborted then. One R2 call.
@@ -553,15 +618,17 @@ async function commitReceive(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    counted: ReplicationOps.streams(repo),
   });
   if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
   const report = applyReceive(access, req, sent);
-  PacksActor.enqueueSettleOf(
-    context.sql,
-    "receive-more:" + req.id,
-    more.reservationId,
-    0,
-  );
+  if (more.reservationId !== "")
+    PacksActor.enqueueSettleOf(
+      context.sql,
+      "receive-more:" + req.id,
+      more.reservationId,
+      0,
+    );
   return report;
 }
 
@@ -576,13 +643,16 @@ function applyReceive(
   /** Whether the githost tokens it held went to be ended (leakedSent). */
   sent: boolean,
   overLimit?: string,
+  /** The receive, from a caller that held it itself and stored no pack for it (openReceive's `hold`). */
+  held?: PacksSql.Receive,
 ): Report {
   const { context } = access;
   const { sql } = context;
   const subject = subjectOf(access);
   /** The receive's pack key, once it's taken. */
   let stagedKey: string | undefined;
-  return context.storage.transactionSync((): Report => {
+  // What it sets off waits in one row (queue-sql.ts together).
+  return QueueSql.together(context.storage, (): Report => {
     const report = applyIn();
     // A pack written to R2 before the engine saw it is there whatever the engine answered: garbage
     // unless this commit listed it, in this same transaction, so no refusal, duplicate or early end
@@ -600,7 +670,7 @@ function applyReceive(
     // The engine retired the grant's forget keys before it checked anything, whatever it answered.
     if (req.outcome.kind === "received")
       PacksSql.dropForgotten(sql, req.outcome.forgotten);
-    const receive = PacksSql.takeReceive(sql, req.id);
+    const receive = held ?? PacksSql.takeReceive(sql, req.id);
     // Gone: the expiry ran first, and released it.
     if (receive === undefined)
       return refusedAll(
@@ -617,7 +687,9 @@ function applyReceive(
       refusals: readonly RefReport[] = [],
       messages: readonly string[] = [],
     ): Report => {
-      PacksActor.expireReceive(context, receive, reason, now);
+      // Held by its caller: no pack was stored, so there's none to clear.
+      if (held !== undefined) PacksActor.enqueueSettle(context, held, 0);
+      else PacksActor.expireReceive(context, receive, reason, now);
       const report = refusedAll(
         req.commands,
         [...req.refused, ...refusals],
@@ -638,14 +710,66 @@ function applyReceive(
     if (o.kind === "stalled") return end("push stalled", "stalled", o.error);
     if (o.kind === "too-large")
       return end("engine class too small", PUSH_AGAIN, o.error);
-    // Secret scanning: a githost credential refused the whole push, nothing kept; its holders' Accounts end it.
-    if (o.tokens.length > 0)
+    // Push protection: a githost credential refused the whole push, nothing kept; its holders' Accounts end it.
+    // Each gets a placeholder its pusher may take a bypass for (GitHub's unblock URL), but only once its
+    // revocation is queued, and not when there were more than could be named: no bypass lets those through.
+    if (o.tokens.length > 0 && o.error !== null) {
+      const pusher = sent && !o.tokensMore ? subject.accountId : null;
+      const origin = context.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
+      const placed = o.tokens.map((token) => ({
+        token,
+        placeholder: pusher === null ? null : placeholderId(),
+      }));
+      if (pusher !== null) {
+        SecretScanningSql.prune(sql, now);
+        SecretScanningSql.insertPlaceholders(
+          sql,
+          placed.flatMap(({ token, placeholder }) =>
+            placeholder === null
+              ? []
+              : [
+                  {
+                    placeholder,
+                    hash: token.hash,
+                    pusher,
+                    commit: token.commit ?? null,
+                    path: token.path ?? null,
+                    line: token.line ?? null,
+                  },
+                ],
+          ),
+          now,
+        );
+      }
       return end(
         "githost credentials found",
-        TOKENS_FOUND,
+        PUSH_DECLINED,
         "ok",
         [],
-        tokensWords(o.tokens, o.tokensMore, sent),
+        tokensWords(
+          req.commands[0]?.ref ?? "this push",
+          placed.map(({ token, placeholder }) => ({
+            token,
+            unblock:
+              placeholder === null
+                ? null
+                : req.repoPath === null
+                  ? `${origin}/api/v3 (POST /repos/{owner}/{repo}/secret-scanning/push-protection-bypasses, placeholder_id ${placeholder})`
+                  : `${origin}/${req.repoPath}/security/secret-scanning/unblock-secret/${placeholder}`,
+          })),
+          o.tokensMore,
+          sent,
+        ),
+      );
+    }
+    // Tokens the engine let through (a bypass, or push protection off) land only with their revocation queued.
+    if (o.tokens.length > 0 && !sent)
+      return end(
+        "githost credentials not sent to be revoked",
+        PUSH_AGAIN,
+        "ok",
+        [],
+        [TOKENS_UNSENT],
       );
     if (o.error !== null)
       return end("unpack failed", "unpacker error", o.error);
@@ -654,7 +778,7 @@ function applyReceive(
       return end("storage limit", STORAGE_LIMIT, overLimit);
     // A pack a rewrite replaced: the rewrite dropped what was unreachable at its roots, and the
     // engine may have found this push's tip or a reference only there. Refused as stale, as the
-    // gateway does (reclaim_gone; rev-engine's E3): its copy lists it `merged`, which mustn't count.
+    // gateway does (reclaim_gone): its copy lists it `merged`, which mustn't count.
     const rewritten = PacksSql.selectRewritten(sql);
     if (o.used.some((k) => rewritten.has(k)))
       return end(
@@ -764,6 +888,7 @@ function applyReceive(
           ...(bypass.has(c.ref) ? { reason: "bypass" as const } : {}),
           skipped: skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
           changed: changed.get(c.ref) ?? null,
+          workflows: facts.tips.get(c.new)?.workflows,
         });
     }
     if (
@@ -795,6 +920,8 @@ function applyReceive(
       act: req.act,
       reason: "push",
       session,
+      factsWithEvent: true,
+      pushedBytes: o.stored && PacksActor.countsPushed(receive) ? o.bytes : 0,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -838,11 +965,6 @@ function applyReceive(
         (u) => u.name === hooked.registration?.ref,
       );
       if (registered !== undefined) {
-        const note = PushHooksLanding.landingNote(
-          hooked.registration?.registration ?? null,
-          write.act,
-        );
-        if (note !== null) hookLines.push(note);
         PushHooksOps.registerIfApplied(
           sql,
           hooked,
@@ -907,34 +1029,49 @@ function applyReceive(
       "refs/heads/" + context.entity.defaultBranch,
     );
     const act = ActsSql.put(sql, write.act);
-    for (const u of applied)
-      if (!fanout.quiet.has(u.name))
-        RecordEvent.event(
-          context,
-          {
-            type: "refs.pushed",
-            actor,
-            subject: { kind: "ref", id: u.name },
-            payload: {
-              ref: u.name,
-              old: u.old,
-              new: u.new,
-              forced: u.forced ?? null,
-              // Why it moved, as the ref log says it (the feed reads it).
-              reason: write.reason,
-              session,
-              // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
-              // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
-              kind: Acts.kindOf(write.act),
-              chain: [...write.act.chain],
-              ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
-              ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
-              ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
-            },
+    const loud = applied.filter((u) => !fanout.quiet.has(u.name));
+    // The repository's facts go with the first event, on its row, rather than as a row of their own.
+    if (loud.length === 0 && applied.length > 0)
+      ReplicationOps.recordFacts(context, now);
+    for (const [i, u] of loud.entries())
+      RecordEvent.event(
+        context,
+        {
+          type: "refs.pushed",
+          actor,
+          subject: { kind: "ref", id: u.name },
+          payload: {
+            ref: u.name,
+            old: u.old,
+            new: u.new,
+            forced: u.forced ?? null,
+            // Why it moved, as the ref log says it (the feed reads it).
+            reason: write.reason,
+            session,
+            // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
+            // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).
+            kind: Acts.kindOf(write.act),
+            chain: [...write.act.chain],
+            ...(o.sessions.length === 0 ? {} : { sessions: [...o.sessions] }),
+            ...(o.sessionsTruncated ? { sessionsTruncated: true } : {}),
+            ...(fanout.runless.has(u.name) ? { workflowsSkipped: true } : {}),
+            ...(u.workflows === false ? { workflows: false } : {}),
+            ...(keepsWorkflows(u) ? { workflowsKept: true } : {}),
           },
-          now,
-          { act },
-        );
+        },
+        now,
+        {
+          act,
+          facts: i === 0,
+          // The default branch's are against its old tip alone (overlap.rs wants); any other's leave
+          // out what the default branch has too.
+          ...(u.name === HEADS + context.entity.defaultBranch &&
+          u.old !== ZERO_OID &&
+          u.changed?.truncated === false
+            ? { changed: u.changed.paths }
+            : {}),
+        },
+      );
     if (applied.some((u) => fanout.quiet.has(u.name) && RefsSql.keeps(u)))
       ReplicationOps.recordTagsReplaced(context, context.entity, now);
     // Pulls' provenance: the open pulls a pushed branch heads keep the push's session option and
@@ -985,7 +1122,7 @@ function applyReceive(
         },
         // The packs listed when the receive opened (main's state.packs): a pack listed since may
         // share objects with this one. Not `used`, the few the check relied on, which counted
-        // every push to a repository of two packs or more as duplicated (rev-engine's E5).
+        // every push to a repository of two packs or more as duplicated.
         {
           kind: "counted",
           duplicates: o.duplicates,
@@ -995,14 +1132,20 @@ function applyReceive(
       );
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive, o.bytes);
+      // Counted with the refs it moved (write.pushedBytes); a push that only opened a pull request
+      // moved none.
+      if (applied.length === 0 && PacksActor.countsPushed(receive)) {
+        RepoSql.addPushedBytes(sql, o.bytes);
+        ReplicationOps.recordFacts(context, now);
+      }
     } else {
       if (o.stored)
         PacksSql.insertGarbage(sql, receive.packKey, "no ref applied", now);
       PacksActor.enqueueSettle(context, receive, 0);
     }
-    // Other work on the paths this push changed, its branches' and its pull requests', for the
-    // pusher now (local SQL, ≤ 5 lines).
-    const told = OverlapOps.pushLines(
+    // The other open work on the files its branches and proposals change, for the pusher now
+    // (overlaps, §5): one page of rows, local SQL, nothing written, ≤ 5 lines.
+    const told = OverlapsOps.pushLines(
       context,
       [...applied, ...proposed.heads],
       actor,
@@ -1016,7 +1159,7 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
-    const links = [...keptLinks(applied, now), ...proposed.links];
+    const links = [...keptLinks(sql, applied, now), ...proposed.links];
     return {
       unpack: "ok",
       refs: [
@@ -1050,17 +1193,35 @@ function applyReceive(
   }
 }
 
+/** Whether the update is known to leave every workflow file as it was: all its paths are listed, and none is one. */
+const keepsWorkflows = (u: Refs.Command): boolean =>
+  u.changed !== undefined &&
+  u.changed !== null &&
+  !u.changed.truncated &&
+  !u.changed.paths.some((p) => p.startsWith(".github/workflows/"));
+
 /**
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
  * done it to remove a secret: until when githost keeps them, that anyone who reads the repository can
  * still get them meanwhile, where they're listed, and, if they held a secret, to change it first
- * and then remove them for good (rev-auth's line). Two lines however many refs. Pure.
+ * and then remove them for good. Two lines however many refs, and none for a tip that
+ * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
+  sql: SqlStorage,
   applied: readonly Refs.Command[],
   now: number,
 ): { text: string; path: string; root?: true }[] {
-  const [first, ...more] = applied.filter(RefsSql.keeps);
+  const kept = applied.filter(RefsSql.keeps);
+  if (kept.length === 0) return [];
+  const tips = JSON.stringify([...new Set(kept.map((c) => c.old))]);
+  const shown = new Set([
+    ...RefsSql.selectRefsAt(sql, tips)
+      .filter((r) => /^refs\/(heads|tags)\//.test(r.name))
+      .map((r) => r.oid),
+    ...PullsSql.selectMergedHeads(sql, tips),
+  ]);
+  const [first, ...more] = kept.filter((c) => !shown.has(c.old));
   if (first === undefined) return [];
   const until = new Date(now + RESTORE_WINDOW_MS).toLocaleDateString("en-US", {
     day: "numeric",
@@ -1075,7 +1236,7 @@ function keptLinks(
         until +
         ", and anyone who can read this repository can still get them",
       path:
-        "/log" +
+        "/activity" +
         (more.length === 0 ? "?ref=" + encodeURIComponent(first.name) : ""),
     },
     {
@@ -1089,7 +1250,7 @@ function keptLinks(
 /**
  * What a push's refs/for refs did: each ref's report, a link per pull, and how many took. `heads`:
  * each pull's own ref (refs/pull/<n>/head) at the pushed commit, with the paths the engine found
- * for its refs/for ref, so the push's overlap lines (OverlapOps.pushLines) tell of the proposal too.
+ * for its refs/for ref, so the push's overlap lines (OverlapsOps.pushLines) tell of the proposal too.
  */
 interface ProposedAll {
   readonly refs: readonly RefReport[];

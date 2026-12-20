@@ -20,12 +20,11 @@ import {
   RESTORE_WINDOW_MS,
   sweepVersions,
 } from "@githost/lib/versions";
-import * as OverlapOps from "../overlap/overlap-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
-import * as ProjectItemsGate from "../project-items/project-items-gate.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -33,14 +32,16 @@ import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
+import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
-import * as RecordText from "../record/record-text.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
@@ -63,6 +64,29 @@ function conflict(message: string): never {
   throw new HttpError({ status: 409, type: "conflict", message });
 }
 
+/** Text as two readings of it compare: a form sends every line ending as CRLF. */
+const evened = (text: string): string => text.replace(/\r\n?/g, "\n");
+
+/**
+ * An edit that says which text it began from (`was`) replaces that text and no other: 409 when
+ * `stored` has changed since, so one person's save never silently undoes another's. An edit that
+ * writes what's stored already is no conflict, and one with no `was` (GitHub's API has none)
+ * replaces whatever is there. Call it inside the write's own transaction.
+ */
+function mustBeAsRead(
+  what: string,
+  stored: string,
+  was: string | undefined,
+  next: string,
+): void {
+  if (
+    was !== undefined &&
+    evened(stored) !== evened(was) &&
+    evened(stored) !== evened(next)
+  )
+    conflict("the " + what + " changed since it was read");
+}
+
 function atLeast(acting: Issues.Acting, role: Role): boolean {
   return rank(acting.role) >= rank(role);
 }
@@ -71,16 +95,27 @@ function isAuthor(acting: Issues.Acting, author: Repo.AccountId): boolean {
   return acting.actor.accountId === author;
 }
 
+/**
+ * How the author stands now, when `acting` is the author rewriting their own words: what's kept is as
+ * of the words there are. Undefined for anyone else, whose edit leaves the author's as it was.
+ */
+function rewriting(
+  acting: Issues.Acting,
+  author: Repo.AccountId,
+): Issues.AuthorRelation | undefined {
+  return isAuthor(acting, author) ? acting.relation : undefined;
+}
+
 function checkTitle(title: string): string {
   if (title.trim() === "") invalid("title cannot be blank");
   if (title.length > Issues.MAX_TITLE)
-    invalid("title is longer than " + String(Issues.MAX_TITLE));
+    invalid("title is longer than " + String(Issues.MAX_TITLE) + " characters");
   return title;
 }
 
 function checkBody(body: string): string {
   if (body.length > Issues.MAX_BODY)
-    invalid("body is longer than " + String(Issues.MAX_BODY));
+    invalid("body is longer than " + String(Issues.MAX_BODY) + " characters");
   return body;
 }
 
@@ -158,28 +193,25 @@ function emit(
   mentions?: readonly Repo.AccountId[],
   teamMentions?: Notify.TeamMentions,
 ): void {
-  // The path rule, on every write to an issue (its own events, and its comments' by `issue`): in
-  // the write's transaction, so a refusal leaves nothing written.
-  const issue =
-    subject.kind === "issue" || subject.kind === "pull"
-      ? Number(subject.id)
-      : typeof payload["issue"] === "number"
-        ? payload["issue"]
-        : undefined;
-  if (issue !== undefined)
-    ProjectItemsGate.mayWriteIssue(access.context.sql, acting?.paths, issue);
-  RecordEvent.event(
-    access.context,
-    {
-      type,
-      actor: acting?.actor ?? null,
-      subject,
-      payload,
-      mentions,
-      teamMentions,
-    },
+  const event: Events.Def = {
+    type,
+    actor: acting?.actor ?? null,
+    subject,
+    payload,
+    mentions,
+    teamMentions,
+  };
+  const seq = RecordEvent.event(access.context, event, now, {
+    act: actIdOf(access.context.sql, acting),
+  });
+  // Assigning is handing over: an agent assigned by a writer on a credential that could start it by
+  // hand is started, as them (program#393 J4).
+  IssuesAssignStart.recorded(
+    access.context.sql,
+    seq,
+    event,
+    acting?.full === true && Acts.standingOf(acting.act) === "writer",
     now,
-    { act: actIdOf(access.context.sql, acting) },
   );
 }
 
@@ -187,10 +219,18 @@ function issueSubject(number: number): Events.Subject {
   return { kind: "issue", id: String(number) };
 }
 
+/**
+ * One end of a link across repositories, changed because the other end told it: by whoever changed it
+ * there (null for githost's own, such as a repository turning private), who is this end's actor too.
+ */
+interface Told {
+  readonly told: Repo.Actor | null;
+}
+
 /** A timeline event and its Repo event, for an issue or a pull request's issue part. */
 function happened(
   access: Repo.ContextAccess,
-  acting: Issues.Acting | null,
+  acting: Issues.Acting | Told | null,
   row: IssuesSql.IssueRow,
   data: Issues.EventData,
   type: Events.Type,
@@ -198,13 +238,23 @@ function happened(
   /** What the feed's event says beside the timeline's. */
   more: { readonly [key: string]: Events.Json } = {},
 ): void {
-  IssuesSql.insertEvent(
-    access.context.sql,
-    row.number,
-    acting?.actor ?? null,
-    data,
-    now,
-  );
+  const actor =
+    acting === null ? null : "told" in acting ? acting.told : acting.actor;
+  IssuesSql.insertEvent(access.context.sql, row.number, actor, data, now);
+  const subject =
+    row.isPull !== 0
+      ? { kind: "pull" as const, id: String(row.number) }
+      : issueSubject(row.number);
+  if (acting !== null && "told" in acting) {
+    // Done at the other end, on that end's credential: here it's nobody's act.
+    RecordEvent.event(
+      access.context,
+      { type, actor, subject, payload: { ...data, ...more } },
+      now,
+      { act: Acts.NOBODY },
+    );
+    return;
+  }
   emit(
     access,
     acting,
@@ -513,10 +563,10 @@ function setState(
     closedBy: closing ? (acting?.actor ?? null) : null,
     updatedAt: now,
   });
-  // A pull request closed or merged is no longer active work: its rows leave the overlap index.
-  // Its overlaps row goes, and the pull requests its check named are checked again.
+  DefaultChecksOps.itemChanged(access.context, row.number, now);
+  // A pull request closed or merged: merged, its overlaps row goes; either way the pull requests its
+  // check named are checked again.
   if (closing && row.isPull !== 0) {
-    OverlapOps.pullClosed(access, row.number, now);
     OverlapsOps.pullClosed(
       access,
       row.number,
@@ -551,100 +601,6 @@ function setState(
   );
 }
 
-/** A numbered issue moved on the repository's board: where to (undefined: stays), and its order. */
-interface BoardPlace {
-  readonly number: number;
-  /** The column; null takes it out of the one it was moved to (where its state stands it). */
-  readonly column?: string | null | undefined;
-  /** Its order in the column, a number as text, as a file's rank; null clears it. */
-  readonly rank?: string | null | undefined;
-  /** Whom it's for, replacing who was (a move between assignees' lanes), checked by the caller. */
-  readonly assignees?: readonly Repo.AccountId[] | undefined;
-}
-
-/**
- * PATCH /record/cards' numbered issues (projects-ux, agreed with product-head 2026-12-16): each
- * issue's column and rank on the repository's board, kept on the issue as GitHub Projects keeps its
- * Status. Moving into `closed` (the board's closed column) closes it and moving out of it reopens
- * it, as a file's state does, through setState, so its events and the reopen rules are the Close
- * button's; any other column change says so in its timeline; a lane move sets its assignees, as
- * the issue's own do. Triage, as labels are. One transaction for them all.
- */
-function placeOnBoard(
-  access: Repo.ContextAccess,
-  acting: Issues.Acting,
-  places: readonly BoardPlace[],
-  /** The board's closed column, and its first open one: where an open issue never moved stands. */
-  columns: { readonly closed: string | null; readonly first: string | null },
-  now: number,
-): void {
-  const { closed } = columns;
-  if (!atLeast(acting, "triage"))
-    forbidden("moving an issue on the board needs triage access");
-  const { sql } = access.context;
-  access.context.storage.transactionSync(() => {
-    for (const p of places) {
-      let row = mustIssueRow(access, p.number);
-      if (row.isPull !== 0)
-        invalid(`#${String(p.number)} is a pull request, which isn't a card`);
-      const column = p.column;
-      if (column !== undefined) {
-        const closing = column !== null && column === closed;
-        if (closing !== (row.state === "closed")) {
-          if (!closing) mayReopen(access, row);
-          setState(
-            access,
-            acting,
-            row,
-            closing
-              ? { state: "closed", stateReason: "completed" }
-              : { state: "open", stateReason: null },
-            now,
-          );
-          row = mustIssueRow(access, p.number);
-        }
-        const kept = closing ? null : column;
-        if (kept !== row.boardState) {
-          IssuesSql.update(sql, {
-            number: row.number,
-            boardState: kept,
-            updatedAt: now,
-          });
-          if (kept !== null && row.state === "open")
-            IssuesSql.insertEvent(
-              sql,
-              row.number,
-              acting.actor,
-              {
-                event: "moved_columns_in_project",
-                column: kept,
-                from: row.boardState ?? columns.first,
-              },
-              now,
-            );
-        }
-      }
-      if (p.assignees !== undefined)
-        setAssignees(
-          access,
-          acting,
-          mustIssueRow(access, p.number),
-          p.assignees,
-          now,
-        );
-      if (p.rank !== undefined) {
-        if (p.rank !== null && !Number.isFinite(Number(p.rank)))
-          invalid(`a rank is a number: ${p.rank}`);
-        IssuesSql.update(sql, {
-          number: p.number,
-          boardRank: p.rank,
-          updatedAt: now,
-        });
-      }
-    }
-  });
-}
-
 /** The stored state fields, as a version keeps them. */
 interface StoredState {
   readonly state: string;
@@ -674,7 +630,7 @@ interface IssueOpen {
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
 
-/** What any new issue needs, in a file or here: issues turned on, a title, and text within bounds. */
+/** What any new issue needs: issues turned on, a title, and text within bounds. */
 function checkOpen(
   context: Repo.Context,
   create: Issues.Create,
@@ -700,7 +656,7 @@ function openIssue(
   const { create } = open;
   const { title, body } = checkOpen(context, create);
   return context.storage.transactionSync(() => {
-    const number = IssuesSql.allocateNumber(context.sql, "issue", null, now);
+    const number = IssuesSql.allocateNumber(context.sql, "issue", now);
     IssuesSql.insert(context.sql, {
       repoId: context.entity.repoId,
       number,
@@ -822,7 +778,7 @@ function promoteItem(
     );
     // Either refusal below takes the new issue back with it.
     const body =
-      RecordText.numberItem(row.body, item, child.number) ??
+      IssuesChecklist.numberItem(row.body, item, child.number) ??
       invalid(name + ' has no unticked checklist item "' + item + '"');
     applyIssueEdit(
       access,
@@ -860,8 +816,8 @@ function promoteItem(
 /**
  * Reopening a pull request, by any route (PATCH /issues/:n or /pulls/:n): never a merged one, nor
  * one whose commits a removal let go of (packs/removal-ops.ts: it keeps none of them, so open it
- * would show what isn't there), and not past MAX_TRACKING open pulls on its head branch (a push
- * moves each, all in that push).
+ * would show what isn't there), nor one whose base branch is gone, and not past MAX_TRACKING open
+ * pulls on its head branch (a push moves each, all in that push).
  */
 function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   const { sql } = access.context;
@@ -872,6 +828,11 @@ function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   if (PullsSql.isLetGo(sql, row.number))
     invalid(
       "this pull request's commits were removed for good: it cannot be reopened",
+    );
+  if (RefsSql.select(sql, "refs/heads/" + pull.baseRef) === undefined)
+    invalid(
+      pull.baseRef +
+        " was deleted: push it again before reopening this pull request",
     );
   // A proposal heads no branch, so no push moves it with others.
   if (pull.topic !== null) return;
@@ -925,6 +886,10 @@ function applyIssueEdit(
       invalid("a pull request has no issue type");
     if (patch.state === "open" && row.state === "closed")
       mayReopen(access, row);
+    if (title !== undefined)
+      mustBeAsRead("title", row.title, patch.titleWas, title);
+    if (body !== undefined)
+      mustBeAsRead("description", row.body, patch.bodyWas, body);
     const changes: { [key: string]: Events.Json } = {};
     let named: readonly Repo.AccountId[] = [];
     if (title !== undefined && title !== row.title) {
@@ -939,8 +904,10 @@ function applyIssueEdit(
       IssuesSql.update(context.sql, {
         number: row.number,
         title,
+        authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
+      DefaultChecksOps.itemChanged(context, row.number, now);
       happened(
         access,
         acting,
@@ -963,6 +930,7 @@ function applyIssueEdit(
       IssuesSql.update(context.sql, {
         number: row.number,
         body,
+        authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
       named = IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
@@ -974,6 +942,18 @@ function applyIssueEdit(
           title: title ?? row.title,
           isPull: row.isPull !== 0,
         },
+        body,
+        now,
+      );
+      IssuesXref.rewritten(
+        context,
+        acting,
+        {
+          number: row.number,
+          title: title ?? row.title,
+          isPull: row.isPull !== 0,
+        },
+        row.body,
         body,
         now,
       );
@@ -1160,8 +1140,8 @@ interface CommentPost {
   readonly number: number;
   readonly body: string;
   readonly mentions: readonly Repo.AccountId[];
-  /** Every agent it tells hears it at its next pause, and none wakes for it: a hook's. */
-  readonly waits?: boolean;
+  /** The only ones asked to look now, and everyone else hears it at their next pause: a mod's. */
+  readonly now?: readonly Repo.AccountId[];
   /** The members of the teams the comment mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
@@ -1180,7 +1160,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
-    const reach = IssuesReach.judgeReach(post.mentions);
+    const reach = IssuesReach.judgeReach(post.now ?? post.mentions);
     const comment = IssuesSql.insertComment(
       context.sql,
       context.entity.repoId,
@@ -1221,9 +1201,9 @@ function commentOn(
         issue: post.number,
         isPull: row.isPull !== 0,
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
-        // One "send" for everyone when it waits, whomever it mentions.
-        ...(post.waits === true
-          ? { reach: "send" }
+        // A mod's says how everyone else does too.
+        ...(post.now !== undefined
+          ? { reach: IssuesReach.waitingReach(reach) }
           : told === undefined
             ? {}
             : { reach: told }),
@@ -1249,6 +1229,8 @@ function mustCommentRow(
 interface CommentEdit {
   readonly commentId: number;
   readonly body: string;
+  /** The text the edit began from (mustBeAsRead). */
+  readonly bodyWas?: string | undefined;
   readonly mentions: readonly Repo.AccountId[];
 }
 
@@ -1266,6 +1248,7 @@ function editComment(
     const row = mustCommentRow(access, edit.commentId);
     if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))
       forbidden("only the comment's author or someone with triage access");
+    mustBeAsRead("comment", row.body, edit.bodyWas, body);
     if (row.body !== body) {
       const version = keep(
         access,
@@ -1280,23 +1263,21 @@ function editComment(
         context.sql,
         row.commentId,
         body,
+        rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
       IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
       const issue = IssuesSql.selectRow(context.sql, row.number);
-      if (issue !== undefined)
-        IssuesXref.outgoing(
-          context,
-          acting,
-          {
-            number: issue.number,
-            title: issue.title,
-            isPull: issue.isPull !== 0,
-            commentId: row.commentId,
-          },
-          body,
-          now,
-        );
+      if (issue !== undefined) {
+        const source = {
+          number: issue.number,
+          title: issue.title,
+          isPull: issue.isPull !== 0,
+          commentId: row.commentId,
+        };
+        IssuesXref.outgoing(context, acting, source, body, now);
+        IssuesXref.rewritten(context, acting, source, row.body, body, now);
+      }
       IssuesSql.update(context.sql, { number: row.number, updatedAt: now });
       emit(
         access,
@@ -1347,6 +1328,21 @@ function deleteComment(
       now,
       acting.actor.accountId,
     );
+    const issue = IssuesSql.selectRow(context.sql, row.number);
+    if (issue !== undefined)
+      IssuesXref.rewritten(
+        context,
+        acting,
+        {
+          number: issue.number,
+          title: issue.title,
+          isPull: issue.isPull !== 0,
+          commentId,
+        },
+        row.body,
+        "",
+        now,
+      );
     IssuesSql.update(context.sql, {
       number: row.number,
       commentsDelta: -1,
@@ -1534,7 +1530,22 @@ function saveLabel(
       acting,
       "issues.label_edited",
       labelSubject(current.labelId),
-      { name, from: { name: current.name, color: current.color } },
+      {
+        name,
+        from: { name: current.name, color: current.color },
+        // GitHub's: each field the edit changed, with what it was.
+        changes: {
+          ...(next.name === current.name
+            ? {}
+            : { name: { from: current.name } }),
+          ...(next.color === current.color
+            ? {}
+            : { color: { from: current.color } }),
+          ...(next.description === current.description
+            ? {}
+            : { description: { from: current.description } }),
+        },
+      },
       now,
     );
     return saved;
@@ -1670,7 +1681,29 @@ function saveMilestone(
           : "issues.milestone_opened"
         : "issues.milestone_edited",
       milestoneSubject(current.number),
-      { title },
+      {
+        title,
+        // GitHub's: each field the edit changed, with what it was.
+        changes: {
+          ...(title === current.title
+            ? {}
+            : { title: { from: current.title } }),
+          ...(save.description === undefined ||
+          save.description === current.description
+            ? {}
+            : { description: { from: current.description } }),
+          ...(save.dueOn === undefined || save.dueOn === current.dueOn
+            ? {}
+            : {
+                due_on: {
+                  from:
+                    current.dueOn === null
+                      ? null
+                      : new Date(current.dueOn).toISOString(),
+                },
+              }),
+        },
+      },
       now,
     );
     return (
@@ -1831,6 +1864,7 @@ function restoreVersion(
         IssuesSql.update(sql, {
           number: id,
           ...(part === "title" ? { title: value } : { body: value }),
+          authorRelation: rewriting(acting, row.authorId),
           updatedAt: now,
         });
       } else if (part === "labels") {
@@ -1924,7 +1958,13 @@ function restoreVersion(
       keep(access, acting, restore.thingId, row.body, reason, now);
       if (row.deletedAt !== null)
         IssuesSql.markCommentDeleted(sql, id, null, null);
-      IssuesSql.updateCommentBody(sql, id, body, now);
+      IssuesSql.updateCommentBody(
+        sql,
+        id,
+        body,
+        rewriting(acting, row.authorId),
+        now,
+      );
       IssuesSql.update(sql, {
         number: row.number,
         ...(row.deletedAt !== null ? { commentsDelta: 1 } : {}),
@@ -2186,6 +2226,7 @@ function withhold(
         number: source.number,
         title: null,
         isPull: null,
+        author: null,
         state: null,
         draft: null,
         mergedAt: null,
@@ -2259,15 +2300,32 @@ function readIssuePage(
   const repoId = context.entity.repoId;
   const row = mustIssueRow(access, number);
   const issue = mustIssue(access, number);
+  const timeline = IssuesSql.selectTimelineWindow(
+    sql,
+    repoId,
+    number,
+    sliceOf(params),
+  );
+  const comments = [
+    ...timeline.head,
+    ...(timeline.middle?.items ?? []),
+    ...timeline.tail,
+  ].flatMap((t) => (t.kind === "comment" ? [t.comment.commentId] : []));
   return {
     issue,
-    viewer: viewerOf(access, acting, row),
-    timeline: IssuesSql.selectTimelineWindow(
-      sql,
-      repoId,
-      number,
-      sliceOf(params),
-    ),
+    viewer: {
+      ...viewerOf(access, acting, row),
+      reacted:
+        acting === null
+          ? []
+          : IssuesSql.selectReacted(
+              sql,
+              "issue-comment",
+              comments,
+              acting.actor.accountId,
+            ),
+    },
+    timeline,
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,
@@ -2308,7 +2366,7 @@ function readLists(
 }
 
 export type {
-  BoardPlace,
+  Told,
   SweepStep,
   IssueOpen as Open,
   IssueEdit as Edit,
@@ -2318,15 +2376,16 @@ export type {
   StateChange,
 };
 export {
+  rewriting,
   keep,
   happened,
   setAssignees,
-  placeOnBoard,
   checkOpen,
   openIssue,
   editIssue,
   promoteItem,
   applyIssueEdit,
+  mustBeAsRead,
   checkTitle,
   checkBody,
   emit,

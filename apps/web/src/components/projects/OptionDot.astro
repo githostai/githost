@@ -1,7 +1,7 @@
 ---
 /**
  * A single select option's color, as a dot: an identity, never a status, in the board's own hues
- * (OKLCH, as components/record/BoardColumns draws its columns), at least 3:1 on a column in both
+ * (OKLCH), at least 3:1 on a column in both
  * themes. Decorative: the option's name is always beside it.
  *
  * @example <OptionDot color="GREEN" />
@@ -16,7 +16,7 @@ const { color } = Astro.props;
 ---
 <span class:list={["pj-dot", colorClass(color)]} aria-hidden="true"></span>
 <style>
-  .pj-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: light-dark(oklch(0.6 0.15 var(--pj-hue)), oklch(0.74 0.13 var(--pj-hue))); }
+  .pj-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-full); background: light-dark(oklch(0.6 0.15 var(--pj-hue)), oklch(0.74 0.13 var(--pj-hue))); }
   .pj-c-gray { --pj-hue: 260; background: light-dark(oklch(0.58 0.01 260), oklch(0.72 0.01 260)); }
   .pj-c-blue { --pj-hue: 245; }
   .pj-c-green { --pj-hue: 150; }

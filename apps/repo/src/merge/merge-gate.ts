@@ -4,8 +4,7 @@
 // check), so it costs no subrequests and runs as a dry run on every page read, and again inside
 // MergePath's transaction before the ref moves. Ported from the gateway's pulls/gate.ts.
 //
-// Not yet ported: approvals given under delegation (the decisions aspect's), which waits on its
-// aspect. The required check source (a context githost's runner must produce) is read by
+// The required check source (a context githost's runner must produce) is read by
 // CiSql.checkStates: a report of such a context is "reported", and blocks as required_check_source.
 import type * as Protection from "../protection/protection.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -13,7 +12,7 @@ import { isAgentId } from "@githost/directory/read";
 import * as Reach from "../tenant/reach/reach.ts";
 import type * as Merge from "./merge.ts";
 
-/** A reviewer's latest verdict, as PullsSql.selectVerdicts reads it. */
+/** A reviewer's latest verdict, as PullsSql.selectVerdicts reads it: only one given with write access. */
 interface Verdict {
   readonly authorId: Repo.AccountId;
   readonly authorOwnerId: Repo.AccountId | null;
@@ -35,10 +34,6 @@ interface GateVerdicts {
 }
 
 interface GateInput extends GateVerdicts {
-  /** The commit the head stands for (Merge.Gate.code); absent, itself. */
-  readonly code?: Merge.Gate["code"] | undefined;
-  /** The base gained only issues and comments since the commit the head shares with it. */
-  readonly hasTipCode?: boolean | undefined;
   readonly number: number;
   /** The rule's pattern and rule for the base, or null when it's unprotected. */
   readonly protection: {
@@ -75,6 +70,8 @@ interface GateInput extends GateVerdicts {
   /** The stored check, used only while it's for this head and tip. */
   readonly check: Merge.Check | undefined;
   readonly who: Merge.Who;
+  /** Why the head can't be read here (its fork deleted, no copy kept), or null (PullsSql.headGoneWhy). */
+  readonly headGone?: string | null | undefined;
 }
 
 /** How many owner sets a hint names before "and N more". */
@@ -197,6 +194,13 @@ function evaluate(input: GateInput): Merge.Gate {
     methods !== null &&
     methods.merge.state !== "unavailable";
 
+  if (input.headGone != null)
+    add({
+      rule: "head_gone",
+      reason: "fork deleted",
+      hint: input.headGone,
+      scope: "pull",
+    });
   if (pull.draft)
     add({
       rule: "draft",
@@ -232,7 +236,9 @@ function evaluate(input: GateInput): Merge.Gate {
       scope: "pull",
     });
 
-  // Approvals that count: each reviewer's latest verdict, an approval not dismissed; at the current
+  // Approvals that count: each reviewer's latest verdict, given with write access (selectVerdicts
+  // leaves out the rest, change requests too) that they have still (who.reviewers), an approval not
+  // dismissed; at the current
   // revision when stale approvals are dismissed; never the author's, nor an agent the author owns or
   // whose chain holds the author (however the review was delegated to it); never the last pusher's
   // when the rule asks for an approval of the last push. An agent an agent made that nobody gave a
@@ -265,6 +271,7 @@ function evaluate(input: GateInput): Merge.Gate {
   const current = input.verdicts.filter(
     (v) =>
       v.state === "APPROVED" &&
+      who.reviewers?.get(v.authorId) === true &&
       (reviews?.dismissStale !== true || v.revision === pull.revision),
   );
   // An agent acting for the author (or for whom a run that opened it acts) may approve, and the
@@ -274,6 +281,10 @@ function evaluate(input: GateInput): Merge.Gate {
   const fresh = current.filter((v) => !actingFor(v));
   // The hint's clause names only the author's agents: the run's people are named before it.
   const forAuthor = current.filter((v) => theirs(v, pull.author)).length;
+  // Theirs stopped counting when their access here did.
+  const left = input.verdicts.filter(
+    (v) => v.state === "APPROVED" && who.reviewers?.get(v.authorId) === false,
+  ).length;
   const counted = fresh.filter((v) => {
     const side = sideOf(v);
     return !authors.has(side) && !pushers.has(side);
@@ -305,8 +316,18 @@ function evaluate(input: GateInput): Merge.Gate {
         hint: "more reviewers have reviewed this pull request than the gate weighs: someone on the rule's bypass list merges",
         scope: "pull",
       });
+    if (who.reviewers === null)
+      add({
+        rule: "unknown",
+        reason: "checking reviewers",
+        hint: "githost can't check right now that the reviewers still have write access: try again in a moment",
+        scope: "pull",
+      });
+    // One whose giver can't write here any more holds nothing back; one not asked about still does.
     const changes = input.verdicts.filter(
-      (v) => v.state === "CHANGES_REQUESTED",
+      (v) =>
+        v.state === "CHANGES_REQUESTED" &&
+        who.reviewers?.get(v.authorId) !== false,
     ).length;
     if (changes > 0)
       add({
@@ -320,7 +341,7 @@ function evaluate(input: GateInput): Merge.Gate {
       add({
         rule: "required_pull_request_reviews",
         reason: "approval required",
-        hint: `${base} is protected: it needs ${String(more)} more approving ${plural(more, "review", "reviews")} of head ${short(pull.head)} from someone with write access${pull.runPeople.length === 0 ? "" : " other than the people the workflow run that opened it acts for"}${lastPushed ? " other than its last pusher" : ""}${countedHint(sides, authors, pushers)}${forAuthor === 0 ? "" : `. ${String(forAuthor)} ${plural(forAuthor, "approval is by an agent", "approvals are by agents")} acting for the author, which ${plural(forAuthor, "doesn't", "don't")} count`}`,
+        hint: `${base} is protected: it needs ${String(more)} more approving ${plural(more, "review", "reviews")} of head ${short(pull.head)} from someone with write access${pull.runPeople.length === 0 ? "" : " other than the people the workflow run that opened it acts for"}${lastPushed ? " other than its last pusher" : ""}${countedHint(sides, authors, pushers)}${forAuthor === 0 ? "" : `. ${String(forAuthor)} ${plural(forAuthor, "approval is by an agent", "approvals are by agents")} acting for the author, which ${plural(forAuthor, "doesn't", "don't")} count`}${left === 0 ? "" : `. ${String(left)} ${plural(left, "approval is by someone who no longer has", "approvals are by people who no longer have")} write access, which ${plural(left, "doesn't", "don't")} count`}`,
         scope: "pull",
       });
     }
@@ -402,10 +423,9 @@ function evaluate(input: GateInput): Merge.Gate {
       });
   }
 
-  // Strict: the head must contain the base's tip (its merge would be a fast-forward), or all its code.
+  // Strict: the head must contain the base's tip (its merge would be a fast-forward).
   const behind =
     input.tip !== null &&
-    input.hasTipCode !== true &&
     methods !== null &&
     methods.merge.state !== "fast-forward" &&
     methods.merge.state !== "up-to-date";
@@ -413,7 +433,7 @@ function evaluate(input: GateInput): Merge.Gate {
     add({
       rule: "strict",
       reason: "behind",
-      hint: `the head is behind ${base}: merge or rebase ${base} into it and push, so checks run on what will land`,
+      hint: `the head is behind ${base}: merge or rebase ${base} into it and push, so checks run on what will merge`,
       scope: "pull",
     });
 
@@ -481,7 +501,6 @@ function evaluate(input: GateInput): Merge.Gate {
     strict: checks?.strict === true,
     checked,
     head: pull.head,
-    code: input.code ?? null,
     tip: input.tip,
     bypassed,
     blockers: remaining,

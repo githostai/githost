@@ -1,5 +1,5 @@
-// MODEL.md §3 credentials, end to end on git and the API (the parts run.ts's "fine-grained
-// tokens" check doesn't cover; projects/platform/notebooks/accounts.md has the checklist):
+// Credentials, end to end on git and the API (the parts run.ts's "fine-grained
+// tokens" check doesn't cover):
 // prefixes, expiry (the exact instant is a unit test: test/token-live.test.ts), revocation at once on git, permissions on fetch,
 // last_used_at from git use. Run from run.ts.
 import { join } from "node:path";
@@ -212,8 +212,7 @@ export async function tokenChecks(h: Helpers) {
         0,
         "git ls-remote as x-access-token, fine-grained",
       );
-      // Retired: that another login with tia's token is refused. The system reads the token alone
-      // (Basic's username grants nothing the token wouldn't), tests/parity A-42 and G-git-10.
+      // The token alone is read: Basic's username grants nothing the token wouldn't.
       eq(
         (await call("GET", `${V}/user`, { auth: basicAs(XAT, "not-a-token") }))
           .status,
@@ -236,9 +235,9 @@ export async function tokenChecks(h: Helpers) {
       const org = `tso-${R}`;
       const one = `${org}/one`;
       const two = `${org}/two`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(tia),
-        body: { login: org, baseRole: "read" },
+        body: { login: org },
       });
       const uma = await h.mk("tsu", "user");
       await ok("PUT", `${V}/orgs/${org}/memberships/${uma.name}`, {
@@ -568,7 +567,7 @@ export async function tokenChecks(h: Helpers) {
         (
           await call(
             "POST",
-            `${V}/notifications/deliveries/0123456789abcdef/ack`,
+            `${V}/notifications/deliveries/0123456789ab/ack`,
             asFt,
           )
         ).status,

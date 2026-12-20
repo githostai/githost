@@ -1,31 +1,16 @@
 // The said aspect's table (migrations/said). Every read is one index range, a page at most.
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/said/0001-said.sql";
-import migration0002 from "../../migrations/said/0002-assuming.sql";
-import migration0003 from "../../migrations/said/0003-answered.sql";
-import migration0004 from "../../migrations/said/0004-no-answered.sql";
-import migration0005 from "../../migrations/said/0005-assuming-in-words.sql";
-import namesMigration0001 from "../../migrations/said-names/0001-names.sql";
-import visibilityMigration0001 from "../../migrations/said-visibility/0001-visibility.sql";
+import migration0005 from "../../migrations/said/0005-tables.sql";
+import migration0006 from "../../migrations/said/0006-no-path.sql";
 import type * as Repo from "../repo/repo.ts";
-import type { Removed } from "../tenant/status/status.ts";
+import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
-import type * as Said from "./said.ts";
+import * as Said from "./said.ts";
 
 const migrations: readonly Migration[] = [
-  { aspect: "said", version: 1, name: "said", sql: migration0001 },
-  { aspect: "said", version: 2, name: "assuming", sql: migration0002 },
-  { aspect: "said", version: 3, name: "answered", sql: migration0003 },
-  { aspect: "said", version: 4, name: "no-answered", sql: migration0004 },
-  { aspect: "said", version: 5, name: "assuming-in-words", sql: migration0005 },
-  { aspect: "said-names", version: 1, name: "names", sql: namesMigration0001 },
-  {
-    aspect: "said-visibility",
-    version: 1,
-    name: "visibility",
-    sql: visibilityMigration0001,
-  },
+  { aspect: "said", version: 5, name: "tables", sql: migration0005 },
+  { aspect: "said", version: 6, name: "no-path", sql: migration0006 },
 ];
 
 type SaidRow = {
@@ -36,11 +21,11 @@ type SaidRow = {
   readonly at: number;
   readonly text: string;
   readonly number: number | null;
-  readonly path: string | null;
   readonly removedBy: number | null;
   readonly removedAt: number | null;
   readonly names: string | null;
   readonly visibility: string | null;
+  readonly first: string | null;
 };
 
 /** A copy with what its words name, and who could read the repository then: undefined for one kept before either was. */
@@ -59,7 +44,7 @@ const VISIBILITIES: readonly Repo.Visibility[] = [
 
 const COLUMNS =
   "seq, home_id AS homeId, status_id AS statusId, agent_id AS agentId, at, text, " +
-  "issue_number AS number, issue_path AS path, removed_by AS removedBy, removed_at AS removedAt, names, visibility";
+  "issue_number AS number, removed_by AS removedBy, removed_at AS removedAt, names, visibility, first";
 
 function fromRow(row: SaidRow): Said.Val {
   return {
@@ -68,12 +53,9 @@ function fromRow(row: SaidRow): Said.Val {
     agentId: row.agentId,
     at: row.at,
     text: row.text,
-    issue:
-      row.number !== null
-        ? { number: row.number }
-        : row.path !== null
-          ? { path: row.path }
-          : null,
+    issue: row.number === null ? null : { number: row.number },
+    // This column's own writer, insert() below.
+    first: row.first === null ? null : (JSON.parse(row.first) as Issue),
     removed:
       row.removedBy === null || row.removedAt === null
         ? null
@@ -94,13 +76,6 @@ const keptOf = (row: SaidRow): Kept => ({
   visibility: VISIBILITIES.find((v) => v === row.visibility),
 });
 
-/** What an issue is in the table. */
-const issueColumns = (issue: Said.Issue | null) =>
-  [
-    issue !== null && "number" in issue ? issue.number : null,
-    issue !== null && "path" in issue ? issue.path : null,
-  ] as const;
-
 /** Keep the copy, as the newest its agent said here; nothing where it's here already, or removed. */
 function insert(
   sql: SqlStorage,
@@ -117,16 +92,17 @@ function insert(
     agentId,
   );
   sql.exec(
-    "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, issue_path, names, visibility) " +
+    "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, names, visibility, first) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     def.homeId,
     def.statusId,
     agentId,
     def.at,
     def.text,
-    ...issueColumns(def.issue),
+    def.issue?.number ?? null,
     names === "hidden" ? "" : JSON.stringify(names),
     visibility,
+    def.first === null ? null : JSON.stringify(def.first),
   );
 }
 
@@ -165,48 +141,91 @@ function remove(
   );
 }
 
-/** The index ranges an `of` reads, each a condition and what it binds. */
-function rangesOf(
-  of: Said.Of,
-): readonly (readonly [string, readonly SqlStorageValue[]])[] {
+/**
+ * The same of a copy a restore brought back, which has a number of its own (Said.RESTORED): the one
+ * its agent said then. One range of said_agent.
+ */
+function removeRestored(
+  sql: SqlStorage,
+  said: {
+    readonly homeId: number;
+    readonly agentId: number;
+    readonly at: number;
+  },
+  removed: Removed,
+): void {
+  sql.exec(
+    "UPDATE said SET text = '', removed_by = ?, removed_at = ? WHERE agent_id = ? AND at = ? " +
+      "AND home_id = ? AND status_id >= ? AND removed_at IS NULL",
+    removed.by,
+    removed.at,
+    said.agentId,
+    said.at,
+    said.homeId,
+    Said.RESTORED,
+  );
+}
+
+/** The repositories a status names, and the issue it names first in another, as a restore changes them. */
+interface SaidNaming {
+  readonly names: readonly number[];
+  readonly first: Issue | null;
+}
+
+/** By its row; undefined for one that isn't here, or whose names aren't a list. */
+function selectNames(sql: SqlStorage, seq: number): SaidNaming | undefined {
+  const row = sql
+    .exec<SaidRow>("SELECT " + COLUMNS + " FROM said WHERE seq = ?", seq)
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const { names, said } = keptOf(row);
+  return names === undefined || names === "hidden"
+    ? undefined
+    : { names, first: said.first };
+}
+
+function updateNames(
+  sql: SqlStorage,
+  seq: number,
+  { names, first }: SaidNaming,
+): void {
+  sql.exec(
+    "UPDATE said SET names = ?, first = ? WHERE seq = ?",
+    JSON.stringify(names),
+    first === null ? null : JSON.stringify(first),
+    seq,
+  );
+}
+
+/** The index range an `of` reads: a condition and what it binds. */
+function rangeOf(of: Said.Of): readonly [string, readonly SqlStorageValue[]] {
   switch (of.kind) {
     case "issue":
-      return [
-        ...(of.number === undefined
-          ? []
-          : [["issue_number = ?", [of.number]] as const]),
-        ...(of.path === undefined
-          ? []
-          : [["issue_path = ?", [of.path]] as const]),
-      ];
+      return ["issue_number = ?", [of.number]];
     case "agent":
-      return [["agent_id = ?", [of.agentId]]];
+      return ["agent_id = ?", [of.agentId]];
     case "newest":
-      return [["newest = 1", []]];
+      return ["newest = 1", []];
     case "all":
-      return [["TRUE", []]];
+      return ["TRUE", []];
   }
 }
 
 /** Newest first, at most `limit`, each with its place. */
 function list(sql: SqlStorage, q: Said.Query): readonly Kept[] {
-  return rangesOf(q.of)
-    .flatMap(([where, binds]) =>
-      sql
-        .exec<SaidRow>(
-          "SELECT " +
-            COLUMNS +
-            " FROM said WHERE " +
-            where +
-            " AND seq < ? ORDER BY seq DESC LIMIT ?",
-          ...binds,
-          q.before ?? Number.MAX_SAFE_INTEGER,
-          q.limit,
-        )
-        .toArray(),
+  const [where, binds] = rangeOf(q.of);
+  return sql
+    .exec<SaidRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM said WHERE " +
+        where +
+        " AND seq < ? ORDER BY seq DESC LIMIT ?",
+      ...binds,
+      q.before ?? Number.MAX_SAFE_INTEGER,
+      q.limit,
     )
-    .toSorted((a, b) => b.seq - a.seq)
-    .slice(0, q.limit)
+    .toArray()
     .map(keptOf);
 }
 
@@ -251,4 +270,15 @@ function beforeOf(
 }
 
 export type { Kept };
-export { beforeOf, insert, list, migrations, newestSince, remove, select };
+export {
+  beforeOf,
+  insert,
+  list,
+  migrations,
+  newestSince,
+  remove,
+  removeRestored,
+  select,
+  selectNames,
+  updateNames,
+};

@@ -8,8 +8,9 @@ description = "githost's local runner: starts, wakes and stops a person's agent 
 [lib]
 path = "src/lib.rs"
 
+# The program people install and type. The crate keeps the name githostd.
 [[bin]]
-name = "githostd"
+name = "githost-runner"
 path = "src/main.rs"
 
 [dependencies]
@@ -22,12 +23,20 @@ ureq = { version = "3", default-features = false, features = ["json", "rustls"] 
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 flate2 = "1"
 # Each saved object's SHA-256, which R2 checks as it takes it (memory.rs).
-sha2 = "0.10"
+sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
 sha1 = "0.11.0"
 tar = "0.4.47"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "process", "fs"] }
+russh = { version = "0.66.2", default-features = false, features = ["ring", "flate2"] }
+tonic = { version = "0.14.11", default-features = false, features = ["transport", "codegen", "router"] }
+tonic-prost = "0.14.11"
+prost = "0.14.6"
+tokio-tungstenite = "0.30.0"
+futures-util = "0.3.34"
+rand = { version = "0.10", features = ["thread_rng"] }
 
 [dev-dependencies]
 tiny_http = "0.12"

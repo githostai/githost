@@ -14,12 +14,8 @@ export type FeedRow =
   | { one: GitEvent; at?: string | undefined }
   | { run: RefUpdate[] };
 
-/** A pull request's own ref (refs/pull/<n>/head, or its internal refs/reviews/<n>): bookkeeping of opening or revising it, not an act. */
-const reviewRef = (ref: string) =>
-  /^refs\/(?:reviews\/(\d+)|pull\/(\d+)\/head)$/
-    .exec(ref)
-    ?.slice(1)
-    .find(Boolean);
+/** A pull request's own ref (refs/pull/<n>/head): bookkeeping of opening or revising it, not an act. */
+const reviewRef = (ref: string) => /^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1];
 
 /**
  * Rows, newest first. A pull request's ref moving as it's opened or revised folds into that act
@@ -52,10 +48,7 @@ export function feedRows(events: GitEvent[]): FeedRow[] {
     if (e.type === "ref.updated") {
       const n = reviewRef(e.ref);
       const act = n !== undefined ? acts.get(`${e.repo}#${n}`) : undefined;
-      if (
-        act !== undefined &&
-        (e.reason === "review" || e.reason === "pull_request")
-      ) {
+      if (act !== undefined && e.reason === "pull_request") {
         if (e.new !== null && !headOf.has(act)) headOf.set(act, e.new);
         continue;
       }
@@ -87,7 +80,11 @@ export function feedRows(events: GitEvent[]): FeedRow[] {
   return out;
 }
 
-/** Whom each agent acts for, from the pushes in view ("acceptance", the built-in owner, says nothing). */
+/**
+ * Whom each agent acts for: from its pushes in view ("acceptance", the built-in owner, says nothing), else the
+ * owner its login starts with. Only a push says it, so without the login an agent that only commented or
+ * reviewed would be named in full beside others named short.
+ */
 export function ownersIn(events: GitEvent[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const e of events) {
@@ -100,6 +97,10 @@ export function ownersIn(events: GitEvent[]): Map<string, string> {
       !m.has(e.agent)
     )
       m.set(e.agent, login);
+  }
+  for (const { agent } of events) {
+    const slash = agent.indexOf("/");
+    if (slash > 0 && !m.has(agent)) m.set(agent, agent.slice(0, slash));
   }
   return m;
 }

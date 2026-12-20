@@ -18,10 +18,12 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import { signService } from "../sign.ts";
 import type * as GoalActor from "./goal-actor.ts";
 import * as Goal from "./goal.ts";
 import * as GoalSql from "./goal-sql.ts";
+import * as GoalToldOps from "./goal-told-ops.ts";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -145,7 +147,9 @@ function parseTurnBody(body: unknown): Goal.TurnBody {
 
 /** POST /goal/rest's body. */
 function parseRestBody(body: unknown): Goal.RestBody {
-  const { as, on, personOnly, wakeAt, version } = isRecord(body) ? body : {};
+  const { as, on, what, personOnly, wakeAt, lookAt, version } = isRecord(body)
+    ? body
+    : {};
   const of = parseVersion(version);
   if (of === null) throw invalid("version: the goal's version it rested on");
   if (as !== "waiting" && as !== "idle" && as !== "stalled")
@@ -165,19 +169,43 @@ function parseRestBody(body: unknown): Goal.RestBody {
         " kinds, such as review or check",
     );
   const kinds = [...new Set(items)];
-  const at = wakeAt ?? null;
-  if (
-    at !== null &&
-    (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
-  )
-    throw invalid("wakeAt: when to wake it, in ms");
   return {
     as,
     on: kinds,
+    what: parseWhat(what),
     personOnly: personOnly === true,
-    wakeAt: at,
+    wakeAt: parseTime(wakeAt, "wakeAt: when to wake it, in ms"),
+    lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
   };
+}
+
+function parseWhat(what: unknown): Session.RestOn[] {
+  const items: unknown = what ?? [];
+  const id = (x: unknown): x is number | null =>
+    x === null || (typeof x === "number" && Number.isSafeInteger(x) && x > 0);
+  if (!Array.isArray(items) || items.length > Session.MAX_REST_ON)
+    throw invalid("what: at most " + String(Session.MAX_REST_ON));
+  return items.map((w: unknown) => {
+    const { on, account, repoId, thing } = isRecord(w) ? w : {};
+    if (
+      typeof on !== "string" ||
+      !/^[a-z_-]{1,32}$/.test(on) ||
+      !id(account) ||
+      !id(repoId) ||
+      (thing !== null &&
+        (typeof thing !== "string" || !/^[a-z]{1,16}\/\w{1,64}$/.test(thing)))
+    )
+      throw invalid("what: {on, account, repoId, thing}");
+    return { on, account, repoId, thing };
+  });
+}
+
+function parseTime(at: unknown, says: string): number | null {
+  if (at === undefined || at === null) return null;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
+    throw invalid(says);
+  return at;
 }
 
 // ---- Who may call it
@@ -229,17 +257,122 @@ function mayCall(
 
 // ---- Routes at the agent
 
-/** GET /goal (whoever may read its sessions). */
-async function read(access: Account.ContextAccess): Promise<Goal.View> {
-  await SessionOps.requireReader(access);
-  return viewFor(access);
+/**
+ * GET /goal: whoever may read its sessions reads it whole, the brief as readsBrief says. Anyone else
+ * in the organization that owns it (a member, or another of its agents whose person is still one)
+ * reads the sentence alone, as it reads the agent's status on the organization's Agents tab: no
+ * brief, which is for its chain, and no issue, claim, last call or goal met, which may be about a repository
+ * it doesn't read. Everyone else, 404.
+ */
+async function read(access: Account.ContextAccess): Promise<Goal.Read> {
+  if (await SessionOps.isReader(access))
+    return {
+      ...viewFor(access),
+      met: metOf(access.context),
+      rest: restFor(access.context),
+    };
+  if (!(await isColleague(access)))
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  const { goal } = viewFor(access);
+  return {
+    goal:
+      goal === null
+        ? null
+        : {
+            ...goal,
+            sentence: sentenceBeyond(goal.sentence, goal.issue),
+            body: null,
+            issue: null,
+            claim: null,
+          },
+    lastCall: null,
+    met: null,
+    mayCall: false,
+    rest: null,
+  };
+}
+
+/**
+ * The goal its last done met, for whoever may read its sessions, who read it whole while it was held: null
+ * while it has one. Only a read says it: the answer to a set or a call goes to whoever may make one, a site
+ * administrator too, and clearing a goal already done would read them its words with nothing recorded.
+ */
+function metOf(context: Account.Context): Goal.View["met"] {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  return goal?.state === "done"
+    ? { sentence: goal.sentence, issue: goal.issue }
+    : null;
+}
+
+/** Why its live session rests, for whoever may read its sessions: null once its goal is settled. */
+function restFor(context: Account.Context): Session.Rest | null {
+  const { sql, entity } = context;
+  const goal = GoalSql.select(sql, entity.accountId);
+  const live = SessionSql.selectLive(sql, entity.accountId);
+  return goal === undefined || live === undefined || !Goal.isHeld(goal.state)
+    ? null
+    : GoalSql.selectRest(sql, live);
+}
+
+/**
+ * A goal's sentence for someone who isn't told its issue: without the issue's reference where the
+ * sentence is that reference or starts with it (a goal set as an issue alone, or by assigning one, has
+ * it for its sentence), so a repository they may not read isn't named to them; null when nothing else
+ * is left. Words someone wrote that mention a repository elsewhere stay as written.
+ */
+function sentenceBeyond(
+  sentence: string | null,
+  issue: Goal.Issue | null,
+): string | null {
+  if (sentence === null || issue === null) return sentence;
+  const ref = Session.goalKey({
+    repo: issue.repository,
+    number: issue.number,
+  }).toLowerCase();
+  const said = sentence.trim();
+  if (!said.toLowerCase().startsWith(ref)) return sentence;
+  const rest = said.slice(ref.length);
+  // `owner/name#3` doesn't lead `owner/name#34`.
+  if (rest !== "" && !/^[\s:;,.!?)\]—–-]/.test(rest)) return sentence;
+  const words = rest.replace(/^[\s:;,.!?)\]—–-]+/, "").trim();
+  return words === "" ? null : words;
+}
+
+/**
+ * Whether the caller is in the organization that owns this agent: a person who is a member of it, or
+ * one of its agents whose person is (1 call to its Tenant, none for anyone else). A token narrowed to
+ * some repositories isn't, as it reads no agent's statuses at the agent's home.
+ */
+async function isColleague(access: Account.ContextAccess): Promise<boolean> {
+  const { entity } = access.context;
+  const p = AccountOps.principalOf(access);
+  if (
+    entity.type !== "Bot" ||
+    p === undefined ||
+    (p.token !== null && p.token.repos !== "all")
+  )
+    return false;
+  const person =
+    p.kind === "agent"
+      ? p.owner === entity.ownerId
+        ? p.chain.find((id) => !isAgentId(id))
+        : undefined
+      : p.id;
+  if (person === undefined) return false;
+  return (await AccountOps.orgStandingOf(access, entity.ownerId, person))
+    .member;
 }
 
 function viewFor(access: Account.ContextAccess): Goal.View {
   const { context } = access;
   const { accountId } = context.entity;
   const goal = GoalSql.select(context.sql, accountId);
-  if (goal === undefined) return { goal: null, lastCall: null, mayCall: false };
+  if (goal === undefined)
+    return { goal: null, lastCall: null, met: null, mayCall: false };
   const id = AccountOps.principalOf(access)?.id;
   const { sentence, body, issue, state, claim } = goal;
   return {
@@ -248,7 +381,9 @@ function viewFor(access: Account.ContextAccess): Goal.View {
         ? null
         : {
             sentence,
-            body: SessionOps.readsBrief(access, goal.setBy) ? body : null,
+            body: SessionOps.readsBrief(access, goal.setBy, goal.setAt)
+              ? body
+              : null,
             issue,
             state,
             stateAt: goal.stateAt,
@@ -257,7 +392,12 @@ function viewFor(access: Account.ContextAccess): Goal.View {
             version: goal.version,
             claim,
           },
-    lastCall: goal.lastCall,
+    // Cleared, the last call is said only when it judged that goal, not one set before it.
+    lastCall:
+      state === "cleared" && goal.lastCall?.version !== goal.version
+        ? null
+        : goal.lastCall,
+    met: null,
     mayCall:
       id !== undefined &&
       id !== accountId &&
@@ -296,7 +436,7 @@ async function history(
     acts: acts.map((act) =>
       act.kind !== "set" ||
       act.goal === null ||
-      SessionOps.readsBrief(access, act.by)
+      SessionOps.readsBrief(access, act.by, act.at)
         ? act
         : { ...act, goal: { ...act.goal, body: null } },
     ),
@@ -347,6 +487,7 @@ async function set(
       words === null
         ? GoalSql.clear(sql, accountId, act)
         : GoalSql.set(sql, accountId, words, act);
+    GoalToldOps.changed(context, now);
     audit(context, before, after);
     const goal = words === null ? null : Goal.toSession(words);
     return SessionOps.followGoal(context, {
@@ -400,6 +541,7 @@ function claim(
       body.version,
     );
     GoalSql.claim(sql, agent.accountId, body.evidence, now);
+    GoalToldOps.changed(context, now);
     enqueueMessage(context, {
       to: goal.setBy,
       from: agent.accountId,
@@ -414,7 +556,8 @@ function claim(
             body.evidence
               .map((e) => "- " + e.kind.replace("_", " ") + ": " + e.ref)
               .join("\n")) +
-        "\n\nYou set the goal, so it's yours to call done or not yet, with a reason.",
+        "\n\nYou set the goal, so it's yours to call done or not yet, with a reason" +
+        (isAgentId(goal.setBy) ? ": `answer_goal`." : "."),
     });
   });
   return viewFor(access);
@@ -477,6 +620,7 @@ async function call(
       },
       { by: by.id, now },
     );
+    GoalToldOps.changed(context, now);
     audit(context, before, after);
     if (standing !== null && standing.by !== by.id)
       enqueueMessage(context, {
@@ -521,13 +665,10 @@ function requireSelf(access: Account.ContextAccess): void {
 
 /**
  * POST /goal/turn: a turn of the agent's ended. Its goal as it stands, for the plugin to decide on (0
- * rows written), a nudge counted (1), and a goal it was idle on worked on again (1).
+ * rows written), and a nudge counted (1). A goal it's idle on stays so: a turn that only answered a
+ * message isn't work taken up again (`rest` says what is).
  */
-function turn(
-  access: Account.ContextAccess,
-  body: Goal.TurnBody,
-  now: number,
-): Goal.Turn {
+function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   requireSelf(access);
   const { context } = access;
   const { sql } = context;
@@ -542,16 +683,28 @@ function turn(
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
       return { goal: null };
     const { sentence, issue, version } = goal;
-    const state = goal.state === "idle" ? "working" : goal.state;
-    if (goal.state === "idle") GoalSql.setState(sql, accountId, "working", now);
-    return { goal: { sentence, issue, version, state } };
+    return { goal: { sentence, issue, version, state: goal.state } };
   });
 }
 
 /**
+ * What an agent waits on that only work of its own brings: a review it asked for, a check on its pull
+ * request, its place in the merge queue, a watch that answers once. A mention or a message isn't one,
+ * since a "thanks" counts as waiting too.
+ */
+const OWN_WORK: ReadonlySet<string> = new Set([
+  "review",
+  "check",
+  "merge",
+  "watch",
+]);
+const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
+
+/**
  * POST /goal/rest: it rests with its goal unmet. What it rests on is kept on its live session, with
  * the wake it asked for. With nothing pending the goal is idle, and whoever set it hears so once, until
- * it's worked on again. Said of a goal that has changed since, it's old news and changes nothing.
+ * the agent waits on work of its own (OWN_WORK), which says it took the goal up again. Said of a goal
+ * that has changed since, it's old news and changes nothing; the same rest again writes nothing.
  */
 function rest(
   access: Account.ContextAccess,
@@ -571,17 +724,32 @@ function rest(
     )
       return;
     const live = SessionSql.selectLive(sql, agent.accountId);
-    const { as, on, personOnly, wakeAt } = body;
+    const { as, on, what, personOnly, wakeAt } = body;
+    const ownWork = as === "waiting" && on.some(isOwnWork);
+    // Idle already, it has had its nudge for this spell of work, so there's nothing to look again for
+    // until work of its own moves.
+    const lookAt =
+      as === "waiting" && (goal.state === "working" || ownWork)
+        ? body.lookAt
+        : null;
     if (live !== undefined)
       SessionOps.keepRest(context, live, {
         as,
         on,
+        what,
         personOnly,
         wakeAt,
+        lookAt,
         at: now,
       });
+    if (ownWork && goal.state === "idle") {
+      GoalSql.setState(sql, agent.accountId, "working", now);
+      GoalToldOps.changed(context, now);
+      return;
+    }
     if (as === "waiting" || goal.state !== "working") return;
     GoalSql.setState(sql, agent.accountId, "idle", now);
+    GoalToldOps.changed(context, now);
     enqueueMessage(context, {
       to: goal.setBy,
       from: agent.accountId,
@@ -593,6 +761,43 @@ function rest(
           : " stopped, and asking it to go on got nothing done. Its goal is unmet: ") +
         goal.sentence,
     });
+  });
+}
+
+/**
+ * goal/look: what the agent rested on has stopped counting. Still on that rest, its goal unmet, it's
+ * asked to look again: a line to its Inbox, as a changed goal is, which a listening session takes and
+ * an asleep one is woken for. Its plugin asks githost afresh and gives it the nudge it was due, or,
+ * with a turn under way, leaves it to that turn's end. Anything since that ended in a newer rest, a
+ * call or a stop makes this one say nothing.
+ */
+function lookAgain(
+  context: Account.Context,
+  message: GoalActor.GoalLook,
+): void {
+  const { sql, entity } = context;
+  const live = SessionSql.selectLive(sql, entity.accountId);
+  const goal = GoalSql.select(sql, entity.accountId);
+  if (
+    entity.type !== "Bot" ||
+    live === undefined ||
+    live.id !== message.session ||
+    goal?.state !== "working" ||
+    StopOps.markOf(context) !== undefined ||
+    GoalSql.selectRest(sql, live)?.lookAt !== message.at
+  )
+    return;
+  context.storage.transactionSync(() => {
+    SessionOps.enqueueLine(context, {
+      kind: "look",
+      session: live.id,
+      goal: goal.sentence,
+      by: goal.setBy,
+      at: message.at,
+    });
+    // Asleep, it's woken as for a wake-up of its own (session/rested), which has the checks and tries.
+    if (live.state === "asleep")
+      SessionOps.enqueueRestedWake(context, live, message.at);
   });
 }
 
@@ -684,6 +889,7 @@ async function tellMessage(
 }
 
 export {
+  lookAgain,
   call,
   claim,
   history,

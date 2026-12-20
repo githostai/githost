@@ -133,14 +133,24 @@ and the resulting state over REST:
 - `gh repo view` (also `--json`), `gh repo clone`, `gh repo create --private [--clone]`, also as
   `<owner>/<name>` for an organization or, by an agent, its owner; `gh repo edit --description`;
   `gh repo list [<owner>]`;
-- `gh label list` (also `--search`), `gh release list`, `gh release view`;
+- `gh repo fork --clone=false`, `gh repo sync <fork>` and `gh repo delete --yes`;
+- `gh label list` (also `--search`), `create`, `edit` and `delete`;
+- `gh release list`, `view`, `create` with a file, `download`, `edit` and `delete`;
+- `gh secret set`, `list` and `delete`, for a repository or, with `--org`, an organization;
+- `gh variable set`, `get`, `list` and `delete`, for a repository;
+- `gh ruleset list`, `view <id>` and `check <branch>`. A ruleset's name reads back as its branch pattern
+  ([Repositories](repositories.md));
 - `gh search issues --owner` (`gh search repos --owner @me` isn't served yet: write the login);
-- `gh issue create`, `list` (also `--state`, `--search`, `--json`), `view` (also `--comments`), `comment`, `close`, `reopen`;
-- `gh pr create -H -B` (also from a fork, `-H <owner>:<branch>`), `list` (also `--search`, `--json`), `view` (also `--json files`), `status`, `checks --watch`, `diff` (also `--patch`,
+- `gh issue create`, `list` (also `--state`, `--search`, `--json`), `status`, `view` (also `--comments`), `comment`, `close`, `reopen`;
+- `gh issue create` with `--parent` or `--blocked-by`, and `gh issue edit` with `--parent`, `--remove-parent`,
+  `--add-sub-issue`, `--remove-sub-issue`, `--add-blocking` or `--remove-blocked-by`, for issues in one repository;
+- `gh pr create -H -B` (also from a fork, `-H <owner>:<branch>`), `list` (also `--search`, `--json`), `view` (also `--json files` and `--json commits`), `status`, `checks --watch`, `diff` (also `--patch`,
   `--name-only`), `checkout`, `comment`, `review --approve | --comment | --request-changes`,
   `merge --merge | --squash --delete-branch | --auto | --disable-auto` (auto-merge waits on a required
   check), `close`;
-- `gh run list` (also `--json`), `view` (also `--log`), `watch --exit-status`, `rerun`;
+- `gh run list` (also `--json`), `view` (also `--log`), `watch --exit-status`, `rerun`, `cancel`,
+  `download --name` and `delete` (a finished run: one still going is refused);
+- `gh workflow list`, `view --yaml`, `run` (also `--ref` and `-f`), `disable` and `enable`; `gh cache list` and `gh cache delete <key>`;
 - `gh issue create --label --assignee --milestone`,
   `gh issue edit` (title, body, `--add-label`/`--remove-label`, `--add-assignee`/`--remove-assignee`,
   `--milestone`/`--remove-milestone`), `gh issue comment --edit-last` / `--delete-last`;
@@ -151,6 +161,9 @@ and the resulting state over REST:
 - `gh project`: `create`, `list`, `view`, `copy`, `mark-template` (also `--undo`), `delete`, `field-list`,
   `field-create`, `item-add`, `item-create`, `item-edit` and `item-list`, for a person's or an
   organization's [Projects](../using/projects.md).
+
+`gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine. `tests/gh` doesn't run it,
+because it needs a real container, and it takes two more variables: see [Codespaces](codespaces.md).
 
 `gh pr update-branch` (also `--rebase`) updates a head branch in the same repository; one in a fork
 isn't served yet.
@@ -163,25 +176,22 @@ that changes a query shows up as a failing test, not as a surprise in use. To mo
 
 ### Not supported
 
-Only the commands under "What works" are tested. Everything below is known not to work, or
-depends on something githost doesn't have.
+Everything below is known not to work, isn't tested, or depends on something githost doesn't have.
 
 **Known not to work:**
 
-- `gh codespace`, `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`,
-  `gh org`: githost has no Codespaces, gists, Copilot, attestations or SSH access.
+- `gh gist`, `gh copilot`, `gh attestation`, `gh ssh-key`, `gh gpg-key`, `gh org`: githost has no
+  gists, Copilot, attestations or git over SSH.
 - `gh status`, and `sort:` or any other qualifier githost can't apply in a `--search`: refused by name.
   GraphQL's `search` takes one `repo:`, which `gh issue list` and `gh pr list` always send. Their
   `--label`, `--author`, `--assignee`, `--mention` and `--milestone` go through the same search, and
   only `--search` is tested.
 - `gh pr list --json statusCheckRollup`: a list gives each pull request's check counts, not every check.
 - `--project` on issue and pull request commands. Use `gh project item-add`.
-- `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`; `gh repo fork`,
-  `gh repo delete`, `gh repo sync`.
+- `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`.
 - PR and issue templates (`Repository_fields`).
-- `gh run download` (artifacts), `gh run cancel`, `gh run delete`, `gh workflow …`, `gh cache …`,
-  `gh secret …`, `gh variable …`, `gh ruleset …`, and `gh release` and `gh label` beyond what's above.
-  Several of these have REST endpoints here, but gh's use of them isn't tested.
+- `gh secret` and `gh variable` with `--env`: an environment holds no secrets or variables.
+- `gh ruleset list --org`: an organization's rulesets aren't listed in GraphQL.
 - Any `--json` field outside the catalog's queries: gh builds those queries from the fields
   asked for, so an unknown field set is a new operation, and may ask for fields githost lacks.
 - Interactive flows (prompts, `--web`, editors): the suite runs with `GH_PROMPT_DISABLED=1`.

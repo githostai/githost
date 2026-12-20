@@ -51,7 +51,13 @@ describe("an account's codespace secrets over REST", () => {
       await call(w, method, path, {
         auth,
         ...(method === "PUT"
-          ? { body: { value: "made-up", selected_repository_ids: [] } }
+          ? {
+              body: {
+                encrypted_value: "made-up",
+                key_id: "1",
+                selected_repository_ids: [],
+              },
+            }
           : {}),
       });
       const [asked] = claims(w.sent);
@@ -84,7 +90,7 @@ describe("an account's codespace secrets over REST", () => {
       "/api/v3/user/codespaces/secrets/MY_TOKEN",
       {
         auth,
-        body: { value: "made-up" },
+        body: { encrypted_value: "made-up", key_id: "1" },
       },
     );
     expect(put.status).toBe(201);
@@ -97,7 +103,7 @@ describe("an account's codespace secrets over REST", () => {
       "/api/v3/user/codespaces/secrets/MY_TOKEN",
       {
         auth,
-        body: { value: "made-up", visibility: "all" },
+        body: { encrypted_value: "made-up", key_id: "1", visibility: "all" },
       },
     );
     expect(refused.status).toBe(422);
@@ -139,5 +145,53 @@ describe("an account's codespace secrets over REST", () => {
       },
     );
     expect(org.status).toBe(422);
+  });
+
+  it("keeps an organization's Actions secrets in its own object, on the same rules, and none for a person", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const put = await call(
+      w,
+      "PUT",
+      "/api/v3/orgs/octo-org/actions/secrets/deploy_token",
+      {
+        auth,
+        body: {
+          encrypted_value: "made-up",
+          key_id: "1",
+          visibility: "selected",
+          selected_repository_ids: [],
+        },
+      },
+    );
+    expect(put.status).toBe(201);
+    expect(claims(w.sent)[0]?.body).toEqual({
+      write: true,
+      name: "DEPLOY_TOKEN",
+    });
+    const sent = w.sent.find((s) => s.to === "keys" && s.method === "PUT");
+    expect(sent?.name).toMatch(/^o[1-9]\d*$/);
+    expect(sent?.path).toContain("/secrets/DEPLOY_TOKEN");
+    const listed = await call(
+      w,
+      "GET",
+      "/api/v3/orgs/octo-org/actions/secrets",
+      { auth },
+    );
+    expect(listed.status).toBe(200);
+    const body = listed.body as {
+      secrets: { selected_repositories_url: string }[];
+    };
+    expect(body.secrets[0]?.selected_repositories_url).toContain(
+      "/api/v3/orgs/octo-org/actions/secrets/",
+    );
+    // The org's Codespaces secrets stay in theirs.
+    await call(w, "GET", "/api/v3/orgs/octo-org/codespaces/secrets", { auth });
+    expect(w.sent.filter((s) => s.to === "keys").at(-1)?.name).toMatch(
+      /^a[1-9]\d*$/,
+    );
+    expect(
+      (await call(w, "GET", "/api/v3/user/actions/secrets", { auth })).status,
+    ).toBe(404);
   });
 });

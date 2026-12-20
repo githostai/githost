@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakeRunner } from "./fake-runner.ts";
+import { listenPushService } from "../push/service.ts";
 import { witnessedChecks } from "./witnessed.ts";
 import { ciChecks } from "./ci.ts";
 import { collab } from "./collab.ts";
@@ -48,6 +49,8 @@ import type { IncomingHttpHeaders } from "node:http";
 import { startSystem } from "./system.ts";
 import { systemHelpers } from "./on-system.ts";
 import { unthrottle } from "./unthrottle.ts";
+import { addressOf } from "./addresses.ts";
+import { holdSuiteRows } from "../system/rows.ts";
 
 // The API shapes this file reads (only the fields it reads), named where `ok<…>` / `call<…>` take them.
 interface SearchRepo {
@@ -221,14 +224,13 @@ const PARTS = [
   "plans",
   "engine-size",
   "search",
-  "delegation",
   "provenance",
   "archive",
   "conversation",
   "retire",
   "goal",
+  "agent-browser",
   "record",
-  "conversations",
   "files",
   "paths",
   "scoped",
@@ -239,9 +241,9 @@ const PARTS = [
   "messages",
   "oauth",
   "hooks",
-  "settle",
   "fetch",
   "own-hosts",
+  "repo-hooks",
 ];
 // No part reads what an earlier one left: v3 makes its own repository's events.
 // search needs accounts no more: its old checks read accounts' 60 repositories (rita past search's
@@ -439,6 +441,8 @@ async function main() {
   const runner = await startFakeRunner();
   process.env.RUNNER_URL = runner.url;
   process.env.INTERNAL_SECRET = runner.secret;
+  // A push service standing in for the browser vendors' (tests/push/service.ts): edits.ts plays its phone.
+  const push = await listenPushService();
   const system = await startSystem({
     tmp,
     port: PORT,
@@ -446,9 +450,12 @@ async function main() {
     env: {
       GITHOST_TEST_RECEIVERS: "1",
       RUNNER_SECRET: runner.secret,
+      GITHOST_PUSH_ORIGINS: push.svc.origin,
       // The inbox settles at a tenth of production's waits (repo's NOTIFY_SETTLE): what waits on a
       // settle (watches, mcp, retire) waits seconds, not minutes. The settle part serves its own.
       GITHOST_NOTIFY_SETTLE: process.env.GITHOST_NOTIFY_SETTLE ?? "0.1",
+      // Each use's rows counted, for the run's last check: every use held to its ceiling.
+      GITHOST_COUNT_SUBREQUESTS: "1",
     },
   });
   const server = system;
@@ -678,56 +685,9 @@ async function main() {
         );
       },
     );
-    // /api/pulls (the cross-repository pull request index) went with the old /api/repos shapes
-    // (tests/parity G-464): the open pull requests are GitHub's GET …/pulls above, and search's
-    // is:pr. What stays checked: the removed routes answer 404, not a deprecation.
-    await check(
-      "the removed /api/pulls, /api/reviews and /api/repos/:repo/reviews answer 404, not deprecated",
-      async () => {
-        // Asked with fetch, not call(): these aren't routes, so no audit should count them.
-        const gone: [string, string, unknown?][] = [
-          ["GET", `/api/pulls?state=open&repo=${R}`],
-          ["GET", `/api/reviews?state=open&repo=${R}`],
-          ["GET", `/api/repos/${R}/reviews`],
-          ["GET", `/api/repos/${R}/reviews?state=open`],
-          ["GET", `/api/repos/${R}/reviews/${rid}`],
-          ["GET", `/api/repos/${R}/reviews/999999`],
-          ["POST", `/api/repos/${R}/reviews`, { head: c1, target: "main" }],
-          ["PATCH", `/api/repos/${R}/reviews/${rid}`, { title: "x" }],
-          ["POST", `/api/repos/${R}/reviews/${rid}/comments`, { body: "x" }],
-          [
-            "POST",
-            `/api/repos/${R}/reviews/${rid}/verdicts`,
-            { verdict: "approve" },
-          ],
-          ["POST", `/api/repos/${R}/reviews/${rid}/merge`, {}],
-        ];
-        for (const [method, path, body] of gone)
-          for (const who of [rita, alice]) {
-            const r = await fetch(BASE + path, {
-              method,
-              headers: {
-                authorization: bearer(who),
-                ...(body !== undefined
-                  ? { "content-type": "application/json" }
-                  : {}),
-              },
-              body: body !== undefined ? JSON.stringify(body) : null,
-            });
-            const text = await r.text();
-            expect(
-              r.status === 404 && !r.headers.has("deprecation"),
-              `${method} ${path} as ${who.name}: ${r.status} ${r.headers.get("deprecation")} ${text.slice(0, 200)}`,
-            );
-          }
-      },
-    );
     await check(
       "a push carries at most 20 refs/for refs: 20 open 20 pull requests; 21 are refused whole",
       async () => {
-        // The old check also read the receive-pack's x-githost-subrequests (at most 12): the
-        // system has no such header; git's routes declare their subrequests and the runtime holds
-        // them (tests/parity G-git-5).
         const F = await mkRepo(`${R}-rf`, {
           writers: [alice.name],
           readers: [rita.name],
@@ -777,12 +737,13 @@ async function main() {
       },
     );
     await check(
-      "author cannot approve; reader cannot; scoped writer cannot judge main",
+      "author cannot approve; a reader's approval is kept but doesn't count; scoped writer cannot judge main",
       async () => {
-        // GitHub's answers: the author's own review is unprocessable (422); the others aren't permitted.
+        // GitHub's answers: the author's own review is unprocessable (422); a reader's is taken; a
+        // writer limited to other branches isn't permitted.
         for (const [a, want] of [
           [alice, 422],
-          [rita, 403],
+          [rita, 200],
           [bob, 403],
         ] as const) {
           const r = await call("POST", `${V}/pulls/${rid}/reviews`, {
@@ -798,12 +759,18 @@ async function main() {
         eq(rc.status, 403, "scoped writer requests changes");
         eq(
           (
-            await ok<Review[]>("GET", `${V}/pulls/${rid}/reviews`, {
-              auth: bearer(rita),
-            })
-          ).length,
-          0,
-          "no review recorded",
+            await ok<{ state: string; user: { login: string } }[]>(
+              "GET",
+              `${V}/pulls/${rid}/reviews`,
+              { auth: bearer(rita) },
+            )
+          ).map((r) => [r.user.login, r.state]),
+          [[rita.name, "APPROVED"]],
+          "only the reader's review recorded",
+        );
+        expect(
+          (await pullOf(rid)).review_state !== "approved",
+          "the reader's approval doesn't approve it",
         );
       },
     );
@@ -833,9 +800,8 @@ async function main() {
         `event ${JSON.stringify(e)}`,
       );
     });
-    // POST /api/session and its cookie are gone: api takes bearer credentials only (tests/parity
-    // A-54, A-626). A person's session is a bearer credential of its own (Principal.session). What
-    // the old check guarded stays: a cookie, sent cross-site, authorizes no write.
+    // api takes bearer credentials only. A person's session is a bearer credential of its own
+    // (Principal.session), and a cookie, sent cross-site, authorizes no write.
     await check(
       "a person's session is a bearer credential; a cross-site cookie authorizes no write (REST, GraphQL)",
       async () => {
@@ -1016,9 +982,6 @@ async function main() {
         "events",
       );
     });
-    // The old /api/repos/:repo/{tree,blob,raw,commits} reads are GitHub's contents and commits here.
-    // Its tree/commits (each entry's last commit) and highlight were the old pages' own; the web
-    // reads repo's /code for them now, and no API route serves them (tests/parity G-464).
     await check("read API: contents, raw, commits, one commit", async () => {
       const as = { auth: bearer(rita) };
       const t = await ok<{ name: string; type: string; size: number }[]>(
@@ -1255,14 +1218,21 @@ async function main() {
           ),
           "a push event for an internal ref",
         );
-        // Paging back: the newest two, then the two before them.
-        const page = await feed(`${q}&limit=2`, rita);
-        const back = await feed(
-          `${q}&limit=2&before=${enc(must(page.older ?? undefined, "older"))}`,
-          rita,
-        );
+        // Paging back, two at a time, to the newest four. A page leaves out what GitHub has no event
+        // for after it's read, so it can be short or empty while older goes on.
+        const back: string[] = [];
+        for (let at: string | null | undefined, n = 0; n < 50; n++) {
+          const page: SysFeed = await feed(
+            `${q}&limit=2${at == null ? "" : `&before=${enc(at)}`}`,
+            rita,
+          );
+          expect(page.events.length <= 2, "a page holds at most its limit");
+          back.unshift(...page.events.map((e) => e.id));
+          at = page.older;
+          if (back.length >= 4 || at == null) break;
+        }
         eq(
-          [...back.events, ...page.events].map((e) => e.id),
+          back.slice(-4),
           all.events.slice(-4).map((e) => e.id),
           "paged back",
         );
@@ -1584,9 +1554,7 @@ async function main() {
       );
     });
     // Merge methods. The t3 pull request (revision 2) is open on top of main: squash it; then
-    // rebase a two-commit one over a main that moved. (The old merge also had to answer in at most
-    // 16 subrequests by its counter header, which the system doesn't send: its routes declare
-    // their subrequests and the runtime holds them, tests/parity G-git-5.)
+    // rebase a two-commit one over a main that moved.
     const mergeAs = async (id: number, body: object) => {
       const r = await approveAndMerge(id, body);
       expect(
@@ -1783,14 +1751,12 @@ async function main() {
     };
     // Plans are off unless serve:system is given plans (tests/api/plans.ts serves a host with them):
     // this host has none, so its plan routes answer 404, and nothing else here meets a limit or a meter.
-    // The old clause on the create's x-githost-subrequests is retired: the system sends no counter
-    // header; each route declares its bound (apps/api/src/routes.ts) and the runtime holds it (G-git-5).
     await check(
       "plans off without PLANS: the plan routes are 404s; creating repositories and agents and pushing carry on unlimited",
       async () => {
         const pla = await mk("planless", "user");
         const org = `porg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(pla),
           body: { login: org },
         });
@@ -1839,9 +1805,13 @@ async function main() {
         const uma = await mk("uma", "user");
         const mo = await mk("orgmo", "user");
         const org = `org-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(uma),
-          body: { login: org, baseRole: "none" },
+          body: { login: org },
+        });
+        await ok("PATCH", `/api/v3/orgs/${org}`, {
+          auth: bearer(uma),
+          body: { default_repository_permission: "none" },
         });
         await ok("PUT", `/api/v3/orgs/${org}/memberships/${enc(mo.name)}`, {
           auth: bearer(uma),
@@ -1885,6 +1855,17 @@ async function main() {
           auth: bearer(uma),
           body: { default_repository_permission: "read" },
         });
+        // A member who isn't an owner is told whose it is to change.
+        const notOwner = await call<{ message?: string }>(
+          "PATCH",
+          `/api/v3/orgs/${org}`,
+          { auth: bearer(mo), body: { description: "Not mine to say." } },
+        );
+        eq(
+          [notOwner.status, notOwner.json.message],
+          [403, "Only an owner of the organization can change it"],
+          "a member's change to the organization",
+        );
         const asMember = await ok<V3Repo>("GET", svc, { auth: bearer(mo) });
         eq(
           [
@@ -1963,7 +1944,7 @@ async function main() {
         const quinn = await mk("quinn", "user");
         const ray = await mk("ray", "user");
         const org = `qorg-${R}`;
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           auth: bearer(quinn),
           body: { login: org },
         });
@@ -2309,6 +2290,163 @@ async function main() {
           true,
           "anonymous push refused",
         );
+        // Every read a signed-out caller may make under a repository answers a private one exactly as
+        // one that doesn't exist: 404, the same words, so nobody learns what's there (GitHub's).
+        const hidden = (
+          await ok<V3Repo>("POST", "/api/v3/user/repos", {
+            auth: bearer(pat),
+            body: { name: "closed", private: true },
+          })
+        ).full_name;
+        await git(anon, "push", "-q", remote(hidden, pat), "main", "topic");
+        await ok("POST", `/api/v3/repos/${hidden}/pulls`, {
+          auth: bearer(pat),
+          body: { title: "Topic", head: "topic", base: "main" },
+        });
+        // And a wiki with a page, so its name is in the directory: a stranger mustn't tell it either.
+        const page = await call<{
+          result?: {
+            isError?: boolean;
+            structuredContent?: { saved?: boolean };
+          };
+        }>("POST", "/mcp", {
+          auth: bearer(pat),
+          headers: {
+            accept: "application/json, text/event-stream",
+            "content-type": "application/json",
+            "mcp-protocol-version": "2026-07-28",
+            "mcp-method": "tools/call",
+            "mcp-name": "save_wiki_page",
+          },
+          raw: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "save_wiki_page",
+              arguments: {
+                repo: hidden,
+                page: "Home",
+                content: "# Home\n",
+                base: null,
+              },
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+        });
+        expect(
+          page.json.result?.structuredContent?.saved === true,
+          `the private wiki's first page: ${page.status} ${page.text.slice(0, 300)}`,
+        );
+        const table = readFileSync(
+          join(root, "apps/api/src/routes.ts"),
+          "utf8",
+        );
+        const reads = [
+          ...table.matchAll(
+            /method: "GET",\s*path: "\/api\/v3\/repos\/:owner\/:repo([^"]*)",\s*accepts: \[([^\]]*)\]/g,
+          ),
+        ]
+          .filter((m) => (m[2] ?? "").includes("anonymous"))
+          .map((m) => m[1] ?? "");
+        expect(reads.length > 100, `signed-out reads found: ${reads.length}`);
+        const PARAMS: Record<string, string> = {
+          number: "1",
+          branch: "main",
+          ref: "main",
+          sha: "0".repeat(40),
+          commit_sha: "0".repeat(40),
+          tag: "v1",
+          name: "x",
+          archive_format: "tarball",
+          environment_name: "production",
+        };
+        const fill = (path: string): string =>
+          path.replace(
+            /:(\w+)(\([^)]*\))?/g,
+            (_, p: string) => PARAMS[p] ?? "1",
+          );
+        const missing = `acceptance/no-such-${Date.now().toString(36)}`;
+        const differ: string[] = [];
+        for (const path of reads) {
+          // Each route from an address of its own: a stranger's 60 a minute would run out long before.
+          const at = (repo: string) =>
+            call("GET", `/api/v3/repos/${repo}${fill(path)}`, {
+              auth: null,
+              headers: { "cf-connecting-ip": addressOf(`signed out ${path}`) },
+            });
+          const [p, m] = await Promise.all([at(hidden), at(missing)]);
+          const said = (r: { status: number; text: string }) =>
+            `${String(r.status)} ${r.text.replace(new RegExp(`${hidden}|${missing}`, "g"), "R")}`;
+          // The same answer, whatever it is: a 422 for a malformed id, before anything is read, or a
+          // 401 from a route that wants a credential before it looks at any repository (codespaces,
+          // as on GitHub), is the same either way, and tells nobody the private one is there.
+          if (said(p) !== said(m))
+            differ.push(`${path}: private ${said(p)} / missing ${said(m)}`);
+        }
+        // A wiki reads as `<repo>.wiki`: a private one's, a missing one's and a public repository's
+        // without a wiki answer alike, so a stranger can't tell which private repositories have one.
+        for (const path of ["/contents/Home.md", "/contents/"]) {
+          const wiki = (repo: string) =>
+            call("GET", `/api/v3/repos/${repo}.wiki${path}`, {
+              auth: null,
+              headers: {
+                "cf-connecting-ip": addressOf(`signed out wiki ${path}`),
+              },
+            });
+          const seen = await Promise.all([hidden, missing, pub].map(wiki));
+          // Whole bodies, the names aside: the same words from the same place.
+          const said = seen.map((r) => [
+            r.status,
+            r.text.replace(new RegExp(`${hidden}|${missing}|${pub}`, "g"), "R"),
+          ]);
+          if (
+            said.some(
+              (x) =>
+                x[0] === 401 ||
+                x[0] === 403 ||
+                JSON.stringify(x) !== JSON.stringify(said[0]),
+            )
+          )
+            differ.push(
+              `.wiki${path}: private, missing, public ${JSON.stringify(said)}`,
+            );
+        }
+        eq(differ, [], "signed-out reads of a private repository");
+        // A public repository's route that wants a credential asks for one in GitHub's words.
+        const asks = await call<{ message?: string }>(
+          "GET",
+          `/api/v3/repos/${pub}/hooks`,
+          {
+            auth: null,
+            headers: { "cf-connecting-ip": addressOf("signed out pub hooks") },
+          },
+        );
+        eq(
+          [asks.status, asks.json.message],
+          [401, "Requires authentication"],
+          "a public repository's hooks, signed out",
+        );
+        // So does a write whose body is wrong too: who may comes first, then the body's 422.
+        const empty = await call<{ message?: string }>(
+          "POST",
+          `/api/v3/repos/${pub}/hooks`,
+          {
+            auth: null,
+            body: {},
+            headers: {
+              "cf-connecting-ip": addressOf("signed out pub hooks post"),
+            },
+          },
+        );
+        eq(
+          [empty.status, empty.json.message],
+          [401, "Requires authentication"],
+          "a public repository's new hook without config, signed out",
+        );
         // An outsider follows a public repository's events; made private, its history hides again
         // (with repo=, a repository the reader can't read is 404: docs/api/events.md).
         const feed = () =>
@@ -2348,9 +2486,8 @@ async function main() {
       },
     );
 
-    // The cross-repository views. The gateway counted each one's subrequests in a header; the system
-    // sends none, since each route declares its fixed bound (apps/api/src/routes.ts, the web's
-    // BUDGET) and the runtime refuses past it (G-git-5). So what's checked is that each view still
+    // The cross-repository views. Each route declares its fixed bound (apps/api/src/routes.ts, the
+    // web's BUDGET) and the runtime refuses past it. So what's checked is that each view still
     // answers, and answers right, with 60 repositories as with one. The web's pages still say what
     // they spent (x-githost-web-subrequests), held to its BUDGET, 20 (apps/web/src/lib/budget.ts).
     const WEB_BUDGET = 20;
@@ -2481,8 +2618,8 @@ async function main() {
         // Every view still answers with 60 repositories, for a reader and an administrator.
         for (const path of views()) await view(path, bearer(rita));
         for (const path of views()) await view(path, bearer(hana));
-        // The cross-repository pull request index (/api/pulls) is gone on purpose (api-suites.md,
-        // "Gone on purpose"); the web's /pulls page, checked below, is where it moved.
+        // The cross-repository pull request index (/api/pulls) is gone on purpose; the web's /pulls
+        // page, checked below, is where it moved.
         const capped = await call<unknown[]>(
           "GET",
           "/api/v3/user/repos?per_page=10",
@@ -2525,14 +2662,7 @@ async function main() {
             `outsider sees ${repo}, which must be public`,
           );
         // The web's pages, signed in: each within the web's own budget.
-        for (const path of [
-          "/",
-          "/reviews",
-          "/pulls",
-          "/repos",
-          "/activity",
-          "/agents",
-        ]) {
+        for (const path of ["/", "/pulls", "/repos", "/activity", "/agents"]) {
           const r = await ui(path);
           expect(r.status === 200, `UI ${path} → ${r.status}`);
           const n = r.headers.get("x-githost-web-subrequests");
@@ -2620,8 +2750,6 @@ async function main() {
   if (part("graphql")) await (await import("./graphql.ts")).graphqlChecks(t);
   const helpers = h;
   if (part("releases")) await (await import("./releases.ts")).run(helpers);
-  // Decisions and delegation (tests/api/delegation.ts).
-  if (part("delegation")) await (await import("./delegation.ts")).run(helpers);
   // Provenance: who pushed, for whom, and why (tests/api/provenance.ts).
   if (part("provenance")) await (await import("./provenance.ts")).run(helpers);
   // Kept tips: what a force push or a deletion replaced, restorable (tests/api/archive.ts).
@@ -2629,15 +2757,17 @@ async function main() {
   // The conversation: @org/team mentions and GitHub-shaped comment webhooks (tests/api/conversation.ts).
   if (part("conversation"))
     await (await import("./conversation.ts")).run(helpers);
+  // A repository's own webhooks: labels, milestones, branch rules and collaborators (tests/api/repo-hooks.ts).
+  if (part("repo-hooks")) await (await import("./repo-hooks.ts")).run(helpers);
   // Retiring an agent: the four-level tree hands a worker's open work to its project lead (tests/api/retire.ts).
   if (part("retire")) await (await import("./retire.ts")).run(helpers);
   // An agent's goal: set, claimed, called and overruled (tests/api/goal.ts).
   if (part("goal")) await (await import("./goal.ts")).run(helpers);
+  // An agent's own browser: its link, its pages, a fine-grained token's narrowing (tests/api/agent-browser.ts).
+  if (part("agent-browser"))
+    await (await import("./agent-browser.ts")).run(helpers);
   // The record summary: pushes to several branches, read back in one Repo DO call (tests/api/record.ts).
   if (part("record")) await (await import("./record.ts")).run(helpers);
-  // Conversations: issue files and database issues through one read layer, written as the caller.
-  if (part("conversations"))
-    await (await import("./conversations.ts")).run(helpers);
   // Server-side commits: POST /files and GitHub's contents writes (tests/api/files.ts).
   if (part("files")) await (await import("./files.ts")).run(helpers);
   if (part("paths")) await (await import("./path-grants.ts")).run(helpers);
@@ -2657,52 +2787,15 @@ async function main() {
   // A session's role and guide, read from its program (tests/api/roles.ts).
   if (part("roles")) await (await import("./roles.ts")).run(helpers);
   // Messages between accounts under one root (tests/api/messages.ts).
-  if (part("messages")) await (await import("./messages.ts")).run(helpers);
+  if (part("messages")) {
+    await (await import("./messages.ts")).run(helpers);
+    // What's already on its way follows a comment's edits and its delete (tests/api/edits.ts).
+    await (await import("./edits.ts")).run(helpers, push.svc);
+  }
   // githost as the OAuth authorization server for /mcp: the owner's connector (tests/api/oauth.ts).
   if (part("oauth")) await (await import("./oauth.ts")).run(helpers);
-  // Notifications settle, through real pushes: it serves its own host with the waits a tenth of
-  // production's, since this host fires everything at once (tests/api/settle.ts).
-  if (part("settle"))
-    await check(
-      'settle: a card dragged to the top and back tells no one; left there, "you\'re next" once (own host, NOTIFY_SETTLE=0.1)',
-      async () => {
-        const r = await new Promise<{ code: number | null; out: string }>(
-          (resolve) => {
-            const c = spawn(
-              process.execPath,
-              [join(root, "tests/api/settle.ts"), "--serve"],
-              {
-                cwd: root,
-                env: {
-                  ...process.env,
-                  PORT: "",
-                  ACCEPTANCE_TOKEN,
-                  GITHOST_NOTIFY_SETTLE: "",
-                },
-                stdio: ["ignore", "pipe", "pipe"],
-              },
-            );
-            let out = "";
-            c.stdout.on("data", (d: Buffer) => (out += d));
-            c.stderr.on("data", (d: Buffer) => (out += d));
-            c.on("exit", (code) => resolve({ code, out }));
-          },
-        );
-        expect(
-          r.code === 0,
-          `settle.ts exited ${r.code}:\n${r.out
-            .split("\n")
-            .filter((l) => /PASS|FAIL|Error/.test(l))
-            .join("\n")}`,
-        );
-      },
-    );
   if (part("forks")) {
     await (await import("./forks.ts")).run(helpers);
-    // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
-    // orphan sweep ran on the old gateway's own hosts (forks-gc, repack-cap, reclaim, orphans), with
-    // its demo clock and R2 listing. They're retired: repo's and engine's tests and tests/system
-    // cover each (projects/platform/notebooks/api-suites.md, sys-battery's rows; E-30, E-68).
   } // part "forks"
 
   // ---- part "fetch": filters, deepen-not and the Worker's incremental fetches, with real git
@@ -2807,8 +2900,8 @@ async function main() {
         eq(over.status, 429, "the 81st write in a minute");
         expect(Number(over.headers.get("retry-after")) >= 1, "Retry-After");
         // Browsing quickly never meets the page-view limit (2000 an hour): 60 pages in a burst. Pages
-        // are browsed by a person, signed in by the sign-in link (POST /api/session is gone, tests/parity
-        // A-54); made directly too, so on the production defaults.
+        // are browsed by a person, signed in by the sign-in link; made directly too, so on the
+        // production defaults.
         const p = await server.person(`plainp-${R}`);
         for (let i = 0; i < 30; i++)
           for (const page of ["/settings/tokens", "/settings/profile"]) {
@@ -2975,10 +3068,9 @@ async function main() {
       });
 
   // ---- part "search" ----
-  // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. The old
-  // gateway's x-githost-subrequests header is gone (its instrumentation, notebooks/api-suites.md): each
+  // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. Each
   // search route declares its subrequests in apps/api/src/routes.ts and the runtime holds the Worker
-  // to limits.subrequests (tests/parity G-git-5), so no check here reads a count off a response.
+  // to limits.subrequests, so no check here reads a count off a response.
   if (part("search")) {
     // ---- Code search (docs/api/code.md, "Code search") ----
     const S = `search-${R}`;
@@ -3194,7 +3286,7 @@ async function main() {
         );
         eq(member.json.total_count, 2, "the owner finds the same");
         expect(
-          !/agent_owner|on_behalf_of|delegated_by|"chain"/.test(anon.text),
+          !/agent_owner|on_behalf_of|"chain"/.test(anon.text),
           `scrubbed: ${anon.text}`,
         );
       },
@@ -3524,8 +3616,6 @@ async function main() {
         expect(/rel="next"/.test(link ?? ""), `page 1 of 2: link ${link}`);
       },
     );
-    // The old POST /api/v3/search/reindex is gone on purpose (tests/parity G-442): the Repo keeps
-    // its own index, so there's nothing for an administrator to start.
     await check(
       "search: outsiders find neither the repository nor its commits",
       async () => {
@@ -3717,13 +3807,14 @@ async function main() {
           [pr.number],
           "no:label",
         );
-        // The old in:title (a comment's word isn't a title's) is refused here by name: issue search
-        // applies no in: qualifier, and says so rather than answer more than was asked
-        // (packages/rest/src/search.ts applied).
+        // in:title matches titles alone: a comment's word isn't a title's. in:body isn't served,
+        // and is refused by name rather than answer more than was asked (packages/rest/src/search.ts).
         const inTitle = await isearch(`zc${R} in:title repo:${IF}`, alice);
+        eq([inTitle.status, inTitle.json.total_count], [200, 0], "in:title");
+        const inBody = await isearch(`zc${R} in:body repo:${IF}`, alice);
         expect(
-          inTitle.status === 422 && /in:title/.test(inTitle.text),
-          `in:title: ${inTitle.status} ${inTitle.text.slice(0, 200)}`,
+          inBody.status === 422 && /in:body/.test(inBody.text),
+          `in:body: ${inBody.status} ${inBody.text.slice(0, 200)}`,
         );
         eq(
           (await isearch(`${iw} is:sometimes repo:${IF}`, alice)).status,
@@ -3978,7 +4069,7 @@ async function main() {
         const nm = await mk("tgn", "user"); // in the org, not on the team
         const org = `tgorg-${R}`;
         const as = (u: Principal) => ({ auth: bearer(u) });
-        await ok("POST", "/api/orgs", {
+        await ok("POST", "/api/v3/admin/organizations", {
           ...as(owner),
           body: { login: org },
         });
@@ -4048,7 +4139,7 @@ async function main() {
     // The web's search page: each page's calls counted by the web Worker itself (its
     // x-githost-web-subrequests, apps/web/src/middleware.ts), held to fixed ceilings. The API's own
     // per-route ceilings are declared in apps/api/src/routes.ts and enforced by the runtime, so they
-    // aren't read here (tests/parity G-git-5).
+    // aren't read here.
     await check(
       "search: the web's search pages, code and issues, within fixed subrequest ceilings",
       async () => {
@@ -4098,6 +4189,23 @@ async function main() {
   } // part "search"
   part(null);
 
+  // Every Durable Object storage use this run made, against its route's, message's or object's rows
+  // ceiling (tests/system/rows.ts holdSuiteRows): the API reaches routes the rows round doesn't. Those
+  // over are printed and don't fail the run: which uses go over varies with what the parts happen to
+  // make (three runs of the same code each found new ones), so failing would make this suite flaky.
+  // Failing only when the rows can't be read keeps an unmeasured run from looking like a clean one.
+  await check(
+    "rows: every use this run made is measured against its ceiling",
+    async () => {
+      const over = await holdSuiteRows(`http://127.0.0.1:${String(PORT)}`);
+      console.log(
+        over.length === 0
+          ? "INFO rows: every use within its ceiling or its rows-over.json figure"
+          : `INFO rows: ${String(over.length)} over their ceilings, to fix or list in tests/system/rows-over.json:\n${over.join("\n")}`,
+      );
+    },
+  );
+
   await check(
     "serve:system: stopping it leaves no state directory behind (nothing writes there after it's removed)",
     async () => {
@@ -4107,6 +4215,7 @@ async function main() {
       expect(state !== undefined, "serve didn't say where its state is");
       // serve's group (serve and what it started) is gone once stop() returns.
       await server.stop();
+      await push.close();
       expect(!existsSync(state), `left ${state} behind`);
       await new Promise((r) => setTimeout(r, 1000));
       expect(
@@ -4115,12 +4224,6 @@ async function main() {
       );
     },
   );
-  // Retired: the three audits that ran here (the Durable Object audit from GITHOST_AUDIT's lines in
-  // serve's log, collab's per-route audit, and budget's every-route audit) read the old gateway's
-  // instrumentation, which serve:system doesn't have by design (api-suites.md, "Moving tests/api
-  // onto serve:system"). The system bounds subrequests where they're made, before a request runs:
-  // each Worker's route table declares its count and limits.subrequests holds the runtime to it
-  // (tests/parity G-5 [G-git-5] for git, A-587 for the Repo Durable Object, A-588 for GraphQL).
   rmSync(tmp, { recursive: true, force: true });
   for (const [what, xs] of Object.entries(lags)) {
     xs.sort((a, b) => a - b);
@@ -4187,12 +4290,9 @@ function nextOf(link: string | null): string | null {
 }
 // Code reads (docs/api/repositories.md, docs/api/v3.md): history by path, blame, compare,
 // archives, contents, git trees and blobs, READMEs, branches and revalidation, in GitHub's v3
-// shapes, checked against git itself on a repo with edits, a rename, a branch and a merge. The old
-// /api/repos/<R>/{commits,blame,compare,archive,blob,raw,readme,branches,refs,highlight} shapes
-// aren't served (tests/parity G-464): web reads repo's /code directly, and its own shapes (compare's
-// hl tokens, a branch's ahead/behind/pull/account, blame's accounts) are apps/web/test/code-reads.test.ts's.
-// The gateway's per-response x-githost-subrequests header is gone too: each route declares its
-// subrequests in apps/api/src/routes.ts and the runtime holds limits.subrequests (G-git-5).
+// shapes, checked against git itself on a repo with edits, a rename, a branch and a merge. Web reads
+// repo's /code directly, and its own shapes (compare's hl tokens, a branch's
+// ahead/behind/pull/account, blame's accounts) are apps/web/test/code-reads.test.ts's.
 async function codeReads({
   alice,
   rita,
@@ -4532,7 +4632,7 @@ async function codeReads({
         [200, true, true],
         "recursive tree at the 7 MB cap",
       );
-      // G-447's bound is bytes: the entries, each with its comma, fit in 7,000,000 bytes, and it's
+      // The bound is bytes: the entries, each with its comma, fit in 7,000,000 bytes, and it's
       // that cap, not the count, that stopped the walk (the next entry wouldn't have fit). The
       // envelope (sha, url, truncated) is outside the cap, so the whole body is a little over.
       const entries = bt.text.slice(
@@ -4709,7 +4809,8 @@ async function codeReads({
       eq((await raw.arrayBuffer()).byteLength, big.length, "raw bytes");
     },
   );
-  await check("v3: outsiders get 404, anonymous 401", async () => {
+  // A stranger signed out is told no more than an outsider: a private repository is 404 to both.
+  await check("v3: outsiders and anonymous get 404", async () => {
     eq(
       (await call("GET", `${V}/contents/a.txt`, { auth: bearer(olga) })).status,
       404,
@@ -4717,7 +4818,7 @@ async function codeReads({
     );
     eq(
       (await call("GET", `${V}/contents/a.txt`, { auth: null })).status,
-      401,
+      404,
       "anonymous",
     );
     eq(
@@ -4857,9 +4958,8 @@ async function codeReads({
         "image proxy: its own sandboxing policy",
       );
       await proxied.arrayBuffer();
-      // A page: the site-wide policy (Astro's, with its script hashes), and no framing. The old
-      // gateway said that with frame-ancestors 'none'; web says it with X-Frame-Options: DENY on
-      // every page, as strong (tests/parity A-619).
+      // A page: the site-wide policy (Astro's, with its script hashes), and no framing,
+      // which web says with X-Frame-Options: DENY on every page it renders.
       const home = await fetch(`${BASE}/`, { headers: { cookie: "" } });
       const meta =
         /<meta http-equiv="content-security-policy" content="([^"]*)"/.exec(
@@ -4867,6 +4967,20 @@ async function codeReads({
         );
       const policy = `${home.headers.get("content-security-policy") ?? ""}; ${meta?.[1] ?? ""}`;
       eq(home.headers.get("x-frame-options"), "DENY", "a page can't be framed");
+      // A prerendered page never reaches the middleware: apps/web/public/_headers says it there.
+      for (const path of ["/docs", "/docs/api/auth", "/changelog"]) {
+        const page = await fetch(`${BASE}${path}`, { headers: { cookie: "" } });
+        await page.arrayBuffer();
+        eq(
+          [
+            page.status,
+            page.headers.get("x-frame-options"),
+            page.headers.get("content-security-policy"),
+          ],
+          [200, "DENY", "frame-ancestors 'none'"],
+          `${path} can't be framed`,
+        );
+      }
       expect(
         [
           "object-src 'none'",

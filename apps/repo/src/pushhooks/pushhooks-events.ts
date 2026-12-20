@@ -1,12 +1,12 @@
 // register.ts's hooks on what happens in the repository (docs/using/mods.md, "React to what happens";
-// program projects/hooks notebooks/mods.md): each of the events a webhook could be sent sets off
+// docs/contributing/mods.md): each of the events a webhook could be sent sets off
 // the registration's hooks that react to it, off the write that made it, from this Domain's actor
 // queue. A hook sees the body the webhook would have (webhooks-body.ts), so whatever githost can tell
 // a webhook it tells a hook, by the same names, and an event added for one reaches both.
 //
 // `pushhooks/event`, one event: the body (names 1, engine ≤ 2), a push's changed paths (engine 1),
 // for a hook with `work: true` the other work's pushers' logins (directory 1, only when there's
-// work; the work itself is the overlap index's, local SQL), the leaf's /event (1). A draft release's
+// work; the work itself is the overlaps rows', local SQL), the leaf's /event (1). A draft release's
 // asks whether whoever landed the file may see it (1). Each hook's run is recorded once however often this runs, and what it
 // asked for is its own message (pushhooks-effects.ts), queued with it.
 // It schedules itself again when a call fails that may pass, up to TRIES; the last try records its
@@ -34,10 +34,11 @@ import {
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { grantWith } from "../code/code-ops.ts";
-import * as OverlapOps from "../overlap/overlap-ops.ts";
+import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import type * as Events from "../events/events.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import { ZERO_OID } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
@@ -51,7 +52,7 @@ import {
   type ModLine,
 } from "./pushhooks-about.ts";
 import { type CheckedReaction, checkReactions } from "./pushhooks-check.ts";
-import type * as PushHooksEffects from "./pushhooks-effects.ts";
+import * as PushHooksEffects from "./pushhooks-effects.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
@@ -81,13 +82,15 @@ const againAt = (attempt: number): number =>
 
 /** Queue `m`'s next try. */
 function again(context: Repo.Context, m: EventMessage): void {
-  context.storage.transactionSync(() =>
+  const { sql } = context;
+  context.storage.transactionSync(() => {
     QueueSql.enqueue<EventMessage>(
-      context.sql,
+      sql,
       { ...m, attempt: m.attempt + 1 },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: againAt(m.attempt) },
-    ),
-  );
+    );
+    QueueSql.finish(sql);
+  });
 }
 
 const messageOf = (error: unknown): string =>
@@ -132,31 +135,18 @@ function movedBy(ev: Events.Val): Moved | null {
 function pullsOf(context: Repo.Context, ref: string): PushedPull[] {
   if (!ref.startsWith(HEADS)) return [];
   const branch = ref.slice(HEADS.length);
-  return context.sql
-    .exec<{
-      number: number;
-      title: string;
-      head_ref: string;
-      base_ref: string;
-      draft: number;
-    }>(
-      `SELECT p.number, i.title, p.head_ref, p.base_ref, p.draft
-       FROM pulls p JOIN issues i ON i.number = p.number
-       WHERE i.state = 'open' AND ((p.head_ref = ? AND p.head_repo_id = ?) OR p.base_ref = ?)
-       ORDER BY p.number DESC LIMIT ?`,
-      branch,
-      context.entity.repoId,
-      branch,
-      PUSHED_PULLS,
-    )
-    .toArray()
-    .map((p) => ({
-      number: p.number,
-      title: p.title,
-      head: p.head_ref,
-      base: p.base_ref,
-      draft: p.draft === 1,
-    }));
+  return PullsSql.selectOpenAt(
+    context.sql,
+    context.entity.repoId,
+    branch,
+    PUSHED_PULLS,
+  ).map((p) => ({
+    number: p.number,
+    title: p.title,
+    head: p.head_ref,
+    base: p.base_ref,
+    draft: p.draft === 1,
+  }));
 }
 
 interface Changed {
@@ -195,8 +185,8 @@ async function changesOf(
 
 /**
  * `e.work` for each of `hooks` with `work: true`: the other work on the paths this push changed that
- * the hook covers (program #360). One lookup in the overlap index over every such hook's paths
- * (local SQL, OverlapOps.workOn), then each hook's own share of it; and one call for the logins of
+ * the hook covers (program #360). One page of the open branches' rows over every such hook's
+ * paths (local SQL, OverlapsOps.workOn), then each hook's own share of it; and one call for the logins of
  * whoever pushed the work, made only when there is some. Undefined when no hook asks.
  */
 async function workOf(
@@ -220,7 +210,7 @@ async function workOf(
   const found =
     all.size === 0
       ? { groups: [], more: false }
-      : OverlapOps.workOn(
+      : OverlapsOps.workOn(
           context,
           moved.ref,
           [...all],
@@ -341,14 +331,9 @@ function isDraft(ev: Events.Val): boolean {
   );
 }
 
-/**
- * What a hook's limits are counted over: all of one commit's builds, all that one push did to issue
- * files (record-events.ts), or the one event.
- */
-function causeOf(ev: Events.Val, about: About, key: string): string {
-  if (about.build !== null) return `build:${about.build}`;
-  const { push } = ev.payload;
-  return typeof push === "string" ? `push:${push}` : key;
+/** What only those who can write here may see, so a hook's run on it is listed for them alone. */
+function isWritersOnly(ev: Events.Val): boolean {
+  return isDraft(ev) || ev.subject.kind === "member";
 }
 
 /** pushhooks/event: never lets a throw out. */
@@ -359,25 +344,24 @@ async function receiveEvent(
   const { context } = access;
   const { sql } = context;
   const e = eventAt(context, m);
-  const stored = PushHooksSql.selectRegistration(sql);
-  if (e === null || stored === null || stored.code === null) return;
-  const { registration: reg, code } = stored;
+  const reg = PushHooksSql.selectRegistration(sql);
+  const code = PushHooksSql.selectCode(sql);
+  if (e === null || reg === null || code === null) return;
   const { bundle } = reg;
   if (bundle === null) return;
   const name = nameOf(e.w);
   if (!isHookEvent(name)) return;
-  const key = `${String(m.seq)}:${name}`;
   const moved = e.w.event === "push" ? movedBy(e.ev) : null;
-  const done = PushHooksSql.selectPushedApplied(sql, key);
-  const matched = PushHooksJudge.hearers(reg, name, moved?.ref ?? null).filter(
-    (i) => !done.has(reg.hooks[i]?.name ?? ""),
-  );
+  const matched = PushHooksJudge.hearers(reg, name, moved?.ref ?? null);
   const hookOf = (i: number): string => reg.hooks[i]?.name ?? `#${String(i)}`;
   // Said once, not at each thing a stranger does: it would push every other run out.
-  const skip = (is: readonly number[], why: string): CheckedReaction[] =>
-    is
-      .filter((i) => PushHooksSql.lastOutcome(sql, hookOf(i)) !== "skipped")
+  const skip = (is: readonly number[], why: string): CheckedReaction[] => {
+    if (is.length === 0) return [];
+    const last = PushHooksSql.selectLastOutcomes(sql);
+    return is
+      .filter((i) => last.get(hookOf(i)) !== "skipped")
       .map((i) => nothing(hookOf(i), "skipped", `${why} (said once)`));
+  };
   const standing = EventsSql.standingOf(sql, m);
   const hooks =
     standing === "writer" || standing === "limited"
@@ -400,16 +384,26 @@ async function receiveEvent(
     );
     sender = senderOf(payload);
     about = aboutOf(e.w, payload, isDraft(e.ev));
-    mod = modOf(nameOf(e.w), payload, sender, landed);
+    // What it writes may be anyone's to read: pushhooks-about.ts, `member`.
+    mod = modOf(
+      nameOf(e.w),
+      payload,
+      e.ev.subject.kind === "member" ? null : sender,
+      landed,
+    );
     const stranger = skip(
       deaf,
-      about.build === null
-        ? `${sender} can't write here, so this hook didn't hear of it: add from: "anyone" to hear of what anyone does`
-        : `this build runs code from someone who can't write here, so this hook didn't hear of it: add from: "anyone" to hear of anyone's`,
+      e.ev.subject.kind === "member"
+        ? `a collaborator's change is heard only by a hook that hears anyone: add from: "anyone"`
+        : about.build === null
+          ? `${sender} can't write here, so this hook didn't hear of it: add from: "anyone" to hear of what anyone does`
+          : `this build runs code from someone who can't write here, so this hook didn't hear of it: add from: "anyone" to hear of anyone's`,
     );
-    const hidden = isDraft(e.ev)
-      ? await PushHooksLanding.hiddenDraft(access, landing)
-      : null;
+    const hidden =
+      isWritersOnly(e.ev) &&
+      PushHooksLanding.permissionsOf(reg).contents !== "write"
+        ? `only those who can write here see ${isDraft(e.ev) ? "a draft release" : "who collaborates here"}, and register.ts's permissions don't include contents: write`
+        : null;
     if (hidden !== null) runs = [...stranger, ...skip(hooks, hidden)];
     else {
       const changed =
@@ -471,7 +465,7 @@ async function receiveEvent(
           old: "",
           new: "",
           event: name,
-          draft: isDraft(e.ev),
+          draft: isWritersOnly(e.ev),
           cause: {
             event: name,
             subject: about?.subject ?? {
@@ -482,16 +476,13 @@ async function receiveEvent(
           },
         };
   context.storage.transactionSync(() => {
-    const taken = runs.filter((r) =>
-      PushHooksSql.takePushed(sql, key, r.hook, now),
-    );
     const seqs = PushHooksSql.insertRuns(
       sql,
       sender,
-      taken.map((r) => ({ ...of, ...r, bundle })),
+      runs.map((r) => ({ ...of, ...r, bundle })),
       now,
     );
-    for (const [i, r] of taken.entries()) {
+    for (const [i, r] of runs.entries()) {
       const run = seqs[i];
       if (run === undefined || about === null) continue;
       const effects = r.effects.flatMap((x) => (x.kind === "start" ? [] : [x]));
@@ -515,22 +506,18 @@ async function receiveEvent(
                 subject: { type: "ref", id: of.ref },
                 by: { accountId: e.by.accountId, login: sender },
               },
-              // A push, or an issue file's change someone pushed: it came in a commit, whose author
-              // line names anyone. One githost committed for an API or MCP act is theirs alone.
-              brought: moved !== null || e.ev.payload["pushed"] === true,
+              // A push: it came in commits, whose author lines name anyone.
+              brought: moved !== null,
             },
             landing,
             now,
           );
-      if (effects.length === 0) continue;
-      QueueSql.enqueue<PushHooksEffects.EffectsMessage>(
+      PushHooksEffects.askEffects(
         sql,
         {
-          type: "pushhooks/effects",
           run,
           hook: r.hook,
           effects,
-          cause: causeOf(e.ev, about, key),
           url: `/repos/${String(context.entity.repoId)}${about.path}`,
           credit: about.credit,
           mod: mod ?? modOf(nameOf(e.w), {}, sender, landed),
@@ -538,11 +525,12 @@ async function receiveEvent(
           quiet: about.build !== null && e.w.event !== "status" ? null : sender,
           landing,
           by: m.act,
-          attempt: 1,
         },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+        about.build,
+        now,
       );
     }
+    QueueSql.finish(sql);
   });
 }
 
@@ -554,9 +542,11 @@ const eventPolicies: Queue.Policies<EventMessage> = {
     kind: "must-not-be-lost",
     why: "register.ts's hooks' reaction to one event, off the write that made it: the webhook's body for it, a push's changed paths, and the leaf's /event; then each hook's run, with what it asked for queued as its own message. Records a failure on the hook's runs and schedules its own retry; never throws.",
     // A push: the body 3, its changed paths 1, the other work's pushers' logins 1 (a hook with
-    // `work: true`, when there's work), the leaf 1. A draft release: names 1, the leaf 1, and
-    // whoever landed the file 1.
+    // `work: true`, when there's work), the leaf 1.
     cost: 6,
+    // At most 64 hooks (MAX_MATCHERS) hear it: each a run, what it asked for and its start queued, and
+    // its count; with the event's body, and for `work` the open branches' rows.
+    rows: { read: 700, written: 600 },
   },
 };
 

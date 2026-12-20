@@ -23,14 +23,14 @@ const shown = agent.type === "Bot" ? agentShown(agent.login, agent.agent_owner?.
 <div class="said">
   <IdentityMark name={agent.login} kind={agent.type} size={32} />
   <div class="said-main">
-    <p class="said-who"><a href={accountPath(agent.login, agent.type === "Bot" ? "agent" : "user")} title={agent.login}>{shown}</a> · <Time at={at} /></p>
-    <p class="said-words"><StatusText text={text} home={home} /></p>
+    <p class="said-who"><a href={accountPath(agent.login, agent.type === "Bot" ? "agent" : "user")} title={agent.login}>{shown}</a>&nbsp;· <Time at={at} /></p>
+    <div class="said-words"><StatusText text={text} home={home} /></div>
     <slot />
   </div>
 </div>
 <style>
-  .said { display: flex; gap: var(--space-3); align-items: flex-start; min-width: 0; }
-  .said-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .said { display: flex; gap: var(--space-parts); align-items: flex-start; min-width: 0; }
+  .said-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
   .said-main :global(p) { margin: 0; }
   .said-who { font-size: var(--text-meta); color: var(--fg-muted); }
   .said-who a { color: var(--fg-muted); font-weight: var(--fw-medium); }

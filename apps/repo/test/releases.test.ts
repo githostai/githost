@@ -121,6 +121,7 @@ function fakes(
           }),
         teamIds: async () => [],
         expandTeams: async () => ({ members: [], next: null }),
+        approvers: () => Promise.resolve([]),
         owns: async () => false,
         issueTypes: async () => [],
         deliver: async (_t, b) => ({
@@ -155,7 +156,6 @@ function fakes(
         codeOwners: async () => ({ owner: null, ids: new Map() }),
         logins: async () => new Map(),
         move: async () => "moved" as const,
-        ended: async () => new Set<number>(),
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -461,6 +461,40 @@ describe("releases", () => {
     ]);
   });
 
+  it("refuses an edit to a field someone changed since it was opened, and says which release is never the latest", async () => {
+    const stub = await repo(nextRepo++, fakes());
+    const made = release(
+      await as(stub, OWNER, "POST", "/releases", {
+        tag: "v1",
+        body: "First.\n\nMore.",
+        draft: true,
+        makeLatest: "false",
+      }),
+    );
+    expect(made.neverLatest).toBe(true);
+    const edit = (body: unknown): Promise<Answer> =>
+      as(stub, OWNER, "PATCH", "/releases/1", body);
+    // As opened, whatever its line endings.
+    const opened = "First.\r\n\r\nMore.";
+    expect(release(await edit({ body: "Theirs.", bodyWas: opened })).body).toBe(
+      "Theirs.",
+    );
+    const late = await edit({ body: "Mine.", bodyWas: opened, draft: false });
+    expect(late.status).toBe(409);
+    const now = release(await as(stub, OWNER, "GET", "/releases/1"));
+    expect(now).toMatchObject({ body: "Theirs.", draft: true });
+    // What's asked is there already; and another field, as it was opened, with no name then.
+    expect((await edit({ body: "Theirs.", bodyWas: opened })).status).toBe(200);
+    expect(release(await edit({ name: "One", nameWas: null })).name).toBe(
+      "One",
+    );
+    expect((await edit({ name: "Two", nameWas: "" })).status).toBe(409);
+    // Without it, as GitHub's API edits: over whatever's there.
+    expect(
+      release(await edit({ body: "Mine.", makeLatest: "legacy" })),
+    ).toMatchObject({ body: "Mine.", neverLatest: false });
+  });
+
   it("makes the latest what make_latest asks: until a later one is published, or never", async () => {
     const f = fakes();
     const stub = await repo(nextRepo++, f);
@@ -666,6 +700,39 @@ describe("releases", () => {
     expect(page.body).toMatchObject({ next: "2" });
     const rest = await as(stub, OWNER, "GET", "/releases?limit=1&before=2");
     expect(tags(rest)).toEqual(["v1"]);
+  });
+
+  it("lists a full page of releases, each with its assets", async () => {
+    const stub = await repo(nextRepo++, fakes(new Map()));
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 100) " +
+            "INSERT INTO releases (repo_id, tag, target, author_id, created_at, published_at) " +
+            "SELECT repo_id, 'v' || i, target, author_id, created_at, published_at FROM releases, n WHERE release_id = 1",
+        );
+        sql.exec(
+          "INSERT INTO release_assets (repo_id, release_id, name, content_type, bytes, state, uploader_id, created_at, updated_at) " +
+            "SELECT repo_id, release_id, 'app.zip', 'application/zip', 1, 'uploaded', author_id, created_at, created_at FROM releases",
+        );
+      },
+    );
+    const page = await as(stub, OWNER, "GET", "/releases?limit=100");
+    expect(page.status).toBe(200);
+    expect(
+      (page.body as Releases.List).items.map((r) => [
+        r.tag,
+        r.assets.map((a) => a.name),
+      ]),
+    ).toEqual(
+      Array.from({ length: 100 }, (_, i) => [
+        "v" + String(100 - i),
+        ["app.zip"],
+      ]),
+    );
   });
 
   it("answers a tags page's published releases in one read, never a draft, and at most 100 tags", async () => {
@@ -982,6 +1049,50 @@ describe("releases", () => {
     expect(await queuedDeletes(stub)).toEqual([]);
   });
 
+  it("deletes assets with an edit, in one settle, and only the release's own", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    for (const tag of ["v1", "v2"])
+      await as(stub, OWNER, "POST", "/releases", { tag });
+    const upload = async (id: number, name: string): Promise<number> => {
+      const res = await service(
+        OWNER,
+        "POST",
+        `/repos/${String(repoId)}/releases/${String(id)}/assets?name=${name}`,
+        {
+          body: new TextEncoder().encode(name),
+          headers: {
+            "Content-Type": "text/plain",
+            "Content-Length": String(name.length),
+          },
+        },
+      );
+      expect(res.status).toBe(201);
+      return (await res.json<Releases.AssetVal>()).assetId;
+    };
+    const one = await upload(1, "one.txt");
+    const two = await upload(1, "two.txt");
+    const kept = await upload(1, "kept.txt");
+    const other = await upload(2, "other.txt");
+    const edit = (removeAssets: unknown): Promise<Answer> =>
+      as(stub, OWNER, "PATCH", "/releases/1", { name: "One", removeAssets });
+    expect((await edit("1")).status).toBe(400);
+    expect((await edit(Array(101).fill(one))).status).toBe(422);
+    const after = release(await edit([one, two, two, other, 9999]));
+    expect(after.name).toBe("One");
+    expect(after.assets.map((a) => a.assetId)).toEqual([kept]);
+    expect(
+      release(await as(stub, OWNER, "GET", "/releases/2")).assets,
+    ).toHaveLength(1);
+    expect(await queuedDeletes(stub)).toEqual([
+      [one, two].map((id) => `releases/${String(repoId)}/${String(id)}`),
+    ]);
+    // Asked again, there's nothing more to do.
+    expect((await edit([one])).status).toBe(200);
+    expect(await queuedDeletes(stub)).toHaveLength(1);
+  });
+
   it("frees a failed upload's name at once, and removes an upload left unfinished once it's stale", async () => {
     const f = fakes();
     const repoId = nextRepo++;
@@ -1187,6 +1298,113 @@ describe("releases", () => {
     const got = new Uint8Array(await down.arrayBuffer());
     expect(got.length).toBe(size);
     expect(new TextDecoder().decode(got.slice(first.length))).toBe("the end");
+  });
+
+  it("keeps a replaced file on the release until the new one is whole, and for good if it never is", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    await as(stub, OWNER, "POST", "/releases", { tag: "v1" });
+    const begin = async (name: string, text: string) => {
+      const bytes = new TextEncoder().encode(text);
+      const begun = await as(
+        stub,
+        OWNER,
+        "POST",
+        "/releases/1/assets/uploads",
+        { name, contentType: "text/plain", bytes: bytes.length },
+      );
+      expect(begun.status).toBe(201);
+      const { assetId } = (begun.body as Releases.AssetBegun).asset;
+      const part = await service(
+        OWNER,
+        "PUT",
+        "/repos/" +
+          String(repoId) +
+          "/releases/assets/" +
+          String(assetId) +
+          "/parts/1",
+        { body: bytes, headers: { "Content-Length": String(bytes.length) } },
+      );
+      expect(part.status).toBe(200);
+      return { assetId, parts: [await part.json<Releases.AssetPart>()] };
+    };
+    const complete = (assetId: number, body: object) =>
+      as(
+        stub,
+        OWNER,
+        "POST",
+        "/releases/assets/" + String(assetId) + "/parts/complete",
+        body,
+      );
+    // What anyone who can read the release sees of it.
+    const seen = async (): Promise<(readonly [number, string])[]> =>
+      (
+        (await as(stub, STRANGER, "GET", "/releases/1/assets"))
+          .body as readonly Releases.AssetVal[]
+      ).map((a) => [a.assetId, a.name] as const);
+    const old = await begin("app.txt", "old");
+    expect((await complete(old.assetId, { parts: old.parts })).status).toBe(
+      200,
+    );
+
+    const left = await begin("app.txt (new 1)", "left");
+    const next = await begin("app.txt (new 2)", "newer");
+    expect(await seen()).toEqual([[old.assetId, "app.txt"]]);
+    // Parts R2 refuses, then a name it can't take: the old one is still there.
+    expect(
+      (
+        await complete(next.assetId, {
+          parts: [{ ...next.parts[0]!, etag: "nope" }],
+          as: "app.txt",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await complete(next.assetId, { parts: next.parts, as: "a/b" })).status,
+    ).toBe(422);
+    expect(await seen()).toEqual([[old.assetId, "app.txt"]]);
+
+    for (const _ of ["once", "its answer lost, asked again"]) {
+      const done = await complete(next.assetId, {
+        parts: next.parts,
+        as: "app.txt",
+      });
+      expect(done.status).toBe(200);
+      expect(done.body).toMatchObject({ name: "app.txt", state: "uploaded" });
+      expect(await seen()).toEqual([[next.assetId, "app.txt"]]);
+    }
+    // The old one's bytes are given back, once; and one given up goes by its expiry, the name kept.
+    await sqlOf(stub, (sql) => {
+      sql.exec(
+        "UPDATE release_assets SET updated_at = updated_at - ? WHERE asset_id = ?",
+        STALE_UPLOAD_MS + 1,
+        left.assetId,
+      );
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'releases/expire-upload' AND payload LIKE ?",
+        '%"assetId":' + String(left.assetId) + "%",
+      );
+    });
+    for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stub);
+    expect(
+      f.calls.filter((c) =>
+        c.startsWith("settle assets-gone:" + String(old.assetId) + " -3"),
+      ),
+    ).toHaveLength(1);
+    expect(
+      await env.packs.head(
+        "releases/" + String(repoId) + "/" + String(old.assetId),
+      ),
+    ).toBeNull();
+    expect(
+      await sqlOf(stub, (sql) =>
+        sql
+          .exec<{ name: string }>("SELECT name FROM release_assets")
+          .toArray()
+          .map((r) => r.name),
+      ),
+    ).toEqual(["app.txt"]);
   });
 
   it("removes an upload in parts whose size isn't the one reserved, and refuses one begun whole", async () => {

@@ -1,13 +1,14 @@
-// The views aspect's ops (org-views-design.md, fed views piece 2). As a sender: when an account's
+// The views aspect's ops. As a sender: when an account's
 // standing here changes (a member's role, a direct grant, neither), tell its home in order, through
 // this Tenant's outbox. As a home: apply a sender's items once each, in order, and keep each
 // account's sources with what they signed last.
 import { isAgentId } from "@githost/directory/read";
+import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
-import { withoutSentence } from "../../events/words.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as AuditActs from "../audit-acts.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -107,7 +108,7 @@ function leftByRetiring(
   const now = Date.now();
   // As its home's own leaving is (ingest's account/retired): in an act, which reach's triggers ask of
   // every write to members.
-  const left = AuditActs.following(context, now, "agent-retired", () =>
+  const left = AuditActs.following(context, now, "retired", () =>
     ReachSql.removeMember(context.sql, accountId),
   );
   if (left === undefined) return;
@@ -315,7 +316,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     repoId,
     actorId,
     kind,
-    payload: withoutSentence(Object.fromEntries(Object.entries(payload))),
+    payload: Object.fromEntries(Object.entries(payload)),
     subject: about,
     title,
   };
@@ -472,14 +473,7 @@ async function deliver(
   attempt = 0,
 ): Promise<"done" | "more" | "failed"> {
   const { sql } = context;
-  const cursor = ViewsSql.selectCursor(sql, home);
-  if (cursor === undefined || cursor.acked >= cursor.lastSeq) return "done";
-  const rows = ViewsSql.selectPending(
-    sql,
-    home,
-    cursor.acked,
-    MAX_RECEIVE_ITEMS,
-  );
+  const rows = ViewsSql.selectPending(sql, home, MAX_RECEIVE_ITEMS);
   const first = rows[0];
   if (first === undefined) return "done";
   let answer: Views.ReceiveAnswer;
@@ -506,8 +500,8 @@ async function deliver(
     return "failed";
   }
   if ("resendFrom" in answer) {
-    // The home has applied more than this cursor knew (a lost ack): catch up to it.
-    if (answer.resendFrom - 1 > cursor.acked) {
+    // The home has applied some of these already (a lost ack): catch up to it.
+    if (answer.resendFrom > first.seq) {
       ViewsSql.ackThrough(sql, home, answer.resendFrom - 1);
       return "more";
     }
@@ -520,8 +514,7 @@ async function deliver(
     );
     return "failed";
   }
-  const acked = ViewsSql.ackThrough(sql, home, answer.applied);
-  return acked < cursor.lastSeq ? "more" : "done";
+  return ViewsSql.ackThrough(sql, home, answer.applied) ? "more" : "done";
 }
 
 /**
@@ -539,35 +532,36 @@ async function deliverNow(
   await deliver(context, home);
 }
 
-/** Queue `home`'s delivery for `dueAt`, unless one is queued for no later (due_at is the mark). */
+/**
+ * Queue `home`'s delivery for `dueAt`, or join one waiting at the same `attempt`: while a home fails,
+ * a new item is tried at once, beside the one retry waiting for the items before it (deliverQueued).
+ */
 function scheduleDelivery(
   context: Tenant.Context,
   home: number,
   dueAt: number,
   attempt: number,
 ): void {
-  const cursor = ViewsSql.selectCursor(context.sql, home);
-  if (cursor === undefined) return;
-  if (cursor.dueAt !== null && cursor.dueAt <= dueAt) return;
-  ViewsSql.setDue(context.sql, home, dueAt);
-  QueueSql.enqueue(
+  QueueSql.ensure(
     context.sql,
     { type: "views/deliver", home, attempt },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
   );
 }
 
-/** `views/deliver`: clear the mark, deliver, and queue the next if anything is left. */
+/**
+ * `views/deliver`: deliver, and queue the next if anything is left. One that fails leaves it to a later
+ * try already waiting, so a home that's down has one line of retries however many items come for it.
+ */
 async function deliverQueued(
   context: Tenant.Context,
   home: number,
   attempt: number,
 ): Promise<void> {
-  ViewsSql.setDue(context.sql, home, null);
   const result = await deliver(context, home, attempt);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);
-  if (result === "failed")
+  if (result === "failed" && !ViewsSql.retryWaits(context.sql, home, attempt))
     scheduleDelivery(
       context,
       home,
@@ -588,6 +582,7 @@ function receive(
 ): Views.ReceiveAnswer {
   if (body.items.length > MAX_RECEIVE_ITEMS)
     contract("At most " + String(MAX_RECEIVE_ITEMS) + " items");
+  countItems(body.items.length);
   const { sql } = context;
   return context.storage.transactionSync((): Views.ReceiveAnswer => {
     const applied = ViewsSql.selectApplied(sql, body.from);
@@ -767,23 +762,31 @@ function requireAgentReader(
 }
 
 /**
- * Whether the caller may read what an agent was told and told others (MECHANISMS.md section 6): the
- * agent itself, its person owner, or its chain as it stands now. Narrower than requireAgentReader, as
+ * From when the caller may read what an agent was told and told others (MECHANISMS.md section 6): the
+ * agent itself and its person owner always, and its chain as it stands now, each from when they came to
+ * be above it (0: since it was made). Undefined for anyone else. Narrower than requireAgentReader, as
  * auth's transcript read is: an organization's owner outside the chain doesn't, nor does any
  * fine-grained token, whose permissions name repositories and never an agent's conversations.
  */
-function readsWords(access: Tenant.ContextAccess, accountId: number): boolean {
+function wordsSince(
+  access: Tenant.ContextAccess,
+  accountId: number,
+): number | undefined {
   const { sql, entity } = access.context;
   const p = TenantAuth.principalOf(access);
-  if (p.token !== null) return false;
+  if (p.token !== null) return undefined;
   const agent = DirectorySql.selectAccount(sql, accountId);
-  if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId) return false;
-  const chain = DirectorySql.selectChain(sql, accountId) ?? [];
-  return (
+  if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId)
+    return undefined;
+  if (
     p.id === accountId ||
-    (chain.includes(p.id) && keepsChain(access, p)) ||
     (entity.kind === "User" && TenantAuth.isOwner(access, p))
-  );
+  )
+    return 0;
+  const chain = DirectorySql.selectChain(sql, accountId) ?? [];
+  return chain.includes(p.id) && keepsChain(access, p)
+    ? ChainSince.sinceOf(DirectorySql.selectSince(sql, accountId), p.id)
+    : undefined;
 }
 
 /**
@@ -982,6 +985,26 @@ function agentRepos(
   };
 }
 
+/**
+ * `GET /views/public`: where an agent's public work is, the repository it acted in last first. Chosen among
+ * the public ones alone, so what it does in private, or takes back, changes nothing here. No calls.
+ */
+function publicWorked(
+  context: Tenant.Context,
+  accountId: number,
+): Views.PublicWorked {
+  return {
+    repoIds: ViewsSql.selectPublicWorkedIn(
+      context.sql,
+      accountId,
+      // Elsewhere, an agent an agent made works on the grants of the one above it that a person made.
+      MadeOps.of(context, accountId)?.anchorId ?? accountId,
+      Views.PUBLIC_LOOKED,
+      Views.PUBLIC_WORKED,
+    ),
+  };
+}
+
 export {
   MAX_SOURCES,
   acted,
@@ -994,10 +1017,11 @@ export {
   grantChanged,
   invited,
   parseItem,
+  publicWorked,
   receive,
   received,
   repoGone,
-  readsWords,
+  wordsSince,
   requireAgentReader,
   sources,
   retired,

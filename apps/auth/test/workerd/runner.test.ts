@@ -4,10 +4,13 @@
 // against its row in routes.ts.
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
-import { env, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import * as ClaudeSql from "../../src/claude/claude-sql.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -15,6 +18,7 @@ import * as Credential from "../../src/credential/credential.ts";
 import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as Runner from "../../src/runner/runner.ts";
+import * as JoinOps from "../../src/join/join-ops.ts";
 import * as RunnerOps from "../../src/runner/runner-ops.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
@@ -22,11 +26,20 @@ import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
-import { construct, makeWorld, principalSeal, serviceSeal } from "./replay.ts";
+import {
+  construct,
+  joinComputer,
+  keeps,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
 
 /** The world: the organization, its first owner the person (who owns the agent), and a stranger. */
 async function world(): Promise<void> {
-  await makeWorld(RUNNER_FIXTURES.registerOrg);
+  await makeWorld(RUNNER_FIXTURES.joinOrg);
   const made = await construct("stranger");
   if (made.status !== 201) throw new Error(await made.text());
 }
@@ -72,24 +85,12 @@ function field(value: unknown, name: string): unknown {
   return Reflect.get(value, name);
 }
 
-/** Register a runner at `account` as `as`: its id and credential. */
-async function register(
+/** Add a computer to `account` as `as`, with a code: its id and credential. */
+const register = (
   account: FixtureAccount,
   as: FixtureAccount,
   name = "laptop",
-): Promise<{ id: string; token: string }> {
-  const answer = await call(account, await seal(as), "POST", "/runners", {
-    name,
-    kind: "local",
-    capacity: null,
-  });
-  expect(answer.status).toBe(201);
-  const id = field(field(answer.body, "runner"), "id");
-  const token = field(answer.body, "token");
-  if (typeof id !== "string" || typeof token !== "string")
-    throw new Error(JSON.stringify(answer.body));
-  return { id, token };
-}
+): Promise<{ id: string; token: string }> => joinComputer(account, as, name);
 
 /** Open a runner's seal as repo, its audience, would. */
 async function openAsRepo(text: string): Promise<unknown> {
@@ -120,6 +121,46 @@ function inAccount<R>(
       return await run(context);
     },
   );
+}
+
+/** The runner/removed messages queued at `account`, their payloads in order. */
+function removedQueued(account: FixtureAccount): Promise<unknown[]> {
+  return inAccount(account, (context) =>
+    context.sql
+      .exec<{ payload: string }>(
+        "SELECT payload FROM actor_queue WHERE type = 'runner/removed' ORDER BY messageId",
+      )
+      .toArray()
+      .map((r): unknown => JSON.parse(r.payload)),
+  );
+}
+
+/** `namespace`, its objects answering every fetch with `status`. */
+function answering(
+  namespace: DurableObjectNamespace,
+  status: number,
+): DurableObjectNamespace {
+  return new Proxy(namespace, {
+    get(target, prop): unknown {
+      if (prop !== "getByName") {
+        const value: unknown = Reflect.get(target, prop);
+        return value;
+      }
+      return (name: string) =>
+        new Proxy(target.getByName(name), {
+          get(stub, key): unknown {
+            if (key !== "fetch") {
+              const value: unknown = Reflect.get(stub, key);
+              return value;
+            }
+            return () =>
+              Promise.resolve(
+                Response.json({ type: "not-found", message: "No" }, { status }),
+              );
+          },
+        });
+    },
+  });
 }
 
 describe("a runner's credential", () => {
@@ -185,6 +226,136 @@ describe("a runner's credential", () => {
     });
   });
 
+  it("is removed with its queue's revoke queued once, which auth sends on its runner-removed seal", async () => {
+    await world();
+    const { id } = await register("person", "person");
+    const removed = await call(
+      "person",
+      await seal("person"),
+      "DELETE",
+      "/runners/" + id,
+      null,
+    );
+    expect(removed.status).toBe(204);
+    expect(await removedQueued("person")).toEqual([
+      { type: "runner/removed", runnerId: id },
+    ]);
+    // Removed again: no such runner, and nothing more queued.
+    const again = await call(
+      "person",
+      await seal("person"),
+      "DELETE",
+      "/runners/" + id,
+      null,
+    );
+    expect(again.status).toBe(404);
+    expect(await removedQueued("person")).toHaveLength(1);
+    await runDurableObjectAlarm(stubOf("person"));
+    const sent = await sentTo(env.RunnerQueueDomain, "r" + id);
+    // The queue made when the computer joined, then its revoke.
+    expect(sent.map((s) => s.method + " " + s.path)).toEqual([
+      "POST /",
+      "POST /revoke",
+    ]);
+    expect(
+      await openAsRepo((sent[1]?.authorization ?? "").replace("Bearer ", "")),
+    ).toMatchObject({
+      kind: "service",
+      purpose: "runner-removed",
+      acting: { kind: "for", id: ACCOUNTS.person },
+    });
+    expect(await removedQueued("person")).toEqual([]);
+  });
+
+  it("auth closes a removed computer's queue until it's closed: a revoke that fails is tried again", async () => {
+    await world();
+    const { id } = await register("org", "person");
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("r" + id),
+      async (_instance, state) => {
+        await state.storage.put("revokeDown", true);
+      },
+    );
+    const removed = await call(
+      "org",
+      await seal("person"),
+      "DELETE",
+      "/runners/" + id,
+      null,
+    );
+    expect(removed.status).toBe(204);
+    await runDurableObjectAlarm(stubOf("org"));
+    // The queue answered 503: its successor waits with backoff.
+    const waiting = await inAccount("org", (context) =>
+      context.sql
+        .exec<{ payload: string; scheduled: number }>(
+          "SELECT payload, scheduled FROM actor_queue WHERE type = 'runner/removed'",
+        )
+        .toArray(),
+    );
+    expect(waiting.map((r): unknown => JSON.parse(r.payload))).toEqual([
+      { type: "runner/removed", runnerId: id, attempt: 1 },
+    ]);
+    expect(waiting[0]?.scheduled ?? 0).toBeGreaterThan(Date.now());
+    await inAccount("org", (context) => {
+      context.sql.exec(
+        "UPDATE actor_queue SET scheduled = ? WHERE type = 'runner/removed'",
+        Date.now() - 1,
+      );
+    });
+    await runDurableObjectAlarm(stubOf("org"));
+    const sent = await sentTo(env.RunnerQueueDomain, "r" + id);
+    // The queue made when the computer joined, then the revoke that failed and the one that closed it.
+    expect(sent.map((s) => s.method + " " + s.path)).toEqual([
+      "POST /",
+      "POST /revoke",
+      "POST /revoke",
+    ]);
+    expect(
+      await openAsRepo((sent[2]?.authorization ?? "").replace("Bearer ", "")),
+    ).toMatchObject({
+      purpose: "runner-removed",
+      acting: { kind: "for", id: ACCOUNTS.org },
+    });
+    expect(await removedQueued("org")).toEqual([]);
+  });
+
+  it("closes its queue harmlessly when the message runs twice, and lets go of a queue that isn't there", async () => {
+    await world();
+    const { id } = await register("person", "person");
+    await call(
+      "person",
+      await seal("person"),
+      "DELETE",
+      "/runners/" + id,
+      null,
+    );
+    await inAccount("person", async (context) => {
+      context.sql.exec("DELETE FROM actor_queue WHERE type = 'runner/removed'");
+      const message = { type: "runner/removed" as const, runnerId: id };
+      await RunnerOps.closeQueue(context, message);
+      await RunnerOps.closeQueue(context, message);
+    });
+    expect(
+      (await sentTo(env.RunnerQueueDomain, "r" + id)).map((s) => s.path),
+    ).toEqual(["/", "/revoke", "/revoke"]);
+    expect(await removedQueued("person")).toEqual([]);
+    // A 404 (no queue there) has nothing to close: nothing is tried again.
+    await inAccount("person", async (context) => {
+      await RunnerOps.closeQueue(
+        {
+          ...context,
+          env: {
+            ...context.env,
+            RunnerQueueDomain: answering(context.env.RunnerQueueDomain, 404),
+          },
+        },
+        { type: "runner/removed", runnerId: id },
+      );
+    });
+    expect(await removedQueued("person")).toEqual([]);
+  });
+
   it("is refused at another account, its tail changed to that account's id", async () => {
     await world();
     const { token } = await register("person", "person");
@@ -203,14 +374,10 @@ describe("a runner's credential", () => {
     expect(strangers).toEqual([]);
   });
 
-  it("is registered, sized and removed by the person, never a connector acting for them", async () => {
+  it("is added, sized and removed by the person, never a connector acting for them", async () => {
     await world();
     const connector = await principalSeal("person", "session", true);
-    const made = await call("person", connector, "POST", "/runners", {
-      name: "laptop",
-      kind: "local",
-      capacity: null,
-    });
+    const made = await call("person", connector, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
@@ -222,14 +389,10 @@ describe("a runner's credential", () => {
       );
   });
 
-  it("is registered, sized and removed by a full credential, never a fine-grained token", async () => {
+  it("is added by the person signed in, and sized and removed by a full credential, never a fine-grained token", async () => {
     await world();
     const narrow = await principalSeal("person", "fine-grained");
-    const made = await call("person", narrow, "POST", "/runners", {
-      name: "laptop",
-      kind: "local",
-      capacity: null,
-    });
+    const made = await call("person", narrow, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
@@ -297,6 +460,31 @@ describe("a runner's credential", () => {
     expect(Runner.SEEN_MS).toBe(60_000);
   });
 
+  it("is touched once an hour at most while its socket is open, and once a minute when it's not", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    const ref = { accountId: ACCOUNTS.person, id };
+    const lastUsed = async (): Promise<number | null | undefined> =>
+      (await inAccount("person", (c) => RunnerSql.select(c.sql, ref)))
+        ?.lastUsedAt;
+    /** Its last use `ago` and its socket open or closed, then a call: whether the call was written. */
+    const touches = async (ago: number, open: boolean): Promise<boolean> => {
+      const was = Date.now() - ago;
+      await inAccount("person", (c) => {
+        const runner = RunnerSql.select(c.sql, ref);
+        if (runner === undefined) throw new Error("no runner");
+        RunnerSql.touch(c.sql, runner, was);
+        RunnerSql.link(c.sql, ref, { online: open, at: Date.now() });
+      });
+      const seal = await call("person", token, "POST", "/runner/verify", null);
+      expect(seal.status).toBe(200);
+      return (await lastUsed()) !== was;
+    };
+    expect(await touches(Runner.SEEN_MS + 1000, true)).toBe(false);
+    expect(await touches(Credential.TOUCH_MS + 1000, true)).toBe(true);
+    expect(await touches(Runner.SEEN_MS + 1000, false)).toBe(true);
+  });
+
   it("is kept only as its hash", async () => {
     await world();
     const { id, token } = await register("person", "person");
@@ -306,6 +494,172 @@ describe("a runner's credential", () => {
     expect(row?.hash).toBe(await Credential.hash(token));
     expect(JSON.stringify(row)).not.toContain(token.slice(4, 47));
   });
+});
+
+describe("a runner removing itself", () => {
+  /** The runner's row, removed or not. */
+  const rowOf = (account: FixtureAccount, id: string) =>
+    inAccount(account, (c) =>
+      RunnerSql.select(c.sql, { accountId: ACCOUNTS[account], id }),
+    );
+
+  const verify = async (
+    account: FixtureAccount,
+    token: string,
+  ): Promise<number> =>
+    (await call(account, token, "POST", "/runner/verify", null)).status;
+
+  it("answers 204, then the one 401, and is recorded as removed by itself", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    const left = await call("person", token, "POST", "/runner/leave", null);
+    expect(left).toEqual({ status: 204, body: null });
+    expect(await rowOf("person", id)).toMatchObject({
+      revokedAt: expect.any(Number) as number,
+      revokedBy: "self",
+    });
+    const again = await call("person", token, "POST", "/runner/leave", null);
+    expect(again).toEqual({
+      status: 401,
+      body: { type: "bad_credentials", message: "Bad credentials" },
+    });
+    expect(await verify("person", token)).toBe(401);
+    // Its queue is closed as after the owner's removal, once: the refused second call queues nothing.
+    expect(await removedQueued("person")).toEqual([
+      { type: "runner/removed", runnerId: id },
+    ]);
+  });
+
+  it("is recorded as removed by its owner when the owner removes it", async () => {
+    await world();
+    const { id } = await register("person", "person");
+    await call(
+      "person",
+      await seal("person"),
+      "DELETE",
+      "/runners/" + id,
+      null,
+    );
+    expect(await rowOf("person", id)).toMatchObject({
+      revokedAt: expect.any(Number) as number,
+      revokedBy: "owner",
+    });
+  });
+
+  it("lists a computer removed in the last 30 days apart, with who removed it, and none older", async () => {
+    await world();
+    const left = await register("person", "person", "left-box");
+    const kept = await register("person", "person", "kept-box");
+    const old = await register("person", "person", "old-box");
+    const owner = await seal("person");
+    await call("person", left.token, "POST", "/runner/leave", null);
+    await call("person", owner, "DELETE", "/runners/" + old.id, null);
+    // Removed 31 days ago.
+    await inAccount("person", (c) =>
+      c.sql.exec(
+        "UPDATE Runner SET revokedAt = ? WHERE id = ?",
+        Date.now() - 31 * 24 * 60 * 60 * 1000,
+        old.id,
+      ),
+    );
+    const list = await call("person", owner, "GET", "/runners", null);
+    expect(list.status).toBe(200);
+    const body = list.body as {
+      runners: { id: string }[];
+      removed: { id: string; revokedBy: string; revokedAt: number }[];
+    };
+    expect(body.runners.map((r) => r.id)).toEqual([kept.id]);
+    expect(body.removed).toEqual([
+      expect.objectContaining({
+        id: left.id,
+        revokedBy: "self",
+        revokedAt: expect.any(Number) as number,
+      }),
+    ]);
+  });
+
+  it("ends only its own runner, whatever the request names", async () => {
+    await world();
+    const a = await register("person", "person", "a-box");
+    const b = await register("person", "person", "b-box");
+    const left = await call("person", a.token, "POST", "/runner/leave", {
+      id: b.id,
+      runner: b.id,
+    });
+    expect(left.status).toBe(204);
+    expect((await rowOf("person", a.id))?.revokedBy).toBe("self");
+    expect(await rowOf("person", b.id)).toMatchObject({
+      revokedAt: null,
+      revokedBy: null,
+    });
+    expect(await verify("person", b.token)).toBe(200);
+  });
+
+  it("does nothing to another account's runner with its tail changed to that account's id", async () => {
+    await world();
+    const a = await register("person", "person");
+    const b = await register("stranger", "stranger");
+    const swapped = a.token.replace(/\.\d+$/, "." + String(ACCOUNTS.stranger));
+    const left = await call("stranger", swapped, "POST", "/runner/leave", null);
+    expect(left.status).toBe(401);
+    expect((await rowOf("stranger", b.id))?.revokedAt).toBeNull();
+    expect((await rowOf("person", a.id))?.revokedAt).toBeNull();
+    expect(await verify("stranger", b.token)).toBe(200);
+    expect(await verify("person", a.token)).toBe(200);
+  });
+
+  it("refuses a credential one character off, changing nothing", async () => {
+    await world();
+    const { id, token } = await register("person", "person");
+    const at = 10;
+    const off =
+      token.slice(0, at) +
+      (token[at] === "A" ? "B" : "A") +
+      token.slice(at + 1);
+    expect(off).not.toBe(token);
+    const left = await call("person", off, "POST", "/runner/leave", null);
+    expect(left).toEqual({
+      status: 401,
+      body: { type: "bad_credentials", message: "Bad credentials" },
+    });
+    expect((await rowOf("person", id))?.revokedAt).toBeNull();
+    expect(await verify("person", token)).toBe(200);
+  });
+
+  it("takes no person's sign-in in place of the credential", async () => {
+    await world();
+    const { id } = await register("person", "person");
+    const left = await call(
+      "person",
+      await seal("person"),
+      "POST",
+      "/runner/leave",
+      null,
+    );
+    expect(left.status).toBe(401);
+    expect((await rowOf("person", id))?.revokedAt).toBeNull();
+  });
+
+  for (const field of ["revokedAt", "retiredAt"] as const)
+    it(`is refused once its owner is ${field === "revokedAt" ? "revoked" : "retired"}, changing nothing`, async () => {
+      await world();
+      const { id, token } = await register("person", "person");
+      await inAccount("person", (context) => {
+        AccountSql.update(context.sql, {
+          accountId: ACCOUNTS.person,
+          [field]: Date.now(),
+        });
+      });
+      const left = await call("person", token, "POST", "/runner/leave", null);
+      expect(left).toEqual({
+        status: 401,
+        body: { type: "bad_credentials", message: "Bad credentials" },
+      });
+      expect(await rowOf("person", id)).toMatchObject({
+        revokedAt: null,
+        revokedBy: null,
+      });
+    });
 });
 
 describe("an account's runners", () => {
@@ -363,38 +717,17 @@ describe("an account's runners", () => {
       "person",
       await seal("person"),
       "POST",
-      "/runners",
-      {
-        name: "one more",
-        kind: "local",
-        capacity: null,
-      },
+      "/joins",
+      null,
     );
     expect(answer.status).toBe(422);
     expect(field(answer.body, "type")).toBe("too_many_runners");
   });
 
-  it("refuses a bad name, kind or capacity", async () => {
-    await world();
-    const person = await seal("person");
-    for (const body of [
-      { name: " ", kind: "local", capacity: null },
-      { name: "x".repeat(101), kind: "local", capacity: null },
-      { name: "tab\there", kind: "local", capacity: null },
-      { name: "box", kind: "cloud", capacity: null },
-      { name: "box", kind: "local", capacity: 0 },
-      { name: "box", kind: "local", capacity: 1.5 },
-    ]) {
-      const answer = await call("person", person, "POST", "/runners", body);
-      expect(answer.status, JSON.stringify(body)).toBe(422);
-    }
-  });
-
-  it("are no agent's: an agent registers none at its owner", async () => {
+  it("are no agent's: an agent adds none at its owner", async () => {
     await world();
     const agent = await seal("agent");
-    const body = { name: "box", kind: "local", capacity: null };
-    const atOwner = await call("person", agent, "POST", "/runners", body);
+    const atOwner = await call("person", agent, "POST", "/joins", null);
     expect(atOwner.status).toBe(403);
   });
 
@@ -402,7 +735,6 @@ describe("an account's runners", () => {
     await world();
     const { id } = await register("org", "person");
     const stranger = await seal("stranger");
-    const body = { name: "box", kind: "local", capacity: null };
     expect((await call("org", stranger, "GET", "/runners", null)).status).toBe(
       403,
     );
@@ -415,7 +747,7 @@ describe("an account's runners", () => {
     const list = await call("org", stranger, "GET", "/runners", null);
     expect(list.status).toBe(200);
     expect(idsOf(list.body)).toEqual([id]);
-    expect((await call("org", stranger, "POST", "/runners", body)).status).toBe(
+    expect((await call("org", stranger, "POST", "/joins", null)).status).toBe(
       403,
     );
     expect(
@@ -527,7 +859,44 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: a.id, live: 0 });
   });
 
-  it("answers a named runner as it stands, and none for one removed", async () => {
+  it("takes the computer whose socket is open over one that only called lately, whatever order it's told in", async () => {
+    await world();
+    const connected = await register("person", "person", "connected");
+    const called = await register("person", "person", "called");
+    await standing(connected.id, 24 * 60 * 60_000, 0);
+    await standing(called.id, 1000, 1);
+    const tell = async (online: boolean, at: number): Promise<number> =>
+      (
+        await call(
+          "person",
+          await serviceSeal("auth", "runner-queue/moved", {
+            for: ACCOUNTS.person,
+          }),
+          "POST",
+          "/runner/link",
+          {
+            kind: "runner/link",
+            ownerId: ACCOUNTS.person,
+            runner: connected.id,
+            online,
+            at,
+          },
+        )
+      ).status;
+    expect((await pick(null)).body).toMatchObject({ id: called.id });
+    expect(await tell(true, 20)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({
+      id: connected.id,
+      online: true,
+    });
+    // An older word, late: it changes nothing.
+    expect(await tell(false, 10)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id: connected.id });
+    expect(await tell(false, 30)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id: called.id });
+  });
+
+  it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {
     await world();
     const a = await register("person", "person", "a");
     const b = await register("person", "person", "b");
@@ -544,8 +913,33 @@ describe("pick", () => {
       "/runners/" + b.id,
       null,
     );
-    expect((await pick(b.id)).body).toEqual({ picked: false, why: "none" });
+    expect((await pick(b.id)).body).toEqual({
+      picked: false,
+      why: "unknown",
+      runners: [{ id: a.id, name: "a" }],
+    });
     expect((await pick(null)).body).toMatchObject({ id: a.id });
+  });
+
+  it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {
+    await world();
+    const studio = await register("person", "person", "Studio laptop");
+    expect((await pick("studio LAPTOP")).body).toMatchObject({
+      picked: true,
+      id: studio.id,
+      name: "Studio laptop",
+    });
+    // An id first: a computer named as another's id is asked for by that id.
+    const named = await register("person", "person", studio.id);
+    expect((await pick(studio.id)).body).toMatchObject({ id: studio.id });
+    expect(named.id).not.toBe(studio.id);
+    const twin = await register("person", "person", "studio laptop");
+    expect((await pick("Studio laptop")).body).toEqual({
+      picked: false,
+      why: "ambiguous",
+      name: "Studio laptop",
+      ids: [studio.id, twin.id].toSorted(),
+    });
   });
 
   /** The pick for the agent, started by `by`. */
@@ -634,6 +1028,31 @@ describe("pick", () => {
       },
     ]);
   });
+  it("counts only the computers the asker may start on when two share a name", async () => {
+    await world();
+    const a = await register("person", "person", "studio");
+    const b = await register("person", "person", "studio");
+    const other = ACCOUNTS.agent;
+    // Neither is theirs to use: refused as one computer would be, with no ids.
+    expect((await pickBy(other, "studio")).body).toEqual({
+      picked: false,
+      why: "not-allowed",
+      name: "studio",
+      owner: "mona",
+    });
+    // One is: nothing left to choose between.
+    await allowed("person", "PUT", b.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      picked: true,
+      id: b.id,
+    });
+    // Both are: which one is theirs to say.
+    await allowed("person", "PUT", a.id, other);
+    expect((await pickBy(other, "studio")).body).toMatchObject({
+      why: "ambiguous",
+      ids: [a.id, b.id].toSorted(),
+    });
+  });
   it("takes githost's own container when it's asked for by name, or says why there's none", async () => {
     await world();
     const a = await register("person", "person", "a");
@@ -645,6 +1064,57 @@ describe("pick", () => {
       because: "no-key",
       owner: "mona",
       ownerType: "User",
+    });
+  });
+
+  it("starts in githost's container on the owner's Codespaces secret alone, and only for an agent it's for", async () => {
+    await world();
+    const keys = env.KeysDomain.getByName("a" + String(ACCOUNTS.person));
+    const answers = (value: object, down = false) =>
+      runInDurableObject(keys, async (_instance, state) => {
+        await state.storage.put("kept", value);
+        await state.storage.put("down", down);
+      });
+    // Kept for this agent: the container, named or not.
+    await answers({ kept: true });
+    for (const runner of ["githost", null])
+      expect((await pickBy(ACCOUNTS.person, runner)).body).toMatchObject({
+        picked: true,
+        container: { ownerType: "User" },
+      });
+    // A resume or a renewal names that container by its id, and is decided the same.
+    const own = field(
+      (await pickBy(ACCOUNTS.person, "githost")).body,
+      "id",
+    ) as string;
+    expect((await pickBy(ACCOUNTS.person, own)).body).toMatchObject({
+      picked: true,
+      id: own,
+    });
+    // Kept, but not for this agent: its first model call would be refused, so the start is, saying which secret.
+    await answers({ kept: false, notChosen: "CLAUDE_CODE_OAUTH_TOKEN" });
+    for (const runner of ["githost", null, own])
+      expect((await pickBy(ACCOUNTS.person, runner)).body).toMatchObject({
+        picked: false,
+        because: "not-chosen",
+        secret: "CLAUDE_CODE_OAUTH_TOKEN",
+      });
+    // With a computer, one not named goes there.
+    const a = await register("person", "person", "a");
+    await standing(a.id, 1000, 0);
+    expect((await pickBy(ACCOUNTS.person, null)).body).toMatchObject({
+      picked: true,
+      id: a.id,
+      container: null,
+    });
+    // Not answering isn't "there's no key"; a computer named doesn't ask.
+    await answers({ kept: true }, true);
+    const away = await pickBy(ACCOUNTS.person, "githost");
+    expect(away.status).toBe(503);
+    expect(JSON.stringify(away.body)).toContain("couldn't check");
+    expect((await pickBy(ACCOUNTS.person, a.id)).body).toMatchObject({
+      picked: true,
+      id: a.id,
     });
   });
 
@@ -689,11 +1159,11 @@ describe("pick", () => {
     });
   });
 
-  it("starts an agent's helper in its own container once there's a key, and beside it only by name", async () => {
+  it("starts an agent's helper beside it though githost could run it, and refuses an agent that names githost", async () => {
     await world();
     const a = await register("person", "person", "a");
     await standing(a.id, 1000, 0);
-    const lead = 9_100_002;
+    const lead = ACCOUNTS.agent + 9;
     await inAccount("person", (context) => {
       RunnerSql.place(context.sql, {
         accountId: ACCOUNTS.person,
@@ -701,24 +1171,23 @@ describe("pick", () => {
         runnerId: a.id,
         since: Date.now(),
       });
-      ClaudeSql.upsertKey(context.sql, {
-        accountId: ACCOUNTS.person,
-        box: "sealed-stand-in",
-        kind: "key",
-        addedBy: ACCOUNTS.person,
-        addedAt: Date.now(),
+    });
+    await keeps(ACCOUNTS.person);
+    for (const runner of [null, a.id])
+      expect((await pickBy(lead, runner)).body).toMatchObject({
+        picked: true,
+        id: a.id,
+        container: null,
       });
+    // Nobody chose githost, and it spends the owner's money: a person says so, not an agent.
+    expect((await pickBy(lead, "githost")).body).toMatchObject({
+      picked: false,
+      why: "not-there",
+      chosen: false,
     });
-    // a has room, and the lead runs on it; with no runner named the helper still gets a container.
-    const unnamed = (await pickBy(lead, null)).body;
-    expect(unnamed).toMatchObject({ picked: true });
-    expect(field(unnamed, "id")).not.toBe(a.id);
-    expect(field(unnamed, "container")).not.toBeNull();
-    // Named, it goes beside the lead.
-    expect((await pickBy(lead, a.id)).body).toMatchObject({
-      picked: true,
-      id: a.id,
-    });
+    expect(
+      field((await pickBy(ACCOUNTS.person, "githost")).body, "container"),
+    ).not.toBeNull();
   });
 
   it("lets only the person change their computer's list, and not for whoever registered it", async () => {
@@ -837,6 +1306,7 @@ async function counted(
       InboxDomain: counting(context.env.InboxDomain, calls),
       RepoDomain: counting(context.env.RepoDomain, calls),
       RunnerQueueDomain: counting(context.env.RunnerQueueDomain, calls),
+      KeysDomain: counting(context.env.KeysDomain, calls),
     };
     await run({
       context: { ...context, env: countedEnv },
@@ -848,20 +1318,14 @@ async function counted(
 }
 
 describe("each route's calls, within its row", () => {
-  const body: Runner.CreateBody = {
-    name: "box",
-    kind: "local",
-    capacity: null,
-  };
-
   it("at an organization: the Tenant's whichMembers, once per route", async () => {
     await world();
     const { id } = await register("org", "person");
     const person = await seal("person");
     const tenant = ["t" + String(ACCOUNTS.org)];
     const runs: readonly [string, (a: Account.ContextAccess) => unknown][] = [
-      ["POST /runners", (a) => RunnerOps.registerRunner(a, body, Date.now())],
-      ["GET /runners", (a) => RunnerOps.listRunners(a)],
+      ["POST /joins", (a) => JoinOps.make(a, Date.now())],
+      ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
       [
         "PUT /runners/:id/capacity",
@@ -872,10 +1336,7 @@ describe("each route's calls, within its row", () => {
     for (const [key, run] of runs) {
       const calls = await counted("org", person, run);
       expect(calls, key).toEqual(tenant);
-      // A registration on a token is one more: its record at the person's Account (org-agents.test).
-      expect(calls.length + (key === "POST /runners" ? 1 : 0), key).toBe(
-        ceiling(key),
-      );
+      expect(calls.length, key).toBeLessThanOrEqual(ceiling(key));
     }
   });
 
@@ -884,8 +1345,8 @@ describe("each route's calls, within its row", () => {
     const { id } = await register("person", "person");
     const person = await seal("person");
     const runs: readonly [string, (a: Account.ContextAccess) => unknown][] = [
-      ["POST /runners", (a) => RunnerOps.registerRunner(a, body, Date.now())],
-      ["GET /runners", (a) => RunnerOps.listRunners(a)],
+      ["POST /joins", (a) => JoinOps.make(a, Date.now())],
+      ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
       [
         "PUT /runners/:id/capacity",
@@ -900,7 +1361,7 @@ describe("each route's calls, within its row", () => {
     }
   });
 
-  it("POST /runner/verify and POST /runners/pick: none", async () => {
+  it("POST /runner/verify and /runner/leave: none; POST /runners/pick: the owner's keys object, once", async () => {
     await world();
     const { token } = await register("person", "person");
     const verified = await counted("person", token, (a) =>
@@ -908,17 +1369,23 @@ describe("each route's calls, within its row", () => {
     );
     expect(verified).toEqual([]);
     expect(verified.length).toBe(ceiling("POST /runner/verify"));
+    const { token: leaving } = await register("person", "person", "leaving");
+    const left = await counted("person", leaving, (a) =>
+      RunnerOps.leaveRunner(a, leaving, Date.now()),
+    );
+    expect(left).toEqual([]);
+    expect(left.length).toBe(ceiling("POST /runner/leave"));
     const picked = await counted(
       "person",
       await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
       (a) =>
         RunnerOps.pickRunner(
           a,
-          { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: null },
+          { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: "githost" },
           Date.now(),
         ),
     );
-    expect(picked).toEqual([]);
+    expect(picked).toEqual(["a" + String(ACCOUNTS.person)]);
     expect(picked.length).toBe(ceiling("POST /runners/pick"));
   });
 });

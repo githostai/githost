@@ -14,14 +14,15 @@ import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Forks from "../forks/forks.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import * as RecordSql from "../record/record-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
@@ -36,6 +37,7 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Can from "./can.ts";
 import { can } from "./can.ts";
 import type * as Repo from "./repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as RepoSql from "./repo-sql.ts";
 import { overLimit } from "./over-limit.ts";
 
@@ -183,6 +185,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const { sql, entity } = access.context;
   const usage =
     answer.role === "admin" ? await usageOf(access, entity.tenantId) : null;
+  const viewer = Can.subjectOf(access).accountId;
   return {
     repo: entity,
     permission: answer.role,
@@ -190,10 +193,18 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
+    openIssues: IssuesSql.selectStateCounts(sql, false).open,
+    // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
+    forksCount:
+      ForksSql.selectForkCount(sql) +
+      (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
+    subscribersCount: SubscriptionsSql.count(sql),
     inside: answer.inside,
+    ...(viewer !== null && SubscriptionsSql.selectAt(sql, viewer) !== undefined
+      ? { subscribed: true }
+      : {}),
     ...(answer.visitor === true ? { visitor: true } : {}),
     record: RecordSql.hasRecord(sql),
-    issueFiles: RecordOps.keepsIssueFiles(sql),
     usage,
     ...sourceOf(sql, entity.parentId),
   };
@@ -257,7 +268,7 @@ async function editRepo(
       `${edit.defaultBranch} is not a branch of this repository`,
     );
   // A fork reads its parent's packs, so it shows them to whoever can read it: it keeps the
-  // visibility it was made with, its parent's, as on GitHub (forks.md, "Visibility").
+  // visibility it was made with, its parent's, as on GitHub.
   if (
     edit.visibility !== undefined &&
     edit.visibility !== context.entity.visibility &&
@@ -330,17 +341,22 @@ async function editRepo(
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
-      if (after.visibility !== "public") enqueueBeaconPurge(context, now);
-      else if (current.settings.hasWiki && !after.settings.hasWiki)
+      if (after.visibility !== "public") {
+        enqueueBeaconPurge(context, now);
+        // Its issues' dependencies with other owners' issues go (access-set, issues-deps-away.ts).
+        IssuesDepsAway.turnedPrivate(context, now);
+      } else if (current.settings.hasWiki && !after.settings.hasWiki)
         enqueueWikiBeaconPurge(context, now);
     }
     context.entity = after;
+    if (current.defaultBranch !== after.defaultBranch)
+      DefaultChecksOps.tipMoved(context, now);
     return after;
   });
 }
 
 /**
- * DELETE /: part 1 of the delete saga (program notebooks/repo-domain-sagas.md; the window, undo.md).
+ * DELETE /: part 1 of the delete saga.
  * In one transaction: the tombstone (`deleted`, restorable for RESTORE_WINDOW_DAYS), the job row,
  * the `deleted` event, `repo/delete` for the window's parts now, and `repo/purge` at the window's end.
  * Then the request answers 204, and the rest drains from the queue.
@@ -382,7 +398,7 @@ async function removeRepo(
       now,
     );
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
-    ForksOps.deleting(context, actorOf(subject));
+    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/delete" },
@@ -463,7 +479,7 @@ async function restoreRepo(
     RepoSql.setState(context.sql, "live", now);
     RepoSql.deleteDeletion(context.sql);
     RepoSql.insertRestore(context.sql, held.reservationId, now);
-    RecordEvent.event(
+    const seq = RecordEvent.event(
       context,
       {
         type: "repo.restored",
@@ -474,6 +490,8 @@ async function restoreRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    // And its pulls elsewhere have their head again.
+    ForksOps.tellBases(context, actorOf(subject), seq, true);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/restore" },
@@ -590,6 +608,13 @@ async function purgeRepo(
  * here, and a held reservation lapses at its TTL), and one transaction moves the owner. `repo/transfer`
  * then settles both payers when the payer changed, and lists the row at the owner this object holds,
  * so the directory agrees with it even when two transfers raced.
+ *
+ * Its only caller is a retired agent's hand-back to its owner. A transfer between owners, when it's
+ * built, has three more things to settle here:
+ * - saved keys and workflow secrets stay behind unless the person says they go along;
+ * - a stored/settle still queued bills the old owner, whose bytes they were: stored-actor.ts bills
+ *   whoever holds the repository when it runs;
+ * - branch rules' bypassTeams are dropped, as below.
  */
 async function transferRepo(
   access: Repo.ContextAccess,
@@ -656,20 +681,26 @@ async function transferRepo(
     const current = liveRow(context);
     if (current.ownerId !== t.from || t.generation <= current.generation) {
       // Another transfer won while the directory moved: list the row at the owner that holds.
-      enqueueTransfer(context, {
-        generation: t.generation,
-        fromId: current.ownerId,
-        fromTenant: current.tenantId,
-        toId: current.ownerId,
-        toTenant: current.tenantId,
-        reservationId: null,
-        bytes: 0,
+      enqueueTransfer(
+        context,
+        {
+          generation: t.generation,
+          fromId: current.ownerId,
+          fromTenant: current.tenantId,
+          toId: current.ownerId,
+          toTenant: current.tenantId,
+          reservationId: null,
+          bytes: 0,
+        },
         now,
-      });
+      );
       return current;
     }
     if (renamed !== null)
       RepoSql.update(context.sql, current, { name: renamed }, now);
+    // Branch rules' bypassTeams are the old owner's teams (protection-ops.ts resolveTeams). An agent
+    // has no teams, so a retired one's hand-back holds none. A transfer from an organization drops them
+    // here, in this transaction, as GitHub drops a team's access when a repository moves.
     const after = RepoSql.updateOwner(context.sql, t, now);
     RecordEvent.event(
       context,
@@ -689,16 +720,19 @@ async function transferRepo(
       now,
       { act: Acts.NOBODY },
     );
-    enqueueTransfer(context, {
-      generation: t.generation,
-      fromId: t.from,
-      fromTenant: current.tenantId,
-      toId: t.to,
-      toTenant: t.toTenant,
-      reservationId,
-      bytes,
+    enqueueTransfer(
+      context,
+      {
+        generation: t.generation,
+        fromId: t.from,
+        fromTenant: current.tenantId,
+        toId: t.to,
+        toTenant: t.toTenant,
+        reservationId,
+        bytes,
+      },
       now,
-    });
+    );
     context.entity = after;
     return after;
   });
@@ -733,19 +767,6 @@ async function retireName(
   return (await directory.rename(before.repoId, free)) === "renamed"
     ? free
     : null;
-}
-
-/** A transfer's saga row: what it settles (only when the payer changed) and the relist. */
-interface TransferJob {
-  readonly generation: number;
-  readonly fromId: number;
-  readonly fromTenant: number;
-  readonly toId: number;
-  readonly toTenant: number;
-  /** The new payer's reservation, or null within one payer: nothing to settle. */
-  readonly reservationId: string | null;
-  readonly bytes: number;
-  readonly now: number;
 }
 
 /**
@@ -786,26 +807,15 @@ function notAWiki(context: Repo.Context): void {
 }
 
 /** In the transfer's transaction: its saga row and `repo/transfer`. A repeated generation is kept. */
-function enqueueTransfer(context: Repo.Context, j: TransferJob): void {
-  const settles = j.reservationId === null ? 1 : 0;
-  context.sql.exec(
-    "INSERT INTO repo_transfer (generation, from_id, from_tenant, to_id, to_tenant, reservation_id, bytes, " +
-      "uncounted, settled, started_at, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (generation) DO NOTHING",
-    j.generation,
-    j.fromId,
-    j.fromTenant,
-    j.toId,
-    j.toTenant,
-    j.reservationId ?? "",
-    j.bytes,
-    settles,
-    settles,
-    j.now,
-    RepoSql.causeNow(context.sql),
-  );
+function enqueueTransfer(
+  context: Repo.Context,
+  transfer: RepoSql.TransferDef,
+  now: number,
+): void {
+  RepoSql.insertTransfer(context.sql, transfer, now);
   QueueSql.enqueue(
     context.sql,
-    { type: "repo/transfer", generation: j.generation },
+    { type: "repo/transfer", generation: transfer.generation },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
 }

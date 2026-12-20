@@ -13,12 +13,14 @@ declare namespace App {
     kept?: import("./lib/kept-words").Kept;
     /** A form's post with words in it: the account they were kept for (`as`), the one that sent it, and whether those differ (middleware.ts). */
     writing?: { as: string | null; account: number | null; another: boolean };
-    /** Set by issues/[n].astro when it hands an issue file's number on to the file's page, which then shows it there. */
-    issueByNumber?: boolean;
+    /** An edit refused because its text changed since, for pages/-/edit-conflict.astro. */
+    editConflict?: import("./lib/edit-conflict").EditConflict & {
+      /** The page the form posts to. */
+      here: string;
+      repo: import("./components/RepoHeader.astro").Props;
+    };
     session: string | null;
     me: import("./lib/api").Me | null;
-    /** The gateway's API: only pending pages use it, and they aren't served (lib/pending-pages.ts). */
-    api: import("./lib/api").Api;
     /** auth and repo for this request: bindings, the viewer's seal, web's claims (lib/services/request.ts). */
     services: import("./lib/services/request").Services;
     /** Unread notifications for the header's dot; null when unknown (platform's count isn't there). */

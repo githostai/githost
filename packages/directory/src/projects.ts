@@ -1,6 +1,7 @@
 // GitHub's Projects in the directory, written: repo's alone (config/directory-writers.ts), from a
 // Project's object and its owner's Tenant (project-reads.ts reads them).
 import { write, type Query, type Writer } from "./d1.ts";
+import type { ProjectStatus } from "./project-reads.ts";
 
 /** A statement whose rows are `T`. */
 const statement = <T>(q: Query<T>): Query<T> => q;
@@ -32,19 +33,56 @@ export async function claimProject(
   return made;
 }
 
+/**
+ * A restored Project's row, under the number it had: private, and closed to nobody's list until its
+ * object says the rest (setProject). The owner's numbers go on from past it. Undefined, and nothing
+ * made, when the owner has a Project by that number already. One subrequest.
+ */
+export async function claimProjectNumber(
+  w: Writer,
+  c: {
+    readonly ownerId: number;
+    readonly number: number;
+    readonly title: string;
+    readonly createdAt: number;
+  },
+): Promise<{ readonly id: number } | undefined> {
+  const [, [made]] = await write(w, [
+    statement<{ last: number }[]>({
+      sql:
+        "INSERT INTO project_numbers (owner_id, last) VALUES (?, ?) " +
+        "ON CONFLICT (owner_id) DO UPDATE SET last = max(last, excluded.last) RETURNING last",
+      params: [c.ownerId, c.number],
+    }),
+    statement<{ id: number }[]>({
+      sql:
+        "INSERT INTO projects (owner_id, number, title, title_lc, created_at, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner_id, number) DO NOTHING RETURNING id",
+      params: [
+        c.ownerId,
+        c.number,
+        c.title,
+        c.title.toLowerCase(),
+        c.createdAt,
+        c.createdAt,
+      ],
+    }),
+  ] as const);
+  return made;
+}
+
 /** What the index shows of a Project, as its object last wrote it. */
 export interface ProjectFacts {
   readonly title: string;
   readonly public: boolean;
   readonly closed: boolean;
-  readonly folder: string | undefined;
   readonly shortDescription: string | undefined;
   readonly readme: string | undefined;
   /** An organization's template (markProjectV2AsTemplate). */
   readonly template: boolean;
 }
 
-/** The Project's title, visibility, state and folder, as its object has them now. One subrequest. */
+/** The Project's title, visibility and state, as its object has them now. One subrequest. */
 export async function setProject(
   w: Writer,
   id: number,
@@ -53,13 +91,12 @@ export async function setProject(
 ): Promise<void> {
   await write(w, [
     statement<{ id: number }[]>({
-      sql: "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, folder = ?, short_description = ?, readme = ?, template = ?, updated_at = ? WHERE id = ? RETURNING id",
+      sql: "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, updated_at = ? WHERE id = ? RETURNING id",
       params: [
         f.title,
         f.title.toLowerCase(),
         f.public ? 1 : 0,
         f.closed ? 1 : 0,
-        f.folder ?? null,
         f.shortDescription ?? null,
         f.readme ?? null,
         f.template ? 1 : 0,
@@ -80,6 +117,27 @@ export async function setCounts(
     statement<{ id: number }[]>({
       sql: "UPDATE projects SET items = ?, fields = ? WHERE id = ? RETURNING id",
       params: [c.items, c.fields, id],
+    }),
+  ] as const);
+}
+
+/** What a list shows of the Project's newest status update; undefined for none, or what it leaves out. */
+export interface StatusFacts {
+  readonly status: ProjectStatus | undefined;
+  readonly targetDate: string | undefined;
+}
+
+/** The Project's newest status update, as it is now: an update to the Project, at `at`. One subrequest. */
+export async function setStatus(
+  w: Writer,
+  id: number,
+  s: StatusFacts,
+  at = Date.now(),
+): Promise<void> {
+  await write(w, [
+    statement<{ id: number }[]>({
+      sql: "UPDATE projects SET status = ?, target_date = ?, updated_at = ? WHERE id = ? RETURNING id",
+      params: [s.status ?? null, s.targetDate ?? null, at, id],
     }),
   ] as const);
 }

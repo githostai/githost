@@ -39,6 +39,8 @@ type EventSubjectKind =
   | "webhook"
   /** A branch protection rule, by its normalized pattern. */
   | "protection"
+  /** Someone with a direct grant here, by account id. */
+  | "member"
   /** A commit (provenance's session attached by API): its full sha. */
   | "commit"
   /** A budget an agent here spends from, by the id of the agent whose it is. */
@@ -85,7 +87,11 @@ type ShellEventType =
   /** A branch protection rule written for a pattern not protected before (GitHub's branch_protection_rule). */
   | "protection.created"
   | "protection.edited"
-  | "protection.deleted";
+  | "protection.deleted"
+  /** A collaborator given a role here, another one, or none (members-ops.ts). */
+  | "members.added"
+  | "members.edited"
+  | "members.removed";
 
 /**
  * collab's event types. An issue's and a pull request's shared actions carry each aspect's prefix,
@@ -97,7 +103,7 @@ type CollabEventType =
   | "issues.edited"
   | "issues.renamed"
   | "issues.closed"
-  // An issue file deleted (record-events.ts); `was` holds its last row, since nothing else does.
+  // Kept for the events already recorded, from when an issue could be a file and be deleted.
   | "issues.deleted"
   | "issues.reopened"
   | "issues.labeled"
@@ -163,6 +169,7 @@ type CollabEventType =
   | "pulls.base_changed"
   | "pulls.merged"
   | "pulls.head_deleted"
+  | "pulls.head_restored"
   | "pulls.review_submitted"
   | "pulls.review_edited"
   | "pulls.review_dismissed"
@@ -182,21 +189,15 @@ type CollabEventType =
   | "merge.checked"
   | "merge_queue.added"
   | "merge_queue.removed"
-  | "decisions.asked"
-  | "decisions.delegated"
-  | "decisions.taken_back"
-  | "decisions.decided"
-  | "decisions.reopened"
-  | "decisions.withdrawn"
-  | "decisions.restored"
-  // The record (record-ops.ts): a diff changed an issue file or its comments; tells whom it names.
+  // Nothing sends it now: feeds and inboxes keep ones from before, read by what they ask for.
   | "record.file_changed"
   // Provenance (provenance-http.ts): a session attached to commits by API, its own audit trail.
   | "provenance.session_attached"
   // Spend (spend-ops.ts tellSpent): the budget an agent worked on an issue here from is used up.
   | "budget.spent"
-  // Overlap (overlap-ops.ts announce): a push's ref newly shares paths with another ref's open
-  // work, once per new overlap (the gateway's collab.overlap): the feed's row for it.
+  // Overlaps (overlaps-ops.ts recordFound): a push made its branch newly share paths with others' open
+  // work: one row per push, naming the first of them and how many more (rows from before 2026-12-19
+  // were one per pair, with no `more`).
   | "overlap.found";
 
 type EventType = ShellEventType | CollabEventType;
@@ -240,6 +241,15 @@ interface EventBy {
    * another repository. A hook hears it as a stranger's, whoever the actor is.
    */
   readonly foreign?: boolean | undefined;
+  /** The repository's facts go to its Tenant with this event, on its row (Refs.Write.factsWithEvent). */
+  readonly facts?: boolean | undefined;
+  /**
+   * A push's: every path it changed between its old tip and its new one, when its writer knows them
+   * all, so a register.ts's hook on other paths is never queued. Undefined: unknown. Never a
+   * branch's own work alone (Refs.Changed of a branch that merged the default one leaves out what
+   * that brought in).
+   */
+  readonly changed?: readonly string[] | undefined;
 }
 
 /**

@@ -1,4 +1,4 @@
-// The ci aspect's dispatches (migrations/ci/0003-dispatches.sql). Only this module writes them. Every
+// The ci aspect's dispatches (migrations/ci). Only this module writes them. Every
 // read is a primary-key lookup or one range of ci_dispatches_due, bounded by its LIMIT.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Dispatch from "./ci-dispatch.ts";
@@ -90,7 +90,7 @@ function selectDue(
     .exec<Dispatch.Row>(
       "SELECT " +
         COLUMNS +
-        " FROM ci_dispatches WHERE state = 'pending' AND next_at <= ? ORDER BY next_at LIMIT ?",
+        " FROM ci_dispatches WHERE state = 'pending' AND next_at <= ? ORDER BY next_at, rowid LIMIT ?",
       now,
       limit,
     )
@@ -149,7 +149,38 @@ function markRetry(
   );
 }
 
-/** It ends without a runner: `refused` (the payer is over its CI limit) or `failed` (no runner took it in time). */
+/**
+ * Some of its workflows are registered and the rest wait for the next step. It's still pending, and
+ * first in line: its next_at stays. A try that got this far starts the count of them again.
+ */
+function markPartly(sql: SqlStorage, ref: Dispatch.Ref): void {
+  sql.exec(
+    "UPDATE ci_dispatches SET tries = 0, error = NULL WHERE dispatch_id = ? AND state = 'pending'",
+    ref.dispatchId,
+  );
+}
+
+/** The workflows the dispatch has registered, by path: at most a commit's 100 files. */
+function registeredPaths(
+  sql: SqlStorage,
+  ref: Dispatch.Ref,
+): ReadonlySet<string> {
+  return new Set(
+    sql
+      .exec<{ path: string }>(
+        "SELECT workflow_path AS path FROM ci_registrations WHERE dispatch_id = ?",
+        ref.dispatchId,
+      )
+      .toArray()
+      .map((r) => r.path),
+  );
+}
+
+/**
+ * It ends early: `refused` (the payer is over its CI limit), `failed` (it couldn't be planned) or
+ * `cancelled`. With runs registered it's `sent` however the rest ended, so they're found as any
+ * dispatch's are (selectGroup), and `error` says what became of the rest.
+ */
 function markEnded(
   sql: SqlStorage,
   ref: Dispatch.Ref,
@@ -157,7 +188,8 @@ function markEnded(
   error: string,
 ): void {
   sql.exec(
-    "UPDATE ci_dispatches SET state = ?, next_at = NULL, error = ? " +
+    "UPDATE ci_dispatches SET state = CASE WHEN EXISTS (SELECT 1 FROM ci_registrations g " +
+      "WHERE g.dispatch_id = ci_dispatches.dispatch_id) THEN 'sent' ELSE ? END, next_at = NULL, error = ? " +
       "WHERE dispatch_id = ? AND state = 'pending'",
     state,
     error.slice(0, MAX_ERROR),
@@ -201,6 +233,27 @@ function dispatchOfRunning(
       jobId,
     )
     .toArray()[0];
+}
+
+/**
+ * The run among `runIds` whose dispatch was made after `ref`'s, the newest if several: a seek for
+ * each. Dispatches are never deleted, so their rowids are the order they were made in.
+ */
+function newerRun(
+  sql: SqlStorage,
+  ref: Dispatch.Ref,
+  runIds: readonly number[],
+): number | undefined {
+  if (runIds.length === 0) return undefined;
+  return sql
+    .exec<{ runId: number }>(
+      "SELECT g.run_id AS runId FROM ci_registrations g JOIN ci_dispatches d ON d.dispatch_id = g.dispatch_id " +
+        "WHERE g.run_id IN (SELECT value FROM json_each(?)) " +
+        "AND d.rowid > (SELECT rowid FROM ci_dispatches WHERE dispatch_id = ?) ORDER BY d.rowid DESC LIMIT 1",
+      JSON.stringify(runIds),
+      ref.dispatchId,
+    )
+    .toArray()[0]?.runId;
 }
 
 /** The dispatch that first registered run `runId`: its first registration's. */
@@ -302,12 +355,15 @@ export {
   markSent,
   selectOpenRuns,
   markRetry,
+  markPartly,
+  registeredPaths,
   markEnded,
   arm,
   selectArmed,
   disarm,
   insertRegistration,
   dispatchOfRunning,
+  newerRun,
   firstDispatchOf,
   selectRegistering,
   rerunWaiting,

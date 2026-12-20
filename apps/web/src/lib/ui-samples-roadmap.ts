@@ -1,5 +1,5 @@
 /**
- * /-/ui's roadmap sample: a Project's roadmap read (idb-projects' Roadmap) as GET /views/:n/roadmap
+ * /-/ui's roadmap sample: a Project's roadmap read (the Project's Roadmap) as GET /views/:n/roadmap
  * answers it, with dates around today so it reads the same whenever it's shown. A launch, grouped by
  * Squad: bars from Start to Target, one on iterations, one with only a target, one with only a start,
  * undated rows, one running past the window, a "GA release" milestone, a Sprint iteration field and a
@@ -109,6 +109,8 @@ export function roadmapSample(today: string): {
       labels: [],
       parent: null,
       subIssues: { total: 0, completed: 0 },
+      linkedPulls: [],
+      reviewers: [],
       updatedAt: T,
       itemUpdatedAt: T,
       values: [],
@@ -251,8 +253,8 @@ export function roadmapSample(today: string): {
       closedAt: null,
       creator: ines,
       baseRole: "write",
-      folder: null,
       template: false,
+      status: null,
       createdAt: T,
       updatedAt: T,
     },
@@ -281,7 +283,9 @@ export function roadmapSample(today: string): {
     groupsAfter: null,
     groupsBefore: 0,
     groupsMore: 0,
+    groupsPrevious: null,
     total: groups.reduce((n, g) => n + g.count, 0),
+    unasked: false,
     iterations: [{ fieldId: SPRINT, name: "Sprint", iterations: sprints }],
     milestones: [{ title: "GA release", dueOn: d(26), repo: "acme/orbit" }],
   };

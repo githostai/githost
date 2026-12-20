@@ -1,5 +1,5 @@
 // The RunnerQueue Domain's Durable Object (backend-domain): one per registered runner, `r<runnerId>`.
-// Program design: design/runner-queue.md; its routes are runner-queue-routes.ts, which drive the
+// Its routes are runner-queue-routes.ts, which drive the
 // edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route and check
@@ -32,28 +32,33 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import { largerSize } from "@githost/lib/codespace-machines";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { WebSocket } from "@cloudflare/workers-types";
-import { isAgentSize } from "@githost/lib/agent-size";
+import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isService, matchRoute, requireAccepted } from "../route-guard.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
 import * as BootActor from "./boot/boot-actor.ts";
 import * as Minutes from "./boot/minutes.ts";
 import * as CutOps from "./boot/cut-ops.ts";
+import * as LimitOps from "./limit/limit-ops.ts";
 import * as ForgetActor from "./boot/forget-actor.ts";
 import * as BootSql from "./boot/boot-sql.ts";
 import * as JobsOps from "./jobs/jobs-ops.ts";
 import * as JobsSql from "./jobs/jobs-sql.ts";
+import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
+import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as LinkActor from "./link/link-actor.ts";
+import * as ToldActor from "./link/told-actor.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -66,6 +71,7 @@ import * as RunnerQueue from "./runner-queue.ts";
 import * as SessionsOps from "./sessions/sessions-ops.ts";
 import * as SessionsSql from "./sessions/sessions-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
+import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 
 /** Every aspect's migrations, in the order they apply. */
 const MIGRATIONS: readonly Migration[] = [
@@ -74,7 +80,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...JobsSql.migrations,
   ...SessionsSql.migrations,
   ...OutboxSql.migrations,
-  ...OutboxSql.causesMigrations,
+  ...OutboxSql.cutMigrations,
   ...BootSql.migrations,
 ];
 
@@ -85,8 +91,10 @@ type RunnerQueueMessage =
   | ForgetActor.Message
   | UntakenActor.Message
   | AnswerActor.Message
+  | MachineOps.Message
   | UnansweredActor.Message
-  | LinkActor.Message;
+  | LinkActor.Message
+  | ToldActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -103,14 +111,16 @@ async function receive(
       return UntakenActor.receive(access, message);
     case "jobs/answer":
       return AnswerActor.receive(access, message);
+    case "machine/tell":
+      return MachineOps.receive(access, message);
     case "jobs/unanswered":
       return UnansweredActor.receive(access, message);
     case "link/lost":
       return LinkActor.receive(access, message);
+    case "link/told":
+      return ToldActor.receive(access, message);
     default:
-      throw new Error(
-        "Unknown actor-queue message: " + JSON.stringify(message),
-      );
+      return Queue.unknownMessage(message);
   }
 }
 
@@ -120,9 +130,22 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...ForgetActor.policies,
   ...UntakenActor.policies,
   ...AnswerActor.policies,
+  ...MachineOps.policies,
   ...UnansweredActor.policies,
   ...LinkActor.policies,
+  ...ToldActor.policies,
 };
+
+/** `size` raised to `least`, when either is said. */
+const atLeast = (
+  size: AgentSize | undefined,
+  least: AgentSize | undefined,
+): AgentSize | undefined =>
+  size === undefined
+    ? least
+    : least === undefined
+      ? size
+      : largerSize(size, least);
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -147,6 +170,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    noteUnnamed("RunnerQueue", ctx.id);
     this.context = undefined;
     this.ports = undefined;
     this.askedAt = undefined;
@@ -187,7 +211,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       watchAt = LinkOps.watch(context, Date.now());
       await QueueOps.drain<Ctx.Context, RunnerQueueMessage>(context, {
         retrying: alarmInfo?.isRetry,
-        entity: "runner-queue:" + this.self(),
+        entity: "runner-queue:" + RunnerQueue.objectName(context.entity),
         ...QueueOps.drainBudget<Ctx.Context, RunnerQueueMessage>(
           ALARM_BUDGETS.RunnerQueueDomain,
           POLICIES,
@@ -229,10 +253,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
     return this.context;
   }
 
-  self(): string {
-    return this.ctx.id.name ?? this.ctx.id.toString();
-  }
-
   async route(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const keys = await importIssuerKeys(
@@ -270,12 +290,16 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "GET /":
         return json(this.view(context));
       case "POST /revoke": {
+        // auth's seal, from its actor queue after it revoked the runner's row: for this owner only.
+        if (isService(opened) && !this.actsForOwner(opened, context.entity))
+          return notFound();
         const entity = storage.transactionSync(() =>
           RunnerSql.revoke(context.sql, now),
         );
         if (entity !== undefined)
           context.entity = SessionsOps.withHeard(entity, context.heard);
         LinkOps.removed(context, now);
+        storage.transactionSync(() => RemovedOps.endAll(context, now));
         return noContent();
       }
       case "PUT /capacity": {
@@ -290,6 +314,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
+        // A removed computer's: the job is refused below, and what it still holds ends first.
+        if (context.entity.revokedAt !== null)
+          storage.transactionSync(() => RemovedOps.endAll(context, now));
+        // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
+        if (enqueued.spec.kind === "open") {
+          const { ownerId, runnerId } = context.entity;
+          const refused = await context.ports.admitMinutes(ownerId, runnerId);
+          if (refused !== null)
+            throw new HttpError({
+              status: 403,
+              type: "over-limit",
+              message: refused.why,
+            });
+        }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
           BootActor.queueAsk(context, now);
@@ -304,14 +342,31 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "GET /machine/:op":
       case "PUT /machine/file":
+      case "POST /machine/down":
         return await this.machine(
           request,
           context,
           opened,
-          key === "PUT /machine/file" ? "file" : (params.op ?? ""),
+          key === "PUT /machine/file"
+            ? "file"
+            : key === "POST /machine/down"
+              ? "down"
+              : (params.op ?? ""),
         );
       case "GET /channel":
         return this.channel(request, context);
+      case "GET /placement": {
+        const placement: RunnerQueue.Placement = {
+          online: LinkOps.online(context),
+          room: Math.max(
+            0,
+            context.entity.capacity -
+              JobsSql.busy(context.sql) -
+              JobsSql.countWaiting(context.sql),
+          ),
+        };
+        return json(placement);
+      }
       case "GET /socket":
         return this.socket(request, context);
       case "POST /jobs/take": {
@@ -324,6 +379,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const size = isAgentSize(asked) ? asked : undefined;
         RunnerSql.asked(context.sql, now);
         this.askedAt = now;
+        // A githostd asking for work is a container that's up: one whose boot's answer was lost, and whose
+        // machine was last told gone, is Starting again, so its reports count (machine-ops.ts noteReport).
+        const gone = context.entity.machineState;
+        if (gone === "Shutdown" || gone === "Failed")
+          await MachineOps.noteAsked(context, now);
         // Before the transaction: a silent socket found here is closed, and its leaving written.
         const connected = LinkOps.online(context, now);
         return json(
@@ -347,7 +407,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          SessionsOps.sessionState(context, sessionId, body, now),
+          body.machineStopped === true
+            ? CutOps.stopped(context, sessionId, now)
+            : SessionsOps.sessionState(context, sessionId, body, now),
         );
         if (!out.found) return notFound();
         if (out.moved !== undefined) LinkOps.offer(context, Date.now());
@@ -366,8 +428,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
           SessionsOps.reconcile(context, report, now),
         );
         if (out.moved.length > 0) LinkOps.offer(context, Date.now());
-        if (context.entity.kind === "container")
+        if (context.entity.kind === "container") {
+          await MachineOps.noteReport(context, report, now);
           await BootActor.renewPlace(context, now);
+        }
         if (report.disk_free !== undefined)
           await DiskOps.noteFree(
             context,
@@ -377,6 +441,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
           );
         return json(out.answer);
       }
+      case "POST /limit/lifted":
+        storage.transactionSync(() => LimitOps.lifted(context, now));
+        return noContent();
       case "POST /ran": {
         const ran = Parse.parseRan(
           Reflect.get(await readObject(request), "ran"),
@@ -384,18 +451,30 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (context.entity.agentId !== null)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(context.entity.runnerId, ran, false),
+            Minutes.minutesCharge(
+              context.entity.runnerId,
+              Minutes.machineOf(context.entity.agentId, context.entity.size),
+              ran,
+              false,
+            ),
           );
         return noContent();
       }
       case "POST /ended": {
-        const { cut, ran } = Parse.parseEnded(await readObject(request));
+        const { cut, failed, ran } = Parse.parseEnded(
+          await readObject(request),
+        );
         // Its minutes first: a charge that fails answers an error, and the engine tells it again,
         // charged once by its key, before anything here moves.
         if (ran !== undefined && context.entity.agentId !== null)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(context.entity.runnerId, ran, true),
+            Minutes.minutesCharge(
+              context.entity.runnerId,
+              Minutes.machineOf(context.entity.agentId, context.entity.size),
+              ran,
+              true,
+            ),
           );
         const moved = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
@@ -418,7 +497,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
           }
           return [
             // Before the reconcile, which would put them to sleep as if they'd finished.
-            ...(cut === undefined ? [] : CutOps.cutOff(context, cut, now)),
+            ...(cut === undefined
+              ? ran === undefined
+                ? []
+                : LimitOps.stopped(context, now)
+              : CutOps.cutOff(context, cut, now)),
             // A container's githostd always has the plugin: what it last said stands.
             ...SessionsOps.reconcile(
               context,
@@ -426,14 +509,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
                 sessions: [],
                 folders: [],
                 budgets: context.entity.budgets ?? true,
+                conditions: context.entity.conditions,
               },
               now,
             ).moved,
           ];
         });
         if (moved.length > 0) LinkOps.offer(context, Date.now());
-        if (context.entity.kind === "container")
+        if (context.entity.kind === "container") {
+          await MachineOps.noteGone(context, failed === true, now);
           await BootActor.givePlaceBack(context);
+        }
         return noContent();
       }
       default:
@@ -447,13 +533,19 @@ class RunnerQueueDomain extends DurableObject<Env> {
     opened: OpenedClaims | undefined,
   ): Promise<Response> {
     const def = Parse.parseDef(await readObject(request));
-    if (RunnerQueue.objectName(def) !== this.self())
+    if (
+      !isNamed(
+        this.env.RunnerQueueDomain,
+        this.ctx.id,
+        RunnerQueue.objectName(def),
+      )
+    )
       throw new HttpError({
         status: 400,
         type: "wrong-runner",
         message: "The body names another runner.",
       });
-    await this.requireOwner(opened, def.ownerId, def.ownerType);
+    if (!this.actsForOwner(opened, def)) return notFound();
     this.schema.build();
     const sql = this.ctx.storage.sql;
     const made = this.ctx.storage.transactionSync(() =>
@@ -498,11 +590,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
       });
     if (row.agentId === null || claims.acting.id !== row.agentId)
       return notFound();
-    return await context.ports.machine(
+    const answer = await context.ports.machine(
       { runnerId: row.runnerId, agentId: row.agentId },
       op,
       request,
     );
+    // Whoever is in it hears when the month's limit stops it, on what they ask for anyway.
+    const limitedAt = BootSql.selectLimitedAt(context.sql);
+    if (limitedAt === null || answer.status === 101) return answer;
+    const said = new Response(answer.body, answer);
+    said.headers.set("x-limited-at", String(limitedAt));
+    return said;
   }
 
   /**
@@ -517,7 +615,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const made = body.container;
     if (made === undefined || opened?.iss !== "auth" || !isService(opened))
       return;
-    if (RunnerQueue.objectName(made) !== this.self())
+    if (
+      !isNamed(
+        this.env.RunnerQueueDomain,
+        this.ctx.id,
+        RunnerQueue.objectName(made),
+      )
+    )
       throw new HttpError({
         status: 400,
         type: "wrong-runner",
@@ -536,18 +640,22 @@ class RunnerQueueDomain extends DurableObject<Env> {
           kind: "container",
           capacity: 1,
           agentId: body.agentId,
-          size: made.size,
+          size: atLeast(made.size, made.sizeAtLeast),
           image: made.image,
         },
         Date.now(),
       );
       // A size or image asked of a container that has one: its next start is that. Only the row's own
-      // agent's start may change it, so another's job (refused later) changes nothing.
-      if (
-        inserted === undefined &&
-        RunnerSql.select(sql)?.agentId === body.agentId
-      ) {
-        if (made.size !== undefined) RunnerSql.setSize(sql, made.size);
+      // agent's start may change it, so another's job (refused later) changes nothing. A size it needs
+      // at least (its devcontainer's) raises what it has, and never lowers it.
+      const row = inserted === undefined ? RunnerSql.select(sql) : undefined;
+      if (row !== undefined && row.agentId === body.agentId) {
+        const size = atLeast(
+          made.size ?? row.size ?? undefined,
+          made.sizeAtLeast,
+        );
+        if (size !== undefined && size !== row.size)
+          RunnerSql.setSize(sql, size);
         if (made.image !== undefined) RunnerSql.setImage(sql, made.image);
       }
     });
@@ -556,7 +664,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
   /**
    * The owner, or 404: the person on the row, or an owner of the org on the row (one read of its
    * Tenant). Never an agent, even its owner's: a runner runs its owner's agents' sessions, so only
-   * the person registers, sizes or revokes it, as auth's runner routes hold (and main's did).
+   * the person registers, sizes or revokes it, as auth's runner routes hold (and main's did). The
+   * runner itself may revoke only its own queue, on its seal, as it removes itself (requireRunner).
    */
   async requireOwner(
     opened: OpenedClaims | undefined,
@@ -575,6 +684,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return;
     }
     notFound();
+  }
+
+  /** Whether a service seal is auth's acting for `row`'s owner. */
+  actsForOwner(
+    opened: OpenedClaims | undefined,
+    row: Pick<RunnerQueue.Def, "ownerId">,
+  ): boolean {
+    const c = opened?.claims;
+    return (
+      opened?.iss === "auth" &&
+      c?.kind === "service" &&
+      c.acting.kind === "for" &&
+      c.acting.id === row.ownerId
+    );
   }
 
   /**
@@ -606,15 +729,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
 
   view(context: Ctx.Context): RunnerQueue.ViewAnswer {
     const sql = context.sql;
+    // Asked first: a silent socket found here is closed, and the row then says when it left.
+    const online = LinkOps.online(context);
     return {
-      runner: context.entity,
+      runner: LinkOps.withPing(context, context.entity),
       sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
       openJobs: JobsSql.countOpen(sql),
+      limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
-      online: LinkOps.online(context),
+      online,
     };
   }
 
@@ -640,9 +766,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
 
   /**
    * `GET /socket`: a self-hosted runner's own socket (link-ops.ts), handed its jobs as they're ready.
-   * A container's githostd takes over HTTP instead: its liveness is its Container's.
+   * A container's githostd takes over HTTP instead: its liveness is its Container's. A removed
+   * runner's is refused 403, as requireRunner refuses it at the edge, here too since connecting hands
+   * it what it held: it's never accepted, so it's handed nothing.
    */
   socket(request: Request, context: Ctx.Context): Response {
+    if (context.entity.revokedAt !== null)
+      throw new HttpError({
+        status: 403,
+        type: "revoked",
+        message: "This runner was removed",
+      });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       throw new HttpError({
         status: 426,
@@ -690,4 +824,4 @@ class RunnerQueueDomain extends DurableObject<Env> {
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
 meterRows(RunnerQueueDomain);
 
-export { MIGRATIONS, RunnerQueueDomain };
+export { MIGRATIONS, POLICIES, RunnerQueueDomain };

@@ -12,6 +12,8 @@
     "./claude": "./src/claude/claude.ts",
     "./claude-client": "./src/claude/claude-client.ts",
     "./codespaces-client": "./src/codespaces/codespaces-client.ts",
+    "./join": "./src/join/join.ts",
+    "./join-client": "./src/join/join-client.ts",
     "./runner": "./src/runner/runner.ts",
     "./session": "./src/session/session.ts",
     "./machine": "./src/machine/machine.ts",
@@ -20,6 +22,7 @@
     "./page-client": "./src/page/page-client.ts",
     "./goal": "./src/goal/goal.ts",
     "./goal-client": "./src/goal/goal-client.ts",
+    "./stop-client": "./src/stop/stop-client.ts",
     "./ending": "./src/session/ending.ts",
     "./budget": "./src/budget/budget.ts",
     "./plan": "./src/plan/plan.ts",
@@ -33,6 +36,8 @@
     "./caps": "./src/caps/caps.ts",
     "./caps-client": "./src/caps/caps-client.ts",
     "./agents-client": "./src/agents/agents-client.ts",
+    "./place": "./src/place/place.ts",
+    "./place-client": "./src/place/place-client.ts",
     "./runner-client": "./src/runner/runner-client.ts",
     "./session-client": "./src/session/session-client.ts",
     "./budget-client": "./src/budget/budget-client.ts",
@@ -47,7 +52,8 @@
   "dependencies": {
     "@githost/directory": "workspace:*",
     "@githost/lib": "workspace:*",
-    "@githost/repo": "workspace:*"
+    "@githost/repo": "workspace:*",
+    "@scure/bip39": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",

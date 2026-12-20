@@ -37,6 +37,8 @@ const NARROW_KEYS = [
   "mergedAt",
   "archived",
   "count",
+  "prefix",
+  "inTitle",
 ] as const;
 
 /** A narrowing as query parameters (null leaves one out), for a client's query string. */
@@ -71,6 +73,8 @@ function narrowParams(
     mergedAt: n.mergedAt === undefined ? null : rangeText(n.mergedAt),
     archived: n.archived === undefined ? null : String(n.archived),
     count: n.count === true ? "1" : null,
+    prefix: n.prefix === true ? "1" : null,
+    inTitle: n.inTitle === true ? "1" : null,
   };
 }
 
@@ -121,6 +125,10 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
         : archivedText === "true";
   const count = params.get("count");
   if (!(count === null || count === "1")) contract("count must be 1");
+  const prefix = params.get("prefix");
+  if (!(prefix === null || prefix === "1")) contract("prefix must be 1");
+  const inTitle = params.get("inTitle");
+  if (!(inTitle === null || inTitle === "1")) contract("inTitle must be 1");
   return {
     ...(authorId === undefined ? {} : { authorId }),
     ...(involvedId === undefined ? {} : { involvedId }),
@@ -146,6 +154,8 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(mergedAt === undefined ? {} : { mergedAt }),
     ...(archived === undefined ? {} : { archived }),
     ...(count === null ? {} : { count: true }),
+    ...(prefix === null ? {} : { prefix: true }),
+    ...(inTitle === null ? {} : { inTitle: true }),
   };
 }
 

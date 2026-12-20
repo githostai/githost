@@ -3,8 +3,8 @@
 // agent's and keeps everything in memory, so it outlives the agent's containers as githost does.
 //
 //   POST /test/job {…}     queue a job
-//   POST /test/away {away, status?}   what starts with this path answers 503, or `status`; null, and
-//                          nothing does
+//   POST /test/away {away, status?, error?}   what starts with this path answers 503, or `status`,
+//                          with `error` {type, message} if given; null, and nothing does
 //   GET  /test/state       what it has been told and holds
 import { createServer, type IncomingMessage } from "node:http";
 import { startStub } from "../../../plugins/githost/test/stub.ts";
@@ -33,6 +33,8 @@ const disk = new Map<string, Buffer>();
 /** Paths that answer 503, as while githost is away: "/disk/", "/" for all of it. */
 let away: string | null = null;
 let awayStatus = 503;
+const AWAY = { type: "api_error", message: "away" };
+let awayError = AWAY;
 const transcripts = new Map<string, Buffer>();
 /** Every credential the container sent, by where it sent it. */
 const sent = {
@@ -94,17 +96,16 @@ createServer((req, res) => {
       const asked = JSON.parse((await body(req)).toString()) as {
         away: string | null;
         status?: number;
+        error?: { type: string; message: string };
       };
       away = asked.away;
       awayStatus = asked.status ?? 503;
+      awayError = asked.error ?? AWAY;
       return json({});
     }
     if (away !== null && !path.startsWith("/test/") && path.startsWith(away)) {
       refused.push(`${new Date().toISOString().slice(11, 19)} ${path}`);
-      return json(
-        { type: "error", error: { type: "api_error", message: "away" } },
-        awayStatus,
-      );
+      return json({ type: "error", error: awayError }, awayStatus);
     }
     if (path === "/test/job") {
       jobs.push(JSON.parse((await body(req)).toString()) as Job);
@@ -139,6 +140,9 @@ createServer((req, res) => {
     if (path.startsWith("/disk/")) {
       sent.disk.add(cred);
       const name = path.slice("/disk/".length);
+      // What's saved, all on one page: what githostd sweeps against its manifest.
+      if (name === "" && req.method === "GET")
+        return json({ names: [...disk.keys()], cursor: null });
       if (req.method === "PUT") {
         disk.set(name, await body(req));
         if (name === "manifest") saves++;

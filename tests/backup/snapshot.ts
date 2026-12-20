@@ -36,13 +36,13 @@ interface Rule {
   why: string;
 }
 
+/** The organization as its owner reads it. GitHub's lists carry no role, so each role is its own read. */
 interface OrgSnap {
-  api: unknown;
+  org: unknown;
+  owners: unknown;
   members: unknown;
   teams: unknown;
-  v3: unknown;
-  v3members: unknown;
-  v3teams: unknown;
+  teamMaintainers: Rec;
   teamMembers: Rec;
   teamRepos: Rec;
   memberOrgs: Rec;
@@ -122,6 +122,15 @@ export async function snapshot({
     const r = await get(path, token);
     return r.status === 200 ? r.json : { __status: r.status, __body: r.json };
   }
+  /** The body of a GET whose refusal is a fault: refused on both sides, it would compare as equal. */
+  async function must(path: string, token: string): Promise<unknown> {
+    const r = await get(path, token);
+    if (r.status !== 200)
+      throw new Error(
+        `snapshot: GET ${path} -> ${String(r.status)} ${JSON.stringify(r.json)}`,
+      );
+    return r.json;
+  }
   const status = async (path: string, token?: string) =>
     (await get(path, token)).status;
 
@@ -131,8 +140,6 @@ export async function snapshot({
     tokens: Rec;
     org: unknown;
     repos: Record<string, Rec>;
-    agents?: unknown;
-    agent?: Rec;
   } = { principals: {}, refused: {}, tokens: {}, org: {}, repos: {} };
 
   // ---- Principals: each token-bearing one, as itself; and as everyone sees it ----
@@ -144,15 +151,6 @@ export async function snapshot({
     if (p.fineGrained !== undefined)
       e.fineGrainedUser = await body("/api/v3/user", p.fineGrained.token);
   }
-  const agents = await body("/api/agents?limit=500");
-  s.agents = Array.isArray(agents)
-    ? agents.filter((a: { name: string }) => a.name in P)
-    : agents;
-  // Each one alone, with the repositories it shares (the list stops carrying them in tenants step 4b).
-  const agent: Rec = {};
-  s.agent = agent;
-  for (const name of Object.keys(P))
-    agent[name] = await body(`/api/agents/${encodeURIComponent(name)}`);
   // Refusals: the revoked principal's token, and the rotated one's old token (401 both, and stays so).
   s.refused.revoked = await status("/api/v3/user", principal("gone").token);
   s.refused.rotatedOld = await status(
@@ -177,23 +175,27 @@ export async function snapshot({
     const o = m.org.login,
       hal = principal("hal").token;
     const org: OrgSnap = {
-      api: await body(`/api/orgs/${o}`, hal),
-      members: await body(`/api/orgs/${o}/members?limit=500`, hal),
-      teams: await body(`/api/orgs/${o}/teams`, hal),
-      v3: await body(`/api/v3/orgs/${o}`, hal),
-      v3members: await body(`/api/v3/orgs/${o}/members?per_page=100`, hal),
-      v3teams: await body(`/api/v3/orgs/${o}/teams`, hal),
+      org: await must(`/api/v3/orgs/${o}`, hal),
+      owners: await must(`/api/v3/orgs/${o}/members?role=admin`, hal),
+      members: await must(`/api/v3/orgs/${o}/members?role=member`, hal),
+      teams: await must(`/api/v3/orgs/${o}/teams`, hal),
+      teamMaintainers: {},
       teamMembers: {},
       teamRepos: {},
       memberOrgs: {},
     };
     s.org = org;
     for (const t of Object.keys(m.org.teams)) {
-      org.teamMembers[t] = await body(`/api/orgs/${o}/teams/${t}/members`, hal);
-      org.teamRepos[t] = await body(`/api/orgs/${o}/teams/${t}/repos`, hal);
+      const T = `/api/v3/orgs/${o}/teams/${t}`;
+      org.teamMaintainers[t] = await must(`${T}/members?role=maintainer`, hal);
+      org.teamMembers[t] = await must(`${T}/members?role=member`, hal);
+      org.teamRepos[t] = await must(`${T}/repos`, hal);
     }
     for (const who of m.org.members)
-      org.memberOrgs[who] = await body("/api/me/orgs", principal(who).token);
+      org.memberOrgs[who] = await must(
+        "/api/v3/user/orgs",
+        principal(who).token,
+      );
   }
 
   // ---- Repositories ----
@@ -372,6 +374,17 @@ export async function snapshot({
           restored: k.restored,
         };
       }
+    }
+    // Codespaces secrets, as ada reads them: names, dates and where one may go, never a value.
+    const secretNames = m.secrets?.[key];
+    if (secretNames !== undefined) {
+      const secrets: Rec = {};
+      r.secrets = secrets;
+      for (const name of secretNames)
+        secrets[name] = await body(
+          `${V}/codespaces/secrets/${name}`,
+          principal("ada").token,
+        );
     }
     const hooks = m.hooks?.[key];
     if (hooks !== undefined) {
@@ -596,7 +609,7 @@ export const RULES: Rule[] = [
     kind: "ignore",
     why: "dead-URL delivery retries move it",
   },
-  // 0.1.0 (CHANGELOG, "One name for a proposed change"): refs/reviews/<n> is internal, no longer
+  // Since 0.1.0, refs/reviews/<n> is internal, no longer
   // advertised to git or listed by the refs API (export still carries it); a pull request's head
   // is shown as refs/pull/<n>/head, and the log row's reason as pull_request.
   {
@@ -609,13 +622,6 @@ export const RULES: Rule[] = [
     kind: "becomes",
     to: (v) => String(v).replace(/^refs\/reviews\/(\d+)$/, "refs/pull/$1/head"),
     why: "pull request heads are named refs/pull/<n>/head since 0.1.0",
-  },
-  // Tenants step 4b: the admin's /api/agents list names principals without their repositories,
-  // which agent.<name>.repos (GET /api/agents/:name) still checks one by one.
-  {
-    re: /^agents\.[^.]+\.repos$/,
-    kind: "ignore",
-    why: "the agents list carries no repos since tenants 4b; agent.<name> does",
   },
   // collab queue polish (80a42ddb): a merged pull request keeps its commit count in the list,
   // where 0.1.0 answered null once it merged.

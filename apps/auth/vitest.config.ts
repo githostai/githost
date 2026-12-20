@@ -7,10 +7,10 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { makeKeys } from "../../config/keys.ts";
 import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
-import { fakeClaude } from "./test/fake-claude.ts";
 import { fakeClient } from "./test/fake-client.ts";
 import { fakeGitHub } from "./test/fake-github.ts";
 import { fakeStripe } from "./test/fake-stripe.ts";
+import { testsTurn } from "../../scripts/turns.ts";
 
 const keys = makeKeys();
 
@@ -34,6 +34,8 @@ const directoryMigrations = await readD1Migrations(
 /** auth's own D1 `signin` schema, applied the same way. */
 const signinMigrations = await readD1Migrations("migrations/d1-signin");
 
+await testsTurn();
+
 export default defineConfig({
   test: {
     include: ["test/workerd/**/*.test.ts"],
@@ -43,7 +45,6 @@ export default defineConfig({
     testTimeout: 60_000,
     provide: {
       rings,
-      claudeKeys: keys.shared["CLAUDE_KEYS"] ?? "",
       directoryMigrations,
       signinMigrations,
     },
@@ -66,6 +67,7 @@ export default defineConfig({
             className: "FakeRunnerQueueDomain",
             useSQLite: true,
           },
+          KeysDomain: { className: "FakeKeysDomain", useSQLite: true },
         },
         d1Databases: ["signin", "directory"],
         r2Buckets: ["transcripts"],
@@ -74,7 +76,6 @@ export default defineConfig({
         outboundService: async (req: Request) => {
           const answer =
             fakeClient(req) ??
-            fakeClaude(req) ??
             (await fakeStripe(req)) ??
             (await fakeGitHub(req));
           if (answer === undefined)
@@ -97,10 +98,7 @@ export default defineConfig({
           AUTH_SEAL_KEYS: keys.shared["AUTH_SEAL_KEYS"] ?? "",
           PRINCIPAL_PUBLIC_KEYS: keys.principalPublic,
           SERVICE_PUBLIC_KEYS: keys.servicePublic,
-          CLAUDE_PUBLIC_KEYS: keys.shared["CLAUDE_PUBLIC_KEYS"] ?? "",
-          CLAUDE_TOKEN_ACCOUNT: "",
           AGENT_CONTAINERS: "on",
-          CLAUDE_API: "https://claude.test",
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
           MCP_ORIGIN: "http://127.0.0.1:8787",
           // GitHub is the one provider on, as the service fixtures list it.

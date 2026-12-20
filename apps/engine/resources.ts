@@ -1,4 +1,4 @@
-// The engine Worker's resources (config/resources.ts; system-design.md): the Containers, their
+// The engine Worker's resources (config/resources.ts): the Containers, their
 // egress, and R2, which it declares (packs, archives, CI logs and artifacts). It holds nothing
 // else, and calls nothing in the platform: its pack-job reports go to repo by queue.
 import {
@@ -16,9 +16,8 @@ export const resources: ResourcesOf = (mode) => ({
     { binding: "packs", name: "githost-packs" },
     { binding: "folders", name: "githost-folders" },
     // The instance's scheduled backups (src/backup-egress.ts): written only by the backup Container,
-    // through BackupEgress; its layout is scripts/backup-upload.ts's, which a deploy's check reads.
-    // The account's, not the instance's (scripts/selfhost/backup-check.ts BACKUP_BUCKET, which a deploy
-    // reads): named as it is, and never removed with the instance.
+    // through BackupEgress; its layout is scripts/backup-upload.ts's.
+    // The account's, not the instance's: named as it is, and never removed with the instance.
     { binding: "backups", name: "githost-backups", account: true },
   ],
   queues: {
@@ -45,14 +44,6 @@ export const resources: ResourcesOf = (mode) => ({
             key: "engine",
             logs: true,
             dockerfile: "../../crates/engine/Dockerfile",
-            buildContext: "../..",
-          },
-          {
-            // Retired (runner-domain.ts): kept, as it was, for the one release that ends it.
-            name: "githost-runner",
-            className: "RunnerDomain",
-            key: "runner",
-            dockerfile: "../../crates/runner/Dockerfile",
             buildContext: "../..",
           },
           {
@@ -87,6 +78,15 @@ export const resources: ResourcesOf = (mode) => ({
             dockerfile: "../../scripts/backup.Dockerfile",
             buildContext: "../..",
           },
+          {
+            // A site administrator's restore of the instance (restore-domain.ts): the backup's image,
+            // started on scripts/restore-run.ts (restore-start.ts).
+            name: "githost-restore",
+            className: "RestoreDomain",
+            key: "backup",
+            dockerfile: "../../scripts/backup.Dockerfile",
+            buildContext: "../..",
+          },
         ]
       : [],
   crons: [
@@ -98,19 +98,11 @@ export const resources: ResourcesOf = (mode) => ({
     },
   ],
   // RUNNER_SECRET: the runner's door, and its Container's environment (job-domain.ts).
-  // CLAUDE_TOKEN: the operator's own Claude token, for CLAUDE_TOKEN_ACCOUNT's agents; optional.
-  // CLAUDE_KEYS: what opens a Claude key someone gave, for one call at a time (agent-githost.ts).
   // KEYS_PRIVATE_KEYS: what opens a saved key, per request, and agents' stand-ins (agent-keys.ts), and a codespace
   // secret: the owner's Claude credential per call (agent-githost.ts) and a person's Remote Control login
   // (agent-login.ts); optional, and without it no container gets a key.
-  secrets: [
-    "SERVICE_KEYS",
-    "RUNNER_SECRET",
-    "CLAUDE_KEYS",
-    "CLAUDE_TOKEN",
-    "KEYS_PRIVATE_KEYS",
-  ],
-  required: ["SERVICE_KEYS", "RUNNER_SECRET", "CLAUDE_KEYS"],
+  secrets: ["SERVICE_KEYS", "RUNNER_SECRET", "KEYS_PRIVATE_KEYS"],
+  required: ["SERVICE_KEYS", "RUNNER_SECRET"],
   // Its route table's largest bound (src/routes.ts): EngineDomain's archive, by the Container's start.
   subrequests: engineMaxSubrequests(),
   // EngineService's concat hashes a streamed fetch's bytes as they pass.
@@ -123,9 +115,15 @@ export const resources: ResourcesOf = (mode) => ({
     ENGINE_CLASS_OBJECTS: "",
     ENGINE_CLASS_BYTES: "",
     RUNNER_URL: "",
+    // Local development's agent container host and its secret (agent-container-stand-in.ts): serve:system
+    // sets both with GITHOST_AGENT_CONTAINERS=1, and nothing deployed has either.
+    AGENT_CONTAINER_HOST: "",
+    AGENT_CONTAINER_SECRET: "",
     // The origin serving /api/runner: an instance sets its own public origin, as api's PUBLIC_ORIGIN.
     RUNNER_GATEWAY: LOCAL_ORIGIN,
-    CLAUDE_TOKEN_ACCOUNT: "",
+    // Every host the instance answers on, which no key or held-back secret is swapped toward (agent-keys.ts
+    // githostHosts); an instance's config derives it (config/worker-config.ts ownHostsOf). "" locally.
+    OWN_HOSTS: "",
     // KEYS_PRIVATE_KEYS's public half, as repo's: the engine seals a refreshed Remote Control login back into its
     // person's codespace secret (agent-login.ts).
     KEYS_PUBLIC_KEYS: "",

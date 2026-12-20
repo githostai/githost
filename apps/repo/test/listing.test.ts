@@ -21,6 +21,7 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as CreatorPath from "@githost/lib/creator-path";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
@@ -31,9 +32,11 @@ import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
 import * as RetiredSql from "../src/tenant/listing/retired-sql.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
 import * as SpendSql from "../src/tenant/listing/spend-sql.ts";
+import * as TimelineSql from "../src/tenant/timeline/timeline-sql.ts";
 import { applyDirectory } from "./directory.ts";
 import { ACCOUNTS } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { declared, rowsOf as routeRows } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -419,6 +422,7 @@ describe("the owner's listing row", () => {
           below: null,
           ready: false,
           creator: null,
+          repo: null,
           after: null,
           limit: 100,
           incident: null,
@@ -527,6 +531,7 @@ describe("the owner's listing row", () => {
         incident: null,
         below: null,
         creator: null,
+        repo: null,
         ready: false,
         after: null,
         limit: 10,
@@ -697,6 +702,8 @@ describe("the owner's listing row", () => {
           until: null,
           agents: 3,
           login: "mona/bot-0",
+          // Named only where it stopped one.
+          agent: null,
         },
         {
           cause: "limit",
@@ -705,6 +712,7 @@ describe("the owner's listing row", () => {
           until: 2_000,
           agents: 1,
           login: null,
+          agent: "bot-3",
         },
       ],
       total: { incidents: 2, agents: 4 },
@@ -771,14 +779,15 @@ describe("the owner's listing row", () => {
       incidents: [{ cause: "budget", agents: 1, since: 100 }],
       total: { incidents: 1, agents: 1 },
     });
-    // The answer reads the same rows however many agents are stopped.
+    // The answer reads the same rows however many agents are stopped: the incident and the total,
+    // and its one agent's listing row, which names it.
     const rows = await within((raw) => {
       const m = metered(raw);
       IncidentSql.most(m.sql, 20);
       IncidentSql.total(m.sql);
       return m.rows().read;
     });
-    expect(rows).toBeLessThanOrEqual(2);
+    expect(rows).toBeLessThanOrEqual(3);
   });
 
   it("adds what each agent spent itself to it, those above it and the team, its first spend included", async () => {
@@ -872,12 +881,11 @@ describe("the owner's listing row", () => {
     const rows = await within((sql) =>
       sql
         .exec<{ id: number; total: number }>(
-          "SELECT account_id AS id, total FROM agent_spend ORDER BY account_id",
+          "SELECT account_id AS id, spend_total AS total FROM agent_listing WHERE spend_total > 0 ORDER BY account_id",
         )
         .toArray(),
     );
     expect(rows).toEqual([
-      { id: 0, total: 3_000_000 },
       { id: lead, total: 3_000_000 },
       { id: below, total: 2_000_000 },
     ]);
@@ -893,40 +901,155 @@ describe("the owner's listing row", () => {
     expect(
       await ok("GET", "/agents/spend?at=" + at.join(","), seal),
     ).toMatchObject({ days: [0, 3_000_000] });
+    // Home asks for both at once: each as its own route answers it.
+    expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
+      incidents: await ok("GET", "/agents/incidents", seal),
+      spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    });
+    // Within the rows it declares.
+    const used = await routeRows(env.TenantDomain.getByName(T), () =>
+      ok("GET", "/agents/home?at=" + at.join(","), seal),
+    );
+    const most = declared(TENANT_ROUTES, "GET", "/agents/home");
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBeLessThanOrEqual(most.written);
     expect(
       (await call("GET", "/agents/spend?at=" + String(at[0] ?? 0), seal))
         .status,
     ).toBe(422);
   });
 
-  it("keeps a day's top spenders as totals grow, each at the depth it's at now", () => {
-    const at = (...m: [number, number, number][]) =>
-      new Map(m.map(([id, depth, total]) => [id, { depth, total }]));
-    const first = SpendSql.topOf(
-      [[], []],
-      at([1, 0, 30], [2, 0, 20], [3, 0, 10], [4, 1, 5]),
-      2,
+  it("adds up the team's first spend in a quarter hour at once, and later ones every five minutes", async () => {
+    const quarter = 15 * 60_000;
+    const start = Math.ceil(Date.now() / quarter) * quarter + quarter;
+    const due = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (instance: TenantDomain) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        ListingSql.insert(sql, A.person, {
+          accountId: AGENT,
+          login: "mona/first",
+          name: "",
+          at: 1,
+        });
+        /** It has spent `own` in all: when that's added up. */
+        const spends = (own: number, at: number): number => {
+          sql
+            .exec("DELETE FROM actor_queue WHERE type = 'listing/spend'")
+            .toArray();
+          ListingSql.setSpend(
+            sql,
+            AGENT,
+            { spent: own, budget: null, allotted: 0, exhaustedAt: null, own },
+            at,
+          );
+          SpendOps.heard(context, at);
+          const [row] = sql
+            .exec<{ at: number }>(
+              "SELECT scheduled AS at FROM actor_queue WHERE type = 'listing/spend'",
+            )
+            .toArray();
+          SpendOps.step(context, at);
+          return (row?.at ?? Infinity) - start;
+        };
+        return [
+          spends(1_000, start + 1_000),
+          spends(2_000, start + 2_000),
+          spends(3_000, start + quarter + 1_000),
+        ];
+      },
     );
-    expect(first).toEqual([
-      [
-        [1, 30],
-        [2, 20],
-      ],
-      [[4, 5]],
+    expect(due).toEqual([1_000, 5 * 60_000, quarter + 1_000]);
+  });
+
+  it("keeps nine days a row: added to its quarter, rolled forward as the days turn", () => {
+    const day = 86_400_000;
+    const empty = { through: 10, quarters: new Array<number>(9 * 96).fill(0) };
+    const sum = (w: SpendSql.Window) => w.quarters.reduce((a, b) => a + b, 0);
+    const w = SpendSql.added(
+      SpendSql.added(empty, 5, 10 * day + 60_000),
+      7,
+      12 * day + 15 * 60_000,
+    );
+    expect(w.through).toBe(12);
+    // Day 10's first quarter, two days back, and day 12's second.
+    expect(w.quarters[6 * 96]).toBe(5);
+    expect(w.quarters[8 * 96 + 1]).toBe(7);
+    // Day 10 is kept until day 19 ends the nine; day 12 until day 21 does.
+    expect(sum(SpendSql.rolled(w, 18))).toBe(12);
+    expect(sum(SpendSql.rolled(w, 19))).toBe(7);
+    expect(sum(SpendSql.rolled(w, 21))).toBe(0);
+    // Told of a quarter older than the days kept: as it was.
+    expect(SpendSql.added(w, 9, 3 * day)).toEqual(w);
+    expect(SpendSql.daysOf(w).map((d) => [d.day, d.quarters.length])).toEqual(
+      Array.from({ length: 9 }, (_, k) => [4 + k, 96]),
+    );
+  });
+
+  it("judges the leads by the nine days, and once the day turns rolls the rows that stopped spending", async () => {
+    const day = 86_400_000;
+    const d0 = Math.floor(Date.now() / day) - 20;
+    const [x, y] = [AGENT, AGENT + 1];
+    const result = await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (instance: TenantDomain) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        for (const [i, id] of [x, y].entries())
+          ListingSql.insert(sql, A.person, {
+            accountId: id,
+            login: "mona/s" + String(i),
+            name: "",
+            at: 1,
+          });
+        const spend = (id: number, own: number, at: number) =>
+          ListingSql.setSpend(
+            sql,
+            id,
+            { spent: 0, budget: null, allotted: 0, exhaustedAt: null, own },
+            at,
+          );
+        const leads = () => SpendSql.leads(sql, 0, 15).map((l) => l.accountId);
+        const due = () =>
+          sql
+            .exec<{ at: number }>(
+              "SELECT scheduled AS at FROM actor_queue WHERE type = 'listing/spend'",
+            )
+            .toArray()
+            .map((r) => r.at);
+        spend(x, 10_000, d0 * day);
+        SpendOps.step(context, d0 * day + 3_600_000);
+        const queued = due();
+        spend(y, 6_000, (d0 + 5) * day);
+        SpendOps.step(context, (d0 + 5) * day + 3_600_000);
+        const before = leads();
+        // Nine days on, nothing new: x's spending has left its days, y's hasn't.
+        SpendOps.step(context, (d0 + 9) * day + 60_000);
+        return {
+          before,
+          after: leads(),
+          queued,
+          totals: sql
+            .exec<{ id: number; total: number; through: number }>(
+              "SELECT account_id AS id, spend_total AS total, spend_through AS through FROM agent_listing WHERE account_id IN (?, ?) ORDER BY account_id",
+              x,
+              y,
+            )
+            .toArray(),
+        };
+      },
+    );
+    expect(result.before).toEqual([x, y]);
+    expect(result.after).toEqual([y]);
+    expect(result.totals).toEqual([
+      { id: x, total: 0, through: d0 + 9 },
+      { id: y, total: 6_000, through: d0 + 9 },
     ]);
-    // One that was outside passes them; one moves a level down; one too deep to lead is in neither.
-    expect(
-      SpendSql.topOf(first, at([3, 0, 40], [2, 1, 25], [5, 2, 99]), 2),
-    ).toEqual([
-      [
-        [3, 40],
-        [1, 30],
-      ],
-      [
-        [2, 25],
-        [4, 5],
-      ],
-    ]);
+    // Something spent stays in the days kept, so the step comes back once the next day turns.
+    expect(result.queued).toContain((d0 + 1) * day + 60_000);
   });
 
   it("starts counting at a total begun long before its row first hears it", async () => {
@@ -966,7 +1089,8 @@ describe("the owner's listing row", () => {
   });
 
   it("keeps Home's reads, its step and a stop's in and out within their rows, however many agents", async () => {
-    const n = 100;
+    // A team githost's own size: a few hundred agents, each a lead with spend on all nine days.
+    const n = 300;
     const now = Math.floor(Date.now() / 86_400_000) * 86_400_000 + 43_200_000;
     const stop = (i: number): Ingest.AgentStopped => ({
       cause: "turn-refused",
@@ -1033,6 +1157,7 @@ describe("the owner's listing row", () => {
           (_, i) => now + (i - 7.5) * 86_400_000 + 3_600_000,
         );
         return {
+          bounds,
           step: { read: step.read / n, written: step.written / n },
           spend: rowsOf((on) => void SpendOps.spendOf(on, bounds, now)),
           stops: rowsOf((on) => void ListingOps.incidentsOf(on)),
@@ -1041,14 +1166,36 @@ describe("the owner's listing row", () => {
         };
       },
     );
-    console.log("HOME ROWS", JSON.stringify(measured));
+    // And the routes Home calls, whole: what they read besides the ops (the people, the access).
+    const seal = await personSeal();
+    const at = measured.bounds.join(",");
+    const routes = {
+      home: await routeRows(env.TenantDomain.getByName(T), () =>
+        ok("GET", "/agents/home?at=" + at, seal),
+      ),
+      spend: await routeRows(env.TenantDomain.getByName(T), () =>
+        ok("GET", "/agents/spend?at=" + at, seal),
+      ),
+      incidents: await routeRows(env.TenantDomain.getByName(T), () =>
+        ok("GET", "/agents/incidents", seal),
+      ),
+    };
+    console.log(
+      "HOME ROWS",
+      JSON.stringify({ ...measured, bounds: undefined, routes }),
+    );
+    for (const [name, used] of Object.entries(routes)) {
+      const most = declared(TENANT_ROUTES, "GET", "/agents/" + name);
+      expect(used.read).toBeLessThanOrEqual(most.read);
+      expect(used.written).toBeLessThanOrEqual(most.written);
+    }
     // MECHANISMS.md's budgets for Home.
     expect(measured.step.written).toBeLessThanOrEqual(3.1);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       expect(move.written).toBeLessThanOrEqual(5);
     }
-    expect(measured.spend.read).toBeLessThanOrEqual(200);
+    expect(measured.spend.read).toBeLessThanOrEqual(20);
     expect(measured.spend.written).toBe(0);
     expect(measured.stops.read).toBeLessThanOrEqual(45);
     expect(measured.stops.written).toBe(0);
@@ -1187,8 +1334,10 @@ describe("the owner's listing row", () => {
         },
       );
     };
-    const few = await rowsAt(10, first);
-    const many = await rowsAt(300, first + 1);
+    // Not the first: a statement's first run can be counted a row differently.
+    await rowsAt(10, first);
+    const few = await rowsAt(10, first + 1);
+    const many = await rowsAt(300, first + 2);
     console.log("rows to hear of one again", few, many);
     expect(many).toEqual(few);
     expect(many.read).toBeLessThanOrEqual(60);
@@ -1428,9 +1577,24 @@ describe("the owner's listing row", () => {
         grantVersion: 3,
       },
     });
-    expect(
-      (await page("", lead)).agents.map((a) => [a.login, a.statusWithheld]),
-    ).toEqual([
+    // Every one of them has spent something.
+    await within((sql) => {
+      for (const id of all)
+        ListingSql.setSpend(
+          sql,
+          id,
+          {
+            spent: 1_000,
+            budget: 5_000,
+            allotted: 0,
+            exhaustedAt: null,
+            own: 1_000,
+          },
+          Date.now(),
+        );
+    });
+    const led = (await page("", lead)).agents;
+    expect(led.map((a) => [a.login, a.statusWithheld])).toEqual([
       ["new-other", true],
       ["old-worker", false],
       ["new-head", false],
@@ -1438,6 +1602,21 @@ describe("the owner's listing row", () => {
       ["new-worker", false],
       ["old-lead", false],
     ]);
+    // What an agent spends goes with its words: none for one whose statuses it doesn't read.
+    expect(led.map((a) => [a.login, a.spend?.spent ?? null])).toEqual([
+      ["new-other", null],
+      ["old-worker", 1_000],
+      ["new-head", 1_000],
+      ["old-head", 1_000],
+      ["new-worker", 1_000],
+      ["old-lead", 1_000],
+    ]);
+    // Its owner reads every one.
+    expect(
+      (await page("", personSeal())).agents.every(
+        (a) => a.spend?.spent === 1_000,
+      ),
+    ).toBe(true);
   });
 
   it("keeps a retired agent's last words among the others', for whoever read them before", async () => {
@@ -1469,6 +1648,7 @@ describe("the owner's listing row", () => {
       const say = (agentId: number, text: string, at: number): number => {
         const { id } = StatusSql.insert(sql, {
           text,
+          copies: [],
           issue: null,
           at,
           agentId,
@@ -1522,27 +1702,13 @@ describe("the owner's listing row", () => {
       ["lead", "Waiting on helper.", null],
       ["helper", "Reading.", 400],
     ]);
-    // What its migration fills in for those retired before it is what's kept as they retire.
-    const kept = await within((raw) => {
-      const all = () => raw.exec("SELECT * FROM agent_retired").toArray();
-      const before = all();
-      raw.exec("DROP TABLE agent_retired");
-      const m = ListingSql.migrations.find(
-        (x) => x.aspect === "listing-retired",
-      );
-      if (m === undefined || !("sql" in m)) throw new Error("no migration");
-      raw.exec(m.sql);
-      return { before, after: all() };
-    });
-    expect(kept.after).toEqual(kept.before);
-    expect(kept.after).toHaveLength(1);
     await deliver(CHILD, [
       { type: "account/deleted", seq: 4, at: 600, accountId: CHILD },
     ]);
     expect(words(await page())).toEqual([["lead", "Waiting on helper.", null]]);
   });
 
-  it("reads a page of retired agents in rows that follow the page, and fills in a thousand in a few each", async () => {
+  it("reads a page of retired agents in rows that follow the page", async () => {
     const first = 2 ** 40 + 30_000;
     const measured = await within((raw) => {
       raw.exec(
@@ -1559,13 +1725,11 @@ describe("the owner's listing row", () => {
         first,
         A.person,
       );
-      raw.exec("DROP TABLE agent_retired");
-      const m = ListingSql.migrations.find(
-        (x) => x.aspect === "listing-retired",
+      raw.exec(
+        "INSERT INTO agent_retired (account_id, status_id, said_at) " +
+          "SELECT agent_id, max(seq), max(at) FROM status WHERE agent_id >= ? GROUP BY agent_id",
+        first,
       );
-      if (m === undefined || !("sql" in m)) throw new Error("no migration");
-      const fill = raw.exec(m.sql);
-      fill.toArray();
       const meter = metered(raw);
       const rows = RetiredSql.page(
         meter.sql,
@@ -1576,19 +1740,17 @@ describe("the owner's listing row", () => {
       return {
         shown: rows.length,
         page: meter.rows(),
-        fill: { read: fill.rowsRead, written: fill.rowsWritten },
       };
     });
-    console.log("retired agents: a page, and filling in 1,000", measured);
+    console.log("retired agents: a page", measured);
     expect(measured.shown).toBe(11);
     // Each one's place, account and status.
     expect(measured.page.read).toBeLessThanOrEqual(3 * 12);
-    expect(measured.fill.read).toBeLessThanOrEqual(8_000);
-    expect(measured.fill.written).toBeLessThanOrEqual(3_100);
   });
 
-  it("asks whether a page of agents have a role on a repository for a few rows each", async () => {
-    const ask = async (n: number) =>
+  it("asks whether a page of agents have a role on a repository for a few rows each, however deep their chains", async () => {
+    // `depth` agents above each, the lowest its maker, every one with a role, then the person.
+    const ask = async (n: number, depth = 1) =>
       await runInDurableObject(
         env.TenantDomain.getByName(T),
         (instance: TenantDomain, state: DurableObjectState) => {
@@ -1601,24 +1763,38 @@ describe("the owner's listing row", () => {
             REPO,
             A.person,
           );
-          // A lead a person made, with a role, and those it made, every other one shut out.
-          const lead = AGENT + 5000;
-          const made = Array.from({ length: n }, (_, i) => lead + 1 + i);
+          // Leads a person made, each making the next, with a role, and the agents the last made:
+          // every other one given the lead's role as making gives it, the rest given nothing.
+          const leads = Array.from(
+            { length: depth },
+            (_, i) => AGENT + 5000 + depth * 1000 + i,
+          );
+          const lead = leads.at(-1) ?? AGENT;
+          const made = Array.from(
+            { length: n },
+            (_, i) => AGENT + 9000 + depth * 1000 + i,
+          );
           AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
-            ReachSql.putAccess(sql, REPO, lead, {
-              role: "write",
-              refs: null,
-              paths: null,
-            });
+            for (const id of leads)
+              ReachSql.putAccess(sql, REPO, id, {
+                role: "write",
+                refs: null,
+                paths: null,
+              });
             for (const [i, accountId] of made.entries()) {
               MadeSql.put(sql, {
                 accountId,
                 anchorId: lead,
-                chain: JSON.stringify([lead, A.person]),
+                chain: JSON.stringify([...leads.toReversed(), A.person]),
                 repos: null,
                 seenAt: 1,
               });
-              if (i % 2 === 1) ReachSql.shutOut(sql, REPO, accountId);
+              if (i % 2 === 0)
+                ReachSql.putAccess(sql, REPO, accountId, {
+                  role: "write",
+                  refs: null,
+                  paths: null,
+                });
             }
           });
           const meter = metered(sql);
@@ -1630,43 +1806,21 @@ describe("the owner's listing row", () => {
           return { agents: agents.length, read: meter.rows().read };
         },
       );
-    const measured = { 30: await ask(30), 100: await ask(100) };
+    const measured = {
+      30: await ask(30),
+      100: await ask(100),
+      // The deepest chain an agent may have: 7 agents above it, then its person.
+      deep: await ask(100, 7),
+    };
     console.log("which agents have a role on a repository", measured);
     expect(measured[30].agents).toBe(15);
     expect(measured[100].agents).toBe(50);
-    // As many for each however many are asked: 25 for one another agent made.
-    expect(measured[100].read).toBeLessThanOrEqual(100 * 25);
-    expect(measured[30].read).toBeLessThanOrEqual(30 * 25);
-  });
-
-  it("counts only the live agents each made, once the revoked ones held before are taken off", async () => {
-    const counted = await within((raw) => {
-      const rows = [
-        [AGENT, A.person, null, 3],
-        [AGENT + 1, AGENT, 5, 0],
-        [AGENT + 2, AGENT, null, 0],
-        [AGENT + 3, AGENT, 5, 0],
-      ] as const;
-      for (const [id, creator, revoked, created] of rows)
-        raw.exec(
-          "INSERT INTO agent_listing (account_id, login, name, path, creator_id, revoked_at, created, " +
-            "changed_at) VALUES (?, ?, '', ?, ?, ?, ?, 1)",
-          id,
-          "b" + String(id),
-          CreatorPath.segment(id),
-          creator,
-          revoked,
-          created,
-        );
-      raw.exec("DROP INDEX agent_listing_said");
-      raw.exec("DROP INDEX agent_listing_said_made");
-      raw.exec("ALTER TABLE agent_listing DROP COLUMN said_at");
-      const m = ListingSql.migrations.find((x) => x.aspect === "listing-said");
-      if (m === undefined || !("sql" in m)) throw new Error("no migration");
-      raw.exec(m.sql);
-      return ListingSql.select(raw, AGENT)?.created;
-    });
-    expect(counted).toBe(1);
+    expect(measured.deep.agents).toBe(50);
+    // As many for each however many are asked, and however deep its chain: an agent's own rows and
+    // its chain's person, 10 at most (measured 8 at one level and at the deepest).
+    expect(measured[100].read).toBeLessThanOrEqual(100 * 10);
+    expect(measured[30].read).toBeLessThanOrEqual(30 * 10);
+    expect(measured.deep.read).toBeLessThanOrEqual(100 * 10);
   });
 
   it("keeps the model and effort chosen, and their caps, without moving the order", async () => {
@@ -1701,6 +1855,327 @@ describe("the owner's listing row", () => {
       },
       changedAt: 10,
     });
+  });
+
+  it("keeps the goal it was set, its claim and its last call, for who reads the agent", async () => {
+    const goal = {
+      type: "account/goal",
+      accountId: AGENT,
+      state: "working",
+      sentence: "Keep main green",
+      setBy: A.person,
+      setAt: 11,
+      claim: null,
+      lastCall: null,
+      version: 2,
+    } as const;
+    const evidence = [{ kind: "check_run", ref: "mona/site#7" }] as const;
+    const lastCall = {
+      verdict: "not_yet",
+      by: A.person,
+      at: 13,
+      reason: "One is red.",
+      evidence,
+    } as const;
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      { ...goal, seq: 2, at: 11 },
+      {
+        ...goal,
+        seq: 3,
+        at: 12,
+        state: "says_done",
+        claim: { at: 12, evidence },
+      },
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    const { type: _t, accountId: _a, ...held } = goal;
+    expect(await row()).toMatchObject({
+      held: { ...held, state: "says_done", claim: { at: 12, evidence } },
+      changedAt: 12,
+    });
+    await deliver(AGENT, [{ ...goal, seq: 4, at: 13, lastCall }]);
+    expect(await row()).toMatchObject({
+      held: { ...held, lastCall },
+      changedAt: 13,
+    });
+    // A row kept before it held the goal's version reads none, so a call names none and isn't checked.
+    await within((sql) =>
+      sql.exec(
+        "UPDATE agent_listing SET goal_said = ? WHERE account_id = ?",
+        JSON.stringify({ claimed: null, call: lastCall }),
+        AGENT,
+      ),
+    );
+    expect((await row())?.held?.version).toBeNull();
+  });
+
+  it("says whether its reader may call an agent's goal, as auth judges it from the chain", async () => {
+    // The person, the lead it made, and the worker the lead made.
+    for (const [id, name, chain] of [
+      [AGENT, "lead", [A.person]],
+      [CHILD, "worker", [AGENT, A.person]],
+    ] as const) {
+      await deliver(id, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId: id,
+          login: "mona/" + name,
+          kind: "Bot",
+          ownerId: A.person,
+          name,
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id,
+          chain: [...chain],
+        },
+      ]);
+      await within((sql) => {
+        ListingSql.setChain(sql, A.person, id, [...chain]);
+        ListingSql.setStatus(
+          sql,
+          id,
+          {
+            id: id === AGENT ? 1 : 2,
+            text: name + " spoke",
+            issue: null,
+            at: 5,
+          },
+          5,
+        );
+      });
+    }
+    await deliver(AGENT, [
+      {
+        type: "account/grant",
+        seq: 3,
+        at: 3,
+        accountId: AGENT,
+        version: 3,
+        grant: null,
+        stopped: null,
+      },
+    ]);
+    const lead = testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "agent",
+        id: AGENT,
+        login: "mona/lead",
+        owner: A.person,
+        chain: [A.person],
+        token: null,
+        credential: { kind: "token", id: "t-agent", expiresAt: null },
+        session: null,
+        grantVersion: 3,
+      },
+    });
+    let seq = 2;
+    const set = async (goal: Partial<Listing.Goal>) => {
+      seq += 1;
+      await deliver(CHILD, [
+        {
+          type: "account/goal",
+          seq,
+          at: 10 + seq,
+          accountId: CHILD,
+          state: "working",
+          sentence: "Keep main green",
+          setBy: AGENT,
+          setAt: 10,
+          claim: null,
+          lastCall: null,
+          version: 1,
+          ...goal,
+        },
+      ]);
+    };
+    const mayCall = async (seal: Promise<string>) => {
+      const res = await call("GET", "/agents/listing?sort=status", await seal);
+      expect(res.status).toBe(200);
+      const { agents } = await res.json<Listing.Page>();
+      return Object.fromEntries(agents.map((a) => [a.login, a.mayCall]));
+    };
+    // Set by the lead: the lead and the person above it may call it; nobody may call the lead's own, which has none.
+    await set({});
+    expect(await mayCall(personSeal())).toEqual({ worker: true, lead: false });
+    expect(await mayCall(lead)).toEqual({ worker: true, lead: false });
+    // Set by the person: an agent never stands over a person.
+    await set({ setBy: A.person });
+    expect(await mayCall(lead)).toMatchObject({ worker: false });
+    expect(await mayCall(personSeal())).toMatchObject({ worker: true });
+    // The lead's goal again, with the person's call standing on it: the lead may not overrule it...
+    const call_ = {
+      verdict: "not_yet" as const,
+      by: A.person,
+      at: 20,
+      reason: "One is red.",
+      evidence: [],
+    };
+    await set({ lastCall: call_ });
+    expect(await mayCall(lead)).toMatchObject({ worker: false });
+    // ...until the worker claims it again, or the goal is set again after the call.
+    await set({
+      lastCall: call_,
+      state: "says_done",
+      claim: { at: 21, evidence: [] },
+    });
+    expect(await mayCall(lead)).toMatchObject({ worker: true });
+    await set({ lastCall: call_, setAt: 30 });
+    expect(await mayCall(lead)).toMatchObject({ worker: true });
+    // A cleared goal is nobody's to call.
+    await set({ state: "cleared" });
+    expect(await mayCall(personSeal())).toMatchObject({ worker: false });
+  });
+
+  it("keeps each agent's machine without moving the order, and lists them by id, a repository's alone", async () => {
+    const created = (id: number, name: string, seq: number) => ({
+      type: "account/created" as const,
+      seq,
+      at: 10,
+      accountId: id,
+      login: "mona/" + name,
+      kind: "Bot" as const,
+      ownerId: A.person,
+      name: "",
+    });
+    const machine = (
+      id: number,
+      seq: number,
+      m: Listing.Machine | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/machine",
+      seq,
+      at: 20,
+      accountId: id,
+      machine: m,
+    });
+    const up: Listing.Machine = {
+      size: "standard-2",
+      state: "Available",
+      since: 15,
+      idleMinutes: 30,
+      repoId: 77,
+      loginOf: null,
+    };
+    // As a reader sees it: whose login it runs on only as whether they may open it.
+    const seen = {
+      size: "standard-2",
+      state: "Available",
+      since: 15,
+      idleMinutes: 30,
+    };
+    const THIRD = CHILD + 1;
+    await deliver(AGENT, [
+      created(AGENT, "mona-bot", 1),
+      machine(AGENT, 2, up),
+    ]);
+    // On someone else's Claude login: only they may open it.
+    await deliver(CHILD, [
+      created(CHILD, "child", 1),
+      machine(CHILD, 2, { ...up, repoId: 78, loginOf: A.stranger }),
+    ]);
+    await deliver(THIRD, [created(THIRD, "third", 1)]);
+    expect(await within((sql) => ListingSql.select(sql, AGENT))).toMatchObject({
+      machine: up,
+      changedAt: 10,
+    });
+    const page = async (query: string) =>
+      (await ok(
+        "GET",
+        "/agents/listing?sort=machine" +
+          (query.includes("limit=") ? "" : "&limit=10") +
+          query,
+        await personSeal(),
+      )) as Listing.Page;
+    const all = await page("");
+    expect(all.agents.map((a) => [a.accountId, a.machine])).toEqual([
+      [AGENT, { ...seen, repoId: 77, mayOpen: true }],
+      [CHILD, { ...seen, repoId: 78, mayOpen: false }],
+    ]);
+    expect(all.next).toBeNull();
+    expect((await page("&repo=77")).agents.map((a) => a.accountId)).toEqual([
+      AGENT,
+    ]);
+    // A page that isn't the last names the next by id.
+    const first = await page("&limit=1");
+    expect(first.next).toBe(String(AGENT));
+    expect(
+      (await page("&limit=1&after=" + String(first.next))).agents.map(
+        (a) => a.accountId,
+      ),
+    ).toEqual([CHILD]);
+    // Its machine gone: off the list, the row kept.
+    await deliver(AGENT, [machine(AGENT, 3, null)]);
+    expect((await page("")).agents.map((a) => a.accountId)).toEqual([CHILD]);
+    expect(
+      (
+        await call(
+          "GET",
+          "/agents/listing?sort=tree&repo=77",
+          await personSeal(),
+        )
+      ).status,
+    ).toBe(422);
+  });
+
+  it("reads a page of machines in rows that follow the page, however large the team", async () => {
+    const rowsAt = (team: number, machines: number) =>
+      within((raw) => {
+        raw.exec("DELETE FROM agent_listing");
+        for (let i = 0; i < team; i++)
+          raw.exec(
+            "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, " +
+              "machine_size, machine_state, machine_repo_id) VALUES (?, ?, '', 0, ?, 0, 0, ?, ?, ?)",
+            2 ** 40 + 20_000 + i,
+            "m" + String(i),
+            CreatorPath.segment(A.person) +
+              CreatorPath.segment(2 ** 40 + 20_000 + i),
+            i % (team / machines) === 0 ? "standard-1" : null,
+            i % (team / machines) === 0 ? "Available" : null,
+            i % 2 === 0 ? 77 : 78,
+          );
+        const read = (repo: number | null) => {
+          const m = metered(raw);
+          expect(
+            ListingSql.page(m.sql, {
+              sort: "machine",
+              incident: null,
+              below: null,
+              ready: false,
+              creator: null,
+              repo,
+              after: null,
+              limit: 10,
+            }).length,
+          ).toBe(11);
+          return m.rows();
+        };
+        return { all: read(null), repo: read(77) };
+      });
+    const small = await rowsAt(100, 50);
+    const large = await rowsAt(2_000, 1_000);
+    console.info("machines page rows", { small, large });
+    // MECHANISMS.md §8: a codespace page is at most 30 read and none written.
+    expect(large).toEqual(small);
+    expect(large.all.read).toBeLessThanOrEqual(30);
+    expect(large.repo.read).toBeLessThanOrEqual(30);
+    expect([large.all.written, large.repo.written]).toEqual([0, 0]);
   });
 
   it("says which of an organization's agents start from someone who left it", async () => {
@@ -1867,7 +2342,6 @@ describe("the owner's listing row", () => {
     };
     for (const [goal, member] of [
       ["octo-org/secret#12", false],
-      ["octo-org/secret:issues/plan.md", false],
       ["octo-org/gone#1", false],
       ["elsewhere/thing#3", false],
       ['"Tidy octo-org/secret"', false],
@@ -1881,5 +2355,305 @@ describe("the owner's listing row", () => {
         goal === "octo-org/gone#1" ? [null, true] : [goal, false],
       );
     }
+  });
+
+  it("lists an organization's agent's own agents to it when its grant names only some repositories", async () => {
+    const org = env.TenantDomain.getByName("t" + String(A.org));
+    const send = async (
+      method: string,
+      path: string,
+      seal: string,
+      body: unknown = null,
+    ): Promise<Response> =>
+      org.fetch("https://tenant.local" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + seal,
+          ...(body === null ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === null ? {} : { body: JSON.stringify(body) }),
+      });
+    const ok = async (res: Promise<Response>): Promise<void> => {
+      const r = await res;
+      expect(r.status, await r.text()).toBeLessThan(300);
+    };
+    await ok(send("DELETE", "/", await serviceSeal("delete", null)));
+    await ok(
+      send("POST", "/", await serviceSeal("construct", null), {
+        tenantId: A.org,
+        kind: "Organization",
+        firstOwner: A.person,
+      }),
+    );
+    const team: readonly (readonly [number, readonly number[]])[] = [
+      [AGENT, [A.person]],
+      [CHILD, [AGENT, A.person]],
+      [CHILD + 1, [A.person]],
+    ];
+    for (const [id, chain] of team)
+      await ok(
+        send(
+          "POST",
+          "/replication/deliver",
+          await serviceSeal("replication", null),
+          {
+            stream: { kind: "account", id },
+            events: [
+              {
+                type: "account/created",
+                seq: 1,
+                at: 1,
+                accountId: id,
+                login: "octo-org/a" + String(id),
+                kind: "Bot",
+                ownerId: A.org,
+                name: "",
+              },
+              { type: "account/chain", seq: 2, at: 2, accountId: id, chain },
+            ],
+          },
+        ),
+      );
+    const narrowed = (id: number, chain: number[]) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          kind: "agent",
+          id,
+          login: "octo-org/a" + String(id),
+          owner: A.org,
+          chain,
+          token: {
+            id: "t-narrow",
+            scopes: { metadata: "read" },
+            repos: [9001],
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+          credential: { kind: "token", id: "t-narrow", expiresAt: null },
+          session: null,
+          grantVersion: 3,
+        },
+      });
+    await ok(
+      send(
+        "POST",
+        "/replication/deliver",
+        await serviceSeal("replication", null),
+        {
+          stream: { kind: "account", id: AGENT },
+          events: [
+            {
+              type: "account/grant",
+              seq: 3,
+              at: 3,
+              accountId: AGENT,
+              version: 3,
+              grant: null,
+              stopped: null,
+            },
+          ],
+        },
+      ),
+    );
+    const lead = await narrowed(AGENT, [A.person]);
+    const listed = async (query: string): Promise<number | number[]> => {
+      const res = await send("GET", "/agents/listing?" + query, lead);
+      if (!res.ok) return res.status;
+      return (await res.json<Listing.Page>()).agents.map((a) => a.accountId);
+    };
+    // Those it made, and those below it: its own, whatever its grant names.
+    expect(await listed("sort=status&creator=" + String(AGENT))).toEqual([
+      CHILD,
+    ]);
+    expect(await listed("sort=tree&below=" + String(AGENT))).toEqual([CHILD]);
+    // The organization's team, or another agent's, is the people's to read: outside, as before.
+    expect(await listed("sort=status")).toBe(404);
+    expect(await listed("sort=status&creator=" + String(CHILD + 1))).toBe(404);
+    expect(await listed("sort=tree&below=" + String(CHILD))).toBe(404);
+  });
+
+  it("has the reader's own conversation with each agent when asked, and nobody else's", async () => {
+    await deliver(CHILD, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: CHILD,
+        login: "mona/child",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "child",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 2,
+        accountId: CHILD,
+        chain: [AGENT, A.person],
+      },
+    ]);
+    let n = 0;
+    const said = (
+      sql: SqlStorage,
+      way: "sent" | "received",
+      other: number,
+      at: number,
+      text: string,
+    ) => {
+      const id = "m" + String(++n);
+      TimelineSql.insertMessage(sql, {
+        id,
+        at,
+        accountId: CHILD,
+        direction: way,
+        fromId: way === "sent" ? CHILD : other,
+        fromKind: way === "sent" || other === AGENT ? "agent" : "user",
+        toId: way === "sent" ? other : CHILD,
+        toKind: way === "sent" && other !== AGENT ? "user" : "agent",
+        text,
+        session: null,
+        via: null,
+        steering: way === "received",
+      });
+      return id;
+    };
+    const seal = (sub: Partial<Principal>) =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          kind: "user",
+          id: A.person,
+          login: "mona",
+          owner: null,
+          chain: [],
+          token: null,
+          credential: { kind: "signed-in" },
+          session: null,
+          grantVersion: null,
+          ...sub,
+        },
+      });
+    const child = async (by: Promise<string>, more = "&with_me=1") =>
+      (
+        (await ok(
+          "GET",
+          "/agents/listing?sort=status" + more,
+          await by,
+        )) as Listing.Page
+      ).agents.find((a) => a.accountId === CHILD);
+
+    expect((await child(seal({}), ""))?.withMe).toBeUndefined();
+    expect((await child(seal({})))?.withMe).toEqual({
+      chain: [AGENT, A.person],
+      last: null,
+      next: null,
+    });
+    await within((sql) => {
+      said(
+        sql,
+        "sent",
+        A.person,
+        20,
+        "Written just before, in the same millisecond",
+      );
+      said(sql, "received", A.person, 10, "The first thing");
+      said(sql, "sent", A.person, 11, "An answer to the first");
+      const id = said(sql, "received", A.person, 20, "x".repeat(5_000));
+      TimelineSql.hear(sql, { id, accountId: CHILD, at: 25, session: "s1" });
+      // The lead's and another member's words, newer than the person's: never the person's to be shown.
+      said(sql, "received", AGENT, 30, "From the lead");
+      said(sql, "received", A.member, 31, "From a member");
+      said(sql, "sent", A.member, 32, "To a member");
+      for (let i = 0; i < 300; i++)
+        said(sql, "sent", A.person, 40 + i, "Since then, " + String(i));
+    });
+    const mine = (await child(seal({})))?.withMe;
+    expect(mine?.last).toMatchObject({ at: 20, cut: true, heardAt: 25 });
+    expect(mine?.last?.text).toHaveLength(1_200);
+    expect(mine?.next).toEqual({ at: 40, text: "Since then, 0", cut: false });
+    // Its lead has its own words with it, not the person's.
+    await deliver(AGENT, [
+      {
+        type: "account/grant",
+        seq: 3,
+        at: 3,
+        accountId: AGENT,
+        version: 3,
+        grant: null,
+        stopped: null,
+      },
+    ]);
+    const lead = await child(
+      seal({
+        kind: "agent",
+        id: AGENT,
+        login: "mona/mona-bot",
+        owner: A.person,
+        chain: [A.person],
+        credential: { kind: "token", id: "t-agent", expiresAt: null },
+        grantVersion: 3,
+      }),
+    );
+    expect(lead?.withMe).toMatchObject({
+      last: { text: "From the lead", heardAt: null },
+      next: null,
+    });
+
+    // Two seeks, whatever was sent since: one row for each of the two.
+    const rows = await within((raw) => {
+      const m = metered(raw);
+      TimelineSql.selectLastFrom(m.sql, CHILD, A.person, 1_200);
+      TimelineSql.selectFirstTo(m.sql, CHILD, A.person, [20, 0], 1_200);
+      return m.rows().read;
+    });
+    expect(rows).toBeLessThanOrEqual(4);
+  });
+
+  it("reads the same rows for a page with conversations, however much was said since", async () => {
+    const pageAt = async (since: number) => {
+      return await within((sql) => {
+        sql.exec("DELETE FROM timeline_message");
+        for (let i = 0; i < 100; i++) {
+          const id = 2 ** 40 + 30_000 + i;
+          if (ListingSql.select(sql, id) === undefined) {
+            ListingSql.insert(sql, A.person, {
+              accountId: id,
+              login: "mona/w" + String(i),
+              name: "",
+              at: 1,
+            });
+            ListingSql.setChain(sql, A.person, id, [A.person]);
+          }
+          for (let k = 0; k <= since; k++)
+            sql.exec(
+              "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text) VALUES (?, ?, ?, ?, ?, 1, 'user', 2, 'agent', 'words')",
+              String(id) + "." + String(k),
+              id,
+              k === 0 ? "received" : "sent",
+              A.person,
+              10 + k,
+            );
+        }
+        const m = metered(sql);
+        for (let i = 0; i < 100; i++) {
+          const id = 2 ** 40 + 30_000 + i;
+          expect(
+            TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
+          ).toBe(10);
+          TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
+        }
+        return m.rows().read;
+      });
+    };
+    const few = await pageAt(1);
+    const many = await pageAt(100);
+    console.info("with_me rows, 100 agents", { few, many });
+    expect(many).toBeLessThanOrEqual(few + 100);
+    expect(many).toBeLessThanOrEqual(400);
   });
 });

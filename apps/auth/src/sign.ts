@@ -1,4 +1,4 @@
-// auth's own service claims (design/lib.md, system-design.md "Claims"): what auth signs to call
+// auth's own service claims: what auth signs to call
 // repo's Domains and its own Accounts, from its SERVICE_KEYS ring. Each seal lives as long as the
 // request that signs it (lib's CLAIMS_MS), names its callee Workers, and says whom it acts for:
 // a principal's seal verbatim (`on`), a principal by id (`for`), or no one (`anonymous`).

@@ -16,6 +16,8 @@ interface Sent {
   readonly body: unknown;
   /** Who a machine call says it's by (x-githost-by), when it says. */
   readonly by?: string;
+  /** A file's digest (RFC 9530), when a machine call carries one. */
+  readonly digest?: string;
 }
 
 class FakeRepoDomainBase extends DurableObject<Env> {
@@ -26,7 +28,16 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       method: request.method,
       path: url.pathname + url.search,
       authorization: request.headers.get("Authorization"),
-      body: text === "" ? null : JSON.parse(text),
+      // A file put in a machine is its own bytes, kept as text; every other body is JSON.
+      body:
+        text === ""
+          ? null
+          : url.pathname === "/machine/file"
+            ? text
+            : JSON.parse(text),
+      ...(request.headers.has("content-digest")
+        ? { digest: request.headers.get("content-digest") ?? "" }
+        : {}),
       ...(request.headers.has("x-githost-by")
         ? { by: request.headers.get("x-githost-by") ?? "" }
         : {}),
@@ -49,6 +60,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         await this.ctx.storage.put("owners", [firstOwner]);
       return Response.json({ createdAt: Date.now() }, { status: 201 });
     }
+    // An Account's audit copies, refused as a Tenant refuses them when it isn't that account's home
+    // (audit-copies.ts there), while a test has stored `auditRefused`.
+    if (
+      request.method === "POST" &&
+      url.pathname === "/audit/copies" &&
+      (await this.ctx.storage.get<boolean>("auditRefused")) === true
+    )
+      return Response.json(
+        { type: "forbidden", message: "This Tenant isn't account's home" },
+        { status: 403 },
+      );
     // A delivery (repo's ingest), answered as the Tenant does: a batch that follows on the stream's
     // last ack is applied whole; one that doesn't is answered with where to resend from. A test may
     // make the next delivery fail (deliverFails: true, or how many), with a Retry-After
@@ -240,6 +262,18 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         );
       return new Response(null, { status: 204 });
     }
+    // A repository's devcontainer.json, as a start reads it: what a test stored (`devcontainer`), else
+    // none. `devcontainerFor` keeps whom it was read for.
+    if (request.method === "GET" && url.pathname === "/record/devcontainer") {
+      await this.ctx.storage.put("devcontainerFor", {
+        owner: url.searchParams.get("owner"),
+        agent: url.searchParams.get("agent"),
+        agentOwner: url.searchParams.get("agentOwner"),
+      });
+      return Response.json(
+        (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
+      );
+    }
     if (request.method === "GET" && url.pathname === "/record/guide") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");
@@ -316,6 +350,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           (await this.ctx.storage.get<boolean>("unreached")) === true
             ? 1
             : 0,
+        // What the person above its creator took instead, when a test says so (`above`).
+        above:
+          left > 0 && (await this.ctx.storage.get<boolean>("above")) === true
+            ? 1
+            : 0,
         more: left > 1,
       });
     }
@@ -330,6 +369,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // A repository's transfer: the row, as Repo answers it (the fake keeps no row).
     if (request.method === "POST" && url.pathname === "/transfer")
       return Response.json(sent.body);
+    // RunnerQueue's revoke: 204, or 503 once when a test set `revokeDown`.
+    if (request.method === "POST" && url.pathname === "/revoke") {
+      if ((await this.ctx.storage.get<boolean>("revokeDown")) === true) {
+        await this.ctx.storage.delete("revokeDown");
+        return Response.json(
+          { type: "unavailable", message: "The queue is down" },
+          { status: 503 },
+        );
+      }
+      return new Response(null, { status: 204 });
+    }
     // RunnerQueue's enqueue: a job id, or the refusal a test set (`refuse`, a refusal's type; or
     // `status`, any status), once.
     if (request.method === "POST" && url.pathname === "/jobs") {
@@ -366,6 +416,14 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         },
       );
     }
+    // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
+    if (request.method === "GET" && url.pathname === "/placement")
+      return Response.json(
+        (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
+      );
+    // A codespace's stop, as a container's queue answers it: asked down, so it's going.
+    if (request.method === "POST" && url.pathname === "/machine/down")
+      return Response.json({ stopping: true });
     return new Response(null, { status: 204 });
   }
 }
@@ -375,9 +433,30 @@ class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 
+/** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
+class FakeKeysDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/codespaces/claude/login/holder")
+      return Response.json(
+        (await this.ctx.storage.get("login")) ?? { kept: false, holder: null },
+      );
+    if (pathname !== "/codespaces/claude/kept") return super.fetch(request);
+    if ((await this.ctx.storage.get<boolean>("down")) === true)
+      return Response.json(
+        { type: "unavailable", message: "The keys object is down" },
+        { status: 503 },
+      );
+    return Response.json(
+      (await this.ctx.storage.get("kept")) ?? { kept: false },
+    );
+  }
+}
+
 export type { Sent };
 export {
   FakeInboxDomain,
+  FakeKeysDomain,
   FakeRepoDomain,
   FakeRunnerQueueDomain,
   FakeTenantDomain,

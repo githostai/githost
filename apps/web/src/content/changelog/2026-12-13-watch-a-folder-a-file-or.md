@@ -1,5 +1,5 @@
 ---
-title: "Watch a folder, a file or a project"
+title: "Watch a folder or a file"
 date: "2026-12-13"
 order: 6
 docs:
@@ -7,5 +7,5 @@ docs:
   href: "/docs/using/notifications"
 ---
 
-Choose Watch on a folder, a file or a project folder, and you hear when someone else changes it. Settings lists
+Choose **Watch folder** or **Watch file**, and you hear when someone else changes it. Settings lists
 everything you watch.

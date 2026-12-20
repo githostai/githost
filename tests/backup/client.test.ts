@@ -1,6 +1,5 @@
 // `node --test tests/backup/client.test.ts`: backup.ts's client against a local server that misbehaves
-// as try.githost.ai did in the restore drill (projects/selfhost/notebooks/restore-plan.md in the
-// program repository): an upload answered 429, and an upload that never answered, which hung a whole
+// as a second instance did in the Dec 16 restore drill: an upload answered 429, and an upload that never answered, which hung a whole
 // restore for 40 minutes before the client had a limit.
 import assert from "node:assert/strict";
 import {
@@ -66,6 +65,28 @@ async function serve(
       }),
   };
 }
+
+void test("a paced client begins at most its number of requests a second, however many are asked at once", async () => {
+  const s = await serve((_n, _body, res) => res.writeHead(200).end("{}"));
+  try {
+    const ten = async (c: ReturnType<typeof client>): Promise<number> => {
+      const t0 = Date.now();
+      await Promise.all(
+        Array.from({ length: 10 }, () => c.json("GET", "/api/instance")),
+      );
+      return Date.now() - t0;
+    };
+    // 20 a second: one each 50 ms, so the tenth can't begin until 450 ms after the first. (Timed
+    // here, where they begin: a server sees them as its connections let them in.)
+    const paced = await ten(client(s.base, "t", answerWithin, 20));
+    assert.ok(paced >= 450, `ten done in ${String(paced)} ms`);
+    // Unpaced, the same ten don't wait for each other.
+    assert.ok((await ten(client(s.base, "t"))) < paced);
+    assert.equal(s.seen.length, 20);
+  } finally {
+    await s.close();
+  }
+});
 
 void test("an upload answered 429 is sent again, whole, and succeeds", async () => {
   const s = await serve((n, _body, res) => {
@@ -134,9 +155,9 @@ void test("a published line names no account, organization or team, nor what an 
   );
   assert.equal(
     redact(
-      "GET /api/orgs/acme/teams/core/members?limit=100: 502; trying again",
+      "GET /api/admin/orgs/acme/teams/core/members?limit=100: 502; trying again",
     ),
-    "GET /api/orgs/*/teams/*/members?limit=100: 502; trying again",
+    "GET /api/admin/orgs/*/teams/*/members?limit=100: 502; trying again",
   );
   assert.equal(
     redact(
@@ -222,8 +243,8 @@ void test("a body that keeps coming isn't cut off, however long it takes", async
 
 void test("a backup stopped mid-export drops its export before it exits", async () => {
   // On 2026-12-16 a run that died while downloading githost/program's packs left its export open,
-  // and its snapshot's triggers failed every write to the repository once a deploy added a column
-  // (program projects/selfhost/notebooks/restore-plan.md). A stopped Container gets SIGTERM first.
+  // and its snapshot's triggers failed every write to the repository once a deploy added a column.
+  // A stopped Container gets SIGTERM first.
   const seen: string[] = [];
   let downloading: () => void = () => {};
   const started = new Promise<void>((r) => (downloading = r));
@@ -277,7 +298,7 @@ void test("a backup stopped mid-export drops its export before it exits", async 
     child.kill("SIGTERM");
     assert.equal(await exited, 143, "exits as SIGTERM would");
     assert.ok(
-      seen.includes("DELETE /api/repos/o%2Fn/export/x"),
+      seen.includes("DELETE /api/repos/o/n/export/x"),
       `the export was dropped: ${seen.join(", ")}`,
     );
   } finally {
@@ -320,10 +341,7 @@ void test("a pack that keeps coming short fails its export, and the export is dr
       ),
       /packs\/p\.pack: 4 bytes came, the export lists 10/,
     );
-    assert.ok(
-      seen.includes("DELETE /api/repos/o%2Fn/export/x"),
-      seen.join(", "),
-    );
+    assert.ok(seen.includes("DELETE /api/repos/o/n/export/x"), seen.join(", "));
     assert.equal(seen.filter((x) => x.includes("/object?")).length, 4);
   } finally {
     server.closeAllConnections();
@@ -464,7 +482,7 @@ void test("an export dropped mid-run (a deploy's upgrade) is tried once more on 
     // Both exports are let go; the dropped one's DELETE answers 404, which is fine.
     for (const id of ["first", "second"])
       assert.ok(
-        seen.includes(`DELETE /api/repos/o%2Fn/export/${id}`),
+        seen.includes(`DELETE /api/repos/o/n/export/${id}`),
         seen.join(", "),
       );
   } finally {
@@ -484,11 +502,11 @@ void test("a body that isn't JSON says which call answered it, and how", async (
   });
   try {
     await assert.rejects(
-      client(s.base, "t").json("POST", "/api/repos/o%2Fn/export"),
+      client(s.base, "t").json("POST", "/api/repos/o/n/export"),
       (e: Error) => {
         assert.match(
           e.message,
-          /^POST \/api\/repos\/o%2Fn\/export → 201, 38 bytes/,
+          /^POST \/api\/repos\/o\/n\/export → 201, 38 bytes/,
         );
         assert.match(e.message, /content-length (38|unset)/);
         assert.match(e.message, /: SyntaxError$/);
@@ -527,10 +545,7 @@ void test("a page that doesn't match its digest is fetched once more, and the se
   });
   try {
     assert.deepEqual(
-      await client(s.base, "t").json(
-        "GET",
-        "/api/repos/o%2Fn/export/x/tables/t",
-      ),
+      await client(s.base, "t").json("GET", "/api/repos/o/n/export/x/tables/t"),
       JSON.parse(good),
     );
   } finally {
@@ -566,12 +581,12 @@ void test("a page that misses its digest twice fails, and a start that misses it
   const write = mock.method(process.stderr, "write", () => true);
   try {
     await assert.rejects(
-      client(s.base, "t").json("GET", "/api/repos/o%2Fn/export/x"),
+      client(s.base, "t").json("GET", "/api/repos/o/n/export/x"),
       /digest .{12}… sent, (.{12})… arrived; parses, first NUL none, first invalid UTF-8 none; the egress got \1…, so it changed before the egress$/,
     );
     assert.equal(s.seen.length, 2);
     await assert.rejects(
-      client(s.base, "t").json("POST", "/api/repos/o%2Fn/export"),
+      client(s.base, "t").json("POST", "/api/repos/o/n/export"),
       /digest .* sent, .* arrived; parses, first NUL none, first invalid UTF-8 none; the egress stated none$/,
     );
     assert.equal(s.seen.length, 3);
@@ -600,7 +615,7 @@ void test("an answer that comes in pieces, a pause between, is read whole from i
   try {
     const got = await client(s.base, "t").json<{ id: string; pad: string }>(
       "POST",
-      "/api/repos/o%2Fn/export",
+      "/api/repos/o/n/export",
     );
     assert.equal(got.id, "x");
     assert.equal(got.pad.length, 200_000);
@@ -687,7 +702,7 @@ void test("an export whose start arrived changed drops what it started and start
     );
     assert.equal(posts, 2);
     assert.ok(
-      seen.includes("DELETE /api/repos/o%2Fn/export/e1"),
+      seen.includes("DELETE /api/repos/o/n/export/e1"),
       seen.join(", "),
     );
     assert.ok(

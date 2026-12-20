@@ -2,22 +2,11 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type * as Inbound from "@githost/lib/inbound";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Runner from "./runner.ts";
-
-/** `POST /runners`: register a runner; its credential is shown once. */
-async function registerRunner(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  body: Runner.CreateBody,
-): Promise<Runner.Created> {
-  const response = await Client.callAccount(access, ref, "POST", "/runners", {
-    json: body,
-  });
-  return response.json<Runner.Created>();
-}
 
 /** `GET /runners`: the account's runners. */
 async function listRunners(
@@ -131,6 +120,23 @@ async function verifyRunner(
   return response.json<Runner.Verified>();
 }
 
+/** `POST /runner/leave`: the runner's credential (`access.token`) removes its own runner. */
+async function leaveRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runner/leave", null);
+}
+
+/** `POST /runner/link`: a computer's socket opened or closed (auth `runner-queue/moved`). */
+async function linkRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerLinkMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runner/link", { json: body });
+}
+
 /** `POST /runner/container`: the engine's claim for a container (`access.token`) to runner claims. */
 async function verifyContainer(
   access: Client.AccountAccess,
@@ -180,12 +186,13 @@ async function pickRunner(
 export {
   changeAllowed,
   listAllowed,
-  registerRunner,
   listRunners,
   getRunner,
   setRunnerCapacity,
   removeRunner,
+  linkRunner,
   verifyRunner,
+  leaveRunner,
   verifyContainer,
   startSecrets,
   pickRunner,

@@ -30,7 +30,12 @@
 // prebuilt binaries and every running suite's TMPDIR, gigabytes between them) on its way out, and
 // keeps only the logs, which are what a stopped or failed gate is read from. One that's SIGKILLed
 // can't, so each gate starts by removing run directories over a day old. Node built-ins only.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import {
+  type ChildProcess,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -52,6 +57,7 @@ import { build, stopBuilds, targetDir } from "./build.ts";
 import { checkPaths } from "./paths.ts";
 import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
+import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
@@ -59,13 +65,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const node = process.execPath;
 // test:api in three shards, each on its own host (and in --plan its own machine): the parts API_FIRST names,
 // those API_WAITS names, and --skip for every other part of tests/api/run.ts's PARTS, including any added later.
-// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci, settle and wakes
+// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci and wakes
 // take over half of what used to be one shard of 23 minutes, most of it waiting. On one machine, hosts side by
 // side slow each other's CPU-bound parts 3-7x, so there api/3 starts when api/1 ends. `--no-api-shards` runs
 // test:api whole instead.
 // limits (tests/api/limits.ts) and plans (tests/api/plans.ts) serve their own hosts; they run while search's queue wait leaves the CPU idle.
 const API_FIRST = "accounts,search,limits,plans";
-const API_WAITS = "ci,settle,wakes";
+const API_WAITS = "ci,wakes";
 
 /** A suite: its command, and when and how it runs. */
 interface Suite {
@@ -264,15 +270,41 @@ const SUITES: Suite[] = [
     }),
   },
   // Rows read and written per use in Durable Object storage (tests/system/rows.test.ts): held to
-  // rows.json, and not to grow with a repository's history. Its own counting serve.
+  // each route's and message's ceiling, and not to grow with a repository's history. Its own
+  // counting serve. rows-hold.test.ts tests the gate's own judgment, with no serve.
   {
     name: "rows",
-    cmd: [node, "--test", "tests/system/rows.test.ts"],
+    cmd: [
+      node,
+      "--test",
+      "tests/system/rows-hold.test.ts",
+      "tests/system/rows.test.ts",
+    ],
+    prebuilt: true,
+  },
+  // Every other system test (pnpm test:system less the two above), each file on a serve of its own, so one at a time.
+  {
+    name: "system",
+    cmd: [
+      node,
+      "--test",
+      "--test-concurrency=1",
+      ...filesOf("tests/system/*.test.ts").filter(
+        (f) => !/\/rows(-hold)?\.test\.ts$/.test(f),
+      ),
+    ],
     prebuilt: true,
   },
   // The backup test (tests/backup/run.ts): scripts/backup.ts's export and restore end to end, on a
   // seeded instance and onto a second, empty one. Same version only: there is no data migration.
   { name: "backup", cmd: [node, "tests/backup/run.ts"], prebuilt: true },
+  // The same end to end where nothing serves the acceptance interface (tests/backup/plain.ts), as on
+  // nearly every self-hosted instance.
+  {
+    name: "backup-plain",
+    cmd: [node, "tests/backup/plain.ts"],
+    prebuilt: true,
+  },
   // The scheduled backup (tests/backup/scheduled.ts): backup-scheduled.ts as its Container runs it, with
   // no credential, through BackupEgress's own code and api's instance-export reads, to a locked bucket.
   {
@@ -448,7 +480,7 @@ if (args.includes("--plan")) {
     ["api/2"],
     ["api/3"],
     ["web", "battery", "gh"],
-    ["billing", "backup", "backup-scheduled", "rows"],
+    ["billing", "backup", "backup-plain", "backup-scheduled", "rows"],
     ["serve"],
     ["ui", "signin"],
   ];
@@ -467,12 +499,25 @@ if (args.includes("--plan")) {
       : undefined;
   const files =
     changed === undefined ? "" : `GATE_FILES='${changed.join(",")}' `;
-  console.log(
-    JSON.stringify(
-      plan.map((m) => `${files}node scripts/gate.ts --only ${m.join(",")}`),
-    ),
-  );
-  process.exit(0);
+  // A change to the web's pages runs the web checks that request them (tests/web/pages.json), on a machine of
+  // its own, since they need githost served: all of them for what every page shares.
+  const reach = onlyChange
+    ? pagesReached(root, changed ?? changedFiles(root, gateBase) ?? [])
+    : undefined;
+  const web =
+    reach === undefined
+      ? []
+      : reach.whole
+        ? ["node scripts/gate.ts --only web"]
+        : reach.pages.length > 0
+          ? [
+              `WEB_FOR='${reach.pages.join(",")}' node scripts/gate.ts --only web`,
+            ]
+          : [];
+  // Written whole before exiting: process.exit() with stdout a pipe cut a long plan at 64 KB.
+  const out = `${JSON.stringify([...plan.map((m) => `${files}node scripts/gate.ts --only ${m.join(",")}`), ...web])}\n`;
+  process.stdout.write(out, () => process.exit(0));
+  await new Promise<never>(() => {});
 }
 
 // Preflight, before anything else: nothing named node_modules is tracked (a symlink by that name once was: .gitignore's
@@ -509,6 +554,29 @@ if (args.includes("--plan")) {
     );
     process.exit(1);
   }
+  // The format of the files the change touches (pnpm fmt fixes them): under a second, so a landing by a plain push has it too.
+  const touched = (changedFiles(root, gateBase) ?? []).filter(
+    (f) => /\.tsx?$/.test(f) && existsSync(join(root, f)),
+  );
+  if (touched.length > 0) {
+    const fmt = spawnSync(
+      "pnpm",
+      [
+        "exec",
+        "oxfmt",
+        "--check",
+        "--no-error-on-unmatched-pattern",
+        ...touched,
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    if (fmt.status !== 0) {
+      console.error(
+        `error: format (run pnpm fmt):\n${fmt.stdout}${fmt.stderr}`,
+      );
+      process.exit(1);
+    }
+  }
   if (preflightOnly) {
     console.log("gate: preflight clean");
     process.exit(0);
@@ -543,15 +611,34 @@ const scratch = new Set<string>();
 const ci = process.env.GITHUB_ACTIONS === "true";
 /** Each running suite's log, by name, for what a stopped gate says. */
 const running = new Map<string, string>();
+/** The most lines of failures a failed suite's group shows, and the lines kept after each. */
+const FAIL_LINES = 300;
+const FAIL_CONTEXT = 8;
+
 function tell(name: string, log: string, why: string): void {
   if (!ci || !existsSync(log)) return;
   const lines = readFileSync(log, "utf8").split("\n");
-  // Its FAIL lines first (a suite's summary tables can push them out of any tail), then the tail.
-  const fails = lines.filter((l) => /^\s*(FAIL|not ok)\b/.test(l)).slice(0, 50);
+  // Its failures first, each with the lines after it (what was expected, and where), since a
+  // suite's summary tables push them out of any tail and the run keeps no artifact; then the tail.
+  // A failure is check.ts's or vitest's FAIL, TAP's not ok, node --test's ✖ or vitest's ×, and
+  // `pnpm -r` puts the package's name before each line ("apps/mcp test: ✖ …"). Or it's an error of tsc's, oxlint's
+  // (an annotation, on GitHub) or a scan's: check.ts's FAIL comes after its step's output, so it doesn't show them.
+  const fail =
+    /^(?:\S+ test(?::\S+)?: )?\s*(?:(?:FAIL|not ok)\b|✖ |× )|^(?:::)?error[ :]|: error (?:TS\d|\S+\()/;
+  const kept = new Set<number>();
+  let failures = 0;
+  for (let i = 0; i < lines.length && kept.size < FAIL_LINES; i++) {
+    if (!fail.test(lines[i]!)) continue;
+    failures++;
+    for (let j = i; j < Math.min(lines.length, i + 1 + FAIL_CONTEXT); j++)
+      kept.add(j);
+  }
+  const fails = [...kept].sort((x, y) => x - y).slice(0, FAIL_LINES);
   console.log(
-    `::group::${name}: ${fails.length} FAIL lines, then the last ${Math.min(lines.length, 150)} of ${lines.length} log lines`,
+    `::group::${name}: ${failures} failure lines, then the last ${Math.min(lines.length, 150)} of ${lines.length} log lines`,
   );
-  if (fails.length > 0) console.log(`${fails.join("\n")}\n----`);
+  if (fails.length > 0)
+    console.log(`${fails.map((i) => lines[i]).join("\n")}\n----`);
   console.log(lines.slice(-150).join("\n"));
   console.log("::endgroup::");
   console.log(
@@ -671,7 +758,7 @@ if (chosen.some((s) => s.build !== false)) {
 }
 mkdirSync(bin);
 if (chosen.some((s) => s.prebuilt === true)) {
-  for (const n of ["githost-engine", "githost-runner"])
+  for (const n of ["githost-engine", "githost-job-runner"])
     copyFileSync(join(targetDir, "release", n), join(bin, n));
   // The web UI's Build Output, which serve reads as <bin>/web/.cloudflare/output (scripts/serve-system.ts).
   cpSync(

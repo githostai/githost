@@ -6,12 +6,14 @@
 
 import type * as Audit from "@githost/lib/audit";
 import type { Excerpt } from "../../events/excerpt.ts";
-import type { Unread } from "../../replication/replication.ts";
+import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
 import type * as Listing from "../listing/listing.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
+import type * as WikiText from "../wiki-text/wiki-text.ts";
+import { MAX_DELIVER_EVENTS } from "../tenant-routes.ts";
 
 /** Whose stream: a repository's, or an account's (a person, an org, or an agent the owner owns). */
 type StreamKind = "repo" | "account";
@@ -33,7 +35,7 @@ interface StreamEventBase {
   readonly at: number;
 }
 
-// Account's facts (design/account.md and system-design.md's stream: created, renamed, profile,
+// Account's facts (created, renamed, profile,
 // deleted, plan, revoked, retired, grant; keyed by id).
 
 interface AccountCreatedEvent extends StreamEventBase {
@@ -98,7 +100,7 @@ interface AccountRetiredEvent extends StreamEventBase {
 }
 
 /**
- * An agent's grant, whole, with its version (system-design.md, claims): delivered to the agent's
+ * An agent's grant, whole, with its version: delivered to the agent's
  * home Tenant at the agent's construction (version 0) and on the same call as every change. Every
  * narrowing (a grant narrowed or revoked, an agent token revoked, the agent stopped) bumps the
  * version, so a seal with an older one is refused on the next request (401 grant-stale).
@@ -221,7 +223,7 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
-  /** What its live session is on (`owner/name#12`, `owner/name:path`), or null. */
+  /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
@@ -273,7 +275,39 @@ interface AccountModelEvent extends StreamEventBase {
   readonly effortMax: string | null;
 }
 
+/**
+ * The goal an agent has, as it stands: told where it's set, claimed, called, or goes idle or back to
+ * work (auth's goal aspect). The listing row's copy; its own Account decides.
+ */
+interface AccountGoalEvent extends StreamEventBase {
+  readonly type: "account/goal";
+  /** The agent. */
+  readonly accountId: number;
+  readonly state: Listing.GoalState;
+  readonly sentence: string;
+  readonly setBy: number;
+  readonly setAt: number;
+  readonly claim: Listing.GoalClaim | null;
+  readonly lastCall: Listing.GoalCall | null;
+  /** The goal's version; null in a fact told before it was carried. */
+  readonly version: number | null;
+}
+
+/**
+ * An agent's machine (program#394: its codespace), as its Account keeps it, told where any of it changes:
+ * a start's size and repository, whose Claude login it runs on, and each transition githostd reports
+ * (MECHANISMS.md §8). Null: it has no machine. The listing row's copy; its own Account decides.
+ */
+interface AccountMachineEvent extends StreamEventBase {
+  readonly type: "account/machine";
+  /** The agent. */
+  readonly accountId: number;
+  readonly machine: Listing.Machine | null;
+}
+
 type AccountEvent =
+  | AccountMachineEvent
+  | AccountGoalEvent
   | AccountModelEvent
   | AccountRunEvent
   | AccountSpendEvent
@@ -353,6 +387,11 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly updatedAt: number;
   /** The last push to any ref; null before the first. */
   readonly pushedAt: number | null;
+  /**
+   * The bytes its pushes have stored and not settled, counted from 0 (usage-ops heard). Absent from
+   * an event recorded before Repo sent it.
+   */
+  readonly pushedBytes?: number;
   /** The latest push to a ref that isn't a review ref; null before the first. */
   readonly lastPush: Directory.LastPush | null;
   /** How many refs, leaving out review refs (refs/reviews/*). */
@@ -370,6 +409,13 @@ interface RepoFactsEvent extends StreamEventBase {
    * repository shows a status that names this one only then. Absent as `archived` is.
    */
   readonly publicStatuses?: boolean;
+}
+
+/** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */
+interface RepoChecksEvent extends StreamEventBase {
+  readonly type: "repo/checks";
+  readonly repoId: number;
+  readonly checks: DefaultChecks.Val;
 }
 
 /**
@@ -448,13 +494,29 @@ interface ReviewUpsertEvent extends StreamEventBase {
   readonly added: Reviews.PeopleAdded;
   /**
    * What search finds words in besides the title: the body, then the comments, oldest first, at
-   * most SEARCH_TEXT characters. Absent from an older sender: the title alone is indexed.
+   * most SEARCH_TEXT characters.
    */
-  readonly text?: string;
+  readonly text: string;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
 const SEARCH_TEXT = 16_000;
+
+/**
+ * People an entry has had all along, which its own event doesn't say: a restored repository's
+ * (replication-ops.ts retell). Added to those held, as a review/upsert's are, at most MAX_PEOPLE of
+ * each an event.
+ */
+interface ReviewPeopleEvent extends StreamEventBase {
+  readonly type: "review/people";
+  readonly repoId: number;
+  readonly number: number;
+  readonly mentioned: readonly number[];
+  readonly commenters: readonly number[];
+}
+
+/** The most mentioned, and the most commenters, one review/people says. */
+const MAX_PEOPLE = 50;
 
 interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
@@ -468,6 +530,7 @@ type RepoEvent =
   | RepoRenamedEvent
   | RepoVisibilityEvent
   | RepoFactsEvent
+  | RepoChecksEvent
   | RepoLabelEvent
   | RepoDeletedEvent
   | RepoRemovedEvent
@@ -475,22 +538,39 @@ type RepoEvent =
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
-  | ReviewRemovedEvent;
+  | ReviewPeopleEvent
+  | ReviewRemovedEvent
+  | WikiPageEvent
+  | WikiPageRemovedEvent;
+
+/**
+ * One page of the repository's wiki as it stands (program#442): what searches across wikis find. The
+ * wiki hands its changed pages to its repository, which streams them, so they're in order with the
+ * repository's visibility, transfer and removal. `text` is at most SEARCH_TEXT characters.
+ */
+interface WikiPageEvent extends StreamEventBase, WikiText.Page {
+  readonly type: "wiki/page";
+}
+
+/** A page of the repository's wiki that's gone, or moved to another file. */
+interface WikiPageRemovedEvent extends StreamEventBase {
+  readonly type: "wiki/page-removed";
+  readonly repoId: number;
+  readonly path: string;
+}
 
 type StreamEvent = AccountEvent | RepoEvent;
 
-/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
-const MAX_DELIVER_EVENTS = 100;
-
 interface DeliverBody {
   readonly stream: StreamRef;
-  /** In seq order, contiguous. The first follows the Tenant's last ack, or the batch isn't applied. */
-  readonly events: readonly (StreamEvent | Unread)[];
+  /** In seq order, not necessarily contiguous: each past the Tenant's last ack is applied, the rest skipped. */
+  readonly events: readonly StreamEvent[];
 }
 
 /**
- * `acked`: every event up to it is applied, and the sender may prune them. `resendFrom`: the batch
- * didn't follow on; nothing of it was applied, and the sender resends from that seq. An event
+ * `acked`: every event up to it is applied, and the sender may prune them. `resendFrom` is no longer
+ * answered (a gap in seqs is normal: a Repo's stream numbers items log seq x SLOTS); senders still
+ * handle it until it's removed from both ends. An event
  * the Tenant refuses (a contract bug between versions) is recorded and acked past, never retried.
  */
 type DeliverAnswer =
@@ -523,6 +603,7 @@ export type {
   RepoRenamedEvent,
   RepoVisibilityEvent,
   RepoFactsEvent,
+  RepoChecksEvent,
   RepoLabelEvent,
   RepoDeletedEvent,
   RepoRemovedEvent,
@@ -531,12 +612,16 @@ export type {
   FeedRewordedEvent,
   FeedSubject as Subject,
   ReviewUpsertEvent,
+  ReviewPeopleEvent,
   ReviewRemovedEvent,
+  WikiPageEvent,
+  WikiPageRemovedEvent,
   DeliverBody,
   DeliverAnswer,
 };
 export {
   MAX_DELIVER_EVENTS,
+  MAX_PEOPLE,
   MAX_SESSION_DETAIL,
   SEARCH_TEXT,
   SESSION_MOMENTS,

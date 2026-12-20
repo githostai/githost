@@ -58,10 +58,14 @@ pub struct State {
     pub tokens: BTreeMap<String, String>,
     /// Jobs to hand out, in order.
     pub jobs: VecDeque<serde_json::Value>,
+    /// What each request made with the runner's own token said it came from (`User-Agent`).
+    pub user_agents: BTreeSet<String>,
     /// Every API call: (method, path, body).
     pub calls: Vec<(String, String, serde_json::Value)>,
     /// Transcript bytes by session.
     pub transcripts: BTreeMap<String, Vec<u8>>,
+    /// How many of the next pieces of a transcript arrive changed: refused, and none of them kept.
+    pub change_pieces: usize,
     pub finals: Vec<String>,
     pub minted: usize,
     /// Jobs handed out, by id.
@@ -76,6 +80,12 @@ pub struct State {
     pub read_only: BTreeSet<String>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
+    /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
+    /// 200 whose report refuses it).
+    pub waits: BTreeMap<String, usize>,
+    /// The seconds those refusals say to wait; 1 unless set.
+    pub wait_secs: Option<u64>,
     /// Jobs whose answers are lost: the reply is cut off before its status, and the call is
     /// recorded as `LOST`.
     pub lose_acks: BTreeSet<String>,
@@ -87,6 +97,10 @@ pub struct State {
     pub close: usize,
     /// Where it says it serves MCP, when something does; else [`MCP_URL`].
     pub mcp_url: Option<String>,
+    /// What an agent's containers saved (`/disk`), each object with its version.
+    pub disk: BTreeMap<String, (Vec<u8>, u64)>,
+    /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
+    pub disk_hold: Option<PathBuf>,
 }
 
 /// Where the fake says it serves MCP: another host than its API, as a deployed githost's is.
@@ -194,6 +208,24 @@ impl Fake {
             .insert(format!("{name}.git"));
     }
 
+    /// Refuse the next `asks` for `name`'s refs to push, saying to wait.
+    pub fn refs_wait(&self, name: &str, asks: usize) {
+        let mut g = self.state.0.lock().unwrap();
+        g.waits.insert(format!("{name}.git/info/refs"), asks);
+    }
+
+    /// Advertise as usual, then refuse the next `asks` pushes to `name` in their reports.
+    pub fn pushes_wait(&self, name: &str, asks: usize) {
+        let mut g = self.state.0.lock().unwrap();
+        g.waits.insert(format!("{name}.git/git-receive-pack"), asks);
+    }
+
+    /// Pushes to `name` still to refuse.
+    pub fn waits_left(&self, name: &str) -> usize {
+        let g = self.state.0.lock().unwrap();
+        g.waits[&format!("{name}.git/git-receive-pack")]
+    }
+
     /// Hold every git request to `<name>.git` until `release`.
     pub fn hold(&self, name: &str) {
         self.state
@@ -217,6 +249,13 @@ impl Fake {
     /// Git requests waiting on a hold now.
     pub fn held(&self) -> usize {
         self.state.0.lock().unwrap().held
+    }
+
+    /// Hold every read of a saved pack made while `folder` is there, until `None`.
+    pub fn hold_disk(&self, folder: Option<PathBuf>) {
+        let (m, cv) = &*self.state;
+        m.lock().unwrap_or_else(|e| e.into_inner()).disk_hold = folder;
+        cv.notify_all();
     }
 
     /// Wait until a git request is waiting on a hold.
@@ -368,6 +407,14 @@ fn handle(
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let path = path.to_string();
     let method = rq.method().to_string();
+    if bearer(&rq).as_deref() == Some(runner_token) {
+        let said = rq
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("User-Agent"))
+            .map_or_else(|| "(none)".to_string(), |h| h.value.to_string());
+        st.0.lock().unwrap().user_agents.insert(said);
+    }
     let mut body = Vec::new();
     // An upgrade's body is the whole connection, which ends only when the socket does.
     if path != "/api/runner/channel" {
@@ -397,6 +444,11 @@ fn handle(
         } else {
             serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null)
         };
+        let digest = rq
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("content-digest"))
+            .map(|h| h.value.to_string());
         let (m, cv) = &**st;
         if rest == "channel" {
             let mut g = m.lock().unwrap();
@@ -514,6 +566,20 @@ fn handle(
                     .find_map(|kv| kv.strip_prefix("offset="))
                     .and_then(|x| x.parse().ok())
                     .unwrap_or(0);
+                // Every piece states its own sha256.
+                assert_eq!(
+                    digest.as_deref(),
+                    Some(githostd::machine_door::content_digest(&body).as_str())
+                );
+                if g.change_pieces > 0 {
+                    g.change_pieces -= 1;
+                    drop(g);
+                    return json(
+                        rq,
+                        422,
+                        serde_json::json!({"type": "runner", "message": "the body arrived changed: 3 bytes hash to aa, sent as bb"}),
+                    );
+                }
                 let t = g.transcripts.entry(sid.to_string()).or_default();
                 if off != t.len() {
                     let have = t.len();
@@ -536,6 +602,63 @@ fn handle(
             return json(rq, 200, serde_json::json!({"stop": [], "unknown": []}));
         }
         return json(rq, 200, serde_json::json!({}));
+    }
+
+    // An agent's saved memory, as the gateway answers it for its container: R2's conditional writes.
+    if let Some(name) = path.strip_prefix("/disk/") {
+        if bearer(&rq).as_deref() != Some(runner_token) {
+            return json(rq, 401, serde_json::json!({"error": "runner token"}));
+        }
+        let header = |k: &str| {
+            let h = rq
+                .headers()
+                .iter()
+                .find(|h| h.field.to_string().eq_ignore_ascii_case(k));
+            h.map(|h| h.value.to_string())
+        };
+        let (m, cv) = &**st;
+        let mut g = m.lock().unwrap();
+        let version = g.disk.get(name).map(|(_, v)| *v);
+        match method.as_str() {
+            "GET" if name.is_empty() => {
+                let names: Vec<String> = g.disk.keys().cloned().collect();
+                drop(g);
+                return json(rq, 200, serde_json::json!({"names": names, "cursor": null}));
+            }
+            "GET" => {
+                while name.starts_with("pack-") && g.disk_hold.as_ref().is_some_and(|p| p.exists())
+                {
+                    g = cv.wait(g).unwrap();
+                }
+                let Some((b, v)) = g.disk.get(name).cloned() else {
+                    drop(g);
+                    return respond(rq, 404, "text/plain", vec![]);
+                };
+                drop(g);
+                let tag = tiny_http::Header::from_bytes("ETag", v.to_string()).unwrap();
+                let _ = rq.respond(tiny_http::Response::from_data(b).with_header(tag));
+            }
+            "PUT" => {
+                let lost = (header("if-none-match").is_some() && version.is_some())
+                    || header("if-match")
+                        .is_some_and(|t| Some(t) != version.map(|v| v.to_string()));
+                if lost {
+                    drop(g);
+                    return respond(rq, 412, "text/plain", vec![]);
+                }
+                let v = version.unwrap_or(0) + 1;
+                g.disk.insert(name.to_string(), (body, v));
+                drop(g);
+                let tag = tiny_http::Header::from_bytes("ETag", v.to_string()).unwrap();
+                let _ = rq.respond(tiny_http::Response::empty(200).with_header(tag));
+            }
+            _ => {
+                g.disk.remove(name);
+                drop(g);
+                respond(rq, 204, "text/plain", vec![]);
+            }
+        }
+        return;
     }
 
     // A session's usage, on that session's own token (`tok-<session>-<n>`), as auth's
@@ -594,6 +717,35 @@ fn handle(
     } else {
         op.to_string()
     };
+    let wait = service == "git-receive-pack"
+        && match st.0.lock().unwrap().waits.get_mut(&format!("{repo}/{op}")) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                true
+            }
+            _ => false,
+        };
+    if wait {
+        let why = "a deploy is changing over";
+        let wait = st.0.lock().unwrap().wait_secs.unwrap_or(1);
+        if op == "info/refs" {
+            let again = tiny_http::Header::from_bytes("Retry-After", wait.to_string()).unwrap();
+            let _ = rq.respond(
+                tiny_http::Response::from_string(format!("{why}\n"))
+                    .with_status_code(503)
+                    .with_header(again),
+            );
+            return;
+        }
+        let told = format!("unpack githost: {why}; push again in {wait} s\n");
+        let report = format!("{:04x}{told}0000", told.len() + 4);
+        return respond(
+            rq,
+            200,
+            "application/x-git-receive-pack-result",
+            report.into_bytes(),
+        );
+    }
     if op == "git-receive-pack" && st.0.lock().unwrap().too_large.contains(repo) {
         return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
     }

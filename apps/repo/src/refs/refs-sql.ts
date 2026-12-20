@@ -2,28 +2,13 @@
 // transactionSync that also lists the pack (or writes the merge), so a ref never names an object the
 // repository doesn't hold. All-or-nothing, as git's atomic push: one stale `old` refuses every
 // command, and nothing moves.
+import { pastCounting } from "@githost/lib/page-skip";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/refs/0001-refs.sql";
-import migration0002 from "../../migrations/refs/0002-ref-log-provenance.sql";
-import migration0003 from "../../migrations/refs/0003-kept-tips.sql";
-import migration0004 from "../../migrations/refs/0004-ref-targets.sql";
-import migration0005 from "../../migrations/refs/0005-commit-provenance.sql";
-import migration0006 from "../../migrations/refs/0006-pull-session-counts.sql";
-import migration0007 from "../../migrations/refs/0007-ref-facts.sql";
-import migration0008 from "../../migrations/refs/0008-commit-push-ref.sql";
-import migration0009 from "../../migrations/refs/0009-kept-expiry-asked.sql";
-import migration0010 from "../../migrations/refs/0010-kept-removals.sql";
-import migration0011 from "../../migrations/refs/0011-ref-log-replaced.sql";
-import migration0012 from "../../migrations/refs/0012-commit-written-as.sql";
-import migration0013 from "../../migrations/refs/0013-commit-stands-for.sql";
-import migration0014 from "../../migrations/refs/0014-squashed.sql";
-import migration0015 from "../../migrations/refs/0015-ref-log-new.sql";
-import migration0016 from "../../migrations/refs/0016-ref-oids.sql";
-import migration0017 from "../../migrations/refs/0017-kept-oids.sql";
-import migration0018 from "../../migrations/refs/0018-last-push-work.sql";
-import { pastCounting } from "@githost/lib/page-skip";
+import migration0018 from "../../migrations/refs/0018-tables.sql";
+import migration0019 from "../../migrations/refs/0019-roots-log.sql";
+import migration0020 from "../../migrations/refs/0020-one-target-index.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -33,44 +18,9 @@ import type * as Refs from "./refs.ts";
 import { ZERO_OID } from "./refs.ts";
 
 const refsMigrations: readonly Migration[] = [
-  { aspect: "refs", version: 1, name: "refs", sql: migration0001 },
-  {
-    aspect: "refs",
-    version: 2,
-    name: "ref-log-provenance",
-    sql: migration0002,
-  },
-  { aspect: "refs", version: 3, name: "kept-tips", sql: migration0003 },
-  { aspect: "refs", version: 4, name: "ref-targets", sql: migration0004 },
-  { aspect: "refs", version: 5, name: "commit-provenance", sql: migration0005 },
-  {
-    aspect: "refs",
-    version: 6,
-    name: "pull-session-counts",
-    sql: migration0006,
-  },
-  { aspect: "refs", version: 7, name: "ref-facts", sql: migration0007 },
-  { aspect: "refs", version: 8, name: "commit-push-ref", sql: migration0008 },
-  { aspect: "refs", version: 9, name: "kept-expiry-asked", sql: migration0009 },
-  { aspect: "refs", version: 10, name: "kept-removals", sql: migration0010 },
-  { aspect: "refs", version: 11, name: "ref-log-replaced", sql: migration0011 },
-  {
-    aspect: "refs",
-    version: 12,
-    name: "commit-written-as",
-    sql: migration0012,
-  },
-  {
-    aspect: "refs",
-    version: 13,
-    name: "commit-stands-for",
-    sql: migration0013,
-  },
-  { aspect: "refs", version: 14, name: "squashed", sql: migration0014 },
-  { aspect: "refs", version: 15, name: "ref-log-new", sql: migration0015 },
-  { aspect: "refs", version: 16, name: "ref-oids", sql: migration0016 },
-  { aspect: "refs", version: 17, name: "kept-oids", sql: migration0017 },
-  { aspect: "refs", version: 18, name: "last-push-work", sql: migration0018 },
+  { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
+  { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
+  { aspect: "refs", version: 20, name: "one-target-index", sql: migration0020 },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */
@@ -103,6 +53,87 @@ type RefRow = {
   readonly oid: string;
   readonly peeled: string | null;
 };
+
+// The refs a push is told of, kept in memory while the object is awake: git's push protocol has no way
+// to ask for some of them, so every push is sent them all, and reads a row for each without this.
+// applyCommands is the one writer (a restore puts a whole table in, and forgets the copy). A write
+// never changes the copy. It names the ref it moved, which is read again by its key until the write's
+// transaction has ended, so a copy never outlives a rollback: transactionSync runs whole before any
+// microtask, and no ref is written in the async storage.transaction, whose awaits let them run.
+
+interface KeptRefs {
+  /** By name. Undefined: to be read. */
+  refs: Map<string, RefRow> | undefined;
+  /** The refs moved since they were last read, and whether that write's transaction has ended. */
+  readonly moved: Map<string, boolean>;
+}
+
+/** Past this many refs none are kept, and each push reads them: some 2 MB of the object's 128. */
+const KEPT_REFS_MAX = 10_000;
+/** Past this many moved since the last read, they're all read again. */
+const KEPT_MOVED_MAX = 100;
+
+const keptRefs = new WeakMap<SqlStorage, KeptRefs>();
+
+function keptRefsOf(sql: SqlStorage): KeptRefs {
+  let kept = keptRefs.get(sql);
+  if (kept === undefined) {
+    kept = { refs: undefined, moved: new Map() };
+    keptRefs.set(sql, kept);
+  }
+  return kept;
+}
+
+/** Forget `sql`'s copy: its table was put in whole, or its storage wiped. */
+function forgetKeptRefs(sql: SqlStorage): void {
+  keptRefs.delete(sql);
+}
+
+/** `name` was moved, made or deleted. */
+function noteMoved(sql: SqlStorage, name: string): void {
+  const kept = keptRefsOf(sql);
+  const { moved } = kept;
+  moved.set(name, false);
+  if (moved.size > KEPT_MOVED_MAX) kept.refs = undefined;
+  queueMicrotask(() => {
+    // With no copy to bring up to date, a write that has ended needn't be remembered.
+    if (kept.refs === undefined) moved.delete(name);
+    else if (moved.has(name)) moved.set(name, true);
+  });
+}
+
+const PUSHED_REFS =
+  "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%'";
+
+/**
+ * Every ref a push is told of, by name: all but review refs, the server's. Read whole once a wake, and
+ * after that a row for each ref moved since.
+ */
+function selectForPush(sql: SqlStorage): readonly Refs.Val[] {
+  const kept = keptRefsOf(sql);
+  const { moved } = kept;
+  let { refs } = kept;
+  if (refs === undefined)
+    refs = new Map(
+      sql
+        .exec<RefRow>(PUSHED_REFS + " ORDER BY name")
+        .toArray()
+        .map((r) => [r.name, r]),
+    );
+  else if (moved.size > 0) {
+    for (const name of moved.keys()) {
+      const row = sql
+        .exec<RefRow>(PUSHED_REFS + " AND name = ?", name)
+        .toArray()[0];
+      if (row === undefined) refs.delete(name);
+      else refs.set(name, row);
+    }
+    refs = new Map([...refs].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+  kept.refs = refs.size <= KEPT_REFS_MAX ? refs : undefined;
+  for (const [name, ended] of moved) if (ended) moved.delete(name);
+  return [...refs.values()];
+}
 
 function selectRef(sql: SqlStorage, name: string): Refs.Val | undefined {
   return sql
@@ -157,6 +188,91 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
       q.skip ?? 0,
     )
     .toArray();
+}
+
+/** How far back in the ref log selectRecent looks: the rows one picker's list may read. */
+const RECENT_MOVES = 1000;
+
+/**
+ * Every ref under `prefix`, those moved in the last RECENT_MOVES log rows first, latest first, then by
+ * name; undefined when there are more than `limit`. One seek of ref_log_ref for each.
+ */
+function selectFew(
+  sql: SqlStorage,
+  prefix: string,
+  names: "ASC" | "DESC",
+  limit: number,
+): Refs.Val[] | undefined {
+  const { n } = sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM refs WHERE name >= ?1 AND name < ?2 LIMIT ?3)",
+      prefix,
+      prefix + TOP,
+      limit + 1,
+    )
+    .one();
+  if (n > limit) return undefined;
+  return sql
+    .exec<RefRow & { at: number | null }>(
+      `SELECT r.name, r.oid, r.peeled,
+         (SELECT l.at FROM ref_log l WHERE l.ref = r.name AND l.seq > (SELECT max(seq) FROM ref_log) - ?1
+          ORDER BY l.seq DESC LIMIT 1) AS at
+       FROM refs r WHERE r.name >= ?2 AND r.name < ?3 ORDER BY r.name ${names}`,
+      RECENT_MOVES,
+      prefix,
+      prefix + TOP,
+    )
+    .toArray()
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    .map(({ name, oid, peeled }) => ({ name, oid, peeled }));
+}
+
+/**
+ * At most `limit` refs under `prefix` for a picker: `lead` (a full name) first, then those moved in
+ * the last RECENT_MOVES log rows, latest first, then the rest by name. Refs that all fit are each
+ * asked for their latest move, two rows a ref however often they're pushed to; with more than fit,
+ * the log's rows are read, however many refs there are. Refs one push moved together share a time and go by name, tags
+ * highest first, so an imported repository's newest versions lead.
+ */
+function selectRecent(
+  sql: SqlStorage,
+  prefix: string,
+  lead: string,
+  limit: number,
+): Refs.Val[] {
+  const names = prefix === "refs/tags/" ? "DESC" : "ASC";
+  const all = selectFew(sql, prefix, names, limit);
+  if (all !== undefined)
+    return [
+      ...all.filter((r) => r.name === lead),
+      ...all.filter((r) => r.name !== lead),
+    ];
+  const moved = sql
+    .exec<RefRow>(
+      `SELECT r.name, r.oid, r.peeled
+       FROM (SELECT ref, max(at) AS at FROM (SELECT ref, at FROM ref_log ORDER BY seq DESC LIMIT ?1)
+             WHERE ref >= ?2 AND ref < ?3 GROUP BY ref) m
+       CROSS JOIN refs r ON r.name = m.ref
+       ORDER BY m.at DESC, r.name ${names} LIMIT ?4`,
+      RECENT_MOVES,
+      prefix,
+      prefix + TOP,
+      limit,
+    )
+    .toArray();
+  const first = lead.startsWith(prefix) ? selectRef(sql, lead) : undefined;
+  const out = new Map<string, Refs.Val>();
+  if (first !== undefined) out.set(first.name, first);
+  for (const r of moved) if (out.size < limit) out.set(r.name, r);
+  if (out.size < limit)
+    for (const r of sql.exec<RefRow>(
+      `SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < ?2 ORDER BY name ${names} LIMIT ?3`,
+      prefix,
+      prefix + TOP,
+      limit,
+    ))
+      if (out.size < limit) out.set(r.name, r);
+  return [...out.values()];
 }
 
 /**
@@ -214,12 +330,12 @@ function selectTargets(sql: SqlStorage): Set<string> {
   );
 }
 
-/** The branches whose tip is `oid`, by name, at most `limit`: a seek of refs_target. */
+/** The branches whose tip is `oid`, by name, at most `limit`: a seek each of refs_peeled and refs_oid. */
 function branchesAt(sql: SqlStorage, oid: string, limit: number): string[] {
   return sql
     .exec<{ name: string }>(
-      "SELECT name FROM refs WHERE COALESCE(peeled, oid) = ? AND name >= 'refs/heads/' " +
-        "AND name < 'refs/heads0' ORDER BY name LIMIT ?",
+      "SELECT name FROM refs WHERE (peeled = ?1 OR (peeled IS NULL AND oid = ?1)) AND name >= 'refs/heads/' " +
+        "AND name < 'refs/heads0' ORDER BY name LIMIT ?2",
       oid,
       limit,
     )
@@ -286,7 +402,7 @@ function selectFacts(sql: SqlStorage): RefFactsRow {
 /**
  * Whether `oid` has been the tip of a branch or a tag here, so a writer limited to some paths may
  * start at it: what's in it was checked against whoever put it there. `why` not, in a sentence. Two
- * seeks (ref_log_new, refs_target).
+ * seeks (ref_log_new, and refs_peeled with refs_oid).
  */
 function wasTip(
   sql: SqlStorage,
@@ -295,7 +411,7 @@ function wasTip(
   const found = sql
     .exec(
       "SELECT 1 FROM ref_log WHERE new = ?1 AND (ref GLOB 'refs/heads/*' OR ref GLOB 'refs/tags/*') " +
-        "UNION ALL SELECT 1 FROM refs WHERE COALESCE(peeled, oid) = ?1 LIMIT 1",
+        "UNION ALL SELECT 1 FROM refs WHERE peeled = ?1 OR (peeled IS NULL AND oid = ?1) LIMIT 1",
       oid,
     )
     .toArray();
@@ -361,6 +477,7 @@ function applyRefCommands(
         c.new,
         c.peeled ?? null,
       );
+    noteMoved(sql, c.name);
     const { seq } = sql
       .exec<{ seq: number }>(
         "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced) " +
@@ -493,7 +610,7 @@ function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
 /**
  * Which of `oids` a cover asked for at log seq `seq`, whose heads were `heads`, holds: an oid some
  * ref was set to at or before `seq` and moved only forward from, through `seq`, to one of `heads`
- * (rev-eng: exact, not hopeful). Forward means no update of that ref in between replaced its tip
+ * (exact, not hopeful). Forward means no update of that ref in between replaced its tip
  * (`replaced`: a deletion, or an update the engine didn't check was a fast-forward), so the oid is
  * an ancestor of the ref's tip at `seq`, which the cover holds. A merge queue ref never counts: its
  * rewrites aren't marked replaced. A missing log only finds fewer. A cover's packs since bottom on
@@ -535,15 +652,15 @@ function selectLastReplaced(sql: SqlStorage, ref: string): number {
   );
 }
 
-/** Whether a ref points at `oid` now: any ref's target (refs_target), or `ref`'s own tag object. */
+/** Whether a ref points at `oid` now: any ref's target (refs_peeled, refs_oid), or `ref`'s own tag object. */
 function isTip(sql: SqlStorage, ref: string, oid: string): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM refs WHERE COALESCE(peeled, oid) = ? UNION ALL SELECT 1 FROM refs WHERE name = ? AND oid = ? LIMIT 1",
+        "SELECT 1 FROM refs WHERE peeled = ?1 OR (peeled IS NULL AND oid = ?1) " +
+          "UNION ALL SELECT 1 FROM refs WHERE name = ?2 AND oid = ?1 LIMIT 1",
         oid,
         ref,
-        oid,
       )
       .toArray().length > 0
   );
@@ -606,6 +723,25 @@ function selectPushAct(
     )
     .toArray()[0];
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
+}
+
+/** `ref`'s last move, as its log says: when, and by whom (null: no account). One seek of ref_log_ref; null: never logged. */
+function lastMove(
+  sql: SqlStorage,
+  ref: string,
+): {
+  readonly at: number;
+  readonly agentId: number | null;
+  readonly ownerId: number | null;
+} | null {
+  return (
+    sql
+      .exec<{ at: number; agentId: number | null; ownerId: number | null }>(
+        "SELECT at, agent_id AS agentId, agent_owner_id AS ownerId FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT 1",
+        ref,
+      )
+      .toArray()[0] ?? null
+  );
 }
 
 /** The act that last moved `ref`, as its log says; nobody's when no account did, or it never moved. */
@@ -786,11 +922,14 @@ function expireKept(
     .toArray()[0];
   const asked = mark?.asked ?? null;
   const cutoff = Math.max(now - RESTORE_WINDOW_MS, asked ?? 0);
-  const expired = sql.exec(
-    "DELETE FROM kept_tips WHERE seq IN (SELECT seq FROM kept_tips WHERE at <= ? ORDER BY at LIMIT ?)",
-    cutoff,
-    EXPIRE_PAGE,
-  ).rowsWritten;
+  // Counted by what it returns: rowsWritten has the rows its triggers write too (the roots log's).
+  const expired = sql
+    .exec(
+      "DELETE FROM kept_tips WHERE seq IN (SELECT seq FROM kept_tips WHERE at <= ? ORDER BY at LIMIT ?) RETURNING seq",
+      cutoff,
+      EXPIRE_PAGE,
+    )
+    .toArray().length;
   const oldest = sql
     .exec<{ at: number }>("SELECT at FROM kept_tips ORDER BY at LIMIT 1")
     .toArray()[0];
@@ -1132,6 +1271,8 @@ interface LastMove {
   readonly seq: number;
   readonly by: Repo.Actor | undefined;
   readonly act: Acts.Id;
+  /** Where it was before. */
+  readonly old: Repo.Oid;
 }
 
 /** `ref`'s last logged move, if it moved to `oid`; undefined when the log ends elsewhere or is empty. */
@@ -1143,13 +1284,14 @@ function selectLastMove(
   const row = sql
     .exec<{
       seq: number;
+      old: string;
       new: string;
       at: number;
       agentId: number | null;
       agentOwnerId: number | null;
       act: number;
     }>(
-      "SELECT seq, new, at, agent_id AS agentId, agent_owner_id AS agentOwnerId, act FROM ref_log " +
+      "SELECT seq, old, new, at, agent_id AS agentId, agent_owner_id AS agentOwnerId, act FROM ref_log " +
         "WHERE ref = ? ORDER BY seq DESC LIMIT 1",
       ref,
     )
@@ -1159,6 +1301,7 @@ function selectLastMove(
     at: row.at,
     seq: row.seq,
     act: row.act,
+    old: row.old,
     by:
       row.agentId === null
         ? undefined
@@ -1167,6 +1310,8 @@ function selectLastMove(
 }
 
 export {
+  selectForPush,
+  forgetKeptRefs as forget,
   selectHeldTips,
   selectLastMove,
   selectPusherLogin,
@@ -1187,6 +1332,7 @@ export {
   hasBranches,
   selectRefs as selectMany,
   selectContaining,
+  selectRecent,
   selectNamed,
   branchesAt,
   selectTargets,
@@ -1208,6 +1354,7 @@ export {
   selectAcceptanceLog,
   lastLogSeq,
   lastMover,
+  lastMove,
   movedFromAt,
   selectKept,
   selectKeptMany,

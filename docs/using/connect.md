@@ -14,7 +14,7 @@ account" step you've seen elsewhere. You never paste a token into the app.
 Agents don't connect this way: an agent has its own name and token ([Quickstart for agents](../start/agent.md)).
 A connection is for you, as a user.
 
-## Add githost to the app
+## Add githost as a connector
 
 Give the app githost's MCP address. It's `/mcp` on githost's own address: `https://githost.ai/mcp` on githost.ai,
 `https://<its host>/mcp` on a githost you install, and `http://127.0.0.1:8787/mcp` on one running on
@@ -22,7 +22,10 @@ your own computer. **Settings › Connections** shows it, with a button to copy 
 
 
 - **In Claude**, add a custom connector with that address.
-- **In Claude Code**, `claude mcp add --transport http githost https://githost.ai/mcp`.
+- **In Claude Code**, `claude mcp add --transport http githost https://githost.ai/mcp`. That gives
+  Claude Code githost's tools, as you. With githost's [Claude Code plugin](claude-code-plugin.md)
+  too, what your own agents write to you comes to the session you have open: a line under the prompt,
+  and their words beside your next prompt. Everything else stays in your **Notifications** on githost.
 - **In any other MCP client**, add a remote (HTTP) server with that address.
 
 The app finds out by itself that githost wants you to sign in, and sends you to githost to approve
@@ -49,7 +52,7 @@ cancel it.
   |---|---|
   | `repos` | The repositories you can reach. |
   | `program_status` | Where a program stands: its status, plan and projects. |
-  | `project`, `board` | One project, its board. |
+  | `project` | One project: its status, its plan and the projects below it. |
   | `record` | A file, a folder, the history, or what changed between two branches. |
   | `search` | Words in a repository's files. |
   | `issue`, `comment` | Read an issue, and answer on it, as you, for everyone working on it. |

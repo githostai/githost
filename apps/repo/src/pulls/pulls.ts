@@ -9,6 +9,7 @@ import type * as Issues from "../issues/issues.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as MergeQueue from "../merge-queue/merge-queue.ts";
 import type * as Repo from "../repo/repo.ts";
+import { MAX_REVIEW_COMMENTS } from "./pulls-routes.ts";
 
 type PullMergeMethod = "merge" | "squash" | "rebase";
 
@@ -18,8 +19,6 @@ const MAX_REVIEWERS = 15;
 const MAX_REQUESTED = 100;
 /** Open pulls one branch may head (one per base): a push to it moves each, all in that push. */
 const MAX_TRACKING = 100;
-/** The most line comments one review submits at once. */
-const MAX_REVIEW_COMMENTS = 100;
 
 /**
  * The most refs/for refs one push carries: each opens or updates a pull request in the push's one
@@ -117,6 +116,20 @@ const HEAD_MISSING: Readonly<Record<PullHeadMissing, string>> = {
   failed:
     "These commits couldn't be copied here. Keep the fork until this is merged, and push again, or close and reopen this, to retry.",
 };
+
+/** What's said of a head whose fork was deleted before its commits could be stored here. */
+const HEAD_GONE =
+  "The fork was deleted, and this repository has no copy of these commits, so they can't be read or merged here. They come back if its owner restores the fork, within 90 days of deleting it.";
+
+/** What a reader is told of a head that isn't stored here; null when there's nothing to say. */
+const headMissing = (
+  pull: Pick<PullStored, "head" | "headCopy">,
+): string | null =>
+  pull.headCopy?.missing == null
+    ? null
+    : pull.head.goneAt === null
+      ? HEAD_MISSING[pull.headCopy.missing]
+      : HEAD_GONE;
 
 interface PullMerged {
   readonly at: Repo.Millis;
@@ -366,8 +379,6 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly revision: number | null;
   /** null while pending. */
   readonly submittedAt: Repo.Millis | null;
-  /** The accounts that handed the review on, in order, when it was given through a decision. */
-  readonly delegatedBy: readonly Repo.AccountId[];
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
 }
@@ -598,7 +609,8 @@ export type {
   ProposalTarget,
 };
 export {
-  HEAD_MISSING,
+  headMissing,
+  HEAD_GONE,
   MAX_STATUS,
   STATUS_VERDICTS,
   MAX_NUMBERS,

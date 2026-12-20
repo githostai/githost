@@ -4,88 +4,19 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
-import cancelWhy0001 from "../../migrations/cancel-why/0001-cancel-why.sql";
-import migration0001 from "../../migrations/ci/0001-checks.sql";
-import migration0002 from "../../migrations/ci/0002-runs.sql";
-import migration0003 from "../../migrations/ci/0003-dispatches.sql";
-import migration0004 from "../../migrations/ci/0004-registrations.sql";
-import migration0005 from "../../migrations/ci/0005-job-perms.sql";
-import migration0006 from "../../migrations/ci/0006-reruns.sql";
-import migration0007 from "../../migrations/ci/0007-logs.sql";
-import migration0008 from "../../migrations/ci/0008-run-counts.sql";
-import migration0009 from "../../migrations/ci/0009-logs-zip.sql";
-import migration0010 from "../../migrations/ci/0010-dispatch-attempts.sql";
-import migration0011 from "../../migrations/ci/0011-log-retention.sql";
-import migration0012 from "../../migrations/ci/0012-annotations.sql";
-import migration0013 from "../../migrations/ci/0013-log-parts.sql";
-import migration0014 from "../../migrations/ci/0014-concurrency.sql";
-import migration0015 from "../../migrations/ci/0015-secrets.sql";
-import migration0016 from "../../migrations/ci/0016-caches.sql";
-import migration0017 from "../../migrations/ci/0017-artifacts.sql";
-import migration0018 from "../../migrations/ci/0018-placeholders.sql";
-import migration0019 from "../../migrations/ci/0019-dispatch-watch.sql";
-import migration0020 from "../../migrations/ci/0020-group-dispatches.sql";
-import migration0021 from "../../migrations/ci/0021-dispatch-commit.sql";
-import migration0022 from "../../migrations/ci/0022-job-rates.sql";
-import migration0023 from "../../migrations/ci/0023-default-events.sql";
-import migration0024 from "../../migrations/ci/0024-workflow-asks.sql";
-import migration0025 from "../../migrations/ci/0025-annotations-gone.sql";
-import migration0026 from "../../migrations/ci/0026-jobs-apart.sql";
-import migration0027 from "../../migrations/ci/0027-pull-target.sql";
-import migration0028 from "../../migrations/ci/0028-carried-logs.sql";
-import migration0029 from "../../migrations/ci/0029-job-size.sql";
-import jobCause0001 from "../../migrations/job-cause/0001-job-cause.sql";
-import reporterLogin0001 from "../../migrations/reporter-login/0001-reporter-login.sql";
+import { countItems } from "@githost/lib/row-meter-part";
+import migration0029 from "../../migrations/ci/0029-tables.sql";
+import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
+import migration0031 from "../../migrations/ci/0031-org-variables.sql";
 import type * as Merge from "../merge/merge.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
 
 const ciMigrations: readonly Migration[] = [
-  { aspect: "ci", version: 1, name: "checks", sql: migration0001 },
-  { aspect: "ci", version: 2, name: "runs", sql: migration0002 },
-  { aspect: "ci", version: 3, name: "dispatches", sql: migration0003 },
-  { aspect: "ci", version: 4, name: "registrations", sql: migration0004 },
-  { aspect: "ci", version: 5, name: "job-perms", sql: migration0005 },
-  { aspect: "ci", version: 6, name: "reruns", sql: migration0006 },
-  { aspect: "ci", version: 7, name: "logs", sql: migration0007 },
-  { aspect: "ci", version: 8, name: "run-counts", sql: migration0008 },
-  { aspect: "ci", version: 9, name: "logs-zip", sql: migration0009 },
-  {
-    aspect: "ci",
-    version: 10,
-    name: "dispatch-attempts",
-    sql: migration0010,
-  },
-  { aspect: "ci", version: 11, name: "log-retention", sql: migration0011 },
-  { aspect: "ci", version: 12, name: "annotations", sql: migration0012 },
-  { aspect: "ci", version: 13, name: "log-parts", sql: migration0013 },
-  { aspect: "ci", version: 14, name: "concurrency", sql: migration0014 },
-  { aspect: "ci", version: 15, name: "secrets", sql: migration0015 },
-  { aspect: "ci", version: 16, name: "caches", sql: migration0016 },
-  { aspect: "ci", version: 17, name: "artifacts", sql: migration0017 },
-  { aspect: "ci", version: 18, name: "placeholders", sql: migration0018 },
-  { aspect: "ci", version: 19, name: "dispatch-watch", sql: migration0019 },
-  { aspect: "ci", version: 20, name: "group-dispatches", sql: migration0020 },
-  { aspect: "ci", version: 21, name: "dispatch-commit", sql: migration0021 },
-  { aspect: "ci", version: 22, name: "job-rates", sql: migration0022 },
-  { aspect: "ci", version: 23, name: "default-events", sql: migration0023 },
-  { aspect: "ci", version: 24, name: "workflow-asks", sql: migration0024 },
-  { aspect: "ci", version: 25, name: "annotations-gone", sql: migration0025 },
-  { aspect: "ci", version: 26, name: "jobs-apart", sql: migration0026 },
-  { aspect: "ci", version: 27, name: "pull-target", sql: migration0027 },
-  { aspect: "ci", version: 28, name: "carried-logs", sql: migration0028 },
-  { aspect: "ci", version: 29, name: "job-size", sql: migration0029 },
-  // Columns of the tables above: each an aspect of its own, after the table it adds to.
-  { aspect: "cancel-why", version: 1, name: "cancel-why", sql: cancelWhy0001 },
-  {
-    aspect: "reporter-login",
-    version: 1,
-    name: "reporter-login",
-    sql: reporterLogin0001,
-  },
-  { aspect: "job-cause", version: 1, name: "job-cause", sql: jobCause0001 },
+  { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
+  { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
+  { aspect: "ci", version: 31, name: "org-variables", sql: migration0031 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -102,8 +33,12 @@ const PASSING: readonly (Ci.Conclusion | null)[] = [
   "skipped",
 ];
 
+/**
+ * A run waiting for approval (a fork's: its stand-in check, completed and action_required) hasn't
+ * run, so it's pending, never failing: nothing failed for anyone to look for.
+ */
 function checkRank(status: Ci.Status, conclusion: Ci.Conclusion | null): Rank {
-  if (status !== "completed") return 1;
+  if (status !== "completed" || conclusion === "action_required") return 1;
   return PASSING.includes(conclusion) ? 2 : 0;
 }
 
@@ -180,9 +115,11 @@ const CHECK_COLUMNS =
  * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and while
  * it's queued its plan, for what it waits for.
  */
+const CHECK_PLAN_JOIN =
+  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
 const CHECK_RUN_JOIN =
   " LEFT JOIN ci_runs r ON r.run_id = c.run_id LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
-  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
+  CHECK_PLAN_JOIN;
 
 const strings = (json: string | null): string[] => {
   const v: unknown = json === null ? [] : JSON.parse(json);
@@ -445,14 +382,14 @@ function keepStatusLatest(
     "INSERT INTO ci_status_latest (oid, context, status_id, rank) VALUES (?, ?, ?, ?) " +
       "ON CONFLICT (oid, context) DO UPDATE SET status_id = excluded.status_id, rank = excluded.rank " +
       "WHERE excluded.status_id >= ci_status_latest.status_id",
-    ProvenanceSql.codeOf(sql, oid),
+    oid,
     context,
     statusId,
     rank,
   );
 }
 
-/** Keep `(head, name)`'s newest check run and its rank, filed at the code commit `head` stands for. */
+/** Keep `(head, name)`'s newest check run and its rank. */
 function keepCheckLatest(
   sql: SqlStorage,
   head: string,
@@ -464,7 +401,7 @@ function keepCheckLatest(
     "INSERT INTO ci_check_latest (head_oid, name, check_id, rank) VALUES (?, ?, ?, ?) " +
       "ON CONFLICT (head_oid, name) DO UPDATE SET check_id = excluded.check_id, rank = excluded.rank " +
       "WHERE excluded.check_id >= ci_check_latest.check_id",
-    ProvenanceSql.codeOf(sql, head),
+    head,
     name,
     checkId,
     rank,
@@ -548,8 +485,9 @@ function insertCheck(
     checkId,
     checkRank(c.status, c.conclusion),
   );
+  // A run's jobs are made together: the suite is written for the first of them, if at all.
   sql.exec(
-    "UPDATE ci_suites SET updated_at = ? WHERE suite_id = ?",
+    "UPDATE ci_suites SET updated_at = ?1 WHERE suite_id = ?2 AND updated_at != ?1",
     now,
     suiteId,
   );
@@ -570,7 +508,7 @@ function withdrawLatest(
 ): void {
   sql.exec(
     "DELETE FROM ci_check_latest WHERE head_oid = ? AND name = ? AND check_id = ?",
-    ProvenanceSql.codeOf(sql, check.headOid),
+    check.headOid,
     check.name,
     check.checkId,
   );
@@ -619,7 +557,7 @@ function renameJob(
   if (to.name === job.name) return;
   sql.exec(
     "DELETE FROM ci_check_latest WHERE head_oid = ? AND name = ? AND check_id = ?",
-    ProvenanceSql.codeOf(sql, job.headOid),
+    job.headOid,
     job.name,
     job.checkId,
   );
@@ -727,7 +665,7 @@ function updateCheck(
   sql.exec(
     "UPDATE ci_check_latest SET rank = ? WHERE head_oid = ? AND name = ? AND check_id = ?",
     checkRank(u.status, u.conclusion),
-    ProvenanceSql.codeOf(sql, before.headOid),
+    before.headOid,
     before.name,
     before.checkId,
   );
@@ -753,7 +691,7 @@ function selectChecksAt(
         " FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id" +
         CHECK_RUN_JOIN +
         " WHERE l.head_oid = ? AND l.name > ? ORDER BY l.name LIMIT ? OFFSET ?",
-      ProvenanceSql.codeOf(sql, head),
+      head,
       after,
       limit,
       skip,
@@ -776,7 +714,7 @@ function selectCheckNamed(
         " FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id" +
         CHECK_RUN_JOIN +
         " WHERE l.head_oid = ? AND l.name = ?",
-      ProvenanceSql.codeOf(sql, head),
+      head,
       name,
     )
     .toArray()[0];
@@ -798,7 +736,7 @@ function countChecksAt(sql: SqlStorage, head: Repo.Oid): number {
   return sql
     .exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM (SELECT 1 FROM ci_check_latest WHERE head_oid = ? LIMIT ?)",
-      ProvenanceSql.codeOf(sql, head),
+      head,
       MAX_COUNTED_CHECKS,
     )
     .one().n;
@@ -826,7 +764,7 @@ function selectChecksByState(
         CHECK_RUN_JOIN +
         " WHERE l.head_oid = ?1 AND (l.rank > ?2 OR (l.rank = ?2 AND l.name > ?3)) " +
         "ORDER BY l.rank, l.name LIMIT ?4",
-      ProvenanceSql.codeOf(sql, head),
+      head,
       rank,
       name,
       limit,
@@ -853,7 +791,7 @@ function commitStates(
             "SELECT rank, COUNT(*) AS n FROM ci_check_latest WHERE head_oid = ?1 GROUP BY rank " +
             "UNION ALL SELECT rank, COUNT(*) AS n FROM ci_status_latest WHERE oid = ?1 GROUP BY rank" +
             ") GROUP BY rank",
-          ProvenanceSql.codeOf(sql, oid),
+          oid,
         )
         .toArray()
         .map((r) => [r.rank, r.n] as const),
@@ -866,7 +804,7 @@ function commitStates(
             .exec<{ n: number }>(
               "SELECT COUNT(*) AS n FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id " +
                 "WHERE l.head_oid = ?1 AND l.rank = 0 AND c.conclusion = 'cancelled'",
-              ProvenanceSql.codeOf(sql, oid),
+              oid,
             )
             .one().n;
     const pending = byRank.get(1) ?? 0;
@@ -965,7 +903,7 @@ function selectStatusesAt(
         STATUS_COLUMNS +
         " FROM ci_status_latest l JOIN ci_statuses s ON s.status_id = l.status_id" +
         " WHERE l.oid = ? AND l.context > ? ORDER BY l.context LIMIT ?",
-      ProvenanceSql.codeOf(sql, oid),
+      oid,
       after,
       limit,
     )
@@ -1010,7 +948,7 @@ function selectStatusHistory(
       before,
       limit,
       skip,
-      ProvenanceSql.codeOf(sql, oid),
+      oid,
     )
     .toArray()
     .map((r) => fromStatusRow(repoId, r));
@@ -1026,14 +964,13 @@ function combinedStatus(
   repoId: number,
   oid: Repo.Oid,
 ): Ci.CombinedStatus {
-  const code = ProvenanceSql.codeOf(sql, oid);
   const rows = sql
     .exec<StatusRow>(
       "SELECT " +
         STATUS_COLUMNS +
         " FROM ci_status_latest l JOIN ci_statuses s ON s.status_id = l.status_id" +
         " WHERE l.oid = ? ORDER BY l.rank, l.context LIMIT ?",
-      code,
+      oid,
       MAX_COMBINED,
     )
     .toArray();
@@ -1041,7 +978,7 @@ function combinedStatus(
   const { worst, total } = sql
     .exec<{ worst: number | null; total: number }>(
       "SELECT MIN(rank) AS worst, count(*) AS total FROM ci_status_latest WHERE oid = ?",
-      code,
+      oid,
     )
     .one();
   const state: Ci.StatusState =
@@ -1080,13 +1017,12 @@ function selectRollup(
   cursor: RollupCursor | null,
   limit: number,
 ): Ci.Rollup {
-  const code = ProvenanceSql.codeOf(sql, oid);
   const checkCounts = sql
     .exec<{ status: Ci.Status; conclusion: Ci.Conclusion | null; n: number }>(
       "SELECT c.status AS status, c.conclusion AS conclusion, COUNT(*) AS n FROM ci_check_latest l " +
         "JOIN ci_checks c ON c.check_id = l.check_id WHERE l.head_oid = ? " +
         "GROUP BY c.status, c.conclusion ORDER BY c.status, c.conclusion",
-      code,
+      oid,
     )
     .toArray()
     .map((r): Ci.CheckCount => ({
@@ -1099,7 +1035,7 @@ function selectRollup(
       "SELECT s.state AS state, COUNT(*) AS n FROM ci_status_latest l " +
         "JOIN ci_statuses s ON s.status_id = l.status_id WHERE l.oid = ? " +
         "GROUP BY s.state ORDER BY s.state",
-      code,
+      oid,
     )
     .toArray()
     .map((r): Ci.StatusCount => ({ state: r.state, count: r.n }));
@@ -1149,26 +1085,22 @@ function selectRollup(
  * A context the rule wants githost's runner to produce: only a workflow job's check run of that
  * name counts, at its run's current attempt (the witnessed kind the runner made). A status or a
  * check run posted through the API doesn't: with only such a report, the context is "reported".
- * Two indexed reads.
+ * A deleted run's jobs count as they ended, so deleting a failed run doesn't let an older pass
+ * stand. Two indexed reads.
  */
 function runnerState(
   sql: SqlStorage,
-  /** The commit `at` stands for: where its checks are filed. */
   head: Repo.Oid,
-  /** The commit asked about: its own jobs count, whatever was posted under their name since. */
-  at: Repo.Oid,
   context: string,
 ): Merge.CheckState["state"] {
   const job = sql
     .exec<{ status: Ci.Status; conclusion: Ci.Conclusion | null }>(
-      "SELECT c.status, c.conclusion FROM ci_checks c JOIN ci_runs r " +
-        "ON r.run_id = c.run_id AND r.attempt = c.attempt " +
-        "WHERE (c.head_oid IN (?1, ?3) OR c.check_id = (SELECT check_id FROM ci_check_latest WHERE head_oid = ?1 AND name = ?2)) " +
-        "AND c.name = ?2 AND c.kind = 'job' " +
+      "SELECT c.status, c.conclusion FROM ci_checks c LEFT JOIN ci_runs r ON r.run_id = c.run_id " +
+        "WHERE c.head_oid = ? AND c.name = ? AND c.kind = 'job' " +
+        "AND (r.run_id IS NULL OR r.attempt = c.attempt) " +
         "ORDER BY c.check_id DESC LIMIT 1",
       head,
       context,
-      at,
     )
     .toArray()[0];
   if (job !== undefined)
@@ -1241,7 +1173,7 @@ function failingReports(
         "WHERE l.head_oid = ?1 AND l.name = ?2 AND l.rank = 0 " +
         "UNION ALL SELECT NULL AS checkId, NULL AS runId, s.target_url AS url FROM ci_status_latest l JOIN ci_statuses s ON s.status_id = l.status_id " +
         "WHERE l.oid = ?1 AND l.context = ?2 AND l.rank = 0",
-      ProvenanceSql.codeOf(sql, head),
+      head,
       context,
     )
     .toArray();
@@ -1286,7 +1218,7 @@ function jobsStarted(
         "WHERE c.head_oid = ?1 AND c.kind = 'job' AND c.name IN (SELECT value FROM json_each(?2))) " +
         "SELECT MAX(phase IN ('place', 'group')) AS waiting, MAX(placed_at) AS placedAt FROM ci_job_plans " +
         "WHERE job_id IN (SELECT job_id FROM asked) OR run_id IN (SELECT run_id FROM asked WHERE phase = 'waiting')",
-      ProvenanceSql.codeOf(sql, head),
+      head,
       JSON.stringify(contexts),
     )
     .one();
@@ -1306,11 +1238,30 @@ function headsOf(sql: SqlStorage, ids: readonly number[]): Repo.Oid[] {
 }
 
 /**
+ * Whether a dispatch at `head` has registered some of its workflows and not the rest. Looked up by the
+ * commit, so it reads that commit's few dispatches however many wait.
+ */
+function partlyRegistered(sql: SqlStorage, head: Repo.Oid): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_dispatches d INDEXED BY ci_dispatches_sha WHERE json_extract(d.body, '$.sha') = ? " +
+          "AND d.state = 'pending' " +
+          "AND EXISTS (SELECT 1 FROM ci_registrations g WHERE g.dispatch_id = d.dispatch_id) LIMIT 1",
+        head,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
  * The states the merge gate reads at `head`: each of `required` (as main's gate read it: passing
  * when its check run or its status passes, else pending while either runs or neither reported,
  * else failing; a context in `runner` reads runnerState), then up to MAX_FAILING other failing
  * contexts. One primary-key probe per required context (two for the runner's) and two index
- * walks: bounded by the rule's contexts, never by how many reported.
+ * walks: bounded by the rule's contexts, never by how many reported. While some of the commit's
+ * workflows are registered and others not yet (a dispatch in several steps), every required one is
+ * pending: a job still to be registered may have the name of one that's passed.
  */
 function checkStates(
   sql: SqlStorage,
@@ -1318,21 +1269,25 @@ function checkStates(
   required: readonly string[],
   runner: readonly string[],
 ): Merge.CheckState[] {
-  const code = ProvenanceSql.codeOf(sql, head);
   const out: Merge.CheckState[] = [];
   const seen = new Set<string>();
   const byRunner = new Set(runner);
+  const partly = required.length > 0 && partlyRegistered(sql, head);
   for (const context of required) {
     if (seen.has(context)) continue;
     seen.add(context);
+    if (partly) {
+      out.push({ context, state: "pending" });
+      continue;
+    }
     if (byRunner.has(context)) {
-      const state = runnerState(sql, code, head, context);
+      const state = runnerState(sql, head, context);
       out.push(
         state === "reported"
           ? {
               context,
               state,
-              reportedBy: reportOf(sql, code, context)?.by ?? null,
+              reportedBy: reportOf(sql, head, context)?.by ?? null,
             }
           : { context, state },
       );
@@ -1342,7 +1297,7 @@ function checkStates(
       .exec<{ rank: number }>(
         "SELECT rank FROM ci_check_latest WHERE head_oid = ?1 AND name = ?2 " +
           "UNION ALL SELECT rank FROM ci_status_latest WHERE oid = ?1 AND context = ?2",
-        code,
+        head,
         context,
       )
       .toArray()
@@ -1360,7 +1315,7 @@ function checkStates(
         "UNION SELECT context FROM ci_status_latest s WHERE oid = ?1 AND rank = 0 " +
         "AND NOT EXISTS (SELECT 1 FROM ci_check_latest c WHERE c.head_oid = ?1 AND c.name = s.context AND c.rank > 0) " +
         "ORDER BY context LIMIT ?2",
-      code,
+      head,
       MAX_FAILING + required.length,
     )
     .toArray();
@@ -1512,7 +1467,6 @@ function selectCommitAnnotations(
   oid: Repo.Oid,
   path: string | undefined,
 ): Ci.CommitAnnotations {
-  const code = ProvenanceSql.codeOf(sql, oid);
   const kept = Date.now() - retentionMs(sql);
   const rows = sql
     .exec<CommitAnnotationRow>(
@@ -1525,19 +1479,22 @@ function selectCommitAnnotations(
         ANNOTATIONS_KEPT +
         (path === undefined ? "" : " AND a.path = ?") +
         " ORDER BY l.name, a.annotation_id LIMIT ?",
-      ...(path === undefined ? [code, kept] : [code, kept, path]),
+      ...(path === undefined ? [oid, kept] : [oid, kept, path]),
       MAX_FOR_SHA,
     )
     .toArray();
-  const { total, dropped } = sql
-    .exec<{ total: number; dropped: number }>(
-      "SELECT COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
+  const { total, dropped, checks } = sql
+    .exec<{ total: number; dropped: number; checks: number }>(
+      "SELECT COUNT(*) AS checks, COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
         "FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id WHERE l.head_oid = ? AND " +
         ANNOTATIONS_KEPT,
-      code,
+      oid,
       kept,
     )
     .one();
+  // One file's are found among all the commit has: no index leads by path, which every annotation
+  // written would pay for.
+  countItems((path === undefined ? rows.length : total) + checks);
   const items = rows
     .map(
       ({ checkName, kind, runId, conclusion, ...a }): Ci.CommitAnnotation => ({
@@ -1673,9 +1630,8 @@ function selectCommitSuites(
   return sql
     .exec<SuiteRow>(
       SUITE_SELECT +
-        "WHERE s.head_oid IN (?, ?) GROUP BY s.suite_id ORDER BY s.suite_id LIMIT ?",
+        "WHERE s.head_oid = ? GROUP BY s.suite_id ORDER BY s.suite_id LIMIT ?",
       oid,
-      ProvenanceSql.codeOf(sql, oid),
       MAX_COMMIT_SUITES,
     )
     .toArray()
@@ -1708,9 +1664,7 @@ function selectSuiteChecks(
         CHECK_RUN_JOIN +
         " WHERE c.suite_id = ? AND c.check_id > ?" +
         (latest
-          ? " AND EXISTS (SELECT 1 FROM ci_check_latest l WHERE l.head_oid = " +
-            ProvenanceSql.codeSql("c.head_oid") +
-            " AND l.name = c.name AND l.check_id = c.check_id)"
+          ? " AND EXISTS (SELECT 1 FROM ci_check_latest l WHERE l.head_oid = c.head_oid AND l.name = c.name AND l.check_id = c.check_id)"
           : "") +
         " ORDER BY c.check_id LIMIT ? OFFSET ?",
       suiteId,
@@ -1734,23 +1688,29 @@ function countSuiteChecks(sql: SqlStorage, suiteId: number): number {
 }
 
 /**
- * What counts at each commit, built again from the check runs and statuses a restore brought: an
- * export leaves ci_check_latest and ci_status_latest out as derived. Into empty tables.
+ * What counts at each commit (ci_check_latest), built again from the check runs a restore brought, a
+ * page past check `after` at a time: an export leaves it out as derived. Each keeps its newest, so
+ * the pages' order doesn't matter. How many it took, and the last id.
  */
-function rebuildLatest(sql: SqlStorage): void {
-  // MAX's row gives the other columns, which SQLite promises for a lone MAX.
-  for (const c of sql
+function keepChecksLatestFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): Page {
+  const page = sql
     .exec<{
+      checkId: number;
       head: string;
       name: string;
-      checkId: number;
       status: Ci.Status;
       conclusion: Ci.Conclusion | null;
     }>(
-      "SELECT head_oid AS head, name, MAX(check_id) AS checkId, status, conclusion FROM ci_checks GROUP BY head_oid, name",
+      "SELECT check_id AS checkId, head_oid AS head, name, status, conclusion FROM ci_checks WHERE check_id > ? ORDER BY check_id LIMIT ?",
+      after,
+      limit,
     )
-    // Read whole first: a cursor isn't written under.
-    .toArray())
+    .toArray();
+  for (const c of page)
     keepCheckLatest(
       sql,
       c.head,
@@ -1758,21 +1718,47 @@ function rebuildLatest(sql: SqlStorage): void {
       c.checkId,
       checkRank(c.status, c.conclusion),
     );
-  for (const s of sql
+  return { taken: page.length, last: page.at(-1)?.checkId };
+}
+
+/** ci_status_latest, as keepChecksLatestFrom: a page of the statuses past `after`. */
+function keepStatusesLatestFrom(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): Page {
+  const page = sql
     .exec<{
+      statusId: number;
       oid: string;
       context: string;
-      statusId: number;
       state: Ci.StatusState;
     }>(
-      "SELECT oid, context, MAX(status_id) AS statusId, state FROM ci_statuses GROUP BY oid, context",
+      "SELECT status_id AS statusId, oid, context, state FROM ci_statuses WHERE status_id > ? ORDER BY status_id LIMIT ?",
+      after,
+      limit,
     )
-    .toArray())
-    keepStatusLatest(sql, s.oid, s.context, s.statusId, statusRank(s.state));
+    .toArray();
+  for (const st of page)
+    keepStatusLatest(
+      sql,
+      st.oid,
+      st.context,
+      st.statusId,
+      statusRank(st.state),
+    );
+  return { taken: page.length, last: page.at(-1)?.statusId };
+}
+
+/** A page a restore's rebuild took: how many rows, and the last one's key, past which the next goes on. */
+interface Page {
+  readonly taken: number;
+  readonly last: number | undefined;
 }
 
 export {
-  rebuildLatest,
+  keepChecksLatestFrom,
+  keepStatusesLatestFrom,
   countSuiteChecks,
   failingLink,
   failingReports,
@@ -1793,6 +1779,7 @@ export {
   selectPullTargetAllowed,
   setPullTargetAllowed,
   CHECK_COLUMNS,
+  CHECK_PLAN_JOIN,
   CHECK_RUN_JOIN,
   fromCheckRow,
   ciMigrations as migrations,

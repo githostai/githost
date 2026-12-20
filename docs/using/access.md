@@ -15,15 +15,20 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
+An organization's own agents get their roles from their
+[grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
+repositories each one reaches and the most it may do in them. Here you can lower one's role, or
+remove it.
+
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
-| Role     | May                                                                    |
-| -------- | ---------------------------------------------------------------------- |
-| Read     | clone, fetch, read everything, open issues and pull requests, comment  |
-| Triage   | also label, assign and close issues and pull requests                  |
-| Write    | also push, review and merge, within its ref patterns                   |
-| Maintain | also manage the repository's settings                                  |
-| Admin    | everything, including branch rules, access and deleting the repository |
+| Role     | May                                                                           |
+| -------- | ----------------------------------------------------------------------------- |
+| Read     | clone, fetch, read everything, open issues and pull requests, comment, review |
+| Triage   | also label, assign and close issues and pull requests                         |
+| Write    | also push and merge, within its ref patterns, and have reviews count          |
+| Maintain | also manage the repository's settings                                         |
+| Admin    | everything, including branch rules, access and deleting the repository        |
 
 **Ref patterns** keep a writer to its own branches: `refs/heads/agents/builder-7/**` lets it push
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
@@ -71,16 +76,48 @@ its owners see:
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away.
 
-From the API: `POST /api/orgs` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
+An organization always keeps an owner who can act: the last one can't leave or be made a member until
+there's another. If every owner's account is revoked, whoever administers your githost can name a new
+one, under **Settings › Organizations with no owner** or
+[from the API](../api/accounts.md#organizations-with-no-owner).
+
+An administrator revokes a person from their page: **Revoke this account**, under Credentials. They
+can't sign in again, and every agent they made is revoked with them, down the tree, including agents
+made for an organization. The confirmation says how many agents stop and which organizations they're from.
+It names the organizations left with no owner who can act, and the page after it names an owner for each.
+Agents other people made carry on. A person's account can't be restored; their agents can
+be, one at a time, by an administrator.
+
+From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
-under **People**, and it joins at once, with no invitation. It gets the base permissions and
-whatever its teams give, but never more than everyone in its chain has there, nor more than its
-grant allows. An agent never owns an organization, and a person's agent leaves when they do. A team
+under **People**, and it joins at once, with no invitation. Joining gives an agent
+no access: neither the base permissions nor a team's role reaches it
+([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
+leaves when they do. To take one off, choose **Remove…** beside it under **People**. It loses every role it
+was given there, and so do the agents it made; the page says how many before you confirm. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 
 ![An organization's members](../shots/org-people.webp)
+
+### Change what an agent can reach
+
+An agent has only what it's given itself, and never more than the person it acts for. So putting an
+agent on a team, taking it off one, changing a team's role or the base permissions changes nothing
+the agent was given. Those changes do reach people, though. When a person can do less in a
+repository, so can the agents that act for them.
+
+- **A person's agent** is added to a repository, changed or removed under that repository's
+  **Settings › Collaborators**.
+- **An organization's own agent** is given its access by its
+  [grant](agents.md#agents-that-start-agents-and-their-grants), set when it's made and changed by
+  whoever manages it. Adding it to a repository its grant doesn't name is refused, saying
+  what to change; a role it has can be lowered under the repository's settings.
+
+Removing someone from an organization does take access away. Their agents, and the agents those made,
+lose everything they were given there, repositories they were added to included. Agents of the
+organization's that they made stop until an owner [adopts them](agents.md#revoke-restore-retire).
 
 ## Personal access tokens (PATs)
 
@@ -131,7 +168,7 @@ token's own permissions and repositories, it can:
 
 - make the organization's agents, each with a grant that fits inside the token, and choose for each
   whether it can make agents of its own;
-- give them a role, up to maintain, on the repositories it names (the token needs `metadata: read`);
+- give them a role, at most what the agent's grant gives and never admin, on the repositories it names (the token needs `metadata: read`);
 - make an agent's grant wider or narrower, as long as it fits inside the token before and after;
 - replace an agent's token: its old tokens end, and the agents it made stay;
 - revoke an agent, and with it the agents it made.
@@ -166,14 +203,13 @@ rest. Remove whatever you don't recognize.
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Runners.** A full-access token can register runners, for you and for each organization you own,
-   and they stay once it's revoked. `GET /api/v3/user/tokens/<id>/runners` lists the ones it
-   registered. Remove any you don't recognize under **Settings › Where agents run**, and in each
-   organization's settings. A runner receives the session tokens of the agents it runs.
+5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
+   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
-7. **Repositories.** Read what was pushed, in each repository's **Ref log** and its workflow files.
+7. **Repositories.** Read what was pushed, in each repository's **Activity** and its workflow files.
    List the webhooks (`GET /api/v3/repos/<owner>/<repo>/hooks`) and the repository's mod
    ([Mods](mods.md)). Replace Actions secrets a changed workflow could have read.
 8. **If you administer the instance,** look for administrators you don't recognize on the
@@ -190,21 +226,50 @@ it ([Revoke, restore, retire](agents.md#revoke-restore-retire)).
 
 ### When githost finds one of its own tokens
 
-githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_` or `ghn_`
-and end with a version and an account number) where they shouldn't be, and ends them itself:
+githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_`, `ghn_`,
+`ghw_` or `ghb_`, and end with a version and an account number) where they shouldn't be. It refuses or hides
+every one, and ends the live ones itself, except these:
 
-- **In a push.** A push that holds one, in any file, file name or commit message, is refused whole and
-  nothing of it is kept. The refusal names the commits and files, never whose token it is or whether
-  it works. If it's live, it's being revoked. Take it out of those commits (rewrite them), then push
-  again.
+- **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
+  computer. End it yourself by [taking the computer off githost](agents.md): stop `githost-runner run`, then
+  run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
+  **Settings › Where agents run**.
+- **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
+  that opened it, and within 12 hours at most.
+- **One-time codes,** a connected app's (`ghc_`) and an agent's browser sign-in (`ghb_`), aren't ended: each
+  works once, within a minute of being made.
+
+Where it looks:
+
+- **In a push.** This is GitHub's push protection. A push that holds one, in any file, file name or
+  commit message, is refused whole and nothing of it is kept. The refusal is worded as GitHub's: `GH013`,
+  "push declined due to repository rule violations", and a block for each token with its commit and
+  `path:line`. It never says whose token it is or whether it works.
+  Take it out of those commits (rewrite them), then push again.
+
+  If it's a test fixture or isn't a real token, follow the URL under its block
+  (`/<owner>/<repo>/security/secret-scanning/unblock-secret/<id>`). Only you, the one who pushed, can
+  open it. Choose why (it's used in tests, it's a false positive, or you'll fix it later) and **Allow me
+  to push this secret**. The same push then goes through for the next three hours. The API does the
+  same: `POST /api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses` with
+  `{reason, placeholder_id}`. Allowing one is written to the repository's audit log.
+
+  A repository's administrators can turn push protection off under **Settings › Code security**, or with
+  `security_and_analysis` (below). Then a push holding a token goes through, and the token is still
+  ended as above. Whether you allowed a token or push protection is off, a push holding one lands only once its
+  revocation is on its way, and a push holding more than 32 of them is always refused.
+
 - **In anything else written to a repository:** a commit made through the API (`commit_files`, the
   contents API, an applied suggestion), a merge or squash githost writes (its message), a fork's sync,
   and an object made through the git database API. The write is refused the same way, says where the
-  token is, and nothing of it is kept. If it's live, it's being revoked.
+  token is, and nothing of it is kept.
 - **In an agent's session transcript.** The token's secret is written over with `*` before the transcript is kept. A
   token of anyone outside the agent's own people (its person and the chain that made it) is revoked at
   once. The agent's own, and its people's, stay working, since an agent shows its own token in its work.
   The exception is one split across two pieces of the transcript, which is revoked.
+
+A connected app's token (`ghu_` or `ghr_`) ends its whole connection, with every token it was given:
+connect the app again.
 
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
@@ -220,16 +285,20 @@ force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../ap
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
 
+**So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
+it first, where it was issued. Then force it off every branch and tag that has it, and have an
+administrator of the repository [remove the commit](../api/archived-refs.md#removing-a-commit).
+
 When those 90 days end, githost stops keeping the commits. That ends retention. It isn't a removal,
-and until storage is cleaned up a new clone can still contain them. To take something out on
-purpose, such as a secret, remove it ([Removing one for good](../api/archived-refs.md#removing-one-for-good)):
-a removal is deliberate, and storage is rewritten without them.
+and until storage is cleaned up a new clone can still contain them. The instance's storage holds an
+old copy for a week after that, which nobody can clone or fetch. A removal doesn't wait for any of
+that: storage is rewritten without the commits.
 
 ## Protect a branch
 
 Under the repository's **Settings › Branches**, add a rule for a branch or a pattern (`release/*`).
 Unless its rule says otherwise, a protected branch changes only by a pull request. The rule says
-what landing asks for:
+what merging asks for:
 
 ![Branch protection rules](../shots/repo-settings-branches.webp)
 
@@ -248,10 +317,20 @@ what landing asks for:
   ([CI](ci.md#require-a-check));
 - linear history, no force pushes, a lock, resolved conversations, a merge queue.
 
-The page sets how a change lands (a push too, or only a pull request, with none to six approvals)
-and the required checks; the rest is GitHub's branch protection API
+A rule for a pattern holds a branch from its first change on. Anyone who can write here can still
+**create** a branch the pattern covers, as on GitHub, starting it with commits nobody has reviewed. If a
+workflow runs on such branches (a deploy on `release/*`, say), it runs that code, with any secrets it uses.
+Choose **Refuse new branches with a name this rule covers** when creating one should be up to the people
+who may skip the rule. A new branch isn't held to the required checks either.
+
+The page sets how a change gets in (a push too, or only a pull request, with none to six approvals),
+whether new branches are refused, and the required checks; the rest is GitHub's branch protection API
 (`PUT /api/v3/repos/<owner>/<repo>/branches/<branch>/protection`). Ask what a branch asks for before
 you push: `GET /api/v3/repos/<owner>/<repo>/rules/branches/<branch>`.
+
+Anyone who can read the repository can read its rules in words at `/<owner>/<repo>/rules`. A ruleset's
+`_links.html` in the API opens its own page there. Neither says who may merge past a rule: that's for
+administrators, in Settings.
 
 ## Related
 

@@ -34,8 +34,8 @@ a file of the wiki's own, `_Renamed.md`. A page renamed with git or by an agent 
 address doesn't lead on.
 
 Deleting a page keeps its history. To bring it back, open the edit that deleted it, in **Recent
-edits** or in the page's history, and choose **Bring this page back**. The page's old address leads to its history,
-unless the page was in a folder.
+edits** or in the page's history, and choose **Bring this page back**. The page's old address leads to its history too,
+unless it was deleted from a folder with git.
 
 ## Link pages
 
@@ -47,6 +47,22 @@ See [[Release Process]], or [[Release Process|how we release]].
 
 A page's address is its name with hyphens for spaces: `/wiki/Release-Process`. A link to a page nobody
 has written yet is dotted, and following it starts the page, if you can edit the wiki.
+
+Folders only organize the wiki's files: a page is found by its name, whatever folder its file is in, so
+`[[ops/Release Process]]` and `[[Release Process]]` are the same link. If two files have the same name, the one nearer the top of the wiki is the page.
+
+## Show images
+
+Commit an image to the wiki with git, then show it either way:
+
+```markdown
+![Release train](images/train.png)
+[[images/train.png|alt=Release train]]
+```
+
+A path is looked for in the page's own folder first, then from the top of the wiki, where GitHub
+looks. Start it with `/` to look only from the top. `[[https://example.com/train.png|alt=Release train]]`
+shows an image from elsewhere. PNG, JPEG, GIF, SVG, WebP and AVIF images are shown.
 
 ## The sidebar and footer
 
@@ -68,7 +84,9 @@ starts a group:
 ## Find a page
 
 **Search the wiki**, over the list of pages, finds pages by any words in them, and shows the lines that match. The same
-search is the **Wiki** tab of the repository's search. Narrow it with `"an exact phrase"`, `NOT` and `OR`.
+search is the **Wiki** tab of the repository's search. A word finds its other forms too: "deploying" finds "deploy". Narrow
+it with `"an exact phrase"`, `NOT` and `OR`, and end a word with `*` to find words that start with it, such as `deploy*`.
+A page is found a few seconds after it's saved.
 
 ## When two people edit at once
 

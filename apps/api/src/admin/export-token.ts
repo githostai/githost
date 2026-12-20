@@ -7,10 +7,11 @@
 // place it's taken: on the routes a backup reads, it asks auth again whether the token's person is a
 // site administrator now (checkSiteAdmin) and acts for them, so a demoted administrator's token reads
 // nothing more. Everywhere else it's refused outright, by construction rather than by each route's
-// own check (rev-auth): auth seals it for api alone, so mcp, git and the rest never take it, and api
+// own check: auth seals it for api alone, so mcp, git and the rest never take it, and api
 // refuses it where it opens the caller (exportTokenReader) on any route not a backup's. With
 // no repositories it reaches none anyway; this stops what any credential may do for its person
 // (messages, notifications, stars), which for a site administrator kept on a cron box matters.
+import type { ExportedByToken } from "@githost/auth/credential";
 import { recordTokenExport } from "@githost/auth/credential-client";
 import { checkSiteAdmin } from "@githost/auth/service-client";
 import type { Principal } from "@githost/lib/claims";
@@ -106,12 +107,13 @@ interface BackupHolder {
 /**
  * Record an export a backup token started, in its administrator's audit log through that token
  * (auth's POST /tokens/:tokenId/exported, on S(api, instance-export) acting for them): the
- * repository by id, or null for the accounts. 1 subrequest, on the two routes that start one.
+ * repository or the Project by id, or a null repository for the accounts. 1 subrequest, on the routes
+ * that start one.
  */
 async function recordBackupExport(
   env: Bindings,
   backup: { readonly adminId: number; readonly token: string },
-  repository: number | null,
+  what: ExportedByToken,
   req: { readonly rid: string; readonly now: number },
 ): Promise<void> {
   await recordTokenExport(
@@ -130,7 +132,7 @@ async function recordBackupExport(
     },
     { accountId: backup.adminId },
     backup.token,
-    repository,
+    what,
   );
 }
 

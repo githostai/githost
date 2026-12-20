@@ -332,6 +332,41 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
         type: "unauthenticated",
         message: "sign in",
       });
+    // A Dev Tunnels call's check, on api's claim: its token is the whole credential.
+    if (method === "POST" && url.pathname === "/codespace/tunnel") {
+      const token: unknown = Reflect.get(Object(body), "token");
+      if (id !== AGENT || token !== TUNNEL_PORTS) throw notFound();
+      return { agentId: AGENT, by: MONA };
+    }
+    if (url.pathname.startsWith("/codespace") && id === AGENT) {
+      if (viewer?.accountId !== MONA) throw notFound();
+      if (method === "GET" && url.pathname === "/codespace")
+        return url.searchParams.get("internal") === "1"
+          ? {
+              ...CODESPACE,
+              tunnel: {
+                connect: TUNNEL_CONNECT,
+                ports: TUNNEL_PORTS,
+                expiresAt: CODESPACE_NOW + 2 * 60_000,
+              },
+            }
+          : CODESPACE;
+      // Its start's answer: its goal since moved, by someone else, to a repository Mona can't read.
+      if (method === "POST" && url.pathname === "/codespace/start")
+        return {
+          ...CODESPACE,
+          machine: {
+            ...CODESPACE.machine,
+            repoId: SECRET,
+            state: "Starting",
+          },
+        };
+      if (method === "POST" && url.pathname === "/codespace/stop")
+        return {
+          ...CODESPACE,
+          machine: { ...CODESPACE.machine, state: "ShuttingDown" },
+        };
+    }
     if (method === "GET" && url.pathname === "/tree" && id === AGENT)
       return treeFor(viewer, near);
     if (method === "GET" && url.pathname === "/tree" && id === RETIRED_AGENT)
@@ -343,6 +378,90 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
     throw notFound();
   };
 }
+
+/** The tunnel tokens Mona's agent's Account mints for her (tunnel-token.ts's form, not signed here). */
+export const TUNNEL_CONNECT = "ght1.connect.sig";
+export const TUNNEL_PORTS = "ght1.ports.sig";
+
+/** When the codespace fixtures were read: a wake just before it says Starting. */
+export const CODESPACE_NOW = 1_800_000_000_000;
+
+/** Mona's agent's machine: up, woken for a visit while its agent sleeps. */
+const CODESPACE_MACHINE = {
+  size: "standard-2",
+  loginOf: null,
+  repoId: KIOSK,
+  state: "Available",
+  since: 1_700_000_150_000,
+  idleMinutes: 10,
+} as const;
+
+/** A listing row with nothing said: what a test spreads its own fields over. */
+const LISTED_ROW: Listing.Listed = {
+  accountId: 0,
+  login: "",
+  name: "",
+  createdAt: null,
+  path: "",
+  depth: 0,
+  creatorId: MONA,
+  headId: MONA,
+  created: 0,
+  revokedAt: null,
+  retiredAt: null,
+  run: { state: "none", since: null, session: null },
+  goal: null,
+  held: null,
+  stop: null,
+  incident: null,
+  spend: null,
+  choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
+  machine: null,
+  status: null,
+  changedAt: 0,
+  saidAt: 0,
+  readyForYou: false,
+  statusWithheld: false,
+  budgetSpentAt: null,
+  goalWithheld: false,
+  mayCall: false,
+  creatorLeft: false,
+};
+
+/**
+ * Mona's agents' machines, as her Tenant's listing pages them (sort=machine): her helper's, asleep on
+ * mona/kiosk, and another's on someone else's Claude login, which she may not open.
+ */
+function machinesListed(url: URL): Listing.Page {
+  const { loginOf: _, ...seen } = CODESPACE_MACHINE;
+  const row = (accountId: number, login: string, mayOpen: boolean) =>
+    ({
+      ...LISTED_ROW,
+      accountId,
+      login,
+      name: login === "helper" ? "Helper" : "",
+      createdAt: 1_700_000_000_000,
+      run: { state: "asleep", since: 1_700_000_100_000, session: "s1" },
+      machine: { ...seen, mayOpen },
+    }) satisfies Listing.Listed;
+  const repo = url.searchParams.get("repo");
+  const all = [row(AGENT, "helper", true), row(AGENT + 1, "kiosk-2", false)];
+  return {
+    agents: repo === null || Number(repo) === KIOSK ? all : [],
+    next: null,
+    total: null,
+  };
+}
+
+/** The same, as its own Account reads it. */
+export const CODESPACE = {
+  agentId: AGENT,
+  ownerId: MONA,
+  displayName: "Helper",
+  createdAt: 1_700_000_000_000,
+  session: { state: "asleep", since: 1_700_000_100_000, session: "s1" },
+  machine: CODESPACE_MACHINE,
+} as const;
 
 /** A page after `after` of `xs` by `id`, `limit` long, with the last id when there are more. */
 function idPage<T>(
@@ -413,8 +532,10 @@ const sources = new Map<number, Views.SourcesAnswer>([
       sources: [
         { sourceId: ACME, sig: "s", epoch: 1, role: "member" },
         { sourceId: ORG, sig: "s", epoch: 1, role: "owner" },
+        // A collaborator on one of its repositories, not its member: not listed.
+        { sourceId: ORG + 1, sig: "s", epoch: 1, role: null },
       ],
-      total: 2,
+      total: 3,
     },
   ],
 ]);
@@ -543,15 +664,20 @@ function tenantHandler(
       base: id === ORG ? "read" : null,
     } satisfies TenantAnswer;
   if (path === "GET /directory/repos") {
-    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name.
+    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name. Asked
+    // `created`, all of them by creation in the direction asked, as the Tenant would put them.
     const owner = url.searchParams.get("ownerId");
     const after = url.searchParams.get("cursor") ?? "";
     const limit = Number(url.searchParams.get("limit") ?? "30");
+    const byCreated = url.searchParams.get("sort") === "created";
+    const sign = url.searchParams.get("direction") === "asc" ? 1 : -1;
     const rest = (tenantRepos.get(id) ?? [])
       .filter((r) => owner === null || r.ownerId === Number(owner))
-      .filter((r) => r.name.toLowerCase() > after)
+      .filter((r) => byCreated || r.name.toLowerCase() > after)
       .toSorted((a, b) =>
-        a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+        byCreated
+          ? sign * (a.createdAt - b.createdAt)
+          : a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
       );
     const repos = rest.slice(0, limit);
     const last = repos.at(-1);
@@ -654,11 +780,11 @@ function tenantHandler(
         paths: null,
         limitedBy: { accountId: MONA, role: "write" },
       },
-      // Two helper made, with no role of their own: its role. The second retired at its home.
+      // Two helper made, each with a role of its own. The second has retired.
       ...[AGENT + 1, AGENT + 2].map((accountId): Reach.Person => ({
         accountId,
         role: "write",
-        sources: [{ kind: "maker", maker: AGENT, role: "write" }],
+        sources: [{ kind: "direct", role: "write" }],
         refs: null,
         paths: null,
         limitedBy: null,
@@ -677,6 +803,14 @@ function tenantHandler(
   }
   if (path === "GET /agents/listing" && options?.listing !== undefined)
     return options.listing(id, url);
+  if (
+    path === "GET /agents/listing" &&
+    url.searchParams.get("sort") === "machine" &&
+    id === MONA
+  ) {
+    if (viewer?.accountId !== MONA) throw notFound();
+    return machinesListed(url);
+  }
   if (path === "GET /views/sources")
     return (
       sources.get(id) ??
@@ -685,6 +819,11 @@ function tenantHandler(
   throw notFound();
 }
 
+/** mona/old: archived, so only an invitation or a key there still asks. */
+export const ARCHIVED = 4002;
+/** A repository whose owner couldn't be read just now: `readable` names it in `unread`. */
+export const UNASKED = 4003;
+
 /** What `readable` answers by id: SECRET is left out, as a repository the reader can't see. */
 const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
   [KIOSK, entry(KIOSK, "kiosk", MONA, "mona", "public")],
@@ -692,6 +831,7 @@ const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
   [DOCS, entry(DOCS, "docs", ORG, "octo-org", "private")],
   [BLANK, entry(BLANK, "blank", HUBBER, "hubber", "private")],
   [4001, entry(4001, "web", MONA, "mona", "public")],
+  [ARCHIVED, entry(ARCHIVED, "old", MONA, "mona", "public")],
 ]);
 
 /** Each merged search read's URL, in order: what a test's search asked. */
@@ -753,7 +893,34 @@ function readsHandler(
         ? []
         : [{ asked: repo.ownerLogin + "/" + repo.name, repo }];
     });
-    return { found } satisfies ReadableAnswer;
+    const names: unknown =
+      typeof body === "object" && body !== null && "names" in body
+        ? body.names
+        : [];
+    const named = (Array.isArray(names) ? names : []).flatMap((n: unknown) => {
+      const asked =
+        typeof n === "object" && n !== null && "owner" in n && "name" in n
+          ? String(n.owner) + "/" + String(n.name)
+          : "";
+      const repo = [...READABLE.values()].find(
+        (r) =>
+          (r.ownerLogin + "/" + r.name).toLowerCase() === asked.toLowerCase(),
+      );
+      return repo === undefined ? [] : [{ asked, repo }];
+    });
+    return {
+      asOf: 0,
+      unread: {
+        names: [],
+        ids: (Array.isArray(ids) ? ids : []).flatMap((id: unknown) =>
+          id === UNASKED ? [UNASKED] : [],
+        ),
+      },
+      found: [...found, ...named].map((f) => ({
+        ...f,
+        repo: { ...f.repo, archived: f.repo.repoId === ARCHIVED },
+      })),
+    } satisfies ReadableAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/search") {
     READS_ASKED.push(url);
@@ -770,9 +937,12 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);
+    // Pages by cursor as repo's reads do: `i<n>` resumes after the first n.
+    const from = Number(url.searchParams.get("cursor")?.slice(1) ?? "0");
+    const to = from + Number(url.searchParams.get("limit") ?? "30");
     return {
-      reviews: REVIEWS.slice(0, Number(url.searchParams.get("limit") ?? "30")),
-      cursor: null,
+      reviews: REVIEWS.slice(from, to),
+      cursor: to < REVIEWS.length ? "i" + String(to) : null,
       total: { count: REVIEWS.length, capped: false },
     };
   }
@@ -805,10 +975,10 @@ const repoViews = new Map<number, Repo.View>([
       permission: "write",
       empty: false,
       protectedRefs: ["main", "release/*"],
-      openPulls: 0,
+      openPulls: 2,
+      openIssues: 3,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -822,7 +992,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -837,7 +1006,6 @@ const repoViews = new Map<number, Repo.View>([
       openPulls: 0,
       inside: true,
       record: false,
-      issueFiles: false,
       usage: null,
     },
   ],
@@ -859,8 +1027,7 @@ export const WATCH_THREAD: Inbox.Thread = {
     visibility: "public",
   },
   subject: {
-    type: "File",
-    path: "src/a.ts",
+    type: "Commit",
     title: "src/a.ts",
     url: "/hubber/web/blob/main/src/a.ts",
   },
@@ -914,7 +1081,7 @@ const inboxThreads: readonly Inbox.Thread[] = [
   MESSAGE_THREAD,
 ];
 /** The id of the delivery the fake Inbox gives: every thread it has. */
-export const DELIVERY = "0123456789abcdef";
+export const DELIVERY = "0123456789ab";
 /** The next-page cursor the fake Inbox gives a full first page. */
 export const INBOX_NEXT = "1700000000000.1";
 
@@ -932,6 +1099,14 @@ const inboxMutes: readonly Inbox.Mute[] = [
   },
   { ...REPO_MUTE, key: String(GONE), repoId: GONE, label: "hubber/gone" },
 ];
+/** Thread 2 is muted. */
+const THREAD_MUTE: Inbox.Mute = {
+  ...REPO_MUTE,
+  kind: "thread",
+  key: "2",
+  label: "Muted",
+  createdAt: 0,
+};
 export const WATCH = OWNER_WATCH;
 const inboxWatches: readonly Inbox.Watch[] = [
   WATCH,
@@ -954,10 +1129,115 @@ function inboxPage<T>(xs: readonly T[], url: URL, next: string) {
   return { items, next: items.length === limit ? next : null };
 }
 
+/** One ask of Mona's Inbox's GET /ready, in `repoId`. */
+const readyAsk = (
+  kind: Inbox.AskKind,
+  repoId: number | null,
+  type: Inbox.SubjectType,
+  path: string,
+  title: string,
+  at: number,
+): Inbox.ReadyAsk => ({
+  kind,
+  key: kind + "|" + String(repoId) + "|" + path,
+  repo:
+    repoId === null ? null : { repoId, tenantId: MONA, visibility: "public" },
+  subject: {
+    type,
+    title,
+    url: repoId === null ? path : "/repos/" + String(repoId) + path,
+  },
+  reason: kind === "review" ? "review_requested" : kind,
+  at: Date.UTC(2026, 0, at),
+});
+
+/**
+ * Mona's GET /ready: her agent stopped; a review in mona/kiosk; one in a repository she no longer
+ * reads; a mention and an invitation in archived mona/old; a mention where the owner wasn't asked.
+ */
+export const READY: Inbox.ReadyAnswer = {
+  groups: [
+    {
+      kind: "failed",
+      repoId: null,
+      asks: [
+        readyAsk(
+          "failed",
+          null,
+          "AccountNotice",
+          "/mona/helper",
+          "helper stopped",
+          1,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "review",
+      repoId: KIOSK,
+      asks: [readyAsk("review", KIOSK, "PullRequest", "/pulls/4", "Fix it", 2)],
+      more: true,
+    },
+    {
+      kind: "review",
+      repoId: SECRET,
+      asks: [
+        readyAsk("review", SECRET, "PullRequest", "/pulls/1", "Hidden", 3),
+      ],
+      more: false,
+    },
+    {
+      kind: "invitation",
+      repoId: ARCHIVED,
+      asks: [
+        readyAsk(
+          "invitation",
+          ARCHIVED,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join",
+          4,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "mention",
+      repoId: ARCHIVED,
+      asks: [readyAsk("mention", ARCHIVED, "Issue", "/issues/2", "Old", 5)],
+      more: true,
+    },
+    {
+      kind: "invitation",
+      repoId: SECRET,
+      asks: [
+        readyAsk(
+          "invitation",
+          SECRET,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join the secret",
+          5,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "mention",
+      repoId: UNASKED,
+      asks: [readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6)],
+      more: false,
+    },
+  ],
+  more: true,
+};
+
 function inboxHandler(calls: InboxCall[]): Handler {
   return (object, method, url, body) => {
     calls.push({ object, method, path: url.pathname + url.search, body });
-    if (object !== "i" + String(MONA)) throw notFound();
+    // Mona's, and her agent's for the agents' channel.
+    if (object !== "i" + String(MONA) && object !== "i" + String(AGENT))
+      throw notFound();
     const p = url.pathname.split("/").slice(1).map(decodeURIComponent);
     const thread = (id: string | undefined): Inbox.Thread =>
       inboxThreads.find((t) => String(t.threadId) === id) ?? throwNotFound();
@@ -979,6 +1259,7 @@ function inboxHandler(calls: InboxCall[]): Handler {
         next: page.next,
       } satisfies Inbox.ThreadsAnswer;
     }
+    if (key === "GET /ready") return READY;
     if (key === "GET /threads" && p.length === 2) return thread(p[1]);
     if (key === "POST /threads" && p[1] === "read") return null;
     if (key === "POST /threads" && p.length === 3) {
@@ -995,6 +1276,12 @@ function inboxHandler(calls: InboxCall[]): Handler {
         },
       } satisfies Inbox.TakeAnswer;
     if (key === "POST /deliveries" && p[2] === "ack") return null;
+    if (key === "GET /mutes" && p.length === 3)
+      return (
+        [...inboxMutes, THREAD_MUTE].find(
+          (m) => m.kind === p[1] && m.key === p[2],
+        ) ?? throwNotFound()
+      );
     if (key === "GET /mutes") {
       const page = inboxPage(inboxMutes, url, "3");
       return { mutes: page.items, next: page.next } satisfies Inbox.MutesAnswer;
@@ -1029,6 +1316,11 @@ function inboxHandler(calls: InboxCall[]): Handler {
       } satisfies Inbox.Mute;
     }
     if (key === "DELETE /mutes") return null;
+    if (key === "GET /subscriptions")
+      return {
+        subscriptions: [{ repoId: WEB, at: MUTED_AT }],
+        next: null,
+      } satisfies Inbox.SubscriptionsAnswer;
     if (key === "GET /watches") {
       const page = inboxPage(inboxWatches, url, "w-2");
       return {
@@ -1159,6 +1451,7 @@ function ci(
       rules: [
         {
           pattern: "refs/heads/release/*",
+          number: 3,
           rule: {
             reviews: {
               count: 1,
@@ -1171,6 +1464,7 @@ function ci(
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [MONA],
@@ -1217,6 +1511,7 @@ function ci(
             linearHistory: false,
             forcePushes: false,
             deletions: false,
+            blockCreations: false,
             lock: false,
             conversationResolution: false,
             bypass: [],
@@ -1260,6 +1555,15 @@ function collabHandler(calls: CollabCall[]): Handler {
         old: null,
         blobs: {},
       };
+    // Watching the repository: the caller isn't until they ask, and mona is.
+    if (url.pathname === "/subscription")
+      return method === "PUT"
+        ? { subscribed: true, at: MUTED_AT }
+        : method === "GET"
+          ? { subscribed: false, at: null }
+          : null;
+    if (url.pathname === "/subscribers" && method === "GET")
+      return { subscribers: [{ accountId: MONA, at: MUTED_AT }], next: null };
     // The caller's watches: one, `agents`, on the default branch; `none` isn't one.
     if (url.pathname === "/watches" && method === "GET")
       return { watches: [REPO_WATCH] };
@@ -1540,7 +1844,13 @@ function collabHandler(calls: CollabCall[]): Handler {
         { status: 405, headers: { "Content-Type": "application/json" } },
       );
     if (method === "PUT" && /^\/pulls\/\d+\/merge$/.test(url.pathname))
-      return { ok: true, oid: "f".repeat(40), method: "rebase", merged: true };
+      return {
+        ok: true,
+        oid: "f".repeat(40),
+        method: "rebase",
+        merged: true,
+        bypass: null,
+      };
     if (method === "POST" && /^\/pulls\/\d+\/reviews$/.test(url.pathname))
       return {
         ...COLLAB_FIXTURES.theOwnerApproves.answer,

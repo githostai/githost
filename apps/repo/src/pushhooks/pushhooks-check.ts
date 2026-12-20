@@ -1,10 +1,13 @@
-// What comes back from the hooks leaf, checked: main's gateway pushhooks/check.ts, unchanged (program
-// project/hooks issues/stranger-safety-review.md). register.ts shares its isolate with the runtime (sandbox.ts),
+// What comes back from the hooks leaf, checked: main's gateway pushhooks/check.ts, unchanged.
+// register.ts shares its isolate with the runtime (sandbox.ts),
 // so it can patch any builtin the runtime uses (Array.prototype.map, String.prototype.slice, …)
 // and answer anything at all. The runtime's caps and shapes are a courtesy to honest code; the
 // repo holds them here, and nothing the sandbox answers is trusted further than this file says.
 import {
   isHookEvent,
+  MODS_PERMISSIONS,
+  type ModsPermissions,
+  permissionsProblem,
   scheduleProblem,
   startProblem,
   type StartPick,
@@ -66,13 +69,9 @@ function hookProblem(h: unknown): string | null {
     RESERVED.has(h.name)
   )
     return `a hook's name is 1 to ${NAME_CHARS} characters, and not githost or register.ts`;
-  // None since the rename (migration 0004), which stored the old ones as `push`.
-  if (h.event === "pushed")
-    return `${h.name}: a hook that refuses pushes is now on("pre-receive", …), and one that reacts to them is on("push", …)`;
   if (!isHookEvent(h.event))
     return `${h.name}: githost has no such event for a hook`;
-  // Absent from one registered before issues could be reacted to.
-  if (h.from !== undefined && h.from !== null && h.from !== "anyone")
+  if (h.from !== null && h.from !== "anyone")
     return `${h.name}: from is "anyone" or left out`;
   if (h.start !== undefined) {
     if (h.event === "pre-receive")
@@ -97,12 +96,9 @@ function hookProblem(h: unknown): string | null {
     globs(h.ref, REF_GLOB_CHARS, `${h.name}: ref`) ??
     globs(h.paths, 1024, `${h.name}: paths`);
   if (r !== null) return r;
-  // Absent from a leaf deployed before push hooks could hear other work: false.
-  if (h.work !== undefined && typeof h.work !== "boolean")
-    return `${h.name}: work is true or false`;
   if (h.work === true && h.event !== "push")
     return `${h.name}: only a push hook hears the other work on its paths (work: true)`;
-  for (const k of ["content", "partial", "catches"] as const)
+  for (const k of ["content", "partial", "work", "catches"] as const)
     if (typeof h[k] !== "boolean") return `${h.name}: ${k} is true or false`;
   return null;
 }
@@ -111,9 +107,12 @@ function hookProblem(h: unknown): string | null {
  * The hooks register() answered, checked and copied field by field (nothing else carried), or why
  * they can't be registered.
  */
-export function checkRegistered(
-  got: unknown,
-): Omit<RegisteredHook, "module">[] | { error: string } {
+export function checkRegistered(got: unknown):
+  | {
+      hooks: Omit<RegisteredHook, "module">[];
+      permissions: ModsPermissions | null;
+    }
+  | { error: string } {
   if (!isObject(got)) return { error: "the runtime answered nothing" };
   if (typeof got.error === "string")
     return { error: got.error.slice(0, MESSAGE_CHARS) };
@@ -137,9 +136,9 @@ export function checkRegistered(
       paths: x.paths === null ? null : [...x.paths],
       content: x.content,
       partial: x.partial,
-      work: x.work === true,
+      work: x.work,
       catches: x.catches,
-      from: x.from === "anyone" ? "anyone" : null,
+      from: x.from,
       ...(x.start === undefined ? {} : { start: startCopy(x.start) }),
       ...(x.schedule === undefined
         ? {}
@@ -154,7 +153,17 @@ export function checkRegistered(
     return {
       error: `ref globs come to ${total} characters; at most ${REF_GLOBS_TOTAL} over every hook`,
     };
-  return out;
+  if (got.permissions === undefined) return { hooks: out, permissions: null };
+  const p = permissionsProblem(got.permissions);
+  if (p !== null) return { error: p };
+  // Copied name by name, so nothing else the sandbox put there is kept.
+  const given = got.permissions as ModsPermissions;
+  return {
+    hooks: out,
+    permissions: Object.fromEntries(
+      MODS_PERMISSIONS.map((k) => [k, given[k] ?? "none"]),
+    ),
+  };
 }
 
 /** A stored registration's problem (one written before these checks), or null. */

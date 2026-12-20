@@ -1,4 +1,4 @@
-// Removing a commit for good (program design/remove-commit.md). An administrator names a commit;
+// Removing a commit for good. An administrator names a commit;
 // githost lets go of it everywhere it can and names what it can't. Each step is the repository's
 // one pack job, of kind `reaches`, started by packs/removal and read at its swap (swapped):
 //
@@ -62,7 +62,7 @@ const MAX_ROUNDS = 20;
 /**
  * The most clearing steps, counted apart from the rounds: each clears the hunks of comments on up
  * to 500 commits that descend from the removed one. Past them, the commits left are counted as
- * unchecked (at least one comment each), never passed over in silence (rev-git).
+ * unchecked (at least one comment each), never passed over in silence.
  */
 const MAX_CLEARS = 200;
 
@@ -359,7 +359,7 @@ type Answer =
 
 /**
  * The answer on job `jobId`'s row. Only a commit found stored here can go on: an id that never
- * existed answers as one gone for good does (rev-engine), so neither is a commit to remove.
+ * existed answers as one gone for good does, so neither is a commit to remove.
  */
 function answerOf(sql: SqlStorage, jobId: string | null): Answer | undefined {
   const job = jobId === null ? undefined : PacksSql.selectJob(sql, jobId);
@@ -544,7 +544,7 @@ function swapped(context: Repo.Context, jobId: string, now: number): void {
   }
   if (removal.state === "counting") {
     // A root it may let go of whose history isn't all stored: the first round would stop for
-    // certain, so nobody is asked to confirm it (rev-engine).
+    // certain, so nobody is asked to confirm it.
     if (answer.value.broken_total > 0) {
       PacksSql.setRemovalState(
         sql,
@@ -561,7 +561,7 @@ function swapped(context: Repo.Context, jobId: string, now: number): void {
 /**
  * Why a commit is still stored once it was released and reclaim settled. Reclaim rewrites only
  * this repository's own packs: in a fork, the commit may be in a pack it borrows from the
- * repository it was forked from, where removing it is what removes it here (rev-engine).
+ * repository it was forked from, where removing it is what removes it here.
  */
 function stillStored(sql: SqlStorage, repoId: number): string {
   const own = storageKey(repoId) + "/";
@@ -603,7 +603,7 @@ function round(
     );
   if (answer.holding_total === 0) {
     // A root that appeared during the round (a branch pushed) may hold it: look again first, within
-    // the rounds' bound (rev-engine), as pushes may land every round.
+    // the rounds' bound, as pushes may land every round.
     if (PacksSql.selectRootMoved(sql, ReclaimOps.STAYING_QUERIES)) {
       if (removal.rounds >= MAX_ROUNDS)
         return stop(

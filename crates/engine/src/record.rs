@@ -27,15 +27,13 @@ use serde_json::{Value, json};
 
 use super::{Res, config, markdown};
 
-mod issues;
-
 /// Branches listed, at most (the default first, then the most recently committed).
 const MAX_BRANCHES: usize = 100;
 /// Tips read at all; more are left out of everything.
 const MAX_TIPS: usize = 10_000;
 /// The places a repository's files are found in when `.githost/config` doesn't name them (or
-/// there's no config): the status and plan file names, and the issue folder.
-const CONVENTION: [(&str, &str); 3] = [("status", "STATUS.md"), ("plan", "PLAN.md"), ("issues", "issues")];
+/// there's no config): the status and plan file names.
+const CONVENTION: [(&str, &str); 2] = [("status", "STATUS.md"), ("plan", "PLAN.md")];
 /// A project's branch when `.githost/config` names none.
 const DEFAULT_BRANCH: &str = "project/{name}";
 /// Ahead and behind stop counting here, per side: lower bounds past it (`capped`).
@@ -120,7 +118,7 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
     };
 
     // The places: by convention, each overridden by `.githost/config` at the default branch's tip
-    // when it has one (config.rs). A key that's absent means the convention; `issues: []` turns
+    // when it has one (config.rs). A key that's absent means the convention; `plan: []` turns
     // that part off; a config that doesn't parse leaves everything out, as before.
     let root = r.tree_of(head)?;
     let githost_tree = match r.entry(Some(root), ".githost")? {
@@ -176,67 +174,17 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
         None => r.detect(head, &markers, &globs)?,
     };
     let places_memo = json!({"from": head.to_string(), "sig": sig, "projects": detected, "truncated": projects_truncated});
-    // The index's places (record/issues.rs): the first folder `issues:` names.
-    let index: Vec<String> = names("issues").into_iter().take(1).collect();
     let root_status = r.first_file(head, "", &status_names)?;
-    // A repository with none of the files (no config, no project below the root, no status, plan,
-    // issue folder at the root) has nothing to summarize: its pass stops here, at the
+    // A repository with none of the files (no config, no project below the root, no status or plan at
+    // the root) has nothing to summarize: its pass stops here, at the
     // cost of the root's entries and the push's diff.
-    let mut has_parts = githost_tree.is_some() || detected.len() > 1 || root_status.is_some() || r.first_file(head, "", &plan_names)?.is_some();
-    for d in &index {
-        has_parts = has_parts || r.entry_path(Some(root), d)?.is_some_and(|e| e.0.is_tree());
-    }
+    let has_parts = githost_tree.is_some() || detected.len() > 1 || root_status.is_some() || r.first_file(head, "", &plan_names)?.is_some();
     let config = json!({"tree": githost_tree.map(|t| t.to_string()), "parsed": parsed, "status": status_names, "plan": plan_names});
-    // A project's issues are read from its branch when it has one, as its status is.
-    let sources: issues::Sources = detected
-        .iter()
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| {
-            let b = branch_pattern.as_ref()?.replace("{name}", p.rsplit('/').next().unwrap_or(""));
-            let tip = tips.iter().find(|t| t.0 == format!("refs/heads/{b}"))?.1;
-            Some((p.clone(), (b, tip)))
-        })
-        .collect();
     if !has_parts {
-        // No issue file yet: an empty index (record/issues.rs empty_index), so the first one is a diff.
-        let issues = if index.is_empty() { Value::Null } else { r.empty_index(head, &index, &detected, &sources)? };
         return Ok(json!({"githost": true, "config": config, "places": places_memo, "markdown_version": markdown::VERSION, "built_from": head.to_string(), "ref": head_name, "status": null, "plan": null,
-            "issues": issues, "projects": [], "projects_truncated": false, "notes": [], "branches": [], "branches_total": tips.len(), "activity": []}));
+            "projects": [], "projects_truncated": false, "notes": [], "branches": [], "branches_total": tips.len(), "activity": []}));
     }
-    let places = Places { status: root_status, status_names: status_names.clone(), projects: detected.clone(), index: index.clone() };
-    // The issue index (record/issues.rs): asked for with every pass, so it costs no engine call of
-    // its own. `summary: false` asks for the index alone (a rebuild's later pages).
-    let issues = if index.is_empty() {
-        Value::Null
-    } else {
-        let ask = o.get("issues").cloned().unwrap_or(Value::Null);
-        let from = ask.get("from").and_then(Value::as_str).and_then(|h| ObjectId::from_hex(h.as_bytes()).ok());
-        let prev_sources: HashMap<String, ObjectId> = ask
-            .get("sources")
-            .and_then(Value::as_object)
-            .map(|m| m.iter().filter_map(|(b, v)| Some((b.clone(), ObjectId::from_hex(v.as_str()?.as_bytes()).ok()?))).collect())
-            .unwrap_or_default();
-        r.limits(TREE_BUDGET, ENTRY_BUDGET);
-        let mut v = r.issues(head, &index, &detected, &sources, from, ask.get("sig").and_then(Value::as_str), &prev_sources, ask.get("cursor").and_then(Value::as_str))?;
-        // Files the record has no adding commit for: sought in all of history, a few a pass.
-        let seek: Vec<(String, Option<ObjectId>)> = ask
-            .get("seek")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| Some((x.get("path")?.as_str()?.to_string(), x.get("oid").and_then(Value::as_str).and_then(|h| ObjectId::from_hex(h.as_bytes()).ok()))))
-                    .take(issues::SEEK_FILES)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !seek.is_empty() && v.is_object() {
-            v["found"] = r.found(head, &seek)?;
-        }
-        v
-    };
-    if o.get("summary") == Some(&Value::Bool(false)) {
-        return Ok(json!({"githost": true, "places": places_memo, "built_from": head.to_string(), "issues": issues}));
-    }
+    let places = Places { status: root_status, status_names: status_names.clone(), projects: detected.clone() };
     let tip_of: HashMap<&str, ObjectId> = tips.iter().map(|t| (t.0.as_str(), t.1)).collect();
     // A project's branch and its tip, when it has one: where its files are read.
     let branch_of = |path: &str| -> Option<(String, ObjectId)> {
@@ -244,17 +192,24 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
         let b = branch_pattern.as_ref().filter(|_| !path.is_empty())?.replace("{name}", name);
         tip_of.get(format!("refs/heads/{b}").as_str()).map(|t| (b, *t))
     };
-    // The status documents the walks look for the makers of.
+    // The status documents the walks look for the makers of: each project's on the default branch,
+    // and its branch's where that differs. Its page shows whichever was written last.
     r.limits(TREE_BUDGET, ENTRY_BUDGET);
+    let mut versions: HashMap<String, [Option<(String, ObjectId)>; 2]> = HashMap::new();
     for p in places.projects.iter().filter(|p| !p.is_empty()) {
-        let branch = branch_of(p);
-        let at = branch.as_ref().map_or(head, |b| b.1);
-        if let Some(f) = r.first_file(at, p, &status_names)? {
-            let tree = r.tree_of(at)?;
-            if let Some((_, blob)) = r.entry_path(Some(tree), &f)? {
-                r.shown.insert(f, Shown { blob, on_branch: branch.is_some(), made: None });
+        let mut found: [Option<(String, ObjectId)>; 2] = [None, None];
+        let sides = [Some(head), branch_of(p).map(|b| b.1)];
+        for (side, at) in sides.into_iter().enumerate() {
+            let Some(at) = at else { continue };
+            if let Some(f) = r.first_file(at, p, &status_names)? {
+                let tree = r.tree_of(at)?;
+                if let Some((_, blob)) = r.entry_path(Some(tree), &f)? {
+                    r.shown.entry((f.clone(), blob)).or_insert(Shown { on_branch: side == 1, made: None });
+                    found[side] = Some((f, blob));
+                }
             }
         }
+        versions.insert(p.clone(), found);
     }
     r.limits(WALK_TREES, WALK_ENTRIES);
     let walk = r.default_walk(head, &places)?;
@@ -304,8 +259,21 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
                 authors.push(a.clone());
             }
         }
-        // A project's files are read where its status is fresh: its branch, when it has one.
+        // A project's status is read where it was written last: its branch, when the branch's version
+        // is newer than the default branch's (a branch merged and left behind keeps an older one).
         let mut at = (head, default_name.clone());
+        let [on_default, on_branch] = versions.get(&p.path).cloned().unwrap_or_default();
+        let made_of = |r: &Rec, v: &Option<(String, ObjectId)>| v.as_ref().and_then(|k| r.shown.get(k)).and_then(|s| s.made);
+        let (default_made, branch_made) = (made_of(&r, &on_default), made_of(&r, &on_branch));
+        let branch_newer = on_branch.is_some()
+            && on_branch != on_default
+            && match (branch_made, default_made) {
+                // On a tie, the branch's: its own work is the live one.
+                (Some(b), Some(d)) => r.commit(b)?["at"].as_i64() >= r.commit(d)?["at"].as_i64(),
+                (Some(_), None) => true,
+                // None of its own commits the walk read wrote it: an older version of the default's.
+                (None, _) => on_default.is_none(),
+            };
         let branch = match branch_of(&p.path) {
             Some((bname, tip)) => {
                 let (ahead, behind, ac, bc) = r.ahead_behind(tip, head)?;
@@ -315,7 +283,9 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
                     Some(f) => r.status_line(tip, &f)?,
                     None => None,
                 };
-                at = (tip, bname.clone());
+                if branch_newer {
+                    at = (tip, bname.clone());
+                }
                 json!({"name": bname, "sha": tip.to_string(), "ahead": ahead, "behind": behind, "capped": ac || bc, "ahead_capped": ac, "behind_capped": bc, "last": blast, "status_line": line})
             }
             None => Value::Null,
@@ -324,11 +294,12 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
         // A project's status is its writer's: the commit that made it, never the project's newest
         // work (a card moved after it isn't a word of it). Null past the walks' bounds.
         let status_file = r.first_file(fc, &p.path, &status_names)?;
-        let made = status_file.as_ref().and_then(|f| r.shown.get(f)).and_then(|s| s.made);
+        let made = if fc == head { default_made } else { branch_made };
         let made = made.map(|id| r.commit(id)).transpose()?;
         let status_path = r.first_file(head, &p.path, &status_names)?;
-        let (line, heading) = match &status_path {
-            Some(f) => r.status_head(head, f)?,
+        // The line the lists show is the page's, from the same version.
+        let (line, heading) = match &status_file {
+            Some(f) => r.status_head(fc, f)?,
             None => (None, None),
         };
         // Its status document, for its page (the root's is `status`), from where its status is fresh.
@@ -357,7 +328,7 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
         notes.push(json!({"path": path, "project": places.project_of(&path), "heading": r.heading(head, &path)?, "last": r.commit(id)?}));
     }
     let plan = r.plan(head, "", &plan_names)?;
-    Ok(json!({"githost": true, "config": config, "places": places_memo, "markdown_version": markdown::VERSION, "built_from": head.to_string(), "ref": head_name, "status": status, "plan": plan, "issues": issues,
+    Ok(json!({"githost": true, "config": config, "places": places_memo, "markdown_version": markdown::VERSION, "built_from": head.to_string(), "ref": head_name, "status": status, "plan": plan,
         "projects": projects, "projects_truncated": projects_truncated, "notes": notes,
         "branches": branches, "branches_total": tips.len(), "activity": activity}))
 }
@@ -370,8 +341,6 @@ struct Places {
     status_names: Vec<String>,
     /// Project directories ("" for the root), sorted.
     projects: Vec<String>,
-    /// `issues:`: the folder in each project whose *.md files are indexed (not notes).
-    index: Vec<String>,
 }
 
 impl Places {
@@ -427,11 +396,6 @@ impl Places {
             return None;
         }
         self.project_of(project)
-    }
-
-    /// An issue file (record/issues.rs): issues have their own view, the board.
-    fn is_issue(&self, path: &str) -> bool {
-        issues::place_of(path, &self.index, &self.projects).is_some()
     }
 
     /// A status file: the status document, or any file with a `status:` name (projects' and others').
@@ -581,15 +545,14 @@ struct Rec<'a> {
     /// The deepest project each attributed commit counts toward (`Places::hit`), as the walks find
     /// them: activity rows read their `project` here before diffing again.
     attributed: HashMap<ObjectId, String>,
-    /// Each project's status document, by path: who made the version its page shows.
-    shown: HashMap<String, Shown>,
+    /// Each project's status document, by path and version: who made it.
+    shown: HashMap<(String, ObjectId), Shown>,
     /// Link templates for rendered documents: blob, tree, raw.
     links: [Option<String>; 3],
 }
 
 /// A project's status document as its page shows it, and the commit that made that version.
 struct Shown {
-    blob: ObjectId,
     /// Read from the project's branch: the default branch's walk may never meet its commit.
     on_branch: bool,
     made: Option<ObjectId>,
@@ -686,14 +649,6 @@ impl Rec<'_> {
             return Ok(File::TooLarge(h.size()));
         }
         Ok(File::Bytes(self.g.find_blob(e.object_id())?.detach().data))
-    }
-
-    fn blob(&self, id: ObjectId) -> Res<Option<Vec<u8>>> {
-        let h = self.g.find_header(id)?;
-        if h.size() > BLOB_MAX {
-            return Ok(None);
-        }
-        Ok(Some(self.g.find_blob(id)?.detach().data))
     }
 
     /// The first of `names` that is a file in `dir` ("" for the root) at a commit: its path.
@@ -921,7 +876,7 @@ impl Rec<'_> {
                     None => None,
                 };
                 let changed = self.diff(tree, parent_tree)?;
-                self.note_made(id, &changed, tree, parent_tree)?;
+                self.note_made(id, &changed, tree, parent_tree, true)?;
                 let hit = places.hit(&changed);
                 self.attributed.insert(id, places.holding(&hit));
                 for i in hit {
@@ -980,7 +935,7 @@ impl Rec<'_> {
                 out.status_last = Some(id);
             }
             let changed = self.diff(tree, parent_tree)?;
-            self.note_made(id, &changed, tree, parent_tree)?;
+            self.note_made(id, &changed, tree, parent_tree, false)?;
             let hit = places.hit(&changed);
             self.attributed.insert(id, places.holding(&hit));
             for i in hit {
@@ -994,7 +949,7 @@ impl Rec<'_> {
                     if out.notes.len() >= NOTES {
                         break;
                     }
-                    if new.is_some() && path.ends_with(".md") && !hidden(path) && !places.is_status(path) && !places.is_issue(path) && seen_notes.insert(path.clone()) {
+                    if new.is_some() && path.ends_with(".md") && !hidden(path) && !places.is_status(path) && seen_notes.insert(path.clone()) {
                         out.notes.push((path.clone(), id));
                     }
                 }
@@ -1005,12 +960,15 @@ impl Rec<'_> {
     }
 
     /// Note `id` as the maker of each status document whose shown version it wrote, unless a newer
-    /// commit already is. A diff cut at DIFF_FILES may have left one out, so those are looked up.
-    fn note_made(&mut self, id: ObjectId, changed: &[Changed], tree: Option<ObjectId>, parent: Option<ObjectId>) -> Res<()> {
+    /// commit already is. A diff cut at DIFF_FILES may have left one out, so those are looked up. A
+    /// branch's version is only ever its own commits' (`on_branch`): one the default branch's walk
+    /// meets is an older version of the default's, merged and left behind.
+    fn note_made(&mut self, id: ObjectId, changed: &[Changed], tree: Option<ObjectId>, parent: Option<ObjectId>, on_branch: bool) -> Res<()> {
         for (path, new, _) in changed {
-            if let Some(s) = self.shown.get_mut(path)
+            if let Some(new) = new
+                && let Some(s) = self.shown.get_mut(&(path.clone(), *new))
                 && s.made.is_none()
-                && *new == Some(s.blob)
+                && s.on_branch == on_branch
             {
                 s.made = Some(id);
             }
@@ -1018,7 +976,7 @@ impl Rec<'_> {
         if changed.len() < DIFF_FILES {
             return Ok(());
         }
-        let left: Vec<(String, ObjectId)> = self.shown.iter().filter(|(_, s)| s.made.is_none()).map(|(p, s)| (p.clone(), s.blob)).collect();
+        let left: Vec<(String, ObjectId)> = self.shown.iter().filter(|(_, s)| s.made.is_none() && s.on_branch == on_branch).map(|(k, _)| k.clone()).collect();
         for (path, blob) in left {
             let now = self.entry_path(tree, &path)?.map(|e| e.1);
             let before = self.entry_path(parent, &path)?.map(|e| e.1);
@@ -1028,7 +986,7 @@ impl Rec<'_> {
             }
             if now == Some(blob)
                 && before != now
-                && let Some(s) = self.shown.get_mut(&path)
+                && let Some(s) = self.shown.get_mut(&(path, blob))
             {
                 s.made = Some(id);
             }
@@ -1313,7 +1271,7 @@ mod tests {
         assert_eq!(web["branch"]["name"], "project/web");
         assert_eq!((web["branch"]["ahead"].clone(), web["branch"]["behind"].clone()), (json!(1), json!(1)));
         assert_eq!(web["branch"]["status_line"], "Branch news.");
-        assert_eq!(web["status_line"], "Shipping the page.", "the default branch's line");
+        assert_eq!((web["status_line"].clone(), web["status"]["branch"].clone()), (json!("Branch news."), json!("project/web")), "the branch wrote it last: the page and the lists both show its");
         assert_eq!(web["last"]["subject"], "web news", "the branch's own work counts");
         assert_eq!(web["authors"][0]["email"], "alice@example");
         let notes = v["notes"].as_array().unwrap();
@@ -1394,40 +1352,19 @@ mod tests {
 
     #[test]
     fn the_root_is_a_project_without_a_marker() {
-        // `.githost/` with issues and a board but no `status:` or `plan:`: the root is still the
-        // program's project, so its issues are issues, not notes.
+        // `.githost/` with no `status:` or `plan:`: the root is still the program's project. A file in
+        // a folder called issues/ is a note like any other.
         let r = Repo::new("record-root-project");
-        r.write(".githost/config", "issues: issues/\nboard:\n  column: state\n");
-        r.commit("issues/a.md", "---\nstate: todo\nassignees: []\n---\n# Fix the header\n", "one");
+        r.write(".githost/config", "roles: team\n");
+        r.commit("issues/a.md", "---\nstate: todo\n---\n# Fix the header\n", "one");
         let v = run(&r, "refs/heads/main", &[]);
         let paths: Vec<&str> = v["projects"].as_array().unwrap().iter().map(|p| p["path"].as_str().unwrap()).collect();
         assert_eq!(paths, vec![""], "{v}");
-        let files = v["issues"]["files"].as_array().unwrap_or_else(|| panic!("no index: {v}"));
-        let a = files.iter().find(|f| f["path"] == "issues/a.md").unwrap_or_else(|| panic!("{files:?}"));
-        assert_eq!((a["kind"].clone(), a["project"].clone()), (json!("issue"), json!("")));
-        assert_eq!(a["front"], json!({"state": "todo", "assignees": []}), "front matter whole, the empty list kept");
-        assert!(v["notes"].as_array().unwrap().iter().all(|n| n["path"] != "issues/a.md"), "an issue, not a note: {}", v["notes"]);
+        assert_eq!(v["notes"][0]["path"], "issues/a.md");
         // Globs narrow the directories below; they never remove the root.
-        r.commit(".githost/config", "status: STATUS.md\nissues: issues/\nprojects:\n  include: [\"projects/**\"]\n", "globs");
+        r.commit(".githost/config", "status: STATUS.md\nprojects:\n  include: [\"projects/**\"]\n", "globs");
         let v = run(&r, "refs/heads/main", &[]);
         assert!(v["projects"].as_array().unwrap().iter().any(|p| p["path"] == ""), "{}", v["projects"]);
-    }
-
-    #[test]
-    fn front_matter_past_16_kib_and_50_keys_is_read_whole() {
-        // Before, the front matter was read from the file's first 16 KiB (no closing `---` in
-        // it, so no keys at all) and kept 50 keys: this issue lost its state either way.
-        let r = Repo::new("record-big-front");
-        r.write(".githost/config", "issues: issues/\nboard:\n  column: state\n");
-        let notes: String = (0..400).map(|i| format!("  - {}\n", "n".repeat(60) + &i.to_string())).collect();
-        let keys: String = (0..60).map(|i| format!("k{i}: v\n")).collect();
-        r.commit("issues/a.md", &format!("---\nnotes:\n{notes}{keys}state: doing\n---\n# Big front\n"), "one");
-        let v = run(&r, "refs/heads/main", &[]);
-        let files = v["issues"]["files"].as_array().unwrap_or_else(|| panic!("no index: {v}"));
-        let a = files.iter().find(|f| f["path"] == "issues/a.md").unwrap();
-        assert_eq!(a["front"]["state"], "doing", "the 62nd key, past 16 KiB");
-        assert_eq!(a["front"]["notes"].as_array().unwrap().len(), 400);
-        assert_eq!(a["title"], "Big front");
     }
 
     #[test]
@@ -1449,6 +1386,32 @@ mod tests {
         assert_eq!(project(&v, "projects/web/ui")["branch"]["name"], "project/ui", "{{name}} is the folder's own name, nested too");
         assert_eq!(project(&v, "projects/docs")["branch"], Value::Null, "no project/docs branch: no ahead or behind, no error");
         assert!(v["config_warnings"].as_array().is_none_or(|w| w.is_empty()), "{v}");
+    }
+
+    #[test]
+    fn a_branch_merged_and_left_behind_shows_the_default_branchs_newer_status() {
+        let r = Repo::new("record-left-behind");
+        r.write(".githost/config", "status: STATUS.md\n");
+        r.commit("projects/api/STATUS.md", "# API\n\nStarted.\n", "start");
+        r.git(&["checkout", "-q", "-b", "project/api"]);
+        r.commit("projects/api/STATUS.md", "# API\n\nOn the branch.\n", "api status");
+        r.git(&["checkout", "-q", "main"]);
+        r.git(&["merge", "-q", "--no-ff", "-m", "merge api", "project/api"]);
+        let newer = r.commit("projects/api/STATUS.md", "# API\n\nNewer, on main.\n", "api status on main");
+        let v = run(&r, "refs/heads/main", &[]);
+        let api = project(&v, "projects/api");
+        assert_eq!(api["branch"]["ahead"], json!(0), "{api}");
+        assert_eq!(api["status"]["markdown"], "# API\n\nNewer, on main.\n", "the newer version, not the branch's: {api}");
+        assert_eq!(api["status"]["branch"], "main", "{api}");
+        assert_eq!(api["status"]["last"]["sha"], newer.to_string(), "its maker is the default branch's commit");
+        assert_eq!(api["status_line"], "Newer, on main.", "the lists show the page's line");
+        // The branch writes again: its own work is newer, and the page and the lists both show it.
+        r.git(&["checkout", "-q", "project/api"]);
+        r.commit("projects/api/STATUS.md", "# API\n\nBack on the branch.\n", "api status again");
+        r.git(&["checkout", "-q", "main"]);
+        let v = run(&r, "refs/heads/main", &[]);
+        let api = project(&v, "projects/api");
+        assert_eq!((api["status"]["branch"].clone(), api["status_line"].clone()), (json!("project/api"), json!("Back on the branch.")), "{api}");
     }
 
     #[test]
@@ -1500,28 +1463,6 @@ mod tests {
         assert!(truncated && found.len() < 31, "{} found", found.len());
     }
 
-    #[test]
-    fn seek_finds_who_added_a_file_and_made_its_version_in_all_of_history() {
-        let r = Repo::new("record-seek");
-        r.write(".githost/config", "status: STATUS.md\nissues: issues/\n");
-        r.write("STATUS.md", "# Root\n");
-        r.commit("issues/a.md", "---\nstate: todo\n---\n# A\n", "add a");
-        r.commit("issues/a.md", "---\nstate: doing\n---\n# A\n", "start a");
-        r.commit("notes.md", "later\n", "later");
-        let blob = r.git(&["rev-parse", "HEAD:issues/a.md"]);
-        let g = open(&r);
-        let tips = json!([["refs/heads/main", r.head().to_string()]]);
-        let seek = json!([{"path": "issues/a.md", "oid": blob}, {"path": "issues/gone.md"}]);
-        let v = record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": {"seek": seek}, "summary": false})).unwrap();
-        let found = &v["issues"]["found"];
-        assert_eq!(found["issues/a.md"]["added_by"]["subject"], "add a", "{found}");
-        assert_eq!(found["issues/a.md"]["changed_by"]["subject"], "start a", "{found}");
-        assert_eq!(found["issues/gone.md"]["added_by"], Value::Null, "{found}");
-        // Without seek, no found.
-        let plain = record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": {}, "summary": false})).unwrap();
-        assert_eq!(plain["issues"].get("found"), None);
-    }
-
     /// A commit at `date` (committer and author), on the checked-out branch.
     fn commit_at(r: &Repo, path: &str, msg: &str, date: &str) -> ObjectId {
         r.write(path, msg);
@@ -1571,350 +1512,6 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_issues_come_from_its_branch_and_readmes_describe_folders() {
-        let r = Repo::new("record-issue-branches");
-        r.write(".githost/config", "status: STATUS.md\nissues: issues/\n");
-        r.write("STATUS.md", "# Root\n");
-        r.write("issues/README.md", "# How we file\n\nOne file per issue.\n");
-        r.write("issues/a.md", "---\nstate: todo\n---\n# Root issue\n");
-        r.write("projects/web/issues/b.md", "---\nstate: todo\n---\n# On main\n");
-        r.commit("projects/web/STATUS.md", "# Web\n", "one");
-        // The web project's branch files an issue and moves one; main doesn't see either.
-        r.git(&["checkout", "-q", "-b", "project/web"]);
-        r.write("projects/web/issues/b.md", "---\nstate: doing\n---\n# On main\n");
-        r.commit("projects/web/issues/c.md", "---\nstate: todo\n---\n# Filed on the branch\n", "file c");
-        r.git(&["checkout", "-q", "main"]);
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips: Vec<Value> = r
-                .git(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"])
-                .lines()
-                .map(|l| {
-                    let (n, o) = l.split_once(' ').unwrap();
-                    json!([n, o])
-                })
-                .collect();
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v, "summary": false})).unwrap()["issues"].clone()
-        };
-        let rows = |i: &Value| -> Vec<(String, String, String, Value)> {
-            i["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().into(), f["kind"].as_str().unwrap().into(), f["front"]["state"].as_str().unwrap_or("").into(), f.get("branch").cloned().unwrap_or(Value::Null))).collect()
-        };
-        let i = ask(Value::Null);
-        assert_eq!(i["mode"], "page");
-        assert_eq!(
-            rows(&i),
-            vec![
-                ("issues/README.md".into(), "issue_readme".into(), "".into(), Value::Null),
-                ("issues/a.md".into(), "issue".into(), "todo".into(), Value::Null),
-                ("projects/web/issues/b.md".into(), "issue".into(), "doing".into(), json!("project/web")),
-                ("projects/web/issues/c.md".into(), "issue".into(), "todo".into(), json!("project/web")),
-            ]
-        );
-        assert_eq!(i["files"][0]["body"], "# How we file\n\nOne file per issue.\n");
-        let web = r.git(&["rev-parse", "project/web"]).trim().to_string();
-        assert_eq!(i["sources"], json!({"project/web": web}));
-        // A push to the branch alone: a diff of the branch's folder, from its last tip.
-        let (from, sig, sources) = (i["built_from"].clone(), i["sig"].clone(), i["sources"].clone());
-        r.git(&["checkout", "-q", "project/web"]);
-        r.commit("projects/web/issues/c.md", "---\nstate: done\n---\n# Filed on the branch\n", "close c");
-        r.git(&["checkout", "-q", "main"]);
-        let i = ask(json!({"from": from, "sig": sig, "sources": sources}));
-        assert_eq!(i["mode"], "diff");
-        assert_eq!(rows(&i), vec![("projects/web/issues/c.md".into(), "issue".into(), "done".into(), json!("project/web"))]);
-        // An issue filed on main after the fork shows too: the folder is the two sides' union.
-        let (from, sources) = (i["built_from"].clone(), i["sources"].clone());
-        r.commit("projects/web/issues/d.md", "---\nstate: todo\n---\n# Only on main\n", "d on main");
-        let i = ask(json!({"from": from, "sig": sig, "sources": sources}));
-        assert_eq!((i["mode"].clone(), rows(&i)), (json!("diff"), vec![("projects/web/issues/d.md".into(), "issue".into(), "todo".into(), Value::Null)]));
-        // The branch goes away: the project reads from main again, by a rebuild.
-        r.git(&["branch", "-q", "-D", "project/web"]);
-        let i = ask(json!({"from": i["built_from"], "sig": sig, "sources": i["sources"]}));
-        assert_eq!(i["mode"], "page");
-        assert!(rows(&i).iter().any(|f| f.0 == "projects/web/issues/d.md" && f.3.is_null()));
-        assert_eq!(i["sources"], json!({}));
-    }
-
-    #[test]
-    fn a_repository_with_no_parts_has_an_empty_index_so_its_first_issue_is_a_diff() {
-        let r = Repo::new("record-first-issue");
-        r.commit("README.md", "# Hello\n", "one");
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips = json!([["refs/heads/main", r.git(&["rev-parse", "main"]).trim()]]);
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v})).unwrap()["issues"].clone()
-        };
-        // Nothing to summarize, and still an index: empty, finished, with where it was built from.
-        let i = ask(Value::Null);
-        assert_eq!((i["mode"].clone(), i["files"].clone(), i["next"].clone()), (json!("page"), json!([]), Value::Null));
-        assert_eq!(i["built_from"], json!(r.git(&["rev-parse", "main"]).trim()));
-        // The first issue file makes the folder: a diff from there, so the Repo DO tells of it.
-        r.commit("issues/a.md", "---\nassignees: [bo]\n---\n# First\n", "first issue");
-        let i = ask(json!({"from": i["built_from"], "sig": i["sig"], "sources": i["sources"]}));
-        assert_eq!(i["mode"], "diff");
-        assert_eq!(i["files"].as_array().map(|f| f.iter().map(|x| x["path"].clone()).collect::<Vec<_>>()), Some(vec![json!("issues/a.md")]));
-    }
-
-    #[test]
-    fn an_issue_folders_schema_file_is_indexed_beside_its_issues() {
-        let r = Repo::new("record-schema-file");
-        r.write(".githost/config", "status: STATUS.md\nissues: issues/\n");
-        r.write("issues/a.md", "---\nstate: todo\n---\n# A\n");
-        r.write("issues/schema.yaml", "properties:\n  state:\n    enum: [todo, doing, done]\n");
-        r.write("issues/sub/schema.yaml", "nested: not a schema file\n");
-        r.write("docs/schema.yaml", "not in an issue folder\n");
-        r.commit("projects/web/STATUS.md", "# Web\n", "one");
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips: Vec<Value> = r
-                .git(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"])
-                .lines()
-                .map(|l| {
-                    let (n, o) = l.split_once(' ').unwrap();
-                    json!([n, o])
-                })
-                .collect();
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v, "summary": false})).unwrap()["issues"].clone()
-        };
-        let i = ask(Value::Null);
-        let kinds: Vec<(String, String)> = i["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().into(), f["kind"].as_str().unwrap().into())).collect();
-        assert_eq!(kinds, vec![("issues/a.md".into(), "issue".into()), ("issues/schema.yaml".into(), "issue_schema".into())], "only the folder's own schema file, and only in issue folders");
-        assert_eq!(i["files"][1]["body"], "properties:\n  state:\n    enum: [todo, doing, done]\n", "its text, whole");
-        // It changes in the same diff as the issues, and a project's own file is its own.
-        let (from, sig) = (i["built_from"].as_str().unwrap().to_string(), i["sig"].as_str().unwrap().to_string());
-        r.write("issues/schema.yaml", "properties:\n  state:\n    enum: [todo, done]\n");
-        r.commit("projects/web/issues/schema.json", "{}\n", "two");
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["mode"], "diff");
-        let changed: Vec<(String, String, String)> =
-            i["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().into(), f["project"].as_str().unwrap().into(), f["kind"].as_str().unwrap().into())).collect();
-        assert_eq!(changed, vec![("issues/schema.yaml".into(), "".into(), "issue_schema".into()), ("projects/web/issues/schema.json".into(), "projects/web".into(), "issue_schema".into())]);
-    }
-
-    #[test]
-    fn a_push_records_each_issues_history() {
-        let r = Repo::new("record-history");
-        r.write(".githost/config", "status: STATUS.md\nissues: issues/\n");
-        r.write("STATUS.md", "# Root\n");
-        r.commit("issues/a.md", "---\nstate: todo\nrank: 1\n---\n# Fix the header\n", "one");
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips: Vec<Value> = r
-                .git(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"])
-                .lines()
-                .map(|l| {
-                    let (n, o) = l.split_once(' ').unwrap();
-                    json!([n, o])
-                })
-                .collect();
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v, "summary": false})).unwrap()["issues"].clone()
-        };
-        let i = ask(Value::Null);
-        assert_eq!((i["mode"].clone(), i.get("history")), (json!("page"), None), "a rebuild carries no history");
-        let (from, sig) = (i["built_from"].as_str().unwrap().to_string(), i["sig"].as_str().unwrap().to_string());
-        // One push of four commits: a state and assignee change, a comment, a body edit, a new issue.
-        r.commit("issues/a.md", "---\nstate: doing\nrank: 1\nassignees: [ana]\n---\n# Fix the header\n", "start");
-        r.commit("issues/a/note.md", "Looked at it.\n", "comment");
-        r.commit("issues/a.md", "---\nstate: doing\nrank: 1\nassignees: [ana]\n---\n# Fix the header\n\nAnd the footer.\n", "edit");
-        r.commit("issues/b.md", "---\nstate: todo\n---\n# New\n", "file b");
-        let sha = |rev: &str| r.git(&["rev-parse", rev]).trim().to_string();
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["mode"], "diff");
-        let h = &i["history"];
-        assert_eq!(h["cut"], json!([]));
-        let got: Vec<Value> = h["entries"].as_array().unwrap().iter().map(|e| json!([e["subject"], e["sha"], e["changed"], e["body"], e["comments"], e["created"]])).collect();
-        assert_eq!(
-            got,
-            vec![
-                json!(["issues/b.md", sha("HEAD"), {"state": {"old": null, "new": "todo"}}, true, [], true]),
-                json!(["issues/a.md", sha("HEAD~1"), {}, true, [], false]),
-                json!(["issues/a.md", sha("HEAD~2"), {}, false, ["issues/a/note.md"], false]),
-                json!(["issues/a.md", sha("HEAD~3"), {"state": {"old": "todo", "new": "doing"}, "assignees": {"old": null, "new": ["ana"]}}, false, [], false]),
-            ]
-        );
-        let e = &h["entries"][0];
-        assert_eq!((e["author"]["email"].is_string(), e["at"].as_i64().unwrap() > 0), (true, true));
-        // A rebuild dates each issue by its own last change, not the tip: a.md by its edit, b.md
-        // by the commit that filed it, and a comment by the one that added it.
-        let i = ask(Value::Null);
-        let by: Vec<(String, String)> = i["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().to_string(), f["changed_by"]["sha"].as_str().unwrap_or("none").to_string())).collect();
-        assert_eq!(by, vec![("issues/a.md".into(), sha("HEAD~1")), ("issues/a/note.md".into(), sha("HEAD~2")), ("issues/b.md".into(), sha("HEAD"))]);
-    }
-
-    #[test]
-    fn the_issue_index_rebuilds_then_follows_diffs() {
-        let r = Repo::new("record-issues");
-        r.write(".githost/config", "status: STATUS.md\nissues: issues/\n");
-        r.write("STATUS.md", "# Root\n");
-        r.write("issues/a.md", "---\nstate: todo\nrank: a0\n---\n# Fix the header\n");
-        r.write("projects/web/STATUS.md", "# Web\n");
-        r.write("projects/web/issues/b.md", "---\ntitle: Ship it\nstate: doing\nassignees: ana\n---\nbody\n");
-        r.commit("projects/web/notes.md", "# not an issue\n", "one");
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips: Vec<Value> = r
-                .git(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"])
-                .lines()
-                .map(|l| {
-                    let (n, o) = l.split_once(' ').unwrap();
-                    json!([n, o])
-                })
-                .collect();
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v, "summary": false})).unwrap()["issues"].clone()
-        };
-        // Issue files aren't notes.
-        let notes: Vec<String> = run(&r, "refs/heads/main", &[])["notes"].as_array().unwrap().iter().map(|n| n["path"].as_str().unwrap().to_string()).collect();
-        assert_eq!(notes, vec!["projects/web/notes.md"]);
-        // No index yet: a rebuild, one page.
-        let i = ask(Value::Null);
-        assert_eq!(i["mode"], "page");
-        let files: Vec<(String, String, String)> =
-            i["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().into(), f["project"].as_str().unwrap().into(), f["title"].as_str().unwrap().into())).collect();
-        assert_eq!(files, vec![("issues/a.md".into(), "".into(), "Fix the header".into()), ("projects/web/issues/b.md".into(), "projects/web".into(), "Ship it".into())]);
-        assert_eq!((i["next"].clone(), i["files"][1]["front"]["assignees"].clone()), (Value::Null, json!("ana")));
-        let (from, sig) = (i["built_from"].as_str().unwrap().to_string(), i["sig"].as_str().unwrap().to_string());
-        // A reorder: a diff, with only the order key changed.
-        r.commit("issues/a.md", "---\nstate: todo\nrank: a1\n---\n# Fix the header\n", "reorder");
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["mode"], "diff");
-        // Its time is its last change's: the reorder commit, not the push's tip as such.
-        let mut files = i["files"].clone();
-        let by = files[0].as_object_mut().unwrap().remove("changed_by").unwrap();
-        assert_eq!((by["sha"].as_str().unwrap(), by["subject"].as_str().unwrap()), (r.git(&["rev-parse", "HEAD"]).trim(), "reorder"));
-        let oid = r.git(&["rev-parse", "HEAD:issues/a.md"]).trim().to_string();
-        assert_eq!(files, json!([{"path": "issues/a.md", "project": "", "kind": "issue", "title": "Fix the header", "front": {"state": "todo", "rank": "a1"}, "oid": oid, "body": "# Fix the header\n", "body_truncated": false, "changed_keys": ["rank"]}]), "an issue carries its blob id, an edit's base");
-        // A reorder with an edit: the body changed too (`#body`), so it isn't only a reorder.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.commit("issues/a.md", "---\nstate: todo\nrank: a2\n---\n# Fix the header\n\nAnd the footer.\n", "reorder and edit");
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["files"][0]["changed_keys"], json!(["#body", "rank"]));
-        assert_eq!(i["notes"], json!({"count": 0, "paths": [], "truncated": false}), "an issue edit is no note");
-        // Notes: Markdown written outside the issue folders; configuration and other files aren't.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.write("docs/plan.md", "# Plan\n");
-        r.write("projects/web/README.md", "# Web\n");
-        r.write(".githost/notes.md", "# Config\n");
-        r.write("docs/plan.txt", "plan\n");
-        r.git(&["add", "."]);
-        r.git(&["commit", "-q", "-m", "notes"]);
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!((i["mode"].clone(), i["notes"].clone()), (json!("diff"), json!({"count": 2, "paths": ["docs/plan.md", "projects/web/README.md"], "truncated": false})));
-        // A deletion.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.git(&["rm", "-q", "projects/web/issues/b.md"]);
-        r.git(&["commit", "-q", "-m", "close"]);
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["files"], json!([{"path": "projects/web/issues/b.md", "project": "projects/web", "kind": "issue", "deleted": true, "changed_keys": ["assignees", "state", "title"]}]));
-        // A new project changes the places: a rebuild.
-        r.commit("projects/api/STATUS.md", "# API\n", "api");
-        let i2 = ask(json!({"from": i["built_from"], "sig": sig}));
-        assert_eq!(i2["mode"], "page");
-        // More than a page: paged in path order.
-        for n in 0..501 {
-            r.write(&format!("projects/api/issues/{n:04}.md"), "# x\n");
-        }
-        r.git(&["add", "."]);
-        r.git(&["commit", "-q", "-m", "many"]);
-        let p1 = ask(Value::Null);
-        assert_eq!((p1["files"].as_array().unwrap().len(), p1["next"].clone()), (500, json!("projects/api/issues/0498.md")), "the root's issues/a.md sorts first");
-        let p2 = ask(json!({"cursor": p1["next"]}));
-        let rest: Vec<&str> = p2["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
-        assert_eq!((rest, p2["next"].clone()), (vec!["projects/api/issues/0499.md", "projects/api/issues/0500.md"], Value::Null));
-        // Over 500 changed files in one push: no diff, a rebuild.
-        let from = p2["built_from"].as_str().unwrap().to_string();
-        let sig = p2["sig"].as_str().unwrap().to_string();
-        for n in 0..501 {
-            r.write(&format!("projects/api/issues/{n:04}.md"), "# y\n");
-        }
-        r.git(&["add", "."]);
-        r.git(&["commit", "-q", "-m", "all"]);
-        assert_eq!(ask(json!({"from": from, "sig": sig}))["mode"], "page");
-    }
-
-    #[test]
-    fn comments_sit_beside_their_issue_and_carry_who_added_them() {
-        let r = Repo::new("record-comments");
-        r.write(".githost/config", "status: STATUS.md\nissues: issues/\n");
-        r.write("STATUS.md", "# Root\n");
-        r.write("issues/a.md", "---\nstate: todo\n---\n# Fix the header\n\nIt overlaps.\n");
-        r.write("issues/a/2026-12-01-ana.md", "Seen on mobile too.\n");
-        r.write("issues/a/README.md", "A README in a comment folder is a comment.\n");
-        r.write("issues/group/b.md", "# Grouped, not a comment\n");
-        r.write("issues/c/x.md", "# No c.md: an issue in a subfolder\n");
-        r.commit("issues/a/2026-12-02-bo.md", "Agreed.\n", "one");
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips: Vec<Value> = r
-                .git(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"])
-                .lines()
-                .map(|l| {
-                    let (n, o) = l.split_once(' ').unwrap();
-                    json!([n, o])
-                })
-                .collect();
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v, "summary": false})).unwrap()["issues"].clone()
-        };
-        let kinds = |i: &Value| -> Vec<(String, String, Value)> {
-            i["files"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().into(), f["kind"].as_str().unwrap().into(), f.get("issue").cloned().unwrap_or(Value::Null))).collect()
-        };
-        let file = |i: &Value, p: &str| i["files"].as_array().unwrap().iter().find(|f| f["path"] == p).cloned().unwrap();
-        let i = ask(Value::Null);
-        assert_eq!(
-            kinds(&i),
-            vec![
-                ("issues/a.md".into(), "issue".into(), Value::Null),
-                ("issues/a/2026-12-01-ana.md".into(), "comment".into(), json!("issues/a.md")),
-                ("issues/a/2026-12-02-bo.md".into(), "comment".into(), json!("issues/a.md")),
-                ("issues/a/README.md".into(), "comment".into(), json!("issues/a.md")),
-                ("issues/c/x.md".into(), "issue".into(), Value::Null),
-                ("issues/group/b.md".into(), "issue".into(), Value::Null),
-            ]
-        );
-        assert_eq!(file(&i, "issues/a.md")["body"], "# Fix the header\n\nIt overlaps.\n", "an issue carries its body");
-        let c = file(&i, "issues/a/2026-12-01-ana.md");
-        assert_eq!((c["body"].clone(), c["added_by"]["subject"].clone()), (json!("Seen on mobile too.\n"), json!("one")), "a rebuild finds the adding commit");
-        let sig = i["sig"].as_str().unwrap().to_string();
-        // A push adds a comment: a diff, with its author.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.write("issues/a/2026-12-03-cy.md", "On it.\n");
-        r.git(&["add", "-A"]);
-        r.git(&["commit", "-q", "--author=cy <cy@agents.invalid>", "-m", "reply"]);
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!((i["mode"].clone(), kinds(&i)), (json!("diff"), vec![("issues/a/2026-12-03-cy.md".into(), "comment".into(), json!("issues/a.md"))]));
-        assert_eq!(file(&i, "issues/a/2026-12-03-cy.md")["added_by"]["author"]["email"], "cy@agents.invalid");
-        assert_eq!(file(&i, "issues/a/2026-12-03-cy.md")["oid"], r.git(&["rev-parse", "HEAD:issues/a/2026-12-03-cy.md"]).trim(), "a comment carries its blob id");
-        // An issue filed with its first comment in one commit: still a diff.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.write("issues/d.md", "# New\n");
-        r.commit("issues/d/2026-12-04-ana.md", "First.\n", "file d");
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(
-            (i["mode"].clone(), kinds(&i)),
-            (json!("diff"), vec![("issues/d/2026-12-04-ana.md".into(), "comment".into(), json!("issues/d.md")), ("issues/d.md".into(), "issue".into(), Value::Null)]),
-            "in git's tree order"
-        );
-        // c.md appears beside c/x.md, which was an issue: it becomes a comment, by a rebuild.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.commit("issues/c.md", "# Now c is an issue\n", "file c");
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["mode"], "page");
-        assert!(kinds(&i).contains(&("issues/c/x.md".into(), "comment".into(), json!("issues/c.md"))));
-        // Deleting an issue with its folder in one commit: a diff of deletions.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.git(&["rm", "-q", "-r", "issues/d.md", "issues/d"]);
-        r.git(&["commit", "-q", "-m", "drop d"]);
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["mode"], "diff");
-        assert_eq!(i["files"].as_array().unwrap().iter().filter(|f| f["deleted"] == true).count(), 2);
-        // Deleting only the issue file: its comments become issues in a subfolder, by a rebuild.
-        let from = i["built_from"].as_str().unwrap().to_string();
-        r.git(&["rm", "-q", "issues/c.md"]);
-        r.git(&["commit", "-q", "-m", "drop c only"]);
-        let i = ask(json!({"from": from, "sig": sig}));
-        assert_eq!(i["mode"], "page");
-        assert!(kinds(&i).contains(&("issues/c/x.md".into(), "issue".into(), Value::Null)));
-    }
-
-    #[test]
     fn nested_projects_and_globs() {
         let r = Repo::new("record-nested");
         r.write(".githost/config", "plan: PLAN.md\nprojects:\n  exclude: [\"**/vendor/**\"]\n");
@@ -1936,114 +1533,6 @@ mod tests {
         let rows: Vec<&str> = v["projects"].as_array().unwrap().iter().map(|p| p["path"].as_str().unwrap()).collect();
         assert_eq!(rows, vec!["", "design/notes/system"], "the root, and what the globs include below it");
         assert!(glob("**", "a/b") && glob("a/*", "a/b") && !glob("a/*", "a/b/c") && glob("**/vendor/**", "lib/vendor/z") && glob("**/vendor/**", "vendor"));
-    }
-
-    #[test]
-    fn a_branched_projects_issues_are_its_branch_and_main_unioned() {
-        let r = Repo::new("record-union");
-        r.write(".githost/config", "status: STATUS.md\nbranch: project/{name}\nissues: issues/\n");
-        r.write("projects/web/STATUS.md", "# Web\n");
-        let issue = |title: &str, state: &str| format!("---\nstate: {state}\n---\n# {title}\n");
-        for n in ["a", "b", "c", "d", "e"] {
-            r.write(&format!("projects/web/issues/{n}.md"), &issue(n, "todo"));
-        }
-        r.commit("STATUS.md", "# Root\n", "start");
-        r.git(&["checkout", "-q", "-b", "project/web"]);
-        // The branch: files x, changes b, deletes e after merging main once.
-        r.commit("projects/web/issues/x.md", &issue("x", "todo"), "branch files x");
-        r.commit("projects/web/issues/b.md", &issue("b", "doing"), "branch moves b");
-        r.commit("projects/web/issues/c.md", &issue("c", "doing"), "branch moves c");
-        r.git(&["checkout", "-q", "main"]);
-        // Main: files m, changes a, changes c differently, deletes d.
-        r.commit("projects/web/issues/m.md", &issue("m", "todo"), "main files m");
-        r.commit("projects/web/issues/a.md", &issue("a", "done"), "main closes a");
-        r.commit("projects/web/issues/c.md", &issue("c", "done"), "main closes c");
-        r.git(&["rm", "-q", "projects/web/issues/d.md"]);
-        r.git(&["commit", "-q", "-m", "main drops d"]);
-        r.git(&["checkout", "-q", "project/web"]);
-        r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main", "-X", "ours"]);
-        r.git(&["rm", "-q", "projects/web/issues/e.md"]);
-        r.git(&["commit", "-q", "-m", "branch drops e"]);
-        r.git(&["checkout", "-q", "main"]);
-        let ask = |v: Value| {
-            let g = open(&r);
-            let tips: Vec<Value> = r
-                .git(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"])
-                .lines()
-                .map(|l| {
-                    let (n, o) = l.split_once(' ').unwrap();
-                    json!([n, o])
-                })
-                .collect();
-            record(&g, &json!({"head": "refs/heads/main", "tips": tips, "issues": v, "summary": false})).unwrap()["issues"].clone()
-        };
-        let row = |f: &Value| (f["path"].as_str().unwrap().trim_start_matches("projects/web/issues/").to_string(), f["front"]["state"].as_str().unwrap_or("").to_string(), f["branch"].as_str().unwrap_or("main").to_string(), f["diverged"] == true);
-        let i = ask(Value::Null);
-        let got: Vec<_> = i["files"].as_array().unwrap().iter().map(row).collect();
-        let want = |n: &str, s: &str, b: &str, d: bool| (format!("{n}.md"), s.to_string(), b.to_string(), d);
-        assert_eq!(
-            got,
-            vec![
-                // Main closed a, the branch's merge took main's: the same on both sides.
-                want("a", "done", "project/web", false),
-                // Only the branch moved b since the merge base (the merge of main).
-                want("b", "doing", "project/web", false),
-                // The merge kept the branch's c ("ours"). Since the merge, the base is main's tip,
-                // whose c says "done": the branch's "doing" is the change since, so it wins.
-                want("c", "doing", "project/web", false),
-                // Gone: d, which main dropped and the merge took; e, which the branch dropped after it.
-                want("m", "todo", "project/web", false),
-                want("x", "todo", "project/web", false),
-            ],
-            "after a merge of main"
-        );
-        let (from, sig) = (i["built_from"].as_str().unwrap().to_string(), i["sig"].as_str().unwrap().to_string());
-        let sources = i["sources"].clone();
-        // Since the merge: main files n and changes m; the branch changes x; both change b.
-        r.commit("projects/web/issues/n.md", &issue("n", "todo"), "main files n");
-        r.commit("projects/web/issues/m.md", &issue("m", "doing"), "main moves m");
-        r.commit("projects/web/issues/b.md", &issue("b", "review"), "main moves b");
-        r.git(&["checkout", "-q", "project/web"]);
-        r.commit("projects/web/issues/x.md", &issue("x", "done"), "branch closes x");
-        r.commit("projects/web/issues/b.md", &issue("b", "blocked"), "branch blocks b");
-        r.git(&["checkout", "-q", "main"]);
-        let i = ask(json!({"from": from, "sig": sig, "sources": sources}));
-        assert_eq!(i["mode"], "diff", "{i}");
-        let mut got: Vec<_> = i["files"].as_array().unwrap().iter().map(row).collect();
-        got.sort();
-        assert_eq!(
-            got,
-            vec![
-                want("b", "blocked", "project/web", true),
-                want("m", "doing", "main", false),
-                want("n", "todo", "main", false),
-                want("x", "done", "project/web", false),
-            ],
-            "filed on main, changed on either side, and changed on both"
-        );
-        // Each file's time is the commit that made the version read, on whichever side: b's is
-        // the branch's though main changed it later, x's is the branch's alone.
-        let by = |i: &Value| -> Vec<(String, String)> {
-            let mut v: Vec<_> = i["files"].as_array().unwrap().iter().filter(|f| f["kind"] == "issue").map(|f| (row(f).0, f["changed_by"]["subject"].as_str().unwrap_or("?").to_string())).collect();
-            v.sort();
-            v
-        };
-        let times = |names: &[(&str, &str)]| names.iter().map(|(n, s)| (format!("{n}.md"), s.to_string())).collect::<Vec<_>>();
-        assert_eq!(by(&i), times(&[("b", "branch blocks b"), ("m", "main moves m"), ("n", "main files n"), ("x", "branch closes x")]));
-        // A rebuild reads the same, and dates the same.
-        let i = ask(Value::Null);
-        assert_eq!(by(&i), times(&[("a", "main closes a"), ("b", "branch blocks b"), ("c", "branch moves c"), ("m", "main moves m"), ("n", "main files n"), ("x", "branch closes x")]));
-        let mut got: Vec<_> = i["files"].as_array().unwrap().iter().map(row).collect();
-        got.sort();
-        assert_eq!(got.iter().find(|g| g.0 == "b.md").unwrap(), &want("b", "blocked", "project/web", true));
-        assert_eq!(got.iter().find(|g| g.0 == "n.md").unwrap(), &want("n", "todo", "main", false));
-        // Main deletes n, which the branch never had: gone. Main deletes a, which the branch has
-        // unchanged since the merge: gone too.
-        r.git(&["rm", "-q", "projects/web/issues/n.md", "projects/web/issues/a.md"]);
-        r.git(&["commit", "-q", "-m", "main drops n and a"]);
-        let i = ask(Value::Null);
-        let paths: Vec<String> = i["files"].as_array().unwrap().iter().map(|f| row(f).0).collect();
-        assert_eq!(paths, vec!["b.md", "c.md", "m.md", "x.md"]);
     }
 
     #[test]
@@ -2163,18 +1652,15 @@ mod tests {
         let v = run(&r, "refs/heads/main", &[]);
         assert_eq!(v["githost"], true);
         assert_eq!((v["status"].clone(), v["plan"].clone()), (Value::Null, Value::Null));
-        // Its issue index is empty and finished, so the first issue file is a diff (empty_index).
-        assert_eq!((v["issues"]["mode"].clone(), v["issues"]["files"].clone(), v["issues"]["next"].clone()), (json!("page"), json!([]), Value::Null));
         for k in ["projects", "notes", "branches", "activity"] {
             assert_eq!(v[k], json!([]), "{k}");
         }
         assert_eq!(v["places"]["projects"], json!([""]));
-        // An issues folder at the root is a part: the pass runs whole.
-        r.commit("issues/first.md", "---\nstate: todo\n---\n# First\n", "issue");
+        // A plan at the root is a part: the pass runs whole.
+        r.commit("PLAN.md", "# First\n", "plan");
         let v = run(&r, "refs/heads/main", &[]);
         assert_eq!(v["projects"].as_array().unwrap().len(), 1);
         assert_eq!(v["branches"].as_array().unwrap().len(), 1);
-        assert!(v["issues"].is_object(), "{v}");
     }
 
     #[test]
@@ -2190,7 +1676,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_repository_gains_a_project_and_an_issue() {
+    fn a_plain_repository_gains_a_project() {
         let r = Repo::new("record-gains");
         r.commit("README.md", "code\n", "code");
         let g = open(&r);
@@ -2200,7 +1686,6 @@ mod tests {
         };
         let v = ask(&Value::Null);
         r.commit("projects/web-ui/STATUS.md", "# Web UI\n\nJust started.\n", "project");
-        r.commit("issues/first-bug.md", "---\nstate: todo\n---\n# First bug\n", "issue");
         let v = ask(&v["places"]);
         let ps: Vec<_> = v["projects"].as_array().unwrap().iter().map(|p| (p["path"].clone(), p["parent"].clone(), p["status_line"].clone())).collect();
         assert_eq!(ps, vec![(json!(""), Value::Null, Value::Null), (json!("projects/web-ui"), json!(""), json!("Just started."))], "{}", v["places"]);

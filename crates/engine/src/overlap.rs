@@ -267,6 +267,118 @@ impl<D: Find + Copy> Walk<'_, D> {
     }
 }
 
+/// Pairs one `overlap-paths` call measures at most.
+pub const MEASURE_PAIRS: usize = 25;
+/// Wall time one `overlap-paths` call spends before leaving the rest unanswered.
+const MEASURE_TIME: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The paths `theirs` holds as work against `ours` (the Repo DO's overlap index, githost#95): what
+/// it changed since its merge base with `ours`, less what `ours` already has the same way (the same
+/// entry, or the same absence, at both tips). A tip in `ours` holds nothing, and so, path by path,
+/// does a change `ours` took in by a squash or a cherry-pick. At most `max` paths, with `truncated`;
+/// `unrelated` when the two share no commit (nothing is held then). A merge base past compare's caps
+/// is an error the caller keeps the rows for.
+pub(crate) fn held(g: &gix::Repository, ours: ObjectId, theirs: ObjectId, max: usize) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let err = |e: Box<dyn std::error::Error + Send + Sync>| e.to_string();
+    let from = crate::code::merge_base(g, ours, theirs).map_err(|v| v["error"].as_str().unwrap_or("Timeout").to_owned())?;
+    let Some(from) = from else {
+        return Ok(json!({"paths": [], "truncated": false, "unrelated": true}));
+    };
+    if from == theirs {
+        return Ok(json!({"paths": [], "truncated": false}));
+    }
+    let changed = crate::owners::paths_between(g, Some(from), theirs, crate::owners::MAX_PATHS).map_err(err)?;
+    let truncated_all = changed.len() > crate::owners::MAX_PATHS;
+    let ours_tree = g.find_commit(ours).map_err(|e| e.to_string())?.tree().map_err(|e| e.to_string())?;
+    let theirs_tree = g.find_commit(theirs).map_err(|e| e.to_string())?.tree().map_err(|e| e.to_string())?;
+    let at = |t: &gix::Tree<'_>, p: &str| -> Result<Option<(ObjectId, u16)>, String> {
+        Ok(t.lookup_entry_by_path(p).map_err(|e| e.to_string())?.map(|e| (e.object_id(), e.mode().value())))
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut truncated = truncated_all;
+    for p in changed.into_iter().take(crate::owners::MAX_PATHS) {
+        if at(&ours_tree, &p)? == at(&theirs_tree, &p)? {
+            continue;
+        }
+        if out.len() >= max {
+            truncated = true;
+            break;
+        }
+        out.push(p);
+    }
+    Ok(json!({"paths": out, "truncated": truncated}))
+}
+
+/// `overlap-paths`: `held` for each of `pairs` (≤ MEASURE_PAIRS of `{ours, theirs}`), each answered
+/// `{paths, truncated, unrelated?}`, `{error}`, or null once MEASURE_TIME is spent (ask again).
+pub(crate) fn held_pairs(g: &gix::Repository, o: &serde_json::Value) -> super::Res<serde_json::Value> {
+    use serde_json::{Value, json};
+    let max = o.get("paths").and_then(Value::as_u64).unwrap_or(PATHS as u64).min(crate::owners::MAX_PATHS as u64) as usize;
+    let pairs = o.get("pairs").and_then(Value::as_array).ok_or("missing pairs")?;
+    if pairs.len() > MEASURE_PAIRS {
+        return Err(format!("at most {MEASURE_PAIRS} pairs").into());
+    }
+    let start = std::time::Instant::now();
+    let mut answers = Vec::with_capacity(pairs.len());
+    for p in pairs {
+        if start.elapsed() >= MEASURE_TIME {
+            answers.push(Value::Null);
+            continue;
+        }
+        let ours = crate::api::oid(p, "ours")?;
+        let theirs = crate::api::oid(p, "theirs")?;
+        answers.push(held(g, ours, theirs, max).unwrap_or_else(|e| json!({"error": e})));
+    }
+    Ok(json!({"answers": answers}))
+}
+
+/// Heads one `base-moved` call answers for at most.
+pub const MOVED_HEADS: usize = 100;
+
+/// `base-moved`: a branch went from `from` to `to`, and what that can change for pull requests into it.
+/// `paths`: every file that differs between the two (both names of a renamed one), in path order, at
+/// most `paths` of them, with `truncated`. `forward`: `to` holds `from`, so nothing was rewritten.
+/// `bases`: for each of `heads` (<= MOVED_HEADS), its merge base with `to`; null when there's none, it
+/// isn't known here, it's past compare's caps, or MEASURE_TIME is spent, and when a rename could change how
+/// it merges at either tip (merge.rs renames_matter): then its result depends on files that aren't
+/// among its own. At `to`, for a rename the base has just made; at `from`, for an answer worked out while
+/// one mattered, such as a folder that has since come back. A `from` that's gone answers
+/// `forward: false` with no paths: nothing can be told from it.
+pub(crate) fn base_moved(g: &gix::Repository, o: &serde_json::Value) -> super::Res<serde_json::Value> {
+    use serde_json::{Value, json};
+    let from = crate::api::oid(o, "from")?;
+    let to = crate::api::oid(o, "to")?;
+    let max = o.get("paths").and_then(Value::as_u64).unwrap_or(0).min(crate::owners::MAX_PATHS as u64) as usize;
+    let heads = o.get("heads").and_then(Value::as_array).ok_or("missing heads")?;
+    if heads.len() > MOVED_HEADS {
+        return Err(format!("at most {MOVED_HEADS} heads").into());
+    }
+    let start = std::time::Instant::now();
+    if !g.has_object(from) || crate::code::merge_base(g, to, from).ok().flatten() != Some(from) {
+        return Ok(json!({"forward": false, "paths": [], "truncated": false, "bases": vec![Value::Null; heads.len()]}));
+    }
+    let mut paths = crate::owners::paths_between(g, Some(from), to, max)?;
+    let truncated = paths.len() > max;
+    paths.truncate(max);
+    let tree = |id: ObjectId| -> super::Res<ObjectId> { Ok(g.find_commit(id)?.tree_id()?.detach()) };
+    let trees = (tree(from)?, tree(to)?);
+    let mut bases = Vec::with_capacity(heads.len());
+    for h in heads {
+        let head = h.as_str().and_then(|h| ObjectId::from_hex(h.as_bytes()).ok()).ok_or("a head must be an oid")?;
+        let known = start.elapsed() < MEASURE_TIME && g.has_object(head);
+        let base = if known { crate::code::merge_base(g, to, head).ok().flatten() } else { None };
+        // One that can't be read counts as a yes: the caller checks that head again.
+        let follows = |base: ObjectId| -> super::Res<bool> {
+            let (base, theirs) = (tree(base)?, tree(head)?);
+            Ok(crate::merge::renames_matter(g, base, trees.0, theirs)? || crate::merge::renames_matter(g, base, trees.1, theirs)?)
+        };
+        let base = base.filter(|b| !follows(*b).unwrap_or(true));
+        bases.push(base.map_or(Value::Null, |b| json!(b.to_string())));
+    }
+    Ok(json!({"forward": true, "paths": paths, "truncated": truncated, "bases": bases}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +398,134 @@ mod tests {
     }
     fn list(t: &TipPaths) -> Vec<&str> {
         t.paths.as_ref().unwrap().iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn held_leaves_out_what_the_base_already_has() {
+        let r = Repo::new("overlap-held");
+        r.write("a.md", "a");
+        let base = r.commit("b.md", "b", "base");
+        r.git(&["checkout", "-q", "-b", "fix"]);
+        r.write("c.md", "c");
+        let fix = r.commit("a.md", "a2", "fix");
+        r.git(&["checkout", "-q", "main"]);
+        let g = r.open();
+        let list = |v: serde_json::Value| -> Vec<String> { serde_json::from_value(v["paths"].clone()).unwrap() };
+        // Before it lands: both its paths.
+        assert_eq!(list(held(&g, base, fix, 100).unwrap()), ["a.md", "c.md"]);
+        // Merged in: nothing.
+        r.git(&["merge", "-q", "--no-ff", "-m", "land", "fix"]);
+        assert_eq!(list(held(&g, r.head(), fix, 100).unwrap()), Vec::<String>::new());
+        // Squashed in part: only what main lacks.
+        r.git(&["reset", "-q", "--hard", &base.to_string()]);
+        let squashed = r.commit("a.md", "a2", "squash a");
+        let g = r.open();
+        assert_eq!(list(held(&g, squashed, fix, 100).unwrap()), ["c.md"]);
+        // Another history holds nothing.
+        r.git(&["checkout", "-q", "--orphan", "other"]);
+        let orphan = r.commit("z.md", "z", "orphan");
+        let g = r.open();
+        let v = held(&g, base, orphan, 100).unwrap();
+        assert_eq!(v["unrelated"], true);
+        assert_eq!(list(v), Vec::<String>::new());
+        // A page of pairs.
+        let v = held_pairs(&g, &serde_json::json!({"pairs": [{"ours": base.to_string(), "theirs": fix.to_string()}, {"ours": squashed.to_string(), "theirs": fix.to_string()}]})).unwrap();
+        assert_eq!(list(v["answers"][0].clone()), ["a.md", "c.md"]);
+        assert_eq!(list(v["answers"][1].clone()), ["c.md"]);
+    }
+
+    #[test]
+    fn a_base_that_moved_says_what_changed_and_where_each_head_leaves_it() {
+        let r = Repo::new("overlap-base-moved");
+        r.write("a.md", "a");
+        let one = r.commit("b.md", "b", "one");
+        r.git(&["checkout", "-q", "-b", "fix"]);
+        let fix = r.commit("a.md", "a2", "fix");
+        r.git(&["checkout", "-q", "-b", "stack", &one.to_string()]);
+        let landed = r.commit("c.md", "c", "landed");
+        let more = r.commit("d.md", "d", "more");
+        r.git(&["checkout", "-q", "main"]);
+        r.git(&["merge", "-q", "--no-ff", "-m", "land", &landed.to_string()]);
+        let two = r.commit("b.md", "b2", "two");
+        r.git(&["checkout", "-q", "--orphan", "other"]);
+        let orphan = r.commit("z.md", "z", "orphan");
+        let gone = "1".repeat(40);
+        let g = r.open();
+        let ask = |from: &str, to: ObjectId, max: usize| {
+            let heads: Vec<String> = [fix, more, landed, orphan].iter().map(ToString::to_string).chain([gone.clone()]).collect();
+            base_moved(&g, &serde_json::json!({"from": from, "to": to.to_string(), "paths": max, "heads": heads})).unwrap()
+        };
+        let v = ask(&one.to_string(), two, 100);
+        assert_eq!(v["forward"], true);
+        assert_eq!(v["paths"], serde_json::json!(["b.md", "c.md"]));
+        assert_eq!(v["truncated"], false);
+        // The untouched branch leaves where it did; the half-landed and the landed ones have moved up.
+        assert_eq!(v["bases"], serde_json::json!([one.to_string(), landed.to_string(), landed.to_string(), null, null]));
+        // Cut at the cap, and said so.
+        let v = ask(&one.to_string(), two, 1);
+        assert_eq!((v["paths"].as_array().unwrap().len(), v["truncated"].clone()), (1, serde_json::json!(true)));
+        // Moved back, or from a commit that's gone: nothing told.
+        for from in [two.to_string(), gone.clone()] {
+            let v = ask(&from, one, 100);
+            assert_eq!((v["forward"].clone(), v["bases"][0].clone()), (serde_json::json!(false), serde_json::Value::Null));
+        }
+    }
+
+    #[test]
+    fn a_head_a_rename_could_change_has_no_base_to_keep() {
+        let r = Repo::new("overlap-renames-matter");
+        r.write("old.txt", "one\ntwo\nthree\n");
+        r.write("dir/a.txt", "a");
+        r.write("out/a.txt", "the one in out\n");
+        r.write("gone.txt", "g");
+        let base = r.commit("same.txt", "s", "base");
+        let branch = |name: &str| r.git(&["checkout", "-q", "-b", name, &base.to_string()]);
+        branch("edits-a-file");
+        let file = r.commit("old.txt", "one\n2\nthree\n", "edit old");
+        branch("adds-in-a-folder");
+        let folder = r.commit("dir/new.txt", "n", "add in dir");
+        branch("edits-another");
+        let removed = r.commit("gone.txt", "g2", "edit gone");
+        branch("moves-a-folder");
+        r.git(&["mv", "out", "in"]);
+        r.git(&["commit", "-qm", "out is in"]);
+        let mover = r.head();
+        branch("apart");
+        let apart = r.commit("new/b.txt", "b", "add b");
+        r.git(&["checkout", "-q", "main"]);
+        let before = r.commit("same.txt", "s1", "edit same");
+        // The base renames a file and a folder, and removes a file.
+        r.git(&["mv", "old.txt", "new.txt"]);
+        r.git(&["mv", "dir", "lib"]);
+        r.git(&["rm", "-q", "gone.txt"]);
+        r.git(&["commit", "-qm", "tidy"]);
+        let tidied = r.head();
+        // Then edits or adds where they went, and in the folder one branch moved away.
+        r.write("lib/new.txt", "theirs");
+        r.write("new.txt", "one\ntwo!\nthree\n");
+        let followed = r.commit("same.txt", "s2", "edit there");
+        let inside = r.commit("out/b.txt", "b", "add in out");
+        // Then puts everything back.
+        r.git(&["checkout", "-q", &before.to_string(), "--", "."]);
+        r.git(&["rm", "-rq", "lib", "new.txt", "out/b.txt"]);
+        r.git(&["commit", "-qm", "as it was"]);
+        let back = r.head();
+        let later = r.commit("same.txt", "s3", "edit same");
+        let g = r.open();
+        // Which of the five keep their merge base.
+        let kept = |from: ObjectId, to: ObjectId| -> Vec<bool> {
+            let heads: Vec<String> = [file, folder, removed, mover, apart].iter().map(ToString::to_string).collect();
+            let v = base_moved(&g, &serde_json::json!({"from": from.to_string(), "to": to.to_string(), "paths": 100, "heads": heads})).unwrap();
+            assert_eq!(v["forward"], true);
+            v["bases"].as_array().unwrap().iter().map(|b| b == &serde_json::json!(base.to_string())).collect()
+        };
+        // The move that renames, and the next ones, though none touches a path of theirs.
+        assert_eq!(kept(before, tidied), [false, false, false, true, true]);
+        assert_eq!(kept(tidied, followed), [false, false, false, true, true]);
+        assert_eq!(kept(followed, inside), [false, false, false, false, true]);
+        // Back where it was: what was worked out while they were away is checked once more.
+        assert_eq!(kept(inside, back), [false, false, false, false, true]);
+        assert_eq!(kept(back, later), [true, true, true, true, true]);
     }
 
     #[test]
@@ -354,6 +594,20 @@ mod tests {
         let got = paths(&r, vec![want("refs/heads/main", gone, &[two])]);
         assert_eq!(list(&got[0]), ["keep.md", "new.md"]);
         assert_eq!(got[0].oids, [[blob(two, "keep.md"), zero.clone()], [zero, blob(gone, "new.md")]]);
+    }
+
+    /// A mod's `paths` are judged by this list alone (the Repo's pushhooks), so a hook on `old/**` must hear
+    /// of a file that left it.
+    #[test]
+    fn a_moved_file_is_at_both_its_paths() {
+        let r = Repo::new("overlap-moved");
+        r.write("new/b.md", "b");
+        let base = r.commit("old/a.md", "a", "base");
+        r.git(&["mv", "old/a.md", "new/a.md"]);
+        let moved = r.commit("top.md", "t", "move");
+        let got = paths(&r, vec![want("refs/heads/main", moved, &[base])]);
+        assert_eq!(list(&got[0]), ["new/a.md", "old/a.md", "top.md"]);
+        assert!(!got[0].truncated);
     }
 
     #[test]

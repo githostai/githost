@@ -1,5 +1,5 @@
-/* An agent's machine (islands/Machine.tsx, islands/MachineShell.tsx; program#394): the frames in program's
-   project/design, projects/design/machines. Its own surfaces are githost's: the canvas for the strip, the
+/* An agent's machine (islands/Machine.tsx, islands/MachineShell.tsx; program#394;
+   docs/contributing/runners.md). Its own surfaces are githost's: the canvas for the strip, the
    inset color for the terminal, the syntax colors for its ANSI. */
 .mc {
   display: flex;
@@ -16,8 +16,8 @@
   font-size: 0.8em;
   border: 1px solid var(--border-default);
   border-bottom-width: 2px;
-  border-radius: 4px;
-  padding: 0 0.3em;
+  border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
+  padding: 0 0.3em; /* spacing: scales with its text */
   color: var(--fg-default);
   background: var(--bg-canvas);
 }
@@ -26,15 +26,15 @@
 .mc-strip {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--page-pad, 1.25rem);
+  gap: var(--space-parts);
+  padding: var(--space-inline) var(--page-pad, 1.25rem);
   border-bottom: 1px solid var(--border-muted);
   background: var(--bg-canvas);
 }
 .mc-back {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   color: var(--fg-default);
   text-decoration: none;
   font-weight: var(--fw-medium);
@@ -45,7 +45,7 @@
   flex: none;
   width: var(--size);
   height: var(--size);
-  border-radius: 28%;
+  border-radius: 28%; /* spacing: a corner on one line of text or a mark, too small for a control's */
   background: var(--critter-ground);
   overflow: hidden;
   display: block;
@@ -70,20 +70,23 @@
   color: var(--fg-muted);
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-dot {
   width: 0.5rem;
   height: 0.5rem;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--fg-success);
+}
+.mc-dot.off {
+  background: var(--fg-muted);
 }
 .mc-seg,
 .mc-fseg {
   display: inline-flex;
   background: var(--bg-neutral);
   border-radius: var(--radius-control);
-  padding: 2px;
+  padding: 2px; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-seg {
   margin-left: auto;
@@ -95,7 +98,7 @@
   border: 0;
   background: none;
   color: var(--fg-muted);
-  padding: 0.3125rem 0.875rem;
+  padding: 0.3125rem 0.875rem; /* spacing: the machine's dense controls, a scale of their own */
   border-radius: calc(var(--radius-control) - 2px);
   cursor: pointer;
 }
@@ -108,12 +111,17 @@
 }
 .mc-note {
   margin: 0;
-  padding: var(--space-1) var(--page-pad, 1.25rem) var(--space-2)
+  /* spacing: in line with the words after the mark above */
+  padding: var(--space-pair) var(--page-pad, 1.25rem) var(--space-inline)
     calc(var(--page-pad, 1.25rem) + 36px);
   font-size: var(--text-sm);
   color: var(--fg-muted);
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-muted);
+}
+/* What the visitor has to act on before it stops, in ink. */
+.mc-note.mc-limit {
+  color: var(--fg-default);
 }
 
 /* Files: the tree beside the view. */
@@ -130,7 +138,7 @@
 }
 .mc-tree {
   border-right: 1px solid var(--border-muted);
-  padding: var(--space-4) var(--space-3) var(--space-6) 0;
+  padding: var(--gap-rows) var(--space-parts) var(--gap-section) 0;
   font-size: var(--text-sm);
   min-width: 0;
 }
@@ -138,12 +146,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2) var(--space-1);
+  gap: var(--space-inline);
+  margin: 0 0 var(--space-inline) var(--space-pair);
 }
 .mc-tree-h .btn {
   display: inline-flex;
-  gap: 0.375rem;
+  gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
   align-items: center;
 }
 .mc-path {
@@ -172,9 +180,9 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
   min-height: 1.875rem;
-  padding: 0 0.25rem 0 calc(0.25rem + (var(--l) - 1) * 0.875rem);
+  padding: 0 0.25rem 0 calc(0.25rem + (var(--l) - 1) * 0.875rem); /* spacing: computed from what it's drawn beside */
   border: 0;
   background: none;
   font: inherit;
@@ -252,11 +260,11 @@
 .mc-cut {
   color: var(--fg-muted);
   font-size: var(--text-xs);
-  margin: var(--space-2) var(--space-1) 0;
+  margin: var(--space-inline) var(--space-pair) 0;
 }
 
 .mc-view {
-  padding: var(--space-6) 0 var(--space-8) var(--space-6);
+  padding: var(--gap-section) 0 var(--space-8) var(--gap-section); /* spacing: the machine's dense controls, a scale of their own */
   min-width: 0;
 }
 .mc-lately h2,
@@ -266,13 +274,13 @@
   letter-spacing: var(--tracking-tight);
 }
 .mc-h2 {
-  margin-top: var(--space-6) !important;
-  margin-bottom: var(--space-3) !important;
+  margin-top: var(--gap-section) !important;
+  margin-bottom: var(--space-parts) !important;
 }
 .mc-lede {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  margin: var(--space-1) 0 var(--space-3);
+  margin: var(--space-pair) 0 var(--space-parts);
 }
 .mc-sheet {
   background: var(--bg-canvas);
@@ -280,14 +288,14 @@
   box-shadow: var(--shadow-card);
   list-style: none;
   margin: 0;
-  padding: 0.25rem 0;
+  padding: 0.25rem 0; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-changes li {
   display: grid;
   grid-template-columns: 1.25rem minmax(0, 1fr) auto 4.5rem 1.75rem;
   align-items: center;
-  gap: var(--space-3);
-  padding: 0.375rem var(--space-4) 0.375rem 1.125rem;
+  gap: var(--space-parts);
+  padding: 0.375rem var(--gap-rows) 0.375rem 1.125rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-changes li + li {
   border-top: 1px solid var(--border-muted);
@@ -295,7 +303,7 @@
 .mc-cp {
   border: 0;
   background: none;
-  padding: 0.25rem 0;
+  padding: 0.25rem 0; /* spacing: the machine's dense controls, a scale of their own */
   font: inherit;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -319,7 +327,7 @@
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-when.live {
   color: var(--fg-success);
@@ -334,20 +342,20 @@
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--fg-success);
   box-shadow: 0 0 0 3px var(--bg-success-subtle);
 }
 .mc-facts {
   margin: 0;
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-size: var(--text-sm);
 }
 .mc-facts div {
   display: grid;
   grid-template-columns: 10rem 1fr;
-  gap: var(--space-4);
+  gap: var(--gap-rows);
 }
 .mc-facts dt {
   color: var(--fg-muted);
@@ -360,8 +368,8 @@
 .mc-fhead {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding-bottom: var(--space-3);
+  gap: var(--space-parts);
+  padding-bottom: var(--space-parts);
   border-bottom: 1px solid var(--border-muted);
   flex-wrap: wrap;
 }
@@ -373,7 +381,7 @@
   line-height: 1;
   color: var(--fg-default);
   cursor: pointer;
-  padding: 0 0.25rem;
+  padding: 0 0.25rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-crumb {
   flex: 1;
@@ -391,23 +399,23 @@
   color: var(--fg-muted);
   display: inline-flex;
   align-items: center;
-  gap: 0.4375rem;
+  gap: 0.4375rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-takeout {
   display: inline-flex;
-  gap: 0.375rem;
+  gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
   align-items: center;
 }
 .mc-md {
   max-width: 46rem;
-  padding-top: var(--space-5);
+  padding-top: var(--gap-rows);
 }
 .mc-text,
 .mc-log {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   line-height: 1.6;
-  margin: var(--space-3) 0 0;
+  margin: var(--space-parts) 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--fg-default);
@@ -416,22 +424,22 @@
   /* Ends above the fold and the shell bar, so following keeps the newest line in sight. */
   max-height: max(12rem, calc(100dvh - 24rem));
   overflow: auto;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
 }
 .mc-ll {
   display: block;
-  border-radius: 4px;
+  border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
 }
 .mc-ll.fresh {
   background: var(--bg-success-subtle);
 }
 .mc-tail {
-  margin-top: var(--space-2);
+  margin-top: var(--space-inline);
   font-size: var(--text-xs);
   color: var(--fg-muted);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .mc-skip,
 .mc-binary,
@@ -439,7 +447,7 @@
 .mc-failed {
   font-size: var(--text-sm);
   color: var(--fg-muted);
-  margin: var(--space-3) 0 0;
+  margin: var(--space-parts) 0 0;
 }
 .mc-failed {
   color: var(--fg-danger);
@@ -447,7 +455,7 @@
 .mc-img {
   display: block;
   max-width: 100%;
-  margin-top: var(--space-4);
+  margin-top: var(--gap-rows);
   border-radius: var(--radius-control);
 }
 
@@ -461,14 +469,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   text-align: center;
-  padding: var(--space-6);
+  padding: var(--gap-section);
 }
 .mc-drop-file {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
   margin: 0;
 }
 .mc-drop-where {
@@ -488,16 +496,17 @@
 .mc-toast {
   position: fixed;
   left: 50%;
-  bottom: 4.25rem;
+  /* Above the shell's bar, wherever it is (Machine.tsx measures it); with none, near the foot. */
+  bottom: var(--mc-toast-at, 1rem);
   transform: translateX(-50%);
   width: min(40rem, calc(100vw - 2rem));
   background: var(--bg-overlay);
   box-shadow: var(--shadow-overlay);
   border-radius: var(--radius-container);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--pad-row);
   font-size: var(--text-sm);
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   align-items: flex-start;
   z-index: var(--z-overlay);
 }
@@ -505,8 +514,11 @@
   margin: 0;
   flex: 1;
 }
-.mc-toast.failed {
-  border-left: 3px solid var(--fg-danger);
+/* What failed says so with the danger icon, as other notices do. */
+.mc-toast-i {
+  display: inline-flex;
+  margin-top: 0.125rem; /* spacing: the machine's dense controls, a scale of their own */
+  color: var(--fg-danger);
 }
 .mc-x {
   border: 0;
@@ -522,9 +534,9 @@
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   width: 100%;
-  padding: var(--space-3) var(--page-pad, 1.25rem);
+  padding: var(--space-parts) var(--page-pad, 1.25rem);
   border: 0;
   border-top: 1px solid var(--border-muted);
   background: var(--bg-canvas);
@@ -536,7 +548,7 @@
 .mc-dock-t {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   font-weight: var(--fw-medium);
 }
 .mc-dock-k {
@@ -544,14 +556,20 @@
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
+/* It opens where its bar was, at the foot of the screen, with the files still above it. */
 .mc-dock.open {
-  padding: 0 var(--page-pad, 1.25rem) var(--space-5);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--space-inline) var(--page-pad, 1.25rem) var(--space-parts);
+  border-top: 1px solid var(--border-muted);
+  background: var(--bg-canvas);
 }
 .mc-shellpage {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: var(--space-4) var(--page-pad, 1.25rem) var(--space-5);
+  padding: var(--gap-rows) var(--page-pad, 1.25rem) var(--space-5); /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-term {
   background: var(--bg-inset);
@@ -567,8 +585,8 @@
 .mc-term-h {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 0.375rem 0.5rem 0.375rem 0.875rem;
+  gap: var(--space-inline);
+  padding: 0.375rem 0.5rem 0.375rem 0.875rem; /* spacing: the machine's dense controls, a scale of their own */
   border-bottom: 1px solid var(--border-muted);
   font-size: var(--text-xs);
   color: var(--fg-muted);
@@ -581,15 +599,15 @@
 }
 .mc-term-tabs {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.25rem; /* spacing: the machine's dense controls, a scale of their own */
 }
 .mc-term-tabs button {
   font: inherit;
   border: 0;
   background: none;
   color: var(--fg-muted);
-  padding: 0.125rem 0.5rem;
-  border-radius: 4px;
+  padding: 0.125rem 0.5rem; /* spacing: the machine's dense controls, a scale of their own */
+  border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
   cursor: pointer;
 }
 .mc-term-tabs button[aria-selected="true"] {
@@ -622,14 +640,22 @@
 }
 .mc-xterm {
   flex: 1;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-inline) var(--space-parts);
   min-height: 12rem;
+}
+/* Beside the files it takes less than half the screen, so the file it was opened next to can be read. */
+.mc-dock.open .mc-term {
+  height: min(24rem, 45dvh);
+}
+.mc-dock.open :is(.mc-shellbox, .mc-xterm) {
+  min-height: 0;
+  overflow: hidden;
 }
 .mc-xterm .xterm-viewport {
   background: transparent !important;
 }
 .mc-term-state {
-  margin: var(--space-2) var(--space-3) 0;
+  margin: var(--space-inline) var(--space-parts) 0;
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -637,7 +663,7 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--fg-muted);
-  padding: var(--space-2) 0.875rem;
+  padding: var(--space-inline) 0.875rem; /* spacing: the machine's dense controls, a scale of their own */
   border-top: 1px solid var(--border-muted);
 }
 .mc-keys {
@@ -646,9 +672,9 @@
 @media (pointer: coarse) {
   .mc-keys {
     display: flex;
-    gap: 0.375rem;
+    gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
     overflow-x: auto;
-    padding: var(--space-2);
+    padding: var(--space-inline);
     border-top: 1px solid var(--border-muted);
     background: var(--bg-canvas);
   }
@@ -668,9 +694,13 @@
 
 /* 390 wide: one thing at a time. Files or Shell from the strip; a file open fills the view, with a way back. */
 @media (max-width: 40rem) {
+  /* The strip sits right under the header. */
+  .mc {
+    margin-top: calc(-1 * var(--space-5)); /* spacing: the machine's dense controls, a scale of their own */
+  }
   .mc-strip {
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .mc-slash {
     display: none;
@@ -696,16 +726,20 @@
     padding-right: 0;
     order: 2;
     border-top: 1px solid var(--border-muted);
-    padding-top: var(--space-4);
+    padding-top: var(--gap-rows);
   }
   .mc-file-open .mc-tree {
     display: none;
   }
   .mc-view {
-    padding: var(--space-4) 0 var(--space-6);
+    padding: var(--gap-rows) 0 var(--gap-section);
   }
   .mc-fback {
     display: block;
+  }
+  /* A file's name has a line of its own, beside the way back. */
+  .mc-crumb {
+    flex-basis: calc(100% - 3rem);
   }
   .mc-crumb .mc-dir {
     display: none;
@@ -716,8 +750,8 @@
   }
   .mc-changes li {
     grid-template-columns: 1.25rem minmax(0, 1fr) 1.75rem;
-    gap: 0.125rem var(--space-3);
-    padding: 0.5rem 0.75rem;
+    gap: 0.125rem var(--space-parts); /* spacing: the machine's dense controls, a scale of their own */
+    padding: 0.5rem 0.75rem; /* spacing: the machine's dense controls, a scale of their own */
   }
   .mc-cp {
     display: flex;
@@ -757,29 +791,26 @@
     display: none;
   }
   .mc-shellpage {
-    padding: var(--space-1) var(--space-2) var(--space-4);
+    padding: var(--space-pair) var(--space-inline) var(--gap-rows);
   }
   .mc-drop {
     min-height: 12rem;
-  }
-  .mc-toast {
-    bottom: 1rem;
   }
 }
 
 /* Arriving, waking and the refusals: one quiet column, the agent's mark above a sentence. */
 .mc-wait {
   max-width: 34rem;
-  margin: var(--space-8) auto;
+  margin: var(--space-8) auto; /* spacing: the machine's dense controls, a scale of their own */
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   text-align: center;
 }
 .mc-wait h1 {
   font-size: var(--text-xl);
-  margin: var(--space-3) 0 0;
+  margin: var(--space-parts) 0 0;
   letter-spacing: var(--tracking-title);
   text-wrap: balance;
 }
@@ -790,8 +821,8 @@
 }
 .mc-acts {
   display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+  gap: var(--space-inline);
+  margin-top: var(--space-parts);
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -799,10 +830,11 @@
   width: 100%;
   max-width: 20rem;
   height: 4px;
-  border-radius: 2px;
-  background: var(--bg-inset);
+  border-radius: 2px; /* spacing: a drawn mark's corner, smaller than any control's */
+  /* The track reads as a bar from the first second, in light and dark. */
+  background: color-mix(in oklab, var(--border-control) 45%, transparent);
   overflow: hidden;
-  margin-top: var(--space-2);
+  margin-top: var(--space-inline);
 }
 .mc-wbar span {
   display: block;
@@ -818,9 +850,9 @@
 .mc-wsteps {
   list-style: none;
   padding: 0;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-inline) 0 0;
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-pair);
   text-align: left;
   color: var(--fg-muted);
 }
@@ -840,14 +872,14 @@
 }
 .mc-noscript {
   text-align: center;
-  margin: var(--space-8) auto;
+  margin: var(--space-8) auto; /* spacing: the machine's dense controls, a scale of their own */
   color: var(--fg-muted);
 }
 
 /* Who a shell acts as: quiet, but always there where the shell opens. */
 .mc-term-as {
   margin: 0;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-pair) var(--space-parts);
   font-size: var(--text-xs);
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border-muted);

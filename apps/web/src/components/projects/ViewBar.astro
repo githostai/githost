@@ -48,7 +48,8 @@ const errorsId = "pj-filter-errors";
       </span>
       <Button type="submit" size="md">Filter</Button>
     </form>
-    <p class="pj-shown small">{plural(shown, "item")}</p>
+    {/* With none it's empty, not "0 items", and stays for ProjectDrag, which puts the new count here. */}
+    <p class="pj-shown small" hidden={shown === 0}>{shown > 0 && plural(shown, "item")}</p>
     {href.unsaved && (
       <div class="pj-unsaved small">
         <span class="pj-unsaved-dot" aria-hidden="true"></span>Unsaved changes
@@ -69,18 +70,18 @@ const errorsId = "pj-filter-errors";
   )}
 </div>
 <style>
-  .pj-bar { display: grid; gap: var(--space-3); min-width: 0; }
-  .pj-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-  .pj-filter { display: flex; flex: 1 1 24rem; gap: var(--space-2); min-width: 0; margin: 0; }
+  .pj-bar { display: grid; gap: var(--space-parts); min-width: 0; }
+  .pj-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
+  .pj-filter { display: flex; flex: 1 1 24rem; gap: var(--space-inline); min-width: 0; margin: 0; }
   .pj-filter-box { position: relative; display: flex; flex: 1; min-width: 0; }
-  .pj-filter-box .input { flex: 1; min-width: 0; padding-inline-start: calc(var(--space-3) + 16px + var(--space-2)); }
+  .pj-filter-box .input { flex: 1; min-width: 0; padding-inline-start: calc(var(--space-3) + 16px + var(--space-inline)) /* spacing: a field's own padding, past the icon drawn in it */; }
   .pj-filter-box :global(.pj-filter-i) { position: absolute; inset-inline-start: var(--space-3); top: 50%; translate: 0 -50%; color: var(--fg-muted); pointer-events: none; }
   .pj-shown, .pj-unsaved { margin: 0; white-space: nowrap; }
-  .pj-unsaved { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .pj-unsaved { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .pj-save { display: inline; margin: 0; }
-  .pj-unsaved-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-accent); }
+  .pj-unsaved-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--fg-accent); }
   /* The icon in attention marks it; the sentence reads in ink. */
-  .pj-errors { display: grid; gap: var(--space-1); margin: calc(-1 * var(--space-1)) 0 0; padding: 0; list-style: none; color: var(--fg-default); }
-  .pj-errors li { display: flex; align-items: baseline; gap: var(--space-2); }
+  .pj-errors { display: grid; gap: var(--space-pair); margin: calc(-1 * var(--space-pair)) 0 0; padding: 0; list-style: none; color: var(--fg-default); }
+  .pj-errors li { display: flex; align-items: baseline; gap: var(--space-inline); }
   .pj-errors :global(.octicon) { flex: none; position: relative; top: 2px; color: var(--fg-attention); }
 </style>

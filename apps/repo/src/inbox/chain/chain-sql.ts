@@ -1,17 +1,15 @@
-// The chain aspect's table (who's asking, design/inbox.md): the agent's upward chain, as the
+// The chain aspect's table: the agent's upward chain, as the
 // credential it calls its Inbox with says it, so it's here once the agent has listened or looked, and
 // costs no call of its own. One row; an older version changes nothing.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/chain/0001-chain.sql";
-import migration0002 from "../../../migrations/chain/0002-scope.sql";
+import migration0002 from "../../../migrations/chain/0002-tables.sql";
 import { isIdList, parseText } from "../inbox-json.ts";
 import { parseScope } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
 
 const chainMigrations: readonly Migration[] = [
-  { aspect: "chain", version: 1, name: "chain", sql: migration0001 },
-  { aspect: "chain", version: 2, name: "scope", sql: migration0002 },
+  { aspect: "chain", version: 2, name: "tables", sql: migration0002 },
 ];
 
 type ChainRow = {

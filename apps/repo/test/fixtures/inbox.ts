@@ -1,5 +1,5 @@
 // The Inbox Domain's contract fixtures: one or more per caller's route (Account and the session
-// consumer in auth; the notify-deliver consumer, the decisions feed and watches in repo; the fronts
+// consumer in auth; the notify-deliver consumer and watches in repo; the fronts
 // with the owner's seal). The world: person's and agent's Inboxes constructed; personRepo is public
 // in person's Tenant.
 
@@ -73,15 +73,6 @@ const thread: Inbox.Thread = {
     text: "mentioned you",
   },
   text: null,
-};
-
-const decision: Inbox.DecisionEntry = {
-  repoId: REPOS.personRepo,
-  path: "decisions/ship-kiosk.md",
-  v: 1,
-  open: true,
-  askedAt: 1_700_000_000_000,
-  card: { title: "Ship the kiosk build?" },
 };
 
 /** The owner's copy of a watch, as the stream fixture below puts it and the Inbox lists it. */
@@ -196,7 +187,7 @@ const INBOX_FIXTURES = {
     match: [],
   } satisfies Fixture<Stream.Body, Stream.Answer>,
   repoStreamsPastAGap: {
-    name: "Repo streams past a gap: resend from the next seq",
+    name: "Repo streams past a gap: applied, since a Repo's seqs increase with gaps (its log's)",
     method: "POST",
     route: "/replication/deliver",
     path: "/replication/deliver",
@@ -214,21 +205,9 @@ const INBOX_FIXTURES = {
       ],
     },
     status: 200,
-    answer: { resendFrom: 1 },
+    answer: { acked: 5, refused: [] },
     match: [],
   } satisfies Fixture<Stream.Body, Stream.Answer>,
-  repoFeedsAnOpenDecision: {
-    name: "Repo feeds an open decision",
-    method: "POST",
-    route: "/feed",
-    path: "/feed",
-    object: inbox("person"),
-    caller: { kind: "service", iss: "repo", purpose: "feed", for: null },
-    body: { decisions: [decision] },
-    status: 204,
-    answer: null,
-    match: [],
-  } satisfies Fixture<Inbox.FeedBody, null>,
   theOwnerListsUnreadThreads: {
     name: "the owner lists unread threads",
     method: "GET",
@@ -305,7 +284,7 @@ const INBOX_FIXTURES = {
     name: "the agent acks a taken delivery",
     method: "POST",
     route: "/deliveries/:deliveryId/ack",
-    path: "/deliveries/d-1/ack",
+    path: "/deliveries/0123456789ab/ack",
     object: inbox("agent"),
     caller: { kind: "seal", as: "agent" },
     body: null,
@@ -346,18 +325,6 @@ const INBOX_FIXTURES = {
     answer: { acked: 2, refused: [] },
     match: [],
   } satisfies Fixture<Stream.Body, Stream.Answer>,
-  theOwnerReadsOpenDecisions: {
-    name: "the owner reads open decisions",
-    method: "GET",
-    route: "/decisions",
-    path: "/decisions?limit=20",
-    object: inbox("person"),
-    caller: { kind: "seal", as: "person" },
-    body: null,
-    status: 200,
-    answer: { decisions: [decision], total: 1 },
-    match: ["total"],
-  } satisfies Fixture<null, Inbox.DecisionsAnswer>,
   retireReadsTheAgentsOpenWork: {
     name: "retire reads the agent's open work",
     method: "GET",

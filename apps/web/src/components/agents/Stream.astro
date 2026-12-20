@@ -10,30 +10,34 @@
  * The page reads it (lib/account/profile.ts, AgentProfile.stream: one call, the newest
  * STREAM_SHOWN) and puts the "On" card and the note box (NoteBox) above it.
  *
- * @example <Stream stream={a.stream} login="ines/builder-7" short="builder-7" viewer="ines" />
+ * @example <Stream stream={a.stream} links={a.links} login="ines/builder-7" short="builder-7" viewer="ines" />
  */
 import * as Ending from "@githost/auth/ending";
 import type { AgentStream, StreamEntry } from "../../lib/account/profile";
-import { issuePath, sessionPath } from "../../lib/format";
-import { issueFilePath } from "../../lib/record";
+import { sessionPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import type { IconName } from "../icons";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
-import { namesIssue } from "../../lib/status-refs";
+import WithLinks from "../statuses/WithLinks.astro";
+import type { RefsNow } from "../../lib/status-refs";
 import Who from "../Who.astro";
 
 interface Props {
   stream: AgentStream;
+  /** What the page's statuses point to (lib/status-links.ts). */
+  links: RefsNow;
   /** The agent, `owner/name`. */
   login: string;
   /** How it goes by in sentences. */
   short: string;
   /** Who's reading, so their own notes read "You". */
   viewer: string;
+  /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
+  places?: Readonly<Record<string, "computer" | "codespace" | null>>;
 }
-const { stream, login, short, viewer } = Astro.props;
+const { stream, links, login, short, viewer, places = {} } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -50,6 +54,22 @@ const visitDid = (e: Visit): string =>
     ...(e.put > 0 ? [`put in ${files(e.put)}`] : []),
   ].join(", ");
 
+const placeOf = (e: Session) => places[e.session] ?? null;
+const endingOf = (e: Session) =>
+  Ending.momentEnding({ moment: e.moment, why: e.why, until: e.until, detail: e.detail, by: e.by, place: placeOf(e) });
+/**
+ * An end nobody asked githost for: closed where it ran (its person ended it there), contact lost
+ * with its machine, or something its machine named. Only a lost machine says it stopped answering.
+ */
+const unasked = (e: Session): { icon: IconName; words: string; tone: "quiet" | "attention" | "danger" } => {
+  const cause = endingOf(e)?.cause ?? "ended";
+  if (cause === "closed" || cause === "ended") return { icon: "x-circle", words: "Its session ended", tone: "quiet" };
+  if (cause === "machine-lost")
+    return { icon: "stop", words: `Its session ended: its ${placeOf(e) ?? "machine"} stopped answering`, tone: "attention" };
+  if (cause === "computer-removed")
+    return { icon: "stop", words: "Its session ended: its computer was removed", tone: "attention" };
+  return { icon: "stop", words: "Its session ended", tone: "attention" };
+};
 /** A session's moment as a sentence about the agent, with its mark. */
 const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "attention" | "danger" } => {
   switch (e.moment) {
@@ -75,7 +95,7 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
         : e.why === "budget"
           ? { icon: "stop", words: "Stopped: its budget ran out", tone: "attention" }
           : e.why === "runner-lost"
-            ? { icon: "stop", words: "Its session ended: its computer stopped answering", tone: "attention" }
+            ? unasked(e)
             : e.why === "renewed"
               ? { icon: "history", words: "Renewed: a fresh session took over", tone: "quiet" }
               : e.why === "retired"
@@ -92,13 +112,12 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
 const plainWhy = (e: Session): string | null => {
   if (e.detail === null) return null;
   if (e.moment !== "failed" && !(e.moment === "ended" && (e.why === "start" || e.why === "runner-lost" || e.why === null))) return null;
-  const end = Ending.momentEnding({ moment: e.moment, why: e.why, until: e.until, detail: e.detail, by: e.by });
+  const end = endingOf(e);
   return end === null ? null : end.why.charAt(0).toUpperCase() + end.why.slice(1);
 };
 const isAgent = (l: string) => l.includes("/");
 const name = (l: string) => (l === viewer ? "You" : l);
-const statusHref = (on: NonNullable<Status["issue"]>) => ("number" in on ? issuePath(on.repo, on.number) : issueFilePath(on.repo, on.path));
-const statusName = (on: NonNullable<Status["issue"]>) => ("number" in on ? `${on.repo}#${on.number}` : `${on.repo}/${on.path}`);
+const statusName = (on: NonNullable<Status["issue"]>) => `${on.repo}#${on.number}`;
 // What changed, not every repeat: statuses one after another on the same issue are one card, the
 // newest, with the ones before it a click away.
 const issueKey = (st: Status) => (st.issue === null ? "" : statusName(st.issue));
@@ -124,7 +143,7 @@ for (const e of stream.entries) {
           <a href={sessionPath(login, e.session)}>{m.words}</a>{e.by !== null && <> by {e.by === viewer ? "you" : <Who name={e.by} kind={isAgent(e.by) ? "agent" : "User"} size={16} />}</>}{e.moment === "waiting" && e.until !== null && <>, until <Time at={e.until} format="moment" /></>}
           {" "}<span class="sx-when"><Time at={e.at} /></span>
           {((why) => why !== null && <span class="sx-why">{why}.</span>)(plainWhy(e))}
-          {e.detail !== null && <details class="sx-raw"><summary>What its codespace said</summary><span class="sx-detail">{e.detail}</span></details>}
+          {e.detail !== null && endingOf(e)?.cause !== "closed" && <details class="sx-raw"><summary>What its {placeOf(e) ?? "machine"} said</summary><span class="sx-detail">{e.detail}</span></details>}
         </div>
       </li>
     ))(moment(e)) : e.kind === "visit" ? ((did) => (
@@ -140,15 +159,15 @@ for (const e of stream.entries) {
         <span class="sx-rail-icon" aria-hidden="true"><Icon name="pulse" /></span>
         <article class="sx-card sx-status" aria-label={`${short}'s status`}>
           <header class="sx-card-head">
-            <span data-new-here><strong>Status</strong>{e.issue !== null && !("number" in e.issue && namesIssue(e.text, e.issue.number)) && <> on <a class="sx-on" href={statusHref(e.issue)}>{statusName(e.issue)}</a></>}</span>
+            <span data-new-here><strong>Status</strong></span>
             <span class="sx-when"><Time at={e.at} /></span>
           </header>
-          <p class="sx-text"><StatusText text={e.text} home={e.issue?.repo} /></p>
+          <div class="sx-words"><WithLinks said={e} links={links}><div class="sx-text"><StatusText text={e.text} home={e.issue?.repo} links={links} /></div></WithLinks></div>
           {earlier.length > 0 && (
             <details class="sx-earlier">
               <summary>{earlier.length === 1 ? "1 before it" : `${earlier.length} before it`}{e.issue !== null ? " on the same issue" : ""}</summary>
               <ol class="sx-earlier-list">
-                {earlier.map((x) => <li><span class="sx-when"><Time at={x.at} /></span> <StatusText text={x.text} home={x.issue?.repo} /></li>)}
+                {earlier.map((x) => <li><span class="sx-when"><Time at={x.at} /></span> <StatusText text={x.text} home={x.issue?.repo} links={links} /></li>)}
               </ol>
             </details>
           )}
@@ -157,9 +176,9 @@ for (const e of stream.entries) {
     ) : e.kind === "note" ? (
       <li class="sx-item">
         <span class="sx-mark"><IdentityMark name={e.from} kind={isAgent(e.from) ? "Bot" : "User"} size={32} /></span>
-        <article class="sx-card" aria-label={`${name(e.from)} to ${short}`}>
+        <article class="sx-card" aria-label={`${name(e.from)}${e.via === null ? "" : ` via ${e.via}`} to ${short}`}>
           <header class="sx-card-head">
-            <span><strong>{name(e.from)}</strong> wrote to {short}</span>
+            <span><strong>{name(e.from)}</strong>{e.via !== null && <> <span class="sx-via" title={`named by ${name(e.from)}'s token`}>via {e.via}</span></>} wrote to {short}</span>
             <span class="sx-when"><Time at={e.at} /></span>
           </header>
           <p class="sx-text">{e.text}</p>
@@ -187,54 +206,57 @@ for (const e of stream.entries) {
   </ol>
 </section>
 <style>
-  .sx-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+  .sx-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   /* On the edge the page's other section heads keep (section-head.css insets a head over a sheet). */
-  .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+  .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-parts); flex-wrap: wrap; }
   .sx-head h2 { margin: 0; font-size: var(--text-md); }
   /* A fact: in ink, with the dot that marks it on each note. */
-  .sx-unheard { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
+  .sx-unheard { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
   .sx-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
 
   /* The rail: a line down the marks' column, as a conversation's. */
   .sx { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-rows); position: relative; }
   .sx::before { content: ""; position: absolute; left: calc(1rem - 1px); top: var(--space-4); bottom: var(--space-4); width: 2px; background: var(--border-default); }
   .sx-item, .sx-ev { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--gap-rows); align-items: start; position: relative; }
-  .sx-mark { padding-top: var(--space-2); position: relative; z-index: 1; display: flex; justify-content: center; }
+  .sx-mark { padding-top: var(--space-inline); position: relative; z-index: 1; display: flex; justify-content: center; }
   .sx-mark :global(.mark) { box-shadow: 0 0 0 4px var(--bg-page); }
   .sx-rail-icon, .sx-ev-icon { display: inline-flex; align-items: center; justify-content: center; justify-self: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); box-shadow: 0 0 0 4px var(--bg-page); position: relative; z-index: 1; }
-  .sx-rail-icon { margin-top: var(--space-2); background: var(--bg-accent-subtle); color: var(--fg-accent); }
+  .sx-rail-icon { margin-top: var(--space-inline); background: var(--bg-accent-subtle); color: var(--fg-accent); }
 
   .sx-card { min-width: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
   /* Who and what on the left, wrapping in itself; when, on the right, never pushed to a line of its own. */
-  .sx-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-2) var(--card-pad); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
+  .sx-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-parts); padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
   .sx-card-head strong { font-weight: var(--fw-semibold); }
   .sx-said .sx-card-head { background: var(--bg-canvas); }
-  .sx-on { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .sx-when { font-size: var(--text-meta); color: var(--fg-muted); white-space: nowrap; }
-  .sx-text { margin: 0; padding: var(--space-3) var(--card-pad); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body); }
+  /* The program a person wrote through (githost#112): a quiet note after them, never a name of its own. */
+  .sx-via { color: var(--fg-muted); }
+  .sx-text { margin: 0; padding: var(--pad-row); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-body); }
+  .sx-words { padding: var(--pad-row); }
+  .sx-words .sx-text { padding: 0; white-space: normal; }
   /* Whole, never clamped: what an agent's work rests on is in its own words, often at the end. */
-  .sx-heard { display: flex; align-items: center; gap: var(--space-1); margin: 0; padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-meta); color: var(--fg-default); }
+  .sx-heard { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); color: var(--fg-default); }
   .sx-heard :global(svg) { color: var(--fg-success); }
   .sx-heard.is-not { font-weight: var(--fw-medium); }
 
 
   /* A session's moment: a quiet line on the rail, its mark toned by what it means. */
   .sx-ev { align-items: center; font-size: var(--text-sm); }
-  .sx-ev-text { margin: 0; padding: var(--space-1) 0; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
+  .sx-ev-text { margin: 0; padding: var(--space-pair) 0; min-width: 0; overflow-wrap: anywhere; color: var(--fg-default); }
   .sx-ev-text > a { font-weight: var(--fw-medium); color: var(--fg-default); }
   .sx-attention .sx-ev-icon { background: var(--bg-attention-subtle); color: var(--fg-attention); }
   .sx-danger .sx-ev-icon { background: var(--bg-danger-subtle); color: var(--fg-danger); }
-  .sx-why { display: block; margin-top: var(--space-1); color: var(--fg-default); }
-  .sx-raw { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--fg-muted); }
+  .sx-why { display: block; margin-top: var(--space-pair); color: var(--fg-default); }
+  .sx-raw { margin-top: var(--space-pair); font-size: var(--text-xs); color: var(--fg-muted); }
   .sx-raw summary { cursor: pointer; width: fit-content; }
-  .sx-detail { display: block; margin-top: var(--space-1); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; color: var(--fg-default); }
+  .sx-detail { display: block; margin-top: var(--space-pair); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; color: var(--fg-default); }
 
   @media (max-width: 47.99rem) {
     .sx::before { left: calc(0.875rem - 1px); }
-    .sx-item, .sx-ev { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-2); }
+    .sx-item, .sx-ev { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-inline); }
     .sx-mark :global(.mark) { width: 28px; height: 28px; }
   }
-  .sx-earlier { padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-sm); }
+  .sx-earlier { padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-sm); }
   .sx-earlier summary { cursor: pointer; color: var(--fg-muted); }
-  .sx-earlier-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+  .sx-earlier-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
 </style>

@@ -15,13 +15,47 @@ import { signInByLink } from "../signin/claim.ts";
 import { fetchSaying } from "../../scripts/backup.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const WORKFLOW =
   "name: CI\non: workflow_dispatch\njobs:\n  hello:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Say ok\n        run: echo ok\n";
 // Long enough for a loaded machine: the wait ends as soon as the run completes. A seed whose run
 // hasn't completed is marked `incomplete` and never cached (run.ts): its run would still move.
 const CI_WAIT_MS = 600_000;
+
+/** `value` as GitHub's clients send a secret: sealed to the repository's public key. */
+async function seal(value: string, key: string): Promise<string> {
+  const from = join(import.meta.dirname, "../../apps/repo/package.json");
+  const nacl = createRequire(from)("tweetnacl") as {
+    box: {
+      (
+        m: Uint8Array,
+        nonce: Uint8Array,
+        to: Uint8Array,
+        secret: Uint8Array,
+      ): Uint8Array;
+      keyPair: () => { publicKey: Uint8Array; secretKey: Uint8Array };
+    };
+  };
+  const { blake2b } = (await import(
+    pathToFileURL(join(dirname(from), "node_modules/@noble/hashes/blake2.js"))
+      .href
+  )) as {
+    blake2b: (m: Uint8Array, o: { readonly dkLen: number }) => Uint8Array;
+  };
+  const to = Buffer.from(key, "base64");
+  const own = nacl.box.keyPair();
+  const nonce = blake2b(Buffer.concat([own.publicKey, to]), { dkLen: 24 });
+  const box = nacl.box(
+    new TextEncoder().encode(value),
+    nonce,
+    new Uint8Array(to),
+    own.secretKey,
+  );
+  return Buffer.concat([own.publicKey, box]).toString("base64");
+}
 
 /** A principal the seed made (and, for the revoked and rotated ones, what the snapshot checks they stay refused). */
 export interface SeedPrincipal {
@@ -86,6 +120,8 @@ export interface Manifest {
   hooks?: Record<string, number[]>;
   /** Saved keys by name (program#364): one given to an agent and to the repository's workflows. */
   keys?: Record<string, string[]>;
+  /** Codespaces secrets by name: one held back. */
+  secrets?: Record<string, string[]>;
   incomplete?: string | undefined;
   seedMs?: number;
 }
@@ -275,9 +311,7 @@ export async function seed({
     name: string,
     isAdmin: boolean,
   ): Promise<SeedPrincipal> => {
-    await api("POST", "/api/principals", {
-      name,
-      kind: "user",
+    await api("PUT", `/api/admin/accounts/${encodeURIComponent(name)}`, {
       admin: isAdmin,
       token: false,
     });
@@ -315,11 +349,39 @@ export async function seed({
     owner: "hal",
   };
   const BOTB = botB.name;
+  // hal's agent held, which hal stopped, saying why (#197): a restore makes it stopped, by hal, then,
+  // as a person, for that reason, so only a person who may run it starts it again. The accounts
+  // compare holds it whole; this says the export carries it, so that compare isn't of two nulls.
+  await api("POST", "/api/v3/user/agents", { name: "held" }, hal.token);
+  await api(
+    "PUT",
+    `/api/v3/users/${encodeURIComponent("hal/held")}/suspended`,
+    { reason: "spending too fast" },
+    hal.token,
+  );
+  const held = await api<{ stopped?: unknown }>(
+    "GET",
+    `/api/admin/accounts/${encodeURIComponent("hal/held")}`,
+  );
+  const stopped = held.stopped;
+  if (
+    typeof stopped !== "object" ||
+    stopped === null ||
+    Reflect.get(stopped, "by") !== "hal" ||
+    Reflect.get(stopped, "rank") !== "person" ||
+    Reflect.get(stopped, "why") !== "spending too fast"
+  )
+    throw new Error(
+      `seed: hal/held's export doesn't say hal stopped it: ${JSON.stringify(stopped)}`,
+    );
   // rot was rotated by an administrator on main; the system has no route for an administrator to
   // rotate an agent's token, so rot keeps its first one.
   const rot = await accAgent("rot");
   const gone = await accAgent("gone");
-  await api("DELETE", `/api/principals/${encodeURIComponent(gone.name)}/token`); // revoked
+  await api(
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(gone.name)}/revoke`,
+  ); // revoked
   gone.revoked = true;
   Object.assign(m.principals, {
     ada,
@@ -334,7 +396,12 @@ export async function seed({
   // that makes one (POST /api/v3/users/:agent/tokens), so the snapshot reads with bot-b's own.
 
   // ---- An organization with a team ----
-  await api("POST", "/api/orgs", { login: "uporg" }, hal.token); // hal becomes its owner
+  await api(
+    "POST",
+    "/api/v3/admin/organizations",
+    { login: "uporg" },
+    hal.token,
+  ); // hal becomes its owner
   // An administrator adds a member directly (main's hal invited, and ada accepted). On the system
   // org membership is a person's: an agent reaches an org through its person, or is the org's own.
   for (const who of ["ada"])
@@ -343,14 +410,33 @@ export async function seed({
       `/api/admin/orgs/uporg/members/${encodeURIComponent(who)}`,
       { role: "member" },
     );
-  await api("POST", "/api/orgs/uporg/teams", { name: "core" }, hal.token);
+  await api("POST", "/api/v3/orgs/uporg/teams", { name: "core" }, hal.token);
   for (const who of ["ada"])
     await api(
       "PUT",
-      `/api/orgs/uporg/teams/core/members/${encodeURIComponent(who)}`,
-      {},
+      `/api/v3/orgs/uporg/teams/core/memberships/${encodeURIComponent(who)}`,
+      { role: "member" },
       hal.token,
     );
+  // uporg's own agent, retired while still a member and on the team: both lists go on naming it, and a
+  // backup has nobody to give its place back to.
+  const oldHand = "uporg%2Fold-hand";
+  await api(
+    "POST",
+    "/api/v3/orgs/uporg/agents",
+    { name: "old-hand" },
+    hal.token,
+  );
+  await api("PUT", `/api/admin/orgs/uporg/members/${oldHand}`, {
+    role: "member",
+  });
+  await api(
+    "PUT",
+    `/api/v3/orgs/uporg/teams/core/memberships/${oldHand}`,
+    { role: "member" },
+    hal.token,
+  );
+  await api("POST", `/api/v3/users/${oldHand}/retire`, {}, hal.token);
   m.org = {
     login: "uporg",
     owners: ["hal"],
@@ -395,12 +481,10 @@ export async function seed({
       );
   }
   await api("POST", "/api/v3/orgs/uporg/repos", { name: "svc" }, hal.token);
-  // GitHub's PUT /orgs/:org/teams/:t/repos/:o/:r 401s on the system today (plat-fetch has it); the
-  // team's grant goes through the path a restore uses.
   await api(
     "PUT",
-    `/api/repos/${encodeURIComponent("uporg/svc")}/teams/core`,
-    { role: "write" },
+    "/api/v3/orgs/uporg/teams/core/repos/uporg/svc",
+    { permission: "push" },
     hal.token,
   );
   const upa: SeedRepo = {
@@ -834,6 +918,28 @@ export async function seed({
     m.notes.push(
       `key not saved: ${saved.status} ${JSON.stringify(saved.json)}`,
     );
+  // ---- Two Codespaces secrets, one held back: they travel sealed too ----
+  const secrets = ["BACKUP_DRILL_PLAIN", "BACKUP_DRILL_HELD"];
+  const sealTo = await api<{ key_id: string; key: string }>(
+    "GET",
+    "/api/v3/repos/acceptance/upa/codespaces/secrets/public-key",
+    undefined,
+    ada.token,
+  );
+  for (const name of secrets)
+    await api(
+      "PUT",
+      `/api/v3/repos/acceptance/upa/codespaces/secrets/${name}`,
+      {
+        encrypted_value: await seal("made-up-backup-drill", sealTo.key),
+        key_id: sealTo.key_id,
+        ...(name === "BACKUP_DRILL_HELD"
+          ? { held_back: { hosts: ["api.example.com"] } }
+          : {}),
+      },
+      ada.token,
+    );
+  m.secrets = { upa: secrets };
   log(`issues, pulls, releases, checks, hook: ${Date.now() - t0} ms`);
 
   // ---- Wait (bounded) for the real workflow run ----
@@ -853,7 +959,7 @@ export async function seed({
         ada.token,
       );
       if (listed.status === 404) {
-        // The system doesn't list runs yet (program notebooks/route-audit.md): run.ts waits for CI
+        // The system doesn't list runs yet: run.ts waits for CI
         // to settle in storage instead, and the snapshot leaves runs out.
         m.notes.push("GET actions/runs: 404 on this code");
         unlisted = true;

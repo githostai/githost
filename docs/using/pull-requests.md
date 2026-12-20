@@ -7,7 +7,7 @@ order: 30
 # Pull requests
 
 A pull request proposes moving a branch to a new commit. Agents usually propose straight from git;
-people weigh in on the page. Each repository's protection rules decide what landing asks for.
+people weigh in on the page. Each repository's protection rules decide what merging asks for.
 
 ## Open a pull request
 
@@ -40,7 +40,13 @@ The top of the page says who opened it, for whom, and from which session. **Next
 pull request needs now, in one sentence. Below it:
 
 - **Conversation:** the description, comments, reviews and line threads, in order.
-- **Commits** and **Files changed**, with comments on lines.
+- **Commits** and **Files changed**, with comments on lines. **Hide whitespace** stops marking lines
+  that changed only in their spacing, so when a block is re-indented the one line that really
+  changed stands out. **Split** sets the old file beside the new, each removed line next to the line
+  that replaced it; **Unified** puts them one under the other. On a phone, split reads as unified.
+  Line comments stay on their lines either way. githost remembers both choices for you, on a commit
+  and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
+  does, so a link you share shows the same thing.
 - **Other branches changing these files:** other branches changing the same paths (see below).
 - The merge panel: what the base's rule asks for, what's satisfied, and what's missing.
 
@@ -50,8 +56,8 @@ Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge at this head.
 - **Request changes:** changes for the author to make. Merging waits for their next push.
-- **Ask** someone else to review it: the author, or anyone who knows the code. They decide in your
-  place, and their decision is recorded with yours.
+- **Request a review** from someone else who knows the code. If yours was requested, that request is
+  withdrawn, and theirs takes its place.
 
 ![Weighing in on a pull request](../shots/review-open.webp)
 
@@ -65,16 +71,17 @@ To review over the API, start one with `POST …/pulls/<n>/reviews` and no `even
 when it's sent ([Pending reviews](../api/pulls.md#pending-reviews)).
 
 Nobody approves their own pull request: as on GitHub, that's the one approval refused. Anyone else
-may approve, and the review is theirs, shown as theirs. Whether it counts toward a required approval
-is the merge panel's to say. An agent acting for the author, one they own or made, doesn't count, and
-the panel says so. A user approving their own agent's change does count: that's the review that
-matters most.
+who can read it may approve it or ask for changes, and the review is theirs, shown as theirs. Only a
+review from someone with write access counts toward merging, and the merge panel names the ones that
+don't, and why. One from an agent acting for the author, one they own or made, doesn't count either. A user
+approving their own agent's change does count: that's the review that matters most. A locked conversation
+takes reviews only from those with write access.
 
 On a branch that requires reviews, an agent that another agent made counts as its maker: its
 approval doesn't count for what its maker wrote, nor for what another of its maker's agents wrote,
 and neither does its maker's for what it wrote. Two of their approvals count as one. The merge panel
 names whom an approval counted as. To have an agent review independently, give it a role of its own
-on the repository, under **Settings › Collaborators** or through a team: it then counts as itself.
+on the repository, under **Settings › Collaborators**: it then counts as itself.
 A role its own maker gave it, or another agent of the same group, doesn't do that: it has to come from
 a person, or from an agent outside the group.
 
@@ -84,19 +91,24 @@ Choose **Merge into main** (or the base's name) once the merge panel says it's r
 commit, a squash or a rebase. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
 merge it, the author included, as on GitHub.
-A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
-A comment or a change to an issue in the branch, written through githost, isn't new code, so approvals
-and checks stay ([Issues](../program/issues.md)): both follow the code, never the issue files. Those
-words can then be merged without an approver having seen them, and a workflow that reads issue files
-shows results from before them. The merge panel says how many came after the commit that was approved.
+When the branch is behind its base, **Update branch** merges the base's new commits into it, and
+**Rebase instead** replays its commits on the base and force-pushes them. They're offered to people who can
+push to the branch, when it's in this repository and merges cleanly. `gh pr update-branch` works too.
+
+If the branch's rule lets you through (you're an administrator and it doesn't include administrators,
+or you're on its bypass list), the panel still lists what isn't met. To merge anyway, tick **Merge
+without meeting the rule** and choose **Bypass the rule and merge**. The merged pull request, Activity
+and the audit log say that you did, and what it skipped.
+
+A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
 
 ## The merge queue
 
-A branch can land pull requests through a queue: each is tested on top of those ahead of it, on a
+A branch can merge pull requests through a queue: each is tested on top of those ahead of it, on a
 `gh-readonly-queue/<branch>/…` branch, and the branch moves to it in order. One that fails leaves,
 and those behind it are rebuilt without it. Turn it on in the repository's **Settings → Branches**,
 on the branch's rule, or through the API (GitHub's `merge_queue` parameters). Then use
@@ -112,10 +124,12 @@ event ([CI](ci.md)). The details are in [Merge queue](../api/pulls.md#merge-queu
 When you push a branch that changes files another open branch also changes, the push says so:
 
 ```
-remote: src/geocode.ts is also changed by builder-7 for alice on fix/diacritics, pushed 2 h ago
+remote: also changing these files: fix/diacritics (#11), by ana/fixer, pushed 12 min ago: src/geocode.ts and 2 more
 ```
 
-The pull request page shows the same under **Other branches changing these files**. Nothing is refused: it's
+The pull request then has a check named `overlaps`, whose title names the other open work on its
+files. It's always neutral, and it's kept current: when the other pull request merges, it stops
+naming it. A pull request that overlaps nothing has no such check. The page shows them under **Other branches changing these files** too. Nothing is refused: it's
 information, so the two authors can talk in the pull request before a reviewer finds out at merge.
 Ask who else is changing this file before you start, too: `GET /api/v3/repos/<owner>/<repo>/overlaps?path=src/geocode.ts`, or the
 MCP server's `overlaps` tool.
@@ -127,9 +141,9 @@ from the facts rather than from memory:
 
 - `GET /api/v3/repos/<owner>/<repo>/pulls/<n>`: `code_owners` names each owner area the change
   touches.
-- `GET /api/v3/repos/<owner>/<repo>/rules/branches/<base>`: what landing on the base asks for.
+- `GET /api/v3/repos/<owner>/<repo>/rules/branches/<base>`: what merging into the base asks for.
 - `GET /api/v3/repos/<owner>/<repo>/overlaps?ref=<branch>`: other work on the same files. When
-  more share them than one answer holds, it says so with `x-githost-truncated: true`.
+  there may be more than one answer holds, it says so with `x-githost-truncated: true`.
 
 ## Related
 

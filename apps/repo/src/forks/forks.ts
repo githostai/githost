@@ -1,4 +1,4 @@
-// The forks aspect's contract (forks.md): a fork's creation from its parent's snapshot, the refs
+// The forks aspect's contract: a fork's creation from its parent's snapshot, the refs
 // copy that pages the rest, and the parent's list of its direct forks. Objects aren't copied: a
 // fork's packs table lists its parent's keys, and the network's ledger (NetworkDomain) says who
 // borrows them.
@@ -55,7 +55,7 @@ interface ForkSnapshot extends ForkRefsPage {
   readonly parentId: number;
   readonly defaultBranch: string;
   readonly description: string | null;
-  /** The parent's: a fork has its parent's visibility, and keeps it (forks.md, "Visibility"). */
+  /** The parent's: a fork has its parent's visibility, and keeps it. */
   readonly visibility: Repo.Visibility;
 }
 
@@ -117,6 +117,17 @@ interface ForkMergedUpstream {
   readonly parentId: number;
 }
 
+/**
+ * GET /forks/upstream's answer, in a fork: how its branch stands against the same branch of its
+ * parent. `counts` is null where there's nothing to compare: the caller can't read the parent, is
+ * signed out, or either side has no such branch.
+ */
+interface ForkStanding {
+  readonly parentId: number;
+  readonly branch: string;
+  readonly counts: { readonly ahead: number; readonly behind: number } | null;
+}
+
 /** POST /forks/synchronized's body, from a head repository whose branch moved, to a base. */
 interface ForkSynchronized {
   readonly head: number;
@@ -152,6 +163,20 @@ interface ForkReadersAnswer {
 /** Its answer: how many of the base's open pulls the branch heads (0: the head forgets the base). */
 interface ForkSynchronizedAnswer {
   readonly open: number;
+}
+
+/** What a head repository tells a base of itself: deleted, or `live` again. */
+interface ForkHeadGone {
+  readonly head: number;
+  readonly live: boolean;
+  /** Its own event that did it: a base that heard a later one ignores this. */
+  readonly seq: number;
+  /** A deleted one's packs, but the base's own: what its pulls there are adopted from. */
+  readonly packs: readonly ForkPack[];
+  /** Who did it; null: not known. */
+  readonly by: Repo.Actor | null;
+  /** false: told as its parent only, with no pulls here to mark. Absent: a base. */
+  readonly pulls?: false;
 }
 
 /** POST /forks/head-gone's answer: pulls marked now; `more` when the base has others to mark. */
@@ -197,6 +222,7 @@ export type {
   ForkCreateBody as CreateBody,
   ForkCreated as Created,
   ForkInit as Init,
+  ForkHeadGone as HeadGone,
   ForkHeadGoneAnswer as HeadGoneAnswer,
   ForkLent as Lent,
   ForkLoan as Loan,
@@ -209,6 +235,7 @@ export type {
   ForkRefsPage as RefsPage,
   ForkSnapshot as Snapshot,
   ForkSnapshotRequest as SnapshotRequest,
+  ForkStanding as Standing,
   ForkSynchronized as Synchronized,
   ForkSynchronizedAnswer as SynchronizedAnswer,
   ForkVal as Val,

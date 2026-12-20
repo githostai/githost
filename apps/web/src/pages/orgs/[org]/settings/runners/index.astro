@@ -1,42 +1,32 @@
 ---
 // Where an organization's agents run, for its owners (its Settings tab): the same as your own (Settings →
-// Where agents run), on the org's Account (lib/account/runners.ts, claude-key.ts). Calls: the org (3), the
-// list, the Claude key and who gave it (2).
+// Where agents run), on the org's Account (lib/account/runners.ts). Calls: the org (3), the
+// list, whether this githost runs containers (1).
 import Flash from "../../../../../components/Flash.astro";
-import ClaudeKey from "../../../../../components/runners/ClaudeKey.astro";
 import RunnerList from "../../../../../components/runners/RunnerList.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { runnersPath } from "../../../../../lib/format";
 import { readOrg } from "../../../../../lib/account/orgs";
 import { flash } from "../../../../../lib/page";
-import { listRunners, runnersPost } from "../../../../../lib/account/runners";
-import { claudePost, readClaudeKey, type ClaudeRefusal } from "../../../../../lib/account/claude-key";
-import type { Runner } from "../../../../../lib/sessions";
+import { runnersAndRemoved, runnersPost } from "../../../../../lib/account/runners";
+import { claudeHere, claudeKeyPath } from "../../../../../lib/account/start";
+import type { JoinMade } from "../../../../../lib/account/join";
 
 const org = Astro.params.org!;
-const { services, me } = Astro.locals;
+const { services } = Astro.locals;
 const o = await readOrg(services, org);
 if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = runnersPath(o.login);
 let formError: string | null = null;
-let created: { runner: Runner; token: string } | null = null;
-let refused: ClaudeRefusal | undefined;
+let made: JoinMade | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
-  const c = await claudePost(services, { id: o.id, login: o.login, org: true }, here, form);
-  if (c !== undefined && "redirect" in c) return Astro.redirect(c.redirect, 303);
-  if (c !== undefined) {
-    refused = c.refused;
-    Astro.response.status = c.status;
-  } else {
-    const r = await runnersPost(services, { ...o, type: "Organization" }, here, form);
-    if ("redirect" in r) return Astro.redirect(r.redirect, 303);
-    if ("formError" in r) formError = r.formError;
-    else created = { runner: r.created, token: r.token };
-  }
+  const r = await runnersPost(services, { ...o, type: "Organization" }, here, form);
+  if ("redirect" in r) return Astro.redirect(r.redirect, 303);
+  if ("formError" in r) formError = r.formError;
+  else made = r.made;
 }
-const [runners, claude] = await Promise.all([listRunners(services, o), readClaudeKey(services, o.id)]);
-const showForm = (Astro.url.searchParams.get("new") === "1" && created === null) || formError !== null;
+const [{ runners, removed }, claude] = await Promise.all([runnersAndRemoved(services, o), claudeHere(services, o.id)]);
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Runners`} current="runners">
@@ -45,18 +35,17 @@ const note = flash(Astro.url);
       <div class="ro-title">
         <h1 class="ro-h">Runners</h1>
       </div>
-      <p class="ro-d">{claude.containers ? `On githost, with ${o.login}’s Claude key, or on computers of ${o.login}’s.` : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</p>
+      <p class="ro-d">{claude?.containers === true ? <>On githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on computers of {o.login}’s.</> : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</p>
     </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <ClaudeKey claude={claude} here={here} whose={`${o.login}’s`} me={me?.name ?? null} refused={refused} />
-    <RunnerList runners={runners} here={here} showForm={showForm} formError={formError} created={created} host={Astro.url.origin} whose={o.login} />
+    <RunnerList runners={runners} removed={removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose={o.login} />
   </div>
 </SettingsLayout>
 <style>
-  .ro-head { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--head-inset); }
+  .ro-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   .ro-back a { color: var(--fg-muted); text-decoration: none; }
   .ro-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .ro-title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .ro-title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); }
   .ro-h { margin: 0; font-size: var(--text-lg); }
   .ro-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
 </style>

@@ -7,7 +7,7 @@
 // of live packs can be streamed when:
 // - every pack in it has a cut, no duplicates (no object twice) and no mark a reader can't read past
 //   (holdsUnreadable: a refused ref's tip, or what nobody can name);
-// - none is hidden (what only kept tips, drafts, decisions and the queue reach: clone-carries.md);
+// - none is hidden (what only kept tips, drafts and the queue reach);
 // - each pack's bottom is a `have`, or a head of a pack in the set;
 // - every `want` is a head of the set.
 // Then everything the wants reach is in the set or in the client's history. Packs outside the set
@@ -191,7 +191,7 @@ function bytesOf(packs: readonly PacksSql.Val[]): number {
 /**
  * Default merge cap (R_max): the most pack bytes one repack merges. The engine copies a merge one
  * entry at a time (main.rs repack, chunk_size 1), so its memory is about the largest object, not
- * the merge (program notebooks/engine-ceiling.md: +63 MiB for a 453 MB merge of 48 MiB blobs,
+ * the merge (+63 MiB for a 453 MB merge of 48 MiB blobs,
  * where 50-entry chunks held 1.8x the merge). What the cap bounds is the engine's disk and a
  * repack's time: a merge's inputs and its one output (written once, main.rs
  * store_counts) are both on the container's disk while it runs, beside the repository's other
@@ -307,7 +307,7 @@ type PackLive = {
   readonly key: string;
   readonly bytes: number;
   readonly live: number;
-  /** Of `live`, the bytes only kept tips, drafts, decisions and the queue reach. */
+  /** Of `live`, the bytes only kept tips, drafts and the queue reach. */
   readonly hidden: number;
   readonly unreachable: number;
   readonly duplicates: number;

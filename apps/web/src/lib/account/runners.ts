@@ -1,14 +1,14 @@
 // Runners as the settings pages read and write them, a person's or an organization's, on the
-// target clients with the viewer's seal: the owner's list, each runner's row and its credential on
+// auth's and repo's clients with the viewer's seal: the owner's list, each runner's row and its credential on
 // the owner's Account (auth's runner client), and a runner's own view (when it last reported, its
 // free disk, its sessions, folders and newest jobs) on its RunnerQueue (repo). The shapes are
-// lib/sessions.ts's Runner, so the pages render as they did on the gateway.
+// lib/sessions.ts's Runner.
 //
 // Bounds, in subrequests: listRunners 1 (the Account's list);
 // loadRunner 4 (the Account's runner, who may start agents on it and its RunnerQueue's view together,
 // then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone; the others: the Account's register, capacity or remove, then the same on the runner's
-// RunnerQueue: constructed, sized or revoked, as main's routes did, so the queue takes no more than
+// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
+// RunnerQueue: constructed, sized or revoked, so the queue takes no more than
 // the owner allows and a removed runner takes nothing).
 
 import * as RunnerClient from "@githost/auth/runner-client";
@@ -24,6 +24,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type { Runner } from "../sessions";
 import type { Services } from "../services/request";
+import { makeJoin, type JoinMade } from "./join";
 
 /** Whose runners: the account's id (the viewer's, or an org's) and its login. */
 export interface RunnersOwner {
@@ -47,6 +48,40 @@ export interface RunnerPage extends Runner {
   readonly allowed: readonly RunnerAllowed[];
   /** Only whoever registered it adds someone, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
+  /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
+  readonly unsaved: readonly Unsaved[];
+}
+
+/** One repository's work left on a computer: whose, and the repository's name or folder. */
+export interface Unsaved {
+  readonly agent: string;
+  readonly repository: string;
+}
+
+/**
+ * What the newest jobs say wasn't saved as a session ended, by agent and repository: the latest word on
+ * each counts. An older job may be off the list, so an empty answer doesn't say everything was saved.
+ */
+export function unsavedWork(
+  jobs: readonly {
+    readonly agent: string;
+    readonly at: number;
+    readonly kept: readonly {
+      readonly repo: string;
+      readonly repository?: string | undefined;
+      readonly result?: string | undefined;
+    }[];
+  }[],
+): Unsaved[] {
+  const last = new Map<string, Unsaved & { readonly lost: boolean }>();
+  for (const j of jobs.toSorted((a, b) => a.at - b.at))
+    for (const k of j.kept)
+      last.set(`${j.agent} ${k.repo}`, {
+        agent: j.agent,
+        repository: k.repository ?? k.repo,
+        lost: k.result === "failed" || k.result === "skipped",
+      });
+  return [...last.values()].flatMap(({ lost, ...u }) => (lost ? [u] : []));
 }
 
 /** Most sessions a runner runs at once (auth's MAX_CAPACITY). */
@@ -77,8 +112,10 @@ function runnerOf(
     createdAt: v.createdAt,
     createdBy,
     lastUsedAt: v.lastUsedAt,
+    online: v.online,
     seenAt: null,
     diskFree: null,
+    conditions: [],
     sessions: [],
     folders: [],
     jobs: [],
@@ -90,16 +127,53 @@ export async function listRunners(
   s: Services,
   owner: Pick<RunnersOwner, "id" | "login">,
 ): Promise<Runner[]> {
+  return (await runnersAndRemoved(s, owner)).runners;
+}
+
+/** A computer removed lately, and who removed it: its owner, or the computer itself. */
+export interface RemovedRunner {
+  readonly id: string;
+  readonly name: string;
+  readonly removedAt: number;
+  readonly by: "owner" | "self";
+}
+
+/**
+ * The owner's runners, and those removed in the last 30 days (auth's REMOVED_SHOWN_MS), newest first:
+ * so a computer that took itself off isn't simply gone from its owner's page. One call.
+ */
+export async function runnersAndRemoved(
+  s: Services,
+  owner: Pick<RunnersOwner, "id" | "login">,
+): Promise<{
+  readonly runners: Runner[];
+  readonly removed: readonly RemovedRunner[];
+}> {
   const list = await s.withSeal(async (on) => {
     s.budget.spend("auth runners");
     return RunnerClient.listRunners(await accountAccess(s, on), {
       accountId: owner.id,
     });
   });
-  // In auth's order, by name then id, as the gateway listed them.
-  return list.runners
-    .filter((r) => r.revokedAt === null)
-    .map((r) => runnerOf(r, owner.login, null));
+  return {
+    // In auth's order, by name then id.
+    runners: list.runners
+      .filter((r) => r.revokedAt === null)
+      .map((r) => runnerOf(r, owner.login, null)),
+    removed: list.removed.flatMap((r) =>
+      r.revokedAt === null
+        ? []
+        : [
+            {
+              id: r.id,
+              name: r.name,
+              removedAt: r.revokedAt,
+              by:
+                r.revokedBy === "self" ? ("self" as const) : ("owner" as const),
+            },
+          ],
+    ),
+  };
 }
 
 /** One of the owner's runners with what it last reported; 404 (HttpError) when it isn't theirs. */
@@ -161,8 +235,17 @@ export async function loadRunner(
       addedAt: a.addedAt,
     })),
     mayAllow: list.createdBy === s.viewerId,
+    unsaved: unsavedWork(
+      view.jobs.map((j) => ({
+        agent: name(j.agentId),
+        at: j.doneAt ?? j.createdAt,
+        kept: j.result?.kept ?? [],
+      })),
+    ),
+    online: RunnerQueueClient.isOnline(view, row),
     seenAt: view.runner.seenAt,
     diskFree: view.runner.diskFree,
+    conditions: [...view.runner.conditions],
     sessions: view.sessions.map((x) => ({
       id: x.id,
       agent: name(x.agentId),
@@ -252,8 +335,8 @@ async function changeAllowed(
 }
 
 /**
- * Settings → Runners' writes: register (`register`), capacity, allow, disallow, remove. A redirect back with a
- * flash, or, for a new runner, its credential to show once in this response (never in a URL).
+ * Settings → Runners' writes: a code to add a computer (`join`), capacity, allow, disallow, remove. A redirect
+ * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */
 export async function runnersPost(
@@ -261,52 +344,16 @@ export async function runnersPost(
   owner: RunnersOwner,
   list: string,
   form: FormData,
-): Promise<
-  | { redirect: string }
-  | { created: Runner; token: string }
-  | { formError: string }
-> {
+): Promise<{ redirect: string } | { made: JoinMade } | { formError: string }> {
   const action = field(form, "action");
   const ref = { accountId: owner.id };
   const back = (path: string, q: Record<string, string>) => ({
     redirect: `${path}?${new URLSearchParams(q)}`,
   });
   try {
-    if (action === "register") {
-      const name = field(form, "name").trim();
-      const capacity = capacityOf(
-        field(form, "capacity") !== "" ? field(form, "capacity") : "4",
-      );
-      if (name === "")
-        return {
-          formError:
-            "A runner needs a name: the machine's, so you know which one it is.",
-        };
-      if (capacity === null)
-        return { formError: "Capacity is a whole number from 1 to 64." };
-      const r = await s.withSeal(async (on) => {
-        s.budget.spend("auth register runner");
-        return RunnerClient.registerRunner(await accountAccess(s, on), ref, {
-          name,
-          kind: "local",
-          capacity,
-        });
-      });
-      // Its queue, which it takes its jobs from: constructed once (409 when it already is).
-      await s.withSeal(async (on) => {
-        s.budget.spend("runner queue construct");
-        return RunnerQueueClient.create(await queueAccess(s, on), {
-          runnerId: r.runner.id,
-          ownerId: owner.id,
-          ownerType: owner.type,
-          name: r.runner.name,
-          kind: "local",
-          capacity: r.runner.capacity,
-        }).catch((e: unknown) => {
-          if (!(e instanceof HttpError) || e.status !== 409) throw e;
-        });
-      });
-      return { created: runnerOf(r.runner, owner.login, null), token: r.token };
+    if (action === "join") {
+      // A code for one computer, shown in this response only: never in a URL.
+      return { made: await makeJoin(s, owner.id) };
     }
     const id = field(form, "id");
     if (action === "capacity") {
@@ -368,7 +415,7 @@ export async function runnersPost(
     return { formError: "Nothing to do." };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    if (action === "register") return { formError: e.message };
+    if (action === "join") return { formError: e.message };
     const at =
       action === "allow" || action === "disallow"
         ? `${list}/${encodeURIComponent(field(form, "id"))}`

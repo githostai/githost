@@ -26,7 +26,7 @@ interface UntakenMessage {
 
 /** How long a start may wait untaken before it's looked at: a person is watching "starting". */
 const DEADLINE_MS = 15 * 60_000;
-/** A computer that reported this recently is in touch (githostd reports each minute). */
+/** A computer that reported this recently is in touch (one without a socket: an open socket says so itself). */
 const IN_TOUCH_MS = 5 * 60_000;
 
 /** In the caller's transaction: a start, resume or renewal was queued on a person's computer. */
@@ -60,7 +60,10 @@ function receiveUntakenMessage(
   context.storage.transactionSync(() => {
     const job = JobsSql.selectJob(context.sql, message.job);
     if (job === undefined || job.state !== "queued") return;
-    const { name, seenAt } = context.entity;
+    const { name, seenAt, leftAt } = context.entity;
+    // Its socket closing is later word of it than its last report, which is stored an hour apart.
+    const heardAt =
+      leftAt === null ? seenAt : Math.max(seenAt ?? leftAt, leftAt);
     // Its report is held in memory (sessions-ops.ts noteHeard), so an object that has just started
     // may hold an old time for a computer that's there. It's put off once, long enough for a report,
     // which a started object stores. Once: an object with nothing else to do is gone between alarms,
@@ -89,7 +92,7 @@ function receiveUntakenMessage(
       "never started: no runner took it, and " +
         name +
         " " +
-        lastInTouch(seenAt),
+        lastInTouch(heardAt),
       now,
     );
   });
@@ -101,6 +104,10 @@ const untakenPolicies: Queue.Policies<UntakenMessage> = {
     kind: "must-not-be-lost",
     why: "A start on a computer that never takes it stays `starting` with nobody told: nothing else ends it.",
     cost: 0,
+    // Nearly always the job was taken, and it reads 2. One that fails a start also prunes as any
+    // answer does, at most 20 done jobs and 20 ended sessions: 228 read and 52 written for a renewal,
+    // which settles two sessions, and a fifth more.
+    rows: { read: 275, written: 63 },
   },
 };
 

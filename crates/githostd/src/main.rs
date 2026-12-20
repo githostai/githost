@@ -4,22 +4,31 @@
 //! grants, goals, delivery, the record) stays in githost. It holds no program state, so losing it
 //! loses nothing: on restart it reconciles with githost.
 //!
+//! What a person types is read whole first (`cli`), so asking about a command never does it.
+//!
 //! Commands:
-//! - `githostd register --host <url> --name <name> [--capacity n]`: register this machine as the
-//!   person's runner (person's token in `$GITHOST_TOKEN`); writes `<home>/config.json` and
+//! - `githostd join <code> [--host <url>]`: put this computer on githost, for the account whose page made
+//!   the code (join.rs). It asks first, at a terminal and nowhere else. Writes `<home>/config.json` and
 //!   `<home>/runner-token`.
-//! - `githostd join --host <url>`: use a runner registered on githost's web page (Settings →
-//!   Runners → New runner). The runner token is read from stdin (pasted, or piped), so it never
-//!   sits in shell history or the process list; it's checked with githost before anything is
-//!   written; writes `<home>/config.json` (capacity from githost) and `<home>/runner-token`.
+//! - `githostd --version`: its name and version, as it sends them to githost with every request.
 //! - `githostd trust`: mark the agents' folder trusted in the person's Claude Code state file
 //!   (`.claude.json`), which `claude --bg` requires; says what it changed and keeps a copy.
-//!   `register` and `join` do it too, unless given `--no-trust`.
+//!   `join` does it too, unless given `--no-trust`.
 //! - `githostd run`: pull jobs and reconcile, in the foreground, until SIGINT/SIGTERM. Sessions keep
 //!   running under Claude Code's own supervisor when it stops.
+//! - `githostd start`: run in the background, now and whenever the person signs in (`service`). Again
+//!   after an upgrade, it's started again with the new version. `join` asks whether to, at a terminal.
+//! - `githostd stop`: end that, and no longer start at sign-in. The agents' sessions keep running.
 //! - `githostd container`: the same, as the main process of a container githost started for one
 //!   agent. Configured by its environment; puts the agent's memory back first, saves it as it
 //!   works, and exits when there's nothing to do (`config::Container`, `memory`).
+//! - `githostd leave [--without-saving]`: take this computer off githost. Ends each agent's session
+//!   as a stop does, saving its unpushed work to githost, then removes the computer with its own
+//!   credential (`DELETE /api/runner`), then what githostd put here: the credential, its settings,
+//!   Claude Code's trust of the agents' folder, and starting at sign-in. The agents' folders stay. Work it can't save
+//!   stops it first, with the computer still joined; `--without-saving` only stops the sessions,
+//!   and goes on if githost can't be reached. Refused while `githostd run` at a terminal holds the
+//!   same home; what `start` started is stopped first, and started again if it doesn't leave.
 //! - `githostd status`: sessions, folders and disk, from the runner's own record.
 //! - `githostd credential <get|store|erase> --socket <path> --session <nonce>`: git's credential
 //!   helper for a session (the session's settings name it).
@@ -27,9 +36,11 @@
 //!   (walls.rs); exits 2 to refuse it.
 //! - `githostd token --socket <path> --session <nonce>`: the session's MCP `headersHelper`.
 //!
-//! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githostd`) holds config.json, runner-token,
-//! state.json, records.jsonl, sessions/<id>/{settings,mcp}.json and, by default, agents/<login>/.
+//! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
+//! holds config.json, runner-token, state.json, records.jsonl, sessions/<id>/{settings,mcp}.json and, by
+//! default, agents/<login>/.
 
+use githostd::cli::{self, Asked, INTERNAL};
 use githostd::{api, config, helper, runner};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,7 +122,7 @@ fn browsers(home: &std::path::Path) {
                 }
                 c.wait()
             });
-            eprintln!("githostd: the browsers ended ({ended:?}); starting them again");
+            eprintln!("githost-runner: the browsers ended ({ended:?}); starting them again");
             // One that ends at once (a broken image) is tried each minute, not in a loop.
             if started.elapsed() < std::time::Duration::from_secs(10) {
                 std::thread::sleep(std::time::Duration::from_secs(60));
@@ -123,65 +134,268 @@ fn browsers(home: &std::path::Path) {
 }
 
 fn die(m: impl std::fmt::Display) -> ! {
-    eprintln!("githostd: {m}");
+    eprintln!("githost-runner: {m}");
     std::process::exit(2)
 }
 
-/// One line from stdin; on a terminal, prompt on stderr and don't echo what's typed.
-fn read_secret(prompt: &str) -> std::io::Result<String> {
-    use std::io::{BufRead, Write};
-    let tty = unsafe { libc::isatty(0) } == 1;
-    let mut saved: libc::termios = unsafe { std::mem::zeroed() };
-    if tty {
-        eprint!("{prompt}");
-        let _ = std::io::stderr().flush();
-        if unsafe { libc::tcgetattr(0, &mut saved) } == 0 {
-            let mut quiet = saved;
-            quiet.c_lflag &= !libc::ECHO;
-            unsafe { libc::tcsetattr(0, libc::TCSANOW, &quiet) };
-        }
+/// `githostd start`: in the background now, and whenever this person signs in.
+fn start(home: &std::path::Path, root: &std::path::Path) {
+    let service = githostd::service::Service::here();
+    service
+        .start(&githostd::walls::this_program(home, root), home)
+        .unwrap_or_else(|e| die(format!("couldn't start in the background: {e}")));
+    println!(
+        "githost-runner is running, and starts whenever you sign in to this computer. `githost-runner \
+         stop` undoes both. {}",
+        service.where_it_says(home)
+    );
+    if service.ends_at_sign_out() {
+        println!(
+            "When you sign out, this computer ends it and the agents at work. To keep them going: \
+             loginctl enable-linger"
+        );
     }
-    let mut line = String::new();
-    let r = std::io::stdin().lock().read_line(&mut line);
-    if tty {
-        unsafe { libc::tcsetattr(0, libc::TCSANOW, &saved) };
-        eprintln!();
-    }
-    r.map(|_| line.trim().to_string())
 }
 
-fn main() {
-    // Before anything else, and before any thread: no child of githostd may inherit the door's key.
-    githostd::machine_door::take_key();
-    githostd::secrets::take();
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+/// `githostd leave [--without-saving]`: end the agents' sessions here, saving their unpushed work to
+/// githost, take this computer off githost, then take off what githostd put on it. The agents'
+/// folders stay. With unsaved work it stops before taking anything off, names the work and where it
+/// is, and leaves the computer joined. `--without-saving` only stops the sessions, and goes on when
+/// githost can't be reached, saying that githost still lists the computer.
+fn leave(home: &std::path::Path, without_saving: bool) {
+    let cfg = joined(home);
+    let token = config::runner_token(home).unwrap_or_else(|e| die(e));
+    // What `start` started is ours to stop. One at a terminal is the person's.
+    let service = githostd::service::Service::here();
+    let service = service.is_for(home).then_some(service);
+    if let Some(s) = &service {
+        s.pause()
+            .unwrap_or_else(|e| die(format!("couldn't stop githost-runner: {e}")));
+    }
+    let lock = match githostd::util::lock_home(home) {
+        Ok(Some(l)) => l,
+        Ok(None) => die(format!(
+            "githost-runner is running with {}. Stop it first (Ctrl-C where it runs, or the service that \
+             starts it), then run `githost-runner leave` again",
+            home.display()
+        )),
+        Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
+    };
+    // Still on githost, so it goes on as it was.
+    let stay = |lock: githostd::util::HomeLock| -> ! {
+        drop(lock);
+        if let Some(Err(e)) = service.as_ref().map(|s| s.resume()) {
+            eprintln!("githost-runner: couldn't start it again ({e}): run `githost-runner start`");
+        }
+        std::process::exit(1)
+    };
+    let host = cfg.host().to_string();
+    let root = cfg.root(home);
+    let computers = cfg.computers();
+
+    let r = runner::Runner::new(home.to_path_buf(), cfg, &token, None);
+    let left = r.leave(!without_saving);
+    for (agent, v) in &left.ended {
+        let saved: Vec<String> = v["kept"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|k| k["result"] == "kept")
+            .map(|k| {
+                format!(
+                    "{} to {}",
+                    k["repo"].as_str().unwrap_or("."),
+                    k["ref"].as_str().unwrap_or("its ended branch")
+                )
+            })
+            .collect();
+        match (without_saving, saved.is_empty()) {
+            (true, _) => println!("stopped {agent}'s session"),
+            (false, true) => {
+                println!("ended {agent}'s session: all its work was already on githost")
+            }
+            (false, false) => println!(
+                "ended {agent}'s session, and saved its unpushed work: {}",
+                saved.join(", ")
+            ),
+        }
+    }
+    if !without_saving && !left.unsaved.is_empty() {
+        eprintln!("\nNot leaving: some of the agents' work isn't saved to githost.");
+        for u in &left.unsaved {
+            eprintln!("  - {u}");
+        }
+        eprintln!(
+            "\nThis computer is still on githost, and nothing of githost-runner's was taken off it. Push \
+             that work to githost from each folder above, then run `githost-runner leave` again. Or run \
+             `githost-runner leave --without-saving` to leave it where it is and go anyway."
+        );
+        stay(lock);
+    }
+    if let Err(e) = &left.told {
+        eprintln!(
+            "githost-runner: githost didn't hear that these sessions ended ({e}); taking the computer \
+             off ends them there too"
+        );
+    }
+
+    let off = api::Client::new(&host, &token).leave();
+    match &off {
+        Ok(true) => println!("took this computer off {host}"),
+        Ok(false) => {
+            println!("this computer was already off {host}")
+        }
+        Err(e) if !without_saving => {
+            eprintln!(
+                "\nNot leaving: couldn't take this computer off githost ({e}).\nIts sessions are \
+                 ended, and nothing of githost-runner's was taken off it. Run `githost-runner leave` again once \
+                 {host} can be reached. Or run `githost-runner leave --without-saving`, which leaves \
+                 without telling githost, then remove the computer at {computers}."
+            );
+            stay(lock);
+        }
+        Err(e) => eprintln!("githost-runner: couldn't take this computer off githost ({e})"),
+    }
+
+    // What githostd put on the computer, but the agents' folders.
+    if let Some(s) = &service {
+        match s.remove() {
+            Ok(()) => println!("githost-runner no longer starts when you sign in"),
+            Err(e) => eprintln!("githost-runner: it may still start when you sign in: {e}"),
+        }
+    }
+    match githostd::trust::untrust(
+        &githostd::trust::state_file(),
+        &root.canonicalize().unwrap_or(root.clone()),
+    ) {
+        Ok(githostd::trust::Outcome::Trusted { backup }) => println!(
+            "Claude Code no longer trusts {} or the folders in it (in {}; the file as it was is in {})",
+            root.display(),
+            githostd::trust::state_file().display(),
+            backup.display()
+        ),
+        Ok(githostd::trust::Outcome::Already) => {}
+        Err(e) => eprintln!(
+            "githost-runner: couldn't take back Claude Code's trust of {}: {e}",
+            root.display()
+        ),
+    }
+    for f in ["runner-token", "config.json", "state.json"] {
+        let _ = std::fs::remove_file(home.join(f));
+    }
+    let _ = std::fs::remove_dir_all(home.join("sessions"));
+    println!(
+        "removed this computer's githost credential and settings from {}",
+        home.display()
+    );
+
+    if off.is_err() {
+        println!(
+            "\ngithost still lists this computer, and its credential works until it's removed \
+             there: remove it at {computers}."
+        );
+    }
+    // Where, never a command: the agents' folder is the person's to set, and may be one of their own.
+    println!(
+        "\nThe agents' folders are still in {}, and githost-runner's log in {}. You can delete them once \
+         you've kept what you want.",
+        root.display(),
+        home.display()
+    );
+}
+
+/// This computer's settings, if it has joined: said plainly if it hasn't.
+fn joined(home: &std::path::Path) -> config::Config {
+    if !home.join("config.json").exists() {
+        die(format!(
+            "this computer hasn't joined a githost yet ({} has no settings). {HOW_TO_JOIN}",
+            githostd::trust::shown(home)
+        ));
+    }
+    config::Config::load(home).unwrap_or_else(|e| die(e))
+}
+
+const HOW_TO_JOIN: &str = "Choose Add a computer at https://githost.ai/settings/runners, or in an \
+                           organization's settings. The page gives you the command to run here: \
+                           `githost-runner join <code>`";
+
+/// Say it if nobody has signed in to Claude Code here: no agent can work until someone does.
+fn say_if_signed_out(cfg: &config::Config) {
+    if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) {
+        println!(
+            "\nOne thing left: nobody is signed in to Claude Code on this computer, so no agent can work here \
+             yet. Run `claude` and sign in. A key set only in your shell doesn't count: agents don't get it."
+        );
+    }
+}
+
+/// `githostd run`, and `githostd container` in the container githost started for one agent.
+fn run(home: PathBuf, in_container: bool) {
+    // Before the lock, which makes the folder.
+    let joined = (!in_container).then(|| joined(&home));
+    // One githostd per home: `leave` takes the same lock, so it never works beside this.
+    let _lock = match githostd::util::lock_home(&home) {
+        Ok(Some(l)) => l,
+        Ok(None) => die(format!(
+            "another githost-runner is already running with {}",
+            home.display()
+        )),
+        Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
+    };
+    let token = config::runner_token(&home).unwrap_or_else(|e| die(e));
+    let (cfg, memory) = if let Some(mut cfg) = joined {
+        if let Some(dir) = &cfg.plugin_dir {
+            // Someone who set it before githostd carried a plugin would go on with an old one.
+            eprintln!(
+                "githost-runner: using githost's plugin in {}, which config.json names, not the one githost-runner carries",
+                dir.display()
+            );
+        } else {
+            let dir = githostd::plugin::put(&home)
+                .unwrap_or_else(|e| die(format!("writing githost's plugin: {e}")));
+            cfg.plugin_dir = Some(dir);
+        }
+        (cfg, None)
+    } else {
+        let cfg =
+            config::Config::in_container(|k| std::env::var(k).ok()).unwrap_or_else(|e| die(e));
+        let memory = runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e));
+        browsers(&home);
+        (cfg, Some(memory))
+    };
+    let r = runner::Runner::new(home.clone(), cfg, &token, memory);
+    r.restore_behind();
+    unsafe {
+        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
+    }
+    let r2 = r.clone();
+    std::thread::spawn(move || {
+        while !STOP.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        r2.stop_by_signal();
+    });
+    r.run().unwrap_or_else(|e| die(e));
+    if !in_container {
+        say_if_still_running(&home);
+    }
+}
+
+/// The commands a session's settings or the container's image name (`cli::INTERNAL`). An argument they
+/// don't know is passed over: whoever wrote it may be of another version.
+fn internal(cmd: &str, mut args: Vec<String>) {
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
         let v = args.get(i + 1).cloned();
         args.drain(i..(i + 2).min(args.len()));
         v
     };
-    let home = config::home(opt("--home").map(PathBuf::from));
+    let home = opt("--home").map(PathBuf::from);
     let socket = opt("--socket");
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
     let rules = opt("--rules").map(PathBuf::from);
-    let host = opt("--host");
-    let name = opt("--name");
-    let capacity = opt("--capacity");
-    let no_trust = args.iter().any(|a| a == "--no-trust");
-    args.retain(|a| a != "--no-trust");
-    let trust = |cfg: &config::Config| {
-        if no_trust {
-            println!(
-                "not changing Claude Code's trust (--no-trust): run `githostd trust` before the first start, or `claude` once in {} and accept its trust prompt",
-                cfg.root(&home).display()
-            );
-        } else if let Err(e) = githostd::trust::trust_root(&cfg.root(&home)) {
-            eprintln!("githostd: trusting the agents' folder: {e}");
-        }
-    };
-    let cmd = args.first().cloned().unwrap_or_default();
-    match cmd.as_str() {
+    match cmd {
         "credential" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
                 die("credential needs --socket and --session")
@@ -210,142 +424,142 @@ fn main() {
                 die(format!("refused: {why}"));
             }
         }
-        "join" => {
-            let host = host.unwrap_or_else(|| die("join needs --host <githost url>"));
-            let token = read_secret("Paste the runner token githost showed you: ")
-                .unwrap_or_else(|e| die(format!("reading the token: {e}")));
-            if token.is_empty() {
-                die("no token given: paste the runner token, or pipe it in");
-            }
-            let me = api::Client::new(&host, &token)
-                .me()
-                .unwrap_or_else(|e| die(format!("githost didn't accept that runner token: {e}")));
-            std::fs::create_dir_all(&home).unwrap_or_else(|e| die(e));
-            let mut cfg = config::Config::load(&home).unwrap_or_default();
-            cfg.host = host;
-            if me.capacity > 0 {
-                cfg.capacity = me.capacity;
-            }
-            githostd::util::write_private(
-                &home.join("config.json"),
-                &serde_json::to_vec_pretty(&cfg).unwrap(),
-            )
-            .unwrap_or_else(|e| die(e));
-            githostd::util::write_private(&home.join("runner-token"), token.as_bytes())
-                .unwrap_or_else(|e| die(e));
+        _ => run(whole(config::home(home, true)), true),
+    }
+}
+
+fn whole(home: PathBuf) -> PathBuf {
+    std::path::absolute(&home).unwrap_or(home)
+}
+
+fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trust: bool) {
+    let Some(code) = code else {
+        die(format!("join needs a code from githost. {HOW_TO_JOIN}"))
+    };
+    let host = host.unwrap_or_else(|| "https://githost.ai".into());
+    // What would stop an agent here is said first: a code lasts minutes, and this may take longer.
+    let env: Vec<_> = std::env::vars().collect();
+    if let Err(why) = githostd::walls::agents_can_start(
+        &config::Config::load(home).unwrap_or_default().claude,
+        &env,
+    ) {
+        die(format!("this computer can't join yet, since {why}"));
+    }
+    let cfg = githostd::join::join(home, &host, &code, trust).unwrap_or_else(|e| die(e));
+    if !trust {
+        println!(
+            "not changing Claude Code's trust (--no-trust): run `githost-runner trust` before the first start, or `claude` once in {} and accept its trust prompt",
+            cfg.root(home).display()
+        );
+    } else if let Err(e) = githostd::trust::trust_root(&cfg.root(home)) {
+        eprintln!("githost-runner: trusting the agents' folder: {e}");
+    }
+    if githostd::service::Service::here().possible().is_err() {
+        println!("start it with: githost-runner run");
+    } else if githostd::join::yes(
+        "Run githost-runner in the background, now and whenever you sign in to this computer?",
+    ) {
+        start(home, &cfg.root(home));
+    } else {
+        println!(
+            "Start it with either of:\n  githost-runner run    (until you stop it)\n  githost-runner start  \
+             (in the background, now and whenever you sign in)"
+        );
+    }
+    say_if_signed_out(&cfg);
+}
+
+fn status(home: &std::path::Path) {
+    let cfg = joined(home);
+    let st = runner::State::saved(home);
+    let root = cfg.root(home);
+    println!(
+        "githost {} · capacity {} · {} free under {}",
+        cfg.host(),
+        cfg.capacity,
+        githostd::disk::gib(githostd::disk::free(&root)),
+        root.display()
+    );
+    for s in st.sessions.values() {
+        println!(
+            "  {:<24} {:<8} session {} · {} · {}",
+            s.agent.login,
+            s.state,
+            s.session,
+            s.workdir.display(),
+            githostd::disk::gib(githostd::disk::size(&s.workdir))
+        );
+    }
+    for (login, f) in &st.ended {
+        println!(
+            "  {:<24} ended    {} · {} · work {}",
+            login,
+            f.workdir.display(),
+            githostd::disk::gib(githostd::disk::size(&f.workdir)),
+            if f.kept { "kept" } else { "NOT all kept" }
+        );
+    }
+}
+
+/// Stopping the runner ends no agent, which someone who stops it may well expect.
+fn say_if_still_running(home: &std::path::Path) {
+    if let Some(said) = runner::State::saved(home).still_running() {
+        println!("\n{said}");
+    }
+}
+
+fn stop(home: &std::path::Path) {
+    let service = githostd::service::Service::here();
+    if !service.is_for(home) {
+        die("it isn't set to run in the background. If it runs at a terminal, press Ctrl-C there");
+    }
+    service
+        .remove()
+        .unwrap_or_else(|e| die(format!("couldn't stop it: {e}")));
+    println!(
+        "githost-runner is stopped, and no longer starts when you sign in. This computer is still \
+         on githost, which can't start, wake or stop agents here until you start it again."
+    );
+    say_if_still_running(home);
+}
+
+fn main() {
+    // Before anything else, and before any thread: no child of githostd may inherit the door's key.
+    githostd::machine_door::take_key();
+    githostd::secrets::take();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(cmd) = args
+        .first()
+        .filter(|a| INTERNAL.contains(&a.as_str()))
+        .cloned()
+    {
+        if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
             println!(
-                "joined as runner {} ({}), capacity {}, on {}; config in {}",
-                me.name,
-                me.id,
-                cfg.capacity,
-                cfg.host(),
-                home.display()
+                "githost-runner {cmd}: githost-runner runs this itself. `githost-runner --help` has yours"
             );
-            trust(&cfg);
-            println!("start it with: githostd run");
+            return;
         }
-        "register" => {
-            let host = host.unwrap_or_else(|| die("register needs --host <githost url>"));
-            let name = name.unwrap_or_else(|| {
-                std::process::Command::new("hostname")
-                    .output()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_else(|_| "local".into())
-            });
-            let capacity: usize = capacity
-                .map(|c| {
-                    c.parse()
-                        .unwrap_or_else(|_| die("--capacity takes a number"))
-                })
-                .unwrap_or(4);
-            let person = std::env::var("GITHOST_TOKEN")
-                .unwrap_or_else(|_| die("set GITHOST_TOKEN to your githost token to register"));
-            let (id, token) =
-                api::Client::register(&host, &person, &name, capacity).unwrap_or_else(|e| die(e));
-            std::fs::create_dir_all(&home).unwrap_or_else(|e| die(e));
-            let mut cfg = config::Config::load(&home).unwrap_or_default();
-            cfg.host = host;
-            cfg.capacity = capacity;
-            githostd::util::write_private(
-                &home.join("config.json"),
-                &serde_json::to_vec_pretty(&cfg).unwrap(),
-            )
-            .unwrap_or_else(|e| die(e));
-            githostd::util::write_private(&home.join("runner-token"), token.as_bytes())
-                .unwrap_or_else(|e| die(e));
-            println!(
-                "registered runner {id} ({name}) on {}; config in {}",
-                cfg.host,
-                home.display()
-            );
-            trust(&cfg);
+        return internal(&cmd, args);
+    }
+    let typed = cli::read(&args).unwrap_or_else(|e| die(e));
+    let home = whole(config::home(typed.home, false));
+    match typed.asked {
+        Asked::Help(text) => println!("{text}"),
+        Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
+        Asked::Join { code, host, trust } => join(&home, code, host, trust),
+        Asked::Run => run(home, false),
+        Asked::Start => {
+            let cfg = joined(&home);
+            config::runner_token(&home).unwrap_or_else(|e| die(e));
+            start(&home, &cfg.root(&home));
+            say_if_signed_out(&cfg);
         }
-        "trust" => {
+        Asked::Stop => stop(&home),
+        Asked::Status => status(&home),
+        Asked::Leave { saving } => leave(&home, !saving),
+        Asked::Trust => {
             let cfg = config::Config::load(&home).unwrap_or_default();
             githostd::trust::trust_root(&cfg.root(&home)).unwrap_or_else(|e| die(e));
         }
-        "run" | "container" => {
-            let token = config::runner_token(&home).unwrap_or_else(|e| die(e));
-            let (cfg, memory) = if cmd == "run" {
-                let cfg = config::Config::load(&home).unwrap_or_else(|e| die(e));
-                (cfg, None)
-            } else {
-                let cfg = config::Config::in_container(|k| std::env::var(k).ok())
-                    .unwrap_or_else(|e| die(e));
-                let memory = runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e));
-                browsers(&home);
-                (cfg, Some(memory))
-            };
-            let r = runner::Runner::new(home, cfg, &token, memory);
-            unsafe {
-                libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
-                libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
-            }
-            let r2 = r.clone();
-            std::thread::spawn(move || {
-                while !STOP.load(Ordering::Relaxed) {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
-                r2.stop_by_signal();
-            });
-            r.run().unwrap_or_else(|e| die(e));
-        }
-        "status" => {
-            let cfg = config::Config::load(&home).unwrap_or_else(|e| die(e));
-            let st: runner::State = std::fs::read(home.join("state.json"))
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or_default();
-            let root = cfg.root(&home);
-            println!(
-                "githost {} · capacity {} · {} free under {}",
-                cfg.host(),
-                cfg.capacity,
-                githostd::disk::gib(githostd::disk::free(&root)),
-                root.display()
-            );
-            for s in st.sessions.values() {
-                println!(
-                    "  {:<24} {:<8} session {} · {} · {}",
-                    s.agent.login,
-                    s.state,
-                    s.session,
-                    s.workdir.display(),
-                    githostd::disk::gib(githostd::disk::size(&s.workdir))
-                );
-            }
-            for (login, f) in &st.ended {
-                println!(
-                    "  {:<24} ended    {} · {} · work {}",
-                    login,
-                    f.workdir.display(),
-                    githostd::disk::gib(githostd::disk::size(&f.workdir)),
-                    if f.kept { "kept" } else { "NOT all kept" }
-                );
-            }
-        }
-        _ => die(
-            "usage: githostd <register|join|trust|run|container|status|credential|token|guard> [--home dir]; see the source's header",
-        ),
     }
 }

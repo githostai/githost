@@ -22,6 +22,7 @@ const TOKEN_VIEW: Credential.TokenList["tokens"][number] = {
   createdAt: 1_700_000_000_000,
   madeBy: 101,
   madeWith: "signed-in",
+  ownHands: false,
 };
 
 const field = (value: unknown, key: string): unknown =>
@@ -65,27 +66,6 @@ function tokenAccount(s: Sent): Answer | undefined {
         ],
         next: 2 ** 40 + 999_999,
       } satisfies Credential.TokenAgents,
-    };
-  if (s.path.split("?")[0] === "/tokens/" + TOKEN_ID + "/runners")
-    return {
-      status: 200,
-      body: {
-        runners: [
-          {
-            ownerId: 101,
-            runnerId: "0a",
-            name: "laptop",
-            at: 1_700_000_000_000,
-          },
-          {
-            ownerId: 999_999,
-            runnerId: "0b",
-            name: "ci",
-            at: 1_700_000_000_001,
-          },
-        ],
-        next: "0b",
-      } satisfies Credential.TokenRunners,
     };
   if (s.path === "/tokens/" + TOKEN_ID && s.method === "DELETE")
     return { status: 204, body: null };

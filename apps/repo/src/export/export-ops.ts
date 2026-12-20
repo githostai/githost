@@ -1,5 +1,5 @@
 // The export aspect's ops: a snapshot started, read a page at a time, and dropped (or expired).
-// Every route is the repository's admins' (members:admin, B-1) on api's S(api, export). Each call
+// Every route is the repository's admins' (members:admin) on api's S(api, export). Each call
 // is one SQL transaction and at most one directory read: the owner's login at the start, or a
 // page of `people`'s logins.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
@@ -7,19 +7,18 @@ import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import {
-  appliedMigrations,
-  applyAspectMigrations,
-  type Migration,
-} from "@githost/lib/migrate";
+import { type Migration, migrationKeys } from "@githost/lib/migrate";
 import { opened } from "../git/git.ts";
 import * as CollectOps from "../packs/collect-ops.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { can, subjectOf, type Subject } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as ExportActor from "./export-actor.ts";
+import { migrateUnderExport } from "./export-migrate.ts";
+import { MIGRATIONS } from "../repo/repo-domain.ts";
 import * as ExportSql from "./export-sql.ts";
 import { NOT_EXPORTED } from "./export-tables.ts";
+import { SEGMENT_PREFIX } from "./restore-segment.ts";
 import {
   API_ADMIN,
   API_EXPORT,
@@ -27,14 +26,19 @@ import {
   HOLD_MS,
   PEOPLE,
   PEOPLE_PAGE,
+  isRepositoryManifest,
+  requireRestoreClaims,
   type Manifest,
   type Page,
 } from "./export.ts";
 
-/** The other objects an export lists: CI logs and release assets (export-restore.md, 5). */
-const PREFIXES = ["ci/{key}/logs/", "releases/{id}/"];
+/**
+ * The other objects an export lists: CI logs, release assets, and the event
+ * log's segments past its window (githost#197).
+ */
+const PREFIXES = ["ci/{key}/logs/", "releases/{id}/", SEGMENT_PREFIX];
 
-/** No snapshot by that id: it was dropped, replaced by a newer one, or expired (B-2). */
+/** No snapshot by that id: it was dropped, replaced by a newer one, or expired. */
 const noSuchExport = (): never => {
   throw new HttpError({
     status: 404,
@@ -65,6 +69,12 @@ async function admin(access: Repo.ContextAccess): Promise<Subject> {
   return (await can(access, "members:admin")).subject;
 }
 
+/** The subject of the instance's own restore (API_RESTORE), the only one whose writes a restore takes. */
+function restorer(access: Repo.ContextAccess): Subject {
+  requireRestoreClaims(opened(access));
+  return subjectOf(access);
+}
+
 /** A pack's R2 key under packs/ with its storage key as `{key}`: a fork's lie under its network's. */
 const packPath = (key: string): string => key.replace(/^[^/]+\//, "{key}/");
 
@@ -93,7 +103,7 @@ async function start(access: Repo.ContextAccess): Promise<Manifest> {
         default_branch: context.entity.defaultBranch,
       },
       exported_at: new Date(now).toISOString(),
-      migrations: [...appliedMigrations(context.sql)].sort(),
+      migrations: migrationKeys(MIGRATIONS),
       tables,
       packs: PacksSql.select(context.sql).map((p) => ({
         key: packPath(p.key),
@@ -124,7 +134,7 @@ async function manifest(
   await admin(access);
   const open = ExportSql.select(access.context.sql, id) ?? noSuchExport();
   hold(access.context, id);
-  return open.manifest;
+  return isRepositoryManifest(open.manifest) ? open.manifest : noSuchExport();
 }
 
 /** A read of the open export `id`: its client is there, so it's held HOLD_MS again. */
@@ -132,7 +142,7 @@ function hold(context: Repo.Context, id: string): void {
   ExportSql.hold(context.sql, id, Date.now() + HOLD_MS);
 }
 
-/** A page of `table` as it was at the snapshot's moment, after row `after` (B-3). */
+/** A page of `table` as it was at the snapshot's moment, after row `after`. */
 async function page(
   access: Repo.ContextAccess,
   id: string,
@@ -202,48 +212,14 @@ function expire(context: Repo.Context, id: string): void {
   });
 }
 
-/**
- * The Domain's migrations, run under an open export snapshot where they can be: its triggers name
- * the columns they copy, so a migration that adds a column (nearly all of them) leaves it whole,
- * and a backup reading it through a deploy goes on. It's dropped only where it has to be: before
- * the migrations if its triggers are an older code's `*` copies (ExportSql.dropBeforeMigrating);
- * if a migration fails under it (a column its trigger names dropped), and then the migrations run
- * again without it; or after them if they left it short (ExportSql.keepAfterMigrating). An
- * upgrade never leaves a snapshot's triggers failing the repository's writes or its migrations.
- */
+/** The repository's migrations under an open snapshot (export-migrate.ts), its packs collected again once it's dropped. */
 function migrate(
   storage: DurableObjectStorage,
   list: readonly Migration[],
 ): void {
-  let dropped = storage.transactionSync(() =>
-    ExportSql.dropBeforeMigrating(storage.sql),
-  );
-  try {
-    applyAspectMigrations(storage, list);
-  } catch (error) {
-    // Each migration is its own transaction, so the one that failed left nothing behind.
-    if (!storage.transactionSync(() => ExportSql.hasSnapshot(storage.sql)))
-      throw error;
-    console.warn(
-      "export: a migration failed under a snapshot; dropping it and migrating again",
-      error,
-    );
-    storage.transactionSync(() => {
-      ExportSql.drop(storage.sql);
-    });
-    dropped = true;
-    applyAspectMigrations(storage, list);
-  }
-  const after = storage.transactionSync(() =>
-    ExportSql.keepAfterMigrating(storage.sql),
-  );
-  if (after === "kept")
-    console.log("export: a snapshot was kept through an upgrade");
-  if (!dropped && after !== "dropped") return;
-  storage.transactionSync(() => {
+  migrateUnderExport(storage, list, () => {
     CollectOps.rearm(storage.sql, Date.now());
   });
-  console.warn("export: a snapshot an upgrade outlived was dropped");
 }
 
-export { admin, drop, expire, hold, manifest, migrate, page, start };
+export { admin, drop, expire, hold, restorer, manifest, migrate, page, start };

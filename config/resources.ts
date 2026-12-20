@@ -200,11 +200,10 @@ export interface WorkerResources {
 export type ResourcesOf = (mode: Mode) => WorkerResources;
 
 /**
- * A Worker's production `limits.subrequests`: its declared bound plus a margin (program
- * system-design.md, "Depth and subrequests, by construction"). The bound is what its route table
- * says its worst invocation makes, and the serve's count holds every route to its own bound; the
- * margin is room for what a bound can't see (a runtime that starts counting a call it didn't), not
- * for a route that outgrows its bound. A quarter, and at least 2.
+ * A Worker's production `limits.subrequests`: its declared bound plus a margin. The bound is what
+ * its route table says its worst invocation makes, and the serve's count holds every route to its
+ * own bound; the margin is room for what a bound can't see (a runtime that starts counting a call
+ * it didn't), not for a route that outgrows its bound. A quarter, and at least 2.
  */
 export function subrequestLimit(bound: number): number {
   return bound + Math.max(2, Math.ceil(bound / 4));
@@ -339,6 +338,23 @@ export function rawLimiter(mode: Mode): RateLimitResource {
 }
 
 /**
+ * A stranger's page views per IP (an IPv6 client is its /64), apart from AnonLimiter: a repository's
+ * pages, profiles, Projects and the sign-in pages, read signed out. Phones on a carrier's network, an
+ * office or a classroom put many readers behind one address, and at AnonLimiter's 60 a minute a dozen
+ * of them reading a public Agents tab together were turned away. Most of these pages are kept at the
+ * edge and cost the repository nothing. 600 a minute; spending it never spends the address's API calls,
+ * raw files or Agents-page reads, nor the reverse. Signed in, a reader has a limit of their own.
+ */
+export function pageLimiter(mode: Mode): RateLimitResource {
+  return {
+    binding: "PageLimiter",
+    namespaceId: localNamespace(mode, "1008"),
+    limit: 600,
+    period: 60,
+  };
+}
+
+/**
  * Signed-out reads of a public repository's Agents page per IP (an IPv6 client is its /64), apart from
  * AnonLimiter: an open page asks every 10 seconds, so one visitor makes 6 a minute and 50 people behind
  * one address 300; twice that leaves room for opening it and paging. Everyone gets one shared answer,
@@ -393,12 +409,12 @@ export function gitStartLimiter(mode: Mode): RateLimitResource {
 }
 
 /**
- * Each presented credential, shed in front of the Durable Objects (program
- * rate-limit-binding.md): far above any rate GitHub's limits allow, so only a runaway loop meets
- * it. GitHub lets a token burst to its secondary limits, 900 REST points and 2,000 GraphQL points a
- * minute (about 480 in 10 s together), and gh driven back to back does burst: 500 in 10 s stays
- * above that, where 50 shed the real gh suite (tests/gh --system) mid-run. Shed once per request, by the public Worker it arrives at (the router for githost.ai's host,
- * api and mcp on theirs), never again behind it, or a request would count twice.
+ * Each presented credential, shed in front of the Durable Objects: far above any rate GitHub's
+ * limits allow, so only a runaway loop meets it. GitHub lets a token burst to its secondary limits,
+ * 900 REST points and 2,000 GraphQL points a minute (about 480 in 10 s together), and gh driven
+ * back to back does burst: 500 in 10 s stays above that, where 50 shed the real gh suite (tests/gh
+ * --system) mid-run. Shed once per request, by the public Worker it arrives at (the router for
+ * githost.ai's host, api and mcp on theirs), never again behind it, or a request would count twice.
  *
  * It keys the credential as presented, before anyone verifies it, so a client sending a fresh
  * random credential each time gets a fresh bucket each time and is never shed here. So the
@@ -416,7 +432,7 @@ export function credentialLimiter(mode: Mode): RateLimitResource {
 }
 
 /**
- * The claims every Worker verifies with (program design/secrets.md): public keys only, as vars.
+ * The claims every Worker verifies with: public keys only, as vars.
  * Locally serve generates each issuer's pair at start and fills these in.
  */
 export const VERIFY_VARS: Readonly<Record<string, string>> = {

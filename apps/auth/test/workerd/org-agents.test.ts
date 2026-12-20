@@ -538,31 +538,32 @@ describe("a token with an end", () => {
         new Date(at).toISOString(),
       );
     }
-    // In a web session it opens with it, and in one's agents, too.
+    // In one's agents, too.
+    const child = await call(
+      ACCOUNTS.org,
+      own,
+      "POST",
+      "/agents",
+      agentBody("child"),
+    );
+    expect(child.status).toBe(201);
+    expect(endOf(child, "token")).toBe(at);
+    // A web session it opens makes no token, nor an agent with one.
     const opened = await call(id, token, "POST", "/sessions");
     const session = await sealFor(id, text(opened.body, "session"));
-    expect(
-      endOf(
-        await call(id, session, "POST", "/tokens", {
-          ...FINE,
-          expires: { kind: "default" },
-        }),
-      ),
-    ).toBe(at);
-    for (const [name, by] of [
-      ["child", own],
-      ["other", session],
-    ] as const) {
-      const child = await call(
-        ACCOUNTS.org,
-        by,
-        "POST",
-        "/agents",
-        agentBody(name),
-      );
-      expect(child.status).toBe(201);
-      expect(endOf(child, "token")).toBe(at);
-    }
+    const minted = await call(id, session, "POST", "/tokens", {
+      ...FINE,
+      expires: { kind: "default" },
+    });
+    expect(minted.status).toBe(403);
+    const other = await call(
+      ACCOUNTS.org,
+      session,
+      "POST",
+      "/agents",
+      agentBody("other"),
+    );
+    expect(other.status).toBe(403);
     // Its own rotation, last: the token goes on with the same end.
     const verified = await runInDurableObject(
       stubOfId(id),
@@ -1169,10 +1170,16 @@ describe("revoking on agents: write", () => {
     );
     expect(added.status).toBe(204);
     await runInDurableObject(stubOfId(child.id), (_instance, state) => {
-      AgentsSql.rechain(state.storage.sql, child.id, ACCOUNTS.person, {
-        creatorId: id,
-        chain: [id, ACCOUNTS.person],
-      });
+      AgentsSql.rechain(
+        state.storage.sql,
+        child.id,
+        ACCOUNTS.person,
+        {
+          creatorId: id,
+          chain: [id, ACCOUNTS.person],
+        },
+        Date.now(),
+      );
     });
     const outside = await makeAgent(session, "outside", null);
 
@@ -1200,7 +1207,7 @@ describe("revoking on agents: write", () => {
 });
 
 describe("the agents a token made or issued a token for", () => {
-  it("are recorded for a full token and the sessions it opened too, and paged by id", async () => {
+  it("are recorded for a full token, which a session it opened can't make one for, and paged by id", async () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token, tokenId } = await fullToken();
@@ -1208,10 +1215,19 @@ describe("the agents a token made or issued a token for", () => {
     const byToken = await sealFor(person, token);
     const bySession = await sealFor(person, text(opened.body, "session"));
 
-    const ids = [
-      (await makeAgent(byToken, "one")).id,
-      (await makeAgent(bySession, "two")).id,
-    ];
+    const ids = [(await makeAgent(byToken, "one")).id];
+    // A session the token opened makes no agent: that takes the person, signed in (OWN_PRESS).
+    const refused = await call(
+      ACCOUNTS.org,
+      bySession,
+      "POST",
+      "/agents",
+      agentBody("two", GRANT),
+    );
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      403,
+      "sign-in-required",
+    ]);
     // One made signed in, whose token this one later replaces; another it restores.
     const three = await makeAgent(session, "three");
     const four = await makeAgent(session, "four");
@@ -1300,78 +1316,6 @@ describe("the agents a token made or issued a token for", () => {
     expect(
       (await call(person, await signedIn("person"), "POST", path, body)).status,
     ).toBe(403);
-  });
-});
-
-describe("the runners a token registered", () => {
-  const register = async (owner: number, seal: string, name: string) => {
-    const made = await call(owner, seal, "POST", "/runners", {
-      name,
-      kind: "local",
-      capacity: null,
-    });
-    expect(made.status).toBe(201);
-    return {
-      id: text(made.body, "runner", "id"),
-      credential: text(made.body, "token"),
-    };
-  };
-
-  it("are recorded for the person and an organization, a session's too, and outlive it", async () => {
-    const person = ACCOUNTS.person;
-    const { token, tokenId } = await fullToken();
-    const opened = await call(person, token, "POST", "/sessions");
-    const byToken = await sealFor(person, token);
-    const bySession = await sealFor(person, text(opened.body, "session"));
-    const mine = await register(person, byToken, "laptop");
-    const orgs = await register(ACCOUNTS.org, bySession, "ci");
-    // Signed in: no token's.
-    await register(person, await signedIn("person"), "desk");
-    await register(ACCOUNTS.org, await signedIn("person"), "rack");
-
-    const list = (seal: string, query = "") =>
-      call(person, seal, "GET", "/tokens/" + tokenId + "/runners" + query);
-    expect(
-      (await call(person, byToken, "DELETE", "/tokens/" + tokenId)).status,
-    ).toBe(204);
-    const seal = await signedIn("person");
-    const want = [
-      { ownerId: person, runnerId: mine.id, name: "laptop" },
-      { ownerId: ACCOUNTS.org, runnerId: orgs.id, name: "ci" },
-    ].sort((a, b) => (a.runnerId < b.runnerId ? -1 : 1));
-    expect((await list(seal)).body).toEqual({
-      runners: want.map((r) => ({ ...r, at: expect.any(Number) as unknown })),
-      next: null,
-    });
-    const first = await list(seal, "?limit=1");
-    const next = text(first.body, "next");
-    expect(next).toBe(want[0]?.runnerId);
-    expect((await list(seal, "?limit=1&after=" + next)).body).toEqual({
-      runners: [{ ...want[1], at: expect.any(Number) as unknown }],
-      next: null,
-    });
-    // The token is over and its runners aren't: that's what the list is for.
-    for (const [owner, runner] of [
-      [person, mine],
-      [ACCOUNTS.org, orgs],
-    ] as const)
-      expect(
-        (await call(owner, runner.credential, "POST", "/runner/verify")).status,
-      ).toBe(200);
-  });
-
-  it("are shown to their person's full credential only, and recorded by auth only", async () => {
-    const { seal, tokenId } = await makeToken("person");
-    const path = "/tokens/" + tokenId + "/runners";
-    const person = ACCOUNTS.person;
-    for (const other of [seal, await signedIn("stranger")])
-      expect((await call(person, other, "GET", path)).status).toBe(403);
-    const body = { ownerId: ACCOUNTS.org, runnerId: "r", name: "ci" };
-    for (const bearer of [
-      await serviceSeal("auth", "runner", { for: ACCOUNTS.stranger }),
-      await signedIn("person"),
-    ])
-      expect((await call(person, bearer, "POST", path, body)).status).toBe(403);
   });
 });
 
@@ -1516,6 +1460,232 @@ describe("setting an organization's agent's grant", () => {
     expect(await set(id, owner, GRANT, version + 1)).toMatchObject({
       status: 409,
       body: { type: "retired" },
+    });
+  });
+});
+
+describe("an organization's agent on a member's own machine (requirements §7)", () => {
+  const MACHINE = { id: "0b5e2a4c-6f1d", name: "Studio" };
+  const begin = async (
+    id: number,
+    token: string,
+    machine = MACHINE,
+  ): Promise<string> => {
+    const r = await call(
+      id,
+      await sealFor(id, token),
+      "POST",
+      "/session/machine",
+      {
+        nativeId: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+        machine,
+      },
+    );
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return text(r.body, "session");
+  };
+  const append = async (
+    id: number,
+    token: string,
+    session: string,
+    start: number,
+  ): Promise<unknown> =>
+    (
+      await call(
+        id,
+        await sealFor(id, token),
+        "POST",
+        "/transcripts/" + session + "?start=" + String(start),
+        { a: 1 },
+      )
+    ).body;
+  const asked = async (as: "person" | "stranger"): Promise<unknown> =>
+    field(
+      (await call(ACCOUNTS[as], await signedIn(as), "GET", "/machines")).body,
+      "machines",
+    );
+  const say = async (as: "person" | "stranger", answer: string) =>
+    (
+      await call(
+        ACCOUNTS[as],
+        await signedIn(as),
+        "PUT",
+        "/machines/" + MACHINE.id,
+        { answer },
+      )
+    ).status;
+
+  it("asks the member at the top of its chain, whose answer stops when they leave the organization", async () => {
+    // Only an owner makes the organization's agent; its maker is a member by the time it connects.
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const session = await begin(made.id, made.token);
+    expect(await asked("person")).toMatchObject([
+      { machineId: MACHINE.id, answer: "unasked" },
+    ]);
+    // Not the organization's owner: it isn't their computer.
+    expect(await asked("stranger")).toEqual([]);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      refused: "not-chosen",
+    });
+    expect(await say("person", "githost")).toBe(200);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    // They leave: nothing more goes up, though their own answer still stands.
+    await setMembers("org", ["stranger"], ["stranger"]);
+    expect(await append(made.id, made.token, session, 7)).toEqual({
+      refused: "not-chosen",
+    });
+  });
+
+  it("asks the member who made the token it's connected with, not the one who made the agent", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const theirs = await call(
+      made.id,
+      await signedIn("stranger"),
+      "POST",
+      "/tokens",
+      { ...FINE, name: "laptop" },
+    );
+    expect(theirs.status, JSON.stringify(theirs.body)).toBe(201);
+    const session = await begin(made.id, text(theirs.body, "token"));
+    expect(await asked("stranger")).toMatchObject([
+      { machineId: MACHINE.id, answer: "unasked" },
+    ]);
+    expect(await asked("person")).toEqual([]);
+
+    // Resumed there on the token its maker made, it's the same run, still the same person's to answer.
+    expect(await begin(made.id, made.token)).toBe(session);
+    expect(await asked("person")).toEqual([]);
+    expect(await say("stranger", "githost")).toBe(200);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+  });
+
+  it("lets the member asked read that session, and no other of the agent's, while they're a member", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const theirs = await call(
+      made.id,
+      await signedIn("stranger"),
+      "POST",
+      "/tokens",
+      { ...FINE, name: "laptop" },
+    );
+    expect(theirs.status, JSON.stringify(theirs.body)).toBe(201);
+    const token = text(theirs.body, "token");
+    const session = await begin(made.id, token);
+    expect(await say("stranger", "githost")).toBe(200);
+    expect(await append(made.id, token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    // The same agent on another computer, whose question is its maker's.
+    const other = await begin(made.id, made.token, {
+      id: "7c1d9e3b-2a4f",
+      name: "Laptop",
+    });
+    const read = async (s: string): Promise<number> =>
+      (
+        await call(
+          made.id,
+          await signedIn("stranger"),
+          "GET",
+          "/transcripts/" + s,
+        )
+      ).status;
+    expect(await read(session)).toBe(200);
+    expect(await read(other)).toBe(404);
+
+    // They leave the organization: theirs no longer.
+    await setMembers("org", ["person"], ["person"]);
+    expect(await read(session)).toBe(404);
+  });
+
+  it("takes the person's answer for one agent alone in place of the machine's, theirs alone to give", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    const other = await makeAgent(await signedIn("person"), "ranger");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const session = await begin(made.id, made.token);
+    expect(await say("person", "githost")).toBe(200);
+    expect(await append(made.id, made.token, session, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    const choose = async (
+      as: "person" | "stranger",
+      answer: string | null,
+    ): Promise<{ status: number; body: unknown }> =>
+      await call(
+        made.id,
+        await signedIn(as),
+        "PUT",
+        "/machine-choices/" + MACHINE.id,
+        { answer },
+      );
+    const chosen = await choose("person", "machine");
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(200);
+    expect(chosen.body).toEqual({
+      machineId: MACHINE.id,
+      name: MACHINE.name,
+      transcripts: "machine",
+      choice: "machine",
+    });
+    expect(await append(made.id, made.token, session, 7)).toEqual({
+      refused: "not-chosen",
+    });
+    // Another agent on the same machine still follows the machine's answer.
+    const theirs = await begin(other.id, other.token);
+    expect(await append(other.id, other.token, theirs, 0)).toEqual({
+      bytes: 7,
+      final: false,
+    });
+    // Someone not asked about it sees none of it, and can't choose.
+    expect(
+      (
+        await call(
+          made.id,
+          await signedIn("stranger"),
+          "GET",
+          "/machine-choices",
+        )
+      ).body,
+    ).toEqual({ machines: [] });
+    expect((await choose("stranger", "githost")).status).toBe(404);
+    expect(
+      (await call(made.id, await signedIn("person"), "GET", "/machine-choices"))
+        .body,
+    ).toEqual({ machines: [chosen.body] });
+
+    // Taken back, it follows the machine's answer again.
+    const back = await choose("person", null);
+    expect(back.body).toMatchObject({ transcripts: "githost", choice: null });
+    expect(await append(made.id, made.token, session, 7)).toEqual({
+      bytes: 14,
+      final: false,
+    });
+    // Gone from the organization, their choice is no one's to give.
+    await setMembers("org", ["stranger"], ["stranger"]);
+    expect((await choose("person", "githost")).status).toBe(404);
+  });
+
+  it("asks afresh where the same conversation goes on from another machine", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const first = await begin(made.id, made.token);
+    expect(await say("person", "githost")).toBe(200);
+    const second = await begin(made.id, made.token, {
+      id: "7c1d9e3b-2a4f",
+      name: "Laptop",
+    });
+    expect(second).not.toBe(first);
+    expect(await append(made.id, made.token, second, 0)).toEqual({
+      refused: "not-chosen",
     });
   });
 });

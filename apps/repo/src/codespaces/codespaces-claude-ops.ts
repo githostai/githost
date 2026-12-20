@@ -55,6 +55,14 @@ function runtime(context: Context, agentId: number): CodespacesClaude.Runtime {
     : { runtime: null, notChosen };
 }
 
+/** Whether `runtime` answers this agent one: the same read, so a start and its first model call never disagree. */
+function kept(context: Context, agentId: number): CodespacesClaude.RuntimeKept {
+  const { runtime: found, notChosen } = runtime(context, agentId);
+  return notChosen === undefined
+    ? { kept: found !== null }
+    : { kept: false, notChosen };
+}
+
 /** The lease as it stands, or a free one for `version`. */
 function leaseOf(
   sql: SqlStorage,
@@ -209,6 +217,23 @@ function hold(
   });
 }
 
+/** Who holds the login's lease now, for the person whose login it is. 2 R, 0 W. */
+function holder(context: Context, now: number): CodespacesClaude.LoginHolding {
+  if (CodespacesSql.selectSecret(context.sql, NAME) === undefined)
+    return { kept: false, holder: null };
+  const lease = CodespacesClaudeSql.selectLease(context.sql, NAME);
+  return {
+    kept: true,
+    holder:
+      lease !== undefined &&
+      lease.holder_agent !== null &&
+      lease.lease_until !== null &&
+      lease.lease_until > now
+        ? { agentId: lease.holder_agent, until: lease.lease_until }
+        : null,
+  };
+}
+
 /** The start `boot` lets the lease go, if it's the one holding it. */
 function release(
   context: Context,
@@ -242,47 +267,10 @@ function refuse(
   });
 }
 
-/**
- * The live login auth's old store held, carried into this person's secret once: kept only when there's none
- * already (the person's own wins), at its old generation, with its lease when api found the holder may keep it.
- */
-function carry(
-  context: Context,
-  body: CodespacesClaude.LoginCarry,
-  now: number,
-): CodespacesClaude.LoginCarried {
-  const { sql, storage } = context;
-  return storage.transactionSync(() => {
-    if (CodespacesSql.selectSecret(sql, NAME) !== undefined)
-      return { carried: false };
-    CodespacesSql.insertCarried(sql, {
-      name: NAME,
-      box: body.box,
-      version: body.generation,
-      now,
-      by: body.by,
-    });
-    const { holder } = body;
-    CodespacesClaudeSql.putLease(sql, {
-      name: NAME,
-      version: body.generation,
-      expires_at: body.expiresAt,
-      holder: holder?.boot ?? null,
-      holder_agent: holder?.agentId ?? null,
-      lease_until: holder?.until ?? null,
-      updated_at: now,
-    });
-    // The holder was given this generation by the old store: it's never given it again.
-    if (holder !== null)
-      CodespacesClaudeSql.insertBoot(sql, holder.boot, body.generation, now);
-    return { carried: true };
-  });
-}
-
 /** The secret is being deleted: its lease goes with it, in the caller's transaction. */
 function forget(sql: SqlStorage, name: string): void {
   if (name === NAME) CodespacesClaudeSql.deleteLease(sql, name);
 }
 
 export type { Context };
-export { ask, carry, forget, hold, refuse, release, runtime };
+export { ask, forget, hold, holder, kept, refuse, release, runtime };

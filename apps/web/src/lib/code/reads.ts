@@ -6,8 +6,7 @@
 //     most 2 D1 reads in parallel;
 //   - a page of branches → their open pull requests: collab's pulls, one call;
 //   - a page of tags → their releases: the releases aspect, one call.
-// The answers are the shapes the pages read today (lib/api.ts Tree, Blob, Blame, ...), as the
-// gateway's code/routes.ts gave them under /api/repos/:repo/, so a page doesn't change.
+// The answers are the shapes the pages read (lib/api.ts Tree, Blob, Blame, ...).
 //
 // Bounds, in subrequests: every read 1, but blame 3 (code, directory 2), branches 5 (code, the
 // directory's repository and the pulls, directory 2), tags 2 (code, releases), and a search one a
@@ -57,6 +56,12 @@ export const PULL_FILES_PAGE = 50;
  * a fresh seal from auth and calls once more; a second one is a refusal (architect's check 3).
  */
 export class GrantStale extends Error {}
+
+/** Why a pull's head can't be read (its fork deleted, no copy kept here), when `e` is that failure; else null. */
+export const headGoneWhy = (e: unknown): string | null =>
+  e instanceof ApiError && e.status === 409 && e.body["type"] === "head-gone"
+    ? e.message
+    : null;
 
 /** What the code reads call besides /code: each one call, injected so tests fake them without casts. */
 export interface CodeJoins {
@@ -140,11 +145,16 @@ async function json<A extends keyof CodeActions>(
   params: CodeActions[A]["params"],
   /** The pull request the read is for: its head may be a fork's, whose packs the grant borrows. */
   pull?: number,
+  /** The repository a compare's head is a branch of (`owner/name`), when it isn't `repo`. */
+  headRepo?: string | null,
 ): Promise<CodeActions[A]["answer"]> {
   const r = await d.client.read<A>(d.access, {
     repo: repoName(repo),
     action,
     params,
+    ...(headRepo === undefined || headRepo === null
+      ? {}
+      : { headRepo: repoName(headRepo) }),
     ...(pull === undefined ? {} : { pull }),
   });
   if (isRefused(r)) refusal(r);
@@ -245,17 +255,24 @@ export function codeReads(d: CodeReadDeps) {
         throw e;
       }
     },
-    /** A commit. `pull`: the pull request it's read from, whose fork may be where it is. */
+    /**
+     * A commit. `pull`: the pull request it's read from, whose fork may be where it is. `w`:
+     * whitespace changes hidden (lib/diff-view.ts), sent only then.
+     */
     commit: (
       r: string,
       oid: string,
-      q?: { hl?: 1; pull?: number | undefined },
+      q?: { hl?: 1; pull?: number | undefined; w?: boolean },
     ) =>
       json(
         d,
         r,
         "commit",
-        { oid, ...(q?.hl === 1 ? { hl: true } : {}) },
+        {
+          oid,
+          ...(q?.hl === 1 ? { hl: true } : {}),
+          ...(q?.w === true ? { ignoreWhitespace: true } : {}),
+        },
         q?.pull,
       ),
     history: async (
@@ -362,7 +379,7 @@ export function codeReads(d: CodeReadDeps) {
     /**
      * A file's raw bytes, streamed, as nothing that can run (shape.ts rawHeaders). Its route answers
      * these bytes and nothing else: it never sets, refreshes or drops a cookie, and never redirects
-     * into the app (plat-d1), whatever the middleware does for pages.
+     * into the app, whatever the middleware does for pages.
      */
     raw: async (
       r: string,
@@ -391,10 +408,22 @@ export function codeReads(d: CodeReadDeps) {
         lines: h.lines,
       };
     },
-    /** `path`: that one file's diff alone, under the engine's one-file budget (a "Load diff"). */
+    /**
+     * `path`: that one file's diff alone, under the engine's one-file budget (a "Load diff"). `w`:
+     * whitespace changes hidden (lib/diff-view.ts).
+     */
     compare: (
       r: string,
-      q: { base: string; head: string; page?: number; hl?: 1; path?: string },
+      q: {
+        base: string;
+        head: string;
+        page?: number;
+        hl?: 1;
+        path?: string;
+        w?: boolean;
+        /** `head` is a branch of this repository (`owner/name`), in the same fork network. */
+        headRepo?: string | null;
+      },
     ) =>
       json(
         d,
@@ -407,7 +436,10 @@ export function codeReads(d: CodeReadDeps) {
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
           path: q.path,
+          ignoreWhitespace: q.w === true ? true : undefined,
         }),
+        undefined,
+        q.headRepo,
       ),
     /**
      * A pull request's commits, oldest first: compare's from `base` (the base branch's name for an
@@ -455,12 +487,19 @@ export function codeReads(d: CodeReadDeps) {
     /**
      * A page of a pull request's changed files, PULL_FILES_PAGE at a time, from the merge base of
      * `base` (the base branch's name for an open pull; the stored base commit for a closed one) and
-     * its head, with highlighting tokens: diff's. `last` is the last page; `pull` as pullCommits'.
+     * its head, with highlighting tokens: diff's. `last` is the last page; `pull` as pullCommits';
+     * `w` whitespace changes hidden (lib/diff-view.ts).
      * One subrequest.
      */
     pullFiles: async (
       r: string,
-      q: { base: string; head: string; page: number; pull: number },
+      q: {
+        base: string;
+        head: string;
+        page: number;
+        pull: number;
+        w?: boolean;
+      },
     ) => {
       const out = await json(
         d,
@@ -472,6 +511,7 @@ export function codeReads(d: CodeReadDeps) {
           page: q.page,
           perPage: PULL_FILES_PAGE,
           hl: true,
+          ignoreWhitespace: q.w === true ? true : undefined,
         }),
         q.pull,
       );
@@ -508,6 +548,17 @@ export function codeReads(d: CodeReadDeps) {
       );
       return { ...out, commits };
     },
+    /** Up to `limit` branch names containing `q`, latest pushed first: the branch picker's search
+     *  of every branch, one read and none of the page's joins. */
+    branchNames: async (r: string, q: string, limit: number) => {
+      const out = await json(
+        d,
+        r,
+        "branches",
+        given({ page: 1, perPage: limit, q }),
+      );
+      return out.branches.map((b) => shortHead(b.name));
+    },
     /** A page of branches: each with protection, its tip author's account and its open pull request. */
     branches: async (
       r: string,
@@ -543,6 +594,7 @@ export function codeReads(d: CodeReadDeps) {
       return {
         default: out.default,
         total: out.total,
+        listed: out.listed,
         page: out.page,
         perPage: out.perPage,
         branches: out.branches.map((x) => ({
@@ -572,6 +624,7 @@ export function codeReads(d: CodeReadDeps) {
       );
       return {
         total: out.total,
+        listed: out.listed,
         page: out.page,
         perPage: out.perPage,
         tags: out.branches.map((x) => {
@@ -606,7 +659,7 @@ export function codeReads(d: CodeReadDeps) {
         format,
         ...(method === "HEAD" ? { head: true } : {}),
       });
-      // `<owner>-<name>-<ref>`, or `<name>-<ref>` for an acceptance repository: the gateway's name.
+      // `<owner>-<name>-<ref>`, or `<name>-<ref>` for an acceptance repository.
       const file = `${r.replace("/", "-")}-${shortRef(s.ref ?? ref, s.oid)}`;
       const headers: Record<string, string> = {
         "content-type":

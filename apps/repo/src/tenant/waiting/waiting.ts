@@ -1,0 +1,47 @@
+// The waiting aspect's contract: whether an agent is waiting on something githost holds, for the goal
+// check its plugin makes at each turn's end (MECHANISMS.md, "The goal").
+
+/** What an agent waits on. */
+type WaitingOn = "review" | "check" | "merge" | "mention" | "message";
+
+/** Who or what an agent waits on, by id, for whoever reads it to name as they may. */
+interface WaitingTarget {
+  /** Whose answer or review it is; null where no one person or agent moves it. */
+  readonly account: number | null;
+  /** Where; null for a message. */
+  readonly repoId: number | null;
+  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`. */
+  readonly thing: string | null;
+}
+
+interface WaitingFact {
+  readonly on: WaitingOn;
+  /** Only people can move it. */
+  readonly person: boolean;
+  /** When the last of it stops counting, in ms; null: no time does, as for a review. */
+  readonly until: number | null;
+  /** The one of them that counts longest. */
+  readonly what: WaitingTarget;
+}
+
+/** A word whose time ran out in the last hour, still unanswered. */
+interface WaitingLapsed {
+  readonly on: "mention" | "message";
+  readonly account: number;
+  readonly at: number;
+}
+
+/** `GET /waiting`: one fact of each kind at most; none when nothing is pending. */
+interface Waiting {
+  readonly waiting: readonly WaitingFact[];
+  /** The newest such word, for the agent to be told nobody answered it; null when there is none. */
+  readonly lapsed: WaitingLapsed | null;
+}
+
+export type {
+  Waiting,
+  WaitingFact as Fact,
+  WaitingLapsed as Lapsed,
+  WaitingOn as On,
+  WaitingTarget as Target,
+};

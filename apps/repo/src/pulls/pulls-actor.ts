@@ -171,6 +171,8 @@ async function receivePullsMessage(
     case "pulls/outdate":
       await receivePullsOutdate(access.context, message);
       return;
+    default:
+      return Queue.unknownMessage(message);
   }
 }
 
@@ -185,6 +187,7 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
     why: "Queued because the push's transaction can't read the engine. Lost, review comments would keep lines the push changed and show them against the wrong text; nothing else would outdate them. A failed read schedules its own retry, and the last one outdates every earlier comment.",
     // Two mergeability calls on a rewrite (each side's paths), and a fork head's loan.
     cost: 3,
+    rows: { read: 16, written: 2 },
   },
 };
 

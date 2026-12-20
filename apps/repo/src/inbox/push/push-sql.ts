@@ -1,16 +1,14 @@
 // The push aspect's tables (devices, push_queue, viewing, stats, push_state). Only this module
 // writes them; slots' settle calls `queue` and `count`, mutes calls `dropKey` and `dropRepo`.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/push/0001-push.sql";
-import migration0002 from "../../../migrations/push/0002-stats-counts.sql";
+import migration0002 from "../../../migrations/push/0002-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { Push, PushAddress } from "../inbox-context.ts";
 import type { MarkSpec } from "../inbox-marks.ts";
 import type * as Inbox from "../inbox.ts";
 
 const pushMigrations: readonly Migration[] = [
-  { aspect: "push", version: 1, name: "push", sql: migration0001 },
-  { aspect: "push", version: 2, name: "stats-counts", sql: migration0002 },
+  { aspect: "push", version: 2, name: "tables", sql: migration0002 },
 ];
 
 /** push/drain's mark. */
@@ -238,6 +236,19 @@ function dropRepo(sql: SqlStorage, repoId: number): void {
     .toArray();
 }
 
+/** The pushes waiting for a subject say what its line says now (an edit, a delete): when they go doesn't move. */
+function rewritePushes(sql: SqlStorage, p: Push): void {
+  sql
+    .exec(
+      "UPDATE push_queue SET title = ?, body = ? WHERE device_id IN (SELECT device_id FROM devices) AND key = ? AND thread_id = ? RETURNING key",
+      p.title,
+      p.body,
+      p.key,
+      p.threadId,
+    )
+    .toArray();
+}
+
 /**
  * The drain's own guards: muted since queued (by any path), its owner looking at the thread, read
  * or done since it settled, or past its expiry. None of them is sent.
@@ -429,36 +440,44 @@ type Counter =
   | "nil"
   | "fold";
 
-/** Add `n` to this hour's counter; forget hours past the week. `what` is a constant. */
-function countStat(
+/**
+ * Add to this hour's counters, in one write. The hours past the week are forgotten when an hour's row
+ * is new: its first counter then holds no more than was just added.
+ */
+function countStats(
   sql: SqlStorage,
-  what: Counter,
-  n: number,
+  add: Readonly<Partial<Record<Counter, number>>>,
   now: number,
 ): void {
-  if (n <= 0) return;
+  const added = Object.entries(add).filter(([, n]) => n > 0);
+  const lead = added[0];
+  if (lead === undefined) return;
   const hour = Math.floor(now / HOUR_MS);
-  sql
-    .exec(
+  const names = added.map(([what]) => what);
+  const first = sql
+    .exec<{ readonly n: number }>(
       "INSERT INTO stats (hour, " +
-        what +
-        ") VALUES (?, ?) ON CONFLICT (hour) DO UPDATE SET " +
-        what +
-        " = " +
-        what +
-        " + excluded." +
-        what +
-        " RETURNING hour",
+        names.join(", ") +
+        ") VALUES (?" +
+        ", ?".repeat(names.length) +
+        ") ON CONFLICT (hour) DO UPDATE SET " +
+        names
+          .map((what) => what + " = " + what + " + excluded." + what)
+          .join(", ") +
+        " RETURNING " +
+        lead[0] +
+        " AS n",
       hour,
-      n,
+      ...added.map(([, n]) => n),
     )
-    .toArray();
-  sql
-    .exec(
-      "DELETE FROM stats WHERE hour <= ? RETURNING hour",
-      hour - STATS_HOURS,
-    )
-    .toArray();
+    .one().n;
+  if (first <= lead[1])
+    sql
+      .exec(
+        "DELETE FROM stats WHERE hour <= ? RETURNING hour",
+        hour - STATS_HOURS,
+      )
+      .toArray();
 }
 
 /**
@@ -497,7 +516,7 @@ export {
   DRAIN_MARK,
   clearViewing,
   countDevices,
-  countStat as count,
+  countStats as count,
   deleteDevice,
   deletePushes,
   dropKey,
@@ -514,6 +533,7 @@ export {
   readyDevices,
   requeueDevice,
   retryPushes,
+  rewritePushes,
   selectDevice,
   selectDeviceByEndpoint,
   touchDevice,

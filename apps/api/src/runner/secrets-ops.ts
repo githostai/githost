@@ -77,7 +77,8 @@ function merged(
       out.set(s.name, {
         name: s.name,
         level,
-        scope: name,
+        // What its box opens for: another repository's level, for a secret a restore brought back.
+        scope: s.sealedAs ?? name,
         box: s.place === null ? s.box : null,
         standIn:
           s.place === null
@@ -85,7 +86,7 @@ function merged(
             : {
                 secret: name + ":" + s.name,
                 where: s.place,
-                shape: s.shape ?? Codespaces.UNKNOWN_SHAPE,
+                shape: s.shape,
               },
       });
     }
@@ -125,7 +126,7 @@ async function resolve(call: SecretsCall): Promise<Resolved> {
   );
   const keys: CodespacesClient.Access = { KeysDomain: env.KeysDomain, token };
   // A goal can name any repository. Its secrets, and its organization's, go only to an agent that may write
-  // it as it stands, as GitHub gives them only to codespaces of those with write access (rev-auth).
+  // it as it stands, as GitHub gives them only to codespaces of those with write access.
   const repo =
     named !== undefined &&
     (

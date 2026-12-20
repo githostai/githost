@@ -34,7 +34,7 @@ export type Ok = <T = unknown>(
   opts?: CallOpts,
 ) => Promise<T>;
 
-/** A principal made through POST /api/principals (an agent or a person) with its token. */
+/** A principal (an agent or a person) with its token. */
 export interface Principal {
   name: string;
   token: string;

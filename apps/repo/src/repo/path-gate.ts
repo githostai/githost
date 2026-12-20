@@ -1,4 +1,4 @@
-// Path grants on a write (program project/platform issues/path-grants.md), ported from the gateway's
+// Path grants on a write, ported from the gateway's
 // auth/can.ts (pathsAllowed, pathsWritable, pathGate). can() answers the caller's PathGate; a write
 // whose changed paths it reads (a merge's, a server-side commit's, a push's) checks them with it.
 // Pure: no I/O.
@@ -64,6 +64,9 @@ const JOB_SCOPE: PathScope = {
   paths: [...WORKFLOW_PATHS, CONFIG_PATH],
   except: true,
 };
+
+/** The same limit on a repository's mods: none lands another, or changes what the repository allows. */
+const MODS_SCOPE: PathScope = { ...JOB_SCOPE, source: "a repository's mods" };
 
 /** The permissions a narrowed credential needs to change some paths, and those paths. */
 type HeldBy = "workflows" | "administration";
@@ -217,6 +220,7 @@ export {
   CONFIG_PATH,
   HOOKS_PATH,
   JOB_SCOPE,
+  MODS_SCOPE,
   WORKFLOW_PATHS,
   engineScopes,
   pathsAllowed,

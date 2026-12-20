@@ -3,12 +3,12 @@
 // GitHub's /search/repositories items the page renders.
 //
 // Order: relevance (rank=bm25): every public repository from the fact stores and the viewer's own,
-// scored together by BM25 over the public corpus, the exact name first (repo's
-// notebooks/search-ranking.md); with sort:updated, the most recently pushed first. A query with no
+// scored together by BM25 over the public corpus, the exact name first
+// (docs/contributing/search.md); with sort:updated, the most recently pushed first. A query with no
 // words falls back to the tiers. repo doesn't send scores, so each item's score is 1, as GitHub's
 // are under a sort.
 //
-// Bounds, in subrequests: searchRepos 1 (the merged reads' root; its sources are its own);
+// Bounds, in subrequests: searchRepos 1 (the merged reads' root; its sources are its own); ownerNamed 1;
 // searchIssues 3 (the merged reviews, the people they name, their repositories), 1 when none match,
 // 1 more when the query names logins or a repository (one directory batch for them all), and 1
 // more when a signed-in viewer's repo: names one the directory knows (the readable read).
@@ -74,6 +74,7 @@ export async function searchRepos(
         return {
           name: r.name,
           full_name: full,
+          private: r.visibility !== "public",
           owner: { login: r.ownerLogin },
           html_url: e.PUBLIC_ORIGIN + repoPath(full),
           description: r.description,
@@ -87,6 +88,24 @@ export async function searchRepos(
     next: answer.cursor,
     total: answer.total ?? null,
   };
+}
+
+/**
+ * The person or organization a search's one word names, as they spell it, or null: the ranked
+ * search reads names and descriptions, never owners, so the page offers theirs. One call. Beside
+ * the results, so a failure here is quiet.
+ */
+export async function ownerNamed(
+  s: Services,
+  word: string,
+): Promise<string | null> {
+  try {
+    s.budget.spend("directory search owner");
+    const found = await repoAndLogins(await s.directory(), "", "", [word]);
+    return found.accounts.get(word.toLowerCase())?.login ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -173,6 +192,7 @@ export async function searchIssues(
       draft: q.draft,
       // GitHub's search includes archived repositories unless archived: says otherwise.
       archived: q.archived ?? "any",
+      inTitle: q.inTitle ? true : undefined,
       comments: q.comments,
       updated: q.updated,
       created: q.created,
@@ -190,7 +210,8 @@ export async function searchIssues(
     page: {
       // Counted on a first page (at most 1,000 a source); a later page doesn't count again.
       total_count: found.total?.count ?? rows.length,
-      incomplete_results: found.total?.capped === true || found.omitted > 0,
+      incomplete_results:
+        found.total?.capped === true || found.omitted > 0 || found.incomplete,
       items: rows.map(({ entry: e, repo, author }) => {
         const [owner = "", name = repo] = repo.split("/");
         return {

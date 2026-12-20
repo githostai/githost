@@ -43,6 +43,19 @@ pub struct Native {
     pub session_id: String,
 }
 
+/// What a resume came to.
+enum Woke {
+    /// The conversation goes on.
+    Itself(Native),
+    /// Claude Code made a copy nobody asked for, which has been stopped.
+    Copy {
+        id: String,
+        said: String,
+        /// It made one because it takes the session for running.
+        running: bool,
+    },
+}
+
 /// One row of `claude agents --json --all`.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +90,12 @@ impl Row {
         }
     }
 
+    /// A conversation somebody has open in a terminal of their own, which has the session's id too. It's
+    /// theirs: never the agent's process, to be waited for or ended.
+    fn is_a_persons(&self) -> bool {
+        self.kind.as_deref() == Some("interactive")
+    }
+
     /// Whether the session, its transcript quiet for `quiet` seconds, may be put to sleep after
     /// `after` of them. Never in a turn: even on a long tool call the harness says `busy` or
     /// `working`.
@@ -103,6 +122,9 @@ pub struct Claude {
     pub program: String,
     pub plugin_dir: Option<PathBuf>,
     pub permission_mode: Option<String>,
+    /// What the config's `permission_mode` was, when githostd changed it to `acceptEdits` for a
+    /// person's computer (see `Runner::new`). None when it stood as set.
+    pub mode_changed_from: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub resume_repeats_flags: bool,
@@ -285,6 +307,24 @@ pub(crate) fn run_as(
     Ok((status.code().unwrap_or(-1), text(&out), text(&err)))
 }
 
+/// Where Claude Code's daemon writes its lock: in its own folder, `CLAUDE_CONFIG_DIR` when that's
+/// set (in the sessions' environment, else githostd's own), else `~/.claude`. Read from anywhere
+/// else it's another Claude Code's daemon, which githostd must never stop: the tests' fake runs
+/// beside a real one, and reading `~/.claude` there once killed the real one's session.
+fn daemon_lock(env: &[(String, String)]) -> Option<std::path::PathBuf> {
+    let var = |k: &str| {
+        env.iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var(k).ok())
+            .filter(|v| !v.is_empty())
+    };
+    let dir = var("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| var("HOME").map(|h| std::path::Path::new(&h).join(".claude")))?;
+    Some(dir.join("daemon.lock"))
+}
+
 /// How long a finished child's pipes are read for: a process it left running may hold them open.
 const PIPES_AFTER_EXIT: Duration = Duration::from_secs(3);
 
@@ -417,7 +457,47 @@ impl Claude {
     /// resume makes a copy with a new one (agent-programs' E36). It takes no prompt, and it needs
     /// the session's record in `~/.claude/jobs`; failing (a new container whose saved memory lacks
     /// it), it's a resume, and a new link.
+    ///
+    /// Just after a stop, Claude Code can still take the session for running and go on in a copy (3 of
+    /// 160 on Linux with 2.1.348, each within 0.3 s of the stop). That copy is ended and the resume
+    /// asked again, a few times: the conversation is there as soon as Claude Code has caught up.
+    ///
+    /// One somebody has open in a terminal here isn't resumed at all: it could only be a copy, and
+    /// their window is theirs to close.
     pub fn wake(&self, n: &Native, l: &Launch) -> Res<Native> {
+        if self.every(&l.env).is_ok_and(|rows| {
+            rows.iter().any(|r| {
+                r.is_a_persons()
+                    && r.alive()
+                    && r.session_id.as_deref() == Some(n.session_id.as_str())
+            })
+        }) {
+            return Err(
+                "its conversation is open in a terminal on this computer: close it there first"
+                    .into(),
+            );
+        }
+        let mut tries = 5;
+        loop {
+            tries -= 1;
+            match self.wake_once(n, l)? {
+                Woke::Itself(next) => return Ok(next),
+                Woke::Copy { id, said, running } => {
+                    if !running || tries == 0 {
+                        return Err(format!(
+                            "Claude Code opened a copy of the conversation ({id}) instead of going on with it: {said}"
+                        ));
+                    }
+                }
+            }
+            eprintln!(
+                "githost-runner: Claude Code took a stopped session for running; asking again"
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    fn wake_once(&self, n: &Native, l: &Launch) -> Res<Woke> {
         if l.remote_control {
             self.no_caps
                 .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -434,9 +514,10 @@ impl Claude {
                     true,
                 )
             {
-                return Ok(n.clone());
+                return Ok(Woke::Itself(n.clone()));
             }
         }
+        self.stop_the_dead(n, &l.env);
         let mut args = vec!["--resume".to_string(), n.session_id.clone(), "--bg".into()];
         // A resume given any flag goes on in a copy (below), so a new model or effort comes with the
         // rest rather than alone.
@@ -498,13 +579,14 @@ impl Claude {
         }
         if !next.id.is_empty() && !next.session_id.starts_with(&next.id) {
             let _ = self.stop(&next, &l.env);
-            return Err(format!(
-                "Claude Code opened a copy of the conversation ({}) instead of going on with it: {}",
-                next.id,
-                last_lines(&out, &err)
-            ));
+            return Ok(Woke::Copy {
+                running: all.contains("already running"),
+                // Why, where it says so: its note goes to stderr.
+                said: last_lines(&err, &out),
+                id: next.id,
+            });
         }
-        Ok(next)
+        Ok(Woke::Itself(next))
     }
 
     /// Claude Code's background sessions are started by its daemon, not by the command that asks
@@ -514,15 +596,10 @@ impl Claude {
     /// without them, but only while no session runs under it, since stopping it stops them all:
     /// otherwise the launch fails, saying why.
     fn daemon_without_caps(&self, env: &[(String, String)]) -> Res<()> {
-        let Some(home) = env
-            .iter()
-            .find(|(k, _)| k == "HOME")
-            .map(|(_, v)| std::path::PathBuf::from(v))
-            .or_else(|| std::env::var_os("HOME").map(Into::into))
-        else {
+        let Some(lock) = daemon_lock(env) else {
             return Ok(());
         };
-        let Some(pid) = std::fs::read(home.join(".claude").join("daemon.lock"))
+        let Some(pid) = std::fs::read(lock)
             .ok()
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
             .and_then(|v| v["pid"].as_i64())
@@ -584,6 +661,35 @@ impl Claude {
         }
     }
 
+    /// Tells Claude Code that a session about to be resumed is over. One whose process died with
+    /// nobody stopping it (a crash, a computer that restarted) stays "working" in its list, and it
+    /// goes on with that one only as a copy under another id, without githost's plugin. Stopped
+    /// first, it goes on with the conversation itself (2.1.348 on Linux: 10 of 10, where taking its
+    /// process files away, waiting, or trying again never did).
+    ///
+    /// Only one Claude Code lists with no process alive: with a list that can't be read, it's left as
+    /// it is.
+    fn stop_the_dead(&self, n: &Native, env: &[(String, String)]) {
+        let Ok(rows) = self.list(env) else { return };
+        let its: Vec<&Row> = rows
+            .iter()
+            .filter(|r| r.session_id.as_deref() == Some(n.session_id.as_str()))
+            .collect();
+        if its.iter().any(|r| r.alive()) {
+            return;
+        }
+        for id in its.iter().filter_map(|r| r.id.clone()) {
+            // Refused, there's only the resume to try, which says what came of it.
+            let _ = self.stop(
+                &Native {
+                    id,
+                    session_id: n.session_id.clone(),
+                },
+                env,
+            );
+        }
+    }
+
     pub fn stop(&self, n: &Native, env: &[(String, String)]) -> Res<()> {
         let (code, out, err) = run_as(
             &self.program,
@@ -602,7 +708,14 @@ impl Claude {
         Ok(())
     }
 
+    /// The sessions here, but for the ones people have open in terminals of their own.
     pub fn list(&self, env: &[(String, String)]) -> Res<Vec<Row>> {
+        let mut rows = self.every(env)?;
+        rows.retain(|r| !r.is_a_persons());
+        Ok(rows)
+    }
+
+    fn every(&self, env: &[(String, String)]) -> Res<Vec<Row>> {
         let (code, out, err) = run_as(
             &self.program,
             &["agents".into(), "--json".into(), "--all".into()],
@@ -667,11 +780,16 @@ const BUDGET_SPENT: &str = "This agent's budget is spent";
 /// (platform's agent-life plan, piece 3), in place of the sentence.
 const BUDGET_EXCEEDED: &str = "budget_exceeded_error";
 
+/// What githost's model gateway answers with when there's no Claude secret the agent may use: the
+/// error's type, and how its message begins (the engine's agent-egress.ts).
+const NO_KEY: &str = "no_key_error";
+const NO_KEY_SAYS: &str = "This agent has no Claude secret it can use";
+
 /// How the conversation's last turn ended, when it ended without an answer.
 #[derive(Debug, PartialEq)]
 pub(crate) struct TurnEnd {
-    /// Why, in githost's causes: `budget-spent`, `limit`, `provider-away`, `credential` or
-    /// `turn-refused`.
+    /// Why, in githost's causes: `budget`, `limit`, `provider-away`, `credential`,
+    /// `no-key`, `no-model` or `turn-refused`.
     pub cause: Cause,
     /// What the harness said, for people (at most 200 characters).
     pub text: String,
@@ -685,23 +803,17 @@ impl TurnEnd {
     pub fn passing(&self) -> bool {
         matches!(
             self.cause,
-            Cause::Limit | Cause::ProviderAway | Cause::BudgetSpent
+            Cause::Limit | Cause::ProviderAway | Cause::BudgetSpent | Cause::NoKey
         )
     }
 
-    /// Whether githost brings the session back by itself once it lifts: at `until`, or when its
-    /// budget is raised. Only then is it put to sleep before its idle timeout. Asleep on anything
+    /// Whether githost brings the session back by itself once it lifts, at `until` or when its budget
+    /// is raised, or its person has to be told to put it right (a secret it can use), which its sleep
+    /// does. Only then is it put to sleep before its idle timeout. Asleep on anything
     /// else (the provider away, a rate limit with no time), it would wait for something sent through
     /// githost, which a session with a timeout of 0 may never get.
     pub fn comes_back(&self) -> bool {
-        self.until.is_some() || self.cause == Cause::BudgetSpent
-    }
-
-    /// When githost is to wake it from a limit, said at `now` (both epoch ms). A reset gone by
-    /// (it passed as the session was put to sleep, or while githost was away) is a minute from now:
-    /// githost schedules no wake for a time that has passed.
-    pub fn wakes_at(&self, now: i64) -> Option<i64> {
-        self.until.map(|u| u.max(now + 60_000))
+        self.until.is_some() || matches!(self.cause, Cause::BudgetSpent | Cause::NoKey)
     }
 
     /// Whether githost's gateway refused the call, rather than its plugin, which answers in githost's
@@ -734,6 +846,16 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
     if last["isApiErrorMessage"] != json!(true) {
         return None;
     }
+    // Before the statuses: the gateway's 400 would read as the model's.
+    if last["apiErrorType"] == NO_KEY
+        || text.is_some_and(|t| t.contains(NO_KEY_SAYS) || t.contains(NO_KEY))
+    {
+        return Some(TurnEnd {
+            cause: Cause::NoKey,
+            text: text.unwrap_or(NO_KEY_SAYS).chars().take(200).collect(),
+            until: None,
+        });
+    }
     let text: String = text.unwrap_or("an error").chars().take(200).collect();
     // Claude Code says a usage limit several ways (2.1.3xx: `apiError` "usage_limit_reached",
     // `quotaLimits`, "You've hit your weekly limit · resets 2am (UTC)"): any of them is a limit.
@@ -754,6 +876,10 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         || last["apiErrorType"] == json!("authentication_error")
     {
         Cause::Credential
+    } else if status == Some(404) {
+        // The only thing a turn names that may not be there is its model. The API answers the same
+        // for one that doesn't exist and one this account can't use.
+        Cause::NoModel
     } else {
         Cause::TurnRefused
     };
@@ -777,9 +903,160 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
     Some(TurnEnd { cause, text, until })
 }
 
+/// Whether the conversation's last turn was under way when its process went: its last record said is
+/// a prompt or a tool's result the model hadn't answered, or the model asking for a tool. Read only
+/// where nothing ran it to its end, as when the machine stopped under it. One that ended, with an
+/// answer or without (`turn_end`), or was interrupted, wasn't; nor was a command a person ran at the
+/// terminal. A model cut off in the middle of plain text reads as ended: Claude Code writes no sign
+/// of a turn's end on every answer, so only a turn that certainly had more to do counts, and an
+/// agent at rest is never woken for one it had finished.
+pub(crate) fn mid_turn(conversation: &Path) -> bool {
+    let Some(last) = last_records(conversation).into_iter().find(is_said) else {
+        return false;
+    };
+    if last["isApiErrorMessage"] == json!(true) || last["isMeta"] == json!(true) {
+        return false;
+    }
+    let content = &last["message"]["content"];
+    let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = content
+        .as_str()
+        .or_else(|| blocks.first().and_then(|b| b["text"].as_str()))
+        .unwrap_or_default();
+    match last["type"].as_str() {
+        Some("user") => !text.starts_with("[Request interrupted"),
+        Some("assistant") => {
+            last["message"]["stop_reason"] == json!("tool_use")
+                || blocks.iter().any(|b| b["type"] == json!("tool_use"))
+        }
+        _ => false,
+    }
+}
+
+/// What the conversation's newest answer really ran on.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Ran {
+    /// The model that answered, which can differ from the one asked for.
+    pub model: String,
+    /// The effort sent; None when the request had none, since the model has no effort setting.
+    pub effort: Option<String>,
+}
+
+/// What the conversation's newest answer ran on, or None when the file doesn't say, which isn't a
+/// guess at what was chosen. Only the main conversation's answers count: a subagent's or one of
+/// Claude Code's own small calls may use another model. So does only an answer whose request is in
+/// the file: a resumed conversation begins with its old answers copied in without theirs, and they
+/// say what it ran on before.
+/// How Claude Code names the main conversation's requests: at a terminal and under `--bg`, and run
+/// headless with `-p` (2.1.353). Its other sources (its own small calls, a subagent's) aren't listed
+/// in its docs, so the main ones are named here and anything else is left out.
+const MAIN_THREAD: [&str; 2] = ["repl_main_thread", "sdk"];
+
+pub(crate) fn ran(conversation: &Path) -> Option<Ran> {
+    let records = last_records(conversation);
+    records.iter().enumerate().find_map(|(i, answer)| {
+        if answer["type"] != "assistant" || answer["isSidechain"] == json!(true) {
+            return None;
+        }
+        let model = answer["message"]["model"]
+            .as_str()
+            .filter(|m| !m.is_empty() && *m != "<synthetic>")?;
+        let id = answer["requestRef"].as_str()?;
+        let request = records[i..].iter().find(|r| {
+            r["type"] == "api-request"
+                && r["id"] == id
+                && r["querySource"]
+                    .as_str()
+                    .is_some_and(|q| MAIN_THREAD.contains(&q))
+        })?;
+        Some(Ran {
+            model: model.to_string(),
+            effort: request["params"]["output_config"]["effort"]
+                .as_str()
+                .map(String::from),
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_ran_is_the_newest_main_answers_whose_request_is_there() {
+        let p = std::env::temp_dir().join(format!("githostd-ran-{}.jsonl", std::process::id()));
+        let says = |lines: &[serde_json::Value]| {
+            let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            std::fs::write(&p, text.join("\n")).unwrap();
+            ran(&p)
+        };
+        let request = |id: &str, source: &str, effort: Option<&str>| {
+            let mut r = json!({ "type": "api-request", "id": id, "querySource": source,
+                "params": { "model": "claude-opus-5-5" } });
+            if let Some(e) = effort {
+                r["params"]["output_config"] = json!({ "effort": e });
+            }
+            r
+        };
+        let answer = |id: Option<&str>, model: &str| {
+            json!({ "type": "assistant", "isSidechain": false, "requestRef": id,
+                "requestedModel": "claude-opus-5-5", "message": { "model": model } })
+        };
+        let on = |model: &str, effort: Option<&str>| {
+            Some(Ran {
+                model: model.into(),
+                effort: effort.map(String::from),
+            })
+        };
+        const MAIN: &str = "repl_main_thread";
+        let first = [
+            request("a", MAIN, Some("medium")),
+            answer(Some("a"), "claude-opus-5-5"),
+        ];
+        assert_eq!(says(&first), on("claude-opus-5-5", Some("medium")));
+        // Run headless with `-p`, every main request is the SDK's.
+        assert_eq!(
+            says(&[
+                request("a", "sdk", Some("high")),
+                answer(Some("a"), "claude-opus-5-5"),
+            ]),
+            on("claude-opus-5-5", Some("high"))
+        );
+        // One request answered in several lines, one per content block: the newest says.
+        assert_eq!(
+            says(&[
+                request("a", MAIN, Some("low")),
+                answer(Some("a"), "claude-sonnet-5-5"),
+                answer(Some("a"), "claude-sonnet-5-5"),
+            ]),
+            on("claude-sonnet-5-5", Some("low"))
+        );
+        // The model that answered, not the one asked for; and no effort sent is said as none.
+        assert_eq!(
+            says(&[
+                request("a", MAIN, None),
+                answer(Some("a"), "claude-haiku-4-5")
+            ]),
+            on("claude-haiku-4-5", None)
+        );
+        // A resume's copied answers have no request here, and Claude Code's own words no model.
+        assert_eq!(says(&[answer(Some("old"), "claude-sonnet-5-5")]), None);
+        assert_eq!(says(&[answer(None, "<synthetic>")]), None);
+        // Neither a subagent's answer nor a small call of Claude Code's own hides the last main one.
+        let mut side = answer(Some("b"), "claude-haiku-5-5");
+        side["isSidechain"] = json!(true);
+        let mut lines = first.to_vec();
+        lines.extend([
+            request("b", MAIN, Some("low")),
+            side,
+            request("c", "session_summary", Some("low")),
+            answer(Some("c"), "claude-haiku-5-5"),
+            answer(None, "<synthetic>"),
+        ]);
+        assert_eq!(says(&lines), on("claude-opus-5-5", Some("medium")));
+        assert_eq!(ran(Path::new("/nowhere")), None);
+        let _ = std::fs::remove_file(&p);
+    }
 
     #[test]
     fn a_remote_control_link_is_read_from_the_terminal_and_nothing_else_is() {
@@ -793,6 +1070,26 @@ mod tests {
         assert_eq!(remote_link("see https://claude.ai/settings"), None);
         let long = format!("https://claude.ai/code/{}", "a".repeat(201));
         assert_eq!(remote_link(&long), None);
+    }
+
+    #[test]
+    fn the_daemon_looked_at_is_the_one_in_claude_codes_own_folder() {
+        let e = |kv: &[(&str, &str)]| -> Vec<(String, String)> {
+            kv.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        assert_eq!(
+            daemon_lock(&e(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "/t/claude")])),
+            Some("/t/claude/daemon.lock".into())
+        );
+        assert_eq!(
+            daemon_lock(&e(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "")]))
+                .filter(|_| std::env::var("CLAUDE_CONFIG_DIR").is_err()),
+            std::env::var("CLAUDE_CONFIG_DIR")
+                .is_err()
+                .then(|| "/h/.claude/daemon.lock".into())
+        );
     }
 
     #[test]
@@ -863,6 +1160,38 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_is_under_way_only_while_the_model_or_a_tool_had_more_to_do() {
+        let p = std::env::temp_dir().join(format!("githostd-mid-{}.jsonl", std::process::id()));
+        let at = |lines: &[&str]| {
+            std::fs::write(&p, lines.join("\n")).unwrap();
+            mid_turn(&p)
+        };
+        let prompt = r#"{"type":"user","message":{"content":"go"}}"#;
+        let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}],"stop_reason":null}}"#;
+        let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#;
+        let answer = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}"#;
+        let plain = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":null}}"#;
+        let after = r#"{"type":"system","subtype":"turn_duration"}"#;
+        let failed = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"API Error: 529"}]},"isApiErrorMessage":true,"apiErrorStatus":529}"#;
+        let stopped = r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#;
+        let command = r#"{"type":"user","isMeta":true,"message":{"content":"<local-command-stdout></local-command-stdout>"}}"#;
+        // Told something, a tool running, or its result not yet answered: under way.
+        assert!(at(&[prompt]));
+        assert!(at(&[prompt, tool]));
+        assert!(at(&[prompt, tool, result]));
+        // Answered, with or without Claude Code saying the turn ended, and whatever it notes after.
+        assert!(!at(&[prompt, tool, result, answer, after]));
+        assert!(!at(&[prompt, plain]));
+        // Ended without an answer, interrupted, or a person's own command: not under way.
+        assert!(!at(&[prompt, failed]));
+        assert!(!at(&[prompt, tool, stopped]));
+        assert!(!at(&[prompt, answer, command]));
+        // No conversation at all.
+        assert!(!at(&[]));
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
     fn a_turn_that_ended_without_an_answer_is_said_in_githosts_causes() {
         let p = std::env::temp_dir().join(format!("githostd-turn-{}.jsonl", std::process::id()));
         let said = r#"{"type":"user","message":{"content":"go"}}"#;
@@ -884,7 +1213,8 @@ mod tests {
             told("API Error: 400 away", Cause::TurnRefused)
         );
         assert!(!turn_end(&p).unwrap().passing());
-        // A limit, or the provider away, passes; a sign-in refused is the credential's.
+        // A limit, or the provider away, passes; a sign-in refused is the credential's, and a model
+        // there isn't is its own.
         for (status, text, cause) in [
             (429, "API Error: 429 rate_limit_error", Cause::Limit),
             (529, "API Error: 529 overloaded_error", Cause::ProviderAway),
@@ -894,6 +1224,7 @@ mod tests {
                 "API Error: 401 authentication_error",
                 Cause::Credential,
             ),
+            (404, "API Error: 404 not_found_error", Cause::NoModel),
         ] {
             let record = json!({"type": "assistant", "isApiErrorMessage": true,
                 "apiErrorStatus": status, "message": {"content": [{"type": "text", "text": text}]}});
@@ -901,7 +1232,7 @@ mod tests {
             assert_eq!(turn_end(&p), told(text, cause), "{status}");
             assert_eq!(
                 turn_end(&p).unwrap().passing(),
-                cause != Cause::Credential,
+                !matches!(cause, Cause::Credential | Cause::NoModel),
                 "{status}"
             );
         }
@@ -975,6 +1306,17 @@ mod tests {
         assert!(turn_end(&p).unwrap().refused_at_gateway());
         std::fs::write(&p, [said, spent, said, answered, after].join("\n")).unwrap();
         assert_eq!(budget(&p), None);
+        // No Claude secret it may use: by the gateway's type, or its words alone.
+        for text in [
+            "API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"no_key_error\"}}",
+            "API Error: 400 This agent has no Claude secret it can use. ANTHROPIC_API_KEY isn't for this agent.",
+        ] {
+            let refused = json!({"type": "assistant", "isApiErrorMessage": true, "apiErrorStatus": 400,
+                "message": {"content": [{"type": "text", "text": text}]}});
+            std::fs::write(&p, [said, &refused.to_string(), after].join("\n")).unwrap();
+            assert_eq!(budget(&p), Some(Cause::NoKey), "{text}");
+            assert!(turn_end(&p).unwrap().passing());
+        }
         // An ordinary answer that quotes both isn't one.
         let quotes = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"It says \"This agent's budget is spent\" and answers budget_exceeded_error."}]}}"#;
         std::fs::write(&p, [said, quotes, after].join("\n")).unwrap();
@@ -987,16 +1329,10 @@ mod tests {
             until,
         };
         assert!(end(Cause::BudgetSpent, None).comes_back());
+        assert!(end(Cause::NoKey, None).comes_back());
         assert!(end(Cause::Limit, Some(1)).comes_back());
         assert!(!end(Cause::Limit, None).comes_back());
         assert!(!end(Cause::ProviderAway, None).comes_back());
-        // A reset still ahead is when it's woken; one gone by, a minute from now.
-        assert_eq!(
-            end(Cause::Limit, Some(900_000)).wakes_at(1_000),
-            Some(900_000)
-        );
-        assert_eq!(end(Cause::Limit, Some(500)).wakes_at(1_000), Some(61_000));
-        assert_eq!(end(Cause::Limit, None).wakes_at(1_000), None);
         let _ = std::fs::remove_file(&p);
     }
 }

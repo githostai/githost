@@ -92,6 +92,10 @@ function issue(
         labels: [],
         milestone: null,
         parent: null,
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
         subIssues: { total: 0, completed: 0 },
         createdAt: NOW - 30 * DAY,
         updatedAt: NOW,
@@ -104,6 +108,7 @@ function issue(
     archivedAt: null,
     createdAt: 0,
     updatedAt: 0,
+    movedAt: null,
     values,
   };
 }
@@ -191,10 +196,10 @@ describe("a view's filter", () => {
   });
 
   it("reports what doesn't parse and applies the rest", () => {
-    const r = run("login reviewers:x status:Nope is:weird updated:soon");
+    const r = run("login nosuchfield:x status:Nope is:weird updated:soon");
     expect(r.ids).toEqual([1]);
     expect(r.errors).toEqual([
-      "reviewers:x",
+      "nosuchfield:x",
       "status:Nope",
       "is:weird",
       "updated:soon",

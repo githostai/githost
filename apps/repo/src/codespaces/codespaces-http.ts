@@ -4,8 +4,10 @@ import type { OpenedClaims as ClaimsOpened } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type { Matched } from "../route-guard.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
-import type * as Codespaces from "./codespaces.ts";
+import * as Codespaces from "./codespaces.ts";
+import * as CodespacesExport from "./codespaces-export.ts";
 import * as CodespacesOps from "./codespaces-ops.ts";
+import * as CodespacesSql from "./codespaces-sql.ts";
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -41,11 +43,33 @@ function requireScope(
   if (c?.kind !== "service") return refused();
   if (c.purpose === "codespaces-start") {
     if (opened?.iss !== "api") refused();
+    // An organization's Actions secrets go to a job, never to a machine's start.
+    if (scope.kind === "account" && scope.actions === true) refused();
     return;
   }
-  // Claude's two paths (codespaces-claude-http.ts): api's, at an account's level only.
+  // A job's read of its organization's Actions secrets: the repository's own CI (CiSecretsOps.secretsFor).
+  if (c.purpose === "actions-job") {
+    if (
+      opened?.iss !== "repo" ||
+      scope.kind !== "account" ||
+      scope.actions !== true
+    )
+      refused();
+    return;
+  }
+  // A repository's export and restore: Repo's, at a repository's level only. No account's secrets are in a backup.
+  if (c.purpose === "keys-export" || c.purpose === "keys-restore") {
+    if (opened?.iss !== "repo" || scope.kind !== "repository") refused();
+    return;
+  }
+  // Claude's paths (codespaces-claude-http.ts), at an account's level only: api's, and auth's for that account.
   if (c.purpose === "codespaces-claude") {
-    if (opened?.iss !== "api" || scope.kind !== "account") refused();
+    if (scope.kind !== "account") return refused();
+    const auths =
+      opened?.iss === "auth" &&
+      c.acting.kind === "for" &&
+      c.acting.id === scope.accountId;
+    if (opened?.iss !== "api" && !auths) refused();
     return;
   }
   if (c.purpose !== "codespaces" && c.purpose !== USER) return refused();
@@ -82,15 +106,15 @@ function namesOf(raw: unknown): string[] {
 
 function valueIn(raw: unknown): Codespaces.ValueIn | undefined {
   if (raw === undefined) return undefined;
-  if (isRecord(raw) && typeof raw["value"] === "string")
-    return { value: raw["value"] };
   if (
     isRecord(raw) &&
     typeof raw["encrypted"] === "string" &&
     typeof raw["keyId"] === "string"
   )
     return { encrypted: raw["encrypted"], keyId: raw["keyId"] };
-  return invalid("value must be {value} or {encrypted, keyId}");
+  return invalid(
+    "value must be {encrypted, keyId}: sealed, as GitHub takes it",
+  );
 }
 
 const VISIBILITIES: readonly Codespaces.Visibility[] = [
@@ -99,15 +123,18 @@ const VISIBILITIES: readonly Codespaces.Visibility[] = [
   "selected",
 ];
 
+function visibilityOf(raw: unknown): Codespaces.Visibility | undefined {
+  if (raw === undefined) return undefined;
+  return (
+    VISIBILITIES.find((v) => v === raw) ??
+    invalid("visibility must be all, private or selected")
+  );
+}
+
 function putOf(body: Record<string, unknown>): Codespaces.PutBody {
   const by = body["by"];
   if (!isId(by)) return invalid("by is required: who sets it");
-  const visibility = body["visibility"];
-  if (
-    visibility !== undefined &&
-    !VISIBILITIES.includes(visibility as Codespaces.Visibility)
-  )
-    invalid("visibility must be all, private or selected");
+  const visibility = visibilityOf(body["visibility"]);
   const value = valueIn(body["value"]);
   const place = CodespacesOps.placeIn(body["place"]);
   const raw = body["agents"];
@@ -127,9 +154,7 @@ function putOf(body: Record<string, unknown>): Codespaces.PutBody {
           ),
         }),
     ...(value === undefined ? {} : { value }),
-    ...(visibility === undefined
-      ? {}
-      : { visibility: visibility as Codespaces.Visibility }),
+    ...(visibility === undefined ? {} : { visibility }),
     ...(body["selected"] === undefined
       ? {}
       : { selected: idsOf(body["selected"], "selected") }),
@@ -172,6 +197,68 @@ function useOf(body: Record<string, unknown>): Codespaces.UseQuery {
   return { ...startOf(body), name: name as string };
 }
 
+/** A box as sealed-box.ts makes one: `b1.<kid>.<epk>.<iv>.<ciphertext>`. Never repeated in a refusal. */
+const BOX =
+  /^b1\.[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+/** A repository's level, as scopeName writes it. */
+const REPOSITORY = /^r[1-9]\d{0,15}$/;
+/** The largest value's box: MAX_SECRET_BYTES in base64url, and what seals it. */
+const MAX_BOX = 70_000;
+
+const timeOf = (v: unknown, what: string): number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+    ? v
+    : invalid(what + ": a time in ms");
+
+/** A row of a restore's page, read with care: it came from a file anyone may have edited. */
+function exportedOf(
+  row: unknown,
+  at: string,
+): Codespaces.ExportedSecret<number> {
+  if (!isRecord(row)) return invalid(at + " must be an object");
+  const { name, box, version, shape, updatedBy, sealedAs } = row;
+  if (typeof name !== "string") return invalid(at + ".name: a secret's name");
+  if (typeof box !== "string" || box.length > MAX_BOX || !BOX.test(box))
+    return invalid(at + ".box: a sealed box");
+  if (!isId(version)) return invalid(at + ".version: a count from 1");
+  if (updatedBy !== 0 && !isId(updatedBy))
+    return invalid(at + ".updatedBy: an account's id, or 0");
+  if (
+    sealedAs !== null &&
+    (typeof sealedAs !== "string" || !REPOSITORY.test(sealedAs))
+  )
+    return invalid(at + ".sealedAs: the repository it was set in, or null");
+  return {
+    name: CodespacesOps.nameOf(name),
+    box,
+    version,
+    place: CodespacesOps.placeIn(row["place"]) ?? null,
+    // One that doesn't read is the plain shape, never a page refused.
+    shape: CodespacesSql.shapeOf(JSON.stringify(shape ?? null)),
+    createdAt: timeOf(row["createdAt"], at + ".createdAt"),
+    updatedAt: timeOf(row["updatedAt"], at + ".updatedAt"),
+    updatedBy,
+    sealedAs,
+  };
+}
+
+function restoreOf(
+  body: Record<string, unknown>,
+): Codespaces.RestoreSecretsBody {
+  const { source, secrets } = body;
+  if (!isId(source)) return invalid("source: the exported repository's id");
+  if (!Array.isArray(secrets) || secrets.length > Codespaces.EXPORT_PAGE)
+    return invalid(
+      "secrets must be a list of at most " + String(Codespaces.EXPORT_PAGE),
+    );
+  return {
+    source,
+    secrets: secrets.map((row: unknown, i) =>
+      exportedOf(row, "secrets[" + String(i) + "]"),
+    ),
+  };
+}
+
 async function answer(
   context: CodespacesOps.Context,
   request: Request,
@@ -185,7 +272,8 @@ async function answer(
     route.path === "/codespaces/start" || route.path === "/codespaces/use";
   if (
     (opened?.claims.kind === "service" &&
-      opened.claims.purpose === "codespaces-start") !== isStart
+      (opened.claims.purpose === "codespaces-start" ||
+        opened.claims.purpose === "actions-job")) !== isStart
   )
     refused();
   const name = params["name"] ?? "";
@@ -204,6 +292,20 @@ async function answer(
     case "POST /codespaces/start":
       return json(
         CodespacesOps.forStart(context, startOf(await readObject(request))),
+      );
+    case "GET /codespaces/export":
+      return json(
+        CodespacesExport.exportSecrets(
+          context,
+          url.searchParams.get("after") ?? "",
+        ),
+      );
+    case "POST /codespaces/restore":
+      return json(
+        CodespacesExport.restoreSecrets(
+          context,
+          restoreOf(await readObject(request)),
+        ),
       );
     case "POST /codespaces/use":
       return json(
@@ -302,4 +404,4 @@ async function answer(
   }
 }
 
-export { answer, requireScope };
+export { answer, idsOf, pageOf, requireScope, visibilityOf };

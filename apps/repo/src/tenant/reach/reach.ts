@@ -15,6 +15,18 @@ function isRole(v: unknown): v is Role {
 
 type MemberRole = "owner" | "member";
 
+/**
+ * A member's role on a team, GitHub's: a maintainer adds and removes the team's members, sets their
+ * roles and renames it; deleting it and its repository grants stay the org's owners'.
+ */
+type TeamRole = "member" | "maintainer";
+
+const TEAM_ROLES: readonly TeamRole[] = ["member", "maintainer"];
+
+function isTeamRole(v: unknown): v is TeamRole {
+  return typeof v === "string" && (TEAM_ROLES as readonly string[]).includes(v);
+}
+
 /** `GET /reach/role`: a principal's role on a repository, capped by every link of an agent's chain. */
 interface RoleQuery {
   readonly repoId: number;
@@ -285,6 +297,11 @@ interface RolesBody {
   /** Each pair's writes too: the branches and paths its direct grant keeps it to. */
   readonly limits?: boolean | undefined;
   /**
+   * Each account's role as `GET /reach/role` gives it: the lowest over it and its chain (`chains`),
+   * so an agent's is no more than its person's. A public repository's openness isn't counted.
+   */
+  readonly judged?: boolean | undefined;
+  /**
    * The chains of agents among `accounts`, where the caller knows them: an agent another agent made
    * acts with its maker's role, and its home may be elsewhere. This Tenant's own record of one wins.
    */
@@ -397,6 +414,12 @@ interface WhichAnswer {
   readonly caller: "owner" | "member" | null;
 }
 
+/** The agents below an account that hold anything here: up to 100 counted, and whether there are more. */
+interface HoldersBelow {
+  readonly agents: number;
+  readonly more: boolean;
+}
+
 interface MemberPut {
   readonly role: MemberRole;
 }
@@ -413,6 +436,14 @@ interface Member {
 
 interface BasePut {
   readonly base: Role | null;
+}
+
+/**
+ * `PUT /reach/restore/base`: the base role set with no owner asked, and why, as the audit log says
+ * it: `restored` from a backup, or `organization-made` on one a site administrator made with no owner.
+ */
+interface BaseRestore extends BasePut {
+  readonly why: "restored" | "organization-made";
 }
 
 interface TeamPut {
@@ -443,6 +474,12 @@ interface GrantChange {
   readonly role: Role;
   readonly refs?: readonly string[] | null | undefined;
   readonly paths?: readonly string[] | null | undefined;
+  /**
+   * The grant whoever is changing it was looking at, null for none. With it, what they left alone
+   * stays as it's stored, and what someone else has changed since is refused (409
+   * `access-changed`), so an old page can't undo a limit set after it opened.
+   */
+  readonly was?: GrantPut | null | undefined;
 }
 
 type InvitationKind = "org" | "repo";
@@ -483,14 +520,12 @@ interface Invitation extends InvitationCreate {
  */
 interface Source {
   /**
-   * `maker`: an agent another agent made, acting with that agent's role (docs/using/agents.md).
    * `grant`: an organization's agent in one of its repositories, whose grant is its role.
+   * `all`: an agent given "all of <owner>'s repositories" at a role (MECHANISMS.md §2).
    */
-  readonly kind: "owner" | "org" | "team" | "direct" | "maker" | "grant";
+  readonly kind: "owner" | "org" | "team" | "direct" | "grant" | "all";
   /** The team's slug, for `team` only. */
   readonly team?: string;
-  /** The agent that made it, for `maker` only. */
-  readonly maker?: number;
   readonly role: Role;
 }
 
@@ -503,6 +538,8 @@ interface Person {
   readonly accountId: number;
   readonly role: Role | null;
   readonly sources: readonly Source[];
+  /** For an agent: the person or agent that made it. Absent for a person, or where no one here knows. */
+  readonly maker?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -513,6 +550,11 @@ interface Person {
    * for a person, and on a trimmed page, which hides the org's roles and so the owner's.
    */
   readonly limitedBy: LimitedBy | null;
+  /**
+   * For an organization's agent: the team it's in with the highest role here, where that's above
+   * the agent's own. A team's role doesn't reach an agent, so the page can say why it has less.
+   */
+  readonly teamAbove?: { readonly team: string; readonly role: Role };
 }
 
 /** Who caps an agent's role on a repository, and to what (null: no role). */
@@ -526,6 +568,11 @@ interface LimitedBy {
  * grants and the owner), or `outside` (direct grants to people outside the owning org).
  */
 type Affiliation = "all" | "direct" | "outside";
+
+/** `GET /reach/approvers`: the people who administer a repository, by id; at most MAX_APPROVERS. */
+interface ApproversAnswer {
+  readonly ids: readonly number[];
+}
 
 /** `GET /reach/assignable`: who an issue or pull request may be assigned to, by id. */
 interface AssignableAnswer {
@@ -558,6 +605,8 @@ interface PeopleAnswer {
 /** The refusals reach's writes make, as HttpError `type`s. */
 type Refusal =
   | "last-owner"
+  | "has-owner"
+  | "owners-changed"
   | "not-a-user"
   | "not-a-member"
   | "not-the-invitee"
@@ -615,6 +664,41 @@ interface PeopleQuery {
   readonly skip?: number | undefined;
 }
 
+/**
+ * `GET /reach/people/by-role`: Members' groups, highest role first, people before agents. Without
+ * `role`, each group's first rows; with it, that group alone, a page after `after`.
+ */
+interface PeopleByRoleQuery {
+  readonly repoId: number;
+  /** One group (null: those an agent's owner or chain caps to nothing); absent: every group. */
+  readonly role?: Role | null | undefined;
+  /** A group's `next`; null from the start. */
+  readonly after: string | null;
+  /** 1–100: a group's page, when `role` is given. */
+  readonly limit: number;
+}
+
+/** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
+interface PeopleGroup {
+  readonly role: Role | null;
+  readonly people: readonly Person[];
+  /** For more of this group, as `after` with its `role`; null when there are no more. */
+  readonly next: string | null;
+  /** How many are in the group; null when this read didn't look at all of them. */
+  readonly total: number | null;
+}
+
+interface PeopleByRoleAnswer {
+  /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
+  readonly groups: readonly PeopleGroup[];
+  /** As PeopleAnswer's, for the people this read looked at. */
+  readonly shutOut: readonly {
+    readonly accountId: number;
+    readonly maker: number;
+  }[];
+  readonly trimmed: boolean;
+}
+
 /** `GET /reach/users`: the Users list, a page at a time by login. */
 interface UsersQuery {
   /** The last page's `next`; null from the start. */
@@ -635,13 +719,12 @@ interface User {
   readonly accountId: number;
   readonly standing: Standing | null;
   /**
-   * The role the standing gives on every repository here: admin for the person, an org's owner
-   * and an agent of the Tenant's account (a person's agent administers the person's repositories;
-   * one its sibling agent owns, only by a grant), the base role for an org's member, else null.
+   * The role held on every repository here: admin for the person and an org's owner, the base role
+   * for an org's member, an agent's role on "all of" them where it was given one, else null.
    */
   readonly all: Role | null;
   /**
-   * Up to USERS_REPOS repositories where a direct or team grant gives more than `all`, highest role
+   * Up to USERS_REPOS repositories where a direct grant (or a person's team) gives more than `all`, highest role
    * first, then by id; only ones the viewer can see, unless the viewer is an owner.
    */
   readonly repos: readonly { readonly repoId: number; readonly role: Role }[];
@@ -700,21 +783,47 @@ interface TeamCreate {
   readonly name: string;
 }
 
-/** `GET /reach/teams/:teamId/members`. */
+/** One of a team's members and its role there (a type, so a SQL row can be one). */
+type TeamMember = {
+  readonly accountId: number;
+  readonly role: TeamRole;
+};
+
+/** `PUT /reach/teams/:teamId/members/:accountId`: the role to set; none adds a member, or keeps the role it has. */
+interface TeamMemberPut {
+  readonly role?: TeamRole;
+}
+
+/** `GET /reach/teams/:teamId/members` (`?role=` keeps those with it): the page's ids, and each with its role. */
 interface TeamMembersAnswer {
   readonly accountIds: readonly number[];
+  readonly members: readonly TeamMember[];
   readonly next: number | null;
 }
 
-/** `GET /reach/teams/by-slug/:slug`: the team, and whether `?account=` is on it (null when not asked). */
+/**
+ * `GET /reach/teams/by-slug/:slug`: the team, and whether `?account=` is on it and as what (null
+ * when not asked; `role` null too when it isn't on it).
+ */
 interface TeamNamedAnswer {
   readonly team: Team;
   readonly onTeam: boolean | null;
+  readonly role: TeamRole | null;
 }
 
-/** `GET /reach/repos/:repoId/grants`: a repository's direct grants as written, for its export. */
+/**
+ * `GET /reach/repos/:repoId/grants`: a repository's direct grants as they hold now, for its export: each
+ * role as withdrawal marks leave it, and a row they withdraw left out.
+ */
 interface GrantsAnswer {
-  readonly grants: readonly (GrantPut & { readonly accountId: number })[];
+  readonly grants: readonly (GrantPut & {
+    readonly accountId: number;
+    /**
+     * The first agent of the tree that gave it (access.giver_root), where an agent did; null when a
+     * person did. A restore gives it back, or the agent would count as itself in a required review.
+     */
+    readonly giverRoot: number | null;
+  })[];
   /** The last account's id when another page may follow (`after`), else null. */
   readonly next: number | null;
 }
@@ -726,8 +835,32 @@ interface ShutOutAnswer {
   readonly next: number | null;
 }
 
+/** `GET /reach/agents/all`: the agents given "all of" this owner's repositories, as each holds it now. */
+interface AgentsAllAnswer {
+  readonly agents: readonly {
+    readonly accountId: number;
+    readonly role: Role;
+    /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
+    readonly giverRoot: number | null;
+  }[];
+  /** The last account's id when another page may follow (`after`), else null. */
+  readonly next: number | null;
+}
+
+/** `PUT /reach/restore/agents/:accountId/all`: "all of" as a backup had it. */
+interface AgentAllRestore {
+  readonly role: Role;
+  /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
+  readonly giverRoot?: number | null;
+}
+
 /** `PUT /reach/restore/:repoId/:accountId`: a grant as it was, or a null role for an agent shut out. */
-type RestorePut = GrantPut | { readonly role: null };
+type RestorePut =
+  | (GrantPut & {
+      /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
+      readonly giverRoot?: number | null;
+    })
+  | { readonly role: null };
 
 /** `GET /reach/repos/:repoId/teams`: the teams granted a repository, and their roles. */
 interface RepoTeamsAnswer {
@@ -789,13 +922,18 @@ export type {
   TeamReposAnswer,
   MembersQuery,
   TeamCreate,
+  TeamMember,
+  TeamMemberPut,
   TeamMembersAnswer,
   TeamNamedAnswer,
+  TeamRole,
   RepoTeamsAnswer,
   PageQuery,
   MembersAnswer,
   TeamsAnswer,
   PeopleQuery,
+  PeopleByRoleQuery,
+  PeopleGroup,
   UsersQuery,
   Standing,
   User,
@@ -815,6 +953,7 @@ export type {
   GrantAnswer,
   RoleGrant,
   WhichBody,
+  HoldersBelow,
   WhichAnswer,
   TeamsWhichBody,
   TeamsWhichAnswer,
@@ -828,10 +967,13 @@ export type {
   MemberPut,
   Member,
   BasePut,
+  BaseRestore,
   TeamPut,
   Team,
   GrantPut,
   GrantsAnswer,
+  AgentsAllAnswer,
+  AgentAllRestore,
   RestorePut,
   ShutOutAnswer,
   GrantChange,
@@ -844,6 +986,8 @@ export type {
   LimitedBy,
   Person,
   PeopleAnswer,
+  PeopleByRoleAnswer,
+  ApproversAnswer,
   AssignableAnswer,
   Refusal,
 };
@@ -861,4 +1005,6 @@ export {
   MAX_OWNING_ORGS_ASKED,
   ROLES,
   isRole,
+  TEAM_ROLES,
+  isTeamRole,
 };

@@ -155,7 +155,9 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toEqual({
       goal: null,
       lastCall: null,
+      met: null,
       mayCall: false,
+      rest: null,
     });
     expect(await set()).toMatchObject({
       status: 200,
@@ -200,6 +202,15 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal/history")).body).toMatchObject({
       acts: [{ kind: "set", goal: WORDS }],
     });
+    // The agent itself reads it on any credential of its own: it was said to the agent.
+    const own = await principalSeal("agent", "fine-grained");
+    for (const path of ["/goal", "/goal/history"]) {
+      const response = await stubOf("agent").fetch("https://auth" + path, {
+        headers: { Authorization: "Bearer " + own },
+      });
+      expect(response.status, path).toBe(200);
+      expect(JSON.stringify(await response.json()), path).toContain(WORDS.body);
+    }
   });
 
   it("is what a start names, and a live session's follows it", async () => {
@@ -287,6 +298,11 @@ describe("an agent's goal", () => {
     expect((await judge("done")).body).toMatchObject({
       goal: null,
       lastCall: { verdict: "done" },
+      met: null,
+    });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      met: { sentence: WORDS.sentence, issue: WORDS.issue },
     });
     expect((await live())?.goal).toBeNull();
     expect((await claim()).status).toBe(409);
@@ -309,6 +325,17 @@ describe("an agent's goal", () => {
     ).toMatchObject({
       acts: [{ kind: "call" }, { kind: "claim" }, { kind: "set", goal: WORDS }],
       next: null,
+    });
+  });
+
+  it("cleared, says no call made on a goal set before it", async () => {
+    await set();
+    await judge("done");
+    await set();
+    expect((await set(null)).body).toMatchObject({ goal: null });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      lastCall: null,
     });
   });
 
@@ -394,10 +421,24 @@ describe("an agent's goal", () => {
     await rest({});
     expect(await goalState()).toBe("idle");
     expect(await heard()).toBe(1);
-    // Its next turn works on it again, so the next stop is said too.
+    // A turn that answers a message isn't work taken up again, nor is waiting on an answer: still
+    // idle, and nobody hears of it twice.
     expect((await turn({ usedTool: true })).body).toMatchObject({
-      goal: { state: "working" },
+      goal: { state: "idle" },
     });
+    await rest({ as: "waiting", on: ["message", "mention"] });
+    expect(await goalState()).toBe("idle");
+    await rest({});
+    expect(await heard()).toBe(1);
+    // Waiting on work of its own says it was: the next stop with nothing pending is a new one.
+    for (const on of ["review", "check", "merge", "watch"]) {
+      await rest({ as: "waiting", on: ["message", on] });
+      expect(await goalState(), on).toBe("working");
+      if (on !== "watch")
+        await inAgent((c) =>
+          GoalSql.setState(c.sql, AGENT, "idle", Date.now()),
+        );
+    }
     await turn({ usedTool: false });
     await rest({ as: "stalled" });
     expect(await heard()).toBe(2);
@@ -448,6 +489,132 @@ describe("an agent's goal", () => {
     // A rest that asks for none takes back the one before.
     await rest({ as: "waiting", on: ["review"] });
     expect(await wakesQueued()).toEqual([]);
+  });
+
+  /** The second look: what its Inbox was sent, and how often its machine was told to wake it. */
+  const looks = async (): Promise<unknown[]> =>
+    (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+      .map((s) => s.body)
+      .filter((b) => JSON.stringify(b).includes('"event":"look:'));
+  const wakes = async (): Promise<number> =>
+    (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
+      JSON.stringify(s.body).includes('"kind":"wake"'),
+    ).length;
+  const looksQueued = () =>
+    inAgent((c) =>
+      c.sql
+        .exec<{ scheduled: number }>(
+          "SELECT scheduled FROM actor_queue WHERE type = 'goal/look'",
+        )
+        .toArray()
+        .map((r) => r.scheduled),
+    );
+  /** The hour is up: the queue runs what was scheduled for it, then what that queued. */
+  const pass = async (): Promise<void> => {
+    await inAgent((c) =>
+      c.sql
+        .exec("UPDATE actor_queue SET scheduled = 0 WHERE type = 'goal/look'")
+        .toArray(),
+    );
+    for (let i = 0; i < 3; i++) await runDurableObjectAlarm(stubOf("agent"));
+  };
+
+  it("asks an agent nobody answered to look again at the hour, once, and wakes it if it's asleep", async () => {
+    await start(null);
+    await set();
+    const at = Date.now() + 3_600_000;
+    const waiting = { as: "waiting", on: ["message"], lookAt: at };
+    for (const state of ["running", "asleep"] as const) {
+      const before = [(await looks()).length, await wakes()] as const;
+      await moveTo(state);
+      const lookAt = at + (state === "asleep" ? 1 : 0);
+      await rest({ ...waiting, lookAt });
+      await rest({ ...waiting, lookAt });
+      expect(await looksQueued()).toEqual([lookAt]);
+      await pass();
+      await pass();
+      expect(await looksQueued()).toEqual([]);
+      const said = (await looks()).slice(before[0]);
+      expect(said, state).toHaveLength(1);
+      expect(said[0]).toMatchObject({
+        reason: "goal",
+        subject: { title: "Goal: " + WORDS.sentence },
+        state: { v: lookAt },
+      });
+      expect((await wakes()) - before[1], state).toBe(
+        state === "asleep" ? 1 : 0,
+      );
+    }
+  });
+
+  it("says whom it rests waiting for to whoever reads its sessions, and to nobody else", async () => {
+    await start(null);
+    await set();
+    const what = [
+      { on: "mention", account: LEAD, repoId: 41, thing: "issue/12" },
+    ];
+    const resting = { as: "waiting", on: ["mention"], what };
+    await rest(resting);
+    const first = await lastRest();
+    expect(first).toMatchObject(resting);
+    await rest(resting);
+    expect(await lastRest()).toEqual(first);
+    // Another of the same kind is another rest.
+    const other = [{ ...what[0], thing: "issue/13" }];
+    await rest({ ...resting, what: other });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      rest: { ...resting, what: other },
+    });
+    for (const bad of [
+      [{ on: "mention" }],
+      [{ ...what[0], account: -1 }],
+      [{ ...what[0], thing: "issue/12 <b>" }],
+      "hazel",
+    ])
+      expect((await rest({ ...resting, what: bad })).status).toBe(422);
+    await set(null);
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      rest: null,
+    });
+  });
+
+  it("asks nothing of an agent that has rested on something else since, is idle, or has no goal", async () => {
+    await start(null);
+    await set();
+    await moveTo("running");
+    const at = Date.now() + 3_600_000;
+    const waiting = { as: "waiting", on: ["message"], lookAt: at };
+    const fire = () =>
+      inAgent((c) => {
+        const session = SessionSql.selectLive(c.sql, AGENT)?.id ?? "";
+        GoalOps.lookAgain(c, { type: "goal/look", session, at });
+      });
+    // Answered, and now waiting on a review: the look is taken back, and one already due says nothing.
+    await rest(waiting);
+    await rest({ as: "waiting", on: ["review"] });
+    expect(await looksQueued()).toEqual([]);
+    await fire();
+    // It says its goal is done, or the goal is taken back.
+    await rest(waiting);
+    await claim();
+    await fire();
+    await judge("not_yet");
+    await set(null);
+    await fire();
+    // Idle, it has had its nudge: no look is queued.
+    await set();
+    const { goal } = (await turn(null)).body as { goal: { version: number } };
+    await rest({ version: goal.version });
+    expect(await goalState()).toBe("idle");
+    await rest({ ...waiting, version: goal.version });
+    expect(await looksQueued()).toEqual([]);
+    // A watch it then sets is work of its own: worked on again, with a look when the watch's day ends.
+    await rest({ ...waiting, on: ["message", "watch"], version: goal.version });
+    expect(await goalState()).toBe("working");
+    expect(await looksQueued()).toEqual([at]);
+    await rest({ version: goal.version });
+    await pass();
+    expect(await looks()).toEqual([]);
   });
 
   it("writes two rows for each act", async () => {
@@ -523,11 +690,29 @@ describe("an agent's goal", () => {
     await moveTo("running");
     await turn(null);
     const waiting = { version: 2, as: "waiting", on: ["review"] };
+    const asked = { ...waiting, on: ["message"], lookAt: Date.now() + 1e6 };
     const turns = {
       plain: await rowsOf(() => turn(null)),
       rest: await rowsOf(() => rest(waiting)),
       again: await rowsOf(() => rest(waiting)),
+      look: await rowsOf(() => rest(asked)),
+      relook: await rowsOf(() => rest({ ...asked, lookAt: asked.lookAt + 1 })),
+      idle: await rowsOf(() => rest({ version: 2, as: "idle" })),
     };
+    // The look itself, asleep: its line and its wake queued, within goal/look's own declaration.
+    await set();
+    const { goal } = (await turn(null)).body as { goal: { version: number } };
+    const lookAt = Date.now() + 1e6;
+    await rest({ ...asked, version: goal.version, lookAt });
+    await moveTo("asleep");
+    const session = (await live())?.id ?? "";
+    const looked = await rowsOf(async () => {
+      await inAgent((c) => {
+        GoalOps.lookAgain(c, { type: "goal/look", session, at: lookAt });
+      });
+      return { status: 204 };
+    });
+    expect(looked).toEqual([6, 4]);
     // A plain turn reads the goal and writes nothing: what it reads is what any request here does.
     const floor = turns.plain[0];
     const past = Object.fromEntries(
@@ -536,15 +721,20 @@ describe("an agent's goal", () => {
         [read - floor, written],
       ]),
     );
-    // An act's own rows are two. A set and a call are audited too (10), and a claim queues the word
-    // to whoever set the goal (2).
+    // An act's own rows are two, and telling its home is two more. A set and a call are audited too
+    // (10), and a claim queues the word to whoever set the goal (2).
     expect(past).toEqual({
-      set: [19, 12],
-      claim: [7, 4],
-      call: [19, 12],
+      set: [26, 14],
+      claim: [14, 6],
+      call: [26, 14],
       plain: [0, 0],
       rest: [2, 1],
       again: [2, 0],
+      // When to look again, queued, and the one before it taken back.
+      look: [4, 3],
+      relook: [6, 4],
+      // Its state, its rest, the look taken back, its home told, and the word to whoever set the goal.
+      idle: [19, 10],
     });
   });
 });

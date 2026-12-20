@@ -102,10 +102,12 @@ async function pump(context: Repo.Context, now: number): Promise<void> {
   // Arming replaces the one waiting, but not one that was held: that one ends here if another is due.
   const armed = CiPlansSql.selectPumpDue(sql);
   if (armed !== null && armed > now) return;
-  storage.transactionSync(() => {
+  const ended = storage.transactionSync(() => {
     CiPlansSql.disarmPump(sql);
-    endTroubled(context, now);
+    return endTroubled(context, now);
   });
+  // Their keys before anything else, so no keyed use of theirs gets through while the rest goes on.
+  await Promise.all(ended.map((jobId) => endKeys(context, jobId)));
 
   const stops = CiPlansSql.selectDue(sql, "stopping", now, STOPS);
   const cancels = CiPlansSql.selectUntold(sql, STOPS - stops.length);
@@ -152,15 +154,20 @@ function fail(
     CiJobsOps.failJob(accessOf(context), found.check, found.run, failure, now);
 }
 
-/** Jobs past a limit end, in the caller's transaction: what they hold is stopped as any job's is. */
-function endTroubled(context: Repo.Context, now: number): void {
+/**
+ * Jobs past a limit end, in the caller's transaction: what they hold is stopped as any job's is. Returns
+ * the jobs it ended, whose keys the caller ends next.
+ */
+function endTroubled(context: Repo.Context, now: number): number[] {
   const { sql } = context;
   const at: CiPlansSql.Limits = {
     silent: now - SILENT_MS,
     never: now - NEVER_MS,
     stubborn: now - STUBBORN_MS,
   };
+  const ended: number[] = [];
   for (const { jobId, what } of CiPlansSql.selectTrouble(sql, at, TROUBLES)) {
+    ended.push(jobId);
     if (what === "silent") fail(context, jobId, LOST, now);
     else if (what === "never") {
       const job = CiPlansSql.selectJob(sql, jobId);
@@ -169,6 +176,7 @@ function endTroubled(context: Repo.Context, now: number): void {
     // One whose check run is over already, however that came about, isn't in flight.
     CiPlansSql.setOver(sql, jobId, now);
   }
+  return ended;
 }
 
 /** A job that's over: its container is stopped, and its place is free once it is. */
@@ -178,20 +186,9 @@ async function stop(
   now: number,
 ): Promise<void> {
   const { sql, ports, entity } = context;
-  // Its keys first, so its next use fails even while its container is still being stopped; but each by
-  // itself: keys that can't be ended never hold up the stop. Once the container is stopped nothing can use
-  // them, and their end time (STOPPED_MS) bounds them anyway.
-  const ended = await (async () =>
-    KeysClient.endJob(
-      await KeysTold.accessOf(context),
-      { repoId: entity.repoId },
-      job.jobId,
-    ))().then(
-    () => null,
-    (error: unknown) => error,
-  );
-  if (ended !== null)
-    console.error(`ci: keys of job ${String(job.jobId)}: ${messageOf(ended)}`);
+  // Its keys first, so its next use fails even while its container is still being stopped. Ended already
+  // when its last report came or the pump ended it: this is the retry.
+  await endKeys(context, job.jobId);
   try {
     await ports.jobs.stop(entity.repoId, job.jobId);
   } catch (error) {
@@ -374,7 +371,7 @@ async function jobFor(
     needs: job.needs,
     github: plan.github,
     inputs: plan.inputs,
-    vars: CiSecretsOps.varsOf(context),
+    vars: CiSecretsOps.varsOf(context, plan.orgVars),
     secrets,
     allSecrets: job.secrets === "all",
     instance: job.instance,
@@ -393,6 +390,23 @@ async function jobFor(
   };
 }
 
+/**
+ * A job's keys ended, as soon as the job is over (its last report, or the pump ending it), before anything
+ * else follows. Never throws: keys that can't be ended never hold up the rest. The pump's stop tries again,
+ * and once the container is stopped nothing can use them; their end time (STOPPED_MS) bounds them anyway.
+ */
+async function endKeys(context: Repo.Context, jobId: number): Promise<void> {
+  try {
+    await KeysClient.endJob(
+      await KeysTold.accessOf(context),
+      { repoId: context.entity.repoId },
+      jobId,
+    );
+  } catch (error) {
+    console.error(`ci: keys of job ${String(jobId)}: ${messageOf(error)}`);
+  }
+}
+
 export {
   LOOK_MS,
   MUTE_MS,
@@ -402,5 +416,6 @@ export {
   STARTS,
   STOPS,
   STUBBORN_MS,
+  endKeys,
   pump,
 };

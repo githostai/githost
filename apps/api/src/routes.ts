@@ -33,9 +33,11 @@ const INSTANCE_EXPORT = service(["engine"], "instance-export");
 
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
- * past it before any call), the caller's three and opening its repositories included.
+ * past it before any call), the caller's three and opening its repositories included. 11 for what a
+ * request asks about the repositories it names, and 9 for its issues' links to others
+ * (graphql-sources.ts LINKS_ELSEWHERE), which almost none has.
  */
-const GRAPHQL_SUBREQUESTS = 11;
+const GRAPHQL_SUBREQUESTS = 11 + 9;
 
 /** GET /api/runner/keys with no repository: the keys objects of this many repositories, at most. */
 const SESSION_REPOS = 8;
@@ -93,15 +95,6 @@ const ADMIN_ROUTES: readonly Route[] = [
       "?repo=owner/name&actor=login&after=cursor&wait=s&before=older&limit=: what happened in the repositories the caller reads, oldest first, {events, cursor, older, omitted?, joined?}: the names asked for (1), Repo's GET / with repo= (1), repo's merged reads, which wait (1), and the page's names, or the head for a 410 (1) (rest feed). 410 {cursor} past the feed's window; 401 for anonymous without repo=; 503 when an owner's feed doesn't answer a first page.",
   },
   {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/user/decisions",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "?state=open&per_page=&page=: the open decisions asked of the caller in repositories they read now, oldest asked first, {items, total, incomplete_results}: the Inbox's repositories (1), repo's readable (1), the Inbox's page (1) (rest userDecisions). 401 for anonymous; 422 for another state.",
-  },
-  {
     aspect: "admin",
     method: "GET",
     path: "/api/admin/repos",
@@ -122,11 +115,119 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
+    path: "/api/admin/projects",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?limit (≤500)&after (an id): every Project on the instance, by id, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{id, owner, number}], a full page linking the next.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/projects/:id/export",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "A snapshot of the Project started, after auth's site-admin (1): the Project on S(api, admin) (1). A backup token's is recorded in its administrator's audit log (auth, 1). 201 the manifest; 404 no such Project.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/projects/:id/export/:export",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The open snapshot's manifest, after auth's site-admin (1): the Project (1). 404 when it's gone.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/projects/:id/export/:export/tables/:table",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?after=: a page of a table at the snapshot's moment {columns, rows, next}, after auth's site-admin (1): the Project (1).",
+  },
+  {
+    aspect: "admin",
+    method: "DELETE",
+    path: "/api/admin/projects/:id/export/:export",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The snapshot ended, after auth's site-admin (1): the Project (1). 204.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/projects/restore",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{manifest}: a backup's Project begun again under its owner and number, by the instance's own restore alone (403 restore-only for anyone else): RepoService on S(api, instance-restore) (1). 201 {id, restore}; 404 no such owner; 409 the number is taken, or an export from a newer githost.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/projects/:id/restore/:restore/tables/:table",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{columns, rows}: a page of the backup staged, by the instance's own restore alone (403 restore-only): the Project (1). {staged}.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/projects/:id/restore/:restore/commit",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A bounded step of making the staged rows the Project, private, by the instance's own restore alone (403 restore-only), asked until done: the Project (1). {done, rows, repositories}.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/projects/:id/restore/:restore/repositories/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One repository told its issues that are items there, and linked again, by the instance's own restore alone (403 restore-only): the Project (1). 204.",
+  },
+  {
+    aspect: "admin",
+    method: "DELETE",
+    path: "/api/admin/projects/:id/restore/:restore",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The restore over, by the instance's own restore alone (403 restore-only): the Project (1), which gives its number back if it wasn't committed. 204.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
     path: "/api/admin/export/accounts",
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 3,
     summary:
       "?limit (≤500)&after (a login): every person and organization, by login, from the directory's primary (1), after the caller and auth's site-admin (1). A backup token's first page is recorded in its administrator's audit log (auth, 1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/restore",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The instance's restore from a backup: after the caller and auth's site-admin (1), the engine's GET /restore on S(api, restore) for them (1). 200 {running, last: {id, by, source: {host, dir}, startedAt, step, counts, starts, ended?} | null, failed: [{what, error}], wasPublic, joinWas}; failures name repositories and accounts.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/restore",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{host?, dir?}: restore the instance from a backup in its bucket, by a Container beside it that writes as the caller (admin/instance-restore.ts): this instance's own host and its newest verified backup by default. After the caller and auth's site-admin (1), the engine's POST /restore/start on S(api, restore) for them (1). 200 {started: true, id} or {started: false, why}: never while a restore or a backup runs; 400 a malformed start; 413 over 1 KiB.",
   },
   {
     aspect: "admin",
@@ -153,25 +254,34 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running, deploy: {at, version, outcome: held | rolled_back, why} | null}, times in epoch ms; the newest backup that verified, in counts, never names.",
-  },
-  {
-    aspect: "admin",
-    method: "POST",
-    path: "/api/admin/instance/deploy",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{version, outcome: held | rolled_back, why}: a deploy, as the deploying tool records it at its end (why a sentence when it rolled back, null when it held). After the caller and auth's site-admin (1), the engine's POST /instance/deploy on S(api, backup) for them (1). 201 the record with its at; 400 another shape; 413 past 4 KB.",
+      "The instance's line for a site administrator (program#393, Home): after the caller and auth's site-admin (1), the engine's GET /instance on S(api, backup) for them (1). 200 {version, deployed_at, backup: {at, repositories, of, failed} | null, backup_running}, times in epoch ms; the newest backup that verified, in counts, never names.",
   },
   {
     aspect: "admin",
     method: "POST",
     path: "/api/admin/pitr",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2). 200 {object, name, bookmark, undo}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment.",
+      "{object: repo | account, name, at | bookmark}: point-in-time recovery of one repository's or account's object. After the caller and auth's site-admin (1): the name on the directory's primary (1), the object's POST /pitr and /pitr/restart (2), and an account's /pitr/ended (at most 2). 200 {object, name, bookmark, undo, warning?}; 400 for a malformed ask (the registry pointed at D1 time travel); 404 for no such name; 422 when the storage refuses the moment.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/statuses",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=: every status kept with a person or organization, oldest first, whole, with accounts and repositories by name, for a backup. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {statuses, next}; 404 no such account; 422 an agent, whose statuses are its owner's.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/statuses",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{statuses}, at most 20 of a backup's: put back under the numbers they had. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {restored}; the same again restores 0; 409 when the account has newer statuses of its own.",
   },
   {
     aspect: "admin",
@@ -184,21 +294,21 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
-    method: "POST",
-    path: "/api/principals",
+    method: "PUT",
+    path: "/api/admin/accounts/:name",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "main's people and agents for a restore (scripts/backup.ts), {name, kind?, admin?, owner?, fullName?, bio?, token?, restore?, placeholder?}: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent `owner/name`: the owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 kind or name, 409 taken, 422 no such owner.",
+      "{admin?, fullName?, bio?, token?, restore?, placeholder?}: a person or an agent put back from a backup (scripts/backup.ts), by the name GET /api/admin/accounts/:name exports it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/restore with S(api, admin) (1), its creator by login and its grant to come empty, made stopped as it was when `restore.stopped` says so (#197), and no token when the caller is the instance's restore; or, with placeholder, its POST /agents/placeholders (1), already retired, for a backup's history to name. 201 {name, kind, admin, id, type, owner, token, restore?, message?}; 400 a name, 409 taken, 422 no such owner.",
   },
   {
     aspect: "admin",
     method: "POST",
-    path: "/api/orgs",
+    path: "/api/admin/accounts/:name/revoke",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "main's organization create (scripts/backup.ts's restore), {login | name, fullName?, bio?, baseRole?, owners?}: a person or a site administrator (403). After the caller: auth's site-admin (1); an administrator's owners on the directory's primary (≤1); auth's POST /service/accounts on the caller's seal (1), ownerless only for an administrator's `owners: []`; the base role when it isn't the Tenant's own, PUT /reach/base on the owner's seal or PUT /reach/restore/base with S(api, admin) (≤1). 201 {login, id, type, baseRole, owners, invited}; 400 a bad login or body, 409 taken, 422 owners not people (or not the caller).",
+      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 422 for an organization, changing nothing; 404 for no such live account.",
   },
   {
     aspect: "admin",
@@ -211,12 +321,40 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
-    method: "DELETE",
-    path: "/api/principals/:name/token",
+    method: "GET",
+    path: "/api/admin/accounts/:login/owns-alone",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    // admin-owners BOUNDS.settled (7), which test/routes.test.ts holds it to.
+    subrequests: CALLER_CALLS + 2 + 7,
     summary:
-      "main's revoke of an account and the agents it made (scripts/backup.ts restores a revoked account so), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 204; 404 for no such live account.",
+      "{organizations: [{id, login}], more, complete}: the organizations a revoke of this person would leave with no owner who can act, asked before it. After the caller and auth's site-admin (1): the person from the directory's primary (1), the directory's copy of every organization's owners (1), and, while some organizations haven't told it theirs, which (1), up to 4 of their Tenants asked (4) and the read again (1). 404 for no such person.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/without-owner",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 1 + 7,
+    summary:
+      "{organizations: [{id, login}], next, complete}: the organizations with no owner who can act, newest first, 100 a page (`?cursor=` the page before's `next`). Calls as GET /api/admin/accounts/:login/owns-alone, less the person. An owner is named with PUT /api/v3/orgs/:org/memberships/:username.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/agents-all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "A page of an owner's agents given \"all of\" its repositories, as each holds it now, for a backup (?after=, the last page's next): {agents: [{login, role, giverRoot}], unnamed: [id], next}; giverRoot the first agent of the agent's own tree that gave it, or null. After the caller and auth's site-admin (1): the owner from the directory's primary (1), its Tenant (1), the names (1), whose givers are of the agent's own tree (1). 400 a bad after; 404 for no such owner.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/accounts/:login/agents/:agent/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role, giverRoot?}: \"all of <owner>'s repositories\" restored to one of the owner's agents from a backup (the agent as `owner%2Fname`); giverRoot (owner/name) the first agent of its own tree that gave it, 422 when it isn't the agent or one above it, or the agent isn't the owner's own. After the caller and auth's site-admin (1): the owner, agent and giver from the directory's primary (1), whether the giver is of its tree (1), the Tenant's PUT /reach/restore/agents/:accountId/all (1). 200 {name, role, restore: true}; 400 for a malformed body; 404 for no such owner or agent.",
   },
   {
     aspect: "admin",
@@ -225,7 +363,80 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{role, refs?, paths?}: a direct grant restored from a backup, with no invitation (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, permission, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
+      "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/statuses/names",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{seqs, repositories: [{was, name}]}, at most 100 of each: which repository here each one that restored statuses name is, by its id and name in the backup. Only the instance's own restore (403 `restore-only` for anyone else). After the caller and auth's site-admin (1): the repositories from the directory's primary (1), the repository's POST /statuses/names on S(api, instance-restore) (1). 200 {named}; 400 a malformed body; 404 no such repository.",
+  },
+  // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{login, fullName?, bio?, baseRole?: none|read|write|admin, read by default}: a restored organization, made with no owner (its owners come back among its members). After the caller and auth's site-admin (1): auth's POST /service/accounts on the caller's seal (1), the Tenant's PUT /reach/restore/base (1). 201 {login, id, type, baseRole}; 400 a body, 409 a login taken, 422 a field it doesn't take.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/members",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "?after=<id>&limit=≤100: the org's members, [{id, login, role, retired}] by id, Link-paged. After the caller and auth's site-admin (1): the org from the directory's primary (1), the Tenant's page (1), its names (1).",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/teams",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=<id>&limit=≤100: the org's teams, [{id, slug, name, members}] by id, Link-paged. After the caller and auth's site-admin (1): the org (1), the Tenant's page (1).",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/orgs/:org/teams/:slug/members",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "?after=<id>&limit=≤100: a team's members, [{id, login, role, retired}], Link-paged. After the caller and auth's site-admin (1): the org (1), the team by slug (1, 404 for none), the Tenant's page (1), its names (1).",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/orgs/:org/teams",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name, slug}: a team restored under the slug it had. After the caller and auth's site-admin (1): the org (1), the Tenant's POST /reach/teams (1). 201 {slug, name}; 400 for either, 409 for a slug taken.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/orgs/:org/teams/:slug/members/:login",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role?: member|maintainer}: a team's member restored; no role adds a member, or leaves the one they have. After the caller and auth's site-admin (1): the org and the person (1), the team by slug (1, 404 for none), the Tenant's PUT (1). {slug, login, role}; 422 for someone not the org's member.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/orgs/:org/teams/:slug/repos/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role: read|triage|write|maintain|admin}: a team's role on one of the org's repositories, by its bare name, restored. After the caller and auth's site-admin (1): the repository on the directory's primary (1), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). {slug, role}; 404 for no such repository or team.",
   },
   {
     aspect: "admin",
@@ -270,7 +481,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "The read-only connectivity check, after the caller and auth's site-admin (1): ?id= must match ^[A-Za-z0-9-]{1,64}$ (400); the directory's repository (1); repo's POST /packs/check (no id: starts one) or GET /packs/check/:id with S(api, check) for the caller (1). 202 {id, running} while it runs; 200 {objects, roots, missing_total, complete, missing, set_apart_total, set_apart} or {id, error} once it ends; 200 {id: null, empty} for a repository storing nothing; 404 for no such repository or check; 409 while another pack job runs.",
+      "The read-only connectivity check, after the caller and auth's site-admin (1): ?id= must match ^[A-Za-z0-9-]{1,64}$ (400); the directory's repository (1); repo's POST /packs/check (no id: starts one) or GET /packs/check/:id with S(api, check) for the caller (1). 202 {id, running} while it runs; 200 {objects, roots, missing_total, complete, missing, set_apart_total, set_apart, names}, names counting the walked trees' entries a push is now refused for, by kind (dot_git, linked_gitmodules, too_long, other), never a name, or {id, error} once it ends; 200 {id: null, empty} for a repository storing nothing; 404 for no such repository or check; 409 while another pack job runs.",
   },
   {
     aspect: "admin",
@@ -338,11 +549,11 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/signin",
+    path: "/api/instance/backup",
     accepts: [raw, anonymous],
     subrequests: 2,
     summary:
-      "{name, join, providers, claim, plans, version}, main's and the commit it was deployed from (VERSION's tag, no call): the instance as a signed-out client sees it, no credential read: the client address's limit (1), then auth's GET /service/signin/info on a stranger's claim (1) (rest/instance-ops.ts).",
+      "{at}: when the instance's newest backup that read back whole was made, epoch ms, or null when none has, for a watch outside the instance; nothing else of a backup. No credential read: the client address's limit (1), then the engine's GET /backup/newest on S(api, backup.newest) for a stranger (1) (rest/instance-ops.ts).",
   },
   {
     aspect: "admin",
@@ -360,7 +571,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1); an agent's tree, grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",
@@ -436,6 +647,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/v3/admin/accounts/:login/machines",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{account, month, month_ends_at, limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most they may. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/v3/admin/accounts/:login/machines",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{limit_usd}, 0 to 1,000,000 dollars a month, or null for no limit: the caller, the site-admin check (1), the directory (1), the Tenant's PUT /usage/machines with S(api, places) (1). Answers as GET. 404 for anyone not a site administrator; 422 a bad number.",
+  },
+  {
+    aspect: "admin",
     method: "PATCH",
     path: "/api/v3/admin/users/:login/rate_limit",
     accepts: [raw],
@@ -477,7 +706,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS,
     summary:
-      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, and githost's own githost_version (the commit deployed, VERSION's tag, no call), never GHES's installed_version, which clients parse as a release. GitHub.com's address ranges and SSH keys have no counterpart here.",
+      "The instance's meta, in GitHub's shape: verifiable_password_authentication false, installed_version the GHES release clients may take it for (gh needs one), and githost's own githost_version (the commit deployed, VERSION's tag, no call). GitHub.com's address ranges and SSH keys have no counterpart here.",
   },
   {
     aspect: "rest",
@@ -496,6 +725,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The caller as GitHub's authenticated user (gh's first call): a person, or an agent (`owner/name`, type Bot) with its owner: rest getViewer (≤2). 401 signed out.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/apps/:slug",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The program a person acted through, as GitHub's app (githost#112), by the slug its acts' performed_via_github_app carries: apps getApp (auth's app, the person's account; 2). One 404 for any other slug.",
   },
   {
     aspect: "rest",
@@ -522,7 +760,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The account's repositories the caller reaches, by name, Link-paged: rest userRepos (≤2).",
+      "The account's repositories the caller reaches, in GitHub's sort and direction, Link-paged: rest userRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -532,6 +770,69 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The repositories the caller reads, from repo's merged reads, Link-paged; [] for anonymous: rest accountRepos (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/codespaces",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's GET /codespaces (1), the agents' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/codespaces",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "The caller's agents' machines whose latest goal is in this repository: the person's GET /codespaces?repo= (1), names and the repositories the caller reads (3). rest listOwnCodespaces (its bound counts a repository_id's lookup this path doesn't make).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/codespaces/machines",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's machine types (the agent sizes) for a repository the caller reads: the directory and the Repo (2). rest repoMachines.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/codespaces/:codespace_name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "One codespace, an agent's machine, named <owner>-<name>-<id base36> (?internal=true: with connection.tunnelProperties, its tokens minted at the Account, no call more): the agent's GET /codespace (1, its machine rule; an asleep agent's container asked), its names and repository, if the caller reads it (3); 404 when the name's words aren't the agent's. rest getOwnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/user/codespaces/:codespace_name/start",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "GitHub's start: the name checked (the directory, 1), the agent's POST /codespace/start (1: its machine woken by an `open` job, the agent left asleep), names and repository, if the caller reads it (3). 409 no-machine with no live session. rest actOnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/user/codespaces/:codespace_name/stop",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "GitHub's stop: the name checked (1), the agent's POST /codespace/stop (1: an asleep agent's machine woken for a visit sent down; 409 agent-working while its agent works), names and repository, if the caller reads it (3). rest actOnCodespace.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/codespaces/:codespace_name/machines",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The machine types a codespace may run on, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
   },
   {
     aspect: "rest",
@@ -558,7 +859,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}.",
+      "{rate_limit: {core?, graphql?} | null}: cap one of a person's agents' rate limits, up to the defaults: the directory's name, auth's resolveAgent and the agent's PUT /rate, which decides (≤3). {login, rate_limit}. Or {runs_on: {place: computer | githost | computer-or-githost, runner?} | null}: where it runs from its next start, at its owner (auth's PUT /places/:agentId): {login, runs_on, runs_on_now}.",
   },
   {
     aspect: "rest",
@@ -585,7 +886,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "The agents the person answers for, live and retired (retired_at) ones that said something, over every owner, by when each last spoke, newest first (?per_page=≤100&cursor=): `agents`, each as /user/agents?sort=status answers it without what it reaches, `next` (a cursor, or null), and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/listing (≤4, at once), then the names of the owners and creators (1): rest homeStatuses (≤6). An agent is 403; none read is 503.",
+      "The agents the person answers for, live and retired (retired_at) ones that said something, over every owner, by when each last spoke, newest first (?per_page=≤100&after=): `agents`, each as /user/agents?sort=status answers it without what it reaches, `next` (a cursor, or null), and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/listing (≤4, at once), then the names of the owners and creators (1): rest homeStatuses (≤6). An agent is 403; none read is 503.",
   },
   {
     aspect: "rest",
@@ -677,6 +978,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/subscriptions",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The repositories the caller watches, Link-paged: rest listUserSubscriptions (≤2). 401 signed out.",
+  },
+  {
+    aspect: "rest",
     method: "PUT",
     path: "/api/v3/user/marks/*thing",
     accepts: [raw, anonymous],
@@ -717,7 +1027,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The organization's repositories the caller reaches, Link-paged: rest orgRepos (≤2).",
+      "The organization's repositories the caller reaches, newest first unless sorted, Link-paged: rest orgRepos (≤2).",
   },
   {
     aspect: "rest",
@@ -735,7 +1045,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's org audit log, newest first (`?per_page=≤100&before=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
+      "GitHub's org audit log, newest first (`?per_page=≤100&after=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
   },
   {
     aspect: "rest",
@@ -779,7 +1089,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "A team's members, Link-paged; members ask (anyone else 404), anonymous 401: rest orgTeamMembers (≤5: orgTeam's three, the Tenant's page of the team's members, the page's names in one directory batch).",
+      "A team's members, Link-paged, ?role=member|maintainer|all (another 422); members ask (anyone else 404), anonymous 401: rest orgTeamMembers (≤5: orgTeam's three, the Tenant's page of the team's members, the page's names in one directory batch).",
   },
   {
     aspect: "rest",
@@ -788,7 +1098,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Their team membership (`member`, `active`), 404 when they aren't on it; members ask (anyone else 404), anonymous 401: rest orgTeamMembership (≤3: the org and the login in one directory query, the Tenant's membersWhich, its by-slug read with the account).",
+      "Their team membership (`role` member or maintainer, `active`), 404 when they aren't on it; members ask (anyone else 404), anonymous 401: rest orgTeamMembership (≤3: the org and the login in one directory query, the Tenant's membersWhich, its by-slug read with the account).",
   },
   {
     aspect: "rest",
@@ -989,18 +1299,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/orgs/:org/projectsV2/:project_number/views/:view_number/items",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "A page of the view's items, its filter applied, in its order (fields, per_page, after): the directory (1), the Project's GET /views/:n/items (1), and what its items' issues say now, its GET /items/texts (1).",
+      "A page of the view's items, its filter applied, in its order (fields, per_page, after): the directory (1), the Project's GET /views/:n/items (1, and up to 2 more while a filtered or sorted view has owners left to check; 202 and an empty page when some still are), and what its items' issues say now, its GET /items/texts (1).",
   },
   {
     aspect: "projects",
     method: "GET",
     path: "/api/v3/users/:username/projectsV2/:project_number/views/:view_number/items",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "As the org's: the directory (1), the Project's GET /views/:n/items (1), and what its items' issues say now, its GET /items/texts (1).",
+      "As the org's: the directory (1), the Project's GET /views/:n/items (1, and up to 2 more while a filtered or sorted view has owners left to check; 202 and an empty page when some still are), and what its items' issues say now, its GET /items/texts (1).",
   },
   {
     aspect: "projects",
@@ -1151,9 +1461,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/api/v3/orgs/:org/memberships/:username",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{role: member|admin} (owners): the membership, `pending` while it's an invitation to accept, `active` for a role changed or an agent of the org's or the caller's, which joins at once as a member: org-v3 putMembership (≤2: the org and the user or agent in one directory batch, the Tenant's PUT /reach/members/:id).",
+      "{role: member|admin} (owners): the membership, `pending` while it's an invitation to accept, `active` for a role changed or an agent of the org's or the caller's, which joins at once as a member: org-v3 putMembership (≤4: the org and the user or agent in one directory batch, the Tenant's PUT /reach/members/:id; and, when that refuses a role of admin, auth's site-admin and the Tenant's PUT /reach/owners/:id, by which a site administrator names an owner, `active` at once, where no owner can act. Where one can, the refusal stands).",
   },
   {
     aspect: "rest",
@@ -1184,12 +1494,21 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/teams/:team_slug",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{name} (owners, the team's maintainers): 200 the team renamed, its slug from the name, its members and grants kept; a taken name 422, for a maintainer also a slug another team has had: org-v3 patchTeam (≤3: the org from the directory, the Tenant's teamsWhich, its PUT /reach/teams/:id).",
+  },
+  {
+    aspect: "rest",
     method: "DELETE",
     path: "/api/v3/orgs/:org/teams/:team_slug",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "204 (owners), its members' roles through it and its grants gone with it: org-v3 deleteTeam (≤3: the org from the directory, the Tenant's teamsWhich, its DELETE /reach/teams/:id).",
+      "204 (owners; not a team maintainer), its members' roles through it and its grants gone with it: org-v3 deleteTeam (≤3: the org from the directory, the Tenant's teamsWhich, its DELETE /reach/teams/:id).",
   },
   {
     aspect: "rest",
@@ -1198,7 +1517,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "(owners) `{role: member, state: active}`; someone not the org's member 422 with how to add them: org-v3 putTeamMembership (≤3: one directory batch, the Tenant's teamsWhich, its PUT /reach/teams/:id/members/:id).",
+      "{role?: member|maintainer, member by default} (owners, the team's maintainers): `{role, state: active}`, a repeat setting the role; someone not the org's member 422 with how to add them: org-v3 putTeamMembership (≤3: one directory batch, the Tenant's teamsWhich, its PUT /reach/teams/:id/members/:id).",
   },
   {
     aspect: "rest",
@@ -1207,7 +1526,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "204 (owners): org-v3 deleteTeamMembership (≤3: one directory batch, the Tenant's teamsWhich, its DELETE).",
+      "204 (owners, the team's maintainers): org-v3 deleteTeamMembership (≤3: one directory batch, the Tenant's teamsWhich, its DELETE).",
   },
   {
     aspect: "rest",
@@ -1225,7 +1544,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal).",
+      "{rate_limit: {core?, graphql?} | null} (the org's owners, or a site administrator; up to the defaults, 422 past them): {login, rate_limit}: org-v3 patchOrgAgent (≤2: the agent from the directory, auth's PUT /rate on the caller's seal). Or {runs_on}, as for a person's agent, at the organization's Account.",
   },
   {
     aspect: "rest",
@@ -1341,7 +1660,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "{name?, description?, homepage?, private?, visibility?, default_branch?, has_issues?, has_projects?, has_wiki?, archived?, allow_merge_commit?, allow_squash_merge?, allow_rebase_merge?, allow_auto_merge?, delete_branch_on_merge?}: the Repo edits it on the caller's seal (members:admin; an existing default branch, a fork's visibility and the acceptance org's privacy are its), answered as GitHub's repository (a fork's with its parent and source); another field 422: rest editRepo (≤7).",
+      "{name?, description?, homepage?, private?, visibility?, default_branch?, has_issues?, has_projects?, has_wiki?, archived?, allow_merge_commit?, allow_squash_merge?, allow_rebase_merge?, allow_auto_merge?, delete_branch_on_merge?, security_and_analysis? {secret_scanning_push_protection: {status}} the setting; secret_scanning enabled only; another feature 422}: the Repo edits it on the caller's seal (members:admin; an existing default branch, a fork's visibility and the acceptance org's privacy are its), answered as GitHub's repository (a fork's with its parent and source); another field 422: rest editRepo (≤7).",
   },
   {
     aspect: "rest",
@@ -1377,7 +1696,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "?ref= or ?deleted=1: kept tips (ours), newest first, each named refs/archive/<ref>/<ts>Z-<seq>: rest archivedRefs (≤3). Link rel=next. Who can write there only (the Repo decides).",
+      "?ref= or ?deleted=1: kept tips (ours), newest first, each named refs/archive/<ref>/<ts>Z-<seq>: rest archivedRefs (≤3). This and every archived-refs route take a wiki, `<repo>.wiki`, in the same calls. Link rel=next. Who can write there only (the Repo decides).",
   },
   {
     aspect: "rest",
@@ -1467,7 +1786,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name?, bio?}: the caller's own profile, at their Account object: rest updateViewer (≤2). 422 for a field githost doesn't keep.",
+      "{name?, bio?}: the caller's own profile, at their Account object: rest updateViewer (≤2). An agent changes its bio, never its name. 422 for a field githost doesn't keep.",
   },
   {
     aspect: "rest",
@@ -1498,47 +1817,11 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
-    path: "/api/v3/repos/:owner/:repo/decisions",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "?state=open|closed|all&kind=&for=<login>|@me&subject=&page=&per_page=: the repository's decisions as the caller reads them (the Repo's can(issues:read) on their seal), GitHub's simple users for its people, X-Total-Count: rest listDecisions (≤3). 404 for a repository they can't read; 422 for a bad filter or an unknown login.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/decisions",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{kind: ask | merge, subject, asked_of, question?}: a decision asked as the caller (the Repo's can(issues:write); whom it asks reads the repository, is no organization and isn't revoked): rest askDecision (≤3). 201; 401 for anonymous; 422 for a malformed ask.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/v3/repos/:owner/:repo/decisions/:id",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "One decision, with what the caller may do with it (viewer): rest getDecision (≤3). 404 for none, or a repository they can't read.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/decisions/:id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{action: approve | feedback | delegate | take_back, to?, note?}: an act as the caller (the Repo's can(issues:write), or can(pulls:merge) on the base to approve a merge): rest actOnDecision (≤3). 401 for anonymous; 422 for a malformed act.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
     path: "/api/v3/notifications",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "The caller's notification threads, newest first, unread unless ?all=true; ?participating=, ?since=, ?before=; Link-paged by cursor (50 a page): rest listNotifications (Inbox threads, the directory batch: 2). With ?wait= (main's agents' channel), what's ready within it (≤ 50 s), as one delivery leased two minutes: rest takeDelivery (the Inbox's take or its channel, the directory batch: 2). 401 for anonymous.",
+      "The caller's notification threads, newest first, unread unless ?all=true; ?participating=, ?since=, ?before=; Link-paged by cursor (50 a page): rest listNotifications (Inbox threads, the directory batch: 2). With ?wait= (main's agents' channel), what's ready within it (≤ 50 s), as one delivery leased two minutes: rest takeDelivery (the Inbox's take or its channel, for a person which senders are their own agents, the directory batch: 3). 401 for anonymous.",
   },
   {
     aspect: "rest",
@@ -1556,7 +1839,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: the caller's deleted repositories still restorable, newest deletion first, ?per_page=&cursor=: rest viewerDeletedRepos (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
+      "githost's own: the caller's deleted repositories still restorable, newest deletion first, ?per_page=&after=: rest viewerDeletedRepos (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
   },
   {
     aspect: "rest",
@@ -1597,6 +1880,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/ready",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository: gone wrong first, then what asks them by name, the longest waiting first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/notifications/count",
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
@@ -1632,6 +1924,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/notifications/threads/:thread_id/subscription",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Whether the caller muted the thread ({ignored}): rest getThreadSubscription (Inbox thread, mute: 2). 404 for a thread they haven't.",
+  },
+  {
+    aspect: "rest",
     method: "PUT",
     path: "/api/v3/notifications/threads/:thread_id/subscription",
     accepts: [raw],
@@ -1664,7 +1965,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{repo, type: Issue|PullRequest, number} or {repo, type: File, path}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
+      "{repo, type: Issue|PullRequest, number}: the caller opened the subject, so its thread is read (main's own): rest readSubject (directory repoByName, Inbox: 2). 204.",
   },
   {
     aspect: "rest",
@@ -1736,25 +2037,34 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "The caller's subscription to a repository they read, which is their mute of it ({subscribed: false, ignored: true}); 404 when there's none, or for a repository they can't read: rest getRepoSubscription (≤3). 401 for anonymous.",
+      "The caller's subscription to a repository they read: watching it (subscribed) or ignoring it (their mute of it); 404 when neither, or for a repository they can't read: rest getRepoSubscription (≤3). 401 for anonymous.",
   },
   {
     aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/subscription",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{ignored?}: ignored mutes a repository the caller reads, otherwise unmutes it; 422 when ignored isn't a boolean; a full credential's (the Inbox refuses a fine-grained token): rest setRepoSubscription (≤3). 401 for anonymous.",
+      "{subscribed?, ignored?}: watch a repository the caller reads, or ignore (mute) it, which stops watching; neither does neither; 422 for a flag that isn't a boolean; a full credential's (the Inbox refuses a fine-grained token): rest setRepoSubscription (≤4). 401 for anonymous.",
   },
   {
     aspect: "rest",
     method: "DELETE",
     path: "/api/v3/repos/:owner/:repo/subscription",
     accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "204: neither watches nor ignores a repository the caller reads; a full credential's: rest deleteRepoSubscription (≤4). 401 for anonymous.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/subscribers",
+    accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "204: unmutes a repository the caller reads; a full credential's: rest deleteRepoSubscription (≤3). 401 for anonymous.",
+      "Who watches a repository the caller reads, Link-paged: rest listSubscribers (≤3).",
   },
   {
     aspect: "rest",
@@ -2158,7 +2468,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=): the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
+      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=). The list, total_count and ?name= cover the repository's newest 10,000, so a name only an older one has answers none: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
   },
   {
     aspect: "rest",
@@ -2212,7 +2522,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow or its workflows to find the file (actions:read) (1) (rest getWorkflow).",
+      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow (actions:read) (1) (rest getWorkflow).",
   },
   {
     aspect: "rest",
@@ -2240,6 +2550,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "One workflow run, its latest attempt: the repository (1), the Repo's GET /ci/runs/:id (actions:read) (1), the people's names (1) (rest getRun).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete a finished run, its logs and its artifacts (actions:write; 403 while it's still going): the repository (1), the Repo's (1) (rest deleteRun), what it stored deleted in the Repo's queue. 204.",
   },
   {
     aspect: "rest",
@@ -2747,6 +3066,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's push protection bypass, {reason, placeholder_id}: directory repoByName (1), the Repo's POST /secret-scanning/push-protection-bypasses (audit-logged) (1) (rest createPushProtectionBypass). 200 {reason, expire_at, token_type}, for 3 hours; 404 for anyone but the pusher whose refused push named the placeholder; 422 for another reason.",
+  },
+  {
+    aspect: "rest",
     method: "DELETE",
     path: "/api/v3/repos/:owner/:repo/branches/:branch/protection",
     accepts: [raw],
@@ -2858,7 +3186,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "?state=&head=&base=&sort=&direction=&cursor=&per_page=: a page of pull requests as the caller sees them, `head` a branch or a fork's `owner:branch`: rest listPulls (≤6: the base's and every fork head's visibility in one merged read; the requested teams' names in one Tenant read). Link rel=next.",
+      "?state=&head=&base=&sort=&direction=&after=&per_page=: a page of pull requests as the caller sees them, `head` a branch or a fork's `owner:branch`: rest listPulls (≤6: the base's and every fork head's visibility in one merged read; the requested teams' names in one Tenant read). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -3269,7 +3597,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?sha=&path=&per_page=&page=&cursor=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
+      "?sha=&path=&per_page=&page=&after=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
   },
   {
     aspect: "rest",
@@ -3491,7 +3819,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/push-hooks",
-    accepts: [raw],
+    accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
       "?per_page=&before=: githost's push hooks (docs/using/mods.md): the registration, the day's registrations, and the newest runs (per_page 1..100, default 30; before a run id, else 422), Link's next on the last run: the repository (1), the Repo's GET /push-hooks, which checks contents:read (1) (rest listPushHooks).",
@@ -3516,12 +3844,21 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/search/index/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Ours: build a repository's code index again from nothing (members:admin): 202, the GET's body, with nothing indexed until the build is done. Directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/search/issues",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 7,
+    subrequests: CALLER_CALLS + 9,
     summary:
-      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. Pages past the first 100 results are refused. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2) (rest searchIssues).",
+      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. Newest update first in one read, the Link's next page is a number naming where the read stopped, kept ten minutes, so each page reads its own rows to GitHub's 1,000; other sorts, and two repositories, keep to the first 100. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2), the kept page read and the next one kept (2) (rest searchIssues).",
   },
   {
     aspect: "rest",
@@ -3530,7 +3867,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Pages past the first 100 results are refused. The search (1) and its owners (1) (rest searchRepositories).",
+      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Best match and the latest push first page by number to GitHub's 1,000, each page the ranked read's own; other sorts, and oldest first, keep to the first 100. The search (1) and its owners (1) (rest searchRepositories).",
   },
   {
     aspect: "rest",
@@ -3580,44 +3917,8 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
-    path: "/api/repos/:repo/imports",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "{size}: an import of that many bytes started, reserved against the owner's storage from now until it goes: RepoService /imports on S(api, imports) (1). 201 {id, size, partSize, parts, direct}; 401 anonymous; 403 no write or past the storage limit; 422 no size. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/imports/:id/parts/:n",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "A part's presigned PUT straight to R2, its exact length signed, when the host has R2's S3 credentials: RepoService (1). {partNumber, method, bytes, url, expires}; 404 without them; 400 past the import's parts. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/imports/:id/parts/:n",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "A part, its Content-Length exactly what the import's size makes it (partSize, the last what's left), streamed to RepoService and on to R2 (1). 411 without a length; 400 another length. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/imports/:id/complete",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "{parts, updates?}: the import checked by the engine and applied like a push, all or nothing: RepoService (1). 200; 409 a refusal; 422 the engine rejected it. (an acceptance repository's flat name)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
     path: "/api/repos/:owner/:repo/export",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 3,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A snapshot of the repository started (its admins only): RepoService /export on S(api, export) (1), the directory and the Repo (2 there). A backup token's is recorded in its administrator's audit log (auth, 1). 201 the manifest; 401 anonymous; 404 for anyone else.",
@@ -3626,7 +3927,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The open snapshot's manifest: RepoService (1). 404 when it's gone.",
@@ -3635,7 +3936,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "DELETE",
     path: "/api/repos/:owner/:repo/export/:id",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The snapshot ended, its pins and saved rows dropped: RepoService (1). 204.",
@@ -3644,16 +3945,16 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/keys/:part",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The repository's keys (program#364): `keys`, every key with its box still sealed and its giving to workflows; `users`, a page of their givings to agents; `used`, a page of their record of use (?after= the last page's next). Accounts by login. Live, not of the snapshot: RepoService (1), and the directory and the keys object there. 404 another part.",
+      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The repository's keys (program#364): `keys`, every key with its box still sealed and its giving to workflows; `users`, a page of their givings to agents; `used`, a page of their record of use; `secrets`, a page of its Codespaces secrets, each box still sealed (?after= the last page's next). Accounts by login. Live, not of the snapshot: RepoService (1), and the directory and the keys object there. 404 another part.",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/tables/:table",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and for `people` one directory read there. 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile.",
@@ -3662,16 +3963,16 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/collaborators",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the repository's direct grants as they stand, after ?after= (the last page's next): {collaborators: [{login, role, refs, paths}], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after.",
+      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the repository's direct grants as they stand, after ?after= (the last page's next): {collaborators: [{login, role, refs, paths, giverRoot}], unnamed: [id], next}; giverRoot the first agent of the agent's own tree that gave it, or null. The repository (1), its owner's Tenant (1), the names (1), whose givers are of the agent's own tree (1). 400 a bad after.",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/teams",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 3,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository maintainer's). A page of the repository's team grants as they stand, after ?after=: {teams: [{slug, role}], next}. The repository (1), its owner's Tenant (1). 400 a bad after.",
@@ -3680,7 +3981,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/shut-out",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 4,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the agents shut out of the repository as they stand, after ?after=: {agents: [login], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after.",
@@ -3689,7 +3990,7 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/objects",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of at most 1000 objects under the manifest's ?prefix= (its index), from ?cursor=: RepoService (1), one R2 list there. 400 a prefix not the manifest's.",
@@ -3698,100 +3999,10 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/export/:id/object",
-    accepts: [raw],
+    accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
       "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, streamed: RepoService (1), one R2 get there. 400 a path outside the export's packs and prefixes.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/export",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A snapshot of the repository started (its admins only): RepoService /export on S(api, export) (1), the directory and the Repo (2 there). A backup token's is recorded in its administrator's audit log (auth, 1). 201 the manifest; 401 anonymous; 404 for anyone else. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The open snapshot's manifest: RepoService (1). 404 when it's gone. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:repo/export/:id",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The snapshot ended, its pins and saved rows dropped: RepoService (1). 204. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/keys/:part",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The repository's keys (program#364): `keys`, every key with its box still sealed and its giving to workflows; `users`, a page of their givings to agents; `used`, a page of their record of use (?after= the last page's next). Accounts by login. Live, not of the snapshot: RepoService (1), and the directory and the keys object there. 404 another part. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/tables/:table",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of a table at the moment, after ?after= (a row number): RepoService (1), and for `people` one directory read there. 400 a bad after; 404 a table not in the export; 409 githost upgraded meanwhile. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/collaborators",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the repository's direct grants as they stand, after ?after= (the last page's next): {collaborators: [{login, role, refs, paths}], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/teams",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository maintainer's). A page of the repository's team grants as they stand, after ?after=: {teams: [{slug, role}], next}. The repository (1), its owner's Tenant (1). 400 a bad after. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/shut-out",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal (a repository admin's). A page of the agents shut out of the repository as they stand, after ?after=: {agents: [login], unnamed: [id], next}. The repository (1), its owner's Tenant (1), the names (1). 400 a bad after. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/objects",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A page of at most 1000 objects under the manifest's ?prefix= (its index), from ?cursor=: RepoService (1), one R2 list there. 400 a prefix not the manifest's. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:repo/export/:id/object",
-    accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, streamed: RepoService (1), one R2 get there. 400 a path outside the export's packs and prefixes. (the repository as owner%2Fname, as backup.ts names it)",
   },
   {
     aspect: "rest",
@@ -3800,7 +4011,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {manifest}, at most 4 MiB: a restore begun into the repository, which must be empty (its admins only): RepoService /restore on S(api, export) (1), the directory and the Repo (2 there). 201 {id}; 400 not an export's manifest of this format; 409 a newer or row-rewritten export, or a repository not empty; 413 too large.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). {manifest}, at most 4 MiB: a restore begun into the repository, which must be empty (its admins only): RepoService /restore (1), the directory and the Repo (2 there). 201 {id}; 400 not an export's manifest of this format; 409 a newer or row-rewritten export, or a repository not empty; 413 too large.",
   },
   {
     aspect: "rest",
@@ -3818,7 +4029,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The restore abandoned, its staging dropped: RepoService (1). 204.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). The restore abandoned, its staging dropped: RepoService (1). 204.",
   },
   {
     aspect: "rest",
@@ -3827,7 +4038,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {rows}, a page of an export's keys (program#364), before the commit: `keys`, each sealed under the id the restore's manifest names; `users` and `used`, givings and the record of use of keys restored here, by login. RepoService (1), and the directory and the keys object there. {restored, skipped, dropped}: the agents dropped have no account of that login here. 409 keys-elsewhere when the repository's owner isn't the export's, keys-here when it has keys of its own.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). {rows}, a page of an export's keys (program#364), before the commit: `keys`, each sealed under the id the restore's manifest names; `users` and `used`, givings and the record of use of keys restored here, by login; `secrets`, its Codespaces secrets, which open here as sealed there. RepoService (1), and the directory and the keys object there. {restored, skipped, dropped}: the agents dropped have no account of that login here. 409 keys-elsewhere when the repository's owner isn't the export's, keys-here or secrets-here when it has its own.",
   },
   {
     aspect: "rest",
@@ -3836,7 +4047,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {columns, rows}, at most twice the export's page: a page staged, its account and repository ids rewritten for this instance (`people` resolves its logins in one directory batch): RepoService (1). 400 a malformed page; 404 a table not in the manifest; 413 too large.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). {columns, rows}, at most twice the export's page: a page staged, its account and repository ids rewritten for this instance (`people` resolves its logins in one directory batch): RepoService (1). 400 a malformed page; 404 a table not in the manifest; 413 too large.",
   },
   {
     aspect: "rest",
@@ -3845,7 +4056,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The staged rows made the repository's in one transaction, the bytes stored reserved at its payer first: RepoService (1), the Repo and one Tenant call there. 403 over a limit; 409 the repository isn't empty any more.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). The staged rows made the repository's in one transaction, the bytes stored reserved at its payer first: RepoService (1), the Repo and one Tenant call there. 403 over a limit; 409 the repository isn't empty any more.",
   },
   {
     aspect: "rest",
@@ -3854,7 +4065,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, whole, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo twice and one R2 put there. 400 a path outside the export's; 413 larger (send it in parts).",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). One object by ?path=, whole, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo twice and one R2 put there. 400 a path outside the export's; 413 larger (send it in parts).",
   },
   {
     aspect: "rest",
@@ -3863,7 +4074,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. An object by ?path= begun in parts: RepoService (1), the Repo there, which starts the upload. 201 {upload, partSize}; 400 a path outside the export's.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). An object by ?path= begun in parts: RepoService (1), the Repo there, which starts the upload. 201 {upload, partSize}; 400 a path outside the export's.",
   },
   {
     aspect: "rest",
@@ -3872,7 +4083,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A part, 1 to 10000, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo and one R2 call there. 400 a bad part number; 404 an upload this restore didn't start; 413 too large.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). A part, 1 to 10000, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo and one R2 call there. 400 a bad part number; 404 an upload this restore didn't start; 413 too large.",
   },
   {
     aspect: "rest",
@@ -3881,97 +4092,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {parts: [{partNumber, etag}]}: the upload completed: RepoService (1), the Repo and one R2 call there. 400 malformed or incomplete parts; 404 an upload this restore didn't start.",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {manifest}, at most 4 MiB: a restore begun into the repository, which must be empty (its admins only): RepoService /restore on S(api, export) (1), the directory and the Repo (2 there). 201 {id}; 400 not an export's manifest of this format; 409 a newer or row-rewritten export, or a repository not empty; 413 too large. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:repo/restore/:id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The restore abandoned, its staging dropped: RepoService (1). 204. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/keys/:part",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {rows}, a page of an export's keys (program#364), before the commit: `keys`, each sealed under the id the restore's manifest names; `users` and `used`, givings and the record of use of keys restored here, by login. RepoService (1), and the directory and the keys object there. {restored, skipped, dropped}: the agents dropped have no account of that login here. 409 keys-elsewhere when the repository's owner isn't the export's, keys-here when it has keys of its own. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/tables/:table",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {columns, rows}, at most twice the export's page: a page staged, its account and repository ids rewritten for this instance (`people` resolves its logins in one directory batch): RepoService (1). 400 a malformed page; 404 a table not in the manifest; 413 too large. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/commit",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. The staged rows made the repository's in one transaction, the bytes stored reserved at its payer first: RepoService (1), the Repo and one Tenant call there. 403 over a limit; 409 the repository isn't empty any more. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/restore/:id/object",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. One object by ?path=, whole, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo twice and one R2 put there. 400 a path outside the export's; 413 larger (send it in parts). (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/uploads",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. An object by ?path= begun in parts: RepoService (1), the Repo there, which starts the upload. 201 {upload, partSize}; 400 a path outside the export's. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/restore/:id/uploads/:upload/parts/:n",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. A part, 1 to 10000, at most 64 MiB with a Content-Length, streamed to R2: RepoService (1), the Repo and one R2 call there. 400 a bad part number; 404 an upload this restore didn't start; 413 too large. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:repo/restore/:id/uploads/:upload/complete",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "A site administrator (auth, 1) on S(api, admin), else the caller's seal. {parts: [{partNumber, etag}]}: the upload completed: RepoService (1), the Repo and one R2 call there. 400 malformed or incomplete parts; 404 an upload this restore didn't start. (the repository as owner%2Fname, as backup.ts names it)",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:owner/:repo/conversations",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The gateway's new conversation: {project?, title, markdown, assignees?, labels?, state?, parent?} opens one issue file, {project?, issues: [...]} 1 to 20 in one commit, by the caller on the default branch (Repo POST /record/issues): rest openConversations (≤2). 201 {subject, commit, similar} or {subjects, commit, similar}; 401 anonymous; 403 no push there; 404 no repository or project; 422 a blank title, past 20, or issue files off.",
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). {parts: [{partNumber, etag}]}: the upload completed: RepoService (1), the Repo and one R2 call there. 400 malformed or incomplete parts; 404 an upload this restore didn't start.",
   },
   {
     aspect: "rest",
@@ -3984,114 +4105,12 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:owner/:repo/board/columns",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value, before?}: a board column added before `before` (else before the closed one), one commit of the project's schema file by the caller: rest changeColumns (≤2), the Repo's POST /record/board/columns. 201 Record.ColumnsWritten; 401 anonymous; 403 no push there; 404 no project; 409 the record catching up; 422 a value taken or not a word. Also at /record/board/columns, main's older path.",
-  },
-  {
-    aspect: "rest",
-    method: "PATCH",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>, {value?, color?, description? (≤200), limit? (1 to 10,000)}, null clearing a detail: the column renamed (its issues moved, ≤50) and its details set, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 invalid details, or issues of the column on other branches. Also at /record/board/columns/:value.",
-  },
-  {
-    aspect: "rest",
-    method: "DELETE",
-    path: "/api/repos/:owner/:repo/board/columns/:value",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: an empty column deleted, with its look, one commit by the caller: rest changeColumns (≤2). Record.ColumnsWritten; 404 no such column; 422 the last (closed) column, or an issue file in it on any branch. Also at /record/board/columns/:value.",
-  },
-  {
-    aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/projects",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
       "?path=<path>: that project's page (the record page without the root's branches; path= the root's); else ?under=<path>&after=<path>: the projects at and below `under`, ≤100 in path order, `next` the cursor: rest getProjects (≤3). 404 for an unknown project.",
-  },
-  // An organization's people and teams at main's paths (rest/org-people-ops.ts, scripts/backup.ts's
-  // accounts half). Each: the org and any login named from the directory (1), the caller's
-  // standing from the Tenant (1), auth's site-admin for someone outside (1), then its own.
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/orgs/:org/members",
-    accepts: [raw, anonymous, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "?after=<login>&limit=≤100: the org's members, [{login, role}] by id, for its members and site administrators (404 otherwise): the Tenant's page (1) and its names (1).",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/orgs/:org/teams",
-    accepts: [raw, anonymous, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "?after=<slug>&limit=≤100: the org's teams, [{slug, name, members}] by id, for its members and site administrators (404 otherwise): `after`'s team (1), the Tenant's page (1).",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/orgs/:org/teams/:slug/members",
-    accepts: [raw, anonymous, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 6,
-    summary:
-      "?after=<login>&limit=≤100: a team's members, [{login}], for the org's members and site administrators (404 otherwise; no such team 404): the team by slug (1), the Tenant's page (1), its names (1).",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/orgs/:org/teams",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{name, slug?}: a team (its owners and site administrators; a member 403, anyone else 404): 400 for a name or slug, 409 for a slug taken by a team or one of its agents. The Tenant's POST /reach/teams (1). 201 {slug, name}.",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/orgs/:org/teams/:slug/members/:login",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "A team member (the org's owners and site administrators; a member 403, anyone else 404): the team by slug (1, 404 for none), the Tenant's PUT (1); 422 for someone not the org's member. {slug, login}.",
-  },
-  {
-    aspect: "rest",
-    method: "PUT",
-    path: "/api/repos/:repo/teams/:slug",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
-    summary:
-      "{role} (read, triage, write, maintain, admin; pull and push too): a team's grant on an org's repository, as a restore's regrant puts it back (the repository as owner%2Fname): the directory's primary (1), the caller's standing (Tenant membersWhich 1, auth's site-admin 1 for someone not an owner), the team by slug (1), the Tenant's PUT /reach/teams/:teamId/grants/:repoId (1). The org's owners and site administrators; a member 403, anyone else 404, a team that isn't one 404; 422 for a repository no org owns, to its owner. {slug, role}.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/schema",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: the schema a project's issues follow (its issue folder's schema file, the nearest above, or githost's default), its text, and write_to, where the project's own file goes; contents:read in the Repo object: rest getIssueSchema (≤2). 404 for an unknown project.",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/issues/counts",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "?project=<path>: what a project's issues' front matter holds, counted (keys by use, their types, their most used values; main's readValueCounts); contents:read in the Repo object: rest getValueCounts (≤2). 404 for an unknown project, or issues turned off.",
   },
   {
     aspect: "rest",
@@ -4343,7 +4362,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of the repository's comments, numbered issues' then issue files', oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
+      "A page of the repository's comments, oldest first, `since` keeping those changed at or after it: rest listRepoComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4352,7 +4371,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "A comment, a database one or an issue file's, and with Accept: …html+json its body as body_html (≤3): rest getComment (≤6).",
+      "A comment, and with Accept: …html+json its body as body_html (≤3): rest getComment (≤6).",
   },
   {
     aspect: "rest",
@@ -4456,18 +4475,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/:number/sub_issues",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "The issue's sub-issues in their order, as issues: rest listSubIssues (≤3).",
+      "The issue's sub-issues in their order, as issues; those in other repositories read there as the caller and left out where they can't open them: rest listSubIssues (≤3, and one for each of at most 4 other repositories).",
   },
   {
     aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/issues/:number/sub_issues",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "{sub_issue_id, replace_parent?}: that issue (its id, which is its number here) made the last sub-issue, the parent after (201): rest addSubIssue (≤3). 422 for a pull request, an issue file, one that has a parent without replace_parent, a loop, past 100 sub-issues or 8 levels.",
+      "{sub_issue_id, replace_parent?}: that issue (by its id, here or in another repository of this owner) made the last sub-issue, the parent after (201): rest addSubIssue (≤5). 422 for a pull request, one that has a parent without replace_parent, a loop, past 100 sub-issues or 8 levels, a chain crossing repositories twice, or an issue elsewhere the caller can't read.",
   },
   {
     aspect: "rest",
@@ -4492,27 +4511,27 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/:number/dependencies/blocked_by",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "The issues that block it, as issues, the latest linked first: rest listDependencies (≤3).",
+      "The issues that block it, as issues, the latest linked first; those in other repositories after them on the first page, read there as the caller and left out where they can't open them: rest listDependencies (≤3, and one for each of at most 4 other repositories).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/:number/dependencies/blocking",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "The issues it blocks, as issues, the latest linked first: rest listDependencies (≤3).",
+      "The issues it blocks, as issues, the latest linked first; those in other repositories after them on the first page, read there as the caller and left out where they can't open them: rest listDependencies (≤3, and one for each of at most 4 other repositories).",
   },
   {
     aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/issues/:number/dependencies/blocked_by",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "{issue_id}: that issue (its id, which is its number here) blocks this one, this one after (201): rest addBlockedBy (≤3). 422 for a pull request, an issue file, the issue itself, or past 50 each way.",
+      "{issue_id}: that issue (by its id, here, in another repository of this owner, or in another owner's public one) blocks this one, this one after (201): rest addBlockedBy (≤5). 422 for a pull request, the issue itself, the direct loop, past 50 each way, or an issue elsewhere the caller can't read or another owner's private one.",
   },
   {
     aspect: "rest",
@@ -4521,16 +4540,16 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "That issue no longer blocks this one, this one after: rest removeBlockedBy (≤3). 404 if it doesn't block it.",
+      "That issue (by its id, here or elsewhere) no longer blocks this one, this one after: rest removeBlockedBy (≤3); one elsewhere is dropped at this end, which tells the blocker's. 404 if it doesn't block it.",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/:number/parent",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "The issue's parent, as an issue; 404 for none: rest getParent (≤3).",
+      "The issue's parent, as an issue, here or in another repository the caller can open; 404 for none: rest getParent (≤4).",
   },
   {
     aspect: "rest",
@@ -4548,16 +4567,6 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary: "{assignees}: removed, the issue after: rest assignIssue (≤3).",
-  },
-  {
-    aspect: "rest",
-    method: "POST",
-    path: "/api/v3/repos/:owner/:repo/issues/import",
-    accepts: [raw],
-    // The directory's repository 1, the Repo's import 1, the issue's people named 1.
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{path, partial} (githost's): the issue file made a numbered issue by a repository admin, keeping its number (201; 200 when imported already): rest importIssue (≤3).",
   },
   {
     aspect: "rest",
@@ -4581,18 +4590,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/:number/events",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "A page of an issue's events, oldest first: rest listEvents (≤3). Link rel=next.",
+      "A page of an issue's events, oldest first: rest listEvents (≤3, and ≤5 for links across repositories: a link's other issue is named only where the caller can open its repository, at most 4 such repositories a page, and null past them). Link rel=next.",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/:number/timeline",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "A page of an issue's comments (commented) and events in time order: rest listTimeline (≤3). Link rel=next.",
+      "A page of an issue's comments (commented) and events in time order: rest listTimeline (≤3, and ≤5 for links across repositories, as events). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4707,15 +4716,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "POST",
-    path: "/api/v3/user/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{name, kind?, capacity?}: register a runner, its credential answered once: auth's POST /runners at the owner (1), which checks the body and who may, then its RunnerQueue constructed (1). 201.",
-  },
-  {
-    aspect: "principals",
     method: "GET",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -4770,15 +4770,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "POST",
-    path: "/api/v3/orgs/:org/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{name, kind?, capacity?}: register a runner, its credential answered once: auth's POST /runners at the owner (1), an org's id from the directory (1), which checks the body and who may, then its RunnerQueue constructed (1). 201.",
-  },
-  {
-    aspect: "principals",
     method: "GET",
     path: "/api/v3/orgs/:org/runners/:runner_id",
     accepts: [raw],
@@ -4809,18 +4800,18 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/user/statuses",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "{text}: an agent says what it's on, in its own words, naming the issue in them (what an older client sends beside them, `issue` and `assuming`, is said in the text). The issue's repository as the agent reads it (1, only with an issue), its home Tenant's POST /statuses (1), then the repository's copy (1, only with an issue). 201, with `readers` saying who can read it. 403 for a person, 422 for a repository it can't read.",
+      "{text}: an agent says what it's on, in its own words, naming the issue in them. The repositories it names as the agent reads them (1, only with an issue), its home Tenant's POST /statuses (1), then a copy for the issue's repository and for each other one it names (≤5, only with an issue). 201, with `readers` saying who can read it. 403 for a person, 422 for a repository it can't read.",
   },
   {
     aspect: "principals",
     method: "GET",
     path: "/api/v3/users/:agent/statuses",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "What an agent said it was on, newest first, Link-paged by `before`: the login (1), its home Tenant's GET /statuses (1), the names (1). The Tenant decides who reads: the agent, its chain, its owner or its organization's owners; others 404.",
+      "What an agent said it was on, newest first, Link-paged by `before`: the login (1), its home Tenant's GET /statuses (1), the names (1). The Tenant decides who reads: the agent, its chain, its owner or its organization's owners; others 404. Each status's issue only where the caller reads its repository (≤1, none when none names one).",
   },
   {
     aspect: "principals",
@@ -4845,18 +4836,27 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:login/statuses/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "What the agents under an account said, newest first, Link-paged by `before`: an agent's, those it made; a person's or an organization's, every agent it owns. The login (1), the home Tenant's GET /statuses (1), the names (1).",
+      "What the agents under an account said, newest first, Link-paged by `before`: an agent's, those it made; a person's or an organization's, every agent it owns. The login (1), the home Tenant's GET /statuses (1), the names (1). Each status's issue only where the caller reads its repository (≤1, none when none names one).",
   },
   {
     aspect: "principals",
     method: "GET",
     path: "/api/v3/users/:login/statuses/latest",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "The same agents, whoever spoke last first, each with the newest thing it said or null, Link-paged by `after`: the login (1), the home Tenant's GET /statuses/latest (1), the names (1).",
+      "The same agents, whoever spoke last first, each with the newest thing it said or null, Link-paged by `after`: the login (1), the home Tenant's GET /statuses/latest (1), the names (1). Each status's issue only where the caller reads its repository (≤1, none when none names one).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/statuses/newest",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 7,
+    summary:
+      "The newest thing an agent or a person said that the caller may read, or null, for anyone, a stranger too, `private, no-store`: the login (1), its home Tenant's GET /statuses/newest on api's claim on the caller (1), which answers a reader of its statuses itself, and for anyone else names the repositories its newest 10 statuses named (at most 4), each with the newest status that named it, then asked as the caller for that status, by its own rules (≤4, at once, one of them the organization its newest with no issue was said for), and that repository's name (≤1). The newest by its own time wins; one removed, cleared or expired is null. For a reader of its statuses, its issue only where the caller reads that repository (1).",
   },
   {
     aspect: "principals",
@@ -4865,7 +4865,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Remove what an agent said: its words go, at its home and in the repository it named, and who removed it and when stay. The login (1), the home Tenant's DELETE /statuses/:id (1). The agent itself, its owner or its organization's owners. 204.",
+      "Remove what an agent said: its words go, at its home and in every repository it named, and who removed it and when stay. The login (1), the home Tenant's DELETE /statuses/:id (1). The agent itself, its owner or its organization's owners. 204.",
   },
   {
     aspect: "rest",
@@ -4874,7 +4874,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "What agents said about issues here, newest first, Link-paged by `before`: ?issue= (a number, or an issue file's path), ?newest=true (each agent's newest), or all. The repository (1), its GET /statuses (issues:read) (1), the names (1).",
+      "What agents said about issues here, newest first, Link-paged by `before`: ?issue= (its number), ?newest=true (each agent's newest), or all. The repository (1), its GET /statuses (issues:read) (1), the names (1).",
   },
   {
     aspect: "rest",
@@ -4946,7 +4946,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{encrypted_value, key_id} or {value}, selected_repository_ids, githost's `held_back` (or `where`), `agents` and selected_agent_ids: kept sealed to the engine. A new one starts as access.md §5 says (lib's personDefaults: the model login for all agents, held back; anything else for none until chosen). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: auth's claim (1), the repositories and agents checked in one directory batch (1), the keys object (1).",
+      "{encrypted_value, key_id} or {value}, selected_repository_ids, githost's `held_back` (or `where`), `agents` and selected_agent_ids: kept sealed to the engine. A new one starts as access.md §5 says (lib's newSecretDefaults: the model login for all agents, held back; anything else for none until chosen). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: auth's claim (1), the repositories and agents checked in one directory batch (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5060,7 +5060,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{encrypted_value, key_id} or {value}, visibility, selected_repository_ids, githost's `where`: kept sealed to the engine. 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
+      "{encrypted_value, key_id} or {value}, visibility, selected_repository_ids, githost's `held_back`: kept sealed to the engine. A new ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
   },
   {
     aspect: "principals",
@@ -5108,6 +5108,168 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
       "Remove one. 204: the org's id from the directory (1), auth's claim (1), the keys object (1).",
   },
   {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): GitHub's {total_count, secrets}: names, dates, visibility, never a value (an org owner, on a full credential): the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/secrets/public-key",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): GitHub's {key_id, key}: this level's libsodium key, as gh secret set --org seals to: the org's id from the directory (1), auth's claim (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): One secret, never its value: the org's id from the directory (1), auth's claim (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): {encrypted_value, key_id} or {value}, visibility, selected_repository_ids: kept sealed under DATA_KEYS, which the repository's CI opens for a job. 201 new, 204 changed; 422 for held_back (a job reads the value) and for a Claude subscription's names: the org's id from the directory (1), auth's claim (1), the repositories checked in the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): Forget it. 204: the org's id from the directory (1), auth's claim (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): GitHub's {total_count, repositories} it's selected for: the org's id from the directory (1), auth's claim (1), the keys object (1), the directory's repositories (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): {selected_repository_ids}: exactly these. 204: the org's id from the directory (1), auth's claim (1), the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name/repositories/:repository_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): Add one. 204: the org's id from the directory (1), auth's claim (1), the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/actions/secrets/:secret_name/repositories/:repository_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): Remove one. 204: the org's id from the directory (1), auth's claim (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "GitHub's {total_count, variables}, each with its value and visibility, a page by page/per_page with Link (an org owner, on a full credential): the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/actions/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{name, value, visibility, selected_repository_ids?}: create one. 201; 409 when it exists; 422 for GitHub's name rules, past 48 KB or 1,000 variables: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the repositories checked in the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "One variable: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/actions/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{name?, value?, visibility?, selected_repository_ids?}: what's given changes. 204; 404, 409 onto another, 422 as a create's: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the repositories checked in the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/actions/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Forget it. 204; 404 when there's none: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's {total_count, repositories} it's selected for; 409 when its visibility isn't selected, here and below: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1), the directory's repositories (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{selected_repository_ids}: exactly these. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories/:repository_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Add one. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories/:repository_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Remove one. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces/secrets",
@@ -5141,7 +5303,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} or {value}, githost's `where`: kept sealed to the engine (secrets:write, a person who chose to). 201 new, 204 changed; 422 for CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON, an account's only: directory repoByName (1), the Repo (1).",
+      "{encrypted_value, key_id} or {value}, githost's `held_back`: kept sealed to the engine (codespaces-secrets:admin, a person who chose to). A new ANTHROPIC_API_KEY starts held back to Anthropic's API (lib's newSecretDefaults). 201 new, 204 changed; 422 for CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON, an account's only: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -5150,61 +5312,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Forget it (secrets:write, a person who chose to). 204: directory repoByName (1), the Repo (1).",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "Whether the person's agents have a Claude key to run on in githost's containers, who gave it and when, never the key: auth's GET /claude-key (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "{key}: give it, or replace the one there. auth's PUT /claude-key (1), which checks who may and seals it, the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "DELETE",
-    path: "/api/v3/user/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
-    summary:
-      "Forget it: those agents' next call to Claude is refused. auth's DELETE /claude-key (1). 204.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "Whether the organization's agents have a Claude key to run on in githost's containers, who gave it and when, never the key: auth's GET /claude-key (1), the org's id from the directory (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "{key}: give it, or replace the one there. auth's PUT /claude-key (1), which checks who may and seals it, the org's id from the directory (1), the giver's name (1).",
-  },
-  {
-    aspect: "principals",
-    method: "DELETE",
-    path: "/api/v3/orgs/:org/claude-key",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "Forget it: those agents' next call to Claude is refused. auth's DELETE /claude-key (1), the org's id from the directory (1). 204.",
+      "Forget it (codespaces-secrets:admin, a person who chose to). 204: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "principals",
@@ -5312,7 +5420,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "{next?}: a one-time URL (60 s) that signs a browser in as the caller, a person, made with their own full personal token alone: auth's POST /browser/code at their Account (1), which refuses any other credential. The web session ends no later than the token. 201 {url, expires_at}.",
+      "{next?}: a one-time URL (60 s) that signs a browser in as the caller: a person with their own full personal token alone, or an agent with its own token (fine-grained too, whose limits the browser keeps): auth's POST /browser/code at their Account (1), which refuses any other credential. The web session ends no later than the token. 201 {url, expires_at}.",
   },
   {
     aspect: "principals",
@@ -5362,15 +5470,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
-    path: "/api/v3/user/tokens/:token_id/runners",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      "The runners one of the caller's tokens registered, for them or an organization, revoked token or not, by id (?after=&limit=, ≤100 a page): auth's GET /tokens/:id/runners (1), which takes a full credential, and their owners' names (1). 200 {runners: [{id, name, owner, at}], next}.",
-  },
-  {
-    aspect: "principals",
-    method: "GET",
     path: "/api/v3/users/:login/tokens",
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
@@ -5412,6 +5511,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 5,
     summary:
       "{to}: hand one of your agents to another of yours: each by its owner (2) and its key (2), auth's POST /tree/children/:id/reassign at the caller's Account (1), which decides who may and moves it in its own saga. 202.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/model",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The model and effort chosen for the agent's next session, null where nobody chose: the agent by login (1), auth's GET /session/model (1), which decides who may read.",
   },
   {
     aspect: "principals",
@@ -5483,7 +5591,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
+      "{budget_usd, was_usd}: set the agent's budget to a number, or take it away (budget_usd null), from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
   },
   {
     aspect: "principals",
@@ -5493,6 +5601,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "What the agent used and spent by day, the last `days` (30 when none is asked, at most 92): the agent by login (1), auth's GET /usage/days (1), which decides who may read.",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/users/:agent/bio",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{bio}: what the agent is for, in a line on its page: the agent by login (1), auth's PATCH / at its Account (1), which decides who may: the agent itself, an owner of its organization, or whoever may set its goal. {login, bio}.",
   },
   {
     aspect: "principals",
@@ -5705,9 +5822,9 @@ const RUNNER_ROUTES: readonly Route[] = [
       service(["engine"], "job-key"),
       service(["engine"], "mirror-key"),
     ],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys, to its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
+      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
   },
   // A running job's, for that job alone on its report claims: api opens them itself, at no call, and
   // goes to repo. No caller step: the claims are the engine's, not a credential. What decides which
@@ -5855,6 +5972,35 @@ const RUNNER_ROUTES: readonly Route[] = [
     summary:
       "Abandon an entry's upload ({uploadId}), passed on to RepoService (1). 204.",
   },
+  // Joining a computer with a code (runner/runner-join.ts): no credential yet, so every try is charged to
+  // its address before anything else is asked.
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{code, secret, name, system, capacity}: a computer's code, the secret it made and what it says it is: the limiter (1), then auth's POST /service/join (1). Answers {join, account, words, expires_in}. One 404 for any code that doesn't work, 429 past the address's limit.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join/answer",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{join, secret, yes}: what the person at the computer said: the limiter (1), then auth's POST /joins/:id/said at the account the join's id names (1). A no ends the code. 204, or 404.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/join/collect",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "{join, secret}: the computer's credential once both sides have said yes, shown this once: the limiter (1), then auth's POST /joins/:id/collect at the account the join's id names (1). {state: waiting | refused}, or {state: joined, id, token}.",
+  },
   // The runner protocol (runner/runner-protocol.ts), on a registered runner's credential, or on the
   // engine's claim for an agent's container: auth's POST /runner/verify or /runner/container at its
   // owner (1) turns it into the runner's seal, or a refusal charges the address (the limiter, 1) and
@@ -5870,12 +6016,21 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "DELETE",
+    path: "/api/runner",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "The computer removes itself (githostd's `leave`), on its credential alone: verify (1), auth's POST /runner/leave at its owner (1), which finds the runner by the credential and revokes it, recorded as removed by itself, then its RunnerQueue's revoke (1) on its seal, as the owner's removal does. 204, and the credential is the one 401 after. A refusal at either auth call charges the limiter (1) instead of what follows. 404 for a container.",
+  },
+  {
+    aspect: "runner",
     method: "POST",
     path: "/api/runner/claude",
     accepts: [raw],
     subrequests: 2,
     summary:
-      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call}; none to start a container): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. Until cs-2b the old Claude key is the fallback. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
+      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit; none to start a container): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
   },
   {
     aspect: "runner",
@@ -5907,11 +6062,20 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/limited",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "The engine's word that a running container stops at `ends_at` for the month's machine limit, on its claim for that container alone: verify (1), whose runner it is (1), then its agent's POST /session/limited (1), which tells the agent.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/claude-login",
     accepts: [raw],
     subrequests: 3,
     summary:
-      "The person's Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON, sealed to the engine) for a container start that hasn't had it, and the lease, on the engine's claim for that container alone: auth's standing at the owner (1), then the person's keys object (1). {kind: given, box, generation, until, personId}, held {until}, refused, or carry (the old store's login is to be moved first). Or the limiter (1) for a claim that doesn't verify.",
+      "The person's Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON, sealed to the engine) for a container start that hasn't had it, and the lease, on the engine's claim for that container alone: auth's standing at the owner (1), then the person's keys object (1). {kind: given, box, generation, until, personId}, held {until}, or refused. Or the limiter (1) for a claim that doesn't verify.",
   },
   {
     aspect: "runner",
@@ -5943,29 +6107,11 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
-    path: "/api/runner/claude-login/carry",
-    accepts: [raw],
-    subrequests: 2,
-    summary:
-      "The one-time carry, step one ({boot}): the login auth's old store holds, sealed under the Claude ring, for the engine to re-seal into the person's secret, with whose it is (personId). Only while that person is a site administrator: auth's standing with carry (1). Or the limiter (1).",
-  },
-  {
-    aspect: "runner",
-    method: "PUT",
-    path: "/api/runner/claude-login/carry",
-    accepts: [raw],
-    subrequests: 3,
-    summary:
-      "The one-time carry, step two ({boot, box}): the re-sealed login kept as the person's REMOTE_CONTROL_CREDENTIALS_JSON only when they keep none, at its old generation, with its lease when the caller's start holds it; then the old row forgotten. auth's standing with carry (1), the keys object's carry (1), auth's DELETE /claude-login/old (1). A refused claim stops at the first, with the limiter (1).",
-  },
-  {
-    aspect: "runner",
-    method: "POST",
     path: "/api/runner/claude/used",
     accepts: [raw],
     subrequests: 2,
     summary:
-      "The engine's count of what one call of a container's agent to Claude used, read from Claude's answer, with the budget that let it go, on its claim for that container alone: auth's POST /usage/claude at the agent (1), its spend (or the limiter, 1, for a claim that doesn't verify).",
+      "The engine's count of what one call of a container's agent to Claude used, read from Claude's answer, with the budget that let it go, told until it's answered and numbered so it's counted once ({over} once the container's reports are over), on its claim for that container alone: auth's POST /usage/claude at the agent (1), its spend (or the limiter, 1, for a claim that doesn't verify).",
   },
   {
     aspect: "runner",
@@ -6041,6 +6187,66 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
 ];
 
+/**
+ * gh's Dev Tunnels management calls for a codespace (program#394; rest/tunnels-ops.ts), at the origin's
+ * root, where its serviceUri points. Their credential is the codespace's `ports` tunnel token
+ * (`Authorization: Tunnel`), which the agent's Account opens on api's S(api, tunnel), acting for nobody:
+ * no caller step, and no seal. Each: the Account (1), and for the tunnel itself the agent's name (1).
+ */
+const TUNNEL_PORTS_SUMMARY =
+  "githost keeps no ports (gh forwards inside its relay's SSH session): the agent's Account checks the token (1), then ";
+const TUNNEL_ROUTES: readonly Route[] = [
+  {
+    aspect: "tunnels",
+    method: "GET",
+    path: "/tunnels/:tunnel_id",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A codespace's tunnel, named as the codespace: the agent's Account checks the token (1), the agent's name (1). {tunnelId, clusterId, domain, endpoints: [{connectionMode: TunnelRelay, clientRelayUri}], ports: []}; 404 for any token but its ports token, or a person who may no longer open it.",
+  },
+  {
+    aspect: "tunnels",
+    method: "GET",
+    path: "/tunnels/:tunnel_id/ports",
+    accepts: [raw],
+    subrequests: 1,
+    summary: TUNNEL_PORTS_SUMMARY + "{value: []}.",
+  },
+  {
+    aspect: "tunnels",
+    method: "POST",
+    path: "/tunnels/:tunnel_id/ports",
+    accepts: [raw],
+    subrequests: 1,
+    summary: TUNNEL_PORTS_SUMMARY + "the port as sent, echoed.",
+  },
+  {
+    aspect: "tunnels",
+    method: "GET",
+    path: "/tunnels/:tunnel_id/ports/:port",
+    accepts: [raw],
+    subrequests: 1,
+    summary: TUNNEL_PORTS_SUMMARY + "404: none is kept.",
+  },
+  {
+    aspect: "tunnels",
+    method: "PUT",
+    path: "/tunnels/:tunnel_id/ports/:port",
+    accepts: [raw],
+    subrequests: 1,
+    summary: TUNNEL_PORTS_SUMMARY + "the port as sent, echoed.",
+  },
+  {
+    aspect: "tunnels",
+    method: "DELETE",
+    path: "/tunnels/:tunnel_id/ports/:port",
+    accepts: [raw],
+    subrequests: 1,
+    summary: TUNNEL_PORTS_SUMMARY + "{}.",
+  },
+];
+
 const API_ROUTES: readonly Route[] = [
   ...ACCEPTANCE_ROUTES,
   ...ADMIN_ROUTES,
@@ -6048,6 +6254,7 @@ const API_ROUTES: readonly Route[] = [
   ...GRAPHQL_ROUTES,
   ...PRINCIPAL_ROUTES,
   ...RUNNER_ROUTES,
+  ...TUNNEL_ROUTES,
 ];
 
 /** api's `limits.subrequests`: its worst route. */
@@ -6066,5 +6273,6 @@ export {
   PRINCIPAL_ROUTES,
   REST_ROUTES,
   RUNNER_ROUTES,
+  TUNNEL_ROUTES,
   apiMaxSubrequests,
 };

@@ -26,23 +26,17 @@ describe("starting an agent", () => {
       why({ kind: "token", id: "t", limited: false }),
       why({ kind: "token", id: "t", limited: false, ...grant }, agent),
       why({ kind: "session", ...grant }, agent),
-      // Recorded before githost kept `limited`: nothing narrowed it, so the token didn't.
-      why({ kind: "token", id: "t" }),
-    ]).toEqual([null, null, null, null, null]);
+    ]).toEqual([null, null, null, null]);
     expect([
       why({ kind: "token", id: "t", limited: true, ...grant }),
-      why({ kind: "token", id: "t", ...grant }),
-      why({ kind: "token", id: "t", ...grant }, agent),
       why({ kind: "connector", id: "app" }),
       why({ kind: "job" }),
       PushHooksLanding.cannotStart(Acts.nobody),
     ]).toEqual([
       expect.stringContaining("a fine-grained token"),
-      expect.stringContaining("a fine-grained token"),
-      expect.stringContaining("didn't record whether the token"),
       expect.stringContaining("a connected app"),
       expect.stringContaining("no one's own credential"),
-      expect.stringContaining("doesn't know who landed"),
+      expect.stringContaining("doesn't know who put register.ts in place"),
     ]);
   });
 });

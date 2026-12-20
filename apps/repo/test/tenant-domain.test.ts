@@ -6,24 +6,32 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
+import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
+import * as ViewsOps from "../src/tenant/views/views-ops.ts";
+import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
+import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
+import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
+import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueOps from "@githost/lib/queue-ops";
+import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { addAccount, applyDirectory } from "./directory.ts";
+import { addAccount, addRepo, applyDirectory } from "./directory.ts";
+import { rowsOf } from "./rows-of.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
-import * as SaidSql from "../src/said/said-sql.ts";
+import type * as Waiting from "../src/tenant/waiting/waiting.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as Status from "../src/tenant/status/status.ts";
 import type * as Timeline from "../src/tenant/timeline/timeline.ts";
@@ -33,14 +41,19 @@ import * as DirectoryOps from "../src/tenant/directory/directory-ops.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import * as Feed from "../src/tenant/feed/feed.ts";
+import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
+import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
+import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
+import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
-import MAKER_ONLY from "../migrations/reach/0019-maker-only.sql";
-import CHAIN_ROLES from "../migrations/reach/0020-chain-roles.sql";
-import FAILED_CAUSES from "../migrations/timeline-causes/0001-failed-causes.sql";
 import * as Reach from "../src/tenant/reach/reach.ts";
+import { within } from "../src/tenant/reach/within.ts";
+import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
+import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
+import type * as Tenant from "../src/tenant/tenant.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import {
@@ -55,7 +68,8 @@ import {
   ORG_AGENT_GRANT,
   TENANT_FIXTURES,
 } from "./fixtures/tenant.ts";
-import roleGivers0001 from "../migrations/role-givers/0001-role-givers.sql";
+import { isAgentId } from "@githost/directory/read";
+import { creatorPath } from "@githost/lib/creator-path";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -302,10 +316,18 @@ function created(
   };
 }
 
+/** An event the Tenant can't read: a type it doesn't know, or one it does with fields missing. */
+interface Unreadable {
+  readonly type: "repo/from-a-newer-deploy" | "repo/facts" | "account/grant";
+  readonly seq: number;
+  readonly at: number;
+  readonly accountId?: number;
+}
+
 async function deliver(
   object: string,
   stream: Ingest.StreamRef,
-  events: readonly Ingest.StreamEvent[],
+  events: readonly (Ingest.StreamEvent | Unreadable)[],
 ): Promise<unknown> {
   const caller =
     stream.kind === "repo" ? repoSvc("replication") : auth("replication");
@@ -324,6 +346,10 @@ async function ownedBy(agentId: number, ownerId: number): Promise<void> {
 async function buildWorld(): Promise<void> {
   // The directory's tables: a team's slug is checked against the org's agents' names there.
   await applyDirectory(env.directory);
+  // The org's first owner is a live account there, as everywhere: whether an owner can act is read
+  // from it (OwnersOps). A revoke another test left is put back.
+  await addAccount(env.directory, { id: A.person, login: "mona" });
+  await env.directory.prepare("UPDATE accounts SET revoked = 0").run();
   for (const who of ["person", "stranger", "org", "newOrg"] as const)
     await ok(tenantName(who), "DELETE", "/", auth("delete"));
   const t101 = tenantName("person");
@@ -407,8 +433,22 @@ async function buildWorld(): Promise<void> {
     env.TenantDomain.getByName(t104),
     async (_i: TenantDomain, state: DurableObjectState) => {
       state.storage.sql.exec(
-        "DELETE FROM actor_queue WHERE type = 'reach/invited'",
+        "DELETE FROM actor_queue WHERE type = 'told/invited'",
       );
+      // The org's agent as its making leaves it (reach/made-copy): made by person, its chain known,
+      // and "all of" the org's as its grant says. Written here, so the stream's next seq stays 3.
+      seeded(state, () => {
+        state.storage.sql.exec(
+          "UPDATE accounts SET chain = ? WHERE account_id = ?",
+          JSON.stringify([A.person]),
+          A.orgAgent,
+        );
+        state.storage.sql.exec(
+          "INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (?, 'admin', ?, 0)",
+          A.orgAgent,
+          creatorPath(A.org, [A.person], A.orgAgent, isAgentId),
+        );
+      });
     },
   );
 }
@@ -422,6 +462,9 @@ async function replayAgainstDomain(
     await call(f.object.name, f.method, f.path, f.caller, f.body),
   );
 }
+
+/** A status's user status when the `status` tool said it. */
+const PLAIN = { emoji: null, expiresAt: null, limited: false, scope: null };
 
 describe("the Tenant against its contract fixtures", () => {
   beforeEach(buildWorld);
@@ -487,8 +530,8 @@ function modelRank(
   const account = (id: number): ModelAccount | undefined =>
     m.accounts.find((a) => a.id === id);
   const ranks: number[] = [0];
-  // Owner: the owner; the person whose agent owns it. An owner's agent gets nothing from ownership
-  // (main's rule; rev-authority's A-339): only what it's granted.
+  // Owner: the owner; the person whose agent owns it. An owner's agent gets nothing from ownership:
+  // only what it's granted.
   const owner = account(repo.ownerId);
   if (repo.ownerId === accountId) ranks.push(5);
   if (
@@ -632,7 +675,7 @@ describe("the one rule", () => {
                 "Team " + String(teamId),
               );
               for (const id of team.members)
-                ReachSql.putTeamMember(sql, teamId, id);
+                ReachSql.putTeamMember(sql, teamId, id, null);
               for (const [repoId, role] of team.grants)
                 ReachSql.putTeamGrant(sql, repoId, teamId, role);
             }
@@ -904,19 +947,19 @@ describe("the one rule", () => {
     });
     expect(await roleNow()).toMatchObject({ role: "write", cappedBy: null });
     // No grant: what the org's members read under its base role, and no more. Never admin, though
-    // a direct role says so, and nothing once the base gives members nothing.
+    // a direct role said so. It's a row of its own, so the base role moving later leaves it.
     await deliver(t, { kind: "account", id: A.orgAgent }, [
       grantEvent(seq, A.orgAgent, seq, null),
     ]);
     seq += 1;
     expect(await roleNow()).toMatchObject({ role: "read" });
     await ok(t, "PUT", "/reach/base", as("person"), { base: null });
-    expect(await roleNow()).toMatchObject({ role: null, inside: false });
+    expect(await roleNow()).toMatchObject({ role: "read" });
     await ok(t, "PUT", "/reach/base", as("person"), { base: "write" });
     expect(await roleNow()).toMatchObject({ role: "read" });
     await ok(t, "PUT", "/reach/base", as("person"), { base: "read" });
     await give(grant({ contents: "write" }, [REPOS.orgRepo]));
-    // The repository's people list it by its grant, with the role it acts with.
+    // The repository's people list it by its row, with the role it acts with.
     const listed = await ok(
       t,
       "GET",
@@ -931,13 +974,53 @@ describe("the one rule", () => {
     ).toEqual({
       accountId: A.orgAgent,
       role: "write",
-      sources: [{ kind: "grant", role: "write" }],
+      sources: [{ kind: "direct", role: "write" }],
       refs: null,
       paths: null,
       limitedBy: null,
+      maker: A.person,
     });
-    // Its grant is its role here, so it isn't among the direct grants, whatever else names it: a
-    // page of such agents once read as "more to follow" over an empty list.
+    // In a team whose role is above its grant's, the team is named apart: it doesn't reach agents.
+    await ok(t, "PUT", "/reach/members/" + String(A.orgAgent), as("person"), {
+      role: "member",
+    });
+    const ops = await ok(t, "POST", "/reach/teams", as("person"), {
+      slug: "ops",
+      name: "Ops",
+    });
+    await ok(
+      t,
+      "PUT",
+      "/reach/teams/" +
+        String(Reflect.get(Object(ops), "teamId")) +
+        "/members/" +
+        String(A.orgAgent),
+      as("person"),
+    );
+    await ok(
+      t,
+      "PUT",
+      "/reach/team-slugs/ops/grants/" + String(REPOS.orgRepo),
+      as("person"),
+      { role: "maintain" },
+    );
+    const inTeam = await ok(
+      t,
+      "GET",
+      "/reach/people?repoId=" + String(REPOS.orgRepo),
+      as("person"),
+    );
+    const teamed: unknown = Reflect.get(Object(inTeam), "people");
+    expect(
+      Array.isArray(teamed)
+        ? teamed.find((p) => Reflect.get(Object(p), "accountId") === A.orgAgent)
+        : undefined,
+    ).toMatchObject({
+      role: "write",
+      sources: [{ kind: "direct", role: "write" }],
+      teamAbove: { team: "ops", role: "maintain" },
+    });
+    // Its role is a row of its own, so it's among the direct grants, as anyone's is.
     const direct = await ok(
       t,
       "GET",
@@ -950,7 +1033,7 @@ describe("the one rule", () => {
         directPeople.some(
           (p) => Reflect.get(Object(p), "accountId") === A.orgAgent,
         ),
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -959,7 +1042,7 @@ describe("the one rule", () => {
 describe("ingest", () => {
   beforeEach(buildWorld);
 
-  it("acks a resend again without applying it, and asks for a gap to be resent", async () => {
+  it("acks a resend again without applying it, and applies past a gap", async () => {
     const t = tenantName("person");
     const stream = { kind: "repo" as const, id: REPOS.personRepo };
     const renamed = (seq: number, name: string): Ingest.StreamEvent => ({
@@ -975,8 +1058,14 @@ describe("ingest", () => {
       acked: 2,
       refused: [],
     });
-    expect(await deliver(t, stream, [renamed(4, "too-far")])).toEqual({
-      resendFrom: 3,
+    // A Repo numbers its items by its log, so its seqs increase with gaps.
+    expect(await deliver(t, stream, [renamed(4, "kiosk-4")])).toEqual({
+      acked: 4,
+      refused: [],
+    });
+    expect(await deliver(t, stream, [renamed(3, "too-late")])).toEqual({
+      acked: 4,
+      refused: [],
     });
     const list = await ok(
       t,
@@ -984,7 +1073,7 @@ describe("ingest", () => {
       "/directory/repos?after=0&limit=100",
       auth("list"),
     );
-    expect(list).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+    expect(list).toMatchObject({ repos: [{ name: "kiosk-4" }] });
   });
 
   it("refuses an event that isn't its stream's, and acks past it", async () => {
@@ -1097,7 +1186,246 @@ describe("ingest", () => {
     await other.text();
   });
 
-  it("refuses a batch that isn't contiguous", async () => {
+  it("stalls at an unreadable event, acking the readable prefix but never past it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const renamed = (seq: number, name: string): Ingest.StreamEvent => ({
+      type: "repo/renamed",
+      seq,
+      at: 0,
+      repoId: REPOS.personRepo,
+      name,
+    });
+    // A type this deploy can't classify — a newer producer's event. parseEvent returns null for it.
+    // It might narrow someone's authority (an account/grant, revoke, retire or delete we can't read),
+    // so the stream stops here rather than acking past it and leaving the old, wider authority standing.
+    const unreadable = (seq: number): Unreadable => ({
+      type: "repo/from-a-newer-deploy",
+      seq,
+      at: 0,
+    });
+    // seq 2 applies and is acked; seq 3 is unreadable, so seq 4 is never reached.
+    expect(
+      await deliver(t, stream, [
+        renamed(2, "kiosk-2"),
+        unreadable(3),
+        renamed(4, "kiosk-4"),
+      ]),
+    ).toEqual({ acked: 2, refused: [] });
+    // seq 4 didn't apply: the name is still what seq 2 set.
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+    // The unreadable seq is held, not rejected: nothing lands in the refused list.
+    expect(await ok(t, "GET", "/ingest/refused", ADMIN)).toEqual({
+      refused: [],
+      next: null,
+    });
+    // A resend resumes at the readable prefix and stalls at the same seq again: never acked past it.
+    expect(
+      await deliver(t, stream, [
+        renamed(2, "kiosk-2"),
+        unreadable(3),
+        renamed(4, "kiosk-4"),
+      ]),
+    ).toEqual({ acked: 2, refused: [] });
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-2" }] });
+  });
+
+  it("refuses a malformed non-authority event and applies the change behind it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const renamed = (seq: number, name: string): Ingest.StreamEvent => ({
+      type: "repo/renamed",
+      seq,
+      at: 0,
+      repoId: REPOS.personRepo,
+      name,
+    });
+    // A known type that isn't an authority one, but malformed (no repoId): parseEvent returns null.
+    // It can't narrow anyone's authority, so it's refused and the change behind it still applies —
+    // nothing (a revoke, say) waits on it.
+    const badFacts = (seq: number): Unreadable => ({
+      type: "repo/facts",
+      seq,
+      at: 0,
+    });
+    expect(
+      await deliver(t, stream, [badFacts(2), renamed(3, "kiosk-3")]),
+    ).toEqual({ acked: 3, refused: [2] });
+    // seq 3 applied: the change wasn't held behind the malformed event.
+    expect(
+      await ok(t, "GET", "/directory/repos?after=0&limit=100", auth("list")),
+    ).toMatchObject({ repos: [{ name: "kiosk-3" }] });
+    // The malformed event is kept for a site administrator.
+    expect(await ok(t, "GET", "/ingest/refused", ADMIN)).toMatchObject({
+      refused: [{ seq: 2 }],
+      next: null,
+    });
+  });
+
+  it("denies an agent on an unreadable grant and carries on past it", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "account" as const, id: A.agent };
+    // A grant we can't read, but whose agent id we can (account/grant carries accountId): the agent is
+    // denied (its grant reads as none until one applies) and the stream carries on, rather than stalling
+    // everything behind it. buildWorld left A.agent acked at 2.
+    const badGrant = (seq: number): Unreadable => ({
+      type: "account/grant",
+      seq,
+      at: 0,
+      accountId: A.agent,
+    });
+    const profile = (seq: number): Ingest.StreamEvent => ({
+      type: "account/profile",
+      seq,
+      at: 0,
+      accountId: A.agent,
+      name: "Agent K",
+    });
+    // Acked past the grant (3) to the profile (4), not stalled at 3: the deny let it carry on.
+    expect(await deliver(t, stream, [badGrant(3), profile(4)])).toEqual({
+      acked: 4,
+      refused: [3],
+    });
+  });
+
+  it("replays what it refused once its code changes: only what can't widen reach, and never over a newer one", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const agent = { kind: "account" as const, id: A.agent };
+    const checks = (seq: number, name: string): Ingest.StreamEvent => ({
+      type: "repo/checks",
+      seq,
+      at: 0,
+      repoId: REPOS.personRepo,
+      checks: {
+        state: "failing",
+        since: seq,
+        commit: "a".repeat(40),
+        check: { name, url: null, run: seq },
+        newer: null,
+        on: null,
+      },
+    });
+    const inTenant = <T>(
+      fn: (d: TenantDomain, sql: SqlStorage) => T,
+    ): Promise<T> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (d: TenantDomain, state: DurableObjectState) =>
+          fn(d, state.storage.sql),
+      );
+    await inTenant((_d, sql) =>
+      sql.exec(
+        "CREATE TRIGGER refuse_bad BEFORE UPDATE OF checks ON repos WHEN NEW.checks LIKE '%bad%' " +
+          "BEGIN SELECT RAISE(ABORT, 'no bad checks'); END",
+      ),
+    );
+    // 2 is refused and then outdated by 3; 4 is refused and stays the newest.
+    expect(
+      await deliver(t, stream, [
+        checks(2, "bad-2"),
+        checks(3, "ok-3"),
+        checks(4, "bad-4"),
+      ]),
+    ).toEqual({ acked: 4, refused: [2, 4] });
+    // Kept just now: older ones the alarm forgets (pruneRejected).
+    const keptAt = Date.now();
+    await inTenant((_d, sql) => {
+      sql.exec("DROP TRIGGER refuse_bad");
+      // Kept as an older code would have kept them: a feed entry, which may apply unattended, and
+      // a visibility and a grant, which wait for an administrator whatever the code.
+      IngestSql.insertRejected(sql, stream, 51, keptAt, {
+        type: "feed/event",
+        seq: 51,
+        at: 0,
+        repoId: REPOS.personRepo,
+        actorId: A.agent,
+        actorHome: A.person,
+        kind: "push",
+        payload: {},
+        involved: [],
+        subject: null,
+        title: null,
+      });
+      IngestSql.insertRejected(sql, stream, 52, keptAt, {
+        type: "repo/visibility",
+        seq: 52,
+        at: 0,
+        repoId: REPOS.personRepo,
+        visibility: "public",
+      });
+      IngestSql.insertRejected(
+        sql,
+        agent,
+        53,
+        keptAt,
+        grantEvent(53, A.agent, 9, null),
+      );
+    });
+    const queued = (sql: SqlStorage): number =>
+      sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM actor_queue WHERE type = 'ingest/replay'",
+        )
+        .one().n;
+    // New code queues a replay, once; the same code again queues nothing.
+    const first = await inTenant((d, sql) => {
+      const context = d.initContext();
+      if (context === undefined) throw new Error("not constructed");
+      sql.exec("DELETE FROM actor_queue WHERE type = 'ingest/replay'");
+      RefusedReplayOps.woke(context, "v2");
+      const once = queued(sql);
+      RefusedReplayOps.woke(context, "v2");
+      return [once, queued(sql)];
+    });
+    expect(first).toEqual([1, 1]);
+    const before = await inTenant((_d, sql) => ({
+      grant: ReachSql.selectGrant(sql, A.agent)?.version,
+      visibility: sql
+        .exec<{ v: string }>(
+          "SELECT visibility AS v FROM repos WHERE repo_id = ?",
+          REPOS.personRepo,
+        )
+        .one().v,
+    }));
+    await inTenant(async (d, sql) => {
+      sql.exec("UPDATE actor_queue SET scheduled = 0");
+      await d.alarm();
+    });
+    // 4 applied and is forgotten, as is the feed entry. 3 has applied since 2, so 2 stays kept for
+    // whoever looks into it; the visibility and the grant stay kept and changed nothing.
+    const after = await inTenant((_d, sql) => ({
+      checks: sql
+        .exec<{ c: string }>(
+          "SELECT checks AS c FROM repos WHERE repo_id = ?",
+          REPOS.personRepo,
+        )
+        .one().c,
+      grant: ReachSql.selectGrant(sql, A.agent)?.version,
+      visibility: sql
+        .exec<{ v: string }>(
+          "SELECT visibility AS v FROM repos WHERE repo_id = ?",
+          REPOS.personRepo,
+        )
+        .one().v,
+    }));
+    expect(after.checks).toContain("bad-4");
+    expect({ grant: after.grant, visibility: after.visibility }).toEqual(
+      before,
+    );
+    const kept = (await ok(t, "GET", "/ingest/refused", ADMIN)) as {
+      refused: readonly { stream: Ingest.StreamRef; seq: number }[];
+    };
+    expect(
+      kept.refused.map((r) => r.stream.kind + " " + String(r.seq)).sort(),
+    ).toEqual(["account 53", "repo 2", "repo 52"]);
+  });
+
+  it("refuses a batch whose seqs don't increase", async () => {
     const res = await call(
       tenantName("person"),
       "POST",
@@ -1108,14 +1436,14 @@ describe("ingest", () => {
         events: [
           {
             type: "repo/renamed",
-            seq: 2,
+            seq: 4,
             at: 0,
             repoId: REPOS.personRepo,
             name: "a",
           },
           {
             type: "repo/renamed",
-            seq: 4,
+            seq: 2,
             at: 0,
             repoId: REPOS.personRepo,
             name: "b",
@@ -1544,7 +1872,7 @@ describe("membership", () => {
         "/reach/teams/" + String(teamId) + "/members",
         as("person"),
       ),
-    ).toEqual({ accountIds: [], next: null });
+    ).toEqual({ accountIds: [], members: [], next: null });
   });
 
   it("tells auth a member left, so the tokens the member made for the org's agents end", async () => {
@@ -1568,6 +1896,7 @@ describe("membership", () => {
   });
 
   it("refuses removing or demoting the last owner, and allows it once another owner exists", async () => {
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
     const demote = await call(
       t(),
       "PUT",
@@ -1649,8 +1978,8 @@ describe("membership", () => {
       );
     await ownedBy(A.agent, A.person);
     await ok(t(), "PUT", "/reach/base", as("person"), { base: "read" });
-    // The org's own agent holds its grant (unrestricted: all its owner, who started it, may), a
-    // member or not; another's agent holds what membership gives it.
+    // The org's own agent holds what it was given ("all of" the org's), a member or not; another's
+    // agent is given nothing by being one.
     for (const [id, home, granted] of [
       [A.orgAgent, A.org, "admin"],
       [A.agent, A.person, null],
@@ -1666,15 +1995,15 @@ describe("membership", () => {
       expect(
         await ok(t(), "PUT", member(id), as("person"), { role: "member" }),
       ).toMatchObject({ role: "member", state: "active" });
-      // The base role, as any member's, and no more than its chain holds.
+      // No role from the base, and no more than its person holds.
       expect(await roleOf(id, home, [A.person])).toMatchObject({
-        role: granted ?? "read",
+        role: granted,
       });
       expect(await roleOf(id, home, [A.stranger])).toMatchObject({
         role: null,
       });
     }
-    // A team takes it, and gives it the team's role.
+    // A team takes it, and gives it no role: an agent works where it's given a repository.
     const team: unknown = await ok(t(), "POST", "/reach/teams", as("person"), {
       slug: "builders",
       name: "Builders",
@@ -1689,7 +2018,17 @@ describe("membership", () => {
       { role: "write" },
     );
     expect(await roleOf(A.agent, A.person, [A.person])).toMatchObject({
-      role: "write",
+      role: null,
+    });
+    // Renamed, it keeps its members and its grants.
+    expect(
+      await ok(t(), "PUT", at, as("person"), {
+        slug: "makers",
+        name: "Makers",
+      }),
+    ).toMatchObject({ slug: "makers", members: 1 });
+    expect(await roleOf(A.agent, A.person, [A.person])).toMatchObject({
+      role: null,
     });
     // A member isn't an owner: their own agent isn't theirs to add.
     const asMember = await call(t(), "PUT", member(A.agent), as("member"), {
@@ -1891,6 +2230,99 @@ describe("usage notices", () => {
     const wrong = await reserve({ deletes: "yes" });
     expect(wrong.status).toBe(400);
     await wrong.text();
+  });
+
+  it("tells every agent that waits at the machine limit once it's lifted, however many alarms that takes", async () => {
+    const limit = (limitMicros: number | null) =>
+      ok(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+    const tenant = env.TenantDomain.getByName(t());
+    const state = () =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => ({
+        waits: s.storage.sql
+          .exec<{ id: string }>("SELECT runner_id AS id FROM machine_waits")
+          .toArray()
+          .map((r) => r.id),
+        queued: s.storage.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'machines/lifted'",
+          )
+          .toArray()
+          .map((r) => r.scheduled),
+      }));
+    const drain = async () => {
+      for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
+    };
+    await limit(0);
+    const runners = Array.from({ length: 9 }, (_, i) => "wait-" + String(i));
+    for (const runnerId of runners) {
+      const refused = await call(
+        t(),
+        "POST",
+        "/usage/minutes/admit",
+        repoSvc("admit"),
+        { runnerId },
+      );
+      expect(refused.status).toBe(403);
+      await refused.text();
+    }
+    // Still at it: nobody is told, and it looks again when the month turns.
+    await drain();
+    const held = await state();
+    expect(held.waits.toSorted()).toEqual(runners);
+    expect(held.queued).toHaveLength(1);
+    expect(held.queued[0]).toBeGreaterThan(Date.now());
+    // Lifted: all nine, over three runs of at most four.
+    await limit(null);
+    await drain();
+    expect(await state()).toEqual({ waits: [], queued: [] });
+  });
+
+  it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
+    const asked = async (tenant: Account, who: Caller) => {
+      const res = await call(tenantName(tenant), "GET", "/usage/machines", who);
+      await res.text();
+      return res.status;
+    };
+    expect(await asked("person", as("person"))).toBe(200);
+    expect(await asked("person", as("stranger"))).toBe(404);
+    expect(await asked("org", as("person"))).toBe(200);
+    expect(await asked("org", as("member"))).toBe(403);
+    expect(await asked("org", as("stranger"))).toBe(404);
+    // Nobody sets the limit but whoever runs the githost: no one's own seal does.
+    const set = await call(t(), "PUT", "/usage/machines", as("person"), {
+      limitMicros: null,
+    });
+    await set.text();
+    expect(set.status).toBe(401);
+  });
+
+  it("tells auth when the bytes a repository's pushes counted cross 80% of the plan", async () => {
+    await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
+      {
+        type: "repo/facts",
+        seq: 2,
+        at: 0,
+        repoId: REPOS.personRepo,
+        description: null,
+        defaultBranch: "main",
+        parentId: null,
+        updatedAt: 1,
+        pushedAt: 1,
+        pushedBytes: 850_000_000,
+        lastPush: null,
+        refs: 1,
+        openPulls: 0,
+      },
+    ]);
+    expect(await noticesQueued()).toMatchObject([
+      { metric: "storage", level: 80 },
+    ]);
   });
 
   it("tells auth when stored bytes cross 80% of the plan", async () => {
@@ -2125,10 +2557,8 @@ describe("agents' grants", () => {
         stream,
         events: [event],
       });
-    // Recorded before agents could be stopped, and delivered since: it wasn't.
-    expect(
-      await raw({ ...grantEvent(5, A.agent, 9, null), stopped: undefined }),
-    ).toEqual({ acked: 5, refused: [] });
+    // Its grant changes, with no stop: still running since then.
+    await deliver(t, stream, [grantEvent(5, A.agent, 9, null)]);
     expect(await grants(t, A.agent)).toEqual({
       ...held,
       version: 9,
@@ -2137,12 +2567,18 @@ describe("agents' grants", () => {
       resumedAt,
       retiredAt: null,
     });
-    expect(
+    // A stop that can't be read, or that isn't there, refuses the agent.
+    const refusedAt = [
       await raw({
         ...grantEvent(6, A.agent, 10, null),
         stopped: { at: "now" },
       }),
-    ).toEqual({ acked: 6, refused: [6] });
+      await raw({ ...grantEvent(7, A.agent, 11, null), stopped: undefined }),
+    ];
+    expect(refusedAt).toEqual([
+      { acked: 6, refused: [6] },
+      { acked: 7, refused: [7] },
+    ]);
     expect(
       (
         await call(
@@ -2202,6 +2638,35 @@ describe("agents' grants", () => {
       version: 8,
       retiredAt: null,
     });
+  });
+
+  it("changes access from what its page showed: what was left alone stays, what someone else changed is refused", async () => {
+    await buildWorld();
+    const t = tenantName("person");
+    const at =
+      "/reach/access/" + String(REPOS.personRepo) + "/" + String(A.agent);
+    const open = { role: "write", refs: null, paths: null };
+    const put = (body: unknown) => call(t, "PUT", at, as("person"), body);
+    await ok(t, "PUT", at, as("person"), open);
+    // Someone limits it after the page opened.
+    const tight = { role: "write", refs: ["refs/heads/agent/*"], paths: null };
+    await ok(t, "PUT", at, as("person"), tight);
+    // The old page changes only the role: the new limit stays.
+    const role = await put({ ...open, role: "maintain", was: open });
+    expect(await role.json()).toEqual({ ...tight, role: "maintain" });
+    // The old page changes the same limit: refused, and nothing is written.
+    const clash = await put({ ...open, refs: ["refs/heads/x"], was: open });
+    expect(clash.status).toBe(409);
+    expect(await clash.text()).toContain("access-changed");
+    const now = { ...tight, role: "maintain" };
+    const again = await put({ ...now, was: now });
+    expect(await again.json()).toEqual(now);
+    // Adding someone who is here already doesn't lift their limits.
+    expect((await put({ ...open, was: null })).status).toBe(409);
+    // Access taken away since isn't given back.
+    await ok(t, "DELETE", at, as("person"));
+    expect((await put({ ...now, was: now })).status).toBe(409);
+    expect((await put({ ...now, was: null })).status).toBe(200);
   });
 
   it("holds an agent to its own grant on a repository it administers", async () => {
@@ -2440,7 +2905,7 @@ describe("lists", () => {
       {
         repoId: 603,
         name: "charlie",
-        ownerId: A.agent,
+        ownerId: A.person,
         at: 2000,
         v: "private",
       },
@@ -2584,7 +3049,7 @@ describe("lists", () => {
     expect(out.many).toEqual(out.few);
   });
 
-  it("orders by name case-insensitively by default, newest first by created, and one owner's alone", async () => {
+  it("orders by name case-insensitively by default, newest first by created, and nothing for an owner with none", async () => {
     expect(names(await list(as("person"), "limit=100"))).toEqual([
       "alpha",
       "Bravo",
@@ -2604,7 +3069,13 @@ describe("lists", () => {
       names(
         await list(as("person"), "ownerId=" + String(A.person) + "&limit=100"),
       ),
-    ).toEqual(["alpha", "Bravo", "kiosk"]);
+    ).toEqual(["alpha", "Bravo", "charlie", "kiosk"]);
+    // An agent owns none: what it makes is its owner's.
+    expect(
+      names(
+        await list(as("person"), "ownerId=" + String(A.agent) + "&limit=100"),
+      ),
+    ).toEqual([]);
     const first = await list(as("person"), "sort=created&limit=1");
     expect(first.repos[0]).toMatchObject({ name: "Bravo", createdAt: 3000 });
   });
@@ -2737,14 +3208,15 @@ describe("lists", () => {
   });
 
   it("bounds an agent by each link of its chain, by its grant, and by an expired grant to nothing", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
-    await ok(
-      tenantName("person"),
-      "PUT",
-      "/reach/access/601/" + String(A.agent),
-      as("person"),
-      { role: "admin", refs: null, paths: null },
-    );
+    // Agents hold their owner's repositories by explicit grants.
+    for (const id of [601, 603])
+      await ok(
+        tenantName("person"),
+        "PUT",
+        "/reach/access/" + String(id) + "/" + String(A.agent),
+        as("person"),
+        { role: "admin", refs: null, paths: null },
+      );
     const chained = await listSealed(
       { ...principal("agent"), chain: [A.stranger] },
       "limit=100",
@@ -2763,10 +3235,21 @@ describe("lists", () => {
     const narrowedAnswer: unknown = await narrowed.json();
     if (!isListed(narrowedAnswer)) throw new Error("not a list");
     expect(names(narrowedAnswer)).toEqual(["Bravo", "charlie"]);
+    // A grant of as many repositories as one may name (MAX_GRANT_REPOS).
     await deliver(t, { kind: "account", id: A.agent }, [
-      grantEvent(4, A.agent, 5, { ...AGENT_GRANT, expiresAt: 1 }),
+      grantEvent(4, A.agent, 5, {
+        ...AGENT_GRANT,
+        repos: [601, 603, ...Array.from({ length: 98 }, (_, i) => 9_000 + i)],
+      }),
     ]);
-    const expired = await listSealed(principal("agent", 5), "limit=100");
+    const widest = await listSealed(principal("agent", 5), "limit=100");
+    const widestAnswer: unknown = await widest.json();
+    if (!isListed(widestAnswer)) throw new Error("not a list");
+    expect(names(widestAnswer)).toEqual(["Bravo", "charlie"]);
+    await deliver(t, { kind: "account", id: A.agent }, [
+      grantEvent(5, A.agent, 6, { ...AGENT_GRANT, expiresAt: 1 }),
+    ]);
+    const expired = await listSealed(principal("agent", 6), "limit=100");
     expect(await expired.json()).toEqual({
       repos: [],
       next: null,
@@ -3078,14 +3561,15 @@ describe("lists", () => {
           paths: null,
           limitedBy: null,
         },
-        // The org's agent, unrestricted: its grant is its role, all the org may.
+        // The org's agent, with "all of" the org's.
         {
           accountId: A.orgAgent,
           role: "admin",
-          sources: [{ kind: "grant", role: "admin" }],
+          sources: [{ kind: "all", role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,
+          maker: A.person,
         },
       ],
       shutOut: [],
@@ -3130,6 +3614,104 @@ describe("lists", () => {
     );
     expect(bad.status).toBe(400);
     await bad.text();
+    // Members' groups: highest role first, and within one people before agents, whatever their logins.
+    const byRole = (who: Account, q = ""): Promise<unknown> =>
+      ok(o, "GET", "/reach/people/by-role?repoId=" + repo + q, as(who));
+    const groups = (a: unknown) =>
+      (a as Reach.PeopleByRoleAnswer).groups.map((g) => ({
+        role: g.role,
+        ids: g.people.map((p) => p.accountId),
+        next: g.next,
+      }));
+    expect(groups(await byRole("member"))).toEqual([
+      { role: "admin", ids: [A.person, A.orgAgent], next: null },
+      { role: "write", ids: [A.member], next: null },
+      { role: "read", ids: [A.stranger], next: null },
+    ]);
+    // A first read of everyone counts each group, shown whole or not; a page after a cursor doesn't.
+    const totals = (a: unknown) =>
+      (a as Reach.PeopleByRoleAnswer).groups.map((g) => g.total);
+    expect(totals(await byRole("member"))).toEqual([2, 1, 1]);
+    expect(totals(await byRole("member", "&role=admin&limit=1"))).toEqual([2]);
+    // One group alone, a page at a time.
+    expect(groups(await byRole("member", "&role=admin&limit=1"))).toMatchObject(
+      [{ role: "admin", ids: [A.person] }],
+    );
+    const firstAdmin = groups(await byRole("member", "&role=admin&limit=1"))[0];
+    const after = String(Reflect.get(Object(firstAdmin), "next"));
+    expect(
+      totals(
+        await byRole(
+          "member",
+          "&role=admin&limit=1&after=" + encodeURIComponent(after),
+        ),
+      ),
+    ).toEqual([2]);
+    expect(
+      groups(
+        await byRole(
+          "member",
+          "&role=admin&limit=1&after=" + encodeURIComponent(after),
+        ),
+      ),
+    ).toEqual([{ role: "admin", ids: [A.orgAgent], next: null }]);
+    // Trimmed as /reach/people is: direct grants alone.
+    expect(groups(await byRole("stranger"))).toEqual([
+      { role: "read", ids: [A.stranger], next: null },
+    ]);
+    const badRole = await call(
+      o,
+      "GET",
+      "/reach/people/by-role?repoId=" + repo + "&role=owner",
+      as("member"),
+    );
+    expect(badRole.status).toBe(400);
+    await badRole.text();
+  });
+
+  it("puts people before agents in Members' order, an agent from either id range", async () => {
+    const t = tenantName("org");
+    const PERSON = 900_001;
+    const NEW_AGENT = 2 ** 30 + 7;
+    const OLD_AGENT = 2 ** 40 + 8;
+    const order = await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        seeded(state, () => {
+          // Logins that would put either agent first, were it read as a person.
+          for (const [id, login] of [
+            [PERSON, "zed"],
+            [NEW_AGENT, "aaa-new"],
+            [OLD_AGENT, "aab-old"],
+          ] as const) {
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role, refs, paths) VALUES (?, ?, 'read', NULL, NULL)",
+              REPOS.orgRepo,
+              id,
+            );
+            sql.exec(
+              "INSERT OR REPLACE INTO logins (account_id, login_lc, holds) VALUES (?, ?, 1)",
+              id,
+              login,
+            );
+          }
+        });
+        return ReachSql.peopleInOrder(
+          sql,
+          REPOS.orgRepo,
+          "direct",
+          "none",
+          null,
+          10,
+        ).filter((k) => [PERSON, NEW_AGENT, OLD_AGENT].includes(k.accountId));
+      },
+    );
+    expect(order).toEqual([
+      { agent: 0, login: "zed", accountId: PERSON },
+      { agent: 1, login: "aaa-new", accountId: NEW_AGENT },
+      { agent: 1, login: "aab-old", accountId: OLD_AGENT },
+    ]);
   });
 
   it("lists the Users by login: where each stands, and the repositories a grant gives more on, filtered for a non-owner", async () => {
@@ -3276,6 +3858,36 @@ describe("lists", () => {
         orgAgentRow,
       ],
       next: null,
+    });
+    // Owned by the organization, an agent still has only what it was given: without "all of" its
+    // repositories, its own row's role and nothing from who owns it.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          state.storage.sql
+            .exec(
+              "DELETE FROM agent_all WHERE account_id = ? RETURNING account_id",
+              A.orgAgent,
+            )
+            .one();
+          ReachSql.putAccess(state.storage.sql, 503, A.orgAgent, {
+            role: "triage",
+            refs: null,
+            paths: null,
+          });
+        });
+      },
+    );
+    const given = await ok(o, "GET", "/reach/users", as("person"));
+    expect(
+      (given as Reach.UsersAnswer).users.find(
+        (u) => u.accountId === A.orgAgent,
+      ),
+    ).toEqual({
+      ...orgAgentRow,
+      all: null,
+      repos: [{ repoId: 503, role: "triage" }],
     });
     // The org's own agent is inside too; someone outside isn't, and the list isn't there.
     const byAgent = await call(o, "GET", "/reach/users", as("orgAgent"));
@@ -3538,6 +4150,167 @@ describe("lists", () => {
       },
     );
     expect(await agentRow()).toMatchObject({ limitedBy: null });
+  });
+
+  it("sends an invitation's notice in a lane of its own, and one waiting under the older name too", async () => {
+    const o = tenantName("org");
+    const told = vi
+      .spyOn(ReachInvitedOps, "tell")
+      .mockRejectedValue(new Error("no answer"));
+    try {
+      await ok(o, "POST", "/reach/invitations", as("person"), {
+        kind: "repo",
+        repoId: REPOS.orgRepo,
+        inviteeId: A.agent,
+        role: "read",
+        refs: null,
+        paths: null,
+      });
+      await runInDurableObject(
+        env.TenantDomain.getByName(o),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const waiting = (type: string) =>
+            sql
+              .exec<{ heldUntil: number | null }>(
+                "SELECT heldUntil FROM actor_queue WHERE type = ?",
+                type,
+              )
+              .toArray();
+          const held = () =>
+            waiting("told/invited").some((r) => r.heldUntil !== null);
+          sql.exec("UPDATE actor_queue SET scheduled = 0");
+          for (let i = 0; i < 5 && !held(); i++) await instance.alarm();
+          expect(held()).toBe(true);
+          // It waits out its backoff, and other work still runs.
+          QueueSql.enqueue(
+            sql,
+            { type: "reach/forget" },
+            { priority: Queue.PRIORITY_FOREGROUND, scheduled: 0 },
+          );
+          await instance.alarm();
+          expect(waiting("reach/forget")).toEqual([]);
+          expect(held()).toBe(true);
+        },
+      );
+    } finally {
+      told.mockRestore();
+    }
+  });
+
+  it("gives up on a queued call that doesn't answer, as a failure to try again", async () => {
+    await expect(within(new Promise(() => {}), 5)).rejects.toMatchObject({
+      status: 504,
+    });
+    await expect(within(Promise.resolve("told"), 5)).resolves.toBe("told");
+  });
+
+  it("tells the repository of each direct grant given, changed and withdrawn, and not of a limit alone", async () => {
+    const o = tenantName("org");
+    const path =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    const told = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ payload: string }>(
+              "DELETE FROM actor_queue WHERE type = 'told/role' RETURNING payload",
+            )
+            .toArray()
+            .map((r): unknown => JSON.parse(r.payload)),
+      );
+    // Nothing runs the queue here, so each message waits to be read.
+    const held = vi
+      .spyOn(ReachToldOps, "tell")
+      .mockRejectedValue(new Error("held"));
+    try {
+      await told();
+      const change = async (method: string, body?: unknown) => {
+        await ok(o, method, path, as("person"), body);
+        return told();
+      };
+      const by = { accountId: A.person, ownerId: null };
+      const one = (from: string | null, to: string | null) => [
+        {
+          type: "told/role",
+          repoId: REPOS.orgRepo,
+          change: {
+            accountId: A.orgAgent,
+            from,
+            to,
+            by,
+            at: expect.any(Number) as number,
+          },
+        },
+      ];
+      expect(await change("PUT", { role: "read" })).toEqual(one(null, "read"));
+      expect(await change("PUT", { role: "write" })).toEqual(
+        one("read", "write"),
+      );
+      expect(await change("PUT", { role: "write", paths: ["docs/"] })).toEqual(
+        [],
+      );
+      expect(await change("DELETE")).toEqual(one("write", null));
+      // Nothing held: nothing withdrawn.
+      expect(await change("DELETE")).toEqual([]);
+      await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "read" });
+      expect(await told()).toMatchObject([
+        {
+          change: {
+            accountId: A.stranger,
+            from: null,
+            to: "read",
+            by: { accountId: A.stranger },
+          },
+        },
+      ]);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
+  it("holds up no other work while a repository can't be told of a collaborator's change", async () => {
+    const o = tenantName("org");
+    const path =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    const failing = vi
+      .spyOn(ReachToldOps, "tell")
+      .mockRejectedValue(new Error("no answer"));
+    try {
+      await ok(o, "PUT", path, as("person"), { role: "read" });
+      const left = await runInDurableObject(
+        env.TenantDomain.getByName(o),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const held = () =>
+            sql
+              .exec(
+                "SELECT type FROM actor_queue WHERE type = 'told/role' AND heldUntil IS NOT NULL",
+              )
+              .toArray().length;
+          sql.exec("UPDATE actor_queue SET scheduled = 0");
+          for (let i = 0; i < 5 && held() === 0; i++) await instance.alarm();
+          expect(held()).toBe(1);
+          // The telling waits out its backoff. Other work still runs.
+          QueueSql.enqueue(
+            sql,
+            { type: "reach/forget" },
+            { priority: Queue.PRIORITY_FOREGROUND, scheduled: 0 },
+          );
+          await instance.alarm();
+          return sql
+            .exec<{ type: string }>(
+              "SELECT type FROM actor_queue WHERE type IN ('reach/forget', 'told/role')",
+            )
+            .toArray()
+            .map((r) => r.type);
+        },
+      );
+      expect(left).toEqual(["told/role"]);
+    } finally {
+      failing.mockRestore();
+    }
   });
 
   it("keeps a limit a change leaves out, on a grant, a pending invitation and a grant replaced by one; null lifts it", async () => {
@@ -3807,6 +4580,7 @@ describe("team slugs", () => {
     ).toEqual({
       team: { teamId: Number(teamId), slug: "core", name: "Core", members: 1 },
       onTeam: null,
+      role: null,
     });
     expect(
       await ok(
@@ -3815,7 +4589,7 @@ describe("team slugs", () => {
         "/reach/teams/by-slug/core?account=" + String(A.member),
         as("person"),
       ),
-    ).toMatchObject({ onTeam: true });
+    ).toMatchObject({ onTeam: true, role: "member" });
     expect(
       await ok(
         o,
@@ -3823,7 +4597,7 @@ describe("team slugs", () => {
         "/reach/teams/by-slug/core?account=" + String(A.person),
         as("member"),
       ),
-    ).toMatchObject({ onTeam: false });
+    ).toMatchObject({ onTeam: false, role: null });
     for (const [path, who] of [
       ["/reach/teams/by-slug/ghosts", as("member")],
       ["/reach/teams/by-slug/core", as("stranger")],
@@ -3835,8 +4609,439 @@ describe("team slugs", () => {
   });
 });
 
+describe("team maintainers", () => {
+  beforeEach(buildWorld);
+  const o = (): string => tenantName("org");
+  /** A team of the org's, made by its owner: its path. */
+  const team = async (slug: string): Promise<string> =>
+    "/reach/teams/" +
+    String(
+      field(
+        await ok(o(), "POST", "/reach/teams", as("person"), {
+          slug,
+          name: slug,
+        }),
+        "teamId",
+      ),
+    );
+  const on = (at: string, id: number): string => at + "/members/" + String(id);
+  const status = async (
+    method: string,
+    path: string,
+    who: Caller,
+    body: unknown = null,
+  ): Promise<number> => {
+    const r = await call(o(), method, path, who, body);
+    await r.text();
+    return r.status;
+  };
+  /** The world's stranger, a member now: the invitation it holds, accepted. */
+  const strangerJoins = async (): Promise<void> => {
+    await ok(o(), "POST", "/reach/invitations/1/accept", as("stranger"));
+  };
+
+  it("lets a team's maintainer add and remove its members, set their roles and rename it", async () => {
+    await strangerJoins();
+    const core = await team("core");
+    expect(
+      await ok(o(), "PUT", on(core, A.member), as("person"), {
+        role: "maintainer",
+      }),
+    ).toEqual({ role: "maintainer" });
+    expect(
+      await ok(
+        o(),
+        "GET",
+        "/reach/teams/by-slug/core?account=" + String(A.member),
+        as("stranger"),
+      ),
+    ).toMatchObject({ onTeam: true, role: "maintainer" });
+    // The maintainer adds someone, as a member by default; a repeat sets the role, and one without
+    // a role leaves it.
+    expect(await ok(o(), "PUT", on(core, A.stranger), as("member"))).toEqual({
+      role: "member",
+    });
+    expect(
+      await ok(o(), "PUT", on(core, A.stranger), as("member"), {
+        role: "maintainer",
+      }),
+    ).toEqual({ role: "maintainer" });
+    expect(await ok(o(), "PUT", on(core, A.stranger), as("member"))).toEqual({
+      role: "maintainer",
+    });
+    // The filter: GitHub's ?role=.
+    const listed = async (role: string): Promise<unknown> =>
+      ok(o(), "GET", core + "/members" + role, as("person"));
+    expect(await listed("")).toMatchObject({
+      accountIds: [A.member, A.stranger].sort((a, b) => a - b),
+    });
+    expect(await listed("?role=all")).toMatchObject({
+      accountIds: [A.member, A.stranger].sort((a, b) => a - b),
+    });
+    await ok(o(), "PUT", on(core, A.stranger), as("member"), {
+      role: "member",
+    });
+    expect(await listed("?role=maintainer")).toEqual({
+      accountIds: [A.member],
+      members: [{ accountId: A.member, role: "maintainer" }],
+      next: null,
+    });
+    expect(await listed("?role=member")).toEqual({
+      accountIds: [A.stranger],
+      members: [{ accountId: A.stranger, role: "member" }],
+      next: null,
+    });
+    expect(
+      await status("GET", core + "/members?role=owner", as("person")),
+    ).toBe(400);
+    expect(
+      await status("PUT", on(core, A.stranger), as("member"), {
+        role: "owner",
+      }),
+    ).toBe(400);
+    // Someone not the org's member still can't join, whoever adds them.
+    expect(await status("PUT", on(core, A.agent), as("member"))).toBe(422);
+    // The maintainer takes them off, and renames the team.
+    expect(await status("DELETE", on(core, A.stranger), as("member"))).toBe(
+      204,
+    );
+    expect(
+      await ok(
+        o(),
+        "GET",
+        "/reach/teams/by-slug/core?account=" + String(A.stranger),
+        as("member"),
+      ),
+    ).toMatchObject({ onTeam: false, role: null });
+    expect(
+      await ok(o(), "PUT", core, as("member"), {
+        slug: "core-team",
+        name: "Core team",
+      }),
+    ).toMatchObject({ slug: "core-team", name: "Core team", members: 1 });
+    // A maintainer who makes themselves a member has nothing over the team after.
+    await ok(o(), "PUT", on(core, A.member), as("member"), { role: "member" });
+    expect(await status("PUT", on(core, A.person), as("member"))).toBe(403);
+  });
+
+  it("gives a maintainer nothing over another team, nor its deletion or grants, and a member nothing", async () => {
+    await strangerJoins();
+    const core = await team("core");
+    const docs = await team("docs");
+    await ok(o(), "PUT", on(core, A.member), as("person"), {
+      role: "maintainer",
+    });
+    await ok(o(), "PUT", on(core, A.stranger), as("person"));
+    await ok(o(), "PUT", on(docs, A.stranger), as("person"));
+    const rename = { slug: "mine", name: "Mine" };
+    const grant = "/grants/" + String(REPOS.orgRepo);
+    // Another team: its members, their roles, its name, and their own place on it.
+    expect(await status("PUT", on(docs, A.person), as("member"))).toBe(403);
+    expect(await status("DELETE", on(docs, A.stranger), as("member"))).toBe(
+      403,
+    );
+    expect(
+      await status("PUT", on(docs, A.member), as("member"), {
+        role: "maintainer",
+      }),
+    ).toBe(403);
+    expect(await status("PUT", docs, as("member"), rename)).toBe(403);
+    // Their own team: never its deletion or its repository grants, by id or by slug.
+    expect(await status("DELETE", core, as("member"))).toBe(403);
+    expect(
+      await status("PUT", core + grant, as("member"), { role: "admin" }),
+    ).toBe(403);
+    expect(
+      await status("PUT", "/reach/team-slugs/core" + grant, as("member"), {
+        role: "admin",
+      }),
+    ).toBe(403);
+    await ok(o(), "PUT", core + grant, as("person"), { role: "read" });
+    expect(await status("DELETE", core + grant, as("member"))).toBe(403);
+    expect(
+      await status("DELETE", "/reach/team-slugs/core" + grant, as("member")),
+    ).toBe(403);
+    // A plain member of the team: none of it, nor making themselves a maintainer.
+    for (const [method, path, body] of [
+      ["PUT", on(core, A.person), null],
+      ["PUT", on(core, A.stranger), { role: "maintainer" }],
+      ["PUT", on(core, A.member), { role: "member" }],
+      ["DELETE", on(core, A.member), null],
+      ["PUT", core, rename],
+      ["DELETE", core, null],
+    ] as const)
+      expect(await status(method, path, as("stranger"), body)).toBe(403);
+    // Outside the org: 404, as for anything else here.
+    const outsider = await status("PUT", on(core, A.member), as("newOrg"));
+    expect(outsider).toBe(404);
+    // A maintainer's fine-grained token is no maintainer's own act.
+    const tokened = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...principal("member"),
+        token: {
+          id: "t1",
+          scopes: { administration: "write", metadata: "read" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+    });
+    const byToken = await env.TenantDomain.getByName(o()).fetch(
+      "https://tenant.local" + on(core, A.person),
+      { method: "PUT", headers: { Authorization: "Bearer " + tokened } },
+    );
+    expect(byToken.status).toBe(403);
+    await byToken.text();
+    // Nothing changed through any of it.
+    expect(await ok(o(), "GET", docs + "/members", as("person"))).toMatchObject(
+      {
+        members: [{ accountId: A.stranger, role: "member" }],
+      },
+    );
+    expect(await ok(o(), "GET", core + "/members", as("person"))).toMatchObject(
+      {
+        accountIds: [A.member, A.stranger].sort((a, b) => a - b),
+      },
+    );
+  });
+
+  it("keeps a maintainer off a slug another team has had, which CODEOWNERS may still name", async () => {
+    const core = await team("atlas");
+    const docs = await team("guide");
+    await ok(o(), "PUT", on(core, A.member), as("person"), {
+      role: "maintainer",
+    });
+    // guide is renamed away by its owner: its old slug is free, and still another team's name.
+    await ok(o(), "PUT", docs, as("person"), {
+      slug: "manual",
+      name: "Manual",
+    });
+    const r = await call(o(), "PUT", core, as("member"), {
+      slug: "guide",
+      name: "Guide",
+    });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ type: "slug-taken" });
+    expect(
+      await status("PUT", core, as("member"), {
+        slug: "manual",
+        name: "Manual",
+      }),
+    ).toBe(409);
+    // Its own name back, or a new one, is theirs to give; an owner may give the old one.
+    expect(
+      await status("PUT", core, as("member"), {
+        slug: "atlas",
+        name: "Atlas!",
+      }),
+    ).toBe(200);
+    expect(
+      await status("PUT", core, as("person"), { slug: "guide", name: "Guide" }),
+    ).toBe(200);
+  });
+
+  it("makes an agent a maintainer only as far as the people it answers to are", async () => {
+    const core = await team("core");
+    // The org's agent joins the org; it can't be made core's maintainer, which no row of its own decides.
+    await ok(o(), "PUT", "/reach/members/" + String(A.orgAgent), as("person"), {
+      role: "member",
+    });
+    expect(
+      await status("PUT", on(core, A.orgAgent), as("person"), {
+        role: "maintainer",
+      }),
+    ).toBe(422);
+    // Its chain's person owns the org: it acts as a maintainer, without a place on the team.
+    expect(await status("PUT", on(core, A.member), as("orgAgent"))).toBe(200);
+    // Answering to someone who doesn't maintain core, its row does nothing.
+    const under = async (chain: readonly number[]): Promise<number> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("orgAgent"), chain },
+      });
+      const r = await env.TenantDomain.getByName(o()).fetch(
+        "https://tenant.local" + on(core, A.member),
+        {
+          method: "PUT",
+          headers: {
+            Authorization: "Bearer " + seal,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ role: "member" }),
+        },
+      );
+      await r.text();
+      return r.status;
+    };
+    expect(await under([A.member])).toBe(403);
+    // Once that person maintains core, so may the agent.
+    await ok(o(), "PUT", on(core, A.member), as("person"), {
+      role: "maintainer",
+    });
+    expect(await under([A.member])).toBe(200);
+    // A grant without administration: write on every repository makes it no maintainer.
+    await deliver(o(), { kind: "account", id: A.orgAgent }, [
+      grantEvent(3, A.orgAgent, 1, {
+        ...ORG_AGENT_GRANT,
+        scopes: { contents: "write", metadata: "read" },
+      }),
+    ]);
+    const narrowed = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: principal("orgAgent", 1),
+    });
+    const r = await env.TenantDomain.getByName(o()).fetch(
+      "https://tenant.local" + on(core, A.member),
+      { method: "PUT", headers: { Authorization: "Bearer " + narrowed } },
+    );
+    expect(r.status).toBe(403);
+    await r.text();
+  });
+});
+
+describe("whom a run held for approval tells", () => {
+  beforeEach(buildWorld);
+
+  const approvers = (o: string, query: string): Promise<unknown> =>
+    ok(o, "GET", "/reach/approvers?" + query, repoSvc("authorize"));
+  /** A role here as an accepted invitation leaves it. */
+  const give = (
+    accountId: number,
+    role: Reach.Role,
+    paths: readonly string[] | null,
+  ) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          ReachSql.putAccess(state.storage.sql, REPOS.orgRepo, accountId, {
+            role,
+            refs: null,
+            paths,
+          });
+        });
+      },
+    );
+
+  it("a person's repository: its owner", async () => {
+    const repo = "repoId=" + String(REPOS.personRepo);
+    expect(await approvers(tenantName("person"), repo)).toEqual({
+      ids: [A.person],
+    });
+    expect(
+      await approvers(
+        tenantName("person"),
+        repo + "&except=" + String(A.person),
+      ),
+    ).toEqual({ ids: [] });
+  });
+
+  it("an organization's: its owners and the people with admin, directly or by a team, never the organization, an agent, a writer or an admin held to some paths", async () => {
+    const o = tenantName("org");
+    const repo = "repoId=" + String(REPOS.orgRepo);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person] });
+    await give(A.orgAgent, "admin", null);
+    await give(A.stranger, "write", null);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person] });
+    await give(A.stranger, "admin", ["docs/"]);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person] });
+    await give(A.stranger, "admin", null);
+    expect(await approvers(o, repo)).toEqual({ ids: [A.person, A.stranger] });
+    const core = await ok(o, "POST", "/reach/teams", as("person"), {
+      slug: "core",
+      name: "Core",
+    });
+    const teamId = String(Reflect.get(Object(core), "teamId"));
+    await ok(
+      o,
+      "PUT",
+      "/reach/teams/" + teamId + "/members/" + String(A.member),
+      as("person"),
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          state.storage.sql.exec(
+            "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, ?, 'admin')",
+            REPOS.orgRepo,
+            Number(teamId),
+          );
+        });
+      },
+    );
+    expect(await approvers(o, repo + "&except=" + String(A.stranger))).toEqual({
+      ids: [A.person, A.member],
+    });
+  });
+});
+
 describe("roles for an Inbox's settle", () => {
   beforeEach(buildWorld);
+
+  // The Inbox's lists name a repository only where this says its owner reads it, so a public one
+  // must count for someone with no role there.
+  it("counts a public repository as read by anyone, and a private one only by a role", async () => {
+    const read = (
+      tenant: "person" | "org",
+      repoId: number,
+      accounts: readonly number[],
+    ): Promise<unknown> =>
+      ok(tenantName(tenant), "POST", "/reach/roles", repoSvc("authorize"), {
+        repos: [repoId],
+        accounts,
+      });
+    const strangers = [A.stranger, A.orgAgent];
+    expect(await read("person", REPOS.personRepo, strangers)).toEqual({
+      roles: strangers.map((accountId) => ({
+        repoId: REPOS.personRepo,
+        accountId,
+        role: "read",
+      })),
+    });
+    expect(await read("org", REPOS.orgRepo, [A.stranger])).toEqual({
+      roles: [],
+    });
+  });
+
+  // What a page of notifications adds for each repository it names (inbox/readable-ops.ts).
+  it("reads few rows for each repository a list asks about", async () => {
+    const rows = async (accountId: number): Promise<number> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(tenantName("org")),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          const exec = context.sql.exec.bind(context.sql);
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          ReachOps.roles(context, [REPOS.orgRepo], [accountId]);
+          Reflect.deleteProperty(context.sql, "exec");
+          return cursors.reduce((n, c) => n + c.rowsRead, 0);
+        },
+      );
+    const read = {
+      owner: await rows(A.person),
+      member: await rows(A.member),
+      agent: await rows(A.orgAgent),
+    };
+    console.log("roles, rows a repository: " + JSON.stringify(read));
+    expect(Math.max(...Object.values(read))).toBeLessThanOrEqual(20);
+  });
 
   it("never answers a retired agent assignable or asked", async () => {
     const o = tenantName("org");
@@ -3876,17 +5081,136 @@ describe("roles for an Inbox's settle", () => {
     expect(await asked("people")).toEqual(roles([A.person]));
     // Nor is it among those offered, where it would take a place from one at work.
     expect(await listed()).toEqual({ ids: [A.person, A.member], more: false });
-    // Its role is still what it held, for history: only being named for work is refused.
+    // Its rows go with it: it holds nothing any more.
     expect(
       await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
         repos: [REPOS.orgRepo],
         accounts: [A.orgAgent],
       }),
-    ).toEqual(roles([A.orgAgent]));
+    ).toEqual(roles([]));
+  });
+
+  it("answers an agent's role as judged, when asked: no more than its person's, and none with no person in its chain", async () => {
+    const o = tenantName("org");
+    await ok(
+      o,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "admin", refs: null, paths: null },
+    );
+    const asked = async (chain: readonly number[], judged = true) => {
+      const { roles } = (await ok(
+        o,
+        "POST",
+        "/reach/roles",
+        repoSvc("authorize"),
+        {
+          repos: [REPOS.orgRepo],
+          accounts: [A.orgAgent],
+          chains: [{ accountId: A.orgAgent, chain }],
+          judged,
+        },
+      )) as Reach.RolesAnswer;
+      return roles.map((role) => role.role);
+    };
+    // Its own grant, unless judged; then the lowest over it and its chain.
+    expect(await asked([A.member], false)).toEqual(["admin"]);
+    expect(await asked([A.person])).toEqual(["admin"]);
+    expect(await asked([A.member])).toEqual(["read"]);
+    expect(await asked([A.stranger])).toEqual([]);
+    expect(await asked([])).toEqual([]);
+  });
+
+  it("puts an organization's agent on a repository's Agents page while everyone up its chain has a role there", async () => {
+    const o = tenantName("org");
+    await ok(
+      o,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent),
+      as("person"),
+      { role: "admin", refs: null, paths: null },
+    );
+    // Another of the organization's agents, with the same grant, made it.
+    const LEAD = 2 ** 40 + 3;
+    const sql = (q: string, ...args: (number | string | null)[]) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (_: TenantDomain, state: DurableObjectState) => {
+          seeded(state, () => {
+            state.storage.sql.exec(q, ...args);
+          });
+        },
+      );
+    const copy = async (table: string, key: string): Promise<void> => {
+      const cols = await runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (_: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ name: string }>(
+              "SELECT name FROM pragma_table_info(?)",
+              table,
+            )
+            .toArray()
+            .map((c) => c.name),
+      );
+      const picked = cols.map((c) =>
+        c === key ? "?" : c === "login" ? "login || '-lead'" : c,
+      );
+      await sql(
+        "INSERT INTO " +
+          table +
+          " (" +
+          cols.join(", ") +
+          ") SELECT " +
+          picked.join(", ") +
+          " FROM " +
+          table +
+          " WHERE " +
+          key +
+          " = ?",
+        LEAD,
+        A.orgAgent,
+      );
+    };
+    await copy("accounts", "account_id");
+    await copy("agent_grants", "account_id");
+    await sql(
+      "UPDATE accounts SET chain = ? WHERE account_id = ?",
+      JSON.stringify([A.person]),
+      LEAD,
+    );
+    const shown = async (root: number | null): Promise<unknown> => {
+      await sql(
+        "UPDATE accounts SET chain = ? WHERE account_id = ?",
+        root === null ? null : JSON.stringify([LEAD, root]),
+        A.orgAgent,
+      );
+      return Reflect.get(
+        Object(
+          await ok(
+            o,
+            "GET",
+            "/directory/repos/" +
+              String(REPOS.orgRepo) +
+              "/agents?ids=" +
+              String(A.orgAgent),
+            repoSvc("shown"),
+          ),
+        ),
+        "agents",
+      );
+    };
+    expect(await shown(A.person)).toEqual([A.orgAgent]);
+    expect(await shown(A.member)).toEqual([A.orgAgent]);
+    // Its person has no role there: it goes with them.
+    expect(await shown(A.stranger)).toEqual([]);
+    // Nothing known of its chain: its own role, as before.
+    expect(await shown(null)).toEqual([A.orgAgent]);
   });
 
   it("answers only the assignable pairs when asked: no organization, a reader from outside not, a writer so", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("org"),
       "PUT",
@@ -3936,7 +5260,7 @@ describe("roles for an Inbox's settle", () => {
         at(A.orgAgent, "admin"),
       ],
     });
-    // Asked a decision, a reader is enough; an organization never is.
+    // Of people alone, a reader is enough; an organization never is.
     expect(
       await ok(o, "POST", "/reach/roles", repoSvc("authorize"), {
         repos: [REPOS.orgRepo],
@@ -4014,7 +5338,7 @@ describe("roles for an Inbox's settle", () => {
   });
 
   it("answers each pair's role in one call, leaves out the rest, and refuses past its bound", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("org"),
       "PUT",
@@ -4127,6 +5451,7 @@ describe("an agent reading an org's people (#64)", () => {
     await grantOf(tenantName("person"), A.agent, { ...AGENT_GRANT, ...reads });
     expect((await answer(as("agent"))).members[0]).toBe(200);
     // The person leaves: another owner first, as an org keeps one.
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
     await ok(t(), "PUT", "/reach/members/" + String(A.member), as("person"), {
       role: "owner",
     });
@@ -4174,7 +5499,7 @@ describe("roles for api's reach read", () => {
   }
 
   it("bounds an agent viewer by its chain: a reader in it sees only its own role, as read", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("org"),
       "PUT",
@@ -4268,29 +5593,38 @@ describe.each(["api", "web"] as const)("a comment box's %s read", (iss) => {
     });
   });
 
-  it("knows an agent another agent made by the chain its Account gives", async () => {
-    const by = (chain: readonly number[]): Promise<unknown> =>
-      mentioned("person", REPOS.personRepo, A.agent + 900, "stranger", chain);
-    const made = [A.agent, A.person];
-    expect(await by(made)).toEqual({
-      reads: true,
-      works: false,
-      writes: false,
-    });
-    await ok(
-      tenantName("person"),
-      "PUT",
-      "/reach/access/" + String(REPOS.personRepo) + "/" + String(A.agent),
-      as("person"),
-      { role: "write", refs: null, paths: null },
-    );
-    // It works where its maker does; by its person alone, nowhere until it's let in.
-    expect(await by(made)).toEqual({ reads: true, works: true, writes: false });
-    expect(await by([A.person])).toEqual({
-      reads: true,
-      works: false,
-      writes: false,
-    });
+  it("says an agent another agent made works only where it was given a role itself, never by its maker's", async () => {
+    const made = A.agent + 900;
+    const now = (): Promise<unknown> =>
+      mentioned("person", REPOS.personRepo, made, "stranger", [
+        A.agent,
+        A.person,
+      ]);
+    const give = (id: number): Promise<unknown> =>
+      ok(
+        tenantName("person"),
+        "PUT",
+        "/reach/access/" + String(REPOS.personRepo) + "/" + String(id),
+        as("person"),
+        { role: "write", refs: null, paths: null },
+      );
+    await deliver(tenantName("person"), { kind: "account", id: made }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: made,
+        login: "mona/worker",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "worker",
+      },
+    ]);
+    expect(await now()).toEqual({ reads: true, works: false, writes: false });
+    await give(A.agent);
+    expect(await now()).toEqual({ reads: true, works: false, writes: false });
+    await give(made);
+    expect(await now()).toEqual({ reads: true, works: true, writes: false });
   });
 
   it("is a front's on a viewer's seal, never a principal's own", async () => {
@@ -4533,6 +5867,34 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
         })
       ).status,
     ).toBe(401);
+  });
+
+  it("keeps one line of retries for a home that's down, however many items come for it", async () => {
+    const down = 90_105;
+    await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no context");
+        const { sql } = state.storage;
+        // Only this home's deliveries, so each alarm has the calls for them.
+        sql.exec("DELETE FROM actor_queue");
+        for (let failed = 1; failed <= 3; failed++) {
+          ViewsOps.standingChanged(context, down, Date.now());
+          sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+          expect(
+            sql
+              .exec(
+                "SELECT json_extract(payload, '$.attempt') AS attempt FROM actor_queue " +
+                  "WHERE type = 'views/deliver' AND json_extract(payload, '$.home') = ?",
+                down,
+              )
+              .toArray(),
+          ).toEqual([{ attempt: failed }]);
+        }
+      },
+    );
   });
 
   it("unsources an outside collaborator at their home when the repository they held is purged", async () => {
@@ -5011,7 +6373,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
   });
 
   it("tells another owner's agent's home of its grants, read from the directory, and lists them as granted", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("person"),
       "PUT",
@@ -5171,6 +6533,11 @@ describe("acceptance's grants in bulk", () => {
   });
 });
 
+/** A grants page, as far as who gave each. */
+type Givers = {
+  grants: { accountId: number; giverRoot: number | null }[];
+};
+
 describe("a site administrator's grant restored from a backup", () => {
   beforeEach(buildWorld);
 
@@ -5196,6 +6563,52 @@ describe("a site administrator's grant restored from a backup", () => {
     ).toEqual({
       roles: [{ repoId: REPOS.orgRepo, accountId: A.stranger, role: "write" }],
     });
+  });
+
+  it("keeps who gave an agent's grant, and its export says so: else the agent counts as itself", async () => {
+    const t = tenantName("org");
+    const at =
+      "/reach/restore/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    await ok(t, "PUT", at, api, {
+      role: "write",
+      refs: null,
+      paths: null,
+      giverRoot: A.orgAgent,
+    });
+    const page = (await ok(
+      t,
+      "GET",
+      "/reach/repos/" + String(REPOS.orgRepo) + "/grants",
+      api,
+    )) as Givers;
+    expect(page.grants).toContainEqual(
+      expect.objectContaining({ accountId: A.orgAgent, giverRoot: A.orgAgent }),
+    );
+    // A person's, as a person gave it; and no giver that isn't an agent's id.
+    await ok(t, "PUT", path, api, { role: "read", refs: null, paths: null });
+    expect(
+      (
+        (await ok(
+          t,
+          "GET",
+          "/reach/repos/" + String(REPOS.orgRepo) + "/grants",
+          api,
+        )) as Givers
+      ).grants,
+    ).toContainEqual(
+      expect.objectContaining({ accountId: A.stranger, giverRoot: null }),
+    );
+    for (const giverRoot of [A.stranger, "x", -1])
+      expect(
+        (
+          await call(t, "PUT", at, api, {
+            role: "write",
+            refs: null,
+            paths: null,
+            giverRoot,
+          })
+        ).status,
+      ).toBe(400);
   });
 
   it("refuses a malformed grant, a repository not here, and any other caller", async () => {
@@ -5294,12 +6707,14 @@ describe("a repository's grants read for its export", () => {
       },
     );
     const all = await ok(t, "GET", grants, api);
-    const first = { accountId: A.stranger, ...limited };
+    // Both given by a person: no agent's tree gave either.
+    const first = { accountId: A.stranger, ...limited, giverRoot: null };
     const second = {
       accountId: A.orgAgent,
       role: "read",
       refs: null,
       paths: null,
+      giverRoot: null,
     };
     expect(all).toEqual({ grants: [first, second], next: null });
     expect(await ok(t, "GET", grants + "?limit=1", api)).toEqual({
@@ -5437,22 +6852,33 @@ describe("a site administrator's base role restored from a backup", () => {
 
   it("sets an organization's base role with no owner asked, and clears it", async () => {
     const t = tenantName("org");
-    await ok(t, "PUT", "/reach/restore/base", api, { base: "maintain" });
+    await ok(t, "PUT", "/reach/restore/base", api, {
+      base: "maintain",
+      why: "restored",
+    });
     expect(await role()).toMatchObject({ role: "maintain" });
-    await ok(t, "PUT", "/reach/restore/base", api, { base: null });
+    await ok(t, "PUT", "/reach/restore/base", api, {
+      base: null,
+      why: "organization-made",
+    });
     expect(await role()).not.toMatchObject({ role: "maintain" });
   });
 
   it("refuses a role that isn't one, a person's Tenant, and any other caller", async () => {
     const t = tenantName("org");
     expect(
-      (await call(t, "PUT", "/reach/restore/base", api, { base: "owner" }))
-        .status,
+      (
+        await call(t, "PUT", "/reach/restore/base", api, {
+          base: "owner",
+          why: "restored",
+        })
+      ).status,
     ).toBe(400);
     expect(
       (
         await call(tenantName("person"), "PUT", "/reach/restore/base", api, {
           base: "read",
+          why: "restored",
         })
       ).status,
     ).toBe(404);
@@ -5474,6 +6900,320 @@ describe("a site administrator's base role restored from a backup", () => {
         )
       ).status,
     ).toBe(401);
+  });
+});
+
+describe("an organization whose owners can't all act", () => {
+  beforeEach(async () => {
+    await buildWorld();
+    await applyDirectory(env.directory);
+    // The directory is the file's: what another test revoked or told is put back.
+    await env.directory.batch([
+      env.directory.prepare("UPDATE accounts SET revoked = 0"),
+      env.directory.prepare("DELETE FROM org_owners"),
+      env.directory.prepare("UPDATE org_owners_told SET at = NULL"),
+    ]);
+    await addAccount(env.directory, { id: A.person, login: "mona" });
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
+    await addAccount(env.directory, { id: A.stranger, login: "hubot" });
+    await env.directory
+      .prepare(
+        "INSERT OR IGNORE INTO accounts (id, login, login_lc, type, created_at) VALUES (?, 'acme', 'acme', 'Organization', 1)",
+      )
+      .bind(A.org)
+      .run();
+  });
+
+  const t = (): string => tenantName("org");
+  const admin: Caller = {
+    kind: "service",
+    iss: "api",
+    purpose: "admin",
+    for: "stranger",
+  };
+  const member = (id: number): string => "/reach/members/" + String(id);
+  const owner = (id: number): string => "/reach/owners/" + String(id);
+  const revoke = async (id: number): Promise<void> => {
+    await env.directory
+      .prepare("UPDATE accounts SET revoked = 1 WHERE id = ?")
+      .bind(id)
+      .run();
+  };
+  const bothOwn = async (): Promise<void> => {
+    await ok(t(), "PUT", member(A.member), as("person"), { role: "owner" });
+  };
+  const ownersTold = async (): Promise<readonly unknown[]> =>
+    (
+      await env.directory
+        .prepare(
+          "SELECT account_id FROM org_owners WHERE org_id = ? ORDER BY account_id",
+        )
+        .bind(A.org)
+        .all()
+    ).results.map((r) => r["account_id"]);
+
+  it("doesn't count a revoked owner: the last who can act is neither demoted, nor removed, nor leaves", async () => {
+    await bothOwn();
+    await revoke(A.member);
+    const demoted = await call(t(), "PUT", member(A.person), as("person"), {
+      role: "member",
+    });
+    expect([demoted.status, await demoted.json()]).toMatchObject([
+      409,
+      { type: "last-owner" },
+    ]);
+    expect(
+      (await call(t(), "DELETE", member(A.person), as("person"))).status,
+    ).toBe(409);
+    expect(
+      (
+        await call(t(), "PUT", member(A.person) + "/restore", admin, {
+          role: "member",
+        })
+      ).status,
+    ).toBe(409);
+    // The revoked one can still be taken out.
+    await ok(t(), "DELETE", member(A.member), as("person"));
+  });
+
+  it("lets only one of two owners who leave at once go", async () => {
+    await bothOwn();
+    const left = await Promise.all([
+      call(t(), "DELETE", member(A.person), as("person")),
+      call(t(), "DELETE", member(A.member), as("member")),
+    ]);
+    expect(left.map((r) => r.status).sort((a, b) => a - b)).toEqual([204, 409]);
+  });
+
+  it("refuses an owner who stops being one while their change is read for, though a third stays", async () => {
+    const three = async (): Promise<void> => {
+      for (const id of [A.person, A.member, A.stranger])
+        await ok(t(), "PUT", member(id) + "/restore", admin, { role: "owner" });
+    };
+    const statuses = (all: readonly { readonly status: number }[]) =>
+      all.map((r) => r.status).sort((x, y) => x - y);
+    await three();
+    // Out of the organization, the second is answered as anyone outside it is.
+    expect(
+      statuses(
+        await Promise.all([
+          call(t(), "DELETE", member(A.member), as("person")),
+          call(t(), "DELETE", member(A.person), as("member")),
+        ]),
+      ),
+    ).toEqual([204, 404]);
+    await three();
+    expect(
+      statuses(
+        await Promise.all([
+          call(t(), "PUT", member(A.member), as("person"), { role: "member" }),
+          call(t(), "PUT", member(A.person), as("member"), { role: "member" }),
+        ]),
+      ),
+    ).toEqual([200, 403]);
+  });
+
+  it("lets a site administrator name an owner where none can act, at once, and says so in the audit log", async () => {
+    await bothOwn();
+    await revoke(A.person);
+    const early = await call(t(), "PUT", owner(A.stranger), admin);
+    expect([early.status, await early.json()]).toMatchObject([
+      409,
+      { type: "has-owner" },
+    ]);
+    await revoke(A.member);
+    expect(await ok(t(), "PUT", owner(A.stranger), admin)).toEqual({
+      accountId: A.stranger,
+      role: "owner",
+      state: "active",
+    });
+    const log = (await ok(
+      t(),
+      "GET",
+      "/audit?why=no-owner",
+      as("stranger"),
+    )) as Audit.Page;
+    // One act: they own it, and the invitation the world had sent them goes with it.
+    expect(
+      log.entries.map((e) => [e.entry.what, e.entry.who, e.entry.after]),
+    ).toEqual([
+      ["member", { kind: "account", id: A.stranger }, { role: "owner" }],
+      ["invitation", { kind: "account", id: A.stranger }, null],
+    ]);
+    expect(new Set(log.entries.map((e) => e.entry.act)).size).toBe(1);
+    // It has an owner again, so the administrator is out.
+    expect((await call(t(), "PUT", owner(A.member), admin)).status).toBe(409);
+  });
+
+  it("names one owner when two administrators name someone at once", async () => {
+    await revoke(A.person);
+    const named = await Promise.all([
+      call(t(), "PUT", owner(A.member), admin),
+      call(t(), "PUT", owner(A.stranger), admin),
+    ]);
+    expect(named.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+  });
+
+  it("takes web's administrator as api's, on their own seal, for naming an owner and telling the directory, and nothing else", async () => {
+    const web: Caller = {
+      kind: "service",
+      iss: "web",
+      purpose: "admin",
+      for: null,
+      on: "stranger",
+    };
+    expect((await call(t(), "PUT", owner(A.stranger), web)).status).toBe(409);
+    await revoke(A.person);
+    for (const [method, path] of [
+      ["PUT", member(A.stranger) + "/restore"],
+      ["DELETE", member(A.member)],
+      ["GET", "/audit"],
+    ] as const)
+      expect(
+        (
+          await call(
+            t(),
+            method,
+            path,
+            web,
+            method === "PUT" ? { role: "member" } : null,
+          )
+        ).status,
+        path,
+      ).toBe(401);
+    await ok(t(), "POST", "/reach/owners/tell", web);
+    expect(await ownersTold()).toEqual([A.person]);
+    expect(await ok(t(), "PUT", owner(A.stranger), web)).toMatchObject({
+      accountId: A.stranger,
+      role: "owner",
+    });
+    // The log names them, and says they did it as an administrator.
+    const log = (await ok(
+      t(),
+      "GET",
+      "/audit?why=no-owner",
+      as("stranger"),
+    )) as Audit.Page;
+    // Naming them owner also took back their open invitation, in the same act.
+    expect(log.entries).toHaveLength(2);
+    expect(log.entries.every((e) => e.entry.admin)).toBe(true);
+  });
+
+  it("names nobody who couldn't act either, and takes no caller but an administrator's", async () => {
+    await revoke(A.person);
+    await revoke(A.member);
+    for (const id of [A.member, A.orgAgent, A.org, 987_654])
+      expect(
+        (await call(t(), "PUT", owner(id), admin)).status,
+        String(id),
+      ).toBe(422);
+    for (const caller of [
+      as("person"),
+      as("stranger"),
+      { ...admin, purpose: "acceptance" },
+      { ...admin, iss: "repo" as const },
+    ])
+      expect((await call(t(), "PUT", owner(A.stranger), caller)).status).toBe(
+        401,
+      );
+  });
+
+  it("tells the directory its owners as it wakes and whenever they change", async () => {
+    const drain = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++)
+        await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
+    };
+    await ok(t(), "POST", "/reach/members/which", auth("members"), {
+      ids: [1],
+    });
+    await drain();
+    expect(await ownersTold()).toEqual([A.person]);
+    await bothOwn();
+    await drain();
+    expect(await ownersTold()).toEqual(
+      [A.person, A.member].sort((a, b) => a - b),
+    );
+    await ok(t(), "DELETE", member(A.person), as("person"));
+    await ok(t(), "POST", "/reach/owners/tell", admin);
+    expect(await ownersTold()).toEqual([A.member]);
+  });
+
+  it("reads and writes no more rows for an organization with many owners", async () => {
+    type Rows = { read: number; written: number };
+    const stub = () => env.TenantDomain.getByName(t());
+    /** The rows every statement reads and writes during `run`. */
+    const rowsOf = async (run: () => Promise<unknown>): Promise<Rows> => {
+      const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+      await runInDurableObject(
+        stub(),
+        (_d: unknown, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const exec = sql.exec.bind(sql);
+          Object.defineProperty(sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+        },
+      );
+      await run();
+      return await runInDurableObject(
+        stub(),
+        (_d: unknown, state: DurableObjectState) => {
+          Reflect.deleteProperty(state.storage.sql, "exec");
+          return cursors.reduce<Rows>(
+            (n, c) => ({
+              read: n.read + c.rowsRead,
+              written: n.written + c.rowsWritten,
+            }),
+            { read: 0, written: 0 },
+          );
+        },
+      );
+    };
+    // 150 owners whose accounts the directory doesn't know, so none can act, and the two it does, revoked.
+    await bothOwn();
+    await runInDurableObject(
+      stub(),
+      (_d: unknown, state: DurableObjectState) => {
+        seeded(state, () => {
+          for (let i = 1; i <= 150; i++)
+            state.storage.sql.exec(
+              "INSERT INTO members (account_id, role) VALUES (?, 'owner')",
+              9000 + i,
+            );
+        });
+      },
+    );
+    await revoke(A.person);
+    await revoke(A.member);
+    const named = await rowsOf(() => ok(t(), "PUT", owner(A.stranger), admin));
+    // The message alone, as the drain runs it: the alarm would run the views' deliveries too.
+    const queued = await rowsOf(() =>
+      runInDurableObject(stub(), async (d: TenantDomain) => {
+        const context = d.initContext();
+        if (context === undefined) throw new Error("not constructed");
+        await OwnersOps.tellQueued(context, Date.now());
+      }),
+    );
+    const told = await rowsOf(() =>
+      ok(t(), "POST", "/reach/owners/tell", admin),
+    );
+    expect((await ownersTold()).length).toBe(100);
+    // Measured with the request's own rows and the alarm's: within each route's and the message's `rows`.
+    // Measured at 246 read and 29 written to name one, 111 and 2 for the message, 112 and 1 to be told
+    // now (tenant-routes' and reach-actor's `rows`): the owners are read 100 at most, whatever there are.
+    expect(named.read).toBeLessThanOrEqual(250);
+    expect(named.written).toBeLessThanOrEqual(30);
+    expect(queued.read).toBeLessThanOrEqual(115);
+    expect(queued.written).toBeLessThanOrEqual(2);
+    expect(told.read).toBeLessThanOrEqual(115);
+    expect(told.written).toBeLessThanOrEqual(2);
   });
 });
 
@@ -5573,15 +7313,19 @@ describe("a site administrator's org people and teams (S(api, admin), backup.ts'
     })) as { readonly teams: readonly { readonly teamId: number }[] };
     const teamId = teams[0]?.teamId ?? 0;
     const members = "/reach/teams/" + String(teamId) + "/members";
+    // A restore gives a maintainer back as one.
     expect(
-      (await call(t(), "PUT", members + "/" + String(A.member), api)).status,
-    ).toBe(204);
+      await ok(t(), "PUT", members + "/" + String(A.member), api, {
+        role: "maintainer",
+      }),
+    ).toEqual({ role: "maintainer" });
     // Someone not the org's member isn't a team's.
     expect(
       (await call(t(), "PUT", members + "/" + String(A.stranger), api)).status,
     ).toBe(422);
     expect(await ok(t(), "GET", members, api)).toEqual({
       accountIds: [A.member],
+      members: [{ accountId: A.member, role: "maintainer" }],
       next: null,
     });
     expect(await ok(t(), "GET", "/reach/teams", api)).toMatchObject({
@@ -5593,7 +7337,7 @@ describe("a site administrator's org people and teams (S(api, admin), backup.ts'
     );
   });
 
-  it("grants a team a role on the org's repository (B-13), and refuses a member", async () => {
+  it("grants a team a role on the org's repository, and refuses a member", async () => {
     const { teamId } = (await ok(t(), "POST", "/reach/teams", api, {
       slug: "core",
       name: "Core",
@@ -5946,6 +7690,7 @@ describe("the feed and reviews, as a reader sees them", () => {
   ): Ingest.StreamEvent => ({
     type: "review/upsert",
     added: { mentioned: [], commenter: null },
+    text: "",
     seq,
     at: T0 + seq,
     entry: {
@@ -6047,13 +7792,44 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
   });
 
+  it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
+    const t = await fill();
+    const people = (seq: number, number: number): Ingest.StreamEvent => ({
+      type: "review/people",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      number,
+      mentioned: [A.stranger],
+      commenters: [A.member, A.person],
+    });
+    await deliver(t, orgStream, [people(8, 2), people(9, 77)]);
+    const numbers = async (query: string): Promise<number[]> =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + query, as("person")),
+      ).reviews.map((r) => r.number);
+    expect(await numbers("&mentionedId=" + String(A.stranger))).toEqual([2]);
+    expect(await numbers("&commenterId=" + String(A.person))).toEqual([2]);
+    expect(await numbers("&commenterId=" + String(A.member))).toEqual([2]);
+    expect(
+      await runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT 1 FROM review_people WHERE number = 77")
+            .toArray().length,
+      ),
+    ).toBe(0);
+  });
+
   it("keeps what an agent says it's on, for those who answer for it", async () => {
     const home = tenantName("person");
     const say = (who: Account, body: unknown): Promise<Response> =>
       call(home, "POST", "/statuses", as(who), body);
     const issue = { repoId: REPOS.personRepo, repo: "mona/kiosk", number: 12 };
     const first = await say("agent", {
-      text: "  Moving the   carriers\n first ",
+      // Its list is kept; space nobody sees isn't.
+      text: "  Moving the carriers:  \r\n\r\n\r\n\r\n- first\r\n  - then `a  b`\n ",
       issue,
     });
     expect(first.status).toBe(201);
@@ -6061,7 +7837,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(said).toMatchObject({
       agentId: A.agent,
       session: null,
-      text: "Moving the carriers first",
+      text: "Moving the carriers:\n\n- first\n  - then `a  b`",
       issue,
     });
     // The words are enough.
@@ -6083,7 +7859,10 @@ describe("the feed and reviews, as a reader sees them", () => {
       };
     };
     const both = {
-      texts: ["Writing the guide", "Moving the carriers first"],
+      texts: [
+        "Writing the guide",
+        "Moving the carriers:\n\n- first\n  - then `a  b`",
+      ],
       next: null,
     };
     const ofAgent = "?accountId=" + String(A.agent);
@@ -6097,7 +7876,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     expect(
       await texts("person", ofAgent + "&limit=1&before=" + String(id + 1)),
-    ).toEqual({ texts: ["Moving the carriers first"], next: null });
+    ).toEqual({
+      texts: ["Moving the carriers:\n\n- first\n  - then `a  b`"],
+      next: null,
+    });
     expect(
       await ok(home, "GET", "/statuses/" + String(id), as("person")),
     ).toEqual(said);
@@ -6119,6 +7901,540 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
+  it("gives a backup every status whole, and takes them back under their numbers, by name", async () => {
+    const scout = AGENT_IDS + 7 * BLOCK_SIZE + 3;
+    const home = tenantName("person");
+    await addRepo(env.directory, {
+      ownerId: A.person,
+      owner: "mona",
+      repoId: REPOS.personRepo,
+      name: "kiosk",
+    });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, ?, 'pump-scout', 'pump-scout', 1)",
+      )
+      .bind(scout, A.person)
+      .run();
+    await ownedBy(scout, A.person);
+    // Another owner's agent, which a backup's login can come to name after a rename.
+    const other = AGENT_IDS + 98 * BLOCK_SIZE + 1;
+    await env.directory.batch([
+      env.directory.prepare(
+        "INSERT OR IGNORE INTO accounts (id, login, login_lc, type, created_at) VALUES (9777, 'pump-org', 'pump-org', 'Organization', 1)",
+      ),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, 9777, 'pump-other', 'pump-other', 1)",
+        )
+        .bind(other),
+    ]);
+    await ownedBy(other, 9777);
+    await deliver(home, { kind: "account", id: scout }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: scout,
+        login: "mona/pump-scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "pump-scout",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 0,
+        accountId: scout,
+        chain: [A.person],
+      },
+    ]);
+    const kiosk = { repoId: 9, name: "mona/kiosk" };
+    const gone = { repoId: 12, name: null };
+    const plain = {
+      by: "mona/pump-scout",
+      creator: "mona",
+      session: null,
+      issue: null,
+      copies: [],
+      removed: null,
+      emoji: null,
+      expiresAt: null,
+      limited: false,
+      clearedAt: null,
+      scope: null,
+    };
+    const statuses = [
+      {
+        ...plain,
+        id: 3,
+        at: 30,
+        session: "s1",
+        text: "On the kiosk",
+        issue: { repository: kiosk, repo: "mona/old", number: 4, path: null },
+        copies: [gone],
+      },
+      {
+        ...plain,
+        id: 4,
+        at: 40,
+        text: "",
+        issue: { repository: gone, repo: "x/y", number: null, path: "a.md" },
+        copies: [kiosk],
+        removed: { by: "mona", at: 41 },
+      },
+      { ...plain, id: 8, at: 80, by: "acme/nobody", text: "Not here" },
+      {
+        ...plain,
+        id: 9,
+        at: 90,
+        by: "mona",
+        creator: null,
+        text: "Away",
+        emoji: ":palm_tree:",
+        expiresAt: 900,
+        limited: true,
+        clearedAt: 95,
+        scope: { kind: "org", org: "nowhere" },
+      },
+      // Not this owner's agent: the ghost's, and nobody's to make.
+      {
+        ...plain,
+        id: 10,
+        at: 100,
+        by: "pump-org/pump-other",
+        text: "Elsewhere",
+      },
+      { ...plain, id: 12, at: 120, text: "Testing the pump" },
+    ];
+    const put = (list: unknown) =>
+      call(home, "POST", "/statuses/backup", ADMIN, { statuses: list });
+    const restored = async (list: unknown): Promise<unknown> => {
+      const res = await put(list);
+      return [res.status, await res.json()];
+    };
+    expect(await restored(statuses.slice(0, 2))).toEqual([
+      200,
+      { restored: 2 },
+    ]);
+    // A page whose answer was lost, sent again with what follows: nothing twice.
+    expect(await restored(statuses)).toEqual([200, { restored: 4 }]);
+    expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
+
+    const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
+    const elsewhere = { repoId: 2 ** 40 + 12, name: null };
+    expect(await ok(home, "GET", "/statuses/backup?after=0", ADMIN)).toEqual({
+      statuses: [
+        {
+          ...statuses[0],
+          issue: { ...statuses[0]?.issue, repository: here },
+          copies: [],
+        },
+        {
+          ...statuses[1],
+          issue: { ...statuses[1]?.issue, repository: elsewhere },
+          copies: [here],
+        },
+        { ...statuses[2], by: null, creator: null },
+        { ...statuses[3], scope: { kind: "org", org: null } },
+        { ...statuses[4], by: null, creator: null },
+        statuses[5],
+      ],
+      next: null,
+    });
+    expect(
+      await ok(home, "GET", "/statuses/backup?after=9", ADMIN),
+    ).toMatchObject({ statuses: [{ id: 10 }, { id: 12 }], next: null });
+
+    // Its owner's lists show where it stands now, and what's said next comes after.
+    expect(
+      JSON.stringify(
+        field(
+          await ok(home, "GET", "/agents/listing?sort=status", as("person")),
+          "agents",
+        ),
+      ),
+    ).toContain('"status":{"id":12,"text":"Testing the pump"');
+    expect(
+      await ok(home, "POST", "/statuses", as("agent"), {
+        text: "Here first",
+        issue: null,
+      }),
+    ).toMatchObject({ id: 13 });
+
+    // An owner with newer statuses of its own keeps them: the page is refused whole.
+    const late = await put([{ ...plain, id: 5, at: 50, text: "Late" }]);
+    expect(late.status).toBe(409);
+    await late.text();
+    // What a copy that came back with a restore names is found by who said it and when.
+    const removal = "?repoId=" + String(REPOS.personRepo) + "&by=102&at=99";
+    await ok(
+      home,
+      "DELETE",
+      "/statuses/" +
+        String(2 ** 40 + 1) +
+        removal +
+        "&agentId=" +
+        String(scout) +
+        "&saidAt=30",
+      repoSvc("status"),
+    );
+    expect(await ok(home, "GET", "/statuses/3", as("person"))).toMatchObject({
+      text: "",
+      removed: { by: 102, at: 99 },
+    });
+    for (const who of [as("person"), repoSvc("status")]) {
+      const refused = await call(home, "GET", "/statuses/backup", who);
+      expect(refused.status).toBe(401);
+      await refused.text();
+    }
+    // What an agent said at one moment is one seek, however much it said since.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        const plan = state.storage.sql
+          .exec<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+            scout,
+            30,
+          )
+          .toArray()
+          .map((r) => r.detail)
+          .join("; ");
+        expect(plan).toContain("status_said_at");
+        expect(plan).not.toContain("TEMP B-TREE");
+      },
+    );
+    const odd = await put([{ ...plain, id: 20, at: 1 }]);
+    expect(odd.status).toBe(422);
+    await odd.text();
+  });
+
+  it("tells a front an agent's newest status for whoever reads its statuses, and anyone else only where to ask", async () => {
+    const home = tenantName("person");
+    const say = async (body: unknown): Promise<number> =>
+      Number(
+        field(await ok(home, "POST", "/statuses", as("agent"), body), "id"),
+      );
+    const R = [91_001, 91_002, 91_003, 91_004, 91_005, 91_006] as const;
+    const at = (repoId: number) => ({
+      repoId,
+      repo: "mona/r" + String(repoId),
+      number: 1,
+    });
+    await say({ text: "First", issue: at(R[0]), copies: [R[1]] });
+    await say({ text: "Second", issue: null });
+    const third = await say({
+      text: "Third",
+      issue: at(R[2]),
+      copies: [R[0], R[3]],
+    });
+    const fourth = await say({
+      text: "Fourth",
+      issue: at(R[4]),
+      copies: [R[5]],
+    });
+    const newest = (on: Account | null): Promise<unknown> =>
+      ok(home, "GET", "/statuses/newest?accountId=" + String(A.agent), {
+        kind: "service",
+        iss: "web",
+        purpose: "newest-status",
+        for: null,
+        ...(on === null ? {} : { on }),
+      });
+    // Whoever reads its statuses is answered here: the newest.
+    for (const who of ["person", "agent"] as const)
+      expect(await newest(who), who).toMatchObject({
+        reads: true,
+        status: { id: fourth, text: "Fourth" },
+      });
+    // Anyone else, signed in or not, is told only where to ask, newest first, each repository once
+    // with the newest status that named it, four at most: never words.
+    for (const who of ["stranger", null] as const)
+      expect(await newest(who), String(who)).toEqual({
+        reads: false,
+        named: [
+          { repoId: R[4], statusId: fourth, user: PLAIN },
+          { repoId: R[5], statusId: fourth, user: PLAIN },
+          { repoId: R[2], statusId: third, user: PLAIN },
+          { repoId: R[0], statusId: third, user: PLAIN },
+        ],
+        open: null,
+      });
+    // Only a front asks, and only for this.
+    for (const caller of [
+      as("person"),
+      { ...repoSvc("newest-status"), on: "person" as const },
+      {
+        kind: "service" as const,
+        iss: "web" as const,
+        purpose: "status",
+        for: null,
+        on: "person" as const,
+      },
+    ]) {
+      const refused = await call(
+        home,
+        "GET",
+        "/statuses/newest?accountId=" + String(A.agent),
+        caller,
+      );
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      await refused.text();
+    }
+  });
+
+  it("tells web the public repositories an agent last acted in, whatever it does in private or takes back", async () => {
+    const home = tenantName("person");
+    const [OWN, OWN_PRIVATE, THERE, THERE_PRIVATE, UNKNOWN] = [
+      92_001, 92_002, 92_003, 92_004, 92_005,
+    ] as const;
+    const busy = [92_011, 92_012, 92_013, 92_014, 92_015] as const;
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        for (const [repoId, visibility] of [
+          [OWN, "public"],
+          [OWN_PRIVATE, "private"],
+        ] as const)
+          sql.exec(
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+            repoId,
+            "r" + String(repoId),
+            A.person,
+            visibility,
+          );
+        for (const [repoId, open] of [
+          [THERE, 1],
+          ...[THERE_PRIVATE, ...busy].map((id) => [id, 0] as const),
+        ] as const)
+          sql.exec(
+            "INSERT INTO received_grants (account_id, repo_id, tenant_id, role, public) VALUES (?, ?, ?, 'write', ?)",
+            A.agent,
+            repoId,
+            A.org,
+            open,
+          );
+        // Its own twice, the older act last told; elsewhere between; then only private ones, and one its
+        // home knows nothing of.
+        for (const [i, repoId] of [
+          OWN,
+          THERE,
+          OWN,
+          OWN_PRIVATE,
+          THERE_PRIVATE,
+          UNKNOWN,
+          ...busy,
+        ].entries())
+          ViewsSql.putActed(sql, A.agent, A.org, {
+            seq: i + 1,
+            at: 100 + i,
+            repoId,
+            actorId: A.agent,
+            kind: "refs.pushed",
+            payload: {},
+            subject: null,
+            title: null,
+          });
+      },
+    );
+    const path = "/views/public?accountId=" + String(A.agent);
+    const web = {
+      kind: "service" as const,
+      iss: "web" as const,
+      purpose: "public-work",
+      for: null,
+    };
+    expect(await ok(home, "GET", path, web)).toEqual({ repoIds: [OWN, THERE] });
+    // It says something somewhere private, and takes it back: the same answer.
+    const said = Number(
+      field(
+        await ok(home, "POST", "/statuses", as("agent"), {
+          text: "Elsewhere",
+          issue: { repoId: busy[0], repo: "mona/busy", number: 1 },
+        }),
+        "id",
+      ),
+    );
+    await ok(home, "DELETE", "/statuses/" + String(said), as("agent"));
+    expect(await ok(home, "GET", path, web)).toEqual({ repoIds: [OWN, THERE] });
+    // Nobody else asks: the ids are for web to ask each as nobody.
+    for (const caller of [
+      as("person"),
+      as("stranger"),
+      { ...web, purpose: "newest-status" },
+      { ...web, iss: "api" as const },
+    ]) {
+      const refused = await call(home, "GET", path, caller);
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      await refused.text();
+    }
+  });
+
+  it("keeps GitHub's user status: said by a person or an agent, expiring, cleared, and read by its scope", async () => {
+    const home = tenantName("person");
+    const org = tenantName("org");
+    const newest = (
+      at: string,
+      of: Account,
+      on: Account | null,
+    ): Promise<unknown> =>
+      ok(at, "GET", "/statuses/newest?accountId=" + String(A[of]), {
+        kind: "service",
+        iss: "api",
+        purpose: "newest-status",
+        for: null,
+        ...(on === null ? {} : { on }),
+      });
+    const change = (at: string, who: Account, body: object): Promise<unknown> =>
+      ok(at, "PUT", "/user-status", as(who), { issue: null, ...body });
+    const nothing = { reads: false, named: [], open: null };
+
+    // A person's is anyone's to read, as on GitHub, and theirs alone to set.
+    expect(
+      await change(home, "person", { text: " Reviewing ", emoji: ":eyes:" }),
+    ).toMatchObject({
+      agentId: A.person,
+      text: "Reviewing",
+      user: { emoji: ":eyes:", limited: false, scope: { kind: "public" } },
+    });
+    expect(await newest(home, "person", "person")).toMatchObject({
+      reads: true,
+      status: { text: "Reviewing" },
+    });
+    for (const who of ["stranger", null] as const)
+      expect(await newest(home, "person", who), String(who)).toMatchObject({
+        reads: false,
+        named: [],
+        open: { text: "Reviewing" },
+      });
+    // It isn't among what the person's agents said.
+    expect(await ok(home, "GET", "/statuses", as("person"))).toEqual({
+      statuses: [],
+      next: null,
+    });
+    // For another owner's organization, that one says who it's for.
+    await change(home, "person", { text: "For octo", orgId: A.org });
+    for (const who of ["member", "orgAgent"] as const)
+      expect(await newest(home, "person", who), who).toMatchObject({
+        reads: false,
+        open: { text: "For octo" },
+      });
+    // Anyone else has the newest they may see, and never its words.
+    for (const who of ["stranger", null] as const)
+      expect(await newest(home, "person", who), String(who)).toMatchObject({
+        reads: false,
+        open: { text: "Reviewing" },
+      });
+    // One that doesn't answer lets nobody read it.
+    await change(home, "person", { text: "For nobody", orgId: 999_999 });
+    expect(await newest(home, "person", "member")).toMatchObject({
+      open: { text: "Reviewing" },
+    });
+    const inside = (who: Account | null): Promise<unknown> =>
+      ok(org, "GET", "/statuses/inside", {
+        kind: "service",
+        iss: "repo",
+        purpose: "newest-status",
+        for: null,
+        ...(who === null ? {} : { on: who }),
+      });
+    for (const [who, is] of [
+      ["member", true],
+      ["orgAgent", true],
+      ["stranger", false],
+      [null, false],
+    ] as const)
+      expect(await inside(who), String(who)).toEqual({ inside: is });
+
+    // An agent's has the readers its status tool's have: here, not a member of its organization.
+    await change(org, "orgAgent", { text: "Moving the carriers" });
+    expect(await newest(org, "orgAgent", "orgAgent")).toMatchObject({
+      status: { text: "Moving the carriers", user: { scope: null } },
+    });
+    for (const who of ["member", "stranger", null] as const)
+      expect(await newest(org, "orgAgent", who), String(who)).toEqual(nothing);
+    // Said for its organization, its people read it, and nobody outside.
+    await change(org, "orgAgent", { text: "Ours", orgId: A.org });
+    expect(await newest(org, "orgAgent", "member")).toMatchObject({
+      open: { text: "Ours" },
+    });
+    expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    // With a scope, whatever issue it names, no repository is given or asked for it.
+    const about = { repoId: 91_001, repo: "mona/r", number: 1 };
+    const names = { issue: about, copies: [91_002] };
+    await change(org, "orgAgent", {
+      text: "Ours, on mona/r#1",
+      orgId: A.org,
+      ...names,
+    });
+    expect(await newest(org, "orgAgent", "member")).toMatchObject({
+      named: [],
+      open: { text: "Ours, on mona/r#1", issue: { number: 1 } },
+    });
+    for (const who of ["stranger", null] as const)
+      expect(await newest(org, "orgAgent", who), String(who)).toEqual(nothing);
+    await change(home, "person", { text: "Reviewing mona/r#1", ...names });
+    expect(await newest(home, "person", null)).toMatchObject({
+      named: [],
+      open: { text: "Reviewing mona/r#1" },
+    });
+
+    // An emoji alone is its words, and an expired one is nobody's status.
+    expect(
+      await change(org, "orgAgent", {
+        text: "",
+        emoji: ":coffee:",
+        limited: true,
+      }),
+    ).toMatchObject({ text: ":coffee:", user: { limited: true } });
+    await change(org, "orgAgent", { text: "At lunch", expiresAt: 1 });
+    expect(await newest(org, "orgAgent", "orgAgent")).toEqual({
+      reads: true,
+      status: null,
+    });
+    // Cleared: no status, for anyone, until the next one. What was said stays in its history.
+    await change(org, "orgAgent", { text: "On mona/r#1", issue: about });
+    expect(await newest(org, "orgAgent", "stranger")).toMatchObject({
+      named: [{ repoId: 91_001 }],
+    });
+    const cleared = await call(org, "DELETE", "/user-status", as("orgAgent"));
+    expect(cleared.status).toBe(204);
+    expect(await newest(org, "orgAgent", "orgAgent")).toEqual({
+      reads: true,
+      status: null,
+    });
+    expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    expect(
+      await ok(
+        org,
+        "GET",
+        "/statuses?limit=1&accountId=" + String(A.orgAgent),
+        as("orgAgent"),
+      ),
+    ).toMatchObject({ statuses: [{ text: "On mona/r#1" }] });
+    await change(org, "orgAgent", { text: "Back" });
+    expect(await newest(org, "orgAgent", "stranger")).toEqual(nothing);
+    expect(await newest(org, "orgAgent", "orgAgent")).toMatchObject({
+      status: { text: "Back" },
+    });
+
+    for (const [at, who, body, status] of [
+      [org, "person", { text: "x", issue: null }, 404],
+      [home, "person", { text: " ", issue: null }, 422],
+      [home, "person", { text: "x", issue: null, orgId: "octo" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "Merging" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: ":a: :b:" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "🚚🚚" }, 422],
+      [home, "person", { text: "x", issue: null, emoji: "👩🏽‍💻" }, 200],
+    ] as const) {
+      const r = await call(at, "PUT", "/user-status", as(who), body);
+      expect(r.status, JSON.stringify(body)).toBe(status);
+      await r.text();
+    }
+  });
+
   it("refuses a status that isn't an agent's at its home, or is past its limits", async () => {
     const home = tenantName("person");
     const plain = { text: "On it", issue: null };
@@ -6132,6 +8448,18 @@ describe("the feed and reviews, as a reader sees them", () => {
         home,
         "agent",
         { ...plain, issue: { repoId: 1, repo: "kiosk", number: 2 } },
+        422,
+      ],
+      // A copy for more than 4 other repositories, or for any without an issue.
+      [home, "agent", { ...plain, copies: [1] }, 422],
+      [
+        home,
+        "agent",
+        {
+          ...plain,
+          issue: { repoId: 9, repo: "x/y", number: 2 },
+          copies: [1, 2, 3, 4, 5],
+        },
         422,
       ],
     ] as const) {
@@ -6185,6 +8513,23 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(narrowed.status).toBe(403);
     await narrowed.text();
+    // A person's user status takes their full credential, to set or to clear; an agent's, any of its own.
+    for (const [who, status] of [
+      ["person", 403],
+      ["agent", 200],
+    ] as const) {
+      const seal = await sealed({
+        ...principal(who),
+        token: { ...token, repos: "all" },
+      });
+      const body = { text: "On it", issue: null };
+      const set = await send(seal, "PUT", "/user-status", body);
+      expect(set.status, who).toBe(status);
+      await set.text();
+      const cleared = await send(seal, "DELETE", "/user-status");
+      expect(cleared.status, who).toBe(status === 200 ? 204 : status);
+      await cleared.text();
+    }
     // An agent's narrowed token too, even for its own; its token for every repository reads them.
     for (const [repos, status] of [
       [[REPOS.personRepo], 403],
@@ -6259,114 +8604,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await read(mine)).toMatchObject(gone(A.stranger));
   });
 
-  it("folds what a status was assuming into its words, once, and drops the list", async () => {
-    await runInDurableObject(
-      env.TenantDomain.getByName("status-assuming-in-words"),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const [last, ...before] = [...StatusSql.migrations].reverse();
-        if (last === undefined || last.version !== 6)
-          throw new Error("status's newest migration isn't its 0006");
-        applyAspectMigrations(state.storage, before.reverse());
-        const put = (
-          text: string,
-          assuming: string,
-          removedAt: number | null,
-        ) =>
-          sql.exec(
-            "INSERT INTO status (at, agent_id, text, assuming, removed_by, removed_at) VALUES (1, 7, ?, ?, ?, ?)",
-            text,
-            assuming,
-            removedAt === null ? null : 7,
-            removedAt,
-          );
-        put(
-          "Moving the carriers",
-          '["One server runs it", "It is fine."]',
-          null,
-        );
-        // A removed one's words stay gone, whatever its list held.
-        put("", '["Gone"]', 5);
-        put("Writing the guide", "[]", null);
-        applyAspectMigrations(state.storage, StatusSql.migrations);
-        expect(
-          sql
-            .exec<{ text: string }>("SELECT text FROM status ORDER BY seq")
-            .toArray()
-            .map((r) => r.text),
-        ).toEqual([
-          "Moving the carriers. One server runs it. It is fine.",
-          "",
-          "Writing the guide",
-        ]);
-        expect(
-          sql
-            .exec<{ name: string }>(
-              "SELECT name FROM pragma_table_info('status')",
-            )
-            .toArray()
-            .map((r) => r.name),
-        ).not.toContain("assuming");
-      },
-    );
-  });
-
-  it("folds them into a repository's copy of the status the same way", async () => {
-    await runInDurableObject(
-      env.TenantDomain.getByName("said-assuming-in-words"),
-      (_instance: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        applyAspectMigrations(
-          state.storage,
-          SaidSql.migrations.filter((m) => m.version < 5),
-        );
-        for (const [id, text, assuming, removedAt] of [
-          [
-            1,
-            "Moving the carriers.",
-            '["One server runs it", "It is fine."]',
-            null,
-          ],
-          [2, "", '["Gone"]', 5],
-          [3, "Writing the guide", "[]", null],
-        ] as const)
-          sql.exec(
-            "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, assuming, removed_by, removed_at) VALUES (1, ?, 7, 1, ?, 7, ?, ?, ?)",
-            id,
-            text,
-            assuming,
-            removedAt === null ? null : 7,
-            removedAt,
-          );
-        applyAspectMigrations(state.storage, SaidSql.migrations);
-        expect(
-          sql
-            .exec<{ text: string }>("SELECT text FROM said ORDER BY seq")
-            .toArray()
-            .map((r) => r.text),
-        ).toEqual([
-          "Moving the carriers. One server runs it. It is fine.",
-          "",
-          "Writing the guide",
-        ]);
-      },
-    );
-  });
-
-  it("holds the longest status an older caller could send, with all it was assuming in its words", () => {
-    const repo = "o".repeat(39) + "/" + "r".repeat(100);
-    const words = Status.wordsOf("t".repeat(500), {
-      issue: repo + ":" + "p".repeat(497) + ".md",
-      assuming: Array.from({ length: 5 }, () => "b".repeat(300)),
-    });
-    expect(words.length).toBeLessThanOrEqual(Status.MAX_TEXT);
-    // Named already, it isn't named twice; a status that says nothing stays refused.
-    expect(Status.wordsOf("On mona/kiosk#7.", { issue: "mona/kiosk#7" })).toBe(
-      "On mona/kiosk#7.",
-    );
-    expect(Status.wordsOf(" ", { issue: "mona/kiosk#7" })).toBe("");
-  });
-
   it("tells an agent what those around it said: its maker, those beside it, and the ones it made", async () => {
     const home = tenantName("person");
     const id = (n: number): number => 2 ** 40 + 600 + n;
@@ -6398,6 +8635,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           const { sql } = state.storage;
           const s = StatusSql.insert(sql, {
             text,
+            copies: [],
             issue: { repoId: 9001, repo: "elsewhere/secret", number: 1 },
             at: 5,
             agentId,
@@ -6540,6 +8778,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       (_instance: TenantDomain, state: DurableObjectState) => {
         const s = StatusSql.insert(state.storage.sql, {
           text: "Moving the carriers",
+          copies: [],
           issue: null,
           at: now - 10 * 60_000,
           agentId: A.agent,
@@ -6649,6 +8888,293 @@ describe("the feed and reviews, as a reader sees them", () => {
     await bare.text();
   });
 
+  it("says what an agent is waiting on, from its pull requests, mentions and messages, until each is answered", async () => {
+    const home = tenantName("person");
+    const agent: Caller = {
+      kind: "service",
+      iss: "mcp",
+      purpose: "status",
+      for: null,
+      on: "agent",
+    };
+    const now = Date.now();
+    const repoId = REPOS.personRepo;
+    const hours = (n: number): number => now - n * 3600_000;
+    let seq = 1;
+    const tell = (...events: object[]) =>
+      deliver(
+        home,
+        { kind: "repo", id: repoId },
+        events.map((e) => ({ ...e, seq: ++seq }) as Ingest.StreamEvent),
+      );
+    const answer = async (): Promise<Waiting.Waiting> =>
+      (await ok(home, "GET", "/waiting", agent)) as Waiting.Waiting;
+    /** Each kind, and whether only people move it; `answer` says the rest. */
+    const waits = async (): Promise<unknown> =>
+      (await answer()).waiting.map(({ on, person }) => ({ on, person }));
+    const wrote = (
+      actor: Account,
+      number: number,
+      mentions: readonly number[],
+      at: number,
+    ) => ({
+      type: "feed/event",
+      at,
+      repoId,
+      actorId: A[actor],
+      actorHome: actor === "agent" ? A.person : null,
+      kind: "issues.comment_created",
+      payload: { issue: number, isPull: false },
+      involved: mentions,
+      subject: { kind: "issue-comment", id: String(seq) },
+      title: null,
+    });
+    let updated = hours(2);
+    const pull = (number: number, has: object, more: object = {}) => ({
+      type: "review/upsert",
+      added: { mentioned: [], commenter: null },
+      text: "",
+      at: updated,
+      entry: {
+        repoId,
+        number,
+        kind: "pull",
+        state: "open",
+        title: "Carriers",
+        authorId: A.agent,
+        involved: [],
+        assignees: [],
+        requested: [],
+        labelIds: [],
+        parent: null,
+        typeId: null,
+        createdAt: 0,
+        closedAt: null,
+        mergedAt: null,
+        queue: null,
+        updatedAt: ++updated,
+        comments: 0,
+        pull: {
+          baseRef: "main",
+          draft: false,
+          reviewState: "none",
+          mergeable: "clean",
+          waitingOn: { kind: "author", accounts: [A.agent] },
+          additions: 1,
+          deletions: 0,
+          changedFiles: 1,
+          revision: 1,
+          verdicts: [],
+          failingRequired: [],
+          failingUrls: [],
+          checks: "passing",
+          ...has,
+        },
+        ...more,
+      },
+    });
+    expect(await waits()).toEqual([]);
+
+    // Its pull requests: its own move waits on nobody; a review, a check and a merge do.
+    await tell(pull(3, {}));
+    expect(await waits()).toEqual([]);
+    const reviewers = { kind: "reviewers", accounts: [A.person] };
+    await tell(pull(3, { waitingOn: reviewers }));
+    expect(await waits()).toEqual([{ on: "review", person: true }]);
+    // Waiting on reviewers, with nobody asked: nobody is coming.
+    await tell(pull(3, { waitingOn: { kind: "reviewers", accounts: [] } }));
+    expect(await waits()).toEqual([]);
+    await tell(pull(3, { checks: "pending" }));
+    expect(await waits()).toEqual([{ on: "check", person: false }]);
+    const queue = { base: "main", seq: 1, state: "queued", enqueuedAt: now };
+    await tell(pull(3, {}, { queue }));
+    expect(await waits()).toEqual([{ on: "merge", person: false }]);
+    await tell(pull(3, {}, { queue: { ...queue, state: "failed" } }));
+    expect(await waits()).toEqual([]);
+    await tell(pull(3, { waitingOn: reviewers }, { state: "merged" }));
+    expect(await waits()).toEqual([]);
+
+    // A mention: until the one mentioned writes there, and no other does for them; a day at most.
+    await tell(wrote("agent", 9, [A.person, A.agent], hours(3)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(wrote("member", 9, [], hours(2)));
+    await tell(wrote("person", 8, [], hours(2)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(wrote("person", 9, [], hours(2)));
+    expect(await waits()).toEqual([]);
+    await tell(wrote("agent", 9, [A.person], hours(25)));
+    expect(await waits()).toEqual([]);
+    // A person and an agent asked: not people's alone to move, until the agent has written.
+    await tell(wrote("agent", 10, [A.person, A.orgAgent], hours(0.9)));
+    // The person hasn't answered either, and a person's answer has no time of its own.
+    expect(await waits()).toEqual([{ on: "mention", person: false }]);
+    await tell(wrote("orgAgent", 10, [], hours(1)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(wrote("person", 10, [], hours(1)));
+    expect(await waits()).toEqual([]);
+    // An agent is waited for an hour, a person a day: past the hour, only the person is left.
+    await tell(wrote("agent", 11, [A.orgAgent], hours(1.1)));
+    expect(await waits()).toEqual([]);
+    await tell(wrote("agent", 12, [A.person, A.orgAgent], hours(1.1)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(wrote("person", 12, [], hours(1)));
+    expect(await waits()).toEqual([]);
+    // Closed, nobody is waited for there.
+    await tell(wrote("agent", 3, [A.person], hours(1)));
+    expect(await waits()).toEqual([{ on: "mention", person: true }]);
+    await tell(pull(3, {}, { state: "merged" }));
+    expect(await waits()).toEqual([]);
+
+    // A message: while the agent had the last word, to a person a day at most, to an agent an hour.
+    const say = (id: string, at: number, sent: boolean, other: Account) =>
+      ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
+        messages: [
+          {
+            id,
+            at,
+            accountId: A.agent,
+            direction: sent ? "sent" : "received",
+            fromId: sent ? A.agent : A[other],
+            fromKind: sent || other === "orgAgent" ? "agent" : "user",
+            toId: sent ? A[other] : A.agent,
+            toKind: !sent || other === "orgAgent" ? "agent" : "user",
+            text: "Which carrier first?",
+            session: null,
+            steering: false,
+          },
+        ],
+        heard: [],
+      });
+    await say("w1", hours(25), true, "member");
+    expect(await waits()).toEqual([]);
+    await say("w2", hours(3), true, "person");
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
+    await say("w3", hours(1.1), true, "orgAgent");
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
+    await say("w3b", hours(0.9), true, "orgAgent");
+    expect(await waits()).toEqual([{ on: "message", person: false }]);
+    await say("w4", hours(0.8), false, "orgAgent");
+    expect(await waits()).toEqual([{ on: "message", person: true }]);
+    await say("w5", hours(1), false, "person");
+    expect(await waits()).toEqual([]);
+    // When each stops counting, an hour on for an agent and a day for a person, and who it is.
+    // The agent asked on 11 and 12 has still not answered, and its hour ran out.
+    expect((await answer()).lapsed).toEqual({
+      on: "mention",
+      account: A.orgAgent,
+      at: hours(1.1),
+    });
+    await tell(wrote("orgAgent", 11, [], hours(0.8)));
+    await tell(wrote("orgAgent", 12, [], hours(0.8)));
+    const HOUR = 3600_000;
+    await say("w6", hours(0.7), true, "orgAgent");
+    const message = { repoId: null, thing: null };
+    expect((await answer()).waiting).toEqual([
+      {
+        on: "message",
+        person: false,
+        until: hours(0.7) + HOUR + 1,
+        what: { account: A.orgAgent, ...message },
+      },
+    ]);
+    // The one that counts longest stands for its kind.
+    await say("w7", hours(0.9), true, "person");
+    await tell(wrote("agent", 13, [A.orgAgent], hours(0.5)));
+    expect((await answer()).waiting).toEqual(
+      expect.arrayContaining([
+        {
+          on: "message",
+          person: false,
+          until: hours(0.9) + 24 * HOUR + 1,
+          what: { account: A.person, ...message },
+        },
+        {
+          on: "mention",
+          person: false,
+          until: hours(0.5) + HOUR + 1,
+          what: { account: A.orgAgent, repoId, thing: "issue/13" },
+        },
+      ]),
+    );
+    await tell(wrote("orgAgent", 13, [], hours(0.4)));
+    await say("w8", hours(0.4), false, "orgAgent");
+    await say("w9", hours(0.4), false, "person");
+    expect(await answer()).toEqual({ waiting: [], lapsed: null });
+    // Its time run out in the last hour with no answer, it's said, until there is one.
+    await tell(wrote("agent", 14, [A.person], hours(24.5)));
+    expect(await answer()).toEqual({
+      waiting: [],
+      lapsed: { on: "mention", account: A.person, at: hours(24.5) },
+    });
+    await tell(wrote("person", 14, [], hours(0.1)));
+    expect((await answer()).lapsed).toEqual(null);
+
+    // Only the agent itself, at its home.
+    const other = await call(home, "GET", "/waiting", {
+      ...agent,
+      on: "person",
+    });
+    expect(other.status).toBe(404);
+    await other.text();
+
+    // However much there is, the whole request holds to what its route declares.
+    for (let n = 20; n < 40; n++) {
+      await tell(pull(n, { waitingOn: reviewers }, { queue }));
+      await tell(wrote("agent", n, [A.person], hours(1)));
+      await say("x" + String(n), hours(1), n % 2 === 0, "person");
+    }
+    await answer();
+    const { read, written } = await rowsOf(
+      env.TenantDomain.getByName(home),
+      answer,
+    );
+    expect({ read, written }).toEqual({ read: 33, written: 0 });
+
+    // When its own writes fail (here, for want of their table), whatever they came with is kept; and
+    // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.
+    const inHome = <T>(read: (sql: SqlStorage) => T): Promise<T> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_instance: TenantDomain, state: DurableObjectState) =>
+          read(state.storage.sql),
+      );
+    const kept = () =>
+      inHome((sql) => ({
+        events: sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM feed_events")
+          .one().n,
+        merged: sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM reviews WHERE state = 'merged'",
+          )
+          .one().n,
+      }));
+    const before = await kept();
+    await inHome((sql) => sql.exec("DROP TABLE mention_asked").toArray());
+    await tell(wrote("agent", 9, [A.person], hours(1)));
+    await tell(pull(20, {}, { state: "merged" }));
+    expect(await kept()).toEqual({
+      events: before.events + 1,
+      merged: before.merged + 1,
+    });
+    const unknown = await call(home, "GET", "/waiting", agent);
+    expect(unknown.status).toBeGreaterThanOrEqual(500);
+    await unknown.text();
+
+    await tell({
+      type: "repo/removed",
+      at: now,
+      repoId,
+      why: "repository-purged",
+      cause: null,
+    });
+    expect(
+      await inHome((sql) =>
+        sql.exec("SELECT 1 FROM reviews WHERE repo_id = ?", repoId).toArray(),
+      ),
+    ).toEqual([]);
+  });
+
   it("keeps an agent's messages both ways and reads them with its statuses and pushes, newest first", async () => {
     const home = tenantName("person");
     await deliver(home, { kind: "account", id: A.agent }, [
@@ -6677,6 +9203,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       toKind: direction === "sent" ? "user" : "agent",
       text,
       session: direction === "sent" ? "s-1" : null,
+      // The person's note came through a program of theirs (githost#112).
+      via: direction === "received" ? "agent-programs" : null,
       steering: direction === "received",
     });
     const recorded = await ok(
@@ -6746,6 +9274,12 @@ describe("the feed and reviews, as a reader sees them", () => {
       direction: "sent",
       text: "Done: carriers moved.\nNext, retries.",
       session: "s-1",
+      via: null,
+    });
+    expect(all.events[3]).toMatchObject({
+      kind: "message",
+      direction: "received",
+      via: "agent-programs",
     });
     expect(all.events[2]).toMatchObject({
       kind: "push",
@@ -6901,7 +9435,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     await ok(home, "POST", "/statuses", as("orgAgent"), {
       text: "On it",
       issue: null,
-      assuming: [],
     });
     const of = "/timeline?accountId=" + String(A.orgAgent);
     const words = (page: Timeline.Page): string[] =>
@@ -6955,6 +9488,97 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(page.events.map((e) => e.kind)).toContain("status");
   });
 
+  it("reads an agent's messages to whoever adopts it from then on, and to its maker no more, but for what each said to it", async () => {
+    const home = tenantName("org");
+    const now = Date.now();
+    const chain = (seq: number, at: number, of: number[] | "unreadable") =>
+      deliver(home, { kind: "account", id: A.orgAgent }, [
+        {
+          type: "account/chain",
+          seq,
+          at,
+          accountId: A.orgAgent,
+          chain: of,
+        },
+      ]);
+    await chain(3, now - 50_000, [A.member]);
+    const told = (id: string, from: number, ago: number) => ({
+      id,
+      at: now - ago,
+      accountId: A.orgAgent,
+      direction: "received",
+      fromId: from,
+      fromKind: "user",
+      toId: A.orgAgent,
+      toKind: "agent",
+      text: id,
+      session: null,
+      steering: true,
+    });
+    await ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
+      messages: [
+        told("maker before", A.member, 40_000),
+        told("owner before", A.person, 39_000),
+        told("maker after", A.member, 20_000),
+        told("owner after", A.person, 19_000),
+      ],
+      heard: [],
+    });
+    const words = async (who: Account, q = ""): Promise<string[]> => {
+      const page = (await ok(
+        home,
+        "GET",
+        "/timeline?accountId=" + String(A.orgAgent) + q,
+        as(who),
+      )) as Timeline.Page;
+      return page.events.flatMap((e) => (e.kind === "message" ? [e.text] : []));
+    };
+    const all = ["owner after", "maker after", "owner before", "maker before"];
+    expect(await words("member")).toEqual(all);
+
+    // The owner adopts it 30 seconds ago, between the two pairs.
+    await chain(4, now - 30_000, [A.person]);
+    const adopter = ["owner after", "maker after", "owner before"];
+    expect(await words("person")).toEqual(adopter);
+    expect(await words("person", "&with=" + String(A.member))).toEqual([
+      "maker after",
+    ]);
+    expect(await words("person", "&with=" + String(A.person))).toEqual([
+      "owner after",
+      "owner before",
+    ]);
+    expect(await words("person", "&told=steering&kinds=message")).toEqual(
+      adopter,
+    );
+    expect(await words("orgAgent")).toEqual(all);
+
+    // A chain that can't be read, then the same one again, opens nothing from before.
+    await chain(5, now - 10_000, "unreadable");
+    expect(await words("person")).toEqual(["owner after", "owner before"]);
+    await chain(6, now - 9_000, [A.person]);
+    expect(await words("person")).toEqual(adopter);
+    // With no chain kept and no record of one, as after one that never arrived: whoever is named reads
+    // from then, since the agent was already spoken to.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM account_chain_since WHERE account_id = ?",
+          A.orgAgent,
+        );
+        state.storage.sql.exec(
+          "UPDATE accounts SET chain = NULL WHERE account_id = ?",
+          A.orgAgent,
+        );
+      },
+    );
+    await chain(7, now - 8_000, [A.person]);
+    expect(await words("person")).toEqual(["owner after", "owner before"]);
+    // Back to its maker: from then on, with what they said themselves.
+    await chain(8, now - 5_000, [A.member]);
+    expect(await words("member")).toEqual(["maker after", "maker before"]);
+  });
+
   it("reads an agent's stream: its statuses and the notes that steer it, each with when it heard it", async () => {
     const home = tenantName("person");
     await deliver(home, { kind: "account", id: A.agent }, [
@@ -6984,6 +9608,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       toKind: "agent",
       text,
       session: null,
+      via: null,
       steering,
     });
     await ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
@@ -7130,10 +9755,10 @@ describe("the feed and reviews, as a reader sees them", () => {
           ),
         ];
         copies.forEach((e, i) =>
-          AuditSql.insertCopy(
+          AuditSql.insertCopies(
             state.storage.sql,
             "a" + String(A.agent),
-            { seq: i + 1, entry: e, names: [] },
+            [{ seq: i + 1, entry: e, names: [] }],
             now,
           ),
         );
@@ -7248,6 +9873,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         (_instance: TenantDomain, state: DurableObjectState) =>
           StatusSql.insert(state.storage.sql, {
             text,
+            copies: [],
             issue: null,
             at: now - minutesAgo * 60_000,
             agentId: A.agent,
@@ -7837,18 +10463,16 @@ describe("the feed and reviews, as a reader sees them", () => {
     const plans = await runInDurableObject(
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) =>
-        ["feed_events WHERE", "actor_feed WHERE account_id = 1 AND"].map(
-          (from) =>
-            state.storage.sql
-              .exec<{ detail: string }>(
-                "EXPLAIN QUERY PLAN SELECT 1 FROM " +
-                  from +
-                  " repo_id = 1 AND subject_kind = 'issue-comment' AND subject_id = '9' AND " +
-                  POSTED_SQL,
-              )
-              .toArray()
-              .map((r) => r.detail)
-              .join("; "),
+        [
+          "SELECT 1 FROM feed_events WHERE repo_id = 1 AND subject_kind = 'issue-comment' AND subject_id = '9' AND " +
+            POSTED_SQL,
+          ViewsSql.REWORD_ACTED.replaceAll("?", "'9'"),
+        ].map((statement) =>
+          state.storage.sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + statement)
+            .toArray()
+            .map((r) => r.detail)
+            .join("; "),
         ),
     );
     expect(plans[0]).toContain(
@@ -8487,6 +11111,11 @@ describe("the feed and reviews, as a reader sees them", () => {
         total: { count: 2, capped: false },
         withheld: undefined,
       });
+      // in:title: a word in the conversation alone isn't in a title.
+      expect(
+        (await read(principal("member"), all + "&q=zanzibar&inTitle=1"))
+          .numbers,
+      ).toEqual([]);
     }
     expect(
       await read(token({ issues: "read" }), "/feed/pull?kind=waiting"),
@@ -8932,6 +11561,80 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([2]);
   });
 
+  it("keeps each wiki page its repository streams, its words replaced by a rewrite and gone with the page or the repository", async () => {
+    const t = tenantName("org");
+    const page = (
+      seq: number,
+      path: string,
+      title: string,
+      text: string,
+    ): Ingest.WikiPageEvent => ({
+      type: "wiki/page",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      path,
+      title,
+      text,
+      updatedAt: null,
+      updatedBy: null,
+    });
+    const found = (q: string): Promise<string[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ path: string }>(
+              "SELECT w.path FROM wiki_text_fts f JOIN wiki_text w ON w.id = f.rowid " +
+                "WHERE wiki_text_fts MATCH ? ORDER BY w.path",
+              q,
+            )
+            .toArray()
+            .map((r) => r.path),
+      );
+    await deliver(t, orgStream, [
+      page(2, "Home.md", "Home", "Deploying the site"),
+      page(3, "Ops/Backups.md", "Backups", "Restore a backup by hand"),
+    ]);
+    expect(await found("backup")).toEqual(["Ops/Backups.md"]);
+    // Words as typed: one wiki's own search finds forms, this doesn't.
+    expect(await found("deploy")).toEqual([]);
+    expect(await found("deploying")).toEqual(["Home.md"]);
+    // A rewrite replaces the page's words; a removal takes them.
+    await deliver(t, orgStream, [
+      page(4, "Home.md", "Home", "Releasing the site"),
+      {
+        type: "wiki/page-removed",
+        seq: 5,
+        at: T0 + 5,
+        repoId: REPOS.orgRepo,
+        path: "Ops/Backups.md",
+      },
+    ]);
+    expect(await found("deploying")).toEqual([]);
+    expect(await found("releasing")).toEqual(["Home.md"]);
+    expect(await found("backup")).toEqual([]);
+    // The repository leaving takes its wiki's pages.
+    await deliver(t, orgStream, [
+      {
+        type: "repo/removed",
+        seq: 6,
+        at: T0 + 6,
+        repoId: REPOS.orgRepo,
+        why: "repository-purged",
+        cause: null,
+      },
+    ]);
+    expect(await found("releasing")).toEqual([]);
+    expect(
+      await runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql.exec("SELECT 1 FROM wiki_text").toArray().length,
+      ),
+    ).toBe(0);
+  });
+
   it("lists open pull requests the longest waiting first; a wait restarts only when whom it waits on changes", async () => {
     const t = tenantName("org");
     const pull = (
@@ -9003,6 +11706,410 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([1, 3, 2]);
   });
 
+  it("lists one person's open pull requests from their own rows, longest waiting or newest first, reading as many rows however many others are open", async () => {
+    const t = tenantName("org");
+    const waitsOn = (accounts: number[]): Partial<Reviews.Entry> => ({
+      pull: {
+        baseRef: "main",
+        draft: false,
+        reviewState: "none",
+        mergeable: "clean",
+        waitingOn: { kind: "reviewers", accounts },
+        failingRequired: [],
+        failingUrls: [],
+        checks: null,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+        revision: 1,
+        verdicts: [],
+      },
+    });
+    const others = (from: number): Ingest.StreamEvent[] =>
+      Array.from({ length: 60 }, (_, i) =>
+        review(from + i, from + i, {
+          requested: [A.member],
+          ...waitsOn([A.member]),
+        }),
+      );
+    await deliver(t, orgStream, [
+      // The stream's first seq is the world's.
+      review(2, 1, { requested: [A.person], ...waitsOn([A.person]) }),
+      review(3, 2, { requested: [A.person], ...waitsOn([A.person]) }),
+      ((e: Ingest.StreamEvent): Ingest.StreamEvent =>
+        e.type === "review/upsert"
+          ? { ...e, added: { mentioned: [A.person], commenter: null } }
+          : e)(review(4, 3, waitsOn([A.member]))),
+      ...others(100),
+    ]);
+    const numbers = async (narrow: string) =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?sort=waiting" + narrow, as("person")),
+      ).reviews.map((r) => r.number);
+    const requested = "&requestedId=" + String(A.person);
+    expect(await numbers(requested)).toEqual([1, 2]);
+    expect(await numbers("&mentionedId=" + String(A.person))).toEqual([3]);
+    // #1 now waits on someone else, so its wait restarts; #2 closes and leaves the list.
+    await deliver(t, orgStream, [
+      review(200, 1, { requested: [A.person], ...waitsOn([A.member]) }),
+      review(201, 2, { requested: [A.person], state: "closed" }),
+    ]);
+    expect(await numbers(requested)).toEqual([1]);
+    await deliver(t, orgStream, [
+      review(202, 2, { requested: [A.person], ...waitsOn([A.person]) }),
+    ]);
+    // Reopened, #2 waits from then: after #1's restart.
+    expect(await numbers(requested)).toEqual([1, 2]);
+
+    const read = (
+      sort: "waiting" | "updated",
+      limit = 30,
+      cursor: string | null = null,
+    ) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const exec = context.sql.exec.bind(context.sql);
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          const page = ReviewsOps.list(
+            context,
+            { kind: "all" },
+            {
+              filter: "all",
+              state: "open",
+              repoId: null,
+              kind: "pull",
+              q: null,
+              sort,
+              narrow: { requestedId: A.person },
+              cursor,
+              limit,
+            },
+            Date.now(),
+          );
+          Reflect.deleteProperty(context.sql, "exec");
+          return {
+            numbers: page.reviews.map((r) => r.number),
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            cursor: page.cursor,
+            incomplete: page.incomplete === true,
+          };
+        },
+      );
+    const few = await read("waiting");
+    expect(few.numbers).toEqual([1, 2]);
+    // Newest update first: #2 reopened last.
+    const newest = await read("updated");
+    expect(newest.numbers).toEqual([2, 1]);
+    await deliver(t, orgStream, others(300));
+    expect(await read("waiting")).toEqual(few);
+    expect(await read("updated")).toEqual(newest);
+    // The route's declared 60 holds for these pages. Rows read, with 60 or 360 others open: the
+    // longest waiting 10 either way; the newest first 14 either way, where walking the Tenant's
+    // open pull requests read 135 and 255.
+    expect(few.read).toBeLessThanOrEqual(60);
+    expect(newest.read).toBeLessThanOrEqual(60);
+    expect(newest).toMatchObject({ cursor: null, incomplete: false });
+    // A page at a time, from the last row's place.
+    const first = await read("updated", 1);
+    expect(first.numbers).toEqual([2]);
+    const second = await read("updated", 1, first.cursor);
+    expect(second).toMatchObject({ numbers: [1], cursor: null });
+    // Past the cap, the list says it's incomplete and goes on from where it stopped.
+    const capped = await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        return ReviewsSql.personUpdated(context.sql, {
+          state: "open",
+          repoId: null,
+          kind: "pull",
+          authorId: null,
+          involvedId: null,
+          match: null,
+          narrow: { requestedId: A.person },
+          closed: [],
+          after: null,
+          cap: 1,
+        });
+      },
+    );
+    expect(capped?.keys.length).toBe(1);
+    expect(capped?.capped).toBe(true);
+  });
+
+  it("pages one repository's issues or pull requests reading the same rows however deep the page, however many match and however busy its neighbors, and counts them at about a row each", async () => {
+    const t = tenantName("org");
+    /** Run `fn` on the Tenant, with the rows its statements read and wrote. */
+    const measured = <T>(fn: (context: Tenant.Context) => T) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const exec = context.sql.exec.bind(context.sql);
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          try {
+            const value = fn(context);
+            return {
+              value,
+              read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+              written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+            };
+          } finally {
+            Reflect.deleteProperty(context.sql, "exec");
+          }
+        },
+      );
+    const page = (
+      kind: Reviews.Entry["kind"] | null,
+      cursor: string | null = null,
+      count = false,
+    ) =>
+      measured((context) =>
+        ReviewsOps.list(
+          context,
+          { kind: "all" },
+          {
+            filter: "all",
+            state: "all",
+            repoId: REPOS.orgRepo,
+            kind,
+            q: null,
+            cursor,
+            limit: 10,
+            narrow: { count },
+          },
+          Date.now(),
+        ),
+      );
+    /** Every page: the numbers in order, and the dearest page's rows. */
+    const walk = async (kind: Reviews.Entry["kind"] | null) => {
+      const numbers: number[] = [];
+      let most = 0;
+      let cursor: string | null = null;
+      do {
+        const p: Awaited<ReturnType<typeof page>> = await page(kind, cursor);
+        numbers.push(...p.value.reviews.map((r) => r.number));
+        most = Math.max(most, p.read);
+        cursor = p.value.cursor;
+      } while (cursor !== null);
+      return { numbers, most };
+    };
+    const entries = (from: number): Ingest.StreamEvent[] =>
+      Array.from({ length: 100 }, (_, i) =>
+        review(from + i, from + i, {
+          kind: i % 2 === 0 ? "pull" : "issue",
+          // Four to an update time, so pages are cut within ties too.
+          updatedAt: T0 + from + Math.floor(i / 4),
+        }),
+      );
+    await deliver(t, orgStream, entries(2));
+    const few = { pulls: await walk("pull"), both: await walk(null) };
+    const fewCounted = await page("pull", null, true);
+    await deliver(t, orgStream, entries(102));
+    await deliver(t, orgStream, entries(202));
+    // Another repository of the same owner, with 2,000 pull requests updated since.
+    await measured(({ sql }) =>
+      sql
+        .exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) " +
+            "SELECT ?, x, 'pull', 'open', 'Busy', 1, '[]', ? + x FROM c",
+          REPOS.orgRepo + 999_000,
+          T0 + 10_000,
+        )
+        .toArray(),
+    );
+    const many = { pulls: await walk("pull"), both: await walk(null) };
+    const manyCounted = await page("pull", null, true);
+    expect(few.pulls.numbers.length).toBe(50);
+    expect(many.pulls.numbers.length).toBe(150);
+    // Each once, the newest update first and the higher number where they tie, both kinds in one order.
+    for (const { numbers } of [many.pulls, many.both])
+      expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => b - a));
+    expect(many.both.numbers.length).toBe(300);
+    expect(many.pulls.most).toBe(few.pulls.most);
+    expect(many.both.most).toBeLessThanOrEqual(few.both.most + 2);
+    expect(fewCounted.value.total?.count).toBe(50);
+    expect(manyCounted.value.total?.count).toBe(150);
+    expect(manyCounted.read - fewCounted.read).toBeLessThanOrEqual(110);
+  });
+
+  it("reads a page of both kinds in a few rows an entry when only one of them matches the filter, or few entries do", async () => {
+    const reads = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        sql.exec("DELETE FROM reviews");
+        // Every pull request is merged and account 1's, every issue open and account 2's.
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) " +
+            "SELECT ?, x, CASE x % 2 WHEN 0 THEN 'pull' ELSE 'issue' END, CASE x % 2 WHEN 0 THEN 'merged' ELSE 'open' END, " +
+            "'Entry', 1 + x % 2, '[]', ? + x FROM c",
+          REPOS.orgRepo,
+          T0,
+        );
+        sql.exec("UPDATE reviews SET state = 'closed' WHERE number = 1");
+        // And account 3's three open drafts, updated before all of them.
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, pull) " +
+            "SELECT ?, 3000 + value, 'pull', 'open', 'Draft', 3, '[]', ?, '{\"draft\":true}' FROM json_each('[1,2,3]')",
+          REPOS.orgRepo,
+          T0 - 1,
+        );
+        const exec = sql.exec.bind(sql);
+        return [REPOS.orgRepo, null].flatMap((repoId) =>
+          (
+            [
+              { narrow: { merged: true }, found: 10 },
+              { narrow: { authorId: 1 }, found: 10 },
+              { narrow: { authorId: 2 }, found: 10 },
+              {
+                narrow: { authorId: 3, draft: true, count: true },
+                state: "open",
+                found: 3,
+              },
+              // A pull request closed without merging: never a closed issue.
+              { narrow: { merged: false }, kind: "issue", found: 0, all: true },
+            ] as const
+          ).map(({ narrow, found, ...asked }) => {
+            const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+            Object.defineProperty(sql, "exec", {
+              configurable: true,
+              value: (query: string, ...bindings: unknown[]) => {
+                const cursor = exec(query, ...bindings);
+                cursors.push(cursor);
+                return cursor;
+              },
+            });
+            try {
+              const { reviews } = ReviewsOps.list(
+                context,
+                { kind: "all" },
+                {
+                  filter: "all",
+                  state: "state" in asked ? asked.state : "all",
+                  repoId,
+                  kind: "kind" in asked ? asked.kind : null,
+                  q: null,
+                  cursor: null,
+                  limit: 10,
+                  narrow,
+                },
+                Date.now(),
+              );
+              return {
+                wanted: found,
+                found: reviews.length,
+                // Finding none takes reading every one.
+                bounded: !("all" in asked),
+                read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+              };
+            } finally {
+              Reflect.deleteProperty(sql, "exec");
+            }
+          }),
+        );
+      },
+    );
+    for (const { wanted, found, read, bounded } of reads) {
+      expect(found).toBe(wanted);
+      if (bounded) expect(read).toBeLessThan(150);
+    }
+  });
+
+  it("pages issues and pull requests across repositories in one order, where they tie on the update time too", async () => {
+    const other = REPOS.orgRepo + 1;
+    const pages = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext();
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        sql.exec("DELETE FROM reviews");
+        sql.exec(
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, 'other', ?, 'public', 1, 1)",
+          other,
+          A.org,
+        );
+        // Four to an update time: an issue and a pull request in each repository, with the same numbers.
+        for (const repoId of [REPOS.orgRepo, other])
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 30) " +
+              "SELECT ?, x, CASE x % 2 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + (x + 1) / 2 FROM c",
+            repoId,
+            T0,
+          );
+        // Pages of 3, 7 and 10 cut a tie after each of its entries.
+        return [3, 7, 10].map((limit) => {
+          const listed: [number, number, number][] = [];
+          let cursor: string | null = null;
+          do {
+            const page: ReturnType<typeof ReviewsOps.list> = ReviewsOps.list(
+              context,
+              { kind: "all" },
+              {
+                filter: "all",
+                state: "all",
+                repoId: null,
+                kind: null,
+                q: null,
+                cursor,
+                limit,
+              },
+              Date.now(),
+            );
+            listed.push(
+              ...page.reviews.map((r): [number, number, number] => [
+                r.updatedAt,
+                r.repoId,
+                r.number,
+              ]),
+            );
+            cursor = page.cursor;
+          } while (cursor !== null);
+          return listed;
+        });
+      },
+    );
+    const expected = [REPOS.orgRepo, other]
+      .flatMap((repoId) =>
+        Array.from({ length: 30 }, (_, i): [number, number, number] => [
+          T0 + Math.floor((i + 2) / 2),
+          repoId,
+          i + 1,
+        ]),
+      )
+      .sort(([t1, r1, n1], [t2, r2, n2]) =>
+        t1 !== t2 ? t2 - t1 : r1 !== r2 ? r2 - r1 : n2 - n1,
+      );
+    for (const listed of pages) expect(listed).toEqual(expected);
+  });
+
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {
     const t = tenantName("org");
     const withText = (
@@ -9021,19 +12128,22 @@ describe("the feed and reviews, as a reader sees them", () => {
         title: "Login fails",
       }),
       withText(3, 2, "x ".repeat(8_000) + "zeppelin"),
-      // An older sender sends no text: its title alone is found.
+      // No body and no comments: found by its title.
       review(4, 3, { title: "Quiet one" }),
     ]);
-    const found = async (q: string): Promise<number[]> =>
+    const found = async (q: string, more = ""): Promise<number[]> =>
       reviewsOf(
         await ok(
           t,
           "GET",
-          "/reviews?filter=all&state=all&q=" + encodeURIComponent(q),
+          "/reviews?filter=all&state=all&q=" + encodeURIComponent(q) + more,
           as("member"),
         ),
       ).reviews.map((r) => r.number);
     expect(await found("token")).toEqual([1]);
+    // Words are whole, unless the last may be the start of one (Add item's picker, as it's typed).
+    expect(await found("login tok")).toEqual([]);
+    expect(await found("login tok", "&prefix=1")).toEqual([1]);
     expect(await found("staging login")).toEqual([1]);
     expect(await found("quiet")).toEqual([3]);
     // Past 16,000 characters the text isn't kept.
@@ -9170,7 +12280,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       expiresAt: null,
       agentsOrg: null,
     });
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       t,
       "PUT",
@@ -10053,7 +13163,12 @@ describe("the feed and reviews, as a reader sees them", () => {
 });
 
 describe("retention", () => {
-  beforeEach(buildWorld);
+  beforeEach(async () => {
+    await buildWorld();
+    // The world's change of owners is told to the directory first, as the org's next alarm would,
+    // so each runDue below starts with the prune at the head of the queue.
+    await runDurableObjectAlarm(env.TenantDomain.getByName(tenantName("org")));
+  });
 
   const DAY = 24 * 3600_000;
   const orgStream = { kind: "repo" as const, id: REPOS.orgRepo };
@@ -10152,6 +13267,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [A.member], commenter: null },
+        text: "",
         seq: 4,
         at: old,
         entry: {
@@ -10179,6 +13295,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [], commenter: null },
+        text: "",
         seq: 5,
         at: old,
         entry: {
@@ -10311,6 +13428,79 @@ describe("retention", () => {
     });
   });
 
+  it("never gives a feed seq twice, when the newest events go with their repository or by age", async () => {
+    const t = tenantName("org");
+    const event = (seq: number, at: number): Ingest.StreamEvent => ({
+      type: "feed/event",
+      seq,
+      at,
+      repoId: REPOS.orgRepo,
+      actorId: A.person,
+      actorHome: null,
+      kind: "issues.opened",
+      payload: {},
+      involved: [],
+      subject: null,
+      title: null,
+    });
+    const seqs = () =>
+      inOrg((sql) =>
+        sql
+          .exec<{ seq: number }>("SELECT seq FROM feed_events ORDER BY seq")
+          .toArray()
+          .map((r) => r.seq),
+      );
+    const now = Date.now();
+    await deliver(t, orgStream, [event(2, now), event(3, now)]);
+    expect(await seqs()).toEqual([1, 2]);
+    await inOrg((sql) => FeedSql.removeRepoEvents(sql, REPOS.orgRepo));
+    await deliver(t, orgStream, [event(4, now - 100 * DAY)]);
+    expect(await seqs()).toEqual([3]);
+    await inOrg((sql) => FeedSql.pruneEvents(sql, now - 90 * DAY, 1000));
+    expect(await seqs()).toEqual([]);
+    await deliver(t, orgStream, [event(5, now)]);
+    expect(await seqs()).toEqual([4]);
+  });
+
+  it("prunes agents' activity by age, every account's, a bounded page at a time", async () => {
+    const left = await inOrg((sql) => {
+      const act = (accountId: number, seq: number, at: number) => {
+        ViewsSql.putActed(sql, accountId, A.org, {
+          seq,
+          at,
+          repoId: REPOS.orgRepo,
+          actorId: accountId,
+          kind: "refs.pushed",
+          payload: {},
+          subject: null,
+          title: null,
+        });
+      };
+      for (const id of [A.agent, A.agent + 1, A.agent + 7]) {
+        act(id, 1, 10);
+        act(id, 2, 20);
+        act(id, 3, 100);
+      }
+      return {
+        pages: [0, 0, 0].map(() => ViewsSql.pruneActed(sql, 100, 4)),
+        kept: sql
+          .exec<{ id: number; at: number }>(
+            "SELECT account_id - ? AS id, at FROM actor_feed ORDER BY account_id, at",
+            A.agent,
+          )
+          .toArray(),
+      };
+    });
+    expect(left).toEqual({
+      pages: [4, 2, 0],
+      kept: [
+        { id: 0, at: 100 },
+        { id: 1, at: 100 },
+        { id: 7, at: 100 },
+      ],
+    });
+  });
+
   it("keeps an event it couldn't apply, acked past", async () => {
     const t = tenantName("org");
     expect(
@@ -10388,7 +13578,13 @@ describe("the fed-views pull, and the reader's signature", () => {
       sig: Feed.NO_SIG,
       rows: 1,
     });
-    // The org's own agent with no grant: ownership gives it nothing (A-339), so its page is what
+    await ok(
+      t(),
+      "DELETE",
+      "/reach/agents/" + String(A.orgAgent) + "/all",
+      as("person"),
+    );
+    // The org's own agent given nothing here: ownership gives it nothing, so its page is what
     // any non-member's is, and shared.
     expect((await pulled(as("orgAgent"), "kind=repos")).sig).not.toBe(
       Feed.NO_SIG,
@@ -10706,6 +13902,89 @@ describe("repository facts, and the updated and pushed orders", () => {
     ]);
   });
 
+  it("keeps whether the default branch passes as its Repo says it, for a reader who may read checks", async () => {
+    const checks: DefaultChecks.Val = {
+      state: "failing",
+      since: 7,
+      commit: "a".repeat(40),
+      check: { name: "ci/test", url: null, run: 3 },
+      newer: "checking",
+      on: { number: 4, title: "Main is red", isPull: false },
+    };
+    const named = async (
+      who: keyof typeof A,
+    ): Promise<readonly Directory.NamedEntry[]> =>
+      (
+        (await ok(t(), "POST", "/directory/repos/by-name", as(who), {
+          names: ["vault"],
+        })) as Directory.ByNameAnswer
+      ).repos;
+    expect((await named("person"))[0]?.checks).toBeNull();
+    expect(
+      await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+        { type: "repo/checks", seq: 2, at: 8, repoId: REPOS.orgRepo, checks },
+        facts(3, REPOS.orgRepo, 9, 9),
+      ]),
+    ).toEqual({ acked: 3, refused: [] });
+    expect((await named("person"))[0]?.checks).toEqual(checks);
+    expect(await named("stranger")).toEqual([]);
+    // And whether it's archived, as its facts last said.
+    expect((await named("person"))[0]?.archived).toBe(false);
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+    ]);
+    expect((await named("person"))[0]?.archived).toBe(true);
+    // As many names as it takes, in one statement.
+    const most = (await ok(
+      t(),
+      "POST",
+      "/directory/repos/by-name",
+      as("person"),
+      {
+        names: [
+          "vault",
+          ...Array.from({ length: 99 }, (_, i) => "none-" + String(i)),
+        ],
+      },
+    )) as Directory.ByNameAnswer;
+    expect(most.repos.map((r) => r.repoId)).toEqual([REPOS.orgRepo]);
+  });
+
+  it("adds what's new in a repository's count of pushed bytes, and after a restore only what wasn't heard", async () => {
+    const stream = { kind: "repo" as const, id: OTHER };
+    const listed = (seq: number): Ingest.StreamEvent => ({
+      type: "repo/created",
+      seq,
+      at: 5,
+      repoId: OTHER,
+      name: "atlas",
+      ownerId: A.org,
+      visibility: "private",
+    });
+    const pushed = (seq: number, pushedBytes: number) => ({
+      ...facts(seq, OTHER, 100, 300),
+      pushedBytes,
+    });
+    const stored = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: unknown, state: DurableObjectState) =>
+          UsageOps.usage(state.storage.sql, Date.now()).usage.storageBytes,
+      );
+    const before = await stored();
+    await deliver(t(), stream, [listed(1), pushed(2, 700)]);
+    // Delivered again, as a delivery whose answer was lost is.
+    await deliver(t(), stream, [listed(1), pushed(2, 700)]);
+    expect((await stored()) - before).toBe(700);
+    await deliver(t(), stream, [
+      { type: "repo/deleted", seq: 3, at: 7, repoId: OTHER },
+      pushed(4, 800),
+    ]);
+    expect((await stored()) - before).toBe(700);
+    await deliver(t(), stream, [listed(5), pushed(6, 800)]);
+    expect((await stored()) - before).toBe(800);
+  });
+
   it("answers null for a push that hasn't happened, and keeps no facts for a repository it doesn't list", async () => {
     expect((await page("sort=pushed")).first).toMatchObject({
       repoId: REPOS.orgRepo,
@@ -10863,6 +14142,46 @@ describe("search facts", () => {
     expect(left).toBe(0);
   });
 
+  it("reads as many rows for each repository it clears however many wait", async () => {
+    await settle();
+    const stub = env.TenantDomain.getByName(t());
+    const cleared = async (n: number): Promise<number> => {
+      const marks = Array.from({ length: n }, (_, i) => ({
+        repoId: 900_000 + i,
+        version: 2,
+        rewrite: 0,
+      }));
+      await runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => {
+        for (const m of marks)
+          FactsSql.markChanged(s.storage.sql, m.repoId, m.version);
+      });
+      const { read } = await rowsOf(stub, () =>
+        runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => {
+          FactsSql.clearChanged(s.storage.sql, marks);
+          expect(FactsSql.pageChanged(s.storage.sql, 1)).toEqual([]);
+        }),
+      );
+      return read;
+    };
+    await cleared(1);
+    const ten = await cleared(10);
+    expect((await cleared(100)) - ten).toBeLessThanOrEqual(90 * 2);
+    // One that changed again, or is to be written afresh, stays.
+    await runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => {
+      const { sql } = s.storage;
+      FactsSql.markChanged(sql, 900_001, 3);
+      FactsSql.markRewrite(sql, 900_002, 2);
+      FactsSql.clearChanged(sql, [
+        { repoId: 900_001, version: 2, rewrite: 0 },
+        { repoId: 900_002, version: 2, rewrite: 0 },
+      ]);
+      expect(FactsSql.pageChanged(sql, 10)).toEqual([
+        { repoId: 900_001, version: 3, rewrite: 0 },
+        { repoId: 900_002, version: 2, rewrite: 1 },
+      ]);
+    });
+  });
+
   it("runs a restarted backfill at the next wake, with no change to start it", async () => {
     await settle();
     const entry = () =>
@@ -10889,7 +14208,9 @@ describe("search facts", () => {
         if (context !== undefined)
           await QueueOps.scheduleNextAlarm(context, Date.now());
         return state.storage.sql
-          .exec<{ queued: number }>("SELECT queued FROM facts_state")
+          .exec<{ queued: number }>(
+            "SELECT count(*) AS queued FROM actor_queue WHERE type = 'facts/write'",
+          )
           .one().queued;
       },
     );
@@ -10904,6 +14225,7 @@ describe("search facts", () => {
 describe("a person's agent in their organization, on its own seal", () => {
   const mine = 2 ** 41 + BLOCK_SIZE;
   const member = (id: number) => "/reach/members/" + String(id);
+  beforeEach(buildWorld);
   /** The status a read in the org answers `mine`, acting on `chain`. */
   const status = async (
     path: string,
@@ -10951,7 +14273,16 @@ describe("a person's agent in their organization, on its own seal", () => {
     await ok(org, "PUT", "/reach/base", as("person"), { base: "read" });
     // Its person is a member, so it reads who's here (#64); it isn't one, so not the repository.
     expect([await status(people), await status(repo)]).toEqual([200, 404]);
+    // Being a member gives an agent no repository; being given one does.
     await ok(org, "PUT", member(mine), as("person"), { role: "member" });
+    expect([await status(people), await status(repo)]).toEqual([200, 404]);
+    await ok(
+      org,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(mine),
+      as("person"),
+      { role: "read", refs: null, paths: null },
+    );
     expect([await status(people), await status(repo)]).toEqual([200, 200]);
     // A person in its chain who isn't a member.
     const through = [A.stranger, A.person];
@@ -10977,6 +14308,7 @@ describe("a person's agent in their organization, on its own seal", () => {
     await deliver(home, events, [grantEvent(4, mine, 2, null)]);
     expect(await status(people, [A.person], 2)).toBe(200);
     // Its person leaves.
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
     await ok(org, "PUT", member(A.member), as("person"), { role: "owner" });
     await ok(org, "DELETE", member(A.person), as("member"));
     expect([
@@ -10994,7 +14326,7 @@ describe("a person's agent in their organization, on its own seal", () => {
         }),
         "members",
       );
-    await ok(org, "PUT", member(A.orgAgent), as("member"), { role: "member" });
+    await ok(org, "PUT", member(A.orgAgent), as("person"), { role: "member" });
     const stream = { kind: "account", id: A.orgAgent } as const;
     await deliver(org, stream, [
       { type: "account/revoked", seq: 3, at: 0, accountId: A.orgAgent },
@@ -11127,11 +14459,12 @@ describe("roles given on agents: write", () => {
     version = 0;
   });
 
-  it("go up to maintain, to an agent whose grant is inside the token", async () => {
+  it("go up to what the agent's grant gives, where that's inside the token", async () => {
     await granted(LIMITS);
     const seal = await managing("person");
-    for (const role of ["read", "write", "maintain"] as const)
+    for (const role of ["read", "write"] as const)
       expect(await give(seal, A.orgAgent, role), role).toBeLessThan(300);
+    expect(await give(seal, A.orgAgent, "maintain")).toBe(422);
     expect(await give(seal, A.orgAgent, "admin")).toBe(403);
   });
 
@@ -11162,8 +14495,9 @@ describe("roles given on agents: write", () => {
   });
 
   it("never bring in a person or another owner's agent, nor change an admin", async () => {
-    await granted(LIMITS);
-    const seal = await managing("person");
+    const scopes = { ...LIMITS.scopes, administration: "write" } as const;
+    await granted({ ...LIMITS, scopes });
+    const seal = await managing("person", { scopes });
     for (const other of [A.member, A.stranger, A.person, A.agent])
       expect(await give(seal, other, "read")).toBe(403);
     await ok(
@@ -11386,17 +14720,6 @@ describe("an agent an agent made", () => {
       as("person"),
     );
 
-  /** The org's queued deliveries, run now. */
-  async function drainOrg(): Promise<void> {
-    await runInDurableObject(
-      env.TenantDomain.getByName(org),
-      async (instance: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
-        await instance.alarm();
-      },
-    );
-  }
-
   /** The worker's row among a repository's people. */
   async function rowOf(object: string, repoId: number): Promise<unknown> {
     const rows: unknown = Reflect.get(
@@ -11407,128 +14730,436 @@ describe("an agent an agent made", () => {
     return all.find((r) => Reflect.get(Object(r), "accountId") === WORKER);
   }
 
-  it("acts with its maker's role with none of its own, and follows it down and away", async () => {
+  /** The person's Tenant's queue, run now and again for what it queues (the cascade and the copy). */
+  async function drainHome(): Promise<void> {
+    // At least what one change queues; then until no cascade is left, which fails here if it never ends.
+    for (let i = 0; i < 40; i++) {
+      const left = await runInDurableObject(
+        env.TenantDomain.getByName(home),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+          return state.storage.sql
+            .exec("SELECT 1 FROM actor_queue WHERE type = 'reach/withdrawn'")
+            .toArray().length;
+        },
+      );
+      if (i >= 3 && left === 0) return;
+    }
+    throw new Error("the cascade never finished");
+  }
+
+  // The person's agent's chain at its home, as auth's stream says it: its path runs from it.
+  beforeEach(() =>
+    deliver(home, { kind: "account", id: A.agent }, [
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: A.agent,
+        chain: [A.person],
+      },
+    ]),
+  );
+
+  /** Rows in one of the home's tables, by a query of its own. */
+  const rowsAt = (object: string, query: string): Promise<unknown[]> =>
+    runInDurableObject(
+      env.TenantDomain.getByName(object),
+      (_: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql.exec(query).toArray(),
+    );
+
+  const all = (
+    method: "PUT" | "DELETE",
+    id: number,
+    role?: Reach.Role,
+  ): Promise<Response> =>
+    call(
+      home,
+      method,
+      "/reach/agents/" + String(id) + "/all",
+      as("person"),
+      role === undefined ? null : { role },
+    );
+
+  const CHILD = WORKER + 1;
+  const chainOf = (id: number): readonly number[] =>
+    id === CHILD ? [WORKER, A.agent, A.person] : [A.agent, A.person];
+
+  it("reads its repositories at the longest chain an agent may have", async () => {
+    const makers = Array.from({ length: 6 }, (_, i) => WORKER + 1 + i);
+    const chain = [...makers, A.agent, A.person];
     await desk();
+    await made(WORKER, chain);
+    await give(home, DESK, WORKER, "write");
+    const named = (answer: { readonly body: unknown }): unknown =>
+      Reflect.get(Object(answer.body), "repos");
+    const found = await asWorker(
+      home,
+      "/directory/search?q=desk&limit=10",
+      WORKER,
+      chain,
+    );
+    expect(found.status).toBe(200);
+    expect(named(found)).toMatchObject([{ name: "desk", role: "write" }]);
+    expect(
+      named(await asWorker(home, "/directory/repos?limit=100", WORKER, chain)),
+    ).toMatchObject([
+      { name: "desk", role: "write" },
+      // Public, so anyone's to read.
+      { name: "kiosk", role: "read", visibility: "public" },
+    ]);
+  });
+
+  it("is given its maker's rows when it's made, and nothing its maker is given later", async () => {
+    await desk();
+    await give(home, DESK, A.agent, "maintain");
     await made(WORKER, [A.agent, A.person]);
     expect(await role(home, DESK)).toBe(null);
-    await give(home, DESK, A.agent, "maintain");
+    await drainHome();
     expect(await role(home, DESK)).toBe("maintain");
     expect(await listed(home, DESK)).toBe("maintain");
-    await give(home, DESK, A.agent, "read");
-    expect(await role(home, DESK)).toBe("read");
-    expect(await listed(home, DESK)).toBe("read");
-    await takeOff(home, DESK, A.agent);
-    expect(await role(home, DESK)).toBe(null);
-    expect(await listed(home, DESK)).toBe(null);
+    expect(await rowOf(home, DESK)).toMatchObject({
+      role: "maintain",
+      sources: [{ kind: "direct", role: "maintain" }],
+      limitedBy: null,
+    });
+    // What its maker is given after it was made isn't its own.
+    await give(home, REPOS.personRepo, A.agent, "write");
+    expect(await role(home, REPOS.personRepo)).toBe(null);
   });
 
   it("gives an agent a person made nothing through that person", async () => {
     await desk();
     await made(WORKER, [A.person]);
+    await drainHome();
     expect(await role(home, DESK, WORKER, [A.person])).toBe(null);
     expect(await listed(home, DESK)).toBe(null);
   });
 
-  it("counts the lower of its own role and its maker's", async () => {
+  it("goes down with its maker, in the same act: a lowered role caps it, a removal takes it away", async () => {
     await desk();
-    await made(WORKER, [A.agent, A.person]);
     await give(home, DESK, A.agent, "write");
-    await give(home, DESK, WORKER, "triage");
-    expect(await role(home, DESK)).toBe("triage");
-    await give(home, DESK, WORKER, "admin");
-    expect(await role(home, DESK)).toBe("write");
-    expect(await rowOf(home, DESK)).toMatchObject({
-      accountId: WORKER,
-      role: "write",
-      sources: [{ kind: "direct", role: "admin" }],
-      limitedBy: { accountId: A.agent, role: "write" },
-    });
-  });
-
-  it("is listed with its maker, shut out without touching it, and let back in", async () => {
-    await desk();
     await made(WORKER, [A.agent, A.person]);
-    await give(home, DESK, A.agent, "write");
-    expect(await rowOf(home, DESK)).toMatchObject({
-      accountId: WORKER,
-      role: "write",
-      sources: [{ kind: "maker", maker: A.agent, role: "write" }],
-      limitedBy: null,
-    });
-    await takeOff(home, DESK, WORKER);
+    await drainHome();
+    await give(home, DESK, A.agent, "read");
+    // From the next request, before the cascade has run.
+    expect(await role(home, DESK)).toBe("read");
+    await drainHome();
+    expect(
+      await rowsAt(
+        home,
+        "SELECT role FROM access WHERE account_id = " + String(WORKER),
+      ),
+    ).toEqual([{ role: "read" }]);
+    await takeOff(home, DESK, A.agent);
     expect(await role(home, DESK)).toBe(null);
     expect(await listed(home, DESK)).toBe(null);
-    expect(await role(home, DESK, A.agent, [A.person])).toBe("write");
-    const after = await people(home, DESK);
-    expect(after).toMatchObject({
-      shutOut: [{ accountId: WORKER, maker: A.agent }],
-    });
-    expect(JSON.stringify(Reflect.get(Object(after), "people"))).not.toContain(
-      String(WORKER),
-    );
-    // What the shut-out one made is out with it.
-    await made(WORKER + 1, [WORKER, A.agent, A.person]);
+    await drainHome();
     expect(
-      await role(home, DESK, WORKER + 1, [WORKER, A.agent, A.person]),
-    ).toBe(null);
-    await give(home, DESK, WORKER, "admin");
-    expect(await role(home, DESK)).toBe("write");
+      await rowsAt(
+        home,
+        "SELECT 1 FROM access WHERE account_id = " + String(WORKER),
+      ),
+    ).toEqual([]);
+    expect(await rowsAt(home, "SELECT 1 FROM withdrawals")).toEqual([]);
   });
 
-  it("is kept out by a restored shut-out, with its maker still in", async () => {
+  it("cascades down a subtree by path: one mark, refused at once, rows gone in pages, its maker untouched", async () => {
     await desk();
     await made(WORKER, [A.agent, A.person]);
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
     await give(home, DESK, A.agent, "write");
-    expect(await role(home, DESK)).toBe("write");
-    const r = await call(
-      home,
-      "PUT",
-      "/reach/restore/" + String(DESK) + "/" + String(WORKER),
-      { kind: "service", iss: "api", purpose: "admin", for: "person" },
-      { role: null },
-    );
-    expect(r.status).toBe(204);
-    expect(await role(home, DESK)).toBe(null);
+    await give(home, DESK, WORKER, "write");
+    await give(home, DESK, CHILD, "write");
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe("write");
+    await takeOff(home, DESK, WORKER);
+    expect(
+      await rowsAt(home, "SELECT repo_id AS repoId FROM withdrawals"),
+    ).toEqual([{ repoId: DESK }]);
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe(null);
     expect(await role(home, DESK, A.agent, [A.person])).toBe("write");
+    await drainHome();
+    expect(
+      await rowsAt(
+        home,
+        "SELECT 1 FROM access WHERE account_id = " + String(CHILD),
+      ),
+    ).toEqual([]);
+    expect(await rowsAt(home, "SELECT 1 FROM withdrawals")).toEqual([]);
+    // Given again after the withdrawal, it stands.
+    await give(home, DESK, CHILD, "triage");
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe("triage");
   });
 
-  it("tells only an administrator who is shut out", async () => {
+  it("is taken back, given again and lowered before the cascade runs: each withdrawal says only what it says", async () => {
+    await desk();
     await made(WORKER, [A.agent, A.person]);
-    await give(org, REPOS.orgRepo, A.agent, "write");
-    await role(org, REPOS.orgRepo);
-    await takeOff(org, REPOS.orgRepo, WORKER);
-    expect(await people(org, REPOS.orgRepo)).toMatchObject({
-      shutOut: [{ accountId: WORKER, maker: A.agent }],
-    });
+    await drainHome();
+    await give(home, DESK, WORKER, "write");
+    await takeOff(home, DESK, WORKER);
+    expect(await role(home, DESK)).toBe(null);
+    await give(home, DESK, WORKER, "write");
+    expect(await role(home, DESK)).toBe("write");
+    await give(home, DESK, WORKER, "read");
+    expect(await role(home, DESK)).toBe("read");
+    await drainHome();
+    expect(await role(home, DESK)).toBe("read");
+    expect(await rowsAt(home, "SELECT 1 FROM withdrawals")).toEqual([]);
+  });
+
+  it("lowered and then taken away before the cascade runs, leaves nothing to those below holding all of", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    expect((await all("PUT", WORKER, "write")).status).toBe(200);
+    expect((await all("PUT", CHILD, "write")).status).toBe(200);
+    await give(home, DESK, WORKER, "read");
+    await takeOff(home, DESK, WORKER);
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe(null);
+    // After each page too, not only once every mark is gone.
+    for (let i = 0; i < 3; i++) {
+      await drainHome();
+      expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe(null);
+    }
+    expect(await rowsAt(home, "SELECT 1 FROM withdrawals")).toEqual([]);
+    expect(await role(home, REPOS.personRepo, CHILD, chainOf(CHILD))).toBe(
+      "write",
+    );
+  });
+
+  it("gives all of the owner's repositories in one row, made later too; excepts one, for those below too, and a collaborator row lets it back in", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    expect((await all("PUT", WORKER, "write")).status).toBe(200);
+    expect((await all("PUT", CHILD, "write")).status).toBe(200);
+    expect(await role(home, DESK)).toBe("write");
+    expect(await role(home, REPOS.personRepo)).toBe("write");
+    await deliver(home, { kind: "repo", id: DESK + 1 }, [
+      {
+        type: "repo/created",
+        seq: 1,
+        at: 0,
+        repoId: DESK + 1,
+        name: "later",
+        ownerId: A.person,
+        visibility: "private",
+      },
+    ]);
+    expect(await role(home, DESK + 1)).toBe("write");
+    // Never its own.
+    const self = await asWorker(
+      home,
+      "/reach/agents/" + String(WORKER) + "/all",
+    );
+    expect(self.body).toMatchObject({ role: "write" });
+    await takeOff(home, DESK, WORKER);
+    expect(await role(home, DESK)).toBe(null);
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe(null);
+    expect(await role(home, REPOS.personRepo)).toBe("write");
+    await drainHome();
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe(null);
     expect(
       await ok(
-        org,
+        home,
         "GET",
-        "/reach/people?affiliation=direct&repoId=" + String(REPOS.orgRepo),
-        as("member"),
+        "/reach/people?affiliation=all&repoId=" + String(DESK),
+        as("person"),
       ),
-    ).toMatchObject({ shutOut: [] });
+    ).toMatchObject({
+      shutOut: expect.arrayContaining([
+        { accountId: WORKER, maker: A.agent },
+      ]) as unknown,
+    });
+    // Given by name, its own row decides there: lower than "all of", and lower it stays.
+    await give(home, DESK, WORKER, "read");
+    expect(await role(home, DESK)).toBe("read");
+    expect(await role(home, REPOS.personRepo)).toBe("write");
   });
 
-  it("is known away from its home once it has been there, within its grant", async () => {
+  it("gives a lower role on one repository under all of, for those below holding only all of too", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    await all("PUT", WORKER, "write");
+    await all("PUT", CHILD, "write");
+    await give(home, DESK, WORKER, "read");
+    // From the next request, before the cascade has run; and after it, with no mark left.
+    for (const cascaded of [false, true]) {
+      if (cascaded) await drainHome();
+      expect(await role(home, DESK)).toBe("read");
+      expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe("read");
+      expect(await role(home, REPOS.personRepo, CHILD, chainOf(CHILD))).toBe(
+        "write",
+      );
+    }
+    expect(await rowsAt(home, "SELECT 1 FROM withdrawals")).toEqual([]);
+  });
+
+  it("gives an agent made later its maker's exceptions and lower roles with its all of, and one added while it's copied", async () => {
+    await desk();
+    const LATER = DESK + 1;
+    const THIRD = DESK + 2;
+    for (const [repoId, name] of [
+      [LATER, "later"],
+      [THIRD, "third"],
+    ] as const)
+      await deliver(home, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name,
+          ownerId: A.person,
+          visibility: "private",
+        },
+      ]);
+    await made(WORKER, [A.agent, A.person]);
+    await drainHome();
+    await all("PUT", WORKER, "write");
+    await takeOff(home, DESK, WORKER);
+    await give(home, LATER, WORKER, "read");
+    await drainHome();
+    await made(CHILD, chainOf(CHILD));
+    // Its copy is queued; its maker is kept out of one more before it runs.
+    await takeOff(home, THIRD, WORKER);
+    await drainHome();
+    const held = (repoId: number): Promise<unknown> =>
+      role(home, repoId, CHILD, chainOf(CHILD));
+    expect(await held(REPOS.personRepo)).toBe("write");
+    expect(await held(DESK)).toBe(null);
+    expect(await held(LATER)).toBe("read");
+    expect(await held(THIRD)).toBe(null);
+  });
+
+  it("counts an agent with only its maker's copied rows as its maker, and as itself once it's given one", async () => {
+    await desk();
+    await give(home, DESK, A.agent, "write");
+    await made(WORKER, [A.agent, A.person]);
+    await drainHome();
+    const counts = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await answered(home, DESK, WORKER, [A.agent, A.person])),
+        "countsAs",
+      );
+    expect(await role(home, DESK)).toBe("write");
+    expect(await counts()).toMatchObject({ accountId: A.agent });
+    await give(home, DESK, WORKER, "write");
+    expect(await counts()).toBe(null);
+  });
+
+  it("takes all of away from those below in the same act", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    await all("PUT", WORKER, "maintain");
+    await all("PUT", CHILD, "maintain");
+    await all("PUT", WORKER, "read");
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe("read");
+    expect((await all("DELETE", WORKER)).status).toBe(204);
+    expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe(null);
+    await drainHome();
+    expect(await rowsAt(home, "SELECT 1 FROM agent_all")).toEqual([]);
+    expect(await rowsAt(home, "SELECT 1 FROM withdrawals")).toEqual([]);
+  });
+
+  it("never changes its own access", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...principal("agent", 0),
+        id: WORKER,
+        login: "mona/worker",
+        chain: [A.agent, A.person],
+      },
+    });
+    const res = await env.TenantDomain.getByName(home).fetch(
+      "https://tenant.local/reach/access/" +
+        String(DESK) +
+        "/" +
+        String(WORKER),
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ role: "admin", refs: null, paths: null }),
+      },
+    );
+    expect(res.status).toBeGreaterThanOrEqual(403);
+  });
+
+  it("takes its maker's rows at another owner's Tenant, one queued step a Tenant", async () => {
+    // The person's agent holds write at the org, and its home knows it (as views deliver it).
+    await role(org, REPOS.orgRepo, A.agent, [A.person]);
+    await runInDurableObject(
+      env.TenantDomain.getByName(org),
+      (_: TenantDomain, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, admin: false, now: 1 },
+          () =>
+            state.storage.sql.exec(
+              "INSERT INTO access (repo_id, account_id, role, given_at) VALUES (?, ?, 'write', 1)",
+              REPOS.orgRepo,
+              A.agent,
+            ),
+        );
+      },
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "INSERT INTO sources (account_id, source_id, role) VALUES (?, ?, NULL)",
+          A.agent,
+          A.org,
+        );
+        state.storage.sql.exec(
+          "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, ?, ?, 'write')",
+          A.agent,
+          REPOS.orgRepo,
+          A.org,
+        );
+      },
+    );
     await made(WORKER, [A.agent, A.person], {
       ...AGENT_GRANT,
       repos: [REPOS.orgRepo],
     });
-    await give(org, REPOS.orgRepo, A.agent, "write");
-    // Before it comes, only a caller that knows its chain is told (its own inbox).
-    expect(await listed(org, REPOS.orgRepo)).toBe(null);
-    expect(
-      await listed(org, REPOS.orgRepo, {
-        chains: [{ accountId: WORKER, chain: [A.agent, A.person] }],
-      }),
-    ).toBe("write");
+    await drainHome();
     expect(await role(org, REPOS.orgRepo)).toBe("write");
-    expect(await listed(org, REPOS.orgRepo)).toBe("write");
-    expect(await rowOf(org, REPOS.orgRepo)).toMatchObject({
-      accountId: WORKER,
-      sources: [{ kind: "maker", maker: A.agent, role: "write" }],
-    });
+  });
+
+  it("fills a row's path from its first request, once", async () => {
+    await desk();
+    await made(WORKER, [A.agent, A.person]);
+    await give(home, DESK, WORKER, "write");
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE access SET creator_path = NULL");
+      },
+    );
+    expect(await role(home, DESK)).toBe("write");
+    const [row] = await rowsAt(
+      home,
+      "SELECT creator_path AS p FROM access WHERE account_id = " +
+        String(WORKER),
+    );
+    expect(Reflect.get(Object(row), "p")).toMatch(/^(?:[0-9a-f]{16}){3}$/);
   });
 
   it("leaves a public repository's visitors out of its collaborators", async () => {
@@ -11536,112 +15167,6 @@ describe("an agent an agent made", () => {
     expect(await role(home, REPOS.personRepo)).toBe(null);
     expect(JSON.stringify(await people(home, REPOS.personRepo))).not.toContain(
       String(WORKER),
-    );
-  });
-
-  it("lists what it really reaches: its maker's repositories, within its grant, less where it's shut out", async () => {
-    await desk();
-    await give(home, DESK, A.agent, "write");
-    await give(home, REPOS.personRepo, A.agent, "write");
-    await give(org, REPOS.orgRepo, A.agent, "read");
-    await drainOrg();
-    await made(WORKER, [A.agent, A.person]);
-    const repos = async (): Promise<unknown> => {
-      const { body } = await asWorker(
-        home,
-        "/views/repos?accountId=" + String(WORKER),
-      );
-      const rows: unknown = Reflect.get(Object(body), "repos");
-      const all: readonly unknown[] = Array.isArray(rows) ? rows : [];
-      return all.map((r): readonly unknown[] => [
-        Reflect.get(Object(r), "repoId"),
-        Reflect.get(Object(r), "role"),
-      ]);
-    };
-    const all = [
-      [REPOS.personRepo, "write"],
-      [REPOS.orgRepo, "read"],
-      [DESK, "write"],
-    ].sort((a, b) => Number(a[0]) - Number(b[0]));
-    expect(await repos()).toEqual(all);
-    expect((await asWorker(home, "/views/sources")).body).toMatchObject({
-      sources: [{ sourceId: A.org }],
-      total: 1,
-    });
-    await takeOff(home, DESK, WORKER);
-    expect(await repos()).toEqual(all.filter(([id]) => id !== DESK));
-    await deliver(home, { kind: "account", id: WORKER }, [
-      grantEvent(4, WORKER, 1, { ...AGENT_GRANT, repos: [REPOS.orgRepo] }),
-    ]);
-    expect(
-      await ok(
-        home,
-        "GET",
-        "/views/repos?accountId=" + String(WORKER),
-        as("person"),
-      ),
-    ).toMatchObject({ repos: [{ repoId: REPOS.orgRepo, role: "read" }] });
-  });
-
-  it("keeps what it made shut out once it retires, and leaves it no role of its own", async () => {
-    await desk();
-    await made(WORKER, [A.agent, A.person]);
-    const CHILD = WORKER + 1;
-    await made(CHILD, [WORKER, A.agent, A.person]);
-    await give(home, DESK, A.agent, "write");
-    await give(home, REPOS.personRepo, A.agent, "write");
-    await give(home, REPOS.personRepo, WORKER, "read");
-    await takeOff(home, DESK, WORKER);
-    const up = [A.agent, A.person];
-    expect(
-      await role(home, REPOS.personRepo, CHILD, [WORKER, A.agent, A.person]),
-    ).toBe("read");
-    const moved = (seq: number, chain: readonly number[]): Promise<unknown> =>
-      deliver(home, { kind: "account", id: CHILD }, [
-        { type: "account/chain", seq, at: 0, accountId: CHILD, chain },
-      ]);
-    await moved(4, up);
-    expect(await role(home, DESK, CHILD, up)).toBe(null);
-    // The departed one's role limits it no more: it has its maker's, for as long as its maker does.
-    expect(await role(home, REPOS.personRepo, CHILD, up)).toBe("write");
-    await takeOff(home, REPOS.personRepo, A.agent);
-    expect(await role(home, REPOS.personRepo, CHILD, up)).toBe(null);
-    // Up to a person: what it had through its makers is gone, and nothing was left in its place.
-    await moved(5, [A.person]);
-    expect(await role(home, REPOS.personRepo, CHILD, [A.person])).toBe(null);
-  });
-
-  it("counts in a required review as the nearest agent above it that was given a role, and as itself once it's given one", async () => {
-    await desk();
-    const CHILD = WORKER + 1;
-    const chain = [WORKER, A.agent, A.person];
-    await made(WORKER, [A.agent, A.person]);
-    await made(CHILD, chain);
-    const counted = async (
-      id: number,
-      above: readonly number[],
-      repoId = DESK,
-    ): Promise<number | null> =>
-      Reach.countsAsOf(
-        Reflect.get(
-          Object(await answered(home, repoId, id, above)),
-          "countsAs",
-        ),
-      )?.accountId ?? null;
-    // Nobody in it holds a role: the topmost agent, never the person.
-    expect(await counted(CHILD, chain)).toBe(A.agent);
-    await give(home, DESK, A.agent, "write");
-    expect(await counted(CHILD, chain)).toBe(A.agent);
-    expect(await counted(WORKER, [A.agent, A.person])).toBe(A.agent);
-    expect(await counted(A.agent, [A.person])).toBe(null);
-    await give(home, DESK, WORKER, "write");
-    expect(await counted(CHILD, chain)).toBe(WORKER);
-    expect(await counted(WORKER, [A.agent, A.person])).toBe(null);
-    await give(home, DESK, CHILD, "read");
-    expect(await counted(CHILD, chain)).toBe(null);
-    // What a public repository lets anyone read is no role given.
-    expect(await counted(WORKER, [A.agent, A.person], REPOS.personRepo)).toBe(
-      A.agent,
     );
   });
 
@@ -11721,9 +15246,11 @@ describe("an agent an agent made", () => {
     await made(OTHER_LEAD, [A.person]);
     await give(home, DESK, A.agent, "admin");
     await give(home, DESK, OTHER_LEAD, "admin");
+    // An agent holds what it's given, so the sibling that gives a role is an administrator by its own.
+    await give(home, DESK, SIBLING, "admin");
     const admin = unlimited({ administration: "write", metadata: "read" });
     for (const [id, seq] of [
-      [A.agent, 3],
+      [A.agent, 4],
       [SIBLING, 4],
       [WORKER, 4],
       [OTHER_LEAD, 4],
@@ -11768,8 +15295,6 @@ describe("an agent an agent made", () => {
     const counted = (): Promise<number | null> =>
       countedOn(home, DESK, WORKER, chain, A.person);
     for (const [id, above] of [
-      // Itself first, while it's an administrator as its maker is.
-      [WORKER, chain],
       [A.agent, [A.person]],
       [SIBLING, chain],
     ] as const) {
@@ -11780,183 +15305,10 @@ describe("an agent an agent made", () => {
     expect(await counted()).toBe(null);
   });
 
-  it("finds who gave the roles that stand, whatever earlier code left, and changes no role", async () => {
-    await desk();
-    const chain = [A.agent, A.person];
-    const SIBLING = WORKER + 50;
-    const UNKNOWN = WORKER + 51;
-    const CHAINLESS = WORKER + 52;
-    const OTHER_LEAD = WORKER + 53;
-    await made(WORKER, chain);
-    await made(SIBLING, chain);
-    await made(CHAINLESS, chain);
-    await made(OTHER_LEAD, [A.person]);
-    const agent = (
-      id: number,
-      above: readonly number[],
-      owner: number = A.person,
-    ): Audit.By => ({ kind: "agent", id, owner, chain: above });
-    const person: Audit.By = {
-      kind: "user",
-      id: A.person,
-      owner: null,
-      chain: [],
-    };
-    // Each row as some writer left it: what its last entry says of the giver, and the root it's given.
-    const shapes: readonly {
-      readonly what: string;
-      readonly by: readonly (Audit.By | null | "unlogged")[];
-      readonly root: number | null;
-    }[] = [
-      { what: "a person gave it", by: [person], root: null },
-      {
-        what: "nobody named: there when the log began",
-        by: [null],
-        root: null,
-      },
-      { what: "no entry at all", by: ["unlogged"], root: null },
-      {
-        what: "its maker gave it",
-        by: [agent(A.agent, [A.person])],
-        root: A.agent,
-      },
-      { what: "a sibling gave it", by: [agent(SIBLING, chain)], root: A.agent },
-      {
-        what: "another lead did",
-        by: [agent(OTHER_LEAD, [A.person])],
-        root: OTHER_LEAD,
-      },
-      {
-        what: "a giver with no account here",
-        by: [agent(UNKNOWN, chain)],
-        root: A.agent,
-      },
-      {
-        what: "acting for an agent, which names no chain",
-        by: [{ kind: "account", id: SIBLING, owner: null, chain: [] }],
-        root: A.agent,
-      },
-      {
-        what: "no chain in the entry or here",
-        by: [{ kind: "account", id: UNKNOWN, owner: null, chain: [] }],
-        root: UNKNOWN,
-      },
-      {
-        what: "acting for an agent whose chain here isn't a list",
-        by: [{ kind: "account", id: CHAINLESS, owner: null, chain: [] }],
-        root: CHAINLESS,
-      },
-      {
-        what: "an agent, then a person",
-        by: [agent(A.agent, [A.person]), person],
-        root: null,
-      },
-      {
-        what: "a person, then an agent",
-        by: [person, agent(A.agent, [A.person])],
-        root: A.agent,
-      },
-    ];
-    const first = WORKER + 60;
-    for (const i of shapes.keys()) await made(first + i, chain);
-    const { before, after, people } = await runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const rows = (): unknown[] =>
-          sql
-            .exec(
-              "SELECT repo_id, account_id, role, refs, paths FROM access ORDER BY repo_id, account_id",
-            )
-            .toArray();
-        const trigger = sql
-          .exec<{ sql: string }>(
-            "SELECT sql FROM sqlite_master WHERE name = 'audit_access_ai'",
-          )
-          .one().sql;
-        sql.exec(
-          "UPDATE accounts SET chain = '{}' WHERE account_id = ?",
-          CHAINLESS,
-        );
-        shapes.forEach(({ by }, i) => {
-          by.forEach((giver, turn) => {
-            const write = (): void => {
-              sql.exec(
-                "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, ?) " +
-                  "ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role",
-                DESK,
-                first + i,
-                turn === 0 ? "write" : "admin",
-              );
-            };
-            if (giver === "unlogged") {
-              sql.exec("DROP TRIGGER audit_access_ai");
-              write();
-              sql.exec(trigger);
-              return;
-            }
-            AuditSql.act(
-              state.storage,
-              {
-                actor: { by: giver, through: null, login: null },
-                now: Date.now(),
-              },
-              write,
-            );
-          });
-        });
-        // An entry copied from another object names other rows, and is never read for these.
-        sql.exec(
-          "INSERT INTO audit_log (origin, origin_seq, entry) SELECT 'elsewhere', seq, " +
-            "json_set(entry, '$.by', json(?)) FROM audit_log WHERE origin IS NULL AND " +
-            "json_extract(entry, '$.who.id') = ?",
-          JSON.stringify(agent(A.agent, [A.person])),
-          first,
-        );
-        const standing = rows();
-        sql.exec("ALTER TABLE access DROP COLUMN giver_root");
-        sql.exec(roleGivers0001);
-        return {
-          before: standing,
-          after: rows(),
-          people: sql
-            .exec(
-              "SELECT 1 FROM access WHERE account_id < ? AND giver_root IS NOT NULL",
-              AGENT_IDS,
-            )
-            .toArray(),
-        };
-      },
-    );
-    expect(after).toEqual(before);
-    expect(people).toEqual([]);
-    const roots = await runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_: TenantDomain, state: DurableObjectState) =>
-        state.storage.sql
-          .exec<{ root: number | null }>(
-            "SELECT giver_root AS root FROM access WHERE repo_id = ? AND account_id >= ? ORDER BY account_id",
-            DESK,
-            first,
-          )
-          .toArray()
-          .map((r) => r.root),
-    );
-    expect(shapes.map((s, i) => [s.what, roots[i]])).toEqual(
-      shapes.map((s) => [s.what, s.root]),
-    );
-    // In a required review: its maker's where its own tree gave the role, else its own as before.
-    for (const [i, s] of shapes.entries())
-      expect([
-        s.what,
-        await countedOn(home, DESK, first + i, chain, A.person),
-      ]).toEqual([s.what, s.root === A.agent ? A.agent : null]);
-  });
-
   it("leaves the lists when it's retired", async () => {
     await desk();
     await made(WORKER, [A.agent, A.person]);
-    await give(home, DESK, A.agent, "write");
+    await give(home, DESK, WORKER, "write");
     await deliver(home, { kind: "account", id: WORKER }, [
       { type: "account/retired", seq: 4, at: 0, accountId: WORKER },
     ]);
@@ -11966,13 +15318,16 @@ describe("an agent an agent made", () => {
     );
   });
 
-  it("ranks the deepest chain in every read that takes one (DO SQL binds 100 at most)", async () => {
+  it("ranks the deepest chain in every read that takes one, and cascades from any agent in it", async () => {
     await desk();
-    await give(home, DESK, A.agent, "write");
     // Six agents between it and person's agent: eight links, with its person.
     const between = [1, 2, 3, 4, 5, 6].map((i) => WORKER + i);
     const chain = [...between, A.agent, A.person];
+    for (let i = between.length - 1; i >= 0; i--)
+      await made(between[i] ?? 0, chain.slice(i + 1));
     await made(WORKER, chain);
+    await give(home, DESK, between[3] ?? 0, "write");
+    await give(home, DESK, WORKER, "write");
     expect(await role(home, DESK, WORKER, chain)).toBe("write");
     expect(await listed(home, DESK)).toBe("write");
     for (const path of [
@@ -11991,6 +15346,136 @@ describe("an agent an agent made", () => {
     }
     await takeOff(home, DESK, between[3] ?? 0);
     expect(await role(home, DESK, WORKER, chain)).toBe(null);
+  });
+
+  describe("its access read for a backup, and given back", () => {
+    const api: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "admin",
+      for: "stranger",
+    };
+    const grantsOf = async (): Promise<unknown> =>
+      ok(home, "GET", "/reach/repos/" + String(DESK) + "/grants", api);
+    const allOf = async (): Promise<unknown> =>
+      ok(home, "GET", "/reach/agents/all", api);
+    const row = (
+      accountId: number,
+      role: Reach.Role,
+    ): Record<string, unknown> => ({
+      accountId,
+      role,
+      refs: null,
+      paths: null,
+      giverRoot: null,
+    });
+
+    it("carries each collaborator row as it holds now: capped at a mark's cap, left out where one withdraws it", async () => {
+      await desk();
+      await made(WORKER, [A.agent, A.person]);
+      await made(CHILD, chainOf(CHILD));
+      await drainHome();
+      await give(home, DESK, WORKER, "write");
+      await give(home, DESK, CHILD, "write");
+      expect(await grantsOf()).toEqual({
+        grants: [row(WORKER, "write"), row(CHILD, "write")],
+        next: null,
+      });
+      // Lowered: the mark caps the row below before its cascade lowers it.
+      await give(home, DESK, WORKER, "read");
+      expect(
+        await rowsAt(
+          home,
+          "SELECT role FROM access WHERE account_id = " + String(CHILD),
+        ),
+      ).toEqual([{ role: "write" }]);
+      expect(await grantsOf()).toEqual({
+        grants: [row(WORKER, "read"), row(CHILD, "read")],
+        next: null,
+      });
+      // Taken away: the row below is left out while its mark lives, and a page that leaves it out
+      // still leads on.
+      await takeOff(home, DESK, WORKER);
+      expect(
+        await rowsAt(
+          home,
+          "SELECT 1 FROM access WHERE account_id = " + String(CHILD),
+        ),
+      ).toEqual([{ 1: 1 }]);
+      expect(await grantsOf()).toEqual({ grants: [], next: null });
+      expect(
+        await ok(
+          home,
+          "GET",
+          "/reach/repos/" + String(DESK) + "/grants?limit=1",
+          api,
+        ),
+      ).toEqual({ grants: [], next: CHILD });
+    });
+
+    it("lists all of the owner's repositories as each agent holds it, and gives it back with its giver", async () => {
+      await desk();
+      await made(WORKER, [A.agent, A.person]);
+      await made(CHILD, chainOf(CHILD));
+      await drainHome();
+      expect((await all("PUT", WORKER, "write")).status).toBe(200);
+      expect((await all("PUT", CHILD, "write")).status).toBe(200);
+      const held = (id: number, role: Reach.Role) => ({
+        accountId: id,
+        role,
+        giverRoot: null,
+      });
+      expect(await allOf()).toEqual({
+        agents: [held(WORKER, "write"), held(CHILD, "write")],
+        next: null,
+      });
+      expect((await all("PUT", WORKER, "read")).status).toBe(200);
+      expect(await allOf()).toEqual({
+        agents: [held(WORKER, "read"), held(CHILD, "read")],
+        next: null,
+      });
+      expect((await all("DELETE", WORKER)).status).toBe(204);
+      expect(await allOf()).toEqual({ agents: [], next: null });
+      // A mark on one repository doesn't cap the row: its cascade's shut_out row is that repository's.
+      await drainHome();
+      expect(await allOf()).toEqual({ agents: [], next: null });
+
+      // Given back as a backup had it, with the giver it names; only by a site administrator, and only
+      // to this owner's own agent.
+      const restore = (id: number, body: unknown, caller: Caller = api) =>
+        call(
+          home,
+          "PUT",
+          "/reach/restore/agents/" + String(id) + "/all",
+          caller,
+          body,
+        );
+      expect(
+        (await restore(CHILD, { role: "triage", giverRoot: A.agent })).status,
+      ).toBe(200);
+      expect(await allOf()).toEqual({
+        agents: [{ accountId: CHILD, role: "triage", giverRoot: A.agent }],
+        next: null,
+      });
+      expect(await role(home, DESK, CHILD, chainOf(CHILD))).toBe("triage");
+      expect(
+        await rowsAt(
+          home,
+          "SELECT creator_path IS NOT NULL AS stamped FROM agent_all WHERE account_id = " +
+            String(CHILD),
+        ),
+      ).toEqual([{ stamped: 1 }]);
+      expect((await restore(A.stranger, { role: "read" })).status).toBe(422);
+      expect(
+        (await restore(CHILD, { role: "read", giverRoot: "x" })).status,
+      ).toBe(400);
+      expect(
+        (await restore(CHILD, { role: "read" }, as("person"))).status,
+      ).not.toBe(200);
+      expect(
+        (await call(home, "GET", "/reach/agents/all", as("person"))).status,
+      ).not.toBe(200);
+    });
   });
 });
 
@@ -12046,6 +15531,79 @@ describe("a role change holds on the next read of every repository that held the
     });
     return path;
   }
+
+  it("a status removed at its home, or in one repository that has a copy, is removed in every other, and asked again after one failed", async () => {
+    const repos = [7101, 7102, 7103] as const;
+    for (const id of repos) await repository(id);
+    const say = async (): Promise<number> =>
+      Number(
+        Reflect.get(
+          Object(
+            await ok(t(), "POST", "/statuses", as("orgAgent"), {
+              text: "The key is hunter2",
+              issue: { repoId: repos[0], repo: "x/a", number: 1 },
+              copies: [repos[1], repos[2]],
+            }),
+          ),
+          "id",
+        ),
+      );
+    const copies = (repoId: number, sql: string): Promise<unknown[]> =>
+      runInDurableObject(
+        env.RepoDomain.getByName("r" + String(repoId)),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql.exec(sql).toArray(),
+      );
+    /** The repositories told that this one is removed. */
+    const told = async (id: number): Promise<number[]> => {
+      const found: number[] = [];
+      for (const r of repos)
+        if (
+          (
+            await copies(
+              r,
+              "SELECT 1 FROM said WHERE removed_at IS NOT NULL AND status_id = " +
+                String(id),
+            )
+          ).length > 0
+        )
+          found.push(r);
+      return found;
+    };
+    const remove = async (
+      id: number,
+      q: string,
+      who: Caller,
+    ): Promise<number> => {
+      const r = await call(t(), "DELETE", "/statuses/" + String(id) + q, who);
+      await r.text();
+      return r.status;
+    };
+    const text = async (id: number): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(t(), "GET", "/statuses/" + String(id), as("orgAgent"))),
+        "text",
+      );
+    const one = await say();
+    expect(await remove(one, "", as("orgAgent"))).toBe(204);
+    expect(await told(one)).toEqual([...repos]);
+    const two = await say();
+    const from = (repoId: number) =>
+      "?repoId=" + String(repoId) + "&by=" + String(A.person) + "&at=5";
+    expect(await remove(two, from(7199), repoSvc("status"))).toBe(404);
+    expect(await told(two)).toEqual([]);
+    // One can't take it now: the words stay at the home, so it's asked again.
+    await copies(repos[2], "ALTER TABLE said RENAME TO away");
+    expect(
+      await remove(two, from(repos[1]), repoSvc("status")),
+    ).toBeGreaterThanOrEqual(500);
+    expect(await text(two)).toBe("The key is hunter2");
+    await copies(repos[2], "ALTER TABLE away RENAME TO said");
+    expect(await remove(two, from(repos[1]), repoSvc("status"))).toBe(204);
+    // The one that asks empties its own.
+    expect(await told(two)).toEqual([repos[0], repos[2]]);
+    expect(await text(two)).toBe("");
+  });
 
   it("a collaborator removed, and a role lowered below what the read needs", async () => {
     await repository(701);
@@ -12544,6 +16102,76 @@ describe("the record of who was given access", () => {
     ]);
   const whole = (role: string): object => ({ role, refs: null, paths: null });
 
+  it("says a team maintainer's joining, role changes and leaving, a member's as before", async () => {
+    const team = await ok(t(), "POST", "/reach/teams", as("person"), {
+      slug: "keepers",
+      name: "Keepers",
+    });
+    const teamId = Number(field(team, "teamId"));
+    const at =
+      "/reach/teams/" + String(teamId) + "/members/" + String(A.member);
+    const entries = await added(async () => {
+      await ok(t(), "PUT", at, as("person"), { role: "maintainer" });
+      // The same role again changes nothing, and says nothing.
+      await ok(t(), "PUT", at, as("person"), { role: "maintainer" });
+      await ok(t(), "PUT", at, as("person"), { role: "member" });
+      // A plain member's try writes nothing.
+      await ok(t(), "PUT", at, as("member"), {}).catch(() => null);
+      await ok(t(), "PUT", at, as("person"), { role: "maintainer" });
+      await ok(t(), "DELETE", at, as("person"));
+      await ok(t(), "PUT", at, as("person"));
+    });
+    const as_ = (role: string): object => ({ member: true, role });
+    expect(short(entries)).toEqual([
+      [
+        "team-member",
+        "account",
+        A.member,
+        "team",
+        teamId,
+        null,
+        as_("maintainer"),
+      ],
+      [
+        "team-member",
+        "account",
+        A.member,
+        "team",
+        teamId,
+        as_("maintainer"),
+        as_("member"),
+      ],
+      [
+        "team-member",
+        "account",
+        A.member,
+        "team",
+        teamId,
+        as_("member"),
+        as_("maintainer"),
+      ],
+      [
+        "team-member",
+        "account",
+        A.member,
+        "team",
+        teamId,
+        as_("maintainer"),
+        null,
+      ],
+      // A member joins as 0016 said it.
+      [
+        "team-member",
+        "account",
+        A.member,
+        "team",
+        teamId,
+        null,
+        { member: true },
+      ],
+    ]);
+  });
+
   it("says who, through what, whose, to what, and the whole grant before and after", async () => {
     const path =
       "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.member);
@@ -12855,178 +16483,6 @@ describe("the record of who was given access", () => {
     expect(await rankOf(repoId, [maker, lead, A.member])).toBe(0);
   });
 
-  it("removes what a making gave the agents above its maker, and keeps a role given since", async () => {
-    await withAgents();
-    const repoId = REPOS.orgRepo + 903;
-    const other = REPOS.orgRepo + 904;
-    // As made() was: the lead given admin and a made row with its maker, in the making's act.
-    await runInDurableObject(
-      env.TenantDomain.getByName(t()),
-      (_: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        for (const id of [repoId, other]) {
-          sql.exec(
-            "INSERT INTO repos (repo_id, owner_id, name, visibility) VALUES (?, ?, ?, 'private')",
-            id,
-            A.org,
-            "old-" + String(id),
-          );
-          AuditSql.act(
-            state.storage,
-            {
-              actor: {
-                by: { kind: "agent", id: maker, owner: A.org, chain: [lead] },
-                through: null,
-                login: null,
-              },
-              now: Date.now(),
-              from: { act: null, why: "repository-made" },
-            },
-            () => {
-              for (const who of [maker, lead])
-                ReachSql.putAccess(sql, id, who, {
-                  role: "admin",
-                  refs: null,
-                  paths: null,
-                });
-              ReachSql.insertMadeRepo(sql, [maker, lead], id);
-            },
-          );
-        }
-        // On `other`, someone gave the lead its role since, for reasons of their own.
-        AuditSql.act(
-          state.storage,
-          { actor: Audit.NOBODY, now: Date.now() },
-          () =>
-            ReachSql.putAccess(sql, other, lead, {
-              role: "write",
-              refs: null,
-              paths: null,
-            }),
-        );
-        sql.exec(MAKER_ONLY);
-        const roles = sql
-          .exec<{ repoId: number; accountId: number; role: string }>(
-            "SELECT repo_id AS repoId, account_id AS accountId, role FROM access WHERE repo_id IN (?, ?) ORDER BY repo_id, account_id",
-            repoId,
-            other,
-          )
-          .toArray();
-        expect(roles).toEqual([
-          { repoId, accountId: maker, role: "admin" },
-          { repoId: other, accountId: lead, role: "write" },
-          { repoId: other, accountId: maker, role: "admin" },
-        ]);
-        expect(ReachSql.selectMadeRepos(sql, lead)).toEqual([]);
-        expect(ReachSql.selectMadeRepos(sql, maker)).toEqual([repoId, other]);
-        const gone = AuditSql.selectAfter(sql, 0, 1000)
-          .map((r) => r.entry)
-          .filter((e) => e.from?.why === "chain-roles-removed");
-        // One role taken back, two made rows, all in one act nobody did by hand.
-        expect(gone.map((e) => [e.what, e.who?.id, e.on.id, e.by])).toEqual([
-          ["role", lead, repoId, null],
-          ["grant", lead, repoId, null],
-          ["grant", lead, other, null],
-        ]);
-        expect(new Set(gone.map((e) => e.act)).size).toBe(1);
-      },
-    );
-  });
-
-  it("removes what a making gave the agents above its maker where no audit entry says so (0020)", async () => {
-    await withAgents();
-    const repoId = REPOS.orgRepo + 905;
-    const other = REPOS.orgRepo + 906;
-    // An agent outside the maker's chain, given a role here before the audit: it stays.
-    const outsider = A.orgAgent + 72;
-    await runInDurableObject(
-      env.TenantDomain.getByName(t()),
-      (_: TenantDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        // The maker's chain, as Ingest's account/chain writes it: its lead, then its person.
-        sql.exec(
-          "UPDATE accounts SET chain = ? WHERE account_id = ?",
-          JSON.stringify([lead, A.person]),
-          maker,
-        );
-        // Written before the audit existed: the log has none of it.
-        const trigger = sql
-          .exec<{ sql: string }>(
-            "SELECT sql FROM sqlite_master WHERE name = 'audit_access_ai'",
-          )
-          .one().sql;
-        sql.exec("DROP TRIGGER audit_access_ai");
-        for (const id of [repoId, other]) {
-          sql.exec(
-            "INSERT INTO repos (repo_id, owner_id, name, visibility) VALUES (?, ?, ?, 'private')",
-            id,
-            A.org,
-            "older-" + String(id),
-          );
-          for (const who of [maker, lead, outsider])
-            sql.exec(
-              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'admin')",
-              id,
-              who,
-            );
-          ReachSql.insertMadeRepo(sql, [maker, lead], id);
-        }
-        sql.exec(trigger);
-        // On `other`, someone gave the lead its role since, for reasons of their own.
-        AuditSql.act(
-          state.storage,
-          { actor: Audit.NOBODY, now: Date.now() },
-          () =>
-            ReachSql.putAccess(sql, other, lead, {
-              role: "write",
-              refs: null,
-              paths: null,
-            }),
-        );
-        // 0019 finds none of it.
-        sql.exec(MAKER_ONLY);
-        expect(ReachSql.selectMadeRepos(sql, lead)).toEqual([repoId, other]);
-        const epoch = sql
-          .exec<{ epoch: number }>("SELECT epoch FROM tenant")
-          .one().epoch;
-        sql.exec(CHAIN_ROLES);
-        const roles = sql
-          .exec<{ repoId: number; accountId: number; role: string }>(
-            "SELECT repo_id AS repoId, account_id AS accountId, role FROM access WHERE repo_id IN (?, ?) ORDER BY repo_id, account_id",
-            repoId,
-            other,
-          )
-          .toArray();
-        expect(roles).toEqual([
-          { repoId, accountId: maker, role: "admin" },
-          { repoId, accountId: outsider, role: "admin" },
-          { repoId: other, accountId: lead, role: "write" },
-          { repoId: other, accountId: maker, role: "admin" },
-          { repoId: other, accountId: outsider, role: "admin" },
-        ]);
-        expect(ReachSql.selectMadeRepos(sql, lead)).toEqual([]);
-        expect(ReachSql.selectMadeRepos(sql, maker)).toEqual([repoId, other]);
-        expect(
-          sql.exec<{ epoch: number }>("SELECT epoch FROM tenant").one().epoch,
-        ).toBe(epoch + 1);
-        const gone = AuditSql.selectAfter(sql, 0, 100000)
-          .map((r) => r.entry)
-          .filter((e) => e.from?.why === "chain-roles-removed");
-        expect(gone.map((e) => [e.what, e.who?.id, e.on.id, e.by])).toEqual([
-          ["role", lead, repoId, null],
-          ["grant", lead, repoId, null],
-          ["grant", lead, other, null],
-        ]);
-        expect(new Set(gone.map((e) => e.act)).size).toBe(1);
-        // Run again, it finds nothing: no act, no epoch.
-        sql.exec(CHAIN_ROLES);
-        expect(
-          sql.exec<{ epoch: number }>("SELECT epoch FROM tenant").one().epoch,
-        ).toBe(epoch + 1);
-      },
-    );
-  });
-
   it("says who shut an agent out again in a restore", async () => {
     const id = A.orgAgent + 50;
     const path = "/reach/restore/" + String(REPOS.orgRepo) + "/" + String(id);
@@ -13062,14 +16518,91 @@ describe("the record of who was given access", () => {
       .bind(A.person)
       .run();
     expect(await step()).toBe("mona");
-    // A day on, it was asked before, and still has no such account.
+    // Heard days ago, and the directory still has no such account.
     await runInDurableObject(
       env.TenantDomain.getByName(t()),
       (_: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE logins SET refreshed_at = 1");
+        state.storage.sql.exec("UPDATE audit_names SET since = 1");
       },
     );
     expect(await step()).toBeNull();
+  });
+
+  it("follows the name of somebody only a copied entry names, until their account is deleted", async () => {
+    const ids = Array.from({ length: 102 }, (_, i) => 5_000_001 + i);
+    const [first = 0] = ids;
+    const last = ids.at(-1) ?? 0;
+    await env.directory.batch(
+      ids.map((id) =>
+        env.directory
+          .prepare(
+            "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (?1, ?2, ?2, 'User', 1)",
+          )
+          .bind(id, "p" + String(id)),
+      ),
+    );
+    // An agent of another owner's: the directory's accounts never hold one, and its name stays.
+    const agent = AGENT_IDS + 900 * BLOCK_SIZE;
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [...ids, agent]
+        .map((id, i) => ({
+          seq: 1 + i,
+          entry: JSON.stringify({ v: 1, what: "visibility" }),
+          names: [{ id, name: "p" + String(id) }],
+        }))
+        .slice(0, 100),
+    });
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [...ids.slice(100), agent].map((id, i) => ({
+        seq: 200 + i,
+        entry: JSON.stringify({ v: 1, what: "visibility" }),
+        names: [{ id, name: "p" + String(id) }],
+      })),
+    });
+    /** A day's walk: every page of it, and the one walk it leaves for the next day. */
+    const walk = (): Promise<(string | null)[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const waiting = () =>
+            sql
+              .exec<{ payload: string; scheduled: number }>(
+                "SELECT payload, scheduled FROM actor_queue WHERE type = 'reach/audit-names'",
+              )
+              .toArray();
+          expect(waiting()).toHaveLength(1);
+          sql.exec(
+            "UPDATE actor_queue SET scheduled = 0 WHERE type = 'reach/audit-names'",
+          );
+          for (let i = 0; i < 5; i++) await instance.alarm();
+          const left = waiting();
+          expect(left).toHaveLength(1);
+          expect(left[0]?.payload).toContain('"after":""');
+          expect(left[0]?.scheduled).toBeGreaterThan(Date.now() + 3600_000);
+          return [first, last, agent].map((id) =>
+            AuditSql.nameAt(sql, "account", id, Date.now() + 1000),
+          );
+        },
+      );
+    const agentName = "p" + String(agent);
+    expect(await walk()).toEqual([
+      "p" + String(first),
+      "p" + String(last),
+      agentName,
+    ]);
+    // One renamed, and one deleted: the directory keeps its row, marked.
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET login = 'renamed' WHERE id = ?")
+        .bind(first),
+      env.directory
+        .prepare("UPDATE accounts SET retired_at = 2, revoked = 1 WHERE id = ?")
+        .bind(last),
+    ]);
+    expect(await walk()).toEqual(["renamed", null, agentName]);
   });
 
   it("says what a purge took away, and that nobody did it by hand", async () => {
@@ -13198,6 +16731,27 @@ describe("the record of who was given access", () => {
       expect((await send(repoSvc("audit"), wrong)).status).toBe(400);
   });
 
+  it("looks each account up once, however many copies in a call name it", async () => {
+    const entry = JSON.stringify({ v: 1, what: "visibility" });
+    const send = (from: number, names: readonly number[]) => () =>
+      ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r" + String(REPOS.orgRepo),
+        copies: Array.from({ length: 10 }, (_, i) => ({
+          seq: from + i,
+          entry,
+          names: names.map((id) => ({ id, name: "n" + String(id) })),
+        })),
+      });
+    const stub = env.TenantDomain.getByName(t());
+    // The first run of a statement counts differently.
+    await send(100, [880])();
+    const none = await rowsOf(stub, send(200, []));
+    const known = await rowsOf(stub, send(300, [880]));
+    const heard = await rowsOf(stub, send(400, [881]));
+    expect(known).toEqual({ read: none.read + 1, written: none.written });
+    expect(heard.written).toBe(none.written + 2);
+  });
+
   it("sends copies to the Tenant each was written for, once, and waits for them", async () => {
     await runInDurableObject(
       env.TenantDomain.getByName(t()),
@@ -13232,8 +16786,8 @@ describe("the record of who was given access", () => {
           act: "a1",
           on: { kind: "key", id: "r7/k1" },
         });
-        AuditSql.insertCopy(sql, "k7", copy, 1);
-        AuditSql.insertCopy(sql, "k7", copy, 1);
+        AuditSql.insertCopies(sql, "k7", [copy], 1);
+        AuditSql.insertCopies(sql, "k7", [copy], 1);
         expect(
           sql.exec("SELECT 1 FROM audit_log WHERE origin = 'k7'").toArray(),
         ).toHaveLength(1);
@@ -13244,122 +16798,5 @@ describe("the record of who was given access", () => {
         expect(AuditSql.drained(sql)).toBe(true);
       },
     );
-  });
-});
-
-/** A failed turn's raw words as older code kept them, and the cause each becomes. */
-const RAW_CAUSES: readonly (readonly [string, string])[] = [
-  [
-    "API Error: 400 This agent's budget is spent, so the call wasn't made: whoever is above it can raise it",
-    "this agent's budget is spent, so the call wasn't made: whoever is above it can raise it",
-  ],
-  [
-    "You've hit your weekly limit · resets 2am (UTC)",
-    "Claude's usage limit was reached",
-  ],
-  ["5-hour limit reached", "Claude's usage limit was reached"],
-  ["API Error: 401 tgraw key", "Claude refused its sign-in"],
-  ["API Error: 429 tgraw", "Claude was busy and asked it to wait"],
-  ["API Error: 529 tgraw", "Claude was unavailable (529)"],
-  [
-    "API Error: 400 tgraw too long: 210000 > 200000",
-    "Claude's API refused the turn (400)",
-  ],
-  ["context limit reached tgraw", "Claude's API refused the turn"],
-  ["You've hit your context limit tgraw", "Claude's API refused the turn"],
-  ["tgraw words nobody can place", "Claude's API refused the turn"],
-  // Said by githostd already: as it is.
-  ["Claude was unavailable (503)", "Claude was unavailable (503)"],
-  [
-    "Claude's API refused the turn (413)",
-    "Claude's API refused the turn (413)",
-  ],
-  ["Claude's usage limit was reached", "Claude's usage limit was reached"],
-  // Shapes nobody expected: every one still ends as a cause, with none of its own words.
-  ["", "Claude's API refused the turn"],
-  ["API Error: tgraw then API Error: 500", "Claude's API refused the turn"],
-  ["API Error: 40", "Claude's API refused the turn"],
-  ["api error: 500 tgraw", "Claude's API refused the turn"],
-  [
-    "tgraw 429\nAPI Error: 503\n{'a': \"%_*[0-9]\"} é🙂",
-    "Claude was unavailable (503)",
-  ],
-  ["Claude was unavailable (503) tgraw", "Claude's API refused the turn"],
-  ["tgraw ".repeat(5000), "Claude's API refused the turn"],
-];
-const GAVE_UP =
-  "still on its owner's Claude usage limit after 24 waits in a row, so it isn't woken again until someone does";
-
-describe("the migration of failed turns' raw words (timeline-causes 0001)", () => {
-  it("turns each into its cause and leaves every other row and column as it was", async () => {
-    const home = tenantName("person");
-    await ok(
-      home,
-      "GET",
-      "/timeline?accountId=" + String(A.agent),
-      as("person"),
-    );
-    const rows = await runInDurableObject(
-      env.TenantDomain.getByName(home),
-      (_i: unknown, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        const cases: readonly (readonly [
-          string,
-          string | null,
-          string | null,
-          string | null,
-        ])[] = [
-          ...RAW_CAUSES.map(
-            ([raw, cause]) => ["failed", "turn", raw, cause] as const,
-          ),
-          [
-            "failed",
-            "wake-refused",
-            GAVE_UP + " (its last turn failed: tgraw",
-            GAVE_UP,
-          ],
-          [
-            "failed",
-            "wake-refused",
-            "every container is in use",
-            "every container is in use",
-          ],
-          ["ended", "stopped", "its words", "its words"],
-          ["failed", "turn", null, null],
-          [
-            "ended",
-            "start",
-            "its last turn failed: kept",
-            "its last turn failed: kept",
-          ],
-          ["started", null, null, null],
-        ];
-        cases.forEach(([moment, why, raw], i) => {
-          sql.exec(
-            "INSERT INTO timeline_session (account_id, session, moment, why, detail, at) VALUES (990001, ?, ?, ?, ?, ?)",
-            "s" + String(i),
-            moment,
-            why,
-            raw,
-            1000 + i,
-          );
-        });
-        const read = () =>
-          sql
-            .exec<Record<string, string | number | null>>(
-              "SELECT * FROM timeline_session WHERE account_id = 990001 ORDER BY seq",
-            )
-            .toArray();
-        const before = read();
-        sql.exec(FAILED_CAUSES);
-        const once = read();
-        sql.exec(FAILED_CAUSES);
-        return { cases, before, once, twice: read() };
-      },
-    );
-    expect(rows.once).toEqual(
-      rows.before.map((r, i) => ({ ...r, detail: rows.cases[i]?.[3] })),
-    );
-    expect(rows.twice).toEqual(rows.once);
   });
 });

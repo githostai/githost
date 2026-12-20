@@ -4,26 +4,31 @@
 // speaks it (crates/githostd/src/api.rs):
 //
 //   GET  /api/runner                         → the runner, as githost has it
+//   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
+//   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets} → {stop, unknown}
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
-//   POST /api/runner/claude/used {agent, call, at, usage} → what one of its calls used: its spend
-//   POST /api/runner/ended {cut?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
+//   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
+//        counted once by its number; or {agent, over: stream}: every report of that container's is answered
+//   POST /api/runner/ended {cut?, failed?, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
+//   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
 // (apps/engine/src/agent-egress.ts) and signs a claim for each call it passes on, naming the agent, with
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
 // seal. The header grants nothing: another account has no container for that agent. `claude`,
-// `claude/used` and `ended` are the engine's alone: the first's answer holds the key sealed to the
-// engine, the second is the agent's spend, and the last starts the container again.
+// `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
+// engine, the second is the agent's spend, and the third starts the container again.
 //
 // Every request first turns the credential into the runner's seal at its owner's Account (auth's
 // POST /runner/verify, 1): the credential's tail names the owner, its hash a runner there not
@@ -34,11 +39,17 @@
 // jobs and sessions; a session's token and transcript go to the agent's Account with the same seal,
 // which checks the session is on this runner.
 //
+// A computer removes itself (DELETE /api/runner) as its owner's removal does (rest/runners-ops.ts
+// `remove`): auth's POST /runner/leave at its owner revokes the row the credential's hash finds, then
+// its RunnerQueue is revoked on the seal verify answered, so it takes nothing more. No runner id is
+// read from the request. A container is its agent's and isn't removed: 404.
+//
 // Subrequests, each bounded by construction: verify 1 (and the limiter 1 on a failure); view 1 + the
-// directory's names 1, and for a container its agent's Account 1; ack, state, report and ended 1; token and transcript 1 + the agent's Account 1. A
+// directory's names 1, and for a container its agent's Account 1; ack, state, report and ended 1; token and transcript 1 + the agent's Account 1; leave 1 + the queue's revoke 1, or the limiter 1 when auth refuses it. A
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
@@ -47,11 +58,16 @@ import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reads } from "@githost/directory/read";
+import { ranOnOf } from "@githost/lib/agent-model";
+import { BodyChanged } from "@githost/lib/body-changed";
+import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
+import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
+import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
 
@@ -153,7 +169,14 @@ async function callOf(request: Request): Promise<Claude.Call | null> {
   // anything else, so a caller whose claim doesn't verify is refused and charged for that.
   if (call === undefined) return null;
   if (typeof call !== "string") throw refuse(400, "Expected {call}");
-  return { call };
+  const named = (name: string): string | null => {
+    const value: unknown = Reflect.get(Object(body), name);
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string")
+      throw refuse(400, "Expected {" + name + "} as a name");
+    return value;
+  };
+  return { call, model: named("model"), effort: named("effort") };
 }
 
 /** api's claim to an account's keys object, for Claude's two paths there (repo's codespaces-claude aspect). */
@@ -179,8 +202,7 @@ async function keysAccess(
  * POST /api/runner/claude: the engine's ask for a container's agent, on its claim and nothing else: auth's spend at
  * the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the
  * owner's keys object (1), for the agent auth's answer names: asked on every call, so a rotation, or taking the agent
- * off the secret, applies at its next call. Until cs-2b, the old Claude key (or the operator's token) is the fallback
- * when the owner keeps neither. One that's kept but not for this agent is a refusal, never the fallback.
+ * off the secret, applies at its next call. None, or one that isn't for this agent, is a refusal saying which.
  */
 async function claude(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
@@ -207,17 +229,12 @@ async function claude(call: ProtocolCall): Promise<Response> {
         box: secret.runtime.box,
         name: secret.runtime.name,
       });
-    if (secret.notChosen !== undefined)
-      return answer({
-        may: false,
-        why: "no-key",
-        message:
-          secret.notChosen +
-          " isn't for this agent: its person can choose it under the secret's agents, in their Codespaces settings",
-      });
-    if (noKey !== undefined)
-      return answer({ may: false, why: "no-key", message: noKey });
-    return answer(may);
+    return answer({
+      may: false,
+      why: "no-key",
+      message:
+        secret.notChosen === undefined ? noKey : notForAgent(secret.notChosen),
+    });
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);
     throw error;
@@ -259,15 +276,10 @@ function expiresAtIn(body: Record<string, unknown>): number {
  * hold its person's login, and who that person is) then one call to that person's keys object (1), where the login
  * is their REMOTE_CONTROL_CREDENTIALS_JSON and its lease is kept. An agent that may not hold it loses any lease it
  * had there instead. Every box is sealed to the engine; nothing here opens one.
- *
- * The one-time carry of the login auth's old store holds (lead's live session's): when the person keeps no login yet
- * and the old store does, the answer is `carry`, and the engine asks for the old box (`carry`), re-seals it to the
- * person's secret and sends it back (`carried`): auth's standing again (1), the keys object's carry (1), and the
- * old row forgotten (1).
  */
 async function claudeLogin(
   call: ProtocolCall,
-  action: "ask" | "put" | "renew" | "release" | "carry" | "carried",
+  action: "ask" | "put" | "renew" | "release",
 ): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
@@ -275,11 +287,7 @@ async function claudeLogin(
   const body = await bodyOf(call.request);
   const boot = bootIn(body);
   try {
-    const carrying = action === "carry" || action === "carried";
-    const stands = await ClaudeClient.loginStanding(access, ref, {
-      carry: carrying,
-      boot,
-    });
+    const stands = await ClaudeClient.loginStanding(access, ref);
     const keys = await keysAccess(call);
     if (!stands.may) {
       if (stands.agent !== null)
@@ -298,8 +306,7 @@ async function claudeLogin(
           agentId,
           boot,
         });
-        if (given.kind === "none")
-          return answer({ kind: stands.old ? "carry" : "refused" });
+        if (given.kind === "none") return answer({ kind: "refused" });
         return answer({ ...given, personId });
       }
       case "put":
@@ -321,43 +328,12 @@ async function claudeLogin(
               personId,
             }),
           );
-        if (held.kind === "gone" && stands.old)
-          return answer({ kind: "carry" });
         const { again: _, ...told } = held;
         return answer({ ...told, personId });
       }
       case "release":
         await CodespacesClaudeClient.release(keys, person, { agentId, boot });
         return new Response(null, { status: 204 });
-      case "carry":
-        if (stands.carry === null) return answer({ kind: "refused" });
-        return answer({
-          kind: "carry",
-          personId,
-          box: stands.carry.box,
-          expiresAt: stands.carry.expiresAt,
-        });
-      case "carried": {
-        if (stands.carry === null) return answer({ kind: "refused" });
-        const done = await CodespacesClaudeClient.carry(keys, person, {
-          box: boxIn(body),
-          expiresAt: stands.carry.expiresAt,
-          generation: stands.carry.generation,
-          by: personId,
-          holder: stands.carry.holder,
-        });
-        await ClaudeClient.forgetOldLogin(access, ref);
-        console.log(
-          JSON.stringify({
-            event: "claude-login-carry",
-            carried: done.carried,
-            agentId,
-            personId,
-            lease: stands.carry.holder !== null,
-          }),
-        );
-        return answer({ kind: "carried", carried: done.carried });
-      }
     }
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);
@@ -411,7 +387,8 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
 /**
  * POST /api/runner/claude/used: the engine's count of what one call of a container's agent to Claude
  * used, read from Claude's answer: that agent's spend, at its own Account (auth's POST /usage/claude),
- * on the engine's claim for that container alone.
+ * on the engine's claim for that container alone. The engine tells it until it's answered, numbered so
+ * it's counted once (its spend-outbox.ts): a 4xx is never told again, and anything else is.
  */
 async function claudeUsed(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
@@ -504,12 +481,10 @@ function repositoryOf(url: string | undefined): string | undefined {
   return path.includes("/") ? path : undefined;
 }
 
-/** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
-function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
-  if (typeof b["ok"] !== "boolean")
-    throw refuse(422, "ok is required: true or false");
-  const kept = Array.isArray(b["kept"])
-    ? b["kept"].slice(0, 50).flatMap((k: unknown) => {
+/** What a runner kept of a session's work, each repository's, or undefined for no list. */
+const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
+  Array.isArray(value)
+    ? value.slice(0, 50).flatMap((k: unknown) => {
         const o = fieldsOf(k);
         const repo = str(o["repo"], 300);
         if (repo === undefined) return [];
@@ -537,6 +512,23 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
         ];
       })
     : undefined;
+
+/**
+ * A renewal's old session, as githostd's `ended` says it: its end's answer where it was there, null
+ * where it wasn't on this runner. Anything else says nothing was ended.
+ */
+function renewedOf(value: unknown): RunnerQueue.RenewedOld | undefined {
+  if (value === null) return { kind: "not-here" };
+  const o = fieldsOf(value);
+  return o["ok"] === true
+    ? { kind: "ended", kept: keptOf(o["kept"]) }
+    : undefined;
+}
+
+/** A job's answer, checked as main checked it: only what the protocol names crosses into storage. */
+function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
+  if (typeof b["ok"] !== "boolean")
+    throw refuse(422, "ok is required: true or false");
   const swept = Array.isArray(b["swept"])
     ? b["swept"].slice(0, 50).flatMap((k: unknown) => {
         const o = fieldsOf(k);
@@ -563,9 +555,16 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     error: str(b["error"], 2000),
     resumed: typeof resumed === "boolean" ? resumed : undefined,
     why: str(b["why"], 500),
-    kept,
+    kept: keptOf(b["kept"]),
     swept,
     reclaimed,
+    saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    // Cut, not dropped: a long reason still says the save failed.
+    save_failed:
+      typeof b["save_failed"] === "string"
+        ? b["save_failed"].slice(0, 500)
+        : undefined,
+    ended: renewedOf(b["ended"]),
   };
 }
 
@@ -607,6 +606,8 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         state,
         native_id: str(o["native_id"]),
         remote_control_url: linkOf(o["remote_control_url"]),
+        remote_control_link: remoteControlLinkOf(o["remote_control_link"]),
+        ran: ranOnOf(o["ran"]),
         why: str(o["why"], 500),
       };
     }),
@@ -620,6 +621,10 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
     }),
     disk_free: typeof diskFree === "number" ? diskFree : undefined,
     budgets: b["budgets"] === true,
+    // What stands on the computer (its queue keeps the first few, each cut to a sentence).
+    conditions: Array.isArray(b["conditions"])
+      ? b["conditions"].filter((c): c is string => typeof c === "string")
+      : [],
   };
 }
 
@@ -693,6 +698,8 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
             retired_at: ends.retiredAt,
             stopped_at: ends.stoppedAt,
             spent_at: ends.spentAt,
+            // Its owner's cloud machines' monthly limit: past, or to come at what runs now.
+            limited_at: v.limitedAt,
           },
         }),
   });
@@ -818,11 +825,34 @@ async function ack(
   }
 }
 
+/**
+ * DELETE /api/runner: the computer removes itself, on its credential alone. auth's POST /runner/leave
+ * at its owner (1) finds the runner by the credential, as verify does, and revokes it, recorded as
+ * removed by itself; a refusal there (the runner removed since verify, or its owner) charges the
+ * address as any bad credential does. Then the RunnerQueue verify named is revoked (1) on the runner's
+ * seal, as the owner's removal revokes it.
+ */
+async function leave(call: ProtocolCall, who: Verified): Promise<Response> {
+  try {
+    await RunnerClient.leaveRunner(
+      { AccountDomain: call.env.AccountDomain, token: credentialOf(call) },
+      { accountId: who.ownerId },
+    );
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 401) throw error;
+    throw await badCredential(call);
+  }
+  await RunnerQueueClient.revoke(queueAccess(call, who), {
+    runnerId: who.runnerId,
+  });
+  return new Response(null, { status: 204 });
+}
+
 /** A runner's `until`, when it's a time: anything else is no wait, never a refused report. */
 const untilOf = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
 
-/** POST /api/runner/sessions/:id/state {state, why?, until?}. */
+/** POST /api/runner/sessions/:id/state {state, why?, until?, cause?}. */
 async function state(
   call: ProtocolCall,
   who: Verified,
@@ -841,6 +871,10 @@ async function state(
         state: to,
         why: to === "asleep" ? str(b["why"], 500) : undefined,
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
+        machineStopped:
+          to === "asleep" && b["cause"] === "machine-stopped"
+            ? true
+            : undefined,
       },
     );
   } catch (error) {
@@ -851,9 +885,26 @@ async function state(
   return answer({ session });
 }
 
+/**
+ * A report's `warnings`: what went wrong on the computer since its last one, as its runner says it.
+ * Logged for whoever looks into it, bounded, and kept nowhere: what a person has to hear comes typed,
+ * with the session it's about.
+ */
+function logWarnings(runnerId: string, warnings: unknown): void {
+  if (!Array.isArray(warnings)) return;
+  const said = warnings
+    .filter((w): w is string => typeof w === "string")
+    .slice(0, 20)
+    .map((w) => w.slice(0, 300));
+  if (said.length > 0)
+    console.warn("runner " + runnerId + ": its report warns", said);
+}
+
 /** POST /api/runner/report. */
 async function report(call: ProtocolCall, who: Verified): Promise<Response> {
-  const body = reportOf(await bodyOf(call.request));
+  const said = await bodyOf(call.request);
+  const body = reportOf(said);
+  logWarnings(who.runnerId, said["warnings"]);
   const out = await RunnerQueueClient.report(
     queueAccess(call, who),
     { runnerId: who.runnerId },
@@ -869,7 +920,11 @@ async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
   await RunnerQueueClient.ended(
     queueAccess(call, who),
     { runnerId: who.runnerId },
-    { cut: str(b["cut"], 500), ...(ran === undefined ? {} : { ran }) },
+    {
+      cut: str(b["cut"], 500),
+      failed: b["failed"] === true,
+      ...(ran === undefined ? {} : { ran }),
+    },
   );
   return answer({});
 }
@@ -897,6 +952,26 @@ async function ran(call: ProtocolCall, who: Verified): Promise<Response> {
     queueAccess(call, who),
     { runnerId: who.runnerId },
     r,
+  );
+  return answer({});
+}
+
+/**
+ * POST /api/runner/limited: the month's machine time ran out, and this container stops at `ends_at`
+ * (ms): its agent is told, on the engine's claim alone.
+ */
+async function limited(call: ProtocolCall, who: Verified): Promise<Response> {
+  const endsAt = (await bodyOf(call.request))["ends_at"];
+  if (typeof endsAt !== "number" || !Number.isSafeInteger(endsAt))
+    throw refuse(400, "ends_at: a time in ms");
+  const { runner } = await RunnerQueueClient.view(queueAccess(call, who), {
+    runnerId: who.runnerId,
+  });
+  if (runner.agentId === null) throw refuse(404, "Not Found");
+  await SessionClient.machineLimited(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: runner.agentId },
+    { endsAt },
   );
   return answer({});
 }
@@ -973,6 +1048,34 @@ async function bytesOf(request: Request): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * Refuse an append that isn't the one its sender hashed, before any of it is kept: what crosses from a
+ * container can arrive at its full length with blocks out of place (githost/githost#423). One that
+ * states no hash is taken as it came, from a githostd that doesn't send one.
+ */
+async function requireUnchanged(
+  request: Request,
+  bytes: Uint8Array,
+): Promise<void> {
+  const stated = request.headers.get(CONTENT_DIGEST);
+  if (stated === null) return;
+  const sent = sha256OfDigest(stated);
+  if (sent === undefined)
+    throw refuse(
+      400,
+      "an append's Content-Digest states its sha256 (sha-256=:<base64>:)",
+    );
+  const arrived = [
+    ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+  ]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  if (arrived === sent) return;
+  const { message } = new BodyChanged(bytes.byteLength, { arrived, sent });
+  console.warn(`runner protocol: a transcript's append: ${message}`);
+  throw refuse(422, message);
+}
+
 /** PUT /api/runner/sessions/:id/transcript?offset=N[&final=1]: an append, at the transcript's end. */
 async function transcript(
   call: ProtocolCall,
@@ -984,6 +1087,7 @@ async function transcript(
     throw refuse(422, "offset is required: the byte the append starts at");
   const final = call.url.searchParams.get("final") === "1";
   const bytes = await bytesOf(call.request);
+  await requireUnchanged(call.request, bytes);
   const agentId = await agentOf(call, who, session);
   const r = await SessionClient.appendTranscript(
     { AccountDomain: call.env.AccountDomain, token: who.seal },
@@ -998,7 +1102,7 @@ async function transcript(
       { error: "the transcript doesn't end there", have: r.have },
       409,
     );
-  if (r.refused === "closed")
+  if (r.refused === "closed" || r.refused === "deleted")
     return answer({ error: "the transcript is closed", final: true }, 409);
   if (r.refused === "too-big")
     throw refuse(413, "the transcript is as long as it may be");
@@ -1010,6 +1114,11 @@ async function dispatch(
   parts: readonly string[],
 ): Promise<Response> {
   const m = call.request.method;
+  if (parts[0] === "join") {
+    const joined = await RunnerJoin.dispatch(call, parts.slice(1));
+    if (joined === undefined) throw refuse(404, "Not Found");
+    return joined;
+  }
   if (parts.length === 1 && parts[0] === "claude" && m === "POST")
     return await claude(call);
   if (
@@ -1035,14 +1144,6 @@ async function dispatch(
   if (
     parts.length === 2 &&
     parts[0] === "claude-login" &&
-    parts[1] === "carry"
-  ) {
-    if (m === "POST") return await claudeLogin(call, "carry");
-    if (m === "PUT") return await claudeLogin(call, "carried");
-  }
-  if (
-    parts.length === 2 &&
-    parts[0] === "claude-login" &&
     parts[1] === "lease"
   ) {
     if (m === "POST") return await claudeLogin(call, "renew");
@@ -1050,11 +1151,21 @@ async function dispatch(
   }
   const isEnded = parts.length === 1 && parts[0] === "ended" && m === "POST";
   const isRan = parts.length === 1 && parts[0] === "ran" && m === "POST";
-  if ((isEnded || isRan) && containerOf(call, credentialOf(call)) === undefined)
+  const isLimited =
+    parts.length === 1 && parts[0] === "limited" && m === "POST";
+  if (
+    (isEnded || isRan || isLimited) &&
+    containerOf(call, credentialOf(call)) === undefined
+  )
+    throw refuse(404, "Not Found");
+  const isLeave = parts.length === 0 && m === "DELETE";
+  if (isLeave && containerOf(call, credentialOf(call)) !== undefined)
     throw refuse(404, "Not Found");
   const who = await verify(call);
   if (isEnded) return await ended(call, who);
   if (isRan) return await ran(call, who);
+  if (isLimited) return await limited(call, who);
+  if (isLeave) return await leave(call, who);
   const [p0, p1, p2] = parts;
   if (parts.length === 0) {
     if (m === "GET") return await view(call, who);

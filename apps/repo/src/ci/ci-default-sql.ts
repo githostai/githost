@@ -1,9 +1,9 @@
 // What the default branch's workflows listen for besides pushes and pulls, and their schedules
-// (migrations/ci/0023-default-events.sql). Only this module writes them.
+// (migrations/ci). Only this module writes them.
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { JOB_ID } from "@githost/directory/read";
+import { isBuiltinBot } from "@githost/directory/read";
 import type * as Repo from "../repo/repo.ts";
 import type { Schedule } from "./ci-cron.ts";
 import type { DefaultBranchEvent } from "./ci-triggers.ts";
@@ -108,7 +108,7 @@ function unread(sql: SqlStorage, ref: string): Unread | undefined {
     )
     .one();
   const by =
-    first.by === null || first.by === JOB_ID
+    first.by === null || isBuiltinBot(first.by)
       ? null
       : { accountId: first.by, ownerId: first.owner };
   return {
@@ -166,22 +166,44 @@ function markActive(sql: SqlStorage, now: number): void {
   );
 }
 
-function clearListeners(sql: SqlStorage): void {
-  sql.exec("DELETE FROM ci_listeners");
+/** Which events start a workflow, and which of their types (null: any). */
+interface Listener {
+  readonly event: DefaultBranchEvent;
+  readonly path: string;
+  readonly types: readonly string[] | null;
 }
 
-function insertListener(
-  sql: SqlStorage,
-  event: DefaultBranchEvent,
-  path: string,
-  types: readonly string[] | null,
-): void {
-  sql.exec(
-    "INSERT INTO ci_listeners (event, path, types) VALUES (?, ?, ?)",
-    event,
-    path,
-    types === null ? null : JSON.stringify(types),
+/** What the default branch's workflows listen for is `listeners`. Writes what changed. */
+function putListeners(sql: SqlStorage, listeners: readonly Listener[]): void {
+  const keyOf = (l: { readonly event: string; readonly path: string }) =>
+    l.event + "\n" + l.path;
+  const was = new Map(
+    sql
+      .exec<{ event: string; path: string; types: string | null }>(
+        "SELECT event, path, types FROM ci_listeners",
+      )
+      .toArray()
+      .map((l) => [keyOf(l), l]),
   );
+  for (const l of listeners) {
+    const types = l.types === null ? null : JSON.stringify(l.types);
+    const at = was.get(keyOf(l));
+    was.delete(keyOf(l));
+    if (at === undefined || at.types !== types)
+      sql.exec(
+        "INSERT INTO ci_listeners (event, path, types) VALUES (?, ?, ?) " +
+          "ON CONFLICT (event, path) DO UPDATE SET types = excluded.types",
+        l.event,
+        l.path,
+        types,
+      );
+  }
+  for (const l of was.values())
+    sql.exec(
+      "DELETE FROM ci_listeners WHERE event = ? AND path = ?",
+      l.event,
+      l.path,
+    );
 }
 
 /** The default branch's active workflows that ask for `event`, whatever its types. */
@@ -328,14 +350,13 @@ function setArmed(sql: SqlStorage, at: number | null): void {
   sql.exec("UPDATE ci_default_state SET armed = ? WHERE id = 1", at);
 }
 
-export type { ScheduleVal, State, Unread };
+export type { Listener, ScheduleVal, State, Unread };
 export {
   askedBy,
-  clearListeners,
   deleteSchedule,
   due,
   forget,
-  insertListener,
+  putListeners,
   insertSchedule,
   listening,
   markActive,

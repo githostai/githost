@@ -28,6 +28,7 @@ import type * as Reach from "../src/tenant/reach/reach.ts";
 import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import {
+  ALL_WRITE,
   AGENT,
   OWNER,
   T0,
@@ -40,6 +41,7 @@ import {
   withAct,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const A = "a".repeat(40);
 const G1 = "1".repeat(40);
@@ -130,16 +132,19 @@ function world(access: Repo.ContextAccess): void {
 const owner: MergeQueueOps.Enterer = {
   acting: acting(OWNER, "admin"),
   bypass: false,
+  reviewers: ALL_WRITE,
 };
 const bypasser: MergeQueueOps.Enterer = {
   acting: acting(OWNER, "admin"),
   bypass: true,
+  reviewers: ALL_WRITE,
 };
 /** MergePath's prepare letting the owner land, as can() answered them. */
 const LANDS: Path.LandVerdict = {
   ok: true,
   acting: acting(OWNER, "admin"),
   bypass: false,
+  reviewers: ALL_WRITE,
 };
 
 interface FakeCalls {
@@ -228,9 +233,7 @@ function removalOf(
  */
 function lastSent(access: Repo.ContextAccess, number: number): Reviews.Entry {
   let last: Reviews.Entry | undefined;
-  for (const row of access.context.sql
-    .exec<{ event: string }>("SELECT event FROM replication_out ORDER BY seq")
-    .toArray()) {
+  for (const row of ReplicationOps.pending(access.context)) {
     const e = parseEvent(JSON.parse(row.event));
     if (e?.type === "review/upsert" && e.entry.number === number)
       last = e.entry;
@@ -349,6 +352,7 @@ describe("merge queue: entering", () => {
       const agent: MergeQueueOps.Enterer = {
         acting: acting(AGENT, "write", OWNER),
         bypass: false,
+        reviewers: ALL_WRITE,
       };
       MergeQueueOps.enqueue(access, path, agent, a, {}, T0);
       await drain(access, path, 1);
@@ -547,6 +551,7 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
       };
       expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toEqual({
         handed: 3,
+        above: 0,
         unreached: 0,
         more: false,
       });
@@ -598,6 +603,7 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
       // Asked again, as when the answer was lost, there's nothing left to hand.
       expect(await AgentWorkOps.handBack(access, body, T0 + 2)).toEqual({
         handed: 0,
+        above: 0,
         unreached: 0,
         more: false,
       });
@@ -640,6 +646,7 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
       };
       expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toEqual({
         handed: 1,
+        above: 0,
         unreached: 0,
         more: false,
       });
@@ -690,6 +697,7 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
       };
       expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toEqual({
         handed: 2,
+        above: 0,
         unreached: 2,
         more: false,
       });
@@ -723,14 +731,77 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
       // Again: nothing left of the agent's to take off.
       expect(await AgentWorkOps.handBack(access, body, T0 + 2)).toEqual({
         handed: 0,
+        above: 0,
         unreached: 0,
         more: false,
       });
     });
   });
+  it("hand-back goes to the person above where the creator, an agent, may not be assigned", async () => {
+    await withCollab(async (base) => {
+      // The creator's grant leaves this repository out, so the Tenant gives it no role; its person has one.
+      const asked: Reach.RolesBody[] = [];
+      const access = withRoles(
+        base,
+        [
+          {
+            repoId: base.context.entity.repoId,
+            accountId: PERSON,
+            role: "write",
+          },
+        ],
+        asked,
+      );
+      world(access);
+      const { sql } = access.context;
+      const issue = IssuesOps.openIssue(
+        access,
+        acting(OTHER, "write", OWNER),
+        { create: { title: "Add a results page" }, mentions: [] },
+        T0,
+      ).number;
+      IssuesSql.insertAssignee(sql, issue, AGENT, ActsSql.put(sql, ASKED));
+      const mine = open(access, "a", "1".repeat(40));
+      const maker = AGENT + 1;
+      const body = {
+        agentId: AGENT,
+        ownerId: OWNER,
+        to: { accountId: maker, ownerId: OWNER, chain: [PERSON] },
+        above: PERSON,
+      };
+      expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toEqual({
+        handed: 2,
+        above: 2,
+        unreached: 0,
+        more: false,
+      });
+      // Both are asked about at once.
+      expect(asked).toEqual([
+        {
+          repos: [access.context.entity.repoId],
+          accounts: [maker, PERSON],
+          assignable: true,
+          chains: [{ accountId: maker, chain: [PERSON] }],
+        },
+      ]);
+      expect(IssuesSql.selectAssignees(sql, issue)).toEqual([PERSON]);
+      expect(IssuesSql.selectAssignees(sql, mine)).toEqual([PERSON]);
+    });
+  });
+
   it("hand-back passes over an item it can't write, taking only the agent off it, and hands the rest", async () => {
     await withCollab(async (base) => {
-      const access = withRoles(base, [], []);
+      const access = withRoles(
+        base,
+        [
+          {
+            repoId: base.context.entity.repoId,
+            accountId: PERSON,
+            role: "write",
+          },
+        ],
+        [],
+      );
       world(access);
       const { sql } = access.context;
       const open1 = (title: string): number =>
@@ -751,24 +822,55 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
           String(bad) +
           " BEGIN SELECT RAISE(ABORT, 'refused'); END",
       );
+      const theirs = PullsOps.openPull(
+        access,
+        acting(OTHER, "write", OWNER),
+        {
+          create: {
+            title: "Change b",
+            head: { ref: "b", oid: "2".repeat(40), repoId: 1001 },
+            base: { ref: "main", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      ).number;
+      PullsSql.insertReviewer(sql, theirs, "account", AGENT, ASKED, T0);
+      // The agent's own, with a review it asked for: a refused write counts neither, since nothing of
+      // the agent's was taken off there.
+      const mine = open(access, "a", "1".repeat(40));
+      PullsSql.insertReviewer(sql, mine, "account", OTHER, ASKED, T0);
+      sql.exec(
+        "CREATE TRIGGER refuse_mine BEFORE UPDATE ON issues WHEN old.number = " +
+          String(mine) +
+          " BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
+      sql.exec(
+        "CREATE TRIGGER refuse_review BEFORE INSERT ON pull_reviewers WHEN new.number = " +
+          String(theirs) +
+          " BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
       const body = {
         agentId: AGENT,
         ownerId: OWNER,
         to: { accountId: PERSON, ownerId: OWNER, chain: [OWNER] },
       };
       expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toEqual({
-        handed: 1,
+        handed: 3,
+        above: 0,
         unreached: 2,
         more: false,
       });
       // The good one went as ever; the bad one's savepoint rolled back whole (no event), and the
       // agent was only taken off it, so a repeat doesn't find it again.
-      expect(IssuesSql.selectAssignees(sql, good)).toEqual([]);
+      expect(IssuesSql.selectAssignees(sql, good)).toEqual([PERSON]);
       expect(said(access, good, "unassigned")).toBeDefined();
       expect(IssuesSql.selectAssignees(sql, bad)).toEqual([]);
+      expect(PullsSql.selectReviewers(sql, theirs).accounts).toEqual([]);
       expect(said(access, bad, "unassigned")).toBeUndefined();
       expect(await AgentWorkOps.handBack(access, body, T0 + 2)).toEqual({
         handed: 0,
+        above: 0,
         unreached: 0,
         more: false,
       });
@@ -1025,7 +1127,7 @@ describe("merge queue: building and landing", () => {
       const calls: FakeCalls = { groups: [], lands: [], refs: [], logins: [] };
       const path = fakePath(
         [],
-        { ok: true, acting: owner.acting, bypass: false },
+        { ok: true, acting: owner.acting, bypass: false, reviewers: ALL_WRITE },
         calls,
       );
       MergeQueueOps.enqueue(access, path, owner, a, {}, T0);
@@ -1338,7 +1440,13 @@ describe("merge queue: what moves under it", () => {
       access.context.sql.exec(
         "DELETE FROM refs WHERE name = 'refs/heads/main'",
       );
-      MergeQueueOps.baseMoved(access, path, "main", null, T0 + 2);
+      MergeQueueOps.baseMoved(
+        access,
+        path,
+        "main",
+        { from: null, tip: null },
+        T0 + 2,
+      );
       // The push's transaction only drops the groups; the tick, armed for now, clears the entries.
       const afterDelete = MergeQueueSql.selectBase(access.context.sql, "main");
       const armed = queued(access).filter(
@@ -1362,66 +1470,6 @@ describe("merge queue: what moves under it", () => {
       code: "QUEUE_CLEARED",
       detail: "main was deleted",
     });
-  });
-
-  it("a comment on a queued pull's branch keeps its place: its group and those behind are built again", async () => {
-    const out = await withCollab(async (access) => {
-      world(access);
-      protect(access, config, ["ci/test"]);
-      const a = open(access, "a", G1);
-      const b = open(access, "b", G2);
-      passing(access, G1, G2);
-      const calls: FakeCalls = { groups: [], lands: [], refs: [], logins: [] };
-      const path = fakePath(
-        ["6", "7", "8", "9"].map((c) => ({
-          ok: true,
-          oid: c.repeat(40),
-          login: "mona",
-        })),
-        LANDS,
-        calls,
-      );
-      MergeQueueOps.enqueue(access, path, owner, a, {}, T0);
-      MergeQueueOps.enqueue(access, path, owner, b, {}, T0);
-      await drain(access, path);
-      const said = "5".repeat(40);
-      MergeQueueOps.pushedHead(
-        access,
-        path,
-        acting(PERSON, "read"),
-        {
-          branch: "a",
-          before: G1,
-          after: said,
-          forced: false,
-          quiet: true,
-          act: actOf(PERSON, null, { role: "read" }),
-        },
-        T0 + 1,
-      );
-      await drain(access, path);
-      return {
-        a,
-        b,
-        said,
-        entries: MergeQueueSql.selectBase(access.context.sql, "main").map(
-          (e) => [e.number, e.head, e.state],
-        ),
-        groups: calls.groups.map((g) => [g.number, g.head]),
-        lands: calls.lands.length,
-      };
-    });
-    expect(out.entries).toEqual([
-      [out.a, out.said, "awaiting_checks"],
-      [out.b, G2, "awaiting_checks"],
-    ]);
-    expect(out.groups).toEqual([
-      [out.a, G1],
-      [out.b, G2],
-      [out.a, out.said],
-      [out.b, G2],
-    ]);
-    expect(out.lands).toBe(0);
   });
 
   it("only the tick due now runs: a superseded one is a no-op", async () => {

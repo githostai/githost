@@ -13,7 +13,7 @@ import { shotTags, frontMatter } from "../src/lib/docs/loader.ts";
 import { buildIndex, plain } from "../src/lib/docs/index-build.ts";
 import { search, words } from "../src/lib/docs/search.ts";
 import { API_ROUTES } from "../../api/src/routes.ts";
-import { movedTo } from "../src/lib/docs/sections.ts";
+import { pageOfFile } from "../src/lib/docs/sections.ts";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -129,9 +129,14 @@ void test("copying a shell block leaves out prompts and their output", () => {
 });
 
 void test("the loader hands shots to the processor as <img> tags, leaving code alone", () => {
+  // Alone on its line, a shot is a paragraph, as Markdown's image is: html.ts frames that as a figure.
   assert.equal(
     shotTags('![A "run"](../shots/run-failed.webp "Cap")'),
-    '<img src="../shots/run-failed.webp" alt="A &quot;run&quot;" title="Cap">',
+    '<p><img src="../shots/run-failed.webp" alt="A &quot;run&quot;" title="Cap"></p>',
+  );
+  assert.equal(
+    shotTags("See ![x](shots/a.webp) here"),
+    'See <img src="shots/a.webp" alt="x"> here',
   );
   assert.equal(
     shotTags("```md\n![x](../shots/a.webp)\n```"),
@@ -307,7 +312,7 @@ const unserved = (): string[] => {
 };
 
 // An agent does what the docs say, so a route they name has to be there. docs-dead-routes.tsv lists
-// the ones that were wrong when this test was written (2026-12-15), and it only gets shorter.
+// the ones that are known to be wrong, and it only gets shorter.
 void test("every /api route the docs name is one api serves", () => {
   const known = readFileSync(
     new URL("docs-dead-routes.tsv", import.meta.url),
@@ -330,10 +335,8 @@ void test("every /api route the docs name is one api serves", () => {
 
 // A page's file name goes to the page: the footer names it, and people coming from GitHub write it.
 void test("a docs page's file name goes to its page", () => {
-  assert.equal(movedTo("/docs/using/mods.md"), "/docs/using/mods");
-  assert.equal(movedTo("/docs/using/hooks.md"), "/docs/using/mods");
-  assert.equal(movedTo("/docs/index.md"), "/docs");
-  assert.equal(movedTo("/docs/selfhost/index.md"), "/docs/selfhost");
-  assert.equal(movedTo("/docs/using/mcp.md"), "/docs/api/mcp");
-  assert.equal(movedTo("/docs/using/agents"), undefined);
+  assert.equal(pageOfFile("/docs/using/mods.md"), "/docs/using/mods");
+  assert.equal(pageOfFile("/docs/index.md"), "/docs");
+  assert.equal(pageOfFile("/docs/selfhost/index.md"), "/docs/selfhost");
+  assert.equal(pageOfFile("/docs/using/agents"), undefined);
 });

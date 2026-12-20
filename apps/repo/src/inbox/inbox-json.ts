@@ -24,7 +24,6 @@ const SUBJECT_TYPES: readonly Inbox.SubjectType[] = [
   "Release",
   "CheckSuite",
   "Discussion",
-  "File",
   "AccountNotice",
   "Session",
   "Message",
@@ -44,7 +43,6 @@ const INVOLVED_KINDS: readonly Inbox.Involved["kind"][] = [
   "issue",
   "pull",
   "commit",
-  "file",
   "session",
 ];
 
@@ -90,9 +88,8 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
   if (!isObject(v) || !isSubjectType(v.type)) return undefined;
   if (!isStr(v.title) || !isStr(v.url)) return undefined;
   const number = optional(v.number, isInt);
-  const path = optional(v.path, isStr);
   const id = optional(v.id, isStr);
-  if (!number.ok || !path.ok || !id.ok) return undefined;
+  if (!number.ok || !id.ok) return undefined;
   const many = manyOf(v.many);
   if (many === null) return undefined;
   const folded = optional(v.folded, isFolded);
@@ -102,7 +99,6 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
     title: v.title,
     url: v.url,
     ...(number.value === undefined ? {} : { number: number.value }),
-    ...(path.value === undefined ? {} : { path: path.value }),
     ...(id.value === undefined ? {} : { id: id.value }),
     ...(many === undefined ? {} : { many }),
     ...(folded.value === undefined ? {} : { folded: folded.value }),
@@ -112,12 +108,21 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
 /** A folding notice's title for many (with `{n}`) and its page; undefined when absent, null when malformed. */
 function manyOf(v: unknown): Inbox.Subject["many"] | null {
   if (v === undefined) return undefined;
-  return isObject(v) &&
+  if (!isObject(v)) return null;
+  const uncounted = optional(v.uncounted, isStr);
+  return uncounted.ok &&
+    (uncounted.value?.length ?? 0) <= MANY_TITLE_MAX &&
     isStr(v.title) &&
     v.title.includes("{n}") &&
     v.title.length <= MANY_TITLE_MAX &&
     isStr(v.url)
-    ? { title: v.title, url: v.url }
+    ? {
+        title: v.title,
+        url: v.url,
+        ...(uncounted.value === undefined
+          ? {}
+          : { uncounted: uncounted.value }),
+      }
     : null;
 }
 
@@ -133,7 +138,11 @@ function actorOf(v: unknown): Inbox.ActorRef | undefined {
   if (oneOf(["User", "Bot"] as const, v.kind) === undefined) return undefined;
   // The kind is the id's to say, whatever the sender inferred.
   const ref = actorRef(v.accountId, v.ownerId);
-  return isIdList(v.above) ? { ...ref, above: v.above } : ref;
+  return {
+    ...ref,
+    ...(isIdList(v.above) ? { above: v.above } : {}),
+    ...(isStr(v.via) && v.via !== "" ? { via: v.via } : {}),
+  };
 }
 
 function watchMatchOf(v: unknown): Inbox.WatchMatch | undefined {
@@ -207,6 +216,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
     case "draft":
     case "next":
       return on === undefined ? undefined : { kind: v.kind, on };
+    case "base":
+      return isStr(v.to) ? { kind: "base", to: v.to } : undefined;
     case "comments":
       return isInt(v.count) ? { kind: "comments", count: v.count } : undefined;
     case "referenced":
@@ -228,6 +239,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
         : undefined;
     case "mentioned":
       return { kind: "mentioned" };
+    case "approval_requested":
+      return { kind: "approval_requested" };
     case "wrote":
       return wroteIn(v);
     case "merge_off": {
@@ -346,7 +359,7 @@ function nullable<T>(
   return value === undefined ? { ok: false } : { ok: true, value };
 }
 
-const REACH: readonly Inbox.ReachChoice[] = ["now", "send"];
+const REACH: readonly Inbox.ReachChoice[] = ["now", "send", "list"];
 const reachOf = (v: unknown): Inbox.ReachChoice | undefined =>
   REACH.find((r) => r === v);
 
@@ -372,9 +385,13 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   const state = nullable(body.state, slotStateOf);
   if (!state.ok) return "state must be a SlotState or null";
   const reach = nullable(body.reach, reachOf);
-  if (!reach.ok) return 'reach must be "now", "send" or null';
+  if (!reach.ok) return 'reach must be "now", "send", "list" or null';
   if (typeof body.look !== "boolean" || typeof body.admin !== "boolean")
     return "look and admin must be booleans";
+  if (body.rewrite !== undefined && typeof body.rewrite !== "boolean")
+    return "rewrite must be a boolean";
+  if (body.quiet !== undefined && typeof body.quiet !== "boolean")
+    return "quiet must be a boolean";
   return {
     event: body.event,
     repo: repo.value,
@@ -386,38 +403,11 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     watch: watch.value,
     state: state.value,
     look: body.look,
+    ...(body.rewrite === true ? { rewrite: true } : {}),
+    ...(body.quiet === true ? { quiet: true } : {}),
     admin: body.admin,
     reach: reach.value,
     at: body.at,
-  };
-}
-
-/**
- * One decision asked of the principal (Inbox.DecisionEntry), as `POST /feed` and Repo's stream
- * carry it: a string says what doesn't fit. The card is opaque here: its own fields, copied.
- */
-function decisionEntryOf(e: unknown): Inbox.DecisionEntry | string {
-  const shape = "each decision is {repoId, path, v, open, askedAt, card}";
-  if (!isObject(e)) return shape;
-  const card = e.card;
-  if (
-    !isInt(e.repoId) ||
-    !isStr(e.path) ||
-    !isInt(e.v) ||
-    typeof e.open !== "boolean" ||
-    !isInt(e.askedAt) ||
-    !isObject(card)
-  )
-    return shape;
-  const fields: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(card)) fields[k] = x;
-  return {
-    repoId: e.repoId,
-    path: e.path,
-    v: e.v,
-    open: e.open,
-    askedAt: e.askedAt,
-    card: fields,
   };
 }
 
@@ -455,6 +445,9 @@ function wroteIn(v: Record<string, unknown>): Inbox.Wrote | undefined {
     : undefined;
 }
 
+/** The facets that keep which workflow runs wait for approval: `approval:<workflow path>`. */
+const APPROVAL = "approval:";
+
 /** The facet a written text is kept under in a slot: `wrote:<what>:<id>`. */
 const wroteKey = (what: Inbox.WroteWhat, id: number): string =>
   "wrote:" + what + ":" + String(id);
@@ -472,7 +465,6 @@ export {
   SUBJECT_TYPES,
   actorOf,
   changeOf,
-  decisionEntryOf,
   deliveryOf,
   doneOf,
   facetsOf,
@@ -490,5 +482,6 @@ export {
   subjectOf,
   watchMatchOf,
   wroteKey,
+  APPROVAL,
   wroteOf,
 };

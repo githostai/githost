@@ -8,11 +8,9 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import type * as Inbox from "../inbox/inbox.ts";
-import { facetsOf, wroteKey, type Facets } from "../inbox/inbox-json.ts";
+import { APPROVAL, wroteKey, type Facets } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import * as RecordSql from "../record/record-sql.ts";
-import { excerptOf, passagesOf } from "../events/excerpt.ts";
 
 interface NotifyChange {
   readonly now: Facets;
@@ -77,67 +75,37 @@ function wroteFacet(sql: SqlStorage, event: Events.Val): NotifyChange {
   return facet(
     wroteKey(what, Number(event.subject.id)),
     "",
-    JSON.stringify({
-      by: w.author.accountId,
-      at: event.at,
-      words: w.excerpt.text,
-      more: w.excerpt.truncated,
-      passages: w.passages,
-    }),
+    quoted(w, event.at),
   );
 }
 
-/**
- * What a record file's event wrote: the comments it added (`wrote`: ids and paths, never words), each
- * quoted from its row as it stands now, so one deleted since says nothing; and the ids of comments it
- * deleted (`unwrote`), taken back from whoever hasn't heard them. At most WROTE_MAX rows, one each.
- */
-function fileWrote(sql: SqlStorage, event: Events.Val): NotifyChange {
-  const { wrote, unwrote } = event.payload;
-  let out = UNCHANGED;
-  for (const w of Array.isArray(wrote) ? wrote : []) {
-    if (typeof w !== "object" || w === null) continue;
-    const id: unknown = Reflect.get(w, "id");
-    const path: unknown = Reflect.get(w, "path");
-    if (typeof id !== "number" || typeof path !== "string") continue;
-    const row = RecordSql.selectFileRow(sql, "record_files", path);
-    const by = whoOf(row?.added_by ?? null);
-    if (row === undefined || by === undefined) continue;
-    const excerpt = excerptOf(row.body);
-    if (excerpt.text === "") continue;
-    out = both(
-      out,
-      facet(
-        wroteKey("comment", id),
-        "",
-        JSON.stringify({
-          by,
-          at: row.added_at ?? event.at,
-          words: excerpt.text,
-          more: excerpt.truncated || row.body_truncated !== 0,
-          passages: passagesOf(row.body),
-        }),
-      ),
-    );
-  }
-  for (const id of Array.isArray(unwrote) ? unwrote : [])
-    if (typeof id === "number")
-      out = both(out, facet(wroteKey("comment", id), "", ""));
-  return out;
-}
+const quoted = (w: Words.Written, at: number): string =>
+  JSON.stringify({
+    by: w.author.accountId,
+    at,
+    words: w.excerpt.text,
+    more: w.excerpt.truncated,
+    passages: w.passages,
+  });
 
 /**
- * A record row's author (record.ts RecordWho as JSON): their account, or 0 for a git author who is
- * nobody here, whom a line says without a name; undefined when the row has none.
+ * The words of the comment or review `event` edited, deleted or restored, as they stand, for whoever
+ * already holds them (Inbox.Delivery `rewrite`): "" takes them back. `gone`: take them back whatever
+ * the text says now, from someone it no longer reaches.
  */
-function whoOf(json: string | null): number | undefined {
-  if (json === null) return undefined;
-  const v: unknown = JSON.parse(json);
-  const id: unknown =
-    typeof v === "object" && v !== null
-      ? Reflect.get(v, "accountId")
-      : undefined;
-  return typeof id === "number" ? id : 0;
+function rewroteFacet(
+  sql: SqlStorage,
+  event: Events.Val,
+  gone: boolean,
+): NotifyChange {
+  const what = wroteWhat(event);
+  if (what === undefined) return UNCHANGED;
+  const w = gone ? undefined : Words.written(sql, event);
+  return facet(
+    wroteKey(what, Number(event.subject.id)),
+    "",
+    w === undefined || w.excerpt.text === "" ? "" : quoted(w, w.at),
+  );
 }
 
 /** An edit's earlier title (`changes: {title?: {from}}`), when it changed. */
@@ -154,7 +122,9 @@ function titleBefore(event: Events.Val): string | undefined {
 function commentsOf(sql: SqlStorage, row: IssuesSql.IssueRow): number {
   return (
     row.comments +
-    (row.isPull === 0 ? 0 : PullsSql.countReviewComments(sql, row.number))
+    (row.isPull === 0
+      ? 0
+      : PullsSql.selectReviewCounts(sql, row.number).comments)
   );
 }
 
@@ -192,19 +162,21 @@ function subjectChange(
                 : {}),
             }
           : { from: "private" };
-      return facet("referenced", "", JSON.stringify(ref));
+      return facet(
+        referencedKey(
+          typeof p.sourceRepoId === "number" ? p.sourceRepoId : 0,
+          typeof p.sourceNumber === "number" ? p.sourceNumber : 0,
+          typeof p.sourceComment === "number" ? p.sourceComment : null,
+        ),
+        "",
+        JSON.stringify(ref),
+      );
     }
     case "issues.comment_deleted":
     case "pulls.review_comment_deleted": {
+      // Its words are taken back by a delivery of their own (notify-record.ts rewrite).
       const n = commentsOf(sql, row);
-      // Its words are taken back from whoever hasn't heard them yet.
-      const what = wroteWhat(event);
-      return both(
-        facet("comments", String(n + 1), String(n)),
-        what === undefined
-          ? UNCHANGED
-          : facet(wroteKey(what, Number(event.subject.id)), "", ""),
-      );
+      return facet("comments", String(n + 1), String(n));
     }
     case "issues.assigned":
     case "issues.unassigned":
@@ -246,6 +218,10 @@ function subjectChange(
       return facet("draft", "1", "0");
     case "pulls.converted_to_draft":
       return facet("draft", "0", "1");
+    case "pulls.base_changed":
+      return typeof p.from === "string" && typeof p.to === "string"
+        ? facet("base", p.from, p.to)
+        : null;
     case "pulls.synchronized":
       return typeof p.before === "string" && typeof p.after === "string"
         ? facet("head", p.before, p.after)
@@ -270,6 +246,29 @@ function subjectChange(
       return null;
   }
 }
+
+/**
+ * A run's approval, asked for or given: a facet a workflow, whose value is the head that waits, so a
+ * newer push asks again and an approval leaves nothing waiting. Null for any other event of a run.
+ */
+function approvalChange(event: Events.Val): NotifyChange | null {
+  const { workflow, headOid, pull } = event.payload;
+  if (typeof workflow !== "string" || typeof headOid !== "string") return null;
+  if (pull === undefined) return null;
+  const name = APPROVAL + workflow;
+  return event.type === "runs.approved"
+    ? facet(name, headOid, "")
+    : facet(name, "", headOid);
+}
+
+/** The approvals `headOid`'s runs waited for, over: their pull request closed. */
+const approvalsOver = (
+  workflows: readonly string[],
+  headOid: string,
+): NotifyChange =>
+  workflows
+    .map((w) => facet(APPROVAL + w, headOid, ""))
+    .reduce(both, UNCHANGED);
 
 /** Who stopped the agent whose merge this put down (`stopped: {by}`), as the event carries it. */
 function stoppedBy(v: unknown): string {
@@ -297,33 +296,28 @@ function sentenceNow(
     : "";
 }
 
+/**
+ * The facet a reference's line is held under: one per text that named the issue (a comment, or the
+ * source's body), so that text's edit or delete reaches it alone (NotifyRecord.recordNamedPage). A line
+ * stored before is held under the plain "referenced", which reads the same and is never rewritten.
+ */
+const referencedKey = (
+  sourceRepoId: number,
+  sourceNumber: number,
+  commentId: number | null,
+): string =>
+  "referenced:" +
+  String(sourceRepoId) +
+  "." +
+  String(sourceNumber) +
+  "." +
+  (commentId === null ? "body" : String(commentId));
+
 /** A change as an event's payload carries it. */
 const payloadOf = (c: NotifyChange): Events.Json => ({
   now: { ...c.now },
   was: { ...c.was },
 });
-
-function changeIn(v: unknown): NotifyChange {
-  if (typeof v !== "object" || v === null) return UNCHANGED;
-  const now = facetsOf(Reflect.get(v, "now"));
-  const was = facetsOf(Reflect.get(v, "was"));
-  return now === undefined || was === undefined ? UNCHANGED : { now, was };
-}
-
-/** A record file's event (record-ops.ts): what it changed for everyone told, and one account's own. */
-function fileChange(
-  event: Events.Val,
-  accountId: number,
-): { readonly subject: NotifyChange | null; readonly own: NotifyChange } {
-  const { change, own } = event.payload;
-  return {
-    subject: change === undefined ? null : changeIn(change),
-    own:
-      typeof own === "object" && own !== null
-        ? changeIn(Reflect.get(own, String(accountId)))
-        : UNCHANGED,
-  };
-}
 
 /** What the account an event names hears of its own: assigned or not, asked to review or not. */
 function namedChange(type: Events.Type): NotifyChange {
@@ -368,13 +362,15 @@ function stateFor(
 export type { NotifyChange as Change };
 export {
   UNCHANGED,
+  approvalChange,
+  approvalsOver,
   both,
   facet,
-  fileChange,
-  fileWrote,
   flag,
   namedChange,
   payloadOf,
+  referencedKey,
+  rewroteFacet,
   stateFor,
   subjectChange,
   textFacet,

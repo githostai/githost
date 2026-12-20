@@ -2,9 +2,14 @@
 // `contract`. RepoService built it from the leaf's answers, already checked (pushhooks-check.ts);
 // this holds the shape, so a stored registration is always one judge() can read.
 import { HttpError } from "@githost/lib/http-error";
-import { isHookEvent, scheduleProblem } from "@githost/hooks/types";
+import {
+  isHookEvent,
+  permissionsProblem,
+  scheduleProblem,
+} from "@githost/hooks/types";
 import type {
   HookEvent,
+  ModsPermissions,
   Outcome,
   RegisteredHook,
   Registration,
@@ -86,8 +91,7 @@ function hook(v: unknown, at: string): RegisteredHook {
     paths: nullableStrings(v.paths, at + ".paths"),
     content: bool(v.content, at + ".content"),
     partial: bool(v.partial, at + ".partial"),
-    // Absent from one registered before push hooks could hear other work.
-    work: v.work === true,
+    work: bool(v.work, at + ".work"),
     catches: bool(v.catches, at + ".catches"),
     from: v.from === "anyone" ? "anyone" : null,
     // Lost here, a hook landed by a push starts no agent: its run says its matcher names none.
@@ -104,7 +108,15 @@ function registration(v: unknown, at: string): Registration {
     tree: str(v.tree, at + ".tree"),
     bundle: nullableStr(v.bundle, at + ".bundle"),
     hooks: list(v.hooks, at + ".hooks", hook),
+    permissions: permissions(v.permissions, at + ".permissions"),
   };
+}
+
+/** What register.ts declares; null when it declares nothing. */
+function permissions(v: unknown, at: string): ModsPermissions | null {
+  if (v === undefined || v === null) return null;
+  const problem = permissionsProblem(v);
+  return problem === null ? v : contract(`${at}: ${problem}`);
 }
 
 function registrationWrite(v: unknown, at: string): RegistrationWrite {
@@ -140,9 +152,9 @@ function run(v: unknown, at: string): Run {
   };
 }
 
-/** `hooks`: the verdict, or null (absent from an older RepoService, or nothing judged). */
+/** `hooks`: the verdict, or null (nothing judged). */
 function parseVerdict(v: unknown): Verdict | null {
-  if (v === undefined || v === null) return null;
+  if (v === null) return null;
   if (!isRecord(v)) return contract("hooks must be an object or null");
   const by = v.judgedBy;
   return {

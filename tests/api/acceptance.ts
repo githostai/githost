@@ -95,7 +95,7 @@ export async function acceptanceChecks(h: Helpers) {
         body: { name: repo, writers: [writer.name], readers: [reader.name] },
       });
       eq(r.status, 201, "create");
-      // The system serves a repository at /<owner>/<name>.git only (parity G-6), so the URL names the org.
+      // A repository is served at /<owner>/<name>.git only, so the URL names the org.
       eq(r.json, { url: `${BASE}/acceptance/${repo}.git` }, "body");
       repoUrl = r.json.url;
       const dup = await call("POST", "/acceptance/repos", {

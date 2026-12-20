@@ -1,4 +1,4 @@
-// Marks, not queue reads (../inbox-domain.md, "The actor queue"): each aspect with queued work keeps
+// Marks, not queue reads: each aspect with queued work keeps
 // one row, when its message is next due and which delay classes have a message pending (a bitmask).
 // A cause arms the mark and enqueues in the same transaction only when the mark moves earlier and no
 // message of its class is pending, so at most one message per class waits. A pending one due later than
@@ -15,19 +15,8 @@ import { PRIORITY_FOREGROUND, type Message } from "@githost/lib/queue";
 
 /** An aspect's mark: its table (one row, id 1) and its due column. Constants, never input. */
 interface MarkSpec {
-  readonly table:
-    | "slots_state"
-    | "wake_state"
-    | "push_state"
-    | "retention_state"
-    | "timeline_state"
-    | "mentions_state";
-  readonly column:
-    | "settle_at"
-    | "judge_at"
-    | "drain_at"
-    | "prune_at"
-    | "send_at";
+  readonly table: "push_state" | "retention_state" | "mentions_state";
+  readonly column: "drain_at" | "prune_at" | "send_at";
 }
 
 /** The class a handler's own successor runs under (its backoff, or the next window). */

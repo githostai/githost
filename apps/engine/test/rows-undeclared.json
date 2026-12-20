@@ -1,0 +1,6 @@
+[
+  "EngineDomain POST /logs/zip",
+  "JobDomain POST /cancel",
+  "JobDomain POST /job",
+  "JobDomain POST /stop"
+]

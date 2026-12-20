@@ -1,0 +1,222 @@
+// What /agents says of an agent beside its own words: why it isn't working, and which other agent
+// has said something about that. Pure, over a page's rows (./spoke.ts reads them).
+import { statusWords } from "../status-html.ts";
+
+/** The issue or pull request a status is indexed by. */
+export interface SpokeIssue {
+  readonly repo: string;
+  readonly number: number;
+}
+
+/** An agent, and the newest thing it said. */
+export interface Spoke {
+  readonly id: number;
+  /** owner/name. */
+  readonly login: string;
+  /** Its newest status; null where it hasn't said anything, or the viewer may not read it. */
+  readonly said: {
+    readonly text: string;
+    readonly at: number;
+    readonly issue: SpokeIssue | null;
+  } | null;
+  /** The viewer may not read this agent's statuses. */
+  readonly withheld: boolean;
+  readonly madeAt: number;
+  /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
+  readonly creator: string | null;
+  readonly working: boolean;
+  /** Its session is asleep: something sent to it wakes it. */
+  readonly asleep: boolean;
+  readonly retired: boolean;
+  readonly trouble: Trouble | null;
+  /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
+  readonly goal: HeldGoal | null;
+  /** The viewer's own conversation with it; null where the page didn't ask. */
+  readonly withMe: WithMe | null;
+}
+
+/** A message as a row has it: `cut` where there's more on the agent's page. */
+export interface RowMessage {
+  readonly text: string;
+  readonly cut: boolean;
+  readonly at: number;
+}
+
+/** What the viewer last said to an agent, and what it said to them next. */
+export interface WithMe {
+  /** Everyone above it now, by login, nearest first; null where that isn't known. */
+  readonly readers: readonly string[] | null;
+  /** `heardAt`: null while it waits, and for one something other than a session took in. */
+  readonly last: (RowMessage & { readonly heardAt: number | null }) | null;
+  /** The first message it sent the viewer after that. Nothing says it's an answer. */
+  readonly next: RowMessage | null;
+}
+
+/** How long the viewer's words stay under a line once the agent has said something since. */
+const STAYS_MS = 24 * 3_600_000;
+
+/**
+ * Whether the viewer's last words to it are shown under its line: until it has heard them and said
+ * something since, and for a day after it heard them, so the two are seen side by side however often
+ * it speaks.
+ */
+export function wordsStay(a: Spoke, now: number): boolean {
+  const last = a.withMe?.last ?? null;
+  if (last === null) return false;
+  const heard = last.heardAt ?? a.withMe?.next?.at ?? null;
+  return (
+    heard === null ||
+    now - heard < STAYS_MS ||
+    a.said === null ||
+    a.said.at <= heard
+  );
+}
+
+/** Whether the page can't yet say it heard them: no word of hearing, and nothing from it since. */
+export const unheardYet = (w: WithMe): boolean =>
+  w.last !== null && w.last.heardAt === null && w.next === null;
+
+/** When it reads what's written to it now, a sentence. */
+export function whenRead(a: Spoke): string {
+  const t = a.trouble;
+  if (t?.kind === "chosen")
+    return `Stopped by ${t.by}. It reads this when it's started again.`;
+  if (t?.kind === "unheard")
+    return "Messages aren't getting through to it now, so this waits.";
+  if (t?.kind === "fault") {
+    if (t.cause === "budget" || t.cause === "budget-spent")
+      return "It's out of budget. It reads this once it's funded.";
+    return t.until !== null
+      ? "It's stopped for now. It reads this when it goes on."
+      : "It's stopped. It reads this when it's started again.";
+  }
+  if (a.working) return "It reads this after the step it's on.";
+  if (a.asleep) return "It's asleep. This wakes it.";
+  return "It isn't running. It reads this when it next starts.";
+}
+
+/** An agent's goal as a list has it: never its brief, which is its chain's (GET …/goal). */
+export interface HeldGoal {
+  /** `says_done`: the agent says it's met, and nobody has answered yet. `done`: somebody said so. */
+  readonly state: "working" | "says_done" | "idle" | "done";
+  readonly sentence: string;
+  /** Who set it, by login. */
+  readonly setBy: string;
+  readonly setAt: number;
+  /** Which setting of it this is: an answer names it, and is refused once it's set anew. Null where not yet known. */
+  readonly version: number | null;
+  /** When the agent said it's done; null where it hasn't. */
+  readonly claimedAt: number | null;
+  /** The last answer anyone gave it. */
+  readonly lastCall: {
+    readonly verdict: "done" | "not_yet";
+    readonly by: string;
+    readonly at: number;
+    readonly reason: string;
+  } | null;
+  /** The viewer may answer it: they stand over whoever set it. */
+  readonly mayCall: boolean;
+}
+
+/** Why an agent isn't working, where that isn't simply that it finished. */
+export type Trouble =
+  | {
+      /** Nobody chose it. */
+      readonly kind: "fault";
+      readonly cause: string;
+      readonly since: number | null;
+      /** When githost starts it again by itself; null when it won't. */
+      readonly until: number | null;
+    }
+  | {
+      readonly kind: "chosen";
+      readonly by: string;
+      readonly why: string | null;
+      readonly since: number | null;
+    }
+  /** It runs, and nothing sent to it is reaching it. */
+  | { readonly kind: "unheard"; readonly since: number | null };
+
+/** When it last spoke, or was made where it never has: the order of the page. */
+export const spokeAt = (s: Spoke): number => s.said?.at ?? s.madeAt;
+
+/** The one act beside a stop: fund it, start it, or nothing while githost does it by itself. */
+export const actOf = (cause: string, until: number | null) =>
+  until !== null
+    ? ("wait" as const)
+    : cause === "budget"
+      ? ("fund" as const)
+      : ("start" as const);
+
+/** What another agent said about a stopped one, and when. */
+export interface Mention {
+  readonly login: string;
+  readonly at: number;
+  readonly words: string;
+}
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The sentence of `text` around `at`, on its own line. */
+function sentenceAt(text: string, at: number): string {
+  const from = Math.max(
+    text.lastIndexOf("\n", at - 1) + 1,
+    ...[". ", "! ", "? "].map((e) => {
+      const i = text.lastIndexOf(e, at - 1);
+      return i === -1 ? 0 : i + 2;
+    }),
+  );
+  const end = /[.!?](?=\s|$)|\n|$/g;
+  end.lastIndex = at;
+  const m = end.exec(text)!;
+  return text.slice(from, m.index + m[0].length).trim();
+}
+
+/**
+ * The newest thing another agent said about `of` after `since`, among the page's rows. An agent is
+ * named by its login, by `@name`, or by its bare name where that can't be an ordinary word (it has a
+ * hyphen or a digit in it).
+ */
+export function mentionOf(
+  rows: readonly Spoke[],
+  of: Spoke,
+  since: number,
+): Mention | null {
+  const name = of.login.slice(of.login.indexOf("/") + 1);
+  const owner = of.login.slice(0, of.login.indexOf("/"));
+  const bare = /[-\d]/.test(name) ? "@?" : "@";
+  const named = new RegExp(
+    `(?<![\\w./-])(?:@?${escaped(of.login)}|${bare}${escaped(name)})(?![\\w/-]|\\.\\w)`,
+    "i",
+  );
+  let best: Mention | null = null;
+  for (const r of rows) {
+    if (r.id === of.id || r.said === null || r.said.at < since) continue;
+    if (r.login.slice(0, r.login.indexOf("/")) !== owner) continue;
+    if (best !== null && best.at >= r.said.at) continue;
+    if (!named.test(r.said.text)) continue;
+    const words = statusWords(r.said.text);
+    const m = named.exec(words);
+    if (m === null) continue;
+    best = {
+      login: r.login,
+      at: r.said.at,
+      words: sentenceAt(words, m.index).replace(/\u00a0·$/, ""),
+    };
+  }
+  return best;
+}
+
+/** The rows with each status's issue only where its repository is in `reads` (lower-cased names). */
+export function withIssuesRead(
+  rows: readonly Spoke[],
+  reads: ReadonlySet<string>,
+): readonly Spoke[] {
+  return rows.map((r) =>
+    r.said === null ||
+    r.said.issue === null ||
+    reads.has(r.said.issue.repo.toLowerCase())
+      ? r
+      : { ...r, said: { ...r.said, issue: null } },
+  );
+}

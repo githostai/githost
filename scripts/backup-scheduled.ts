@@ -31,7 +31,7 @@
 // below BACKUP_MIN_FREE_BYTES, saying how much it had exported: that number is the instance's size
 // at which it bites. The plan past it: upload each repository as soon as it's exported and verified,
 // then delete it here, with index.json still written last, so the disk bounds the largest
-// repository instead (projects/selfhost/notebooks/restore-plan.md).
+// repository instead.
 import { mkdirSync, rmSync, statfsSync } from "node:fs";
 import type {
   BackupFailure,
@@ -40,11 +40,13 @@ import type {
 } from "../packages/lib/src/backup-run.ts";
 import { join } from "node:path";
 import {
+  answerWithin,
   backupAll,
   client,
   dropExportsOnSignal,
   dropOpenExports,
   logPublished,
+  PER_SECOND,
   redact,
   verifyExport,
   type Failure,
@@ -88,10 +90,12 @@ const dir = join(env("BACKUP_DIR") ?? "/backup", "run");
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 
-/** What failed, as the report names it: a repository, the accounts, a team, an account. */
+/** What failed, as the report names it: a repository, a Project, the statuses, the accounts, a team, an account. */
 const failureOf = (f: Failure): BackupFailure => ({
   what:
     f.repo ??
+    (f.project === undefined ? undefined : `Project ${f.project}`) ??
+    (f.statuses === undefined ? undefined : `statuses (${f.statuses})`) ??
     (f.accounts === true ? "accounts" : (f.team ?? f.account ?? "backup")),
   error: f.error,
 });
@@ -158,9 +162,9 @@ dropExportsOnSignal();
 logPublished();
 const t0 = Date.now();
 // No token: the egress adds the instance-export seal to each request (BackupEgress).
-const b = await backupAll(client(url, ""), dir);
+const b = await backupAll(client(url, "", answerWithin, PER_SECOND), dir);
 log(
-  `exported ${b.done.length} repositories and ${b.accounts ?? 0} accounts, ${b.failed.length} failed, ${b.gone.length} deleted during the run, ${b.storeDamaged.length} with packs damaged in githost's own store, in ${Math.round((Date.now() - t0) / 1000)} s`,
+  `exported ${b.done.length} repositories, ${b.projects?.length ?? 0} Projects, ${b.statuses?.statuses ?? 0} statuses and ${b.accounts ?? 0} accounts, ${b.failed.length} failed, ${b.gone.length} deleted during the run, ${b.storeDamaged.length} with packs damaged in githost's own store, in ${Math.round((Date.now() - t0) / 1000)} s`,
 );
 // Which, and why, are the report's: an error names its repository.
 log(`disk: ${gib(start.free - disk(dir).free)} exported`);
@@ -206,7 +210,7 @@ rmSync(dir, { recursive: true, force: true });
 
 // The round trip: the copy is read back out of the bucket the way it went in, every file checked
 // against the sha256 files.json lists for it and every repository against its own export's
-// checksums, one repository at a time, so the disk it takes is one repository's. What didn't verify
+// checksums, a few repositories at a time, so the disk it takes is a few repositories'. What didn't verify
 // goes in the report and beside the backup (readback.json), both of which name repositories; the
 // log says only how many, with a line every READBACK_EVERY repositories so a long read is seen moving.
 const READBACK_EVERY = 10;

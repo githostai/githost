@@ -238,7 +238,13 @@ const timeline: Tool = {
     );
     const repoIds = [
       ...new Set(
-        page.events.flatMap((e) => (e.kind === "push" ? [e.repoId] : [])),
+        page.events.flatMap((e) =>
+          e.kind === "push"
+            ? [e.repoId]
+            : e.kind === "status" && e.status.issue !== null
+              ? [e.status.issue.repoId]
+              : [],
+        ),
       ),
     ];
     const repos = new Map<number, string>();
@@ -281,6 +287,8 @@ const timeline: Tool = {
               from: {
                 login: loginOf(named, e.fromId),
                 type: typeOf(e.fromKind),
+                // A program a person sent it through: "mona via agent-programs" (githost#112).
+                ...(e.via === null ? {} : { via: e.via }),
               },
               to: { login: loginOf(named, e.toId), type: typeOf(e.toKind) },
               text: e.text,
@@ -299,7 +307,11 @@ const timeline: Tool = {
             {
               ...base,
               text: s.text,
-              issue: s.issue === null ? null : Status.formatIssue(s.issue),
+              // Its issue only where the caller reads the issue's repository.
+              issue:
+                s.issue === null || !repos.has(s.issue.repoId)
+                  ? null
+                  : Status.formatIssue(s.issue),
               ...(s.removed === null
                 ? {}
                 : {

@@ -1,0 +1,406 @@
+//! `githost-runner join <code>` as a person has it: at a terminal (a pseudo-terminal here), with githost
+//! made up. What matters most is when it doesn't join.
+
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const TOKEN: &str = "ghn_made-up-for-these-tests"; // secrets-ok
+
+/// What the page's person does, once this computer's has said yes.
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Adds,
+    Refuses,
+}
+
+/// A githost that knows one code, and every call made to it.
+struct Githost {
+    url: String,
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+impl Githost {
+    fn start(page: Page) -> Githost {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let seen = calls.clone();
+        std::thread::spawn(move || {
+            let mut asked = 0;
+            for mut rq in server.incoming_requests() {
+                let mut body = String::new();
+                rq.as_reader().read_to_string(&mut body).unwrap();
+                let body: Value = serde_json::from_str(&body).unwrap_or_default();
+                let path = rq.url().to_string();
+                seen.lock().unwrap().push((path.clone(), body.clone()));
+                let (status, answer) = match path.as_str() {
+                    "/api/runner/join" if body["code"] == "7QK2M4XD9TWH" => (
+                        200,
+                        json!({ "join": "j1", "account": "ada\u{1b}[2K", "account_type": "Organization",
+                                "words": ["amber", "otter", "field"], "expires_in": 60 }),
+                    ),
+                    "/api/runner/join/answer" => (204, Value::Null),
+                    "/api/runner/join/collect" => {
+                        asked += 1;
+                        match (asked, page) {
+                            (1, _) => (200, json!({ "state": "waiting" })),
+                            (_, Page::Refuses) => (200, json!({ "state": "refused" })),
+                            _ => (
+                                200,
+                                json!({ "state": "joined", "id": "r1", "token": TOKEN }),
+                            ),
+                        }
+                    }
+                    _ => (404, json!({ "message": "Not Found" })),
+                };
+                let _ = rq.respond(
+                    tiny_http::Response::from_string(answer.to_string()).with_status_code(status),
+                );
+            }
+        });
+        Githost { url, calls }
+    }
+
+    fn calls(&self, path: &str) -> Vec<Value> {
+        let calls = self.calls.lock().unwrap();
+        calls
+            .iter()
+            .filter(|c| c.0 == path)
+            .map(|c| c.1.clone())
+            .collect()
+    }
+}
+
+/// A computer that can run agents: Claude Code and its sandbox are stand-ins.
+struct Computer(PathBuf);
+
+impl Computer {
+    fn new(name: &str) -> Computer {
+        let d = std::env::temp_dir().join(format!("join-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::create_dir_all(d.join("claude")).unwrap();
+        std::fs::write(d.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
+        for (name, says) in [
+            ("claude", "echo '2.9999.0 (Claude Code)'"),
+            ("bwrap", "exit 0"),
+            ("socat", "exit 0"),
+            // The question about running in the background is the trial's (tests/runner/service.ts).
+            ("systemctl", "exit 1"),
+            ("launchctl", "exit 1"),
+        ] {
+            let f = d.join("bin").join(name);
+            std::fs::write(&f, format!("#!/bin/sh\n{says}\n")).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        Computer(d)
+    }
+
+    fn home(&self) -> PathBuf {
+        self.0.join(".githost-runner")
+    }
+
+    fn join(&self, host: &str, code: &str) -> Command {
+        let program = std::env::var_os("GITHOSTD")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_githost-runner").into());
+        let path = std::env::var("PATH").unwrap_or_default();
+        let mut c = Command::new(program);
+        c.args(["join", code, "--host", host])
+            .env("HOME", &self.0)
+            .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
+            .env("CLAUDE_CONFIG_DIR", self.0.join("claude"))
+            .env_remove("GITHOSTD_HOME")
+            .env_remove("CLAUDECODE");
+        c
+    }
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Whether a pseudo-terminal can be opened: an agent's sandbox on a Mac refuses. Elsewhere it's an error.
+fn no_terminals_here() -> bool {
+    let mut fds = (0, 0);
+    let none = std::ptr::null_mut();
+    if unsafe {
+        libc::openpty(
+            &mut fds.0,
+            &mut fds.1,
+            none,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        unsafe { (libc::close(fds.0), libc::close(fds.1)) };
+        return false;
+    }
+    let why = std::io::Error::last_os_error();
+    assert!(
+        std::env::var_os("CI").is_none() && cfg!(target_os = "macos"),
+        "no pseudo-terminal: {why}"
+    );
+    eprintln!("NOT TRIED: no pseudo-terminal here ({why}). GitHub's machines try it.");
+    true
+}
+
+/// Run it at a terminal, typing `answer` at the first question and Enter at any after it: whether it
+/// succeeded, and all it showed.
+fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
+    let (mut ours, mut theirs) = (0, 0);
+    let made = unsafe {
+        libc::openpty(
+            &mut ours,
+            &mut theirs,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(made, 0);
+    let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+    let mut child = c
+        .stdin(Stdio::from(theirs.try_clone().unwrap()))
+        .stdout(Stdio::from(theirs.try_clone().unwrap()))
+        .stderr(Stdio::from(theirs))
+        .spawn()
+        .unwrap();
+    drop(c); // and with it, this side's hold on their end
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let (mut from, into) = (
+        std::fs::File::from(ours.try_clone().unwrap()),
+        shown.clone(),
+    );
+    let reads = std::thread::spawn(move || {
+        let mut b = [0u8; 1024];
+        while let Ok(n) = from.read(&mut b)
+            && n > 0
+        {
+            into.lock().unwrap().extend_from_slice(&b[..n]);
+        }
+    });
+    let mut keys = std::fs::File::from(ours);
+    let mut answered = 0;
+    let until = Instant::now() + Duration::from_secs(60);
+    let ok = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s.success();
+        }
+        assert!(Instant::now() < until, "it never ended");
+        let asked = String::from_utf8_lossy(&shown.lock().unwrap())
+            .matches("[y/N]")
+            .count();
+        if asked > answered {
+            let typed = if answered == 0 { answer } else { "" };
+            keys.write_all(format!("{typed}\n").as_bytes()).unwrap();
+            answered += 1;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    drop(keys);
+    reads.join().unwrap();
+    let shown = String::from_utf8_lossy(&shown.lock().unwrap()).into_owned();
+    (ok, shown)
+}
+
+/// What was shown, without where its lines end.
+fn unwrapped(said: &str) -> String {
+    said.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn nothing_changed(c: &Computer) {
+    assert!(!c.home().join("runner-token").exists());
+    assert!(!c.home().join("config.json").exists());
+    let claude = std::fs::read_to_string(c.0.join("claude/.claude.json")).unwrap();
+    assert_eq!(claude, r#"{"numStartups": 1}"#);
+}
+
+fn mode(f: &Path) -> u32 {
+    std::fs::metadata(f).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn nobody_there_to_ask_is_a_no_and_the_code_isnt_used() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("nobody"));
+    let mut piped = c
+        .join(&g.url, "7QK2-M4XD-9TWH")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = piped.stdin.take().unwrap().write_all(b"y\ny\n");
+    let o = piped.wait_with_output().unwrap();
+    assert!(!o.status.success());
+    let said = String::from_utf8_lossy(&o.stderr);
+    assert!(said.contains("type this in a terminal yourself"), "{said}");
+
+    // Claude Code can have a terminal under it. Whoever's there isn't the person.
+    let mut agents = c.join(&g.url, "7QK2-M4XD-9TWH");
+    agents.env("CLAUDECODE", "1");
+    let (ok, said) = at_a_terminal(agents, "y");
+    assert!(!ok && !said.contains("[y/N]"), "{said}");
+
+    assert!(g.calls.lock().unwrap().is_empty());
+    nothing_changed(&c);
+}
+
+#[test]
+fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("no"));
+    for answer in ["", "n", "yep"] {
+        let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), answer);
+        assert!(!ok, "{said}");
+        assert!(
+            said.contains("Let ada[2K start agents on this computer"),
+            "{said:?}"
+        );
+        assert!(
+            said.contains(g.url.strip_prefix("http://").unwrap()),
+            "{said}"
+        );
+        // What a yes would change, the person's own file included, and how to undo it.
+        for change in [
+            "It makes ~/.githost-runner",
+            "~/claude/.claude.json it marks the agents' folders as trusted",
+            "`githost-runner leave` takes both back",
+        ] {
+            assert!(unwrapped(&said).contains(change), "{change}: {said}");
+        }
+        assert!(
+            said.contains("nothing on this computer has changed"),
+            "{said}"
+        );
+    }
+    let mut untrusting = c.join(&g.url, "7QK2-M4XD-9TWH");
+    untrusting.arg("--no-trust");
+    let (_, said) = at_a_terminal(untrusting, "n");
+    assert!(
+        said.contains("It makes") && !said.contains("trusted"),
+        "{said}"
+    );
+    let answers = g.calls("/api/runner/join/answer");
+    assert_eq!(answers.len(), 4);
+    assert!(answers.iter().all(|a| a["yes"] == false), "{answers:?}");
+    assert!(g.calls("/api/runner/join/collect").is_empty());
+    nothing_changed(&c);
+}
+
+#[test]
+fn a_code_that_doesnt_work_says_where_to_get_another() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("wrong"));
+    let (ok, said) = at_a_terminal(c.join(&g.url, "AAAA-BBBB-CCCC"), "y");
+    assert!(!ok && !said.contains("[y/N]"), "{said}");
+    assert!(said.contains("that code doesn't work"), "{said}");
+    assert!(said.contains("/settings/runners"), "{said}");
+    nothing_changed(&c);
+}
+
+#[test]
+fn the_pages_no_changes_nothing_here() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Refuses), Computer::new("refused"));
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(!ok, "{said}");
+    assert!(said.contains("the page said no"), "{said}");
+    nothing_changed(&c);
+}
+
+#[test]
+fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("signed-out"));
+    std::fs::write(
+        c.0.join("bin/claude"),
+        "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n\
+         echo '2.9999.0 (Claude Code)'\n",
+    )
+    .unwrap();
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(ok && c.home().join("runner-token").exists(), "{said}");
+    assert!(
+        unwrapped(&said).contains("nobody is signed in to Claude Code on this computer"),
+        "{said}"
+    );
+}
+
+#[test]
+fn both_yeses_and_it_has_joined() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("joins"));
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7qk2m4xd9twh"), "y");
+    assert!(ok, "{said}");
+    assert!(said.contains("amber otter field"), "{said}");
+    assert!(!said.contains(TOKEN), "{said}");
+
+    // One secret, 32 random bytes of it, from the offer to the credential. It's never shown.
+    let offer = &g.calls("/api/runner/join")[0];
+    let secret = offer["secret"].as_str().unwrap();
+    assert!(
+        secret.len() == 64 && secret.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{offer}"
+    );
+    assert!(!said.contains(secret));
+    assert!(
+        offer["name"].as_str().is_some_and(|n| !n.is_empty()),
+        "{offer}"
+    );
+    assert!(
+        offer["system"].as_str().is_some_and(|s| s.contains('(')),
+        "{offer}"
+    );
+    let answer = &g.calls("/api/runner/join/answer")[0];
+    assert_eq!(
+        *answer,
+        json!({ "join": "j1", "secret": secret, "yes": true })
+    );
+    let collects = g.calls("/api/runner/join/collect");
+    assert_eq!(collects.len(), 2);
+    assert!(
+        collects
+            .iter()
+            .all(|a| a["secret"] == secret && a["join"] == "j1")
+    );
+
+    let token = c.home().join("runner-token");
+    assert_eq!(std::fs::read_to_string(&token).unwrap(), TOKEN);
+    assert_eq!(mode(&token), 0o600);
+    let cfg: Value =
+        serde_json::from_slice(&std::fs::read(c.home().join("config.json")).unwrap()).unwrap();
+    assert_eq!((&cfg["host"], &cfg["capacity"]), (&json!(g.url), &json!(4)));
+    assert_eq!(cfg["organization"], true, "{cfg}");
+    // The stand-in says nothing of a sign-in, which isn't a no.
+    assert!(!said.contains("signed in to Claude Code"), "{said}");
+
+    // Again, with another code: refused before githost hears of it.
+    let before = g.calls.lock().unwrap().len();
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(!ok, "{said}");
+    assert!(said.contains("for ada"), "{said}");
+    assert!(said.contains("githost-runner leave"), "{said}");
+    assert_eq!(g.calls.lock().unwrap().len(), before);
+}

@@ -28,6 +28,7 @@ const GOAL: Goal.View = {
     claim: null,
   },
   lastCall: null,
+  met: null,
   mayCall: true,
 };
 
@@ -78,6 +79,8 @@ function agentAccount(s: Sent): Answer | undefined {
         ],
       } satisfies Session.Days,
     };
+  if (path === "/" && s.method === "PATCH")
+    return { status: 200, body: s.body };
   if (path === "/budget" && s.method === "GET")
     return {
       status: 200,
@@ -138,7 +141,7 @@ function agentAccount(s: Sent): Answer | undefined {
         session: { id: "s-1", state: "stopping" },
       } satisfies Session.Stopped,
     };
-  if (path === "/session/model" && s.method === "PUT")
+  if (path === "/session/model")
     return { status: 200, body: { model: null, effort: "high" } };
   if (path === "/remove" && s.method === "POST")
     return { status: 200, body: { job: "job-9" } };

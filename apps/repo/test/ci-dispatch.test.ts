@@ -331,12 +331,7 @@ describe("ci/dispatch", () => {
         if (context === undefined) throw new Error("not constructed");
         const repoId = context.entity.repoId;
         const pull = (headRepoId: number): number => {
-          const number = IssuesSql.allocateNumber(
-            state.storage.sql,
-            "pull",
-            null,
-            1,
-          );
+          const number = IssuesSql.allocateNumber(state.storage.sql, "pull", 1);
           IssuesSql.insert(state.storage.sql, {
             repoId,
             number,
@@ -618,7 +613,7 @@ describe("ci/dispatch", () => {
         const context = instance.initContext();
         if (context === undefined) throw new Error("not constructed");
         return state.storage.transactionSync(() => {
-          const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+          const n = IssuesSql.allocateNumber(sql, "pull", 1);
           IssuesSql.insert(sql, {
             repoId: w.repoId,
             number: n,
@@ -674,12 +669,14 @@ describe("ci/dispatch", () => {
     expect(roleReads).toEqual([WRITER]);
     expect(w.admits).toHaveLength(1);
     expect(w.planned).toHaveLength(1);
-    // One logins read and the fork pull dispatch's own calls, its GitHub body's names too: the most a
-    // dispatch makes.
+    // One logins read and the fork pull dispatch's own calls, its GitHub body's names too, and whom it
+    // tells where its author can't write here, so it's held: the most a dispatch makes.
+    const approvers = 1;
     expect(
       1 +
         CiDispatchOps.DISPATCH_BATCH *
-          (w.admits.length +
+          (approvers +
+            w.admits.length +
             roleReads.length +
             loans.length +
             read.length +
@@ -827,7 +824,7 @@ describe("ci/dispatch", () => {
         const context = instance.initContext();
         if (context === undefined) throw new Error("not constructed");
         state.storage.transactionSync(() => {
-          const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+          const n = IssuesSql.allocateNumber(sql, "pull", 1);
           IssuesSql.insert(sql, {
             repoId: w.repoId,
             number: n,
@@ -938,15 +935,15 @@ describe("ci/dispatch", () => {
       await pushed(w, "refs/heads/b" + String(i), ZERO, A);
     await step(w);
     // One logins read and the calls of each dispatch: a push's, so none of a fork pull's read of
-    // whether its author writes here, its loan, or a pull's body, one more each (below, "reads a fork
-    // pull's commit").
+    // whether its author writes here, its loan, whom its held run tells, or a pull's body, one more
+    // each (above, "reads a fork pull's commit").
     expect(
       1 +
         w.admits.length +
         w.engineCalls.length +
         w.names.length +
         w.planned.length,
-    ).toBe(CiDispatchOps.DISPATCH_COST - 3 * CiDispatchOps.DISPATCH_BATCH);
+    ).toBe(CiDispatchOps.DISPATCH_COST - 4 * CiDispatchOps.DISPATCH_BATCH);
     expect(CiDispatchOps.DISPATCH_COST).toBeLessThanOrEqual(
       ALARM_BUDGETS.RepoDomain,
     );

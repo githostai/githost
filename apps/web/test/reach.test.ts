@@ -28,11 +28,7 @@ const words = (login: string, r: ReachRead, here: ReachHere | null) =>
   statePieces(login, r, here, "ines")
     .map((p) => p.text)
     .join("");
-const file: ReachHere = {
-  kind: "file",
-  repo: "acme/orbit",
-  path: "issues/reverse-ga.md",
-};
+const issue: ReachHere = { kind: "issue", repo: "acme/orbit", number: 12 };
 const pull: ReachHere = { kind: "pull", repo: "acme/atlas", number: 11 };
 
 void test("mentions: an agent by its whole name, in prose, complete, once each, in order", () => {
@@ -86,12 +82,12 @@ void test("mentions: never in code, a fence or a quote, nor an email or a path",
 void test("the goal is 'this issue' only on its own issue, never on a pull request", () => {
   const g = {
     repo: "acme/orbit",
-    path: "issues/reverse-ga.md",
+    number: 12,
     title: "Reverse geocoding GA",
   };
-  assert.equal(goalIsHere(g, file), true);
+  assert.equal(goalIsHere(g, issue), true);
   assert.equal(
-    words("ines/builder-7", read({ goal: g }), file),
+    words("ines/builder-7", read({ goal: g }), issue),
     "ines/builder-7 is working on this issue. It reads this after the step it's on.",
   );
   const six = {
@@ -102,7 +98,15 @@ void test("the goal is 'this issue' only on its own issue, never on a pull reque
   assert.equal(goalIsHere(six, { ...pull, number: 6 }), false);
   assert.equal(
     words("ines/builder-7", read({ goal: six }), pull),
-    "ines/builder-7 is working on Queries with diacritics return 404 atlas#6. It reads this after the step it's on.",
+    "ines/builder-7 is working on Queries with diacritics return 404 #6. It reads this after the step it's on.",
+  );
+  // From another repository, the reference names its repository, as GitHub writes one.
+  assert.equal(
+    words("ines/builder-7", read({ goal: six }), {
+      ...pull,
+      repo: "acme/orbit",
+    }),
+    "ines/builder-7 is working on Queries with diacritics return 404 acme/atlas#6. It reads this after the step it's on.",
   );
   assert.equal(
     words("ines/builder-7", read(), pull),
@@ -148,7 +152,7 @@ void test("stopped and out of budget: Start it… and Fund it… only for its pe
 
 void test("elsewhere is working, its goal unnamed: a mention reaches it as it would here", () => {
   assert.equal(
-    words("ines/builder-7", read({ state: "elsewhere" }), file),
+    words("ines/builder-7", read({ state: "elsewhere" }), issue),
     "ines/builder-7 is working elsewhere. It reads this after the step it's on.",
   );
 });
@@ -156,14 +160,14 @@ void test("elsewhere is working, its goal unnamed: a mention reaches it as it wo
 void test("a goal in the same repository is 'this issue' whether named bare or in full", () => {
   const g = {
     repo: "acceptance/orbit",
-    path: "issues/reverse-ga.md",
+    number: 12,
     title: "Reverse geocoding GA",
   };
   assert.equal(
     goalIsHere(g, {
-      kind: "file",
+      kind: "issue",
       repo: "orbit",
-      path: "issues/reverse-ga.md",
+      number: 12,
     }),
     true,
   );
@@ -197,23 +201,14 @@ void test("the mark: what its author did, the same words for a working or an asl
   );
 });
 
-void test("an untitled goal: its reference, or its file's name, is the link", () => {
-  const untitled = {
-    repo: "acme/atlas",
-    path: "projects/geocoding/issues/duplicates.md",
-    title: null,
-  };
-  assert.equal(
-    words("ines/builder-7", read({ goal: untitled }), pull),
-    "ines/builder-7 is working on duplicates. It reads this after the step it's on.",
-  );
+void test("an untitled goal: its reference is the link", () => {
   assert.equal(
     words(
       "ines/builder-7",
       read({ goal: { repo: "acme/atlas", number: 6, title: null } }),
       pull,
     ),
-    "ines/builder-7 is working on atlas#6. It reads this after the step it's on.",
+    "ines/builder-7 is working on #6. It reads this after the step it's on.",
   );
 });
 
@@ -231,4 +226,21 @@ void test("mentionIds: the mentions as the account ids repo's comment write take
     [41, 42, 7],
   );
   assert.deepEqual(mentionIds([], new Map()), []);
+});
+
+void test("a name the caret is at the end of is still being typed, whatever follows it", () => {
+  // A line comment's box starts with a suggested change and its newline: typing after the block.
+  const block = "```suggestion\nconst x = 1;\n```\n";
+  const typing = `${block}@ines/rea\n`;
+  assert.deepEqual(mentions(typing, typing.length - 1), []);
+  const done = `${block}@ines/reach-check-bot is this right?\n`;
+  assert.deepEqual(mentions(done, done.length - 1), ["ines/reach-check-bot"]);
+  // In the middle of a draft: the name at the caret waits; the caret elsewhere, it's finished.
+  const middle = "thanks @ines/buil and more";
+  assert.deepEqual(mentions(middle, "thanks @ines/buil".length), []);
+  assert.deepEqual(mentions(middle, middle.length), ["ines/buil"]);
+  // Last in the draft, once the caret has left it, it's finished too.
+  assert.deepEqual(mentions("thanks @ines/builder-7", 0), ["ines/builder-7"]);
+  // A mention inside a suggestion block is code, not a mention.
+  assert.deepEqual(mentions("```\n@ines/bot\n```\n", 99), []);
 });

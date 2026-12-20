@@ -1,0 +1,108 @@
+/* ---- Box (and .panel): a bordered container; rows divide with a hairline. It clips what lies
+   flush inside it (its head, its rows' hover fill), so rows never round themselves. Menus open
+   beside a box, never inside one. */
+.box,
+.panel {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-surface);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-container);
+  overflow: clip;
+}
+.box-danger {
+  border-color: var(--border-danger);
+}
+.box-danger .box-row {
+  border-top-color: var(--border-default);
+}
+.box-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+  padding: var(--pad-row);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-default);
+  border-radius: calc(var(--radius-container) - 1px)
+    calc(var(--radius-container) - 1px) 0 0;
+}
+.box-title {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+}
+.box-body,
+.panel-pad {
+  padding: var(--pad-sheet);
+}
+.box-rows {
+  list-style: none;
+  padding: 0;
+}
+/* No weight of its own, so a stack's gap wins over it: a list under a caption keeps the air above it. */
+:where(.box-rows) {
+  margin: 0;
+}
+.box-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-parts);
+  padding: var(--pad-row);
+  border-top: 1px solid var(--border-muted);
+}
+/* A two-line row's leading icon (a title, then a meta line) belongs to the title line: the icon and
+   the title share the line's baseline, and the icon drops by half its height less half the cap
+   height, so its middle is the title's cap-height middle (docs/contributing/ui.md "Baselines").
+   `1cap` reads the icon's own font, which it inherits from the row. One-line rows center instead. */
+.box-row:has(> .octicon:first-child + .box-row-main > .box-row-meta) {
+  align-items: baseline;
+}
+.box-row:has(> .box-row-main > .box-row-meta) > .octicon:first-child {
+  flex-shrink: 0;
+  position: relative;
+  top: calc((16px - 1cap) / 2);
+}
+/* A one-line row's lead (an icon, a mark, a disc) centers on the row; its texts, main and side, share
+   the row's baseline (tests/ui/rule.ts). */
+.box-row:not(:has(> .box-row-main > .box-row-meta))
+  > :is(.octicon, .mark, .disc):first-child {
+  align-self: center;
+}
+.box-rows > .box-row:first-child {
+  border-top: 0;
+}
+.box-row:hover {
+  background: var(--bg-subtle);
+}
+.box-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* 24px targets (WCAG 2.2 2.5.8) in list rows, from padding on the hit area, not larger type: a
+   row's title link (inline: block padding grows the target, not the line) and the names in its
+   meta line (grown downward only, away from the title line's links and labels; a negative margin
+   keeps the line's height). */
+.pull-title > a:not(.label) {
+  padding-block: 0.25rem; /* spacing: a target or a chip around one line, without a taller line */
+}
+.box-row-meta .who > a {
+  padding-bottom: 6px; /* spacing: a target or a chip around one line, without a taller line */
+  margin-bottom: -6px; /* spacing: gives back the room its target's padding takes */
+}
+/* Label links in a title line: 20px pills with 2px above and below, so wrapped onto a second line
+   they keep 24px between them. */
+:is(.item-head-title, .pull-title) .label {
+  margin-block: 2px; /* spacing: sets it on the line beside it by eye */
+}
+.box-row-meta {
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.box-row-side {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.box-footer {
+  padding: var(--pad-row);
+  border-top: 1px solid var(--border-default);
+}

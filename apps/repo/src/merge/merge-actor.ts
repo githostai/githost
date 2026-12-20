@@ -2,7 +2,8 @@
 // - merge/compute: one pull's mergeability and code owners, from the engine at (head, base tip),
 //   coalesced per pull by its mark. At most 3 subrequests: the engine, the directory's one batch,
 //   and the Tenant's team lookup.
-// - merge/base: a base branch moved; pages its open pulls into merge/compute.
+// - merge/base: a base branch moved; pages its open pulls into merge/compute, or, deleted, moves or closes
+//   them (merge-base-gone.ts).
 // - merge/auto: a pull with auto-merge may be ready; merges it through MergePath as its enabler, or,
 //   on a base with a merge queue, enters it in the queue as its enabler.
 // - merge/sweep: auto-merge's kept versions past the restore window, a bounded page a step.
@@ -14,7 +15,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import { HttpError } from "@githost/lib/http-error";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import * as MergeArranged from "../merge-queue/merge-arranged.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
@@ -24,7 +24,9 @@ import { BRANCH_LOCKED, canStill } from "../repo/can.ts";
 import { computeNow } from "./merge-compute.ts";
 import * as MergeOps from "./merge-ops.ts";
 import * as MergeSql from "./merge-sql.ts";
+import { walkStep } from "./merge-walk.ts";
 import * as MergePath from "./merge-path.ts";
+import * as MergeReviewers from "./merge-reviewers.ts";
 
 /** Retry a failed sweep after an hour: nothing is lost meanwhile, versions only wait longer. */
 const SWEEP_RETRY_MS = 3_600_000;
@@ -32,13 +34,13 @@ const SWEEP_RETRY_MS = 3_600_000;
 interface MergeComputeMessage {
   readonly type: "merge/compute";
   readonly number: number;
+  /** Compute even when the stored check is for this head and base tip (MergeOps.requestCompute). */
+  readonly fresh?: boolean;
 }
 
 interface MergeBaseMessage {
   readonly type: "merge/base";
   readonly baseRef: string;
-  /** The last pull number marked; the next page starts after it. */
-  readonly after: number;
 }
 
 interface MergeAutoMessage {
@@ -57,14 +59,15 @@ type MergeMessage =
   | MergeSweepMessage;
 
 /**
- * merge/compute. May be dropped: its mark is cleared as it starts, so the next cause (a push, a
- * base move) queues another, and a throw (the engine unreachable) leaves the facts unknown.
+ * merge/compute. May be dropped: the next cause (a push, a base move) queues another, one that comes
+ * while it runs included, and a throw (the engine unreachable) leaves the facts unknown.
  */
 async function receiveMergeCompute(
   access: Repo.ContextAccess,
   message: MergeComputeMessage,
 ): Promise<void> {
-  await computeNow(access, message.number);
+  if (message.fresh === true || !MergeOps.isComputed(access, message.number))
+    await computeNow(access, message.number);
   // A queue landing that waited on this (code owners for the base's new tip) goes again.
   MergeQueueOps.computed(access, message.number, Date.now());
 }
@@ -130,15 +133,6 @@ async function receiveMergeAuto(
   access: Repo.ContextAccess,
   message: MergeAutoMessage,
 ): Promise<void> {
-  // Turned on by approving a merge decision: only while that decision holds for this head.
-  if (!DecisionsOps.autoMergeHolds(access, message.number)) {
-    // Cleared, so a re-approval or a re-enable queues the next attempt.
-    MergeSql.clearAttempt(access.context.sql, message.number);
-    console.info(
-      `merge/auto: pull ${String(message.number)} waits: the merge decision behind its auto-merge no longer holds`,
-    );
-    return;
-  }
   const now = Date.now();
   const pull = PullsSql.selectRow(access.context.sql, message.number);
   if (pull === undefined) return;
@@ -170,11 +164,15 @@ async function receiveMergeAuto(
         );
       return;
     }
+    const reviewers = await MergeReviewers.reviewersToMerge(
+      access,
+      message.number,
+    );
     try {
       MergeQueueOps.enqueue(
         access,
         MergeQueuePath.domainPath,
-        { acting: actingOf(access, enabler), bypass: false },
+        { acting: actingOf(access, enabler), bypass: false, reviewers },
         message.number,
         { expectedHead: pull.headOid },
         Date.now(),
@@ -187,7 +185,15 @@ async function receiveMergeAuto(
     }
     return;
   }
-  const due = MergeOps.attemptDue(access, message.number);
+  if (MergeSql.selectAutoMerge(access.context.sql, message.number) === null) {
+    MergeSql.clearAttempt(access.context.sql, message.number);
+    return;
+  }
+  const due = MergeOps.attemptDue(
+    access,
+    message.number,
+    await MergeReviewers.reviewersToMerge(access, message.number),
+  );
   if (due === null) return;
   const { auto } = due;
   const answer = await enablerOf(access, message.number, pull.baseRef, now);
@@ -198,7 +204,6 @@ async function receiveMergeAuto(
       acting: actingOf(access, answer),
       bypass: false,
       paths: answer.paths,
-      auto: true,
     },
     message.number,
     {
@@ -261,13 +266,14 @@ async function receiveMergeMessage(
     case "merge/compute":
       return receiveMergeCompute(access, message);
     case "merge/base":
-      MergeOps.baseStep(access, message.baseRef, message.after, Date.now());
-      return;
+      return walkStep(access, message.baseRef, Date.now());
     case "merge/auto":
       return receiveMergeAuto(access, message);
     case "merge/sweep":
       receiveMergeSweep(access, message);
       return;
+    default:
+      return Queue.unknownMessage(message);
   }
 }
 
@@ -276,16 +282,18 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     kind: "may-be-dropped",
     why: "Ordered behind the push that queued it and coalesced per pull by its mark, which clears as it starts: a lost compute leaves the pull's mergeability unknown until the next push or base move queues another. Engine, directory batch, Tenant team lookup, a fork head's loan of its packs (forks/lend), and the Tenant's roles of the code owners it asks to review, once per head (merge-compute.ts askOwners).",
     cost: 5,
+    rows: { read: 80, written: 15 },
   },
   "merge/base": {
-    kind: "may-be-dropped",
-    why: "Pages a moved base's open pulls into merge/compute so no step grows with the pulls. Local SQL only; a lost page leaves those pulls' checks at the old tip until their next push or the base's next move.",
-    cost: 0,
+    kind: "must-not-be-lost",
+    why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with no call.",
+    cost: 1,
+    rows: { read: 700, written: 420 },
   },
   "merge/auto": {
     kind: "may-be-dropped",
-    why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, then MergePath's ≤11 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
-    cost: 12,
+    why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
+    cost: 14,
   },
   "merge/sweep": {
     kind: "must-not-be-lost",

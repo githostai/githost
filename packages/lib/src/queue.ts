@@ -1,5 +1,5 @@
-// A Domain's actor queue: types (the owner's backend-actor; program
-// projects/platform/notebooks/do-convention.md §2, notes/review-domain-module-2026-12-14.md).
+// A Domain's actor queue: types (the owner's backend-actor;
+// docs/contributing/queues.md).
 //
 // Only work that must be ordered or scheduled goes on the queue; requests stay off it. Producers
 // enqueue synchronously, in the transaction of the change that causes the work; the alarm is the
@@ -15,20 +15,24 @@
 // transaction, before any await that can fail (architect, lead, 2026-12-14): a mark cleared only with
 // the work stays set when the message is dropped, every later cause then sees it set, and the work
 // never runs again. A must-not-be-lost handler never throws, and manages its mark with its job.
+// A write that sets several things off queues them in one row (queue-sql.ts together): each still
+// runs, fails and is budgeted as its own message.
 // A saga is one message, pointing at a job row in its aspect that records the parts done; its parts
 // are never messages of their own.
 //
-// Handlers are built not to fail repeatedly (the owner's rule): a throw is consent to be dropped. A
-// receiver that throws holds its message's lane (its aspect, the type before the slash) through its
-// attempts with backoff: nothing else in that lane runs meanwhile, the other lanes go on, and at its
-// last attempt it's dropped and logged loudly. Order holds within an aspect, never across aspects:
+// Handlers are built not to fail repeatedly (the owner's rule): a may-be-dropped one's throw is
+// consent to be dropped. A receiver that throws holds its message's lane (its aspect, the type before
+// the slash) through its attempts with backoff: nothing else in that lane runs meanwhile, the other
+// lanes go on, and at its last attempt a may-be-dropped message is dropped and logged loudly. Order holds within an aspect, never across aspects:
 // a handler that needs another aspect's work done first re-reads it, or is enqueued by it.
 // So every message type declares its kind:
 // - may be dropped: losing it costs nothing the next cause won't redo (a pointer behind a cursor, a
 //   report the next supersedes); its receiver may throw;
 // - must not be lost: its receiver never lets a throw out. It records each failure in its own rows
 //   and arranges its own continuation (a scheduled successor, or advancing past an item recorded as
-//   refused). A throw from it is a bug, still bounded and dropped.
+//   refused). A throw from it is a bug, bounded but never a loss: past its attempts it's kept, off its
+//   lane's hold, tried again every few hours and logged STUCK each time (queue-ops.ts STUCK_HOLD_MS),
+//   until the deploy that fixes it runs it.
 // A deterministic failure (a bad payload, a broken invariant, one bad item) is checked for or
 // recorded as refused, never thrown. Receivers re-read what they depend on rather than assuming an
 // earlier message ran.
@@ -37,15 +41,22 @@
 // it returns, so an invocation that dies in between runs the message again. Every receiver reaches
 // the same end when run twice, and each Domain's tests show it.
 //
-// Versions (do-convention.md §2): a gradual deploy or a rollback runs old code on messages new code
+// Versions: a gradual deploy or a rollback runs old code on messages new code
 // enqueued. So a new type's receiver ships one deploy before anything produces it, and a type is
-// retired only after its producers have been gone a deploy. A type the running code doesn't know is
-// then a bug, and is bounded and dropped like any throw.
+// retired only after its producers have been gone a deploy.
+//
+// Unknown types: every receiver's dispatch over its union ends in `default: return
+// unknownMessage(message)`, so a type left out of a switch doesn't compile, and one stored that the
+// running code doesn't know (a rollback, or a type retired too soon) throws UnknownQueueMessage. The
+// drain keeps such a message, never drops it: it waits UNKNOWN_HOLD_MS at a time off its lane's
+// hold, logged NEVER RUNS each look, until code that knows it is deployed. A deliberately retired type
+// is not left to that: the change that removes it carries a migration deleting its queued rows.
 
 import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
+import type { RowCeiling } from "./route-table.ts";
 
 /** Lower runs first. A closed set: the claim reads one head per priority. */
 const QUEUE_PRIORITY_FOREGROUND = 0;
@@ -103,8 +114,8 @@ interface QueueRetry {
 }
 
 /**
- * One policy for every type: 6 attempts from 2 s, doubling (about two minutes, as Cloudflare's own
- * alarm retries). Only unexpected failures throw, and a bug doesn't fix itself in an hour.
+ * One policy for every type: 6 attempts from 2 s, doubling (five waits, about a minute). Only
+ * unexpected failures throw, and a bug doesn't fix itself in an hour.
  */
 const QUEUE_RETRY: QueueRetry = { attempts: 6, baseMs: 2_000, capMs: 60_000 };
 
@@ -118,6 +129,11 @@ interface QueueTypePolicy {
   readonly why: string;
   /** The most subrequests one receive may make: the drain runs it only when that much is left. */
   readonly cost: number;
+  /**
+   * The rows one receive reads and writes at most, its delete from the queue included (route-table's
+   * RowCeiling). Required of every type tests/system/rows.test.ts sees run.
+   */
+  readonly rows?: RowCeiling | undefined;
   /** Undefined: QUEUE_RETRY. A type that needs another says why in `why`. */
   readonly retry?: QueueRetry | undefined;
 }
@@ -142,6 +158,31 @@ interface QueueReceiveAccess<C extends QueueContext> {
   readonly context: C;
 }
 
+/** A message whose type its receiver doesn't know: the drain keeps it (never drops it), loudly. */
+class UnknownQueueMessage extends Error {
+  override readonly name = "UnknownQueueMessage";
+  readonly type: string;
+  constructor(type: string) {
+    super("Unknown queue message type " + type);
+    this.type = type;
+  }
+}
+
+/**
+ * The default of every receiver's dispatch: `message` is `never` there, so a type the switch leaves
+ * out is a compile error; a stored one this code doesn't know throws UnknownQueueMessage. A dispatch
+ * on something else that's exhaustive (a prefix) passes it, and the message's `type`.
+ */
+function unknownQueueMessage(message: never, type?: string): never {
+  const value: unknown = message;
+  throw new UnknownQueueMessage(
+    type ??
+      (typeof value === "object" && value !== null && "type" in value
+        ? String(value.type)
+        : String(value)),
+  );
+}
+
 export type {
   QueuePriority as Priority,
   QueueMessage as Message,
@@ -161,4 +202,6 @@ export {
   QUEUE_PRIORITY_IDLE as PRIORITY_IDLE,
   QUEUE_PRIORITIES as PRIORITIES,
   QUEUE_RETRY as RETRY,
+  UnknownQueueMessage,
+  unknownQueueMessage as unknownMessage,
 };

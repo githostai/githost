@@ -40,12 +40,15 @@ function invocation(
   end: number,
   n: number,
   at: readonly number[] = Array.from({ length: n }, (_, i) => start + i),
+  trace = "t1",
 ): Invocation {
   const calls = at.map(() => "durable_object_subrequest");
   return {
     worker,
     name,
     url,
+    trace,
+    spans: calls.length,
     subrequests: calls.length,
     calls,
     callsAt: at,
@@ -114,5 +117,65 @@ void describe("a request beside an alarm", () => {
   void it("holds an alarm to its own budget alone", () => {
     const a = alarm(5, 60, ALARM + 1);
     deepStrictEqual(overOf([a, report(10, 50, [])]), [a]);
+  });
+});
+
+/** One of an Account's reads that ask its organization's Tenant once: `GET /runners` or `GET /claude`. */
+function read(
+  path: string,
+  start: number,
+  end: number,
+  calls: number,
+  trace = "t1",
+): Invocation {
+  return invocation(
+    "githost-auth",
+    "GET",
+    `https://account.local${path}`,
+    start,
+    end,
+    calls,
+    undefined,
+    trace,
+  );
+}
+
+void describe("two requests one object serves at once", () => {
+  void it("are held together when the trace puts one's call under the other", () => {
+    const both = [read("/runners", 10, 50, 2), read("/claude", 11, 49, 0)];
+    const { over, shared } = holdCount(both);
+    deepStrictEqual(over, []);
+    deepStrictEqual(
+      shared.map((h) => [h.invocation, h.counted, h.requests]),
+      [[both[0], 2, 1]],
+    );
+  });
+
+  void it("are over when together they make more than both may", () => {
+    const r = read("/runners", 10, 50, 4);
+    deepStrictEqual(overOf([r, read("/claude", 11, 49, 0)]), [r]);
+  });
+
+  void it("are held together in two traces, as two people's pushes to one repository are", () => {
+    const start = (n: number, trace: string): Invocation =>
+      invocation(
+        "githost-repo",
+        "POST",
+        "https://repo/git/receive/start",
+        10,
+        50,
+        n,
+        undefined,
+        trace,
+      );
+    deepStrictEqual(overOf([start(4, "t1"), start(0, "t2")]), []);
+    const five = start(5, "t1");
+    deepStrictEqual(overOf([five, start(0, "t2")]), [five]);
+  });
+
+  void it("share nothing with one that ran before, or one with spans of its own", () => {
+    const r = read("/runners", 10, 50, 2);
+    deepStrictEqual(overOf([r, read("/claude", 1, 9, 0)]), [r]);
+    deepStrictEqual(overOf([r, read("/claude", 11, 49, 1)]), [r]);
   });
 });

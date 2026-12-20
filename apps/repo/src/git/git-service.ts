@@ -21,6 +21,8 @@ import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import type { ReadableStream } from "@cloudflare/workers-types";
+import type * as Acts from "../acts/acts.ts";
+import { mintRepoSeal } from "../repo/mint.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import type { EnginePort } from "../packs/engine-port.ts";
@@ -37,6 +39,7 @@ import {
   type CoverFollow,
   type FetchPlan,
   GIT_FETCH,
+  GIT_FOLLOW,
   GIT_PUSH,
   type ProposeOptions,
   type ReceiveCommit,
@@ -48,12 +51,13 @@ import {
   type StreamLine,
 } from "./git.ts";
 import {
+  type Concatenated,
   type ConcatRequest,
   type FlightPlan,
   type Forgotten,
   READER_BUSY,
+  MAX_STREAM_BYTES,
   type ReceiveAnswer,
-  tailBytes,
   type TipPaths,
   type UploadPackHead,
   type UploadPackResult,
@@ -192,7 +196,7 @@ async function postFetch(
           (p) => builtPack(env, engine, storageKey(repoId), p, rest),
         ),
       ]);
-    // The cover is written as a flight (cover-flight.md): followed as the engine writes it, as a
+    // The cover is written as a flight: followed as the engine writes it, as a
     // clone's flight is, so the clone's first byte comes after one count, not after the whole build.
     // RepoDomain's lines say nothing the follow doesn't.
     await lines.cancel("followed").catch(() => undefined);
@@ -236,7 +240,7 @@ async function postFetch(
     const negotiated = line({ stream: plan.stream });
     if (plan.concat === null) return answer([negotiated]);
     if (plan.tail === undefined) {
-      const pack = await engine.service.concat(service, plan.concat);
+      const { pack } = await engine.service.concat(service, plan.concat);
       return answer([negotiated, packLine(plan.bytes), pack]);
     }
     // A tail is the engine's work, seconds: the negotiation goes first, as before a build.
@@ -309,7 +313,15 @@ async function built(
   if (r.kind === "stream") return [...lines, line({ pack: true }), r.pack];
   return [
     ...lines,
-    flightPack(env, engine, repo, followHead(head, plan), b.served, r.flight),
+    flightPack(
+      env,
+      engine,
+      repo,
+      followHead(head, plan),
+      b.served,
+      r.flight,
+      plan.follow?.reader ?? null,
+    ),
   ];
 }
 
@@ -320,11 +332,12 @@ type StoredPlan = Extract<FetchPlan, { stream: unknown }> & {
 
 /**
  * A stored-pack plan's pack line and pack: the stored packs concatenated, and with a tail (a clone
- * whose cover the packs since don't stream from), the tail fetched from the engine first, held
- * whole (at most MAX_TAIL_BYTES), and spliced after them, the length grown by its entries. Nothing
- * of the pack has gone yet when the tail can't be had (too large, the engine busy or failing), so
- * the engine's pack for the clone goes instead (builtPack, the plan's fallback). Subrequests: the
- * tail's one and the concat's, or the tail's and builtPack's.
+ * whose cover the packs since don't stream from), EngineService asks the engine for the tail and
+ * streams its entries ahead of them, the length grown by them (its x-githost-tail-bytes). Nothing of
+ * the pack has gone yet when the tail can't be had (too large for the stream's room, the engine
+ * busy or failing), so the engine's pack for the clone goes instead (builtPack, the plan's
+ * fallback). A tail that fails once it streams cuts the clone short, which git reports, and
+ * EngineService logs (service.ts concatenated). Subrequests: the concat's, or it and builtPack's.
  */
 async function storedPack(
   env: Env,
@@ -337,35 +350,33 @@ async function storedPack(
   if (plan.tail === undefined)
     return prefixed(
       packLine(plan.bytes),
-      await engine.service.concat(service, plan.concat),
+      (await engine.service.concat(service, plan.concat)).pack,
     );
-  let tail: Uint8Array[];
+  let concatenated: Concatenated;
   try {
-    tail = await engine.domain.tail(
-      { EngineDomain: env.EngineDomain },
-      plan.tail.request,
-    );
-  } catch (e) {
-    console.log(
-      `fetch ${repo}: no tail beyond the cover (${e instanceof Error ? e.message : String(e)}); the engine builds the clone`,
-    );
-    return await builtPack(env, engine, repo, plan.tail.fallback, rest);
-  }
-  const bytes =
-    plan.bytes === undefined
-      ? undefined
-      : plan.bytes + tailBytes(tail.reduce((n, c) => n + c.byteLength, 0));
-  let pack: ReadableStream<Uint8Array>;
-  try {
-    pack = await engine.service.concat(service, plan.concat, tail);
+    concatenated = await engine.service.concat(service, {
+      ...plan.concat,
+      tail: {
+        request: plan.tail.request,
+        // A plan with no length never streams a tail: the engine builds the clone.
+        room: plan.bytes === undefined ? 0 : MAX_STREAM_BYTES - plan.bytes,
+      },
+    });
   } catch (e) {
     // Nothing of the pack has gone yet: the engine's build serves the clone instead.
     console.log(
-      `fetch ${repo}: the cover and its tail weren't concatenated (${e instanceof Error ? e.message : String(e)}); the engine builds the clone`,
+      `fetch ${repo}: no cover and tail beyond it (${e instanceof Error ? e.message : String(e)}); the engine builds the clone`,
     );
     return await builtPack(env, engine, repo, plan.tail.fallback, rest);
   }
-  return prefixed(packLine(bytes), pack);
+  return prefixed(
+    packLine(
+      plan.bytes === undefined
+        ? undefined
+        : plan.bytes + concatenated.tailBytes,
+    ),
+    concatenated.pack,
+  );
 }
 
 /** A plan for the engine's build, with the follow grant its flight's follow opens with, if any. */
@@ -374,12 +385,43 @@ type EnginePlan = Extract<FetchPlan, { engine: unknown }>;
 /**
  * The head a flight's follow opens with: under the plan's `follow` grant where it has one, which
  * lasts the whole follow (FOLLOW_CAP_MS), so a reopen late in a long build is let in; else the
- * call's own, 10 minutes (cover-flight.md, "A follow past ten minutes").
+ * call's own, 10 minutes.
  */
 function followHead(head: UploadPackHead, plan: EnginePlan): UploadPackHead {
   return plan.follow === undefined
     ? head
     : { ...head, grant: plan.follow.grant, scope: plan.follow.scope };
+}
+
+/**
+ * Whether `reader` may still read the repository, asked of its RepoDomain (1 subrequest) on
+ * RepoService's own claim: git's has expired by the time a follow asks. Undefined for a job.
+ */
+function stillReads(
+  env: Pick<Env, "RepoDomain" | "SERVICE_KEYS">,
+  repo: string,
+  reader: Acts.Def | null,
+): (() => Promise<boolean>) | undefined {
+  if (reader === null) return undefined;
+  return async () => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: GIT_FOLLOW.purpose, anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    const res = await env.RepoDomain.getByName(repo).fetch(
+      "https://repo/git/still-reads",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ reader }),
+      },
+    );
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    return (await res.json<{ reads: boolean }>()).reads;
+  };
 }
 
 /**
@@ -393,6 +435,7 @@ function flightPack(
   head: UploadPackHead,
   served: string | null,
   flight: FlightPlan,
+  reader: Acts.Def | null,
 ): ReadableStream<Uint8Array> {
   const open = (from: number) =>
     served === null
@@ -411,6 +454,7 @@ function flightPack(
       prefix: flightPrefix(repo, flight.hash),
       plan: flight,
       open,
+      still: stillReads(env, repo, reader),
     },
     {
       progress: (text) => line({ progress: text }),
@@ -465,6 +509,7 @@ async function builtPack(
     followHead(head, plan),
     b.served,
     r.flight,
+    plan.follow?.reader ?? null,
   );
 }
 
@@ -523,7 +568,7 @@ function cutHead(e: unknown): boolean {
 }
 
 /**
- * A plan's build (design/engine-reads.md §2): on a reader when there are any and the build fits one,
+ * A plan's build: on a reader when there are any and the build fits one,
  * else on the repository's EngineDomain. A busy first choice is tried once more on the second, when
  * the client's request was small enough to keep; "busy" when the last choice had no room either. A
  * head cut on the way (a reset of the object it went through) is tried again on the same choice,
@@ -631,7 +676,7 @@ function isPlan(v: unknown): v is FetchPlan {
  * read, so a wait line can't point the follow elsewhere.
  */
 export function coverFollowed(
-  env: Pick<Env, "packs" | "EngineDomain">,
+  env: Pick<Env, "packs" | "EngineDomain" | "RepoDomain" | "SERVICE_KEYS">,
   domain: Pick<EnginePort["domain"], "follow">,
   repo: string,
   cover: CoverFollow,
@@ -643,6 +688,7 @@ export function coverFollowed(
       prefix: cover.prefix,
       plan: cover.plan,
       once: true,
+      still: stillReads(env, repo, cover.reader),
       open: (from) =>
         // `wait`: a follow opened before the cover job reaches the engine waits for its flight
         // rather than 404ing (plat-pack's EngineDomain follow).
@@ -776,7 +822,7 @@ async function postReceive(
     });
   const call = async (
     path: string,
-    body: ReceiveStart | ReceiveCommit,
+    body: ReceiveStart | ReceiveStage | ReceiveCommit,
   ): Promise<Response> => {
     const res = await send(path, body);
     if (!res.ok) throw await fromHttpErrorResponse(res);
@@ -789,24 +835,15 @@ async function postReceive(
       atomic,
       declared: head.declared,
       hooksOption: hooksOption(head.options.pushOptions),
-      staged: false,
     })
   ).json<ReceiveStarted>();
   if ("refused" in started) return answer([line(started)]);
   if ("report" in started)
     return answer([line({ report: inOrder(head.commands, started.report) })]);
   const s = started.started;
-  // The pack's upload, asked for only once it's read past MAX_DIRECT: "unknown" from a RepoDomain
-  // before push-via-r2's stage (a deploy's minutes when objects still run the old code).
-  const stage = async (): Promise<
-    { readonly uploadId: string } | "unknown"
-  > => {
-    const res = await send("stage", { id: s.id });
-    if (res.status === 404) {
-      await res.body?.cancel();
-      return "unknown";
-    }
-    if (!res.ok) throw await fromHttpErrorResponse(res);
+  // The pack's upload, asked for only once it's read past MAX_DIRECT.
+  const stage = async (): Promise<{ readonly uploadId: string }> => {
+    const res = await call("stage", { id: s.id });
     const id: unknown = Reflect.get(Object(await res.json()), "uploadId");
     if (typeof id !== "string" || id === "")
       throw new Error("repo's stage answered no upload");
@@ -833,6 +870,7 @@ async function postReceive(
       hooks: verdict,
       session,
       propose: proposeOptions(head.options.pushOptions),
+      repoPath: head.repo.owner + "/" + head.repo.name,
       staged: engineAnswer !== STALLED && engineAnswer.staged,
     })
   ).json<{ report: Report }>();
@@ -851,7 +889,7 @@ async function postReceive(
 }
 
 /**
- * The engine's answer for a push's pack (push-via-r2.md). One within MAX_DIRECT bytes is held here
+ * The engine's answer for a push's pack. One within MAX_DIRECT bytes is held here
  * and sent as it is; a larger one is written to R2 at the receive's key first, and the engine reads
  * it from there. Either way the call can be made again from what's held: a cut one (a deploy's
  * reset, a Container stopped, a connection lost) is, at most ENGINE_TRIES times, so once git has
@@ -861,11 +899,11 @@ async function postReceive(
 /** Start's receive, open. */
 type Started = Extract<ReceiveStarted, { started: unknown }>["started"];
 
-export async function received(
+async function received(
   env: Pick<Env, "packs" | "EngineDomain">,
   engine: EnginePort,
   head: Started["engine"],
-  stage: () => Promise<{ readonly uploadId: string } | "unknown">,
+  stage: () => Promise<{ readonly uploadId: string }>,
   pack: ReadableStream<Uint8Array>,
 ): Promise<(ReceiveAnswer & { staged: boolean }) | typeof STALLED> {
   // Held to progress, not to a total time (main's push-deadline.ts): each chunk re-arms the watch.
@@ -882,21 +920,6 @@ export async function received(
   if (read.ended) held = read.head;
   else {
     const staging = await stage();
-    // A RepoDomain from before the stage: piped to the engine as it comes, once, as before
-    // push-via-r2, since nothing is held to try it again with.
-    if (staging === "unknown") {
-      const piped = await watched(
-        read.rest,
-        (body) =>
-          engine.domain.receivePack(
-            { EngineDomain: env.EngineDomain },
-            { ...head, stored: false },
-            body,
-          ),
-        ENGINE_STALL_MS,
-      );
-      return piped === STALLED ? STALLED : { ...piped, staged: false };
-    }
     const upload = env.packs.resumeMultipartUpload(
       // Where the engine's egress reads it: a pack's R2 key is `packs/<key>` (engine packstore.ts).
       `packs/${head.key}`,

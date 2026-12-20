@@ -141,7 +141,7 @@
   --focus-offset: 2px;
 
   /* ---- Type. Red Hat Text: the lightest, evenest Regular of the faces tried on the PR page, with
-     the least bloom in dark (program repo, projects/design/type-trial/NOTES.md). Set by role: body
+     the least bloom in dark. Set by role: body
      text in a conversation is 15px on a generous leading; UI text 14px; meta 13px. Weight by role,
      which matters more than the face: 600 only for page and section heads (a title, a panel's
      headline, a sheet's head); 500 for names, the current tab and section, row titles and controls;
@@ -161,7 +161,7 @@
   --lh-tight: 1.25;
   --lh-normal: 1.5;
   --lh-body: 1.6;
-  /* Prose by kind (design-head, 2026-12-13). A document (a file, a doc page, the Overview's status,
+  /* Prose by kind. A document (a file, a doc page, the Overview's status,
      a plan, a decision) reads at 16 on 1.6, as GitHub reads a README; talk (a comment, a review, an
      issue's or pull request's opening body, even one kept in a file) at 14 on 1.5, as GitHub reads
      a conversation. Rendered Markdown is a document unless marked .talk (content.css). */
@@ -188,8 +188,8 @@
   --space-8: 3rem; /* 48 */
 
   /* ---- Radius */
-  /* Curvature, with meaning (the owner's decisions, 2026-12-12; program projects/design/PLAN.md
-     "Curvature", then "Warmth": softer, inviting forms): a radius marks an object, square marks the
+  /* Curvature, with meaning (docs/contributing/ui.md, "Curvature": softer,
+     inviting forms): a radius marks an object, square marks the
      ground. Labels, state, counters and the agent tag are full pills.
      Controls, the things you touch (buttons, inputs, selects, chips and labels, code spans, kbd),
      take 3px. Containers, the things that hold (sheets, cards, the merge box, menus, dialogs, code
@@ -234,42 +234,21 @@
   --page-max: 80rem;
   --page-pad: var(--space-5);
 
-  /* ---- Spacing levels: every padding, margin and gap is one of these (the owner's decision,
-     2026-12-12; program projects/design/system/SPACING.md). The scale above is what they're made
+  /* ---- Spacing levels: every padding, margin and gap is one of these (docs/contributing/ui.md,
+     "Spacing"; githost#391). The scale above is what they're made
      of; components use the levels. tests/ui/spacing.ts lists what doesn't. */
+  --space-line: 2px; /* between the lines of one label: a title and its meta line */
   --space-pair: var(--space-1); /* an icon or mark and its own word: one thing */
   --space-inline: var(--space-2); /* between things in a line; a label over its field */
+  --space-parts: var(--space-3); /* between the parts of one thing (a row's lead, words and side; a small form's fields), and inside a compact box */
   --pad-inline: var(--sheet-inset); /* the one inset: text in rows and sheet heads lines up */
-  --pad-row: var(--space-3) var(--pad-inline); /* inside a row; rows center their content */
+  --pad-row: var(--space-parts) var(--pad-inline); /* inside a row; rows center their content */
   --pad-sheet: var(--space-4) var(--pad-inline); /* a sheet's head, body and foot */
   --gap-rows: var(--space-4); /* between items in a stack (0 when the rows are ruled) */
+  --gap-columns: var(--space-5); /* between a page's columns, and the columns of a row */
   --gap-section: var(--space-6); /* between sections */
   /* A reading measure for documents (Markdown files): about 68 characters. */
   --measure: 68ch;
-
-  /* ---- Legacy names, kept so page-scoped styles written before the token split keep working.
-     New code uses the names above. */
-  --bg: var(--bg-canvas);
-  --surface: var(--bg-canvas);
-  --surface-2: var(--bg-subtle);
-  --border: var(--border-default);
-  --border-strong: var(--border-control);
-  --text: var(--fg-default);
-  --muted: var(--fg-muted);
-  --accent: var(--fg-accent);
-  --accent-text: var(--fg-on-emphasis);
-  --ok: var(--fg-success);
-  --bad: var(--fg-danger);
-  --merged: var(--fg-done);
-  --warn: var(--fg-attention);
-  --add-bg: var(--diff-add-bg);
-  --del-bg: var(--diff-del-bg);
-  --focus: var(--focus-color);
-  --font: var(--font-sans);
-  --mono: var(--font-mono);
-  --radius: var(--radius-md);
-  --gap: var(--space-4);
-  --wide: var(--page-max);
 }
 
 @media (max-width: 47.99rem) {

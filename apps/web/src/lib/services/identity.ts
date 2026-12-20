@@ -5,10 +5,10 @@
 // header's "administrator"; it decides only whether a link shows, and every admin route asks auth
 // itself). Verify also charges the page view to the account's own `web` bucket.
 //
-// The shed (platform-lead, 2026-12-15): a credential earns a bucket of its own only once it verifies.
+// The shed: a credential earns a bucket of its own only once it verifies.
 // The router sheds presented Authorization headers, not cookies, so web sheds cookies itself: a
 // cookie that names no account, or that auth refuses, is charged to the caller's address on the
-// AnonLimiter, the bucket strangers' page views use. An address that has gone over is remembered by
+// AnonLimiter, the bucket anonymous API calls use (strangers' page views have PageLimiter, apart). An address that has gone over is remembered by
 // this isolate until the limiter's period ends, and its cookies are refused without asking auth, so
 // a client sending a fresh random cookie each time costs auth at most one verify per isolate per
 // period once it's over, and never gets a bucket of its own.
@@ -21,6 +21,7 @@ import {
 } from "@githost/auth/credential";
 import { verifyCredential } from "@githost/auth/credential-client";
 import type { DomainStub } from "@githost/lib/domain-fetch";
+import { addressKey } from "@githost/lib/client-ip";
 import { HttpError } from "@githost/lib/http-error";
 import { isChangeover } from "../changeover.ts";
 import type * as Rate from "@githost/lib/ratelimit";
@@ -29,12 +30,12 @@ import type * as Rate from "@githost/lib/ratelimit";
 const endsCookie = (e: HttpError): boolean =>
   e.type === BAD_CREDENTIALS.type || endedAgentMessage(e) !== undefined;
 
-/** The AnonLimiter binding as web uses it (config/resources.ts ANON_LIMITER). */
+/** A rate-limit binding as web uses it: AnonLimiter, PageLimiter or RawLimiter (config/resources.ts). */
 export interface AnonLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-/** ANON_LIMITER's period, seconds: how long an address that went over is refused (config/resources.ts). */
+/** The address limiters' period, seconds: how long an address that went over is refused (config/resources.ts). */
 export const ANON_PERIOD_S = 60;
 
 export type ViewerKind = "agent" | "user";
@@ -75,22 +76,8 @@ export interface IdentityDeps {
   over: Map<string, number>;
 }
 
-/** An address as the anonymous limit counts it: IPv4 whole, IPv6 by its /64. */
-export function addressKey(ip: string | null): string {
-  if (ip === null || ip === "") return "anon:unknown";
-  if (!ip.includes(":")) return `anon:${ip}`;
-  // Expand `::` so the first four groups are the /64.
-  const [head = "", tail = ""] = ip.toLowerCase().split("::");
-  const h = head === "" ? [] : head.split(":");
-  const t = tail === "" ? [] : tail.split(":");
-  const groups = ip.includes("::")
-    ? [...h, ...Array<string>(8 - h.length - t.length).fill("0"), ...t]
-    : h;
-  return `anon:${groups
-    .slice(0, 4)
-    .map((g) => g.replace(/^0+(?=.)/, ""))
-    .join(":")}::/64`;
-}
+/** An address as the anonymous limits count it: IPv4 whole, IPv6 by its /64 (lib's, which every front uses). */
+export { addressKey };
 
 /** The most addresses remembered; past it the memory starts again (it's only a saving). */
 const OVER_MAX = 10_000;
@@ -103,19 +90,23 @@ function isOver(over: Map<string, number>, key: string, now: number): boolean {
   return false;
 }
 
+/** Which of web's address limiters a charge is on, by its binding's name. */
+export type AddressLimiter = "AnonLimiter" | "PageLimiter" | "RawLimiter";
+
 /**
- * Charge `key` one request on the AnonLimiter: whether it's still under. Every web binds it
- * (resources.ts). A limiter that fails refuses (fails closed, as main's did, client.ts): a stranger
+ * Charge `key` one request on `limiter`: whether it's still under. Every web binds all three
+ * (resources.ts). A limiter that fails refuses (fails closed): a stranger
  * is never served unlimited. The address isn't held for it, so the next request asks again.
  */
 export async function chargeAddress(
   key: string,
-  deps: Pick<IdentityDeps, "AnonLimiter" | "spend" | "now" | "over">,
+  limiter: { name: AddressLimiter; binding: AnonLimiter },
+  deps: Pick<IdentityDeps, "spend" | "now" | "over">,
 ): Promise<boolean> {
-  deps.spend("AnonLimiter");
+  deps.spend(limiter.name);
   let ok = true;
   try {
-    ok = (await deps.AnonLimiter.limit({ key })).success;
+    ok = (await limiter.binding.limit({ key })).success;
   } catch {
     return false;
   }
@@ -127,9 +118,22 @@ export async function chargeAddress(
 }
 
 /**
+ * One log line for a request an address limiter refused (web logs nothing else of it, and
+ * Cloudflare's invocation logs are off), so refusals can be counted by limiter: which one, the
+ * route's pattern, and the request's id. Never the address or a path.
+ */
+export function limitedLine(o: {
+  limiter: AddressLimiter;
+  route: string;
+  rid: string;
+}): string {
+  return `web limited: limiter=${o.limiter} route=${o.route} rid=${o.rid}`;
+}
+
+/**
  * The meter a page's verify charges: a page view on the `web` bucket for a GET or HEAD; any other
  * method is a form's write, charged as an API client's write is (one unit of `core`, and the
- * secondary write limit), as main charged the web UI's writes (H4 3). Past either, verify answers
+ * secondary write limit). Past either, verify answers
  * no seal and the page is 429.
  */
 /** A download read on a token, charged as an API client's read is: one unit of `core`. */
@@ -164,10 +168,26 @@ export function tokenOf(authorization: string | null): string | null {
   return token === "" ? null : token;
 }
 
-export function pageMeter(method: string): Rate.Meter {
+/**
+ * Where a page's script sends a file's bytes. Were each file's requests counted as writes, an upload of
+ * 100 files would pass the 80 a minute. What they're for is usually a write of its own: the commit that
+ * names them, or the release that's saved. A file added to a release that's published already has none
+ * after it, so there only `core` bounds them.
+ */
+export const FILE_TRANSFERS: ReadonlySet<string> = new Set([
+  "/[owner]/[repo]/upload/file",
+  "/[owner]/[repo]/releases/assets",
+  "/[owner]/[repo]/releases/assets/[id]",
+]);
+
+/** Whether a request carries a file up. Deleting one carries nothing, and may take a finished file off a release: a write. */
+export const sendsFile = (method: string, route: string): boolean =>
+  (method === "POST" || method === "PUT") && FILE_TRANSFERS.has(route);
+
+export function pageMeter(method: string, transfer = false): Rate.Meter {
   return method === "GET" || method === "HEAD"
     ? { resource: "web", cost: 1, write: false, conditional: false }
-    : { resource: "core", cost: 1, write: true, conditional: false };
+    : { resource: "core", cost: 1, write: !transfer, conditional: false };
 }
 
 function viewerOf(v: Credential.Verified): Viewer {
@@ -198,10 +218,12 @@ export async function identify(
     cookie: string | null;
     ip: string | null;
     method: string;
+    /** Part of a file on its way up (sendsFile): charged to `core`, and no write of its own. */
+    transfer: boolean;
     rid: string;
     /**
      * Whether `cookie` is a token from Authorization rather than the session cookie: a download's
-     * (raw, archives, release assets), which takes any credential the API takes, as main's did.
+     * (raw, archives, release assets), which takes any credential the API takes.
      * Charged to `core`, as the API charges it, and refused with a 401 rather than dropped.
      */
     token: boolean;
@@ -215,7 +237,11 @@ export async function identify(
   if (isOver(deps.over, key, deps.now))
     return { kind: "limited", retryAfter: ANON_PERIOD_S, by: "address" };
   const refused = async (message = "Bad credentials"): Promise<Identity> =>
-    (await chargeAddress(key, deps))
+    (await chargeAddress(
+      key,
+      { name: "AnonLimiter", binding: deps.AnonLimiter },
+      deps,
+    ))
       ? token
         ? { kind: "refused", message }
         : { kind: "anonymous", dropCookie: true }
@@ -233,7 +259,9 @@ export async function identify(
         {
           aud: ["repo", "auth"],
           rid: request.rid,
-          meter: token ? TOKEN_METER : pageMeter(request.method),
+          meter: token
+            ? TOKEN_METER
+            : pageMeter(request.method, request.transfer),
           // A page's cookie: the one verify an agent's browser session passes. A download's
           // Authorization isn't a page's, so never takes one.
           ...(token ? {} : { page: true as const }),

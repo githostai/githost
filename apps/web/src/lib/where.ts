@@ -1,0 +1,198 @@
+// Where an agent runs, as its person chooses it (docs/using/agents.md "Choose where it runs"): on a computer of
+// theirs, on githost, or on the computer and on githost when that's off or full. The start form and the
+// agent's Sessions tab offer the same choices. Reading and keeping one: lib/account/place.ts.
+
+import type * as Place from "@githost/auth/place";
+
+/** A computer, as far as this needs it (lib/sessions.ts Runner). */
+export interface WhereRunner {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly capacity: number;
+  readonly online: boolean;
+}
+
+/**
+ * Whether this githost runs agents in its containers and, for one, whether its owner keeps a Claude credential for it.
+ * `unsure`: the keys couldn't be read just now, so a start finds out.
+ */
+export interface ClaudeHere {
+  readonly containers: boolean;
+  readonly credential:
+    | { readonly state: "kept" | "none" | "unsure" }
+    | { readonly state: "not-chosen"; readonly secret: string }
+    | null;
+}
+
+/** "githost": its owner's containers. Otherwise a computer's id, or EITHER. */
+export const ON_GITHOST = "githost";
+/** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
+const EITHER = "computer-or-githost";
+/** Any of the owner's computers: a line of its own when there are several. */
+const ANY = "computer";
+
+/** A form's value as the choice it makes; null for nothing a form offers. */
+export function choiceOf(where: string): Place.Choice | null {
+  if (where === "") return null;
+  if (where === ON_GITHOST) return { place: "githost", runner: null };
+  if (where === ANY) return { place: "computer", runner: null };
+  if (where === EITHER) return { place: EITHER, runner: null };
+  if (where.startsWith(`${EITHER}:`))
+    return { place: EITHER, runner: where.slice(EITHER.length + 1) };
+  return { place: "computer", runner: where };
+}
+
+/** A choice as the forms' value. */
+export function whereOf(choice: Place.Choice): string {
+  if (choice.place === "githost") return ON_GITHOST;
+  if (choice.place === "computer") return choice.runner ?? ANY;
+  return choice.runner === null ? EITHER : `${EITHER}:${choice.runner}`;
+}
+
+/** One line of a form: what it posts, what it says, and who pays. */
+export interface WhereChoice {
+  readonly value: string;
+  readonly label: string;
+  readonly detail: string;
+  readonly spend: string;
+}
+
+/** What a form offers: any of several computers, githost, the one and then the other, then each computer, one that's on first. */
+export function whereChoices(of: {
+  readonly runners: readonly WhereRunner[];
+  /** Whether it could run on githost; null where the viewer can't read that. */
+  readonly claude: ClaudeHere | null;
+  /** Whether the viewer may set the owner's Claude credential. */
+  readonly maySet: boolean;
+  /** "your", or "ada’s". */
+  readonly whose: string;
+  /** For a start: what an offline computer means for it, and what's missing is set on the same form. */
+  readonly starting: boolean;
+}): readonly WhereChoice[] {
+  const { claude, whose, starting } = of;
+  const below = starting ? ", below" : "";
+  const computers = of.runners
+    .filter((r) => r.kind !== "container")
+    .sort((x, y) => Number(y.online) - Number(x.online));
+  const state =
+    claude?.containers === true ? (claude.credential ?? null) : null;
+  // githost is a choice when a start there would go, or when the viewer can make it go in another tab first.
+  const missing =
+    state?.state === "none"
+      ? `${whose} Claude API key is set`
+      : state?.state === "not-chosen"
+        ? `${state.secret} is for it`
+        : null;
+  const githost = state !== null && (missing === null || of.maySet);
+  const credit = `At Anthropic’s prices, billed to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`;
+  const signedIn = (name: string) =>
+    `At Anthropic’s prices, billed to whoever ${name}’s Claude is signed in as. It stops there with its work saved, and you can give it more.`;
+  const one = computers.length === 1 ? computers[0] : undefined;
+  const on = one?.name ?? `any of ${whose} computers`;
+  return [
+    ...(computers.length > 1
+      ? [
+          {
+            value: ANY,
+            label: `On any of ${whose} computers`,
+            detail:
+              "The one its last conversation is on, else one that’s connected and has room. With the Claude Code signed in there.",
+            spend:
+              "At Anthropic’s prices, billed to whoever that computer’s Claude is signed in as. It stops there with its work saved, and you can give it more.",
+          },
+        ]
+      : []),
+    ...(githost
+      ? [
+          {
+            value: ON_GITHOST,
+            label: "On githost",
+            detail:
+              missing === null
+                ? `Billed to ${whose} saved Claude credential. No computer to keep on.`
+                : `Once ${missing}${below}. Billed to it. No computer to keep on.`,
+            spend: credit,
+          },
+        ]
+      : []),
+    ...(githost && computers.length > 0
+      ? [
+          {
+            value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
+            label: `On ${on}, or on githost when ${one === undefined ? "they’re" : "it’s"} off or full`,
+            detail: `Decided at each start. A start on githost is a new conversation, billed to ${whose} saved Claude credential${missing === null ? "" : `, once ${missing}${below}`}.`,
+            spend: `On ${on}, billed to whoever Claude is signed in as there. On githost, at Anthropic’s prices to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`,
+          },
+        ]
+      : []),
+    ...computers.map((r) => ({
+      value: r.id,
+      label: `On ${r.name}`,
+      detail: r.online
+        ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+        : starting
+          ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+          : "Offline now.",
+      spend: signedIn(r.name),
+    })),
+  ];
+}
+
+/**
+ * The line a form marks for what's chosen; null when no line is that place, and the form then asks rather than mark
+ * another: what's chosen never turns into spending money. A computer that's gone is any of them, as a start has it.
+ */
+export function heldIn(
+  choices: readonly WhereChoice[],
+  held: Place.Choice | null,
+): string | null {
+  if (held === null) return null;
+  const where = whereOf(held);
+  const line =
+    choices.find((c) => c.value === where) ??
+    choices.find((c) => c.value === held.place) ??
+    choices.find((c) => choiceOf(c.value)?.place === held.place);
+  return line?.value ?? null;
+}
+
+/**
+ * The line both forms mark: where its next start goes, as its owner's account says it (Place.nextOf), chosen or not. Null
+ * where the viewer can't read that, it runs on a computer and there's none, or the form has no such line: the form then asks.
+ */
+export const markedIn = (
+  choices: readonly WhereChoice[],
+  view: Place.View | null,
+): string | null =>
+  view === null || view.next === "no-computer"
+    ? null
+    : heldIn(choices, view.next);
+
+/** Said where it runs on a computer and its owner has none now: only a person sends it to githost. */
+export const noComputerWords = (view: Place.View): string =>
+  view.holds === null
+    ? "The computer it ran on was removed."
+    : "It runs on a computer, and there are none now.";
+
+/** Where it runs, after "Runs". */
+export function placeWords(
+  choice: Place.Choice,
+  runners: readonly WhereRunner[],
+  /** "your", or "ada’s". */
+  whose: string,
+): string {
+  const computers = runners.filter((r) => r.kind !== "container");
+  const only = computers.length === 1 ? computers[0] : undefined;
+  const name = (computers.find((r) => r.id === choice.runner) ?? only)?.name;
+  const on = name ?? `any of ${whose} computers`;
+  if (choice.place === "githost") return "on githost";
+  return choice.place === "computer"
+    ? `on ${on}`
+    : `on ${on}, or on githost when ${name === undefined ? "they’re" : "it’s"} off or full`;
+}
+
+/** Why it's on githost rather than on its computer, after where it ran. */
+export const overflowWords = (short: "offline" | "full"): string =>
+  short === "offline"
+    ? "because its computer was offline"
+    : "because its computer was full";

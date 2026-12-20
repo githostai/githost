@@ -11,7 +11,7 @@
 // is recorded on the run once, however often it comes.
 //
 // A matcher may name no agent but where to find one: `start: {assignee: globs}` or `{reviewer: globs}`
-// (program project/hooks notebooks/api-as-author.md §6). Then `planStart` reads the subject's
+// (docs/contributing/mods.md, "Starting and waking agents"). Then `planStart` reads the subject's
 // assignees or requested reviewers, with who assigned or asked for each and what they were here as
 // then, from this repository's own tables; `receiveStart` names them in the same two directory calls
 // and picks the one agent the globs match that a writer other than itself chose. auth then refuses
@@ -29,8 +29,6 @@ import {
 import type * as Events from "../events/events.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import * as RecordOps from "../record/record-ops.ts";
-import * as RecordSql from "../record/record-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { againAt, messageOf, TRIES } from "./pushhooks-events.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
@@ -42,9 +40,7 @@ const HOUR_MS = 3_600_000;
 
 /** Someone the event's subject names, as its row keeps them: assigned, or asked to review. */
 interface Candidate {
-  /** By id (an issue's or a pull request's row), or by login (an issue file's front matter). */
-  readonly id: number | null;
-  readonly login: string | null;
+  readonly id: number;
   /** The act that chose them; Acts.NOBODY where githost doesn't know who did. */
   readonly act: Acts.Id;
 }
@@ -99,38 +95,16 @@ interface StartAnswer {
   readonly why: string | null;
 }
 
+/** What auth knows a start by, and answers it with. */
 const keyOf = (repoId: number, run: number): string =>
   `r${String(repoId)}.${String(run)}`;
 
-/**
- * Issue or pull request `number`'s assignees, with who assigned each. An issue file's are by login,
- * as its front matter names them, so only the agents the globs match are kept; a name its diff pass
- * didn't see assigned (a rebuild's) has no one.
- */
-function assignedTo(
-  sql: Repo.Context["sql"],
-  number: number,
-  globs: readonly string[],
-): Candidate[] {
-  const path = IssuesSql.selectFilePath(sql, number);
-  if (path === undefined)
-    return IssuesSql.selectAssigned(sql, number).map((a) => ({
-      id: a.accountId,
-      login: null,
-      act: a.act,
-    }));
-  const row = RecordSql.selectFileRow(sql, "record_files", path);
-  const front = row === undefined ? undefined : RecordOps.frontOf(row.front);
-  const kept = new Map(
-    RecordSql.selectAssignedWith(sql, path).map((r) => [r.assignee, r.act]),
-  );
-  return RecordOps.assigneesOf(front)
-    .filter((n) => n.includes("/") && globs.some((g) => startGlobMatches(g, n)))
-    .map((login) => ({
-      id: null,
-      login,
-      act: kept.get(login) ?? Acts.NOBODY,
-    }));
+/** The run a key names here; undefined: not one of this repository's. */
+function runOf(repoId: number, key: string): number | undefined {
+  const run = Number(key.slice(key.indexOf(".") + 1));
+  return Number.isSafeInteger(run) && keyOf(repoId, run) === key
+    ? run
+    : undefined;
 }
 
 /**
@@ -187,10 +161,12 @@ function planStart(
         by === "reviewer"
           ? PullsSql.selectRequested(sql, number).map((r) => ({
               id: r.accountId,
-              login: null,
               act: r.act,
             }))
-          : assignedTo(sql, number, globs),
+          : IssuesSql.selectAssigned(sql, number).map((a) => ({
+              id: a.accountId,
+              act: a.act,
+            })),
     };
   }
   if (PushHooksSql.startsSince(sql, ask.hook, now - HOUR_MS) >= STARTS_PER_HOUR)
@@ -202,12 +178,7 @@ function planStart(
   const fork = head !== undefined && head !== entity.repoId;
   PushHooksSql.insertStart(
     sql,
-    {
-      key: keyOf(entity.repoId, ask.run),
-      run: ask.run,
-      hook: ask.hook,
-      agent: named,
-    },
+    { hook: ask.hook, run: ask.run, agent: named },
     now,
   );
   QueueSql.enqueue<StartMessage>(
@@ -320,34 +291,27 @@ async function receiveStart(
   /** Refused here: answered, so auth's late answer changes nothing, and said on the run. */
   const refuse = (agent: string, why: string): void =>
     context.storage.transactionSync(() => {
-      PushHooksSql.answerStart(sql, key, Date.now());
+      PushHooksSql.answerStart(sql, m.run, Date.now());
       PushHooksSql.headRun(sql, m.run, `didn't start ${agent}: ${why}`);
+      QueueSql.finish(sql);
     });
   try {
     const { pick } = m;
-    // The directory's two calls: logins to ids (the named agent, or an issue file's names), then ids
-    // to logins (the owner, whoever landed the file, and the candidates and who chose them).
-    const byLogin =
-      pick === undefined
-        ? [m.agent.toLowerCase()]
-        : pick.candidates.flatMap((c) =>
-            c.id === null && c.login !== null ? [c.login.toLowerCase()] : [],
-          );
+    // The directory's two calls: the named agent's login to its id, then ids to logins (the owner,
+    // whoever landed the file, and the candidates and who chose them).
     const ids =
-      byLogin.length === 0
-        ? new Map<string, number>()
-        : await context.ports.directory.ids(byLogin);
+      pick === undefined
+        ? await context.ports.directory.ids([m.agent.toLowerCase()])
+        : new Map<string, number>();
     const landerId = ActsSql.select(sql, m.landing).accountId;
     const acts = ActsSql.selectMany(
       sql,
       (pick?.candidates ?? []).map((c) => c.act),
     );
-    const candidates = (pick?.candidates ?? []).flatMap((c) => {
-      const id = c.id ?? ids.get(c.login?.toLowerCase() ?? "");
-      return id === undefined
-        ? []
-        : [{ id, by: acts.get(c.act) ?? Acts.nobody }];
-    });
+    const candidates = (pick?.candidates ?? []).map(({ id, act }) => ({
+      id,
+      by: acts.get(act) ?? Acts.nobody,
+    }));
     const logins = await context.ports.directory.logins([
       ...new Set([
         entity.ownerId,
@@ -386,14 +350,14 @@ async function receiveStart(
           login: logins.get(got.by.accountId) ?? "",
         };
       context.storage.transactionSync(() => {
-        PushHooksSql.setStartAgent(sql, key, agent);
+        PushHooksSql.setStartAgent(sql, m, agent);
       });
     }
     const lander = landerId === null ? undefined : logins.get(landerId);
     if (landerId === null || lander === undefined)
       return refuse(
         agent,
-        "whoever landed register.ts no longer has an account",
+        "whoever put register.ts in place no longer has an account",
       );
     await sender(context).send({
       kind: "mod-start",
@@ -429,13 +393,14 @@ async function receiveStart(
           },
         );
       else {
-        PushHooksSql.answerStart(sql, key, Date.now());
+        PushHooksSql.answerStart(sql, m.run, Date.now());
         PushHooksSql.failRun(
           sql,
           m.run,
           `didn't start ${m.agent}: failed after ${String(TRIES)} tries: ${messageOf(error)}`,
         );
       }
+      QueueSql.finish(sql);
     });
   }
 }
@@ -446,22 +411,24 @@ function answerStart(
   answer: StartAnswer,
   now: number,
 ): void {
-  const { sql } = context;
+  const { sql, entity } = context;
+  const run = runOf(entity.repoId, answer.key);
+  if (run === undefined) return;
   context.storage.transactionSync(() => {
-    const start = PushHooksSql.answerStart(sql, answer.key, now);
-    if (start === undefined) return;
+    const agent = PushHooksSql.answerStart(sql, run, now);
+    if (agent === undefined) return;
     // Accepted, not yet running: its guide is read and its runner's job queued after (auth's 202).
     if (answer.session !== null)
       PushHooksSql.noteRun(
         sql,
-        start.run,
-        `asked githost to start ${start.agent} (session ${answer.session})`,
+        run,
+        `asked githost to start ${agent} (session ${answer.session})`,
       );
     else
       PushHooksSql.headRun(
         sql,
-        start.run,
-        `didn't start ${start.agent}: ${answer.why ?? "auth refused it"}`,
+        run,
+        `didn't start ${agent}: ${answer.why ?? "auth refused it"}`,
       );
   });
 }
@@ -486,6 +453,7 @@ const startPolicies: Queue.Policies<StartMessage> = {
     why: "A hook's start, off the transaction that recorded its run: the agent's and the owner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry, and marks the run after the last; never throws.",
     // The directory 2, the queue 1.
     cost: 3,
+    rows: { read: 60, written: 15 },
   },
 };
 

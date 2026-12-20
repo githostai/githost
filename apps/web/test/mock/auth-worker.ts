@@ -76,7 +76,7 @@ function verifiedAgent(): Credential.Verified {
       type: "Bot",
       ownerId: 101,
     },
-    viewer: { siteAdmin: false, signedIn: true },
+    viewer: { siteAdmin: false, signedIn: false }, // only a person signs in: an agent's browser a token opened
   };
 }
 
@@ -310,13 +310,36 @@ function sessions(): Record<
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
-  const s3 = waiting("s3", { state: "asleep", since: at - 1_800_000 });
+  const s3 = waiting("s3", {
+    state: "asleep",
+    since: at - 1_800_000,
+    wakeRefused: null,
+    waitsUntil: null,
+  });
+  // Asleep with something against it: its last turn refused, and its owner's Claude usage spent.
+  const s6 = waiting("s6", {
+    state: "asleep",
+    wakeRefused: "its last turn failed: API Error: 529 overloaded",
+    waitsUntil: null,
+  });
+  const s7 = waiting("s7", {
+    state: "asleep",
+    wakeRefused: null,
+    waitsUntil: Date.UTC(2099, 0, 1),
+  });
+  // Asleep on ada's own machine, where Claude Code isn't open.
+  const s8 = waiting("s8", {
+    state: "asleep",
+    runner: "machine:0b5e2a4c",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   const s5 = waiting("s5", {});
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4 },
+      byId: { s1, s2, s3, s4, s6, s7, s8 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.
@@ -337,8 +360,6 @@ function sessions(): Record<
  */
 function agents(): {
   readonly owners: Record<string, Agents.Page>;
-  /** By creator's id: the agents builder-1 made, which its Revoke confirm names. */
-  readonly made: Record<string, Agents.Page>;
   /** By owner, as GET /agents?tree=1 answers: builder-1 started two (and one the page doesn't hold). */
   readonly trees: Record<string, Agents.TreePage>;
   readonly created: Agents.Created;
@@ -377,16 +398,8 @@ function agents(): {
       ]),
       a1: page([listed(AGENT + 2, 1, "acceptance/scout", false, "scout")]),
     },
-    made: {
-      [String(AGENT + 1)]: page(
-        [
-          listed(AGENT + 4, 101, "ada/helper", false, "helper"),
-          listed(AGENT + 5, 101, "ada/ledger-bot", false, "ledger-bot"),
-        ].map((a) => ({ ...a, creatorId: AGENT + 1 })),
-      ),
-    },
     // builder-1 on atlas#3, which ada reads; helper on a file in a repository she doesn't, which
-    // the page leaves out, and below it one with a long name on an issue file in atlas; ledger-bot,
+    // the page leaves out, and below it one with a long name on atlas#12; ledger-bot,
     // which ada stopped, started two below the depth read.
     trees: {
       a101: {
@@ -409,7 +422,7 @@ function agents(): {
             depth: 1,
             children: 1,
             mayStart: true,
-            goal: "secret/vault:projects/x/issues/hidden.md",
+            goal: "secret/vault#3",
           },
           {
             ...listed(
@@ -423,7 +436,7 @@ function agents(): {
             depth: 2,
             children: 0,
             mayStart: true,
-            goal: "acceptance/atlas:projects/search/issues/reload.md",
+            goal: "acceptance/atlas#12",
           },
           {
             ...listed(AGENT + 5, 101, "ada/ledger-bot", false, "ledger-bot"),

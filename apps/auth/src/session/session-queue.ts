@@ -2,10 +2,11 @@
 // (lib's Inbound; repo never calls auth). Ported from the gateway's src/runners/wake-consumer.ts.
 //
 // githost-wake: the agent's Inbox has a delivery waiting and nothing takes it (`wake`), something
-// took again after one (`took`), or lines only others asked for wait (`cover`: let in when a budget
-// covers the agent, POST /session/covered then the Inbox's POST /let-in). Per wake: the agent's Account says whether its session wakes
-// (POST /session/wake-check), whoever caused it; then the runner's RunnerQueue gets the wake. ≤ 2
-// calls a message; a took is 1 (POST /session/heard).
+// took again after one (`took`), nothing has listened for a while (`gone`), or lines only others
+// asked for wait (`cover`: let in when a budget covers the agent, POST /session/covered then the
+// Inbox's POST /let-in). Per wake: the agent's Account says whether its session wakes (POST
+// /session/wake-check), whoever caused it; then the runner's RunnerQueue gets the wake. ≤ 2 calls a
+// message; a took or a gone is 1 (POST /session/heard).
 //
 // githost-session-moved: a runner moved a session; the agent's Account applies it if its seq is
 // newer (POST /session/moved, which tells the agent's Inbox of a move to asleep). 1 call a message.
@@ -23,6 +24,7 @@ import * as InboxClient from "@githost/repo/inbox";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type { Env } from "../cloudflare.ts";
 import { signService } from "../sign.ts";
+import * as RunnerClient from "../runner/runner-client.ts";
 import * as SessionClient from "./session-client.ts";
 
 /** What one wake message came to (tests read it). */
@@ -69,8 +71,11 @@ async function wakeOne(
     AccountDomain: env.AccountDomain,
     token: await sealFor(env, "inbox/wake", "auth", message.agentId),
   };
-  if (message.kind === "took") {
-    await SessionClient.sessionHeard(access, ref, { at: message.at });
+  if (message.kind === "took" || message.kind === "gone") {
+    await SessionClient.sessionHeard(access, ref, {
+      at: message.at,
+      ...(message.kind === "gone" ? { gone: true } : {}),
+    });
     return { heard: true };
   }
   if (message.kind === "cover") {
@@ -87,6 +92,8 @@ async function wakeOne(
   }
   const check = await SessionClient.wakeCheck(access, ref, {
     authors: message.authors,
+    from: message.from,
+    asked: message.asked,
     at: message.at,
   });
   if (!check.wake) return { skipped: check.why };
@@ -112,15 +119,24 @@ async function wakeOne(
   }
 }
 
-/** One githost-session-moved message: its agent's Account applies it, a move or a disk's mark. */
+/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection. */
 async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
+  // A computer's socket is its owner's to know; the rest is the agent's.
+  const account =
+    message.kind === "runner/link" ? message.ownerId : message.agentId;
   const access = {
     AccountDomain: env.AccountDomain,
-    token: await sealFor(env, "runner-queue/moved", "auth", message.agentId),
+    token: await sealFor(env, "runner-queue/moved", "auth", account),
   };
+  if (message.kind === "runner/link") {
+    await RunnerClient.linkRunner(access, { accountId: account }, message);
+    return;
+  }
   const ref = { accountId: message.agentId };
   if (message.kind === "runner/disk")
     await SessionClient.runnerDisk(access, ref, message);
+  else if (message.kind === "runner/machine")
+    await SessionClient.runnerMachine(access, ref, message);
   else if (message.kind === "runner/removed")
     await SessionClient.runnerRemoved(access, ref, message);
   else await SessionClient.sessionMoved(access, ref, message);
@@ -130,11 +146,15 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
 type RunnerMessage =
   | Inbound.SessionMovedMessage
   | Inbound.RunnerDiskMessage
+  | Inbound.RunnerMachineMessage
+  | Inbound.RunnerLinkMessage
   | Inbound.RunnerRemovedMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isSessionMovedMessage(v) ||
   Inbound.isRunnerDiskMessage(v) ||
+  Inbound.isRunnerMachineMessage(v) ||
+  Inbound.isRunnerLinkMessage(v) ||
   Inbound.isRunnerRemovedMessage(v);
 
 const RETRY_DELAYS = [2, 10, 30];

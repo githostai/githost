@@ -56,7 +56,7 @@ const SHAPE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
  * Whether a key may be set under `name` in a container. Whoever gives an agent a key chooses its name, and
  * needn't be its owner, so a name that means something to the container, a shell or a program's loader is
  * refused: by keys-store's one list (lib's key-names.ts), which refused it already as the key was saved, and
- * again here in case a row was written otherwise (rev-authority, 2026-12-15).
+ * again here in case a row was written otherwise.
  */
 const isKeyName = (name: string): boolean =>
   SHAPE.test(name) && refusedName(name) === null;
@@ -138,7 +138,8 @@ async function keyClaim(
           : caller.kind === "mirror"
             ? { kind: "service", purpose: "mirror-key", anonymous: true }
             : { kind: "service", purpose: "job-key", anonymous: true },
-      aud: ["api", "repo"],
+      // auth too, for an agent's: api asks its account whether it may use them now (key-ops.ts).
+      aud: caller.kind === "agent" ? ["api", "auth", "repo"] : ["api", "repo"],
       exp: now + CLAIMS_MS,
       rid: crypto.randomUUID(),
     },
@@ -456,30 +457,48 @@ function keyDoor(exports: unknown, props: KeyDoorProps): Fetcher {
   return fetcher as Fetcher;
 }
 
+/** Where githost's own hosts are known: the origin programs call, and every host the instance answers on. */
+interface OwnHostsEnv {
+  readonly RUNNER_GATEWAY: string;
+  /** Comma-separated, from config (worker-config.ts ownHostsOf); "" locally. */
+  readonly OWN_HOSTS?: string | undefined;
+}
+
 /**
- * Hosts a key never takes: githost's own (`origins`), which its programs call with their own credential,
- * and Claude's, which ContainerEgress answers. An intercept there would be a second door.
+ * Every host githost answers on: RUNNER_GATEWAY's, and each one OWN_HOSTS names (its api., mcp., www. and
+ * each public Worker's). Programs call them with their own credential, and a page there may show what a
+ * request carried, so no key or held-back secret goes there: one list for both.
  */
-function answeredElsewhere(origins: readonly string[]): ReadonlySet<string> {
-  const hosts = new Set<string>(["api.anthropic.com"]);
-  for (const origin of origins)
-    try {
-      hosts.add(new URL(origin).hostname.toLowerCase());
-    } catch {
-      // not set here: nothing to keep out
-    }
+function githostHosts(env: OwnHostsEnv): ReadonlySet<string> {
+  const hosts = new Set<string>(
+    (env.OWN_HOSTS ?? "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter((h) => h !== ""),
+  );
+  try {
+    hosts.add(new URL(env.RUNNER_GATEWAY).hostname.toLowerCase());
+  } catch {
+    // not set here: nothing to keep out
+  }
   return hosts;
 }
 
-/** githost's own hosts, which programs call with their own credential: never a held-back secret's. */
-function githostHosts(origins: readonly string[]): ReadonlySet<string> {
-  const hosts = new Set<string>();
-  for (const origin of origins)
-    try {
-      hosts.add(new URL(origin).hostname.toLowerCase());
-    } catch {
-      // not set here: nothing to keep out
-    }
+/**
+ * Hosts a saved key never takes: githost's own, and Claude's (`claudeApi`), which ContainerEgress answers.
+ * An intercept there would be a second door.
+ */
+function answeredElsewhere(
+  env: OwnHostsEnv,
+  claudeApi: string | undefined,
+): ReadonlySet<string> {
+  const hosts = new Set<string>([...githostHosts(env), "api.anthropic.com"]);
+  try {
+    if (claudeApi !== undefined)
+      hosts.add(new URL(claudeApi).hostname.toLowerCase());
+  } catch {
+    // not set here: nothing to keep out
+  }
   return hosts;
 }
 

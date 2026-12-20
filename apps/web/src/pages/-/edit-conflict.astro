@@ -1,0 +1,65 @@
+---
+// An edit that wasn't saved because its text changed after the form was opened (lib/edit-conflict.ts):
+// what was typed, still in its box, with the text as it is now beside it. Saving again replaces
+// what's there, on purpose. The page posted to rewrites here rather than drawing its conversation
+// around the form: that costs the refused save no more than these reads, and the comment being
+// edited may not be in the part of the conversation it shows. Asked for directly it's not found.
+import Button from "../../components/Button.astro";
+import Time from "../../components/Time.astro";
+import OverlapNotice from "../../components/repo/OverlapNotice.astro";
+import Layout from "../../layouts/Layout.astro";
+import { kindOf } from "../../lib/collab";
+
+const c = Astro.locals.editConflict;
+if (c === undefined) return Astro.rewrite("/404");
+Astro.response.status = 409;
+// Who changed it and when, as its newest kept version says: the reader's own change was made in
+// another tab or window; one the record doesn't name is said without a name.
+const changed = c.changed;
+const by = changed?.by;
+const kind = by === undefined ? undefined : kindOf(by) === "agent" ? "agent" : "user";
+---
+<Layout title={`Edit ${c.noun}`} repo={c.repo}>
+  <div class="stack-lg" data-kept>
+    <h1>Edit {c.noun}</h1>
+    <OverlapNotice by={changed === undefined || changed.mine || by === undefined ? undefined : { name: by.login, kind }} passages={[]}>
+      <strong>Not saved.</strong>{" "}
+      {changed === undefined ? <>This {c.noun} changed while you were editing it.</>
+        : changed.mine ? <>You changed this {c.noun} <Time at={changed.at} />, in another tab or window.</>
+        : by === undefined ? <>This {c.noun} was changed <Time at={changed.at} />, while you were editing it.</>
+        : <><strong>{by.login}</strong> changed this {c.noun} <Time at={changed.at} />, while you were editing it.</>}
+      {" "}Your text is still here. Saving it now replaces what's there.
+    </OverlapNotice>
+    <form method="post" action={c.here} class="stack">
+      {c.hidden.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+      {c.fields.map((f) => (
+        <div class:list={["ec-field", { "ec-both": f.clash }]}>
+          <input type="hidden" name={`${f.name}_was`} value={f.stored} />
+          <div class="field">
+            <label for={`conflict-${f.name}`}>{f.label}</label>
+            {/* A text area drops its first line break, so the text goes after one. */}
+            {f.line
+              ? <input id={`conflict-${f.name}`} name={f.name} type="text" required value={f.value} maxlength="1024" />
+              : <textarea id={`conflict-${f.name}`} name={f.name} rows="12" set:text={`\n${f.value}`} />}
+          </div>
+          {f.clash && (
+            <div class="field">
+              <span class="ec-label" id={`conflict-${f.name}-now`}>As it is now</span>
+              <div class:list={["ec-now", { "ec-line": f.line }]} role="region" tabindex="0" aria-labelledby={`conflict-${f.name}-now`}>{f.stored === "" ? <span class="muted">Empty</span> : f.stored}</div>
+            </div>
+          )}
+        </div>
+      ))}
+      <div class="btn-group">
+        <Button type="submit" variant="primary" name="action" value={c.action}>Save my version</Button>
+        <Button href={`${c.here}#${c.anchor}`} data-keep-cancel>Cancel</Button>
+      </div>
+    </form>
+  </div>
+</Layout>
+<style>
+  .ec-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); align-items: start; }
+  @media (min-width: 64rem) { .ec-both { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .ec-now { max-height: 24rem; overflow: auto; padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ec-now:not(.ec-line) { min-height: 6rem; }
+</style>

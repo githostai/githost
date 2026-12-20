@@ -1,0 +1,105 @@
+---
+/**
+ * A board's "+" after its last column, GitHub's, for someone who may write: every column of the
+ * board's field, each checked (pressed) while the view shows it, a press showing or hiding it (the column's
+ * `view-column` form, as Hide from view and Show post); then New column, a new option of the field
+ * at its end, in every view of the Project (`view-column-new`, lib/projects/moves.ts NewColumnForm).
+ * The last shown column can't be hidden here: a board with none shows nothing to come back from.
+ *
+ * Plain forms in native popovers, so all of it works with no JavaScript, and each press writes one
+ * column or one option, never the view's or the field's whole list.
+ *
+ * @example <AddColumn columns={grid.columns} field={moves.field} action={moves.action} />
+ */
+import type { FieldVal, GridColumn } from "@githost/repo/projects";
+import { MAX_OPTION_DESCRIPTION, MAX_OPTION_NAME, OPTION_COLORS } from "../../lib/projects/moves";
+import Icon from "../Icon.astro";
+import OptionDot from "./OptionDot.astro";
+
+interface Props {
+  /** The board's columns, shown and hidden, in its order. */
+  columns: readonly GridColumn[];
+  field: FieldVal;
+  action: string;
+}
+const { columns, field, action } = Astro.props;
+const shown = columns.filter((c) => !c.hidden).length;
+const options = field.dataType === "SINGLE_SELECT";
+const id = `ac-${crypto.randomUUID().slice(0, 8)}`;
+const anchor = `position-anchor: --${id}`;
+---
+<div class="ac">
+  <button type="button" class="btn btn-sm ac-b" popovertarget={id} aria-label="Add a column, or show a hidden one" style={`anchor-name: --${id}`}><Icon name="plus" /></button>
+  <div id={id} class="pop-panel menu-panel ac-menu align-end" popover="auto" style={anchor}>
+    <p class="ac-head small"><strong>{field.name}</strong> <span class="muted">columns in this view</span></p>
+    <ul class="menu-list">
+      {columns.map((c) => {
+        const last = !c.hidden && shown === 1;
+        return (
+          <li>
+            <form method="post" action={action}>
+              <input type="hidden" name="op" value="view-column" />
+              <input type="hidden" name="field" value={field.fieldId} />
+              <input type="hidden" name="key" value={c.key} />
+              <input type="hidden" name="name" value={c.name} />
+              <button type="submit" class="menu-item" name="hidden" value={c.hidden ? "0" : "1"} aria-pressed={c.hidden ? "false" : "true"} disabled={last} title={last ? "The board's last column stays shown." : undefined}>
+                <span class="ac-check">{!c.hidden && <Icon name="check" />}</span>
+                {c.color !== null && <OptionDot color={c.color} />}
+                <span class="ac-name">{c.name}</span>
+              </button>
+            </form>
+          </li>
+        );
+      })}
+      {options && (
+        <>
+          <li class="ac-sep" role="separator"></li>
+          <li><button type="button" class="menu-item" popovertarget={`${id}-new`}><span class="ac-check"><Icon name="plus" /></span>New column</button></li>
+        </>
+      )}
+    </ul>
+  </div>
+  {options && (
+    <div id={`${id}-new`} class="pop-panel ac-form align-end" popover="auto" style={anchor}>
+      <form method="post" action={action} class="ac-body">
+        <input type="hidden" name="op" value="view-column-new" />
+        <input type="hidden" name="field" value={field.fieldId} />
+        <label class="ac-label" for={`${id}-name`}>Name</label>
+        <input id={`${id}-name`} class="input" name="name" required maxlength={MAX_OPTION_NAME} autocomplete="off" data-focus-on-open />
+        <fieldset class="ac-colors">
+          <legend class="ac-label">Color</legend>
+          {OPTION_COLORS.map((o, i) => (
+            <label><input type="radio" name="color" value={o} checked={i === 0} /><OptionDot color={o} />{o.charAt(0) + o.slice(1).toLowerCase()}</label>
+          ))}
+        </fieldset>
+        <label class="ac-label" for={`${id}-desc`}>Description <span class="muted">(optional)</span></label>
+        <textarea id={`${id}-desc`} class="input" name="description" rows="2" maxlength={MAX_OPTION_DESCRIPTION}></textarea>
+        <p class="small muted ac-note">A new option of {field.name}, so every view of the Project has it.</p>
+        <div class="ac-acts"><button class="btn btn-sm btn-primary" type="submit">Add column</button></div>
+      </form>
+    </div>
+  )}
+</div>
+<style>
+  .ac { flex: none; }
+  .ac form { margin: 0; }
+  .ac-b { min-width: 32px; min-height: 32px; padding-inline: var(--space-inline); }
+  .ac-menu { min-width: 15rem; max-height: min(28rem, 70vh); overflow-y: auto; }
+  .ac-head { margin: 0; padding: var(--space-inline) var(--space-parts) var(--space-pair); }
+  .ac-check { display: inline-flex; width: 16px; flex: none; justify-content: center; }
+  .ac-name { min-width: 0; overflow-wrap: anywhere; }
+  .ac .menu-item:disabled { opacity: 0.6; cursor: not-allowed; }
+  .ac-sep { height: 1px; margin: var(--space-pair) 0; background: var(--border-muted); }
+  .ac-form { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-parts); }
+  .ac-body { display: grid; gap: var(--space-inline); }
+  .ac-label { margin: 0; padding: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); }
+  .ac-note { margin: 0; }
+  .ac-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-parts); margin: 0; padding: 0; border: 0; font-size: var(--text-body); }
+  .ac-colors label { display: flex; align-items: center; gap: var(--space-inline); min-height: 28px; cursor: pointer; }
+  .ac-colors input { margin: 0; }
+  .ac-acts { display: flex; justify-content: flex-end; }
+  @media (pointer: coarse) {
+    .ac-b { min-width: 44px; min-height: 44px; }
+    .ac-colors label { min-height: 44px; }
+  }
+</style>

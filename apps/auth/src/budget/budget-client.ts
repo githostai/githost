@@ -159,13 +159,14 @@ async function setBudget(
 async function ask(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  asks: Budget.AskBody,
 ): Promise<Budget.Asked> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/budget/ask",
-    null,
+    { json: asks },
   );
   return response.json<Budget.Asked>();
 }
@@ -191,7 +192,7 @@ async function spendBelow(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Budget.BelowSpendBody,
-): Promise<Budget.BelowAnswer> {
+): Promise<Budget.BelowSpendAnswer> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -199,7 +200,7 @@ async function spendBelow(
     "/budget/below/spend",
     { json: body },
   );
-  return response.json<Budget.BelowAnswer>();
+  return response.json<Budget.BelowSpendAnswer>();
 }
 
 /** `POST /budget/give`, at the budget an agent hands money on from (auth `budget`). */

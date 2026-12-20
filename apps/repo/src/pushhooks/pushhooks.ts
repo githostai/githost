@@ -1,4 +1,4 @@
-// Push hooks in Repo (program projects/platform/notebooks/hooks-port.md): a repository's
+// Push hooks in Repo (docs/contributing/mods.md): a repository's
 // `.githost/register.ts` registers hooks that run in the hooks leaf (apps/hooks) and can refuse a
 // ref update. Named `pushhooks` apart from webhooks. The registration and its runs are this
 // aspect's tables (migrations/pushhooks); the shapes the hooks leaf, the engine and repo share are
@@ -7,7 +7,12 @@
 // Where it runs: RepoDomain's push start hands RepoService the registration (`Start`); RepoService
 // calls the leaf between the engine's answer and commit (≤ 1 register and 1 judge call), and
 // commit applies the verdict (`Verdict`) in its one transaction, with no call.
-import type { Every, Registration, Run } from "@githost/hooks/types";
+import type {
+  Every,
+  ModsPermissions,
+  Registration,
+  Run,
+} from "@githost/hooks/types";
 import type * as Acts from "../acts/acts.ts";
 
 /** Matchers, and globs per matcher, at most (crates/engine pushhooks.rs MATCHERS, GLOBS). */
@@ -34,8 +39,11 @@ const REGISTERING_PER_DAY = 100;
 
 /** Notices and comments one hook may make about one event, or about one commit's builds, at most. */
 const EFFECTS_PER_CAUSE = 50;
-/** Those of every hook's that are commits (comments on issue files), at most. */
-const COMMITS_PER_CAUSE = 10;
+/**
+ * Agents one hook may ask to look now in an hour here, which wakes one that's asleep; past them they
+ * hear it at their next pause. As many as it may start.
+ */
+const WAKES_PER_HOUR = 10;
 
 /** The day's registrations: how many, the limit, and when the count starts again (ms, 00:00 UTC). */
 interface Registering {
@@ -92,7 +100,7 @@ interface RegistrationWrite {
 
 /** How the registered register.ts got onto the default branch. */
 interface Landing {
-  /** The act that landed it: whom its hooks act for. */
+  /** The act that landed it: who answers for its hooks. */
   readonly act: Acts.Def;
   readonly ref: string;
   readonly old: string;
@@ -126,8 +134,6 @@ interface Scheduled {
 interface Landed {
   readonly by: string | null;
   readonly pull: number | null;
-  /** Why its hooks on events can't comment, as far as how it landed decides it. */
-  readonly problem: string | null;
   /** Why the credential it landed with starts no agent; null: it could, or no hook here starts one. */
   readonly startProblem: string | null;
 }
@@ -138,7 +144,9 @@ interface Landed {
  */
 interface Listing {
   readonly registration: Registration | null;
-  /** Who landed it: whom its hooks on events act as. Null: not recorded. */
+  /** What its mods may do, as the repository's own bot: what it declares, or the default. Null: none registered. */
+  readonly permissions: ModsPermissions | null;
+  /** Who landed it, and so answers for it. Null: not recorded. */
   readonly landed: Landed | null;
   readonly registering: Registering;
   /** Its schedule hooks: when each is next due, and its last run. */
@@ -159,8 +167,8 @@ export type {
   Verdict,
 };
 export {
-  COMMITS_PER_CAUSE,
   EFFECTS_PER_CAUSE,
+  WAKES_PER_HOUR,
   HOST,
   MAX_GLOBS,
   MAX_MATCHERS,

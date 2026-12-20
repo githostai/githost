@@ -15,13 +15,12 @@ import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Issues from "../issues/issues.ts";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Protection from "../protection/protection.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -321,6 +320,8 @@ function said(
 interface Enterer {
   readonly acting: Issues.Acting;
   readonly bypass: boolean;
+  /** The pull's reviewers, as the Tenant just answered (merge-reviewers.ts). */
+  readonly reviewers: Merge.Reviewers;
 }
 
 /**
@@ -357,10 +358,7 @@ function enqueue(
       fail(422, "validation", "this pull request is already merged");
     if (issue?.state !== "open")
       fail(422, "validation", "this pull request is closed");
-    if (
-      ask.expectedHead !== undefined &&
-      !ProvenanceSql.sameCode(sql, ask.expectedHead, pull.headOid)
-    )
+    if (ask.expectedHead !== undefined && ask.expectedHead !== pull.headOid)
       fail(
         409,
         "conflict",
@@ -375,7 +373,7 @@ function enqueue(
       fail(
         422,
         "validation",
-        `${pull.baseRef}'s merge queue groups ${q.config.grouping}, which githost doesn't support: each entry lands on its own group's checks (ALLGREEN). Change the rule's grouping to ALLGREEN.`,
+        `${pull.baseRef}'s merge queue groups ${q.config.grouping}, which githost doesn't support: each entry merges on its own group's checks (ALLGREEN). Change the rule's grouping to ALLGREEN.`,
       );
     const jump = ask.jump === true;
     if (jump && !by.bypass)
@@ -386,7 +384,7 @@ function enqueue(
       );
     const gate = MergeOps.gate(
       access,
-      { acting: by.acting, bypass: by.bypass },
+      { acting: by.acting, bypass: by.bypass, reviewers: by.reviewers },
       number,
     );
     const blockers = gate.blockers.filter((b) => !QUEUE_DECIDES.has(b.rule));
@@ -886,7 +884,8 @@ function settle(access: Repo.ContextAccess, number: number, now: number): void {
 
 /**
  * A check changed at `oid` (the ci aspect calls this, in its transaction): queue groups there are
- * settled, and auto-merges at a head there reconsidered (MergeOps.checksChanged).
+ * settled, auto-merges at a head there reconsidered (MergeOps.checksChanged), and whether the default
+ * branch passes (DefaultChecksOps).
  */
 function checksChanged(
   access: Repo.ContextAccess,
@@ -895,6 +894,7 @@ function checksChanged(
   now: number,
 ): void {
   MergeOps.checksChanged(access, oid, now);
+  DefaultChecksOps.checksChanged(access.context, oid, now);
   const bases = new Set<string>();
   for (const e of MergeQueueSql.selectGroupsAt(access.context.sql, oid)) {
     settle(access, e.number, now);
@@ -944,10 +944,11 @@ function tick(
     // One timeout a tick: its removal rebuilds every group behind it, each judged again on its own
     // checks once rebuilt.
     let timedOut = false;
-    for (const listed of MergeQueueSql.selectBase(sql, base)) {
+    // Each removal requeues the groups behind it, so the queue is read again after one: each entry is
+    // judged as it stands now.
+    let current = MergeQueueSql.selectBase(sql, base);
+    for (const listed of current) {
       if (removed >= TICK_PAGE) break;
-      // Each removal requeues the groups behind it, so judge each entry as it stands now.
-      const current = MergeQueueSql.selectBase(sql, base);
       const i = current.findIndex((x) => x.number === listed.number);
       const e = current[i];
       if (e === undefined) continue;
@@ -975,6 +976,7 @@ function tick(
               : null;
       if (removal !== null) {
         remove(access, path, e.number, removal, now);
+        current = MergeQueueSql.selectBase(sql, base);
         removed += 1;
         if (removal.code === "CI_TIMEOUT") timedOut = true;
       }
@@ -1004,7 +1006,7 @@ function tick(
             e.number,
             {
               code: "UNKNOWN_REMOVAL_REASON",
-              detail: `the queue's ${e.state === "building" ? "build" : "landing"} didn't finish after ${String(BUILD_ATTEMPTS)} tries`,
+              detail: `the queue's ${e.state === "building" ? "build" : "merge"} didn't finish after ${String(BUILD_ATTEMPTS)} tries`,
               by: null,
             },
             now,
@@ -1179,7 +1181,11 @@ function landOne(
   // Judged as the enqueuer, with the role and bypass MergePath's can() answered just now.
   const blockers = MergeOps.gate(
     access,
-    { acting: verdict.acting, bypass: verdict.bypass },
+    {
+      acting: verdict.acting,
+      bypass: verdict.bypass,
+      reviewers: verdict.reviewers,
+    },
     e.number,
   ).blockers.filter((b) => !LANDING_SKIPS.has(b.rule));
   // Code owners not worked out for the base's new tip yet (the entry ahead just landed): the first
@@ -1230,10 +1236,11 @@ function baseMoved(
   access: Repo.ContextAccess,
   path: Path.Path,
   base: string,
-  tip: Repo.Oid | null,
+  move: { readonly from: Repo.Oid | null; readonly tip: Repo.Oid | null },
   now: number,
 ): void {
-  MergeOps.baseMoved(access, base, now);
+  const { from, tip } = move;
+  MergeOps.baseMoved(access, base, from, now);
   const { sql } = access.context;
   const entries = MergeQueueSql.selectBase(sql, base);
   if (entries.length === 0) return;
@@ -1295,8 +1302,6 @@ function headMoved(
 ): void {
   access.context.storage.transactionSync(() => {
     MergeOps.headMoved(access, by, move, now);
-    // A merge decision approved another head: it opens again for its holder.
-    DecisionsOps.changed(access, move.number, "the head moved", now);
     remove(
       access,
       path,
@@ -1309,30 +1314,6 @@ function headMoved(
       },
       now,
     );
-  });
-}
-
-/**
- * Pull `number`'s head gained an issue or a comment and no code: its approvals, checks, auto-merge,
- * merge decision and place in the queue stay. Its group, if it has one, is built again on the new
- * head: landing the old one would leave the comment off the base.
- */
-function headFollowed(
-  access: Repo.ContextAccess,
-  path: Path.Path,
-  number: number,
-  head: Repo.Oid,
-  now: number,
-): void {
-  access.context.storage.transactionSync(() => {
-    const { sql } = access.context;
-    PullsOps.followHead(access, number, head, now);
-    MergeOps.requestCompute(access, number, now);
-    const e = MergeQueueSql.selectEntry(sql, number);
-    if (e === undefined) return;
-    MergeQueueSql.setHead(sql, number, head);
-    invalidateFrom(access, path, e.base, e.seq, now);
-    schedule(access, e.base, now);
   });
 }
 
@@ -1364,11 +1345,6 @@ function pushedHead(
     if (follows !== null && !follows.has(number)) continue;
     const row = PullsSql.selectRow(sql, number);
     if (row === undefined || row.headOid === push.after) continue;
-    if (push.quiet === true && row.headOid === push.before) {
-      headFollowed(access, path, number, push.after, now);
-      moved.push(number);
-      continue;
-    }
     headMoved(
       access,
       path,
@@ -1379,6 +1355,7 @@ function pushedHead(
         base: row.baseOid,
         forced: push.forced,
         act: push.act,
+        workflows: push.workflows,
         pastPaths: false,
         changedPaths: [],
         keepApprovals:
@@ -1400,8 +1377,8 @@ function pushedHead(
 
 /**
  * A pull's edit, in its transaction (the PATCH routes): closing turns auto-merge off and takes it
- * out of the queue; turning it draft or moving its base takes it out; a new base reopens its
- * approved merge decision, and keeps auto-merge only when its enabler moved it; reopening or a new base lists it for mergeability and computes it.
+ * out of the queue; turning it draft or moving its base takes it out; a new base keeps auto-merge
+ * only when its enabler moved it; reopening or a new base lists it for mergeability and computes it.
  */
 function pullEdited(
   access: Repo.ContextAccess,
@@ -1410,8 +1387,8 @@ function pullEdited(
   change: {
     readonly state?: "open" | "closed" | undefined;
     readonly draft?: boolean | undefined;
-    /** Who gave it another base, when it got one. */
-    readonly baseBy?: Repo.AccountId | undefined;
+    /** Who gave it another base, when it got one; null when nobody known did. */
+    readonly baseBy?: Repo.AccountId | null | undefined;
   },
   baseRef: string,
   now: number,
@@ -1444,7 +1421,6 @@ function pullEdited(
   }
   if (change.baseBy !== undefined) {
     leave("its base changed", true);
-    DecisionsOps.changed(access, number, "the base changed", now);
     const auto = MergeSql.selectAutoMerge(sql, number);
     if (auto !== null && auto.enabledBy.accountId !== change.baseBy)
       MergeOps.disableAutoMerge(

@@ -1,4 +1,4 @@
-// whoami (program design/mcp.md, "Sessions, budget"): who you are and what you're for, from auth's
+// whoami: who you are and what you're for, from auth's
 // Account `GET /whoami`, the account, its current session and its budget in one read
 // (S(mcp, profile)), with the people it names in one directory batch and a goal issue's title from
 // its Repo. report_usage: the plugin's per-turn usage, onto the Account's POST /session/usage
@@ -10,19 +10,16 @@ import type * as Account from "@githost/auth/account";
 import type * as Agents from "@githost/auth/agents";
 import type * as Budget from "@githost/auth/budget";
 import type * as Session from "@githost/auth/session";
-import { namedByIds, reposByIds, type Named } from "@githost/directory/read";
+import {
+  namedByIds,
+  repoAndLogins,
+  reposByIds,
+  type Named,
+} from "@githost/directory/read";
 import { permissionsOfToken, type Principal } from "@githost/lib/claims";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { HttpError } from "@githost/lib/http-error";
-import {
-  COLLAB_PURPOSE,
-  collab,
-  isResult,
-  iso,
-  loginOf,
-  pageOf,
-  resolve,
-} from "./collab-kit.ts";
+import { COLLAB_PURPOSE, collab, iso, loginOf, pageOf } from "./collab-kit.ts";
 import * as SessionClient from "@githost/auth/session-client";
 import {
   AROUND_NAMES,
@@ -99,24 +96,25 @@ async function goalIssue(
 ): Promise<Record<string, unknown> | undefined> {
   const slash = goal.repo.indexOf("/");
   if (slash <= 0) return undefined;
-  const names = await resolve(
-    ctx,
+  // Not `resolve`: the session is what the call is about, not its goal's repository.
+  const names = await repoAndLogins(
+    ctx.directory,
     goal.repo.slice(0, slash),
     goal.repo.slice(slash + 1),
     [],
   );
-  if (isResult(names)) return undefined;
+  const { repo } = names;
+  if (repo === undefined) return undefined;
   try {
     const issue = await ctx.call(
       "repo",
-      (token) =>
-        IssuesClient.get(collab(ctx, token), names.repo.id, goal.number),
+      (token) => IssuesClient.get(collab(ctx, token), repo.id, goal.number),
       purpose,
     );
     return {
       title: issue.title,
       state: issue.state,
-      url: pageOf(ctx, names, goal.number, issue.isPull),
+      url: pageOf(ctx, { ...names, repo }, goal.number, issue.isPull),
     };
   } catch {
     // Unreadable now: the goal is still the session's, named without its title.
@@ -199,7 +197,7 @@ const whoami: Tool = {
   name: "whoami",
   title: "Who you are",
   description:
-    "Who you are and what you're for: your login, git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
+    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
   inputSchema: object({}, []),
   annotations: { title: "Who you are", ...READ },
   purpose: "profile",
@@ -231,6 +229,7 @@ const whoami: Tool = {
       git: gitIdentity(account.login, account.accountId, ctx.links),
       ...(account.type === "Bot"
         ? {
+            bio: account.bio === "" ? null : account.bio,
             owner: loginOf(named, account.ownerId),
             chain: chain.map((id) => loginOf(named, id)),
           }
@@ -256,16 +255,19 @@ const SESSION_PURPOSE = "session";
 
 /**
  * The session as the plugin reads it: whole in the structured content; in the text, the guide's
- * length in place of its text, so a 64 KB guide never meets the text's cap.
+ * length in place of its text, so a 64 KB guide never meets the text's cap. `agent`: whether the
+ * caller is one, with a session or without, as the goal check is only for an agent.
  */
 function sessionResult(
+  agent: boolean,
   session: Record<string, unknown> | null,
   text: number | null,
 ): ToolResult {
   const brief =
     session === null || text === null
-      ? { session }
+      ? { agent, session }
       : {
+          agent,
           session: {
             ...session,
             guide: {
@@ -277,7 +279,7 @@ function sessionResult(
         };
   return {
     content: [{ type: "text", text: JSON.stringify(brief) }],
-    structuredContent: { session },
+    structuredContent: { agent, session },
   };
 }
 
@@ -294,6 +296,7 @@ const session: Tool = {
   bound: 4,
   write: false,
   async handler(_a, ctx) {
+    const agent = ctx.principal.kind === "agent";
     let s: Session.View;
     try {
       s = await ctx.call("auth", (token) =>
@@ -305,10 +308,10 @@ const session: Tool = {
     } catch (error) {
       // No session at all: none is live.
       if (error instanceof HttpError && error.status === 404)
-        return sessionResult(null, null);
+        return sessionResult(agent, null, null);
       throw error;
     }
-    if (s.endedAt !== null) return sessionResult(null, null);
+    if (s.endedAt !== null) return sessionResult(agent, null, null);
     const named = await namedByIds(ctx.directory, [
       s.startedBy,
       s.goalSetBy,
@@ -336,7 +339,11 @@ const session: Tool = {
       const read = await goalIssue(ctx, goal, COLLAB_PURPOSE);
       if (read !== undefined) view.goal = { ...goal, ...read };
     }
-    return sessionResult(view, s.guide === null ? null : s.guide.text.length);
+    return sessionResult(
+      agent,
+      view,
+      s.guide === null ? null : s.guide.text.length,
+    );
   },
 };
 

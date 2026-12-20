@@ -1,11 +1,10 @@
 // The web Worker's bindings (config/workers.ts: web → auth, repo; apps/web/resources.ts), named as
 // config/worker-config.ts names them: a named interface, imported where it's used (the backend
-// skill's Environment section). Web holds no gateway binding: every read and write goes through
+// skill's Environment section). Every read and write goes through
 // auth's and repo's typed clients, carrying the viewer's seal or web's own service claim.
 
 import type { Fetcher, RateLimit } from "@cloudflare/workers-types";
 import type { D1Like } from "@githost/directory/read";
-import type { VersionMetadata } from "@githost/lib/code-version";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { AssetStore } from "./lib/image-proxy/serve";
 
@@ -43,6 +42,8 @@ export interface Env {
   readonly TenantDomain: DomainNamespace;
   readonly InboxDomain: DomainNamespace;
   readonly RunnerQueueDomain: DomainNamespace;
+  /** repo's keys objects: an account's secrets, on auth's claim for that account (lib/secrets/secrets.ts). */
+  readonly KeysDomain: DomainNamespace;
   /** repo's Projects (GitHub's Projects v2), one object per Project (`p<id>`). */
   readonly ProjectDomain: DomainNamespace;
   /** The directory D1 (repo's): names to ids, read only (`@githost/directory/read`). */
@@ -51,18 +52,16 @@ export interface Env {
   readonly facts: D1Like;
   /** git's service: the entry hands it git's smart HTTP paths, unchanged (src/entry/worker.ts). */
   readonly GitService: Service;
-  /** Strangers' page views and cookies that don't verify, by address (config/resources.ts). */
+  /** Cookies and credentials that don't verify, by address (config/resources.ts). */
   readonly AnonLimiter: RateLimit;
+  /** Strangers' page views, by address, apart from AnonLimiter (config/resources.ts). */
+  readonly PageLimiter: RateLimit;
   /** Strangers' raw files (the images pages embed), by address, apart from page views (config/resources.ts). */
   readonly RawLimiter: RateLimit;
   /** The static assets; the runtime serves them before the Worker runs, and no code calls it. */
   readonly ASSETS: Service;
-  /** KV `assets`: images and similar assets (the image proxy's cache; system-design.md "Storage"). */
+  /** KV `assets`: images and similar assets (the image proxy's cache). */
   readonly assets: AssetStore;
-  /** Which upload this code is (config/workers.ts `version`): its tag is the commit deployed. */
-  readonly VERSION: VersionMetadata;
-  /** The commit a deploy uploaded from, as a plain variable a secret's change keeps when the version loses its tag (lib's code-version.ts). */
-  readonly GITHOST_COMMIT?: string | undefined;
   /** web's own Ed25519 ring, `[{kid, privateJwk}]`: it signs web's service claims. */
   readonly SERVICE_KEYS: string;
   /** The image proxy's HMAC ring, JSON `[{kid, key}]` (lib/image-proxy/sign.ts). Empty: no image is proxied. */

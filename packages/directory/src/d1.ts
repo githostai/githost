@@ -1,4 +1,4 @@
-// D1, read and written (program design/directory.md): queries built apart from running them
+// D1, read and written: queries built apart from running them
 // (`Query<T>`, the owner's backend-d1 pattern), so a caller that needs several runs one batch,
 // and a write is always one batch (`write`), never statements run one after another or under
 // Promise.all.
@@ -137,7 +137,7 @@ export class Conflict extends Error {
   }
 }
 
-/** The reasons `refusals`' named CHECKs know (migrations/directory/0001-directory.sql). */
+/** The reasons `refusals`' named CHECKs know (migrations/directory/, the `refusals` table). */
 export type Refusal = "upgrading" | "claimed" | "admission" | "stale";
 
 /**
@@ -182,13 +182,13 @@ export function classify(e: unknown): unknown {
 /** What a write needs: the request's Reads (its bookmark is recorded there) and the migrations this code expects. */
 export interface Writer {
   readonly reads: Reads;
-  /** How many migration files this code was written against (the schema guard). */
-  readonly expected: number;
+  /** The migration files this code was written against: the schema guard looks for the last. */
+  readonly expected: readonly string[];
 }
 
 /**
  * A write: `qs` as one batch on the primary (one subrequest, one transaction), behind the schema
- * guard: it refuses ("upgrading") when D1 has fewer migrations recorded than this code expects, so
+ * guard: it refuses ("upgrading") when D1 hasn't recorded the last migration this code expects, so
  * code deployed ahead of a failed migration can't write into the wrong shape. Its bookmark goes
  * on the request's Reads. Throws Refused or Conflict as `classify` says.
  */
@@ -203,8 +203,8 @@ export async function write(
   const s = w.reads.db.withSession("first-primary");
   const guard = refuse(
     "upgrading",
-    "(SELECT count(*) FROM d1_migrations) < ?",
-    [w.expected],
+    "NOT EXISTS (SELECT 1 FROM d1_migrations WHERE name = ?)",
+    [w.expected.at(-1) ?? ""],
   );
   w.reads.writes++;
   try {
@@ -239,9 +239,9 @@ export async function primary(
 }
 
 /**
- * The directory's split trigger: half of D1's 10 GB cap, so the split (registry-design.md, "If the
- * directory is split by key later") starts with room to run. Past it, writes warn, at most once a
- * day per isolate, from the size D1 reports with every result (no extra call).
+ * The directory's split trigger: half of D1's 10 GB cap, so the split starts with room to run. Past
+ * it, writes warn, at most once a day per isolate, from the size D1 reports with every result (no
+ * extra call).
  */
 export const D1_SPLIT_BYTES = 5 * 1024 ** 3;
 const DAY_MS = 86_400_000;

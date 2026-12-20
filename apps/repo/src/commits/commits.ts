@@ -1,6 +1,5 @@
 // The commits aspect's types: a commit githost makes on a caller's behalf (POST /commits), from file
 // edits on a branch. Its author, committer and pusher is the caller.
-import type { Role } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 
 /** At most this many files, and this many bytes of content, per commit: push larger changes with git. */
@@ -18,6 +17,11 @@ interface CommitEdit {
    * when the file has changed since, whatever the tip; without it, the tip must be `expect`.
    */
   readonly base?: Repo.Oid | null | undefined;
+  /**
+   * Instead of content, which is then null: a file uploaded from a page before this commit, by its
+   * staged receive's id (commits-stage.ts). The caller's own, stored and not yet expired.
+   */
+  readonly staged?: string | undefined;
 }
 
 /** POST /commits: edits on `branch`, as one commit. */
@@ -33,14 +37,8 @@ interface CommitRequest {
   readonly from?: string | undefined;
   readonly message: string;
   readonly edits: readonly CommitEdit[];
-  /** An issue or a comment, and not a push (Refs.Write.as). Never a request's own field. */
-  readonly as?: "issue" | undefined;
-  /** Every path is an issue's or a question's Markdown, as its route checked (Refs.Write.standsFor). */
-  readonly noCode?: true | undefined;
   /** A caller with many calls of its own: fewer tries before a busy branch is a 409 (FEW_CALLS). */
   readonly few?: true | undefined;
-  /** The writer's role, where they can't push the branch themselves (the act's role). */
-  readonly role?: Role | undefined;
 }
 
 /** A commit made: its id and tree, the tip it replaced, and each written file's blob. */
@@ -54,6 +52,16 @@ interface Committed {
    * its tip, `old` the same, and nothing was written.
    */
   readonly already?: true | undefined;
+  /**
+   * The other open branches changing the files this commit's branch changes, as a push's `remote:`
+   * lines say them (overlaps, §5): absent when there are none. `link.path` is under the repository.
+   */
+  readonly overlaps?:
+    | {
+        readonly lines: readonly string[];
+        readonly link: { readonly text: string; readonly path: string } | null;
+      }
+    | undefined;
 }
 
 /** A file that changed since the caller read it: its blob now (null: no file there now). */
@@ -115,7 +123,15 @@ type FileSaved =
       readonly passages: readonly FilePassage[];
     };
 
+/** A file uploaded before its commit (commits-service.ts): the id a commit's edit names it by, and its blob. */
+interface Uploaded {
+  readonly id: string;
+  readonly blob: string;
+  readonly size: number;
+}
+
 export type {
+  Uploaded,
   FilePassage as Passage,
   FileSave as Save,
   FileSaved as Saved,

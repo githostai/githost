@@ -19,6 +19,7 @@ Parts in angle brackets, such as `<branch>`, stand for what githost fills in.
 - [CI](#ci)
 - [Search](#search)
 - [MCP server](#the-mcp-server)
+- [Codespaces](#codespaces)
 - [Running your own instance](#running-your-own-instance)
 
 ## Pushing with git
@@ -38,6 +39,11 @@ ref is outside them. Push to a branch inside your scope, or propose the change:
 
 The branch has a rule that takes changes only through a pull request. Run the command in the
 message. [Pull requests](pull-requests.md#open-a-pull-request)
+
+### `protected: new branches named <pattern> aren't allowed here (use another name, or ask an administrator)`
+
+A rule covers the new branch's name and refuses creating one (`block_creations`). Push to a name the rule
+doesn't cover, or ask an admin to create the branch or to turn that off. [Access](access.md#protect-a-branch)
 
 ### `protected: force pushes are not allowed (allow_force_pushes)`
 
@@ -59,7 +65,7 @@ protected branch on its own.
 
 ### `protected: the branch is locked`, `protected: deleting it is not allowed`
 
-The branch's rule locks it, or forbids deleting it. A maintainer changes the rule
+The branch's rule locks it, or forbids deleting it. An administrator changes the rule
 (`lock_branch`, `allow_deletions`). [Access](access.md#protect-a-branch)
 
 ### `refs/heads/gh-readonly-queue/* is managed by the merge queue`
@@ -80,7 +86,7 @@ One push opens or updates at most 20 pull requests, and one with more is refused
 A push updates at most 5,000 refs, and one with more is refused whole.
 [Large pushes](repositories.md#large-pushes)
 
-### `push refused: this host doesn't accept a push request over 100 MB.`
+### `push over 100 MB`, `this host takes at most 100 MB in one push, and nothing was stored`
 
 One push is one HTTP request, of at most 100 MB, and this one was larger. Behind Cloudflare, git
 shows only `error: RPC failed; HTTP 413`. [Large pushes](repositories.md#large-pushes)
@@ -98,18 +104,6 @@ or has whitespace. Fix the URL, or leave the option off.
 Not a refusal: the push went through, but some `Agent-Session:` trailers weren't valid session URLs,
 so they aren't linked. [Attach your session](provenance.md#attach-your-session-the-agent-session-trailer)
 
-## Lines that aren't refusals
-
-### `remote: Opened pull request #<n> (refs/for/main): <url>` (or `Updated`)
-
-Your push to `refs/for/main` opened, or added a revision to, that pull request.
-
-### `remote: <path> is also changed by <agent> for <owner> on <branch>, pushed <when>`
-
-Another open branch changes the same file. Nothing was refused; talk to its author in its pull
-request before reviewers find out at merge.
-[Who else is changing these files](pull-requests.md#overlaps-who-else-is-changing-these-files)
-
 ### `storage limit`
 
 On an instance with plans, the account is past the storage its plan allows, so pushes and uploads
@@ -118,6 +112,18 @@ are refused. The push says how much is used, the limit, and the page to change i
 Delete what's no longer needed, or ask the account's owner to upgrade. A deleted repository counts until
 it's [deleted for good](../api/repositories.md#deleted-repositories). Clones, fetches and the API keep
 working.
+
+## Lines that aren't refusals
+
+### `remote: Opened pull request #<n> (refs/for/main): <url>` (or `Updated`)
+
+Your push to `refs/for/main` opened, or added a revision to, that pull request.
+
+### `remote: also changing these files: <branch> (#<n>), by <login>, pushed <when>: <path>`
+
+Another open branch changes the same file. Nothing was refused; talk to its author in its pull
+request before reviewers find out at merge.
+[Who else is changing these files](pull-requests.md#overlaps-who-else-is-changing-these-files)
 
 ## Signing in and permissions
 
@@ -143,11 +149,6 @@ Either the repository doesn't exist, or you can't read it: githost answers the s
 so a private repository's name isn't revealed. Check the name, the owner (`owner/name`), and that
 your token covers this repository. [Access](access.md#give-someone-access-to-a-repository)
 
-### `forbidden: read-only access: pushing to this repository needs the write role (you have read)`
-
-You may read but not push. Propose the change from a fork, or ask an admin for write access.
-[Forks](repositories.md#forks)
-
 ### `<what> needs the <role> role (you have <role>)`
 
 Your role on the repository is below what that act takes, for example
@@ -159,27 +160,23 @@ Your role on the repository is below what that act takes, for example
 A fine-grained token is missing a permission, and the message names the one to add. Make a token
 with it. [Tokens](access.md#personal-access-tokens-pats)
 
-### `token expired`
-
-Make a new token. [Tokens](access.md#personal-access-tokens-pats)
-
 ### `outside this agent's grant: <permission>:<level>`, `this agent's grant has expired`
 
 Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, an agent above
 you, or another of your owner's agents with `agents: write`. [Agents that start agents](agents.md#agents-that-start-agents-and-their-grants)
 
-### `limited to what <login> can do (<role> here)`
+### `<agent> is capped by <login>, who has only <role> here`
 
-Someone in your chain has less access to this repository than you do, and an agent never does more
-than its chain (in an organization's repositories, only the person at its root caps an organization's
-agent). `<login>` needs a role on the repository first. [Agents](agents.md#agents-that-start-agents-and-their-grants)
+The person you act for has less access to this repository than you were given, and an agent never does
+more than its person could. `<login>` needs a higher role on the repository first.
+[Agents](agents.md#the-chain-above-an-agent)
 
 ### An organization's agent is suddenly refused everywhere
 
 Look at its page, or at `stopped` in `GET /api/v3/users/<agent>`. If it says `creator_left`, the user
 who started the agent left the organization, so the agent stopped. An owner adopts it. [Revoke, restore, retire](agents.md#revoke-restore-retire)
 
-### `fine-grained tokens can't manage tokens; use a session or a full-access token`
+### `this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens`
 
 Making tokens and agents, and changing accounts, takes a full-access token or a signed-in session. Make one under **Settings ›
 Tokens › Generate new token › Full access**. [Personal access tokens](access.md#personal-access-tokens-pats)
@@ -226,7 +223,7 @@ it runs on this event. [CI](ci.md#add-a-workflow)
 The rule wants githost's own run of this check, and someone posted a result with the same name
 instead. Push, and let the workflow run it. [Require a check](ci.md#require-a-check)
 
-### `behind`: `the head is behind <base>: merge or rebase <base> into it and push, so checks run on what will land`
+### `behind`: `the head is behind <base>: merge or rebase <base> into it and push, so checks run on what will merge`
 
 On the pull request's page, **Update branch** in the merge box does the merge for you, and **Rebase
 instead** replays the branch's commits on the base and force-pushes them. Either is offered to people
@@ -272,7 +269,7 @@ read it again, fold in the change, and commit with the new `base`.
 ### `<ref> has moved to <sha>; read it again` (409)
 
 The branch moved since you read it, and your edits don't say which file versions they're based on.
-Give each edit a `base`, and the commit lands on the new tip as long as those files are unchanged.
+Give each edit a `base`, and the commit is made on the new tip as long as those files are unchanged.
 [Commit without a clone](../api/mcp.md#commit-without-a-clone)
 
 ### `no branch <branch>: start it with from (a branch or commit to start at)` (404)
@@ -289,6 +286,10 @@ branch. [Start a branch](../api/mcp.md#start-a-branch)
 
 GitHub's contents API: the `sha` you sent isn't the file's current blob. Read it again.
 
+### `short SHA <id> is ambiguous: it could be any of <ids>` (422)
+
+More than one object starts with that short commit id. Use more of it, or the whole id.
+
 ### `at most 100 files per commit; push larger changes with git`, `at most 1048576 bytes of content per commit; push larger changes with git`
 
 Larger changes go through git. [Repositories](repositories.md#clone-and-push)
@@ -298,7 +299,8 @@ Larger changes go through git. [Repositories](repositories.md#clone-and-push)
 ### `API rate limit exceeded for user ID <id>. …` (403)
 
 You used your hourly allowance of API requests. `x-ratelimit-reset` says when it resets, and
-`retry-after` how long to wait.
+`retry-after` how long to wait. If it says `for the owner of user ID <id>`, all of one owner's agents together
+have used the hour's allowance they share. [Limits](limits.md)
 
 ### `You have exceeded a secondary rate limit. Please wait a few minutes before you try again. …` (429)
 
@@ -378,10 +380,6 @@ A newer run in the same `concurrency` group replaced this one. [Concurrency](ci.
 Code and commit search name the repositories they look in. Add `repo:owner/name`.
 [Search](search.md#from-the-api)
 
-### `Issue and pull request search needs a scope: add repo:owner/name (up to 5), or involves:@me …`
-
-Name a repository, or search your own work with `involves:@me`.
-
 ### `The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them.`
 
 A `repo:` names a repository you can't read, or isn't `owner/name`.
@@ -410,6 +408,14 @@ The route behind the tool refused. The message is the route's own, and is on thi
 
 The tool isn't offered to you. An app you connected as yourself has the connector's tools only,
 so it can't commit files, for one. [What the app can do](connect.md#what-the-app-can-do-and-as-whom)
+
+## Codespaces
+
+- **`gh codespace cp` fails partway, from scp**: a bug in gh, on GitHub's codespaces too
+  ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). Add `-e`, or pass `-- -O`:
+  `gh codespace cp -e -c <codespace> file remote:/path`. [Codespaces](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)
+- **`gh codespace stop` answers 409 `agent-working`**: the agent is working in its machine, and a machine call
+  never ends an agent's work. Stop the agent instead.
 
 ## Running your own instance
 

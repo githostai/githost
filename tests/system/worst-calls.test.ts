@@ -182,7 +182,7 @@ void describe("each route's worst request stays within its bound", () => {
     // The organization is a person's own: an administrator's has only the owners it names.
     const bob = await person(OWNER);
     const cal = await person(MEMBER);
-    await did(bob, "POST", "/api/orgs", { login: ORG, baseRole: "read" });
+    await did(bob, "POST", "/api/v3/admin/organizations", { login: ORG });
     await did(bob, "PUT", `/api/v3/orgs/${ORG}/memberships/${MEMBER}`, {
       role: "member",
     });

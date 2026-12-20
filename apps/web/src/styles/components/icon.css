@@ -1,0 +1,10 @@
+/* ---- Icon. `inline` (.octicon-inline): an icon among words in a flex line, on their baseline,
+   dropped so its middle is their cap height's; its margin keeps it from making the line taller. Its
+   size comes from Icon's `size` (--icon-size, set only when it isn't 16). */
+.octicon-inline {
+  align-self: baseline;
+  position: relative;
+  top: calc((var(--icon-size, 16px) - 1cap) / 2);
+  margin-block-start: calc(1cap - var(--icon-size, 16px)); /* spacing: centers on its line, whatever the type's size */
+  flex-shrink: 0;
+}

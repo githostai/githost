@@ -15,8 +15,17 @@ import type * as Inbox from "../inbox.ts";
 import * as Stream from "../stream/stream.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 
+/**
+ * What arrives for a retired agent that someone should still hear: what was addressed to it, and a run
+ * of its that failed since, a schedule's or the last one it set going, which has nobody else to say so.
+ */
 const isAddressed = (d: Inbox.Delivery): boolean =>
-  !d.look && d.reason !== null && addressed(d.reason);
+  // Words edited or deleted follow the lines that went to the heir.
+  d.rewrite === true ||
+  d.quiet === true ||
+  (!d.look &&
+    d.reason !== null &&
+    (addressed(d.reason) || d.reason === "ci_activity"));
 
 /** A refusal a retry would meet again: the heir's Inbox is gone, or won't take it. */
 const isFinal = (error: unknown): boolean =>
@@ -40,8 +49,13 @@ async function forward(
   const heir = await context.ports.heir.of(accountId);
   if (heir === null) return;
   const meant = addressed
-    // Its own doing: it knows.
-    .filter((d) => d.actor?.accountId !== heir.id)
+    // Its own doing: it knows, but what it holds still changes.
+    .filter(
+      (d) =>
+        d.rewrite === true ||
+        d.quiet === true ||
+        d.actor?.accountId !== heir.id,
+    )
     .map((d): Inbox.Delivery => ({
       ...d,
       involved: null,
@@ -85,7 +99,11 @@ async function forwardMessage(
     meantFor: from.meantFor ?? accountId,
     id: from.id,
   });
-  return { messageId: sent.messageId, to: heir };
+  return {
+    messageId: sent.messageId,
+    to: heir,
+    ...(sent.uncertain === true ? { uncertain: true } : {}),
+  };
 }
 
 const contract = (message: string): never => {
@@ -135,6 +153,9 @@ function messageOf(
       owner: sender.owner,
       chain: sender.chain.filter((id) => isInt(id)),
       session: typeof sender.session === "string" ? sender.session : null,
+      ...(typeof sender.via === "string" && sender.via !== ""
+        ? { via: sender.via }
+        : {}),
     },
     message: ThreadsOps.messageOf(message),
     meantFor,

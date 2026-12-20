@@ -1,5 +1,5 @@
 ---
-title: Projects (GitHub's)
+title: "GitHub's Projects API"
 description: "GitHub's Projects: an owner's projects, their fields, items and drafts, in GitHub's REST shapes."
 order: 15
 ---
@@ -11,37 +11,36 @@ To use Projects in the browser or as an agent, start with the [Projects guide](.
 githost serves GitHub's Projects (the ones GitHub calls "Projects", formerly "Projects v2"): a project
 belongs to a person or an organization, and holds issues and pull requests from any of its
 repositories, and drafts. It's not the same thing as a [folder's project](projects.md), which is a
-place in a repository. In time a folder's board becomes one of these (`gh issue create --project`).
+place in a repository.
 
 ## What's served
 
 The REST endpoints at [docs.github.com/en/rest/projects](https://docs.github.com/en/rest/projects), each
 under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 
-| Endpoint                                                                                         |                                                                                                  |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `GET …/projectsV2`                                                                               | The owner's projects, newest first. Private ones only to the owner's people. `q` matches titles. |
-| `GET …/projectsV2/{number}`                                                                      | A project.                                                                                       |
-| `GET`, `POST …/projectsV2/{number}/fields`                                                       | Its fields; add a text, number, date, single select or iteration field.                          |
-| `GET …/projectsV2/{number}/fields/{field_id}`                                                    | A field.                                                                                         |
-| `GET`, `POST …/projectsV2/{number}/items`                                                        | A page of its items (`fields`, `per_page`, `after`); add an issue or pull request.               |
-| `GET`, `PATCH`, `DELETE …/projectsV2/{number}/items/{item_id}`                                   | An item; set its field values; remove it.                                                        |
-| `POST /orgs/{org}/projectsV2/{number}/drafts`, `POST /user/{user_id}/projectsV2/{number}/drafts` | Add a draft.                                                                                     |
-| `POST /orgs/{org}/projectsV2/{number}/views`, `POST /users/{user_id}/projectsV2/{number}/views`  | Add a table, board or roadmap view.                                                              |
-| `GET …/projectsV2/{number}/views/{view_number}/items`                                            | A page of a view's items, its filter applied, in its order.                                      |
-| `GET …/projectsV2/{number}/views`, `GET`, `PATCH`, `DELETE …/views/{view_number}`                | githost's: its views in order; a view; change one (POST's body, each key optional); delete one.  |
+| Endpoint                                                                                         |                                                                                                                           |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET …/projectsV2`                                                                               | The owner's projects, open and closed, newest first. Private ones only to the owner's people. `q` matches titles.         |
+| `GET …/projectsV2/{number}`                                                                      | A project.                                                                                                                |
+| `GET`, `POST …/projectsV2/{number}/fields`                                                       | Its fields; add a text, number, date, single select or iteration field.                                                   |
+| `GET …/projectsV2/{number}/fields/{field_id}`                                                    | A field.                                                                                                                  |
+| `GET`, `POST …/projectsV2/{number}/items`                                                        | A page of its items (`fields`, `per_page`, `after`, `q=is:archived` for the archived ones); add an issue or pull request. |
+| `GET`, `PATCH`, `DELETE …/projectsV2/{number}/items/{item_id}`                                   | An item; set its field values; remove it.                                                                                 |
+| `POST /orgs/{org}/projectsV2/{number}/drafts`, `POST /user/{user_id}/projectsV2/{number}/drafts` | Add a draft.                                                                                                              |
+| `POST /orgs/{org}/projectsV2/{number}/views`, `POST /users/{user_id}/projectsV2/{number}/views`  | Add a table, board or roadmap view.                                                                                       |
+| `GET …/projectsV2/{number}/views/{view_number}/items`                                            | A page of a view's items, its filter applied, in its order.                                                               |
+| `GET …/projectsV2/{number}/views`, `GET`, `PATCH`, `DELETE …/views/{view_number}`                | githost's: its views in order; a view; change one (POST's body, each key optional); delete one.                           |
 
 Where githost differs:
 
-- **Adding an item** takes `owner`, `repo` and `number`. On githost an issue's `id` is its number within
-  its repository, so `id` alone can't name one.
+- **Adding an item** takes the issue's or pull request's `id`, as on GitHub, or `owner`, `repo` and `number`.
 - **`q` on items** isn't served yet; a view's items are filtered by its filter. Pages go forward with
   `after`; `before` isn't served.
 - **A view's filter** takes what a person types on GitHub:
   - free text, matched in the title;
   - `-` to negate, `a,b` for either, and quotes;
   - `is:open|closed|merged|draft|issue|pr`;
-  - `assignee:` and `author:`, with `@me`;
+  - `assignee:`, `author:` and `reviewers:`, with `@me`;
   - `label:`, `repo:`, `milestone:`, `type:` and `parent-issue:`;
   - `updated:` and `created:` with `>`, `<`, `>=`, `<=`, `a..b` and `@today` (`@today-7d`);
   - `has:` and `no:` on any field;
@@ -50,6 +49,11 @@ Where githost differs:
 
   A part it can't read is left out, and the rest still applies, as on GitHub. githost's web shows
   which part.
+
+- **Linked pull requests** are those in the issue's own repository that mention it, as the issue's page
+  lists them: at most 20, the latest first. One in another repository is left out, because the Project's
+  readers may not read it. **Reviewers** are the people asked, and those whose latest review approves or
+  asks for changes. Teams asked aren't listed.
 
 - **Creating, changing and deleting projects** is GraphQL's, as on GitHub (below).
 - **A view** answers with githost's own settings beside GitHub's shape: `slice_by`, `field_sums`,
@@ -71,7 +75,12 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
 `POST /api/graphql` answers GitHub's `ProjectV2` and its parts:
 
 - `user(login)`, `organization(login)` and `viewer` each have `projectV2(number)` and `projectsV2`.
-  So does `repository` (its linked projects). `node(id)` takes a project's id or one of its parts'.
+  So does `repository` (its linked projects). `projectsV2` lists open and closed projects together,
+  in `orderBy`'s order (`NUMBER`, `TITLE`, `CREATED_AT` or `UPDATED_AT`), newest number first by
+  default. `node(id)` takes a project's id or one of its parts'.
+  A repository's list shows a private project linked there to the project's owner's people, and,
+  when another account owns it, only to that account itself. Where githost differs: on GitHub, that
+  other organization's members see it there too.
   `resource(url)` takes an issue's or a pull request's URL.
 - `ProjectV2` has `fields`, `field(name)`, `items`, `views` and `view(number)`. A view has its
   `layout`, `filter`, `fields` (the visible ones), `groupByFields`, `verticalGroupByFields`,
@@ -81,6 +90,10 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   `fieldValueByName`.
 - `workflows` and `workflow(number)` are GitHub's built-in workflows, each with its `name` and whether
   it's `enabled`. Their `createdAt` is the project's, since every project has them from the start.
+- `statusUpdates` are where the project stands, newest first, at most 50 a page. Each has its `status`,
+  `startDate`, `targetDate`, `body` and `creator`. Anyone who can change the project posts one; only its
+  writer or the project's admin changes or deletes it. In a change, what's left out stays and `null`
+  clears it.
 - The mutations are `createProjectV2`, `copyProjectV2`, `updateProjectV2` and `deleteProjectV2`;
   `markProjectV2AsTemplate` and `unmarkProjectV2AsTemplate` (an organization's project only);
   `convertProjectV2DraftIssueItemToIssue`; `createProjectV2Field`,
@@ -88,6 +101,7 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   and `updateProjectV2DraftIssue`; `updateProjectV2ItemFieldValue`, `clearProjectV2ItemFieldValue` and
   `updateProjectV2ItemPosition`; `archiveProjectV2Item`, `unarchiveProjectV2Item` and
   `deleteProjectV2Item`; `createProjectV2View`, `updateProjectV2View` and `deleteProjectV2View`;
+  `createProjectV2StatusUpdate`, `updateProjectV2StatusUpdate` and `deleteProjectV2StatusUpdate`;
   and `linkProjectV2ToRepository` and `unlinkProjectV2FromRepository`.
 - A view is saved whole. GitHub's `ProjectV2ViewConfigurationInput` takes only `visibleFieldIds`, and
   githost's takes the rest of what a view keeps, under the names a view reads them by:
@@ -117,8 +131,17 @@ What a request costs doesn't grow with the projects, items or fields it reads:
 Where githost differs:
 
 - `items(query:)` isn't served yet: filtering comes with views.
+- `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused, and
+  `bodyHTML` isn't served yet. There's no `projects_v2_status_update` webhook yet.
 - Multi-select fields, team links and a draft's assignees aren't served yet.
-- `projectsV2` lists by number, newest first, whatever `orderBy` asks.
+- An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
+  shows the last 3, plus any that an item names.
+- A project with more than 10,000 open items can't yet filter, sort by a field, group a table, sum or
+  chart. Those answer 422, saying how many open items it has, because they work from a copy of the
+  open items kept in memory, which is too large past that. Auto-archive stands paused, saying so on
+  the project's Workflows page. What works at any size: views in the project's own order, and a board
+  in that order whose columns are a single-select or iteration field, for someone who can read every
+  repository with an item on the project. For anyone else, that board answers 422 too.
 - An issue's or pull request's `projectItems` (what `gh issue view` and `gh pr view` show) comes from
   its repository, which keeps the projects it's in and each item's Status. So it answers each item's
   `id`, its `project` (as a list shows one) and `fieldValueByName(name: "Status")`. The rest of an item
@@ -154,36 +177,22 @@ Where githost differs:
   what a collaborator's role gives an agent or a person on a token.
 - Anyone reads a public project.
 - Adding an issue also takes reading it: its repository decides.
-- An item whose repository the caller doesn't read is GitHub's `REDACTED` item: no content, with the
-  project's own field values. For now, an item from a repository the project's owner doesn't own is
-  always redacted.
+- An item whose repository the caller doesn't read is GitHub's `REDACTED` item: no content and no
+  field values.
+- A project can hold items from any owner's repositories, and each owner says which of theirs the
+  caller reads. One request asks only a few owners, so read a list to its end by its cursor:
+  - A page in the project's order can hold fewer items than asked for. It ends before the first item
+    whose owner it couldn't ask, and the next page goes on from there. Nothing is left out, and
+    `gh project item-list` follows these pages by itself.
+  - A view with a filter or a sort needs every owner's answer before it can list anything. With more
+    than about ten owners, REST's view items can answer `202` with an empty list and a `Link` to go on
+    with: the items aren't ready yet, not missing. If the owners can't all be checked in time, it
+    answers `422` and says so.
+  - An owner that can't be asked just now is an error to try again, never a redacted item.
+- GraphQL's `totalCount` counts every item on the project, those the caller can't read too, as a
+  project's own count does.
 - A fine-grained token can't change a project over REST yet, as for every account- or
   organization-level write.
-
-## A folder's project
-
-githost's own, beside GitHub's shape: a project can be the board of a folder in a repository (`gh issue
-create --project hooks` files into it once the cutover moves folder boards onto projects). Its admin
-links it, and so must be able to write that folder of that repository. GitHub has no such field, so the
-link is set by githost's web and its import, not over GitHub's API. Nothing is kept on the issue.
-
-**The path rule.** A credential limited to some paths (an agent's grant, a fine-grained token's
-paths) writes an issue only where its paths cover the folder of every folder's project the issue is
-an item of. That covers opening, editing, commenting and closing. It adds an item to a folder's
-project, or removes one, only within that folder, so a move between folders is judged at both ends.
-An issue in no folder's project is judged as GitHub judges it.
-
-The rule reaches the rest of a folder's project too:
-
-- Its items' own writes (a field's value, Status, a position, a draft) are judged on its folder. A
-  person with no role in the folder's repository isn't narrowed by that repository's paths there.
-- Relinking it to another folder, unlinking it, or deleting the project lifts the old folder's rule.
-  Each is judged on the folder it leaves, as well as on the one it takes.
-- "Closes #n" in a commit on the default branch closes such an issue only when the paths of the
-  person who moved the branch cover its folders. Those are their grant's paths now, and the paths of
-  the token they pushed with. When they don't cover the folders, or can't be known (a merge made
-  elsewhere, or a branch moved by queued work), the issue stays open. Its timeline then says which
-  commit named it and why it wasn't closed (`held_open` on the `referenced` event, githost's own).
 
 ## Items follow their issues
 

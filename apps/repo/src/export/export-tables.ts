@@ -1,4 +1,4 @@
-// Every RepoDomain table, classified for export (design/export-restore.md, point 3): exported, with
+// Every RepoDomain table, classified for export: exported, with
 // the columns that hold ids another instance doesn't share, or left out with why. export.test.ts holds
 // that every table the migrations make is in one, so none is left out by accident; an export
 // that finds another says so in its manifest, and marks or leaves out its rows (export-sql.ts snapshot). The `?` comments are
@@ -27,8 +27,10 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   kept_removals: { account_id: "account", owner_id: "account" },
   commit_pushes: { agent_id: "account", owner_id: "account" },
 
-  // Events: the repository's own log, read by GET /events. Nothing prunes it, so it's history, not an
-  // outbox. Restored rows are inserted directly, not through recordEvent, so replication, notify and CI
+  // Events: the repository's own log, read by GET /events. Its last 90 days in rows; older ones are in
+  // R2 segments, indexed in event_segments, whose objects travel under `{key}/events/` and are
+  // rewritten for the target's ids as they're restored (restore-segment.ts). What a row has yet to send is left out
+  // (EMPTIED). Restored rows are inserted directly, not through recordEvent, so replication, notify and CI
   // don't see them and nothing is delivered again.
   // ? Its seqs are kept, but the target's create already appended its own repo.created at seq 1, so
   //   "restore with the primary key" clashes here. The commit must drop the target's own rows (as main
@@ -39,7 +41,13 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // Issues: one number sequence for issues, pulls and issue files, the issues and their labels,
+  // The log past its window: its index. Each key is rewritten to the target's prefix (restore-sql's adjust).
+  event_segments: {},
+  // Who those segments name: so a backup's people hold them. The ghost's are dropped as they're
+  // restored (restore-sql's adjust): two the target lacks would be one row.
+  event_segment_people: { account_id: "account" },
+
+  // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
   issue_numbers: {},
   issues: {
@@ -53,6 +61,14 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   labels: {},
   issue_labels: {},
   issue_dependencies: {},
+  // One end of a sub-issue link to another repository (issues-subs.ts): its id is that repository's,
+  // which a target instance doesn't share. ? Restored, the end names nothing there, and no reader shows
+  // a link its two ends don't agree on.
+  issue_parents_elsewhere: { repo_id: "repo" },
+  sub_issues_elsewhere: { repo_id: "repo" },
+  // One end of a dependency with another repository's issue (issues-deps-away.ts), likewise; it counts
+  // in its issue's Blocked until a close or reopen there, or a drop, would tell it otherwise.
+  issue_dependencies_elsewhere: { repo_id: "repo" },
   milestones: { creator_id: "account", creator_owner_id: "account" },
   issue_assignees: { account_id: "account", assigned_by: "account" },
   issue_mentions: { account_id: "account" },
@@ -67,10 +83,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
   issues_versions: { actor: "account" },
-  // Issues imported from issue files: who imported each, and how each part was credited (by the
-  // commit it came from; `part` names a comment or event by its id here, which the restore keeps).
-  issue_imports: { by_id: "account" },
-  issue_import_credits: {},
 
   // Pulls: the pull part, revisions, requested reviewers, reviews, line comments and threads, drafts,
   // sessions and the review id sequences.
@@ -113,20 +125,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // The head each pull's code owners were last asked at: without it a restored repository would ask
   // again an owner someone took off.
   owners_asked: {},
-
-  // Decisions: questions put to accounts, their hand-offs and prior versions.
-  decisions: {
-    asked_by_id: "account",
-    asked_by_owner_id: "account",
-    asked_of_id: "account",
-    holder_id: "account",
-    author_id: "account",
-    author_owner_id: "account",
-    decided_by_id: "account",
-    decided_by_owner_id: "account",
-  },
-  decision_hops: { from_id: "account", to_id: "account" },
-  decisions_versions: { actor: "account" },
 
   // What agents said they were on about the issues here: read as comments on them are, so carried as
   // they are, and renumbered by the restore (restore-remap.ts). One that was removed has no words left
@@ -190,8 +188,10 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     creator_owner_id: "account",
   },
 
-  // Protection: the protected patterns and their rules. Read in rowid order, so rowids matter.
+  // Protection: the protected patterns and their rules, each with its number here (its ruleset id
+  // with the repository's), read in that order; protection_numbers the next number, never reused.
   protection: { updated_by: "account" },
+  protection_numbers: {},
 
   // Push hooks: the registration judges every update, so a restore without it would let pushes past
   // the hooks until the next .githost/ push re-registered them. Its code travels with it. The runs
@@ -202,6 +202,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // Watches: who watches which paths, and prior versions.
   watches: { account_id: "account" },
   watches_versions: { actor: "account" },
+
+  // Subscriptions: who watches the repository.
+  repo_subscriptions: { account_id: "account" },
 
   // Record: the state the record keeps that a rebuild from git doesn't recover.
   record_history: {},
@@ -216,6 +219,14 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   packs: {},
 };
 
+/** Columns of exported tables an export writes as null, each with why. */
+const EMPTIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  repo_events: {
+    sends:
+      "what the fan-out has yet to send: other people's notifications, words included, and work in flight",
+  },
+};
+
 /** Tables an export leaves out, each with why (as main's NOT_EXPORTED). */
 const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Internal: the runtime's, the migrator's, the actor queue's and SQLite's.
@@ -228,12 +239,15 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // the repository's, and aren't in the export; the target's Projects add their items again.
   project_items:
     "memberships in this instance's Projects (project-items): the Projects aren't exported",
-  folder_projects:
-    "which of this instance's Projects are a folder's board here: the Projects aren't exported, and a target's Project links its folder again",
+  auto_add_projects:
+    "which of this instance's Projects add issues from here by themselves: the Projects aren't exported",
+  auto_add_waiting: "offers to those Projects in flight (project-items/offer)",
   // Spend: what each agent spent on each issue here, told by auth (program #389). Read only through
-  // the budget-read filter (rev-auth): a copy would hand it to whoever reads the export.
+  // the budget-read filter: a copy would hand it to whoever reads the export.
   costs:
     "what each agent spent here, on each issue and for each rule that started it (githost#114): shown only to whoever may read that agent's budget, so never copied out",
+  cost_days:
+    "the same spend of a rule by day, for this week's: shown only to whoever may read that agent's budget, so never copied out",
   // The export's own: a snapshot in progress.
   exports: "an export in progress: the snapshot itself",
   export_pins: "an export in progress: the packs it keeps from collection",
@@ -241,14 +255,14 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "an export in progress: whom its rows name, exported as its people page",
   push_hook_registering:
     "push hooks' registrations per day: a rate limit's count, started afresh on the target",
-  push_hook_pushed:
-    "which hooks have acted on which of the source's events: delivery bookkeeping for events the target never saw",
   push_hook_spent:
     "what each hook has done about one cause lately: a limit's count, started afresh on the target",
   push_hook_schedules:
     "when each schedule hook runs next, and its last run: planned again from the registration on the target",
   push_hook_starts:
     "the agents hooks asked to start lately: a limit's count, and answers awaited from the source's auth",
+  push_hook_wakes:
+    "the agents hooks asked to look now this past hour: a limit's count, started afresh on the target",
 
   // A copy of the owner's: the org's issue types, read again from the target's Tenant.
   issue_types_held:
@@ -282,23 +296,29 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Events: delivery.
   repo_retention:
     "when the source's next retention step is due, and the size last warned about: the target's own events arm its own",
-  repo_event_cursor:
-    "how far the source's Tenant acked the stream: the target's starts its own",
 
-  // Replication: delivery to the payer's Tenant and to Inboxes.
-  replication_cursor:
-    "replication cursors: the target's destinations start their own",
-  replication_out: "events in flight to the source's Tenant and Inboxes",
+  // The stream from the log: delivery to the payer's Tenant and to Inboxes.
+  stream_fanout:
+    "how far the source's fan-out went: the target's starts past its restored events",
+  stream_behind:
+    "the source's destinations behind: the target's own are its own",
+  stream_held: "items held for the source's destinations behind",
 
   // Forks: the fork ledger. A restore is a repository of its own.
   fork_network: "a fork network's id: a restore is a repository of its own",
   forks: "a fork network's members: a restore is a repository of its own",
+  repo_subscription_count:
+    "derived: counted again from repo_subscriptions once the rows are restored",
+  fork_count:
+    "how many of those are public and not deleted: derived with forks, and a restore, a repository of its own, starts at none",
   fork_outgoing:
     "a fork's pulls into other repositories of its network: a restore is a repository of its own",
   fork_pull_heads:
     "the fork heads this repository stored: a restore is a repository of its own, with every object its pulls reach in its own packs",
   fork_pull_copies:
     "the bytes those hold of pulls whose author can't write: derived, with fork_pull_heads",
+  fork_heads_told:
+    "what this repository's fork heads last told it: a restore is a repository of its own",
   fork_held:
     "packs borrowed for a deleted fork's pulls: a restore is a repository of its own, with every object its pulls reach in its own packs",
   pull_outgoing:
@@ -308,6 +328,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   imports: "imports in flight",
   receives: "pushes in flight",
   pack_jobs: "pack jobs in flight",
+  pack_roots:
+    "reclaim's roots as of its last sync: derived from the roots, and a restored repository seeds its own",
+  pack_roots_base:
+    "the roots object in force: a restored repository stores its own",
+  pack_roots_changed:
+    "changes to roots reclaim hasn't folded in yet: derived, and a restored repository seeds its own",
   pack_job_roots:
     "the roots the last pack job was given, kept for the next: derived, and a restored repository's first job copies its own",
   pack_work: "the pack aspect's marks and cursors: restore arms its own",
@@ -320,6 +346,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "the last scan's reachable set, an R2 object under the source's prefix: derived; a restore has none until its first scan, and until then reads every listed pack whole",
   commit_removals:
     "removals of a commit in flight: each holds the commit it removes, which a backup must not carry",
+  push_bypasses:
+    "push protection's placeholders and bypasses, each its pusher's for 3 hours at most: work in flight, which a restore drops (a pusher pushes again and takes a new one)",
   pack_live:
     "the reclaim scan's findings: the next scan records them again from the restored packs",
 
@@ -333,6 +361,17 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   commits_fts_data: "FTS5's own table for commits_fts",
   commits_fts_docsize: "FTS5's own table for commits_fts",
   commits_fts_idx: "FTS5's own table for commits_fts",
+  wiki_pages:
+    "a wiki's pages for its search: read again from git by the first search",
+  wiki_indexed: "the commit wiki_pages is whole at: derived with it",
+  wiki_pages_fts:
+    "the wiki search's FTS index over wiki_pages: derived with it",
+  wiki_pages_fts_config: "FTS5's own table for wiki_pages_fts",
+  wiki_pages_fts_data: "FTS5's own table for wiki_pages_fts",
+  wiki_pages_fts_docsize: "FTS5's own table for wiki_pages_fts",
+  wiki_pages_fts_idx: "FTS5's own table for wiki_pages_fts",
+  wiki_share_out:
+    "the pages a wiki still has to hand its repository: marked again as a restored wiki indexes its pages",
 
   // Issues: marks, work in flight, derived counts.
   issues_sweep:
@@ -340,29 +379,30 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   issue_closing:
     "closing-keyword ranges in flight: a restore must not close issues again",
   open_pulls: "derived: kept by triggers on issues as the rows are restored",
+  issue_state_counts:
+    "derived: kept by triggers on issues as the rows are restored",
+  reaction_counts:
+    "derived: kept by triggers on reactions as the rows are restored",
 
   // Pulls: marks and derived.
   pulls_sweep:
     "the retention sweep's mark: restore arms it for the versions and tombstones it restores",
+  pull_review_counts:
+    "derived: kept by triggers on reviews and review_comments as the rows are restored",
   review_verdicts: "derived: rebuilt from reviews with pulls/0006's query",
 
   // Merge: computed facts, marks, and the queue (work in flight).
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
+  merge_walks:
+    "derived: how far each base's walk has come; a restore's first checks every open pull",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
-  merge_compute: "merge/compute's mark: work in flight",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:
     "the retention sweep's mark: restore arms it for the versions it restores",
   merge_queue_entries:
     "the merge queue: work in flight (groups built on the source); the pulls stay open and leave the queue",
   merge_queue_ticks: "the merge queue's marks: work in flight",
-
-  // Decisions: marks and what Inboxes were told.
-  decisions_sweep:
-    "the retention sweep's mark: restore arms it for the versions it restores",
-  decisions_feed_told:
-    "what the source's Inboxes were told: restore tells each open decision's holder afresh",
 
   // CI: derived, caches and work in flight.
   ci_check_latest:
@@ -399,16 +439,14 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   ci_secrets_key:
     "the sealed-box key pair for Actions secrets, its private half sealed to this instance and repository: the target makes its own on first use",
 
-  // Overlap: derived from pushes (its migration: nothing here is exported).
-  branch_paths: "derived: rebuilt from the next push of each branch",
-  overlap_pending: "derived: overlap folds in flight",
-  overlap_measured: "derived: rebuilt from the next push of each branch",
-  overlap_seen:
-    "derived: overlap notices already sent; at worst one is sent again",
-  overlap_marks: "the overlap aspect's marks: work in flight",
   // Overlaps: each open branch's paths, from merge/compute (its migration: nothing is exported).
   overlap_branches:
     "derived: each open branch's paths, measured again by its pull request's next merge/compute",
+
+  // Whether the default branch passes: worked out from checks, which aren't carried.
+  default_checks: "derived: worked out again from the branch's next checks",
+  default_checks_links:
+    "derived: the issues that name a failure, while it lasts",
 
   // Watches: the watches are exported; their index, pushes in flight and marks are not.
   watch_globs: "derived: rebuilt from watches.paths, as a watch's write does",
@@ -448,21 +486,25 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   acts: {
     chain: "array of account ids (an agent's chain, its maker first)",
   },
-  // ? Payloads differ by type and are untyped (Events.Def payload). Known: {askedBy, holder, from}
-  //   on decisions.*, {assignee, handedFrom: {accountId, ownerId}} on *.assigned, {reviewer, team}
+  ci_runs: {
+    approvers:
+      "array of account ids (whom a run held for approval told), or null",
+  },
+  // ? Payloads differ by type and are untyped (Events.Def payload). Known: {assignee, handedFrom:
+  //   {accountId, ownerId}} on *.assigned, {reviewer, team}
   //   on *.review_requested, {sourceRepoId} (repo) on cross-references, {parentId} (repo) on
   //   repo.created, {from, to} (accounts) on repo.transferred, {forkId (repo), ownerId} on
   //   repo.forked, {other: {agentId, ownerId}} on overlap.found, accountId on record.file_changed.
   //   A test should walk every emit site.
   repo_events: {
     payload:
-      "per type: account ids (askedBy, holder, from, assignee, reviewer, handedFrom.{accountId, ownerId}, stopped.{accountId, ownerId}, tell[].accountId, ownerId, other.{agentId, ownerId}, accountId), repo ids (sourceRepoId, parentId, forkId)",
+      "per type: account ids (assignee, reviewer, handedFrom.{accountId, ownerId}, stopped.{accountId, ownerId}, tell[].accountId, ownerId, other.{agentId, ownerId}, accountId), repo ids (sourceRepoId, parentId, forkId)",
     mentions: "array of account ids, or null",
   },
   // ? sourceRepoId names the source's repository (this one, or another the target may not have):
   //   this one maps to the target's id, others can't be resolved. `team` is a team id.
   issue_events: {
-    data: "per event: assignee (account) and handedFrom {accountId, ownerId} on assigned/unassigned; reviewer (account), team (team id) and handedFrom on review_requested/review_request_removed; handedFrom on auto_merge_disabled; stopped {accountId, ownerId} on auto_merge_disabled/removed_from_merge_queue; holder and from (accounts) on decision; sourceRepoId (repo) on cross-referenced",
+    data: "per event: assignee (account) and handedFrom {accountId, ownerId} on assigned/unassigned; reviewer (account), team (team id) and handedFrom on review_requested/review_request_removed; handedFrom on auto_merge_disabled; stopped {accountId, ownerId} on auto_merge_disabled/removed_from_merge_queue; sourceRepoId (repo) on cross-referenced",
   },
   issue_comments: {
     reach:
@@ -478,7 +520,6 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // ? teams holds team ids, which IdKind doesn't cover (teams are the owner org's, by slug on the target).
   reviews: {
     teams: "array of team ids (the reviewer's teams, for code owners)",
-    delegated_by: "array of account ids (who delegated it through a decision)",
     reach:
       'object keyed by account id: {"<account id>": "now" | "send"}, or null',
   },
@@ -494,10 +535,6 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     prior:
       "pull/<n>/automerge: {enabledBy: {accountId, ownerId}, method, commitTitle, commitMessage}, or null",
   },
-  decisions_versions: {
-    prior:
-      "{holder (account), chain: [{from, to (accounts), …}], decidedBy: {accountId, ownerId} | null, …}",
-  },
   watches_versions: {
     // ? Not JSON: thing_id is text with the account id in it, and it's the primary key.
     thing_id: "text 'watch/<account id>/<watch id>'",
@@ -506,7 +543,10 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   protection: {
     rule: "{bypass: array of account ids, bypassTeams: [{id (team id), slug}], …}, or null",
   },
-  record_history: { author: "{accountId (account, or null), name}" },
+  record_history: {
+    author:
+      "{accountId (account, or null), name, ownerId (account, or null), claimed: {accountId (account, or null), name}}, the last two where there are any",
+  },
   record_comment_ids: {
     reach:
       'object keyed by account id: {"<account id>": "now" | "send"}, or null',
@@ -518,4 +558,4 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
 };
 
-export { EXPORTED, JSON_IDS, NOT_EXPORTED };
+export { EMPTIED, EXPORTED, JSON_IDS, NOT_EXPORTED };

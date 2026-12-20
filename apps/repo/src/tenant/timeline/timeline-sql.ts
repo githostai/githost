@@ -3,40 +3,15 @@
 // set after, once.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/timeline/0001-messages.sql";
-import migration0002 from "../../../migrations/timeline/0002-sessions.sql";
-import migration0003 from "../../../migrations/timeline/0003-steering.sql";
-import migration0004 from "../../../migrations/timeline/0004-session-by.sql";
-import migration0005 from "../../../migrations/timeline/0005-session-remote-control.sql";
-import causes0001 from "../../../migrations/timeline-causes/0001-failed-causes.sql";
+import migration0005 from "../../../migrations/timeline/0005-tables.sql";
+import migration0006 from "../../../migrations/timeline/0006-way.sql";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
 const timelineMigrations: readonly Migration[] = [
-  { aspect: "timeline", version: 1, name: "messages", sql: migration0001 },
-  { aspect: "timeline", version: 2, name: "sessions", sql: migration0002 },
-  { aspect: "timeline", version: 3, name: "steering", sql: migration0003 },
-  { aspect: "timeline", version: 4, name: "session-by", sql: migration0004 },
-  {
-    aspect: "timeline",
-    version: 5,
-    name: "session-remote-control",
-    sql: migration0005,
-  },
-];
-
-/**
- * Failed turns' stored words made causes: an aspect of its own, after timeline's, so it runs on
- * every object whatever numbers that aspect's record already holds. Append only.
- */
-const causesMigrations: readonly Migration[] = [
-  {
-    aspect: "timeline-causes",
-    version: 1,
-    name: "failed-causes",
-    sql: causes0001,
-  },
+  { aspect: "timeline", version: 5, name: "tables", sql: migration0005 },
+  { aspect: "timeline", version: 6, name: "way", sql: migration0006 },
 ];
 
 type MessageRow = {
@@ -50,6 +25,7 @@ type MessageRow = {
   readonly toKind: Timeline.AccountKind;
   readonly text: string;
   readonly session: string | null;
+  readonly via: string | null;
   readonly steering: number;
   readonly heardAt: number | null;
   readonly heardIn: string | null;
@@ -57,7 +33,7 @@ type MessageRow = {
 
 const COLUMNS =
   "seq, at, account_id AS accountId, direction, from_id AS fromId, from_kind AS fromKind, " +
-  "to_id AS toId, to_kind AS toKind, text, session, steering, heard_at AS heardAt, " +
+  "to_id AS toId, to_kind AS toKind, text, session, via, steering, heard_at AS heardAt, " +
   "heard_in AS heardIn";
 
 /** One message for one agent; nothing when it's already there. True when it was new. */
@@ -66,8 +42,8 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
     sql
       .exec(
         "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, " +
-          "from_kind, to_id, to_kind, text, session, steering) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "from_kind, to_id, to_kind, text, session, via, steering) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (message_id, account_id, direction) DO NOTHING RETURNING seq",
         m.id,
         m.accountId,
@@ -80,7 +56,21 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
         m.toKind,
         m.text,
         m.session,
+        m.via,
         m.direction === "received" && m.steering ? 1 : 0,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Whether a message of `accountId`'s, either way, is kept here from before `at`. */
+function spokeBefore(sql: SqlStorage, accountId: number, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM timeline_message WHERE account_id = ? AND at < ? LIMIT 1",
+        accountId,
+        at,
       )
       .toArray().length > 0
   );
@@ -111,13 +101,16 @@ function countUnheard(sql: SqlStorage, accountId: number): number {
   );
 }
 
+/** An agent's messages from a time up to, and not at, another. */
+type Span = readonly [accountId: number, from: number, to: number];
+
 /**
- * The messages of `accountIds` (the caller bounds them), or of one with `other` alone, or only the
+ * The messages of `spans` (the caller bounds them), or of those with `other` alone, or only the
  * steering notes they received, older than `before` by (at, seq), newest first.
  */
 function selectMessages(
   sql: SqlStorage,
-  accountIds: readonly number[],
+  spans: readonly Span[],
   other: number | null,
   steering: boolean,
   before: readonly [number, number],
@@ -127,11 +120,13 @@ function selectMessages(
     .exec<MessageRow>(
       "SELECT " +
         COLUMNS +
-        " FROM timeline_message WHERE account_id IN (SELECT value FROM json_each(?))" +
+        " FROM json_each(?) AS span CROSS JOIN timeline_message " +
+        "WHERE account_id = json_extract(span.value, '$[0]') " +
+        "AND at >= json_extract(span.value, '$[1]') AND at < json_extract(span.value, '$[2]')" +
         (other === null ? "" : " AND other_id = ?") +
         (steering ? " AND direction = 'received' AND steering = 1" : "") +
         " AND (at, seq) < (?, ?) ORDER BY at DESC, seq DESC LIMIT ?",
-      JSON.stringify(accountIds),
+      JSON.stringify(spans),
       ...(other === null ? [] : [other]),
       ...before,
       limit,
@@ -253,6 +248,57 @@ function selectSessions(
     .toArray();
 }
 
+type WithRow = {
+  readonly at: number;
+  readonly seq: number;
+  readonly text: string;
+  readonly cut: number;
+  readonly heardAt: number | null;
+};
+
+const WITH_COLUMNS =
+  "SELECT at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+  "FROM timeline_message INDEXED BY timeline_message_way " +
+  "WHERE account_id = ? AND other_id = ? AND direction = ";
+
+/** The newest message `other` sent agent `accountId`, its text cut to `max`: one index seek. */
+function selectLastFrom(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'received' ORDER BY at DESC, seq DESC LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+    )
+    .toArray()[0];
+}
+
+/** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
+function selectFirstTo(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  since: readonly [at: number, seq: number],
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'sent' AND (at, seq) > (?, ?) ORDER BY at, seq LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+      ...since,
+    )
+    .toArray()[0];
+}
+
 /** Whether `accountId` has a message with `other`, either way: one index seek. */
 function spokeWith(sql: SqlStorage, accountId: number, other: number): boolean {
   return (
@@ -266,17 +312,19 @@ function spokeWith(sql: SqlStorage, accountId: number, other: number): boolean {
   );
 }
 
-export type { ActRow, MessageRow, SessionRow };
+export type { ActRow, MessageRow, SessionRow, Span };
 export {
   countUnheard,
   hear,
   insertMessage,
   insertSession,
+  spokeBefore,
   selectAgentNow,
+  selectFirstTo,
+  selectLastFrom,
   selectSessions,
   selectActsOf,
   selectMessages,
   spokeWith,
-  causesMigrations,
   timelineMigrations as migrations,
 };

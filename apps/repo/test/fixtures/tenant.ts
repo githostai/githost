@@ -183,7 +183,7 @@ const TENANT_FIXTURES = {
     match: ["acked", "refused"],
   } satisfies Fixture<Ingest.DeliverBody, Ingest.DeliverAnswer>,
   aBatchThatSkipsAheadIs: {
-    name: "a batch that skips ahead is answered with where to resend from",
+    name: "a batch that skips ahead is applied: a Repo's seqs increase with gaps (its log's)",
     method: "POST",
     route: "/replication/deliver",
     path: "/replication/deliver",
@@ -202,8 +202,8 @@ const TENANT_FIXTURES = {
       ],
     },
     status: 200,
-    answer: { resendFrom: 2 },
-    match: ["resendFrom"],
+    answer: { acked: 9, refused: [] },
+    match: ["acked"],
   } satisfies Fixture<Ingest.DeliverBody, Ingest.DeliverAnswer>,
   accountListsATenantsRepositories: {
     name: "Account lists a Tenant's repositories",
@@ -342,6 +342,18 @@ const TENANT_FIXTURES = {
     answer: { events: [], cursor: null },
     match: ["events", "cursor"],
   } satisfies Fixture<null, Feed.EventsAnswer>,
+  repoAsksWhoAdministersARepository: {
+    name: "Repo asks who administers the org's repository, to tell them of a run held for approval: people, never the org",
+    method: "GET",
+    route: "/reach/approvers",
+    path: "/reach/approvers?repoId=" + String(REPOS.orgRepo),
+    object: tenant("org"),
+    caller: { kind: "service", iss: "repo", purpose: "authorize", for: null },
+    body: null,
+    status: 200,
+    answer: { ids: [ACCOUNTS.person] },
+    match: ["ids"],
+  } satisfies Fixture<null, Reach.ApproversAnswer>,
   aMemberAsksWhoCanBeAssigned: {
     name: "a member asks who the org's repository can be assigned to: ids, for the directory to name",
     method: "GET",
@@ -384,14 +396,15 @@ const TENANT_FIXTURES = {
           paths: null,
           limitedBy: null,
         },
-        // The org's agent, unrestricted: its grant is its role, all the org may.
+        // The org's agent, with "all of" the org's.
         {
           accountId: ACCOUNTS.orgAgent,
           role: "admin",
-          sources: [{ kind: "grant", role: "admin" }],
+          sources: [{ kind: "all", role: "admin" }],
           refs: null,
           paths: null,
           limitedBy: null,
+          maker: ACCOUNTS.person,
         },
       ],
       shutOut: [],
@@ -874,7 +887,7 @@ const TENANT_FIXTURES = {
     caller: { kind: "seal", as: "person" },
     body: null,
     status: 200,
-    // An owner's agent holds its owner's repositories only by explicit grants (A-339): ungranted,
+    // An owner's agent holds its owner's repositories only by explicit grants: ungranted,
     // it lists none.
     answer: { repos: [], next: null },
     match: ["repos", "next"],

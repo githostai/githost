@@ -1,5 +1,5 @@
-// githost's own raw tokens where they shouldn't be: in a transcript, or in pushed history (program
-// projects/platform/issues/secret-scanning.md). A token's text is `gh<kind>_` + 43 base64url
+// githost's own raw tokens where they shouldn't be: in a transcript, or in pushed history (githost's wiki,
+// How-a-leaked-githost-token-is-stopped). A token's text is `gh<kind>_` + 43 base64url
 // characters + `.` + version + `.` + account id (apps/auth/src/credential/credential.ts, mintToken),
 // so a match names the one account that can tell whether it's live, and revoke it.
 //
@@ -15,13 +15,14 @@ interface Leak {
 }
 
 /**
- * One token's shape, whatever comes before it: kinds as auth mints them (`o` is a web session's), the
- * account id at most 16 digits and not followed by another. Nothing is asked of the character before:
+ * One token's shape, whatever comes before it: kinds as auth mints them (`o` is a web session's, `w`
+ * an agent's browser session, `b` the one-time code that opens one), the account id at most 16 digits
+ * and not followed by another. Nothing is asked of the character before:
  * in a transcript a token often follows an escape's last letter (`\u001b[32m`, an escaped `\n`), and
  * the rest of the shape is specific enough alone.
  */
 const LEAK =
-  /gh[pourcan]_[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.([1-9][0-9]{0,15})(?![0-9])/g;
+  /gh[pourcanwb]_[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,5}\.([1-9][0-9]{0,15})(?![0-9])/g;
 
 /** The longest a token's text is: `ghp_`, the secret, `.` and 6 digits, `.` and 16 digits. */
 const MAX_TOKEN = 4 + 43 + 1 + 6 + 1 + 16;

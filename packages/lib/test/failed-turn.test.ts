@@ -41,18 +41,56 @@ void describe("a failed turn's cause", () => {
     }
   });
 
+  void it("says as it is that a session never answered", () => {
+    const sentence =
+      "It hasn't answered since it was last started, though it was tried again.";
+    assert.equal(
+      failedWhy("its last turn failed: " + sentence),
+      "its last turn failed: " + sentence,
+    );
+  });
+
   void it("says githostd's own sentences as they are", () => {
     const source = readFileSync(
       new URL("../../../crates/githostd/src/cause.rs", import.meta.url),
       "utf8",
     );
-    for (const cause of ["BudgetSpent", "Credential", "TurnRefused"]) {
+    for (const cause of [
+      "BudgetSpent",
+      "Credential",
+      "TurnRefused",
+      "NoModel",
+      "NoKey",
+    ]) {
       const sentence = new RegExp(
         "Cause::" + cause + ' => "([^"]+ [^"]+)"',
       ).exec(source)?.[1];
       assert.ok(sentence !== undefined, cause);
       assert.equal(failedCause(sentence), sentence);
     }
+  });
+
+  void it("names the model an agent was started on, and nothing that isn't a model's name", () => {
+    const source = readFileSync(
+      new URL("../../../crates/githostd/src/cause.rs", import.meta.url),
+      "utf8",
+    );
+    const shape = /format!\("(There's no model[^"]+)"\)/.exec(source)?.[1];
+    assert.ok(shape !== undefined);
+    const named = (name: string) => shape.replace("{m}", name);
+    for (const name of ["claude-opus-55", "us.anthropic.claude-x:0", "a[1m]"])
+      assert.equal(failedCause(named(name)), named(name));
+    for (const name of [
+      "",
+      "tgraw words",
+      "-flag",
+      "<b>tgraw</b>",
+      "tgraw\n",
+      "x".repeat(101),
+    ])
+      assert.equal(failedCause(named(name)), REFUSED, name);
+    assert.equal(failedCause(named("x") + " tgraw"), REFUSED);
+    assert.equal(failedCause("tgraw " + named("x")), REFUSED);
   });
 
   void it("leaves any other why as it was, less the words a given-up wait quoted", () => {

@@ -1,8 +1,8 @@
-// The tool table (program design/mcp.md, "Tools: what each maps onto"): which tools each kind of
+// The tool table: which tools each kind of
 // credential sees, as the gateway's mcp.ts chose them. An agent's token, or a person's own token:
 // the agents' tools, then a supervisor's. A person's connector: its own tools, and the view tools
 // when its client draws views. Only tools whose clients exist are registered; the rest are added
-// group by group as repo's and auth's routes land (design/mcp.md, "Order"), in the gateway's order.
+// group by group as repo's and auth's routes land, in the gateway's order.
 import {
   ackDelivery,
   notifications,
@@ -10,6 +10,7 @@ import {
   receipts,
   send,
   takeDelivery,
+  waitingDelivery,
   watches,
 } from "./inbox-tools.ts";
 import {
@@ -31,6 +32,7 @@ import {
 import { programStatus, project, record, recordReads } from "./record-tool.ts";
 import { createRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
+import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
 import { appendTranscript, beginSession, endSession } from "./machine-tools.ts";
 import {
@@ -43,7 +45,6 @@ import {
   retireAgent,
   reassign,
   adopt,
-  setGoal,
   setGrant,
   removeFolder,
   startAgent,
@@ -53,6 +54,7 @@ import {
   transcript,
 } from "./supervisor-tools.ts";
 import { removeStatus, status, statusSince, statuses } from "./status-tools.ts";
+import { turnEnd, turnRest } from "./goal-check-tools.ts";
 import type { Tool } from "./tool.ts";
 import {
   compare,
@@ -65,15 +67,18 @@ import {
 import { archivedRefs, removeArchived } from "./archived-tools.ts";
 import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
-import { board, promote, schema } from "./board-tools.ts";
+import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { showOpen, showProject, viewMarkSeen } from "./view-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
 import {
   projectAddField,
   projectAddItem,
+  projectArchived,
+  projectSaveStatusUpdate,
   projectSaveView,
   projectSetItem,
+  projectStatusUpdates,
   projectView,
   projects,
 } from "./projects-tools.ts";
@@ -104,15 +109,16 @@ const AGENT_TOOLS: readonly Tool[] = [
   wikiPages,
   archivedRefs,
   removeArchived,
-  board,
-  schema,
   promote,
   projects,
   projectView,
+  projectArchived,
   projectAddField,
   projectAddItem,
   projectSetItem,
   projectSaveView,
+  projectStatusUpdates,
+  projectSaveStatusUpdate,
   overlaps,
   pullRequest,
   pullFiles,
@@ -127,16 +133,20 @@ const AGENT_TOOLS: readonly Tool[] = [
   notifications,
   readNotification,
   takeDelivery,
+  waitingDelivery,
   ackDelivery,
   send,
   receipts,
   session,
   whoami,
+  setBio,
   reportUsage,
   statusSince,
   beginSession,
   endSession,
   appendTranscript,
+  turnEnd,
+  turnRest,
 ];
 
 /** A supervisor's tools, in the gateway's SUPERVISOR_TOOLS order (supervise.ts). */
@@ -147,6 +157,8 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
   statuses,
   timeline,
   setGoal,
+  goalDone,
+  answerGoal,
   cancelSession,
   suspendAgent,
   unsuspendAgent,
@@ -171,7 +183,6 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   programStatus,
   recordReads,
   project,
-  board,
   projects,
   projectView,
   search,
@@ -207,6 +218,23 @@ const ALL_TOOLS: readonly Tool[] = [
 function toolsFor(connector: boolean, views: boolean): readonly Tool[] {
   if (!connector) return [...AGENT_TOOLS, ...SUPERVISOR_TOOLS];
   return views ? [...CONNECTOR_TOOLS, ...VIEW_TOOLS] : CONNECTOR_TOOLS;
+}
+
+/**
+ * What a person's connection may call without seeing it: githost's Claude Code plugin, signed in as
+ * them, takes what their own agents said to them (githost#287). Listed to no connector, so a chat
+ * app's list is what it was; one that called them would only read the person's own deliveries.
+ */
+const PLUGIN_ONLY: readonly Tool[] = [
+  takeDelivery,
+  waitingDelivery,
+  ackDelivery,
+];
+
+/** The tools a caller may call: what it sees, and for a connector the plugin's unlisted ones. */
+function callableBy(connector: boolean, views: boolean): readonly Tool[] {
+  const seen = toolsFor(connector, views);
+  return connector ? [...seen, ...PLUGIN_ONLY] : seen;
 }
 
 /** A tool as tools/list describes it. */
@@ -247,7 +275,9 @@ export {
   ALL_TOOLS,
   CONNECTOR_TOOLS,
   SUPERVISOR_TOOLS,
+  PLUGIN_ONLY,
   VIEW_TOOLS,
+  callableBy,
   describe,
   toolsFor,
 };

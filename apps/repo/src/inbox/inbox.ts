@@ -1,12 +1,13 @@
-// The Inbox Domain's contract (program design/inbox.md, ../inbox-domain.md): one per principal,
+// The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
-// watches, open decisions, involvement search, mutes and push devices. The shapes are the
+// watches, involvement search, mutes and push devices. The shapes are the
 // gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
 // repository ids instead of logins. A front shows names by resolving the ids in one directory read.
 
 import type * as Shapes from "@githost/github-shapes/notifications";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
 import type { StandIn } from "@githost/directory/read";
+import type * as Inbound from "@githost/lib/inbound";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { Role } from "../repo/actions.ts";
 
@@ -46,6 +47,11 @@ interface ActorRef {
    * they may ask whether it was read. Absent for anyone else's line.
    */
   readonly above?: readonly number[];
+  /**
+   * The program a person's message was sent through: their token's name, "mona via agent-programs"
+   * (githost#112), as it was then. Absent for anything a person did themselves, and for an agent's.
+   */
+  readonly via?: string;
 }
 
 type SubjectType =
@@ -55,7 +61,6 @@ type SubjectType =
   | "Release"
   | "CheckSuite"
   | "Discussion"
-  | "File"
   | "AccountNotice"
   | "Session"
   | "Message"
@@ -68,8 +73,6 @@ type SubjectType =
 interface Subject {
   readonly type: SubjectType;
   readonly number?: number | undefined;
-  /** A File subject's path in the repository. */
-  readonly path?: string | undefined;
   /**
    * A Message subject's id: its thread is keyed by it. An account notice's: one cause (an incident)
    * that many of its notices share, which fold into one thread (FoldedNotice).
@@ -80,8 +83,16 @@ interface Subject {
   /**
    * An account notice that folds (it has an `id`): its title once it counts more than one actor,
    * with `{n}` for how many ("{n} of your agents stopped at once"), and the page for them all.
+   * `uncounted`: the same without the number, for a push, which is sent once and can't count on as
+   * the line does.
    */
-  readonly many?: { readonly title: string; readonly url: string } | undefined;
+  readonly many?:
+    | {
+        readonly title: string;
+        readonly url: string;
+        readonly uncounted?: string | undefined;
+      }
+    | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -134,7 +145,9 @@ type Referenced =
       /** The other repository's id, for a public one: its name is said with the number. */
       readonly repoId?: number | undefined;
     }
-  | { readonly from: "private" };
+  | { readonly from: "private" }
+  /** Or one that couldn't be checked as the thread was read; never stored. */
+  | { readonly from: "unchecked" };
 
 /** Which of a subject's texts was written: its kind on the wire (a delivery's `said`). */
 type WroteWhat = "comment" | "review_comment" | "review";
@@ -161,6 +174,8 @@ type Change =
   | ({ readonly kind: "referenced" } & Referenced)
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
+  /** Workflow runs here wait for approval. */
+  | { readonly kind: "approval_requested" }
   | { readonly kind: "comments"; readonly count: number }
   | { readonly kind: "mentioned" }
   /**
@@ -178,6 +193,8 @@ type Change =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
@@ -224,7 +241,7 @@ interface NetChange {
 
 /** The item's snapshot for involvement search. */
 interface Involved {
-  readonly kind: "issue" | "pull" | "commit" | "file" | "session";
+  readonly kind: "issue" | "pull" | "commit" | "session";
   readonly key: string;
   readonly title: string;
   readonly authorId: number | null;
@@ -248,6 +265,17 @@ interface Delivery {
   readonly state: SlotState | null;
   /** The actor's own change: a look at the subject, never a notification. */
   readonly look: boolean;
+  /**
+   * The words of something already told were edited or deleted: each facet in `state.now` replaces the
+   * one held under its name ("" takes it back), wherever this Inbox keeps it. It tells nobody
+   * anything: a facet that isn't held is left alone, and nothing rings.
+   */
+  readonly rewrite?: boolean | undefined;
+  /**
+   * Each facet in `state.now` is so, and it's no news: held as seen already, on a slot this Inbox has.
+   * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
+   */
+  readonly quiet?: boolean | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -257,12 +285,14 @@ interface Delivery {
 
 /**
  * How a mentioned agent hears a comment, as the Repo judged it (issues-reach.ts): `now` interrupts
- * or wakes it; `send` waits for its next pause and never wakes it.
+ * or wakes it; `send` waits for its next pause and never wakes it. `list` is no comment's choice: it's
+ * how someone watching a repository hears what nothing addresses to them, in their notifications only,
+ * never handed to a session or pushed to a phone.
  */
-type ReachChoice = "now" | "send";
+type ReachChoice = "now" | "send" | "list";
 
 /**
- * Who's asking (design/inbox.md): the line's actor as the agent whose Inbox this is sees them. The
+ * Who's asking: the line's actor as the agent whose Inbox this is sees them. The
  * agent's own person; an agent above it in its chain; someone who, like the agent, can write the
  * repository; or anyone else who reads it.
  */
@@ -279,9 +309,18 @@ interface Chain {
   readonly version: number;
 }
 
+/** Why a repository isn't named: its reader can't read it now, or that couldn't be checked. */
+type Hidden = "unreadable" | "unchecked";
+
 interface Thread {
   readonly threadId: number;
   readonly repo: RepoRef | null;
+  /**
+   * A thread in a repository whose Tenant couldn't be asked just now: it shows its type and times
+   * alone (`repo`, its title, words and actor are left out) until a later read can ask. One its reader
+   * can't read now isn't shown at all. Absent on every other thread.
+   */
+  readonly hidden?: "unchecked" | undefined;
   readonly subject: Subject;
   readonly reason: string;
   readonly unread: boolean;
@@ -298,7 +337,7 @@ interface Thread {
   readonly retiredMentionId: number | null;
   readonly watch: WatchMatch | null;
   /** How its unread change asked to be heard: `now` if any part did, `send` if every part did. */
-  readonly reach: ReachChoice | null;
+  readonly reach: "now" | "send" | null;
   /** Null once read. */
   readonly change: NetChange | null;
   /** A message's whole text. */
@@ -318,6 +357,11 @@ interface ThreadsQuery {
   readonly place?: ThreadPlace | undefined;
   /** Only threads there for this reason. */
   readonly reason?: Reason | undefined;
+  /**
+   * Only what's ready for the reader (READY_FOR_YOU) and the account's own notices, messages aside:
+   * a page that puts these first reads them whole, however many newer threads there are.
+   */
+  readonly ready?: boolean | undefined;
   readonly cursor: string | null;
   /** 1–100. */
   readonly limit: number;
@@ -348,13 +392,12 @@ interface SubjectsReadBody {
   readonly subjects: readonly {
     readonly repoId: number;
     readonly type: SubjectType;
-    readonly number: number | null;
-    readonly path: string | null;
+    readonly number: number;
   }[];
 }
 
 /**
- * One delivery on the agents' channel: what was ready, oldest first, leased together and acked
+ * One delivery on the agents' channel: what was ready, oldest first, handed over together and acked
  * together by its one id.
  */
 interface Taken {
@@ -366,7 +409,7 @@ interface Taken {
   readonly threads: readonly Thread[];
   /** Ready threads past this delivery's: they come in the next one. */
   readonly more: number;
-  /** The lease's end: unacked past it, they're takeable again. */
+  /** Unacked past it, they're takeable again. */
   readonly leaseUntil: number;
 }
 
@@ -393,7 +436,7 @@ interface Withheld {
   readonly withheld?: readonly string[];
 }
 
-/** `POST /deliveries/take`: what was ready, leased to the taker; null when nothing is. */
+/** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
 }
@@ -435,30 +478,6 @@ interface Watch extends WatchCopy {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly lastRangAt: number | null;
-}
-
-/** `POST /feed`: open decisions asked of the principal, from Repo's record (versioned per path). */
-interface DecisionEntry {
-  readonly repoId: number;
-  readonly path: string;
-  readonly v: number;
-  readonly open: boolean;
-  readonly askedAt: number;
-  readonly card: Readonly<Record<string, unknown>>;
-}
-
-interface FeedBody {
-  readonly decisions: readonly DecisionEntry[];
-}
-
-interface DecisionsAnswer extends Withheld {
-  readonly decisions: readonly DecisionEntry[];
-  readonly total: number;
-}
-
-interface DecisionReposAnswer {
-  readonly repoIds: readonly number[];
-  readonly more: boolean;
 }
 
 interface InvolvedQuery {
@@ -560,8 +579,8 @@ interface Device {
 }
 
 /**
- * `POST /marks/:thing`: a read marker for something that isn't a thread (the home feed, a
- * project's record). Moves it to `at` unless it's already later (two tabs can't move it back);
+ * `POST /marks/:thing`: a read marker for something that isn't a thread (a project's
+ * record). Moves it to `at` unless it's already later (two tabs can't move it back);
  * `at: 0` only reads.
  */
 interface MarkBody {
@@ -571,6 +590,11 @@ interface MarkBody {
 interface MarkAnswer {
   /** Where the mark stood before this call; null if never set. */
   readonly previous: number | null;
+}
+
+/** `POST /visit`: where "since" counts from, the start of the visit before this one; null on a first. */
+interface VisitAnswer {
+  readonly since: number | null;
 }
 
 interface ViewingBody {
@@ -597,10 +621,19 @@ type WakeMessage =
       readonly agentId: number;
       /** ≤ 100 ids. */
       readonly authors: readonly number[];
+      /** What its first author wrote that waits (lib's Inbound.WakeMessage, as `asked` is). */
+      readonly from?: Inbound.WakeFrom | undefined;
+      /** The newest its owner, or someone in its chain, addressed to it. */
+      readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
       readonly at: number;
     }
-  | { readonly kind: "took"; readonly agentId: number; readonly at: number }
+  | {
+      /** It listens again after a wake or a gone; or nothing has listened for a while. */
+      readonly kind: "took" | "gone";
+      readonly agentId: number;
+      readonly at: number;
+    }
   /** Lines only others asked for wait: let in if a budget covers the agent. */
   | { readonly kind: "cover"; readonly agentId: number; readonly at: number };
 
@@ -620,9 +653,26 @@ interface PageQuery {
   readonly skip?: number | undefined;
 }
 
-interface DecisionsQuery extends PageQuery {
-  /** Only these repositories; empty: all. */
-  readonly repoIds: readonly number[];
+/** A repository the principal watches, and since when: its copy of the Repo's row. */
+interface RepoSubscription {
+  readonly repoId: number;
+  readonly at: number;
+}
+
+interface SubscriptionsAnswer {
+  readonly subscriptions: readonly RepoSubscription[];
+  readonly next: string | null;
+}
+
+/** `GET /watches/waiting`: the watch that answers once the principal waits on longest; null for none. */
+interface WatchesWaiting {
+  readonly waiting: {
+    readonly repoId: number;
+    /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
+    readonly thing: string;
+    /** When it stops counting as waiting, in ms. */
+    readonly until: number;
+  } | null;
 }
 
 interface WatchesAnswer {
@@ -661,6 +711,8 @@ interface MessageBody {
 
 interface MessageAnswer {
   readonly messageId: string;
+  /** It may not be read right away: to an agent, from outside its tree. Absent otherwise. */
+  readonly uncertain?: true;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -686,11 +738,14 @@ interface MessageState {
   readonly readAt?: number | null;
 }
 
-/** Who sends a message, as their credential says. */
+/**
+ * Who sends a message, as their credential says, and the program a person sent it through (lib's
+ * viaOf), if any.
+ */
 type Sender = Pick<
   ClaimsPrincipal,
   "kind" | "id" | "login" | "owner" | "chain" | "session"
->;
+> & { readonly via?: string | undefined };
 
 /** `POST /forwarded/deliveries`: what was addressed to a retired agent, for who stands in for it. */
 interface ForwardedDeliveries {
@@ -711,7 +766,75 @@ interface RetiredBody {
   readonly at: number;
 }
 
+/**
+ * What's ready for the Inbox's owner on a subject (slots/asks.ts): something gone wrong (an account's
+ * own notice: an agent stopped, a budget spent; a failed build), or something asked of them by name (a
+ * review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason
+ * wakes). Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
+ */
+type AskKind =
+  | "failed"
+  | "build"
+  | "review"
+  | "approval"
+  | "key"
+  | "invitation"
+  | "assigned"
+  | "mention"
+  | "ask";
+
+/** Every AskKind, for a front to check a `kinds` it was given before any call. */
+const ASK_KIND_NAMES: readonly AskKind[] = [
+  "failed",
+  "build",
+  "review",
+  "approval",
+  "key",
+  "invitation",
+  "assigned",
+  "mention",
+  "ask",
+];
+
+const isAskKind = (v: unknown): v is AskKind =>
+  ASK_KIND_NAMES.some((k) => k === v);
+
+/** One subject ready for the owner. */
+interface ReadyAsk {
+  readonly kind: AskKind;
+  /** The slot's (and its thread's) key. */
+  readonly key: string;
+  readonly repo: RepoRef | null;
+  readonly subject: Subject;
+  readonly reason: string;
+  /** Since when it has been ready, with `times` only: a page shows no age. */
+  readonly at?: number | undefined;
+}
+
+/** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
+interface ReadyGroup {
+  readonly kind: AskKind;
+  readonly repoId: number | null;
+  readonly asks: readonly ReadyAsk[];
+  /** More of this kind wait in this repository than the group holds. */
+  readonly more: boolean;
+}
+
+/**
+ * `GET /ready`: what's ready for the owner, gone wrong first (an incident, then a failure), then what
+ * asks them by name, the longest waiting first in each; at most `limit` (20) asks in all. `more`: other
+ * groups weren't read. Never a count.
+ */
+interface ReadyAnswer {
+  readonly groups: readonly ReadyGroup[];
+  readonly more: boolean;
+}
+
 export type {
+  AskKind,
+  ReadyAsk,
+  ReadyGroup,
+  ReadyAnswer,
   Wrote,
   WroteWhat,
   Referenced,
@@ -719,6 +842,7 @@ export type {
   Subscription,
   MarkBody,
   MarkAnswer,
+  VisitAnswer,
   MessageBody,
   Held,
   MessageAnswer,
@@ -729,8 +853,10 @@ export type {
   RetiredBody,
   InboxDomainAccess as DomainAccess,
   PageQuery,
-  DecisionsQuery,
+  RepoSubscription,
+  SubscriptionsAnswer,
   WatchesAnswer,
+  WatchesWaiting,
   MutesAnswer,
   MutePut,
   DevicesAnswer,
@@ -753,6 +879,7 @@ export type {
   NetChange,
   Involved,
   Delivery,
+  Hidden,
   Thread,
   ThreadsQuery,
   ThreadsAnswer,
@@ -770,10 +897,6 @@ export type {
   DoneFacet,
   WatchCopyRef,
   Watch,
-  DecisionEntry,
-  FeedBody,
-  DecisionsAnswer,
-  DecisionReposAnswer,
   InvolvedQuery,
   InvolvedAnswer,
   MuteKind,
@@ -786,7 +909,9 @@ export type {
   WakeMessage,
 };
 export {
+  ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
+  isAskKind,
   MAX_DEVICES,
   PUSH_SERVICE_MESSAGE,
   inboxObjectName as objectName,

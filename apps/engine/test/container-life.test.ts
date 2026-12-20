@@ -1,18 +1,19 @@
 // An agent's container's life (container-life.ts), with the container, the clock and githost in the
 // test's hands.
+import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sealBox } from "@githost/lib/sealed-box";
 import { makeKeys } from "../../../config/keys.ts";
-import { boxContext } from "../src/agent-githost.ts";
+import { secretContext } from "../src/agent-githost.ts";
 import * as Life from "../src/container-life.ts";
 
 const keys = makeKeys();
 const OF = { runnerId: "runner-a", ownerId: 101, agentId: 7 };
 const ring = keys.service.engine ?? "";
 const box = await sealBox(
-  keys.shared["CLAUDE_PUBLIC_KEYS"] ?? "",
-  boxContext(OF.ownerId),
+  keys.shared["KEYS_PUBLIC_KEYS"] ?? "",
+  secretContext(OF.ownerId, "ANTHROPIC_API_KEY"),
   "sk-ant-not-a-real-key",
 );
 
@@ -48,7 +49,12 @@ class World {
   seen: number | null | "now" = "now";
   /** When githostd last asked for work, as /api/runner says; "seen": the same as `seen`. */
   asked: number | null | "now" | "seen" = "seen";
-  spend: unknown = { may: true, ownerId: OF.ownerId, box };
+  spend: unknown = {
+    may: true,
+    ownerId: OF.ownerId,
+    name: "ANTHROPIC_API_KEY",
+    box,
+  };
   /** Paths githost doesn't answer. */
   away = new Set<string>();
   /** The owner's account is closed: every call is refused. */
@@ -101,9 +107,7 @@ class World {
         origin: "https://githost.example",
         serviceKeys: ring,
         claudeApi: "https://api.anthropic.com",
-        claudeToken: { account: "", token: undefined },
-        keys: { open: undefined, seal: "" },
-        claudeKeys: keys.shared["CLAUDE_KEYS"] ?? "",
+        keys: { open: keys.shared["KEYS_PRIVATE_KEYS"] ?? "", seal: "" },
         send: (request) => {
           const { pathname } = new URL(request.url);
           this.calls.push(`${request.method} ${pathname}`);
@@ -221,6 +225,19 @@ void describe("an agent's container", () => {
       finishing.ends = { spent_at: 1, [name]: 2 };
       assert.equal((await finishing.life.boot(OF)).kind, "up", name);
     }
+    // The month's machine time holds it back the same way, from when it runs out and not before.
+    const month = new World();
+    month.ends = { limited_at: month.now + 1 };
+    assert.equal((await month.life.boot(OF)).kind, "up");
+    const out = new World();
+    out.ends = { limited_at: out.now };
+    assert.deepEqual(await out.life.boot(OF), {
+      kind: "refused",
+      message: "its account's cloud machines reached their limit for the month",
+    });
+    assert.equal(out.starts, 0);
+    out.ends = { limited_at: out.now, stopped_at: 2 };
+    assert.equal((await out.life.boot(OF)).kind, "up");
     // No answer is no reason to say it's spent.
     w.away.add("/api/runner");
     assert.equal((await w.life.boot(OF)).kind, "retry");
@@ -288,6 +305,34 @@ void describe("an agent's container", () => {
       JSON.stringify(w.reports),
       /"cut":"its container stopped \(.*137/,
     );
+    assert.equal(Reflect.get(Object(w.reports.at(-1)), "failed"), true);
+    // That was the last one's: the next, gone while this object was away, isn't said to have failed.
+    w.running = false;
+    await w.restart().resume();
+    await w.tick();
+    assert.deepEqual(w.reports.at(-1), { cut: "its container stopped" });
+  });
+
+  void it("doesn't say it failed when githostd went idle and exited", async () => {
+    const w = new World();
+    await w.life.boot(OF);
+    w.exit();
+    await settle();
+    assert.deepEqual(w.reports, [{ cut: "its container stopped" }]);
+  });
+
+  void it("still says it failed when githost hears only the second time", async () => {
+    const w = new World();
+    await w.life.boot(OF);
+    w.away.add("/api/runner/ended");
+    w.exit(new Error("exited with code 137"));
+    await settle();
+    w.away.clear();
+    await w.tick();
+    assert.deepEqual(w.reports.at(-1), {
+      cut: "its container stopped",
+      failed: true,
+    });
   });
 
   void it("tells the end again until githost hears, and before another starts", async () => {
@@ -337,6 +382,44 @@ void describe("an agent's container", () => {
     for (let i = 0; i < enough; i++) await w.tick();
     assert.deepEqual([w.signals, w.destroyed], [[], 0]);
     assert.equal(w.alarm, w.now + Life.CHECK_MS);
+  });
+
+  void it("is asked down once by a person's codespace stop, and ended if it stays", async () => {
+    const w = new World();
+    // Nothing up: nothing to stop.
+    assert.equal(await w.life.askStop("visit-stopped"), "down");
+    w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
+    await w.life.boot(OF);
+    assert.equal(await w.life.askStop("visit-stopped"), "stopping");
+    assert.equal(await w.life.askStop("visit-stopped"), "stopping");
+    assert.deepEqual([w.signals, w.destroyed], [[15], 0]);
+    for (let i = 0; i < Life.STOP_CHECKS; i++) await w.tick();
+    assert.deepEqual([w.signals, w.destroyed], [[15], 1]);
+    // Told as an end nobody asked for: repo's cutOff wakes a running session, and none ran here.
+    assert.deepEqual(w.reports.at(-1), { cut: "its container stopped" });
+  });
+
+  void it("isn't asked down by a codespace stop while its agent works", async () => {
+    const w = new World();
+    w.work = { open_jobs: 1, sessions: [{ state: "asleep" }] };
+    await w.life.boot(OF);
+    assert.equal(await w.life.askStop("visit-stopped"), "busy");
+    w.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    assert.equal(await w.life.askStop("visit-stopped"), "busy");
+    assert.deepEqual(w.signals, []);
+  });
+
+  void it("cuts, and so wakes, a session started between a codespace stop's check and its end", async () => {
+    const w = new World();
+    w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
+    await w.life.boot(OF);
+    assert.equal(await w.life.askStop("visit-stopped"), "stopping");
+    // A send wakes the agent while githostd saves and exits.
+    w.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    for (let i = 0; i < Life.STOP_CHECKS; i++) await w.tick();
+    assert.equal(w.destroyed, 1);
+    assert.equal(w.calls.at(-1), ENDED);
+    assert.equal(typeof Reflect.get(Object(w.reports.at(-1)), "cut"), "string");
   });
 
   void it("stops one that has run its longest, though it says it's working", async () => {
@@ -397,6 +480,48 @@ void describe("an agent's container", () => {
     assert.deepEqual(w.reports.at(-1), {});
   });
 
+  void it("ends one ten minutes after the month's machine time runs out, known ahead, and lets it go on if the limit is raised", async () => {
+    const w = new World();
+    await working(w);
+    const ahead = 20;
+    w.ends = { limited_at: w.now + ahead * Life.CHECK_MS };
+    const limit = w.now + ahead * Life.CHECK_MS;
+    const told = (): number =>
+      w.calls.filter((c) => c === "POST /api/runner/limited").length;
+    for (let i = 1; i < ahead; i++) await w.tick();
+    assert.equal(told(), 0);
+    // githost hears when the ten minutes start, again if it didn't take it, and then no more.
+    w.away.add("/api/runner/limited");
+    await w.tick();
+    w.away.delete("/api/runner/limited");
+    for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await w.tick();
+    assert.equal(told(), 2);
+    assert.equal(w.record?.limitTold, limit);
+    assert.deepEqual(w.signals, []);
+    await w.tick();
+    assert.deepEqual([w.signals, w.destroyed], [[15], 0]);
+    for (let i = 0; i < Life.STOP_CHECKS; i++) await w.tick();
+    assert.equal(w.destroyed, 1);
+    assert.deepEqual(w.reports.at(-1), {});
+
+    const raised = new World();
+    await working(raised);
+    raised.ends = { limited_at: raised.now };
+    for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await raised.tick();
+    raised.ends = {};
+    for (let i = 0; i < 5; i++) await raised.tick();
+    assert.deepEqual(raised.signals, []);
+  });
+
+  void it("has one woken that was cut off before the month's machine time ran out", async () => {
+    const w = new World();
+    await working(w);
+    w.ends = { limited_at: w.now + Life.CHECK_MS };
+    w.exit(new Error("exited with code 137"));
+    await settle();
+    assert.match(JSON.stringify(w.reports.at(-1)), /"cut":/);
+  });
+
   void it("ends one whose githostd went silent while the platform says it runs, and its session is woken", async () => {
     const w = new World();
     await working(w);
@@ -409,6 +534,7 @@ void describe("an agent's container", () => {
     assert.equal(w.destroyed, 1);
     assert.deepEqual(w.reports.at(-1), {
       cut: "githostd stopped reporting, and its container was ended",
+      failed: true,
     });
     assert.equal(w.alarm, null);
   });
@@ -580,7 +706,7 @@ void describe("an agent's container", () => {
       const w = new World();
       w.ends = { [name]: 1, spent_at: 1 };
       await working(w);
-      for (let i = 1; i < checks(Life.FINISH_MS); i++) await w.tick();
+      for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await w.tick();
       assert.deepEqual(w.signals, [], name);
       await w.tick();
       assert.deepEqual(w.signals, [15], name);
@@ -588,7 +714,13 @@ void describe("an agent's container", () => {
   });
 
   void it("doesn't have one woken that ended when its agent shouldn't be running", async () => {
-    for (const name of ["spent_at", "revoked_at", "retired_at", "stopped_at"]) {
+    for (const name of [
+      "spent_at",
+      "limited_at",
+      "revoked_at",
+      "retired_at",
+      "stopped_at",
+    ]) {
       const w = new World();
       await working(w);
       w.ends = { [name]: w.now };

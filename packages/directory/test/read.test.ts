@@ -19,6 +19,7 @@ import {
   agentsPage,
   MAX_NAMED,
   namedByIds,
+  namedByIdsAndMentions,
   namedByIdsWithRepos,
   ownerRepos,
   ownersOfAgents,
@@ -311,6 +312,29 @@ void describe("the directory's reads", () => {
     );
   });
 
+  void it("names by id, and says which agents mentioned are there, retired ones too, in one batch", async () => {
+    const { d1, r } = fresh();
+    d1.db.exec(
+      "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (101, 'Geo', 'geo', 'Organization', 1)",
+    );
+    d1.db.exec(
+      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at) VALUES " +
+        `(${String(AGENT_IDS + 1)}, 101, 'Scout', 'scout', NULL), (${String(AGENT_IDS + 2)}, 101, 'old', 'old', 5);`,
+    );
+    const before = d1.withSession().getBookmark();
+    const named = await namedByIdsAndMentions(
+      r,
+      [AGENT_IDS + 1],
+      ["geo/scout", "geo/old", "geo/nobody"],
+    );
+    assert.equal(Number(d1.withSession().getBookmark()) - Number(before), 1);
+    assert.equal(named.agents.get(AGENT_IDS + 1)?.login, "Geo/Scout");
+    assert.deepEqual([...named.mentioned].sort(), ["geo/old", "geo/scout"]);
+    const none = await namedByIdsAndMentions(r, [AGENT_IDS + 1], []);
+    assert.equal(none.agents.size, 1);
+    assert.equal(none.mentioned.size, 0);
+  });
+
   void it("refuses more than 100 at once, never cutting", async () => {
     const { r } = fresh();
     await assert.rejects(
@@ -326,7 +350,7 @@ void describe("the directory's reads", () => {
 void describe("writes", () => {
   void it("runs a batch as one transaction and maps UNIQUE and refusals", async () => {
     const { r } = fresh();
-    const w = { reads: r, expected: DIRECTORY_MIGRATIONS.length };
+    const w = { reads: r, expected: DIRECTORY_MIGRATIONS };
     const insert: Query<{ id: number }[]> = {
       sql: "INSERT INTO accounts (login, login_lc, type, created_at) VALUES (?, ?, 'User', 1) RETURNING id",
       params: ["eve", "eve"],
@@ -356,15 +380,19 @@ void describe("writes", () => {
     assert.equal(await accountByLogin(r, "zed"), undefined, "rolled back");
   });
 
-  void it("refuses to write while D1 is behind the code's migrations", async () => {
+  void it("refuses to write while D1 hasn't recorded the code's last migration", async () => {
     const { d1, r } = fresh();
+    await write({ reads: r, expected: DIRECTORY_MIGRATIONS }, []);
     await assert.rejects(
-      write({ reads: r, expected: DIRECTORY_MIGRATIONS.length + 1 }, []),
+      write(
+        { reads: r, expected: [...DIRECTORY_MIGRATIONS, "9999-next.sql"] },
+        [],
+      ),
       (e) => e instanceof Refused && e.reason === "upgrading",
     );
     d1.db.exec("DROP TABLE d1_migrations");
     await assert.rejects(
-      write({ reads: r, expected: 1 }, []),
+      write({ reads: r, expected: DIRECTORY_MIGRATIONS }, []),
       (e) => e instanceof Refused && e.reason === "upgrading",
     );
   });

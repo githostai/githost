@@ -2,20 +2,21 @@
 // auth's agents client with the viewer's seal: the owner's list (its Account's GET /agents, by
 // name), and creating, revoking and restoring one. Creating and restoring mint the agent's token
 // (auth's first or restored token) by design, so the page shows it once, in the POST's response,
-// never in a URL (plat-retire, 2026-12-15). The rows are lib/agents.ts's OwnedAgent, so the panel
-// renders as it did on the gateway.
+// never in a URL, where histories and logs would keep it. The rows are lib/agents.ts's OwnedAgent.
 //
 // Bounds, in subrequests: listOwned 1 (the owner's Account), and with `stats` 1 more (the owner's
-// Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create, 2 to
+// Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create (2 with a model or effort chosen), 2 to
 // revoke or restore (the owner's Account resolves the name, then the agent's own Account acts).
 
 import * as AgentsClient from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
 import { HttpError } from "@githost/lib/http-error";
+import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import { formText } from "../form";
+import { postedRunsOn } from "../runs-on";
 import type { Services } from "../services/request";
 
 /** Whose agents: the account's id (the viewer's, or an org's) and its login. */
@@ -41,6 +42,8 @@ export interface ShownToken {
   readonly why: "created" | "restored";
   readonly secret: string;
   readonly view: Credential.View;
+  /** It was created, but the model and effort chosen with it weren't kept. */
+  readonly modelUnset?: boolean;
 }
 
 const accountAccess = async (s: Services, on: string | null) => ({
@@ -174,6 +177,8 @@ export async function agentsAction(
         return {
           formError: "Give the agent a login: letters, digits and hyphens.",
         };
+      const runsOn = postedRunsOn(form);
+      if (runsOn.wrong !== null) return { formError: `${runsOn.wrong}.` };
       const made = await s.withSeal(async (on) => {
         s.budget.spend("auth create agent");
         return AgentsClient.createAgent(
@@ -187,10 +192,28 @@ export async function agentsAction(
           },
         );
       });
+      const { model, effort } = runsOn;
+      let unset = false;
+      if (model !== undefined || effort !== undefined)
+        try {
+          await s.withSeal(async (on) => {
+            s.budget.spend("auth choose model");
+            return SessionClient.setSessionModel(
+              await accountAccess(s, on),
+              { accountId: made.agent.accountId },
+              { model, effort },
+            );
+          });
+        } catch (e) {
+          // The agent is made and its token is shown only now: say what's missing beside it.
+          if (!(e instanceof HttpError)) throw e;
+          unset = true;
+        }
       return {
         shown: {
           agent: made.agent.login,
           why: "created",
+          modelUnset: unset,
           secret: made.token.token,
           view: made.token.view,
         },

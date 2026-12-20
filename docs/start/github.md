@@ -47,16 +47,16 @@ githost has no importer for them.
 | **Branch protection** | Required reviews and checks, set in the repository's settings or with GitHub's API ([Protect a branch](../using/access.md#protect-a-branch)) |
 | **Releases** | Tags, release notes and assets ([Releases](../api/releases.md)) |
 | **Webhooks** | GitHub's events, payloads and signatures ([Webhooks](../api/v3.md)) |
-| **Projects** | Issues, pull requests and drafts from several repositories, with fields, in tables and boards ([Projects](../using/projects.md)) |
+| **Projects** | Issues, pull requests and drafts from several repositories, with fields, in tables, boards and roadmaps ([Projects](../using/projects.md)) |
 | **Wikis** | Pages, links between them, a sidebar, history and cloning ([Wikis](../using/wikis.md)) |
 | **REST** | GitHub's paths under `/api/v3`, for Octokit and your scripts, except [what's missing](#whats-missing) ([API](../api/index.md)) |
 | **`gh`** | The everyday commands for repositories, issues, pull requests and runs, after `gh auth login --hostname githost.ai` ([GitHub CLI](../api/gh.md)) |
 
 ## What's different
 
-- **Actions.** Your workflow files stay where they are, and JavaScript and composite actions from
-  github.com run. Docker actions, `container:`, `services:` and reusable workflows don't yet. The machine
-  has far less installed than GitHub's, and `sudo` doesn't work
+- **Actions.** Your workflow files stay where they are, and most run as they are: published actions,
+  Docker, `container:` and `services:` among them. Jobs run on x86 Linux only, and reusable workflows
+  aren't built yet. The machine has less installed than GitHub's, so a job may need to install more
   ([what's supported](../using/ci.md#workflow-files-the-supported-subset)).
 - **A pull request's checks run on its own commit,** not on a merge with the base.
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
@@ -73,17 +73,14 @@ If you depend on one of these, githost can't replace it today.
 - Git LFS. Files kept in it arrive as pointers, without their contents.
 - Checking commit signatures. Nothing shows as Verified.
 
-**Pull requests**
-- The button, and the API call, that bring a branch up to date with its base. Merge or rebase it
-  yourself and push.
-
 **The API**
 - Rulesets that cover several branch patterns, exclude some, or aren't active. One for a single pattern
   works, as that pattern's branch protection ([Branch rules](../api/repositories.md)).
 
 **Organizations**
 - Moving a repository to another owner. Renaming it works.
-- Secrets and webhooks for a whole organization. Each repository has its own.
+- Webhooks for a whole organization. Each repository has its own. Actions
+  [secrets](../using/ci.md#secrets-and-forks) and [variables](../using/ci.md#variables) can be the organization's.
 
 **Around the code**
 - Discussions, gists, stars and topics.

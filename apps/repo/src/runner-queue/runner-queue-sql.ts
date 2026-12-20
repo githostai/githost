@@ -1,31 +1,14 @@
 // The runner-queue aspect's table: the one runner this queue is. Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/runner-queue/runner/0001-runner.sql";
-import migration0002 from "../../migrations/runner-queue/runner/0002-agent.sql";
-import migration0003 from "../../migrations/runner-queue/runner/0003-budgets.sql";
-import migration0004 from "../../migrations/runner-queue/runner/0004-size.sql";
-import migration0005 from "../../migrations/runner-queue/runner/0005-image.sql";
-import migration0006 from "../../migrations/runner-queue/runner/0006-asked.sql";
-import migration0007 from "../../migrations/runner-queue/runner/0007-ended.sql";
-import migration0008 from "../../migrations/runner-queue/runner/0008-disk.sql";
-import left0001 from "../../migrations/runner-queue/runner-left/0001-left.sql";
+import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { MachineState } from "@githost/lib/machine-state";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "./runner-queue.ts";
 
 const runnerMigrations: readonly Migration[] = [
-  { aspect: "runner-queue", version: 1, name: "runner", sql: migration0001 },
-  { aspect: "runner-queue", version: 2, name: "agent", sql: migration0002 },
-  { aspect: "runner-queue", version: 3, name: "budgets", sql: migration0003 },
-  { aspect: "runner-queue", version: 4, name: "size", sql: migration0004 },
-  { aspect: "runner-queue", version: 5, name: "image", sql: migration0005 },
-  { aspect: "runner-queue", version: 6, name: "asked", sql: migration0006 },
-  { aspect: "runner-queue", version: 7, name: "ended", sql: migration0007 },
-  { aspect: "runner-queue", version: 8, name: "disk", sql: migration0008 },
-  // An aspect of its own, so no other branch's next number on `runner-queue` can be taken for it. It
-  // changes only this table.
-  { aspect: "runner-left", version: 1, name: "left", sql: left0001 },
+  { aspect: "runner-queue", version: 8, name: "tables", sql: migration0008 },
 ];
 
 type RunnerRow = {
@@ -46,17 +29,38 @@ type RunnerRow = {
   readonly image: AgentImage | null;
   readonly leftAt: number | null;
   readonly leftHow: RunnerQueue.LeftHow | null;
+  readonly conditions: string | null;
+  readonly machineState: MachineState | null;
+  readonly machineIdleMinutes: number | null;
 };
 
 const COLUMNS =
   "runner_id AS runnerId, owner_id AS ownerId, owner_type AS ownerType, name, kind, capacity, " +
   "agent_id AS agentId, " +
-  "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow";
+  "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
+  "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
     ? undefined
-    : { ...row, budgets: row.budgets === null ? null : row.budgets === 1 };
+    : {
+        ...row,
+        budgets: row.budgets === null ? null : row.budgets === 1,
+        conditions: conditionsOf(row.conditions),
+      };
+
+/** The stored conditions; anything unreadable is none. */
+function conditionsOf(text: string | null): readonly string[] {
+  if (text === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed)
+      ? parsed.filter((c): c is string => typeof c === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 function selectRunner(sql: SqlStorage): RunnerQueue.Val | undefined {
   return valOf(
@@ -134,20 +138,22 @@ function setImage(sql: SqlStorage, image: AgentImage): void {
   sql.exec("UPDATE runner SET image = ? WHERE k = 1", image);
 }
 
-/** The runner reported in: when, its free disk, and whether it can keep a budget. */
+/** The runner reported in: when, its free disk, whether it can keep a budget, and what stands on it. */
 function seen(
   sql: SqlStorage,
   now: number,
   diskFree: number | null,
   budgets: boolean,
+  conditions: readonly string[],
 ): RunnerQueue.Val | undefined {
   const rows = sql
     .exec<RunnerRow>(
-      "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ? WHERE k = 1 RETURNING " +
+      "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
       diskFree,
       budgets ? 1 : 0,
+      JSON.stringify(conditions),
     )
     .toArray();
   return valOf(rows[0]);
@@ -191,7 +197,7 @@ function endedFirst(sql: SqlStorage, start: number): boolean {
   );
 }
 
-/** The mark its container's free disk was last told past (0008-disk.sql). */
+/** The mark its container's free disk was last told past. */
 function selectDiskTold(sql: SqlStorage): number {
   return (
     sql
@@ -206,12 +212,46 @@ function setDiskTold(sql: SqlStorage, told: number): void {
   sql.exec("UPDATE runner SET disk_told = ? WHERE k = 1", told);
 }
 
+/** Its machine as its agent's Account has now been told. */
+function setMachine(
+  sql: SqlStorage,
+  state: MachineState,
+  idleMinutes: number | null,
+): RunnerQueue.Val | undefined {
+  return valOf(
+    sql
+      .exec<RunnerRow>(
+        "UPDATE runner SET machine_state = ?, machine_idle_minutes = ? WHERE k = 1 RETURNING " +
+          COLUMNS,
+        state,
+        idleMinutes,
+      )
+      .toArray()[0],
+  );
+}
+
+/** Whether its owner's Account was last told it's online; undefined: never told. */
+function selectLinkTold(sql: SqlStorage): boolean | undefined {
+  const told = sql
+    .exec<{ readonly told: number | null }>(
+      "SELECT link_told AS told FROM runner WHERE k = 1",
+    )
+    .toArray()[0]?.told;
+  return told === null || told === undefined ? undefined : told === 1;
+}
+
+function setLinkTold(sql: SqlStorage, online: boolean): void {
+  sql.exec("UPDATE runner SET link_told = ? WHERE k = 1", online ? 1 : 0);
+}
+
 export {
   runnerMigrations as migrations,
   asked,
   endedFirst,
   left,
   selectDiskTold,
+  selectLinkTold,
+  setLinkTold,
   setDiskTold,
   insertRunner as insert,
   revokeRunner as revoke,
@@ -220,4 +260,5 @@ export {
   setCapacity,
   setSize,
   setImage,
+  setMachine,
 };

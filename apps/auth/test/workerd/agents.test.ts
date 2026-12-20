@@ -7,6 +7,8 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
+import * as StopSql from "../../src/stop/stop-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -17,6 +19,8 @@ import {
   send,
   sentTo,
   serviceSeal,
+  setMembers,
+  storeRunner,
   stubOf,
 } from "./replay.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
@@ -54,6 +58,41 @@ const create = (name: string, grant: unknown = null) =>
   });
 
 describe("making an agent", () => {
+  it("chooses no place for it, with a computer or without: a start finds that out", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person"], []);
+    const placed = async (owner: "person" | "org", name: string) => {
+      const made = await stubOf(owner).fetch("https://auth/agents", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+        },
+        body: JSON.stringify({
+          name,
+          displayName: null,
+          budget: null,
+          grant: null,
+        }),
+      });
+      const body = await made.json<unknown>();
+      expect(made.status, JSON.stringify(body)).toBe(201);
+      return await runInDurableObject(
+        stubOf(owner),
+        (_i, state) =>
+          PlaceSql.selectUp(
+            state.storage.sql,
+            Number(field(body, "agent", "accountId")),
+          )[0] ?? null,
+      );
+    };
+    expect(await placed("person", "before")).toBeNull();
+    await storeRunner("person", false);
+    await storeRunner("org", false);
+    expect(await placed("person", "after")).toBeNull();
+    expect(await placed("org", "ours")).toBeNull();
+  });
+
   it("numbers it from the owner's block and makes it whole: row, grant, a first token that verifies", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const grant = {
@@ -373,7 +412,7 @@ describe("the acceptance interface's agents", () => {
   });
 });
 
-describe("a site administrator's restore of an agent from a backup (B-23)", () => {
+describe("a site administrator's restore of an agent from a backup", () => {
   async function rebuild(
     owner: "person" | "org",
     body: Record<string, unknown>,
@@ -498,6 +537,83 @@ describe("a site administrator's restore of an agent from a backup (B-23)", () =
     });
   });
 
+  it("makes a stopped agent stopped, as it was, and only whoever could have lifted it lifts it (#197)", async () => {
+    await makeWorld(AGENTS_FIXTURES.rebuild);
+    expect((await construct("agent")).status).toBe(201);
+    const markOf = async (id: unknown) => {
+      if (typeof id !== "number") throw new Error("no id");
+      return await runInDurableObject(
+        env.AccountDomain.getByName(Account.objectName({ accountId: id })),
+        (_instance, state) => ({
+          mark: StopSql.selectMark(state.storage.sql, id),
+          // Its first grant, as its home is told it, carries the stop.
+          version: AgentsSql.selectGrant(state.storage.sql, id)?.version,
+        }),
+      );
+    };
+    // A person's stop: by their login then; the id behind it is the restoring administrator's,
+    // never a namesake's here.
+    const byPerson = await rebuild("person", {
+      name: "held",
+      creator: "mona",
+      stopped: { by: "mona", at: 1_000, rank: "person", why: "too costly" },
+    });
+    expect(byPerson.status).toBe(201);
+    const heldId = field(byPerson.body, "agent", "accountId");
+    expect(await markOf(heldId)).toEqual({
+      mark: {
+        at: 1_000,
+        by: { id: ACCOUNTS.admin, login: "mona", rank: "person" },
+        why: "too costly",
+      },
+      version: 0,
+    });
+    // An agent's stop, by one above it in its restored chain: that agent, so the chain still ranks it.
+    const byAgent = await rebuild("person", {
+      name: "below",
+      creator: "mona/scout",
+      stopped: { by: "mona/scout", at: 2_000, rank: "agent", why: "" },
+    });
+    expect(
+      (await markOf(field(byAgent.body, "agent", "accountId"))).mark,
+    ).toEqual({
+      at: 2_000,
+      by: { id: ACCOUNTS.agent, login: "mona/scout", rank: "agent" },
+      why: "",
+    });
+    // Its page says so, and its person owner may lift it, as before.
+    const person = await principalSeal("person", "session");
+    if (typeof heldId !== "number") throw new Error("no id");
+    const agent = env.AccountDomain.getByName(
+      Account.objectName({ accountId: heldId }),
+    );
+    const tree = await agent.fetch("https://auth/tree", {
+      headers: { Authorization: "Bearer " + person },
+    });
+    expect(field(await tree.json<unknown>(), "stopped")).toEqual({
+      reason: "stopped",
+      at: 1_000,
+      by: "mona",
+      rank: "person",
+      why: "too costly",
+    });
+    const lifted = await agent.fetch("https://auth/stop", {
+      method: "DELETE",
+      headers: { Authorization: "Bearer " + person },
+    });
+    await lifted.body?.cancel();
+    expect(lifted.status).toBe(204);
+    // A malformed stop is refused, and nothing is made.
+    expect(
+      (
+        await rebuild("person", {
+          name: "bad",
+          stopped: { by: "mona", at: 1, rank: "admin", why: "" },
+        })
+      ).status,
+    ).toBe(422);
+  });
+
   it("makes its token when asked, and refuses any caller but api's administrator claim", async () => {
     await makeWorld(AGENTS_FIXTURES.rebuild);
     const tokened = await rebuild("person", { name: "t", token: true });
@@ -516,7 +632,7 @@ describe("a site administrator's restore of an agent from a backup (B-23)", () =
   });
 });
 
-describe("a site administrator sets a restored agent's grant once (B-22)", () => {
+describe("a site administrator sets a restored agent's grant once", () => {
   async function at(
     id: number,
     method: string,

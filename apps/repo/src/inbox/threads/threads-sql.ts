@@ -2,10 +2,9 @@
 // them; slots (a ring, a fold, a look, an ack) and push (presence) call these functions rather than
 // writing the rows. A thread's change and a message's text are its slot's, read by a join.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/threads/0001-threads.sql";
-import migration0002 from "../../../migrations/threads/0002-who.sql";
-import migration0003 from "../../../migrations/threads/0003-unread.sql";
+import migration0006 from "../../../migrations/threads/0006-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
+import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
 import {
   actorOf,
@@ -21,13 +20,11 @@ import type { Role } from "../../repo/actions.ts";
 import type * as Inbox from "../inbox.ts";
 
 const threadsMigrations: readonly Migration[] = [
-  { aspect: "threads", version: 1, name: "threads", sql: migration0001 },
-  { aspect: "threads", version: 2, name: "who", sql: migration0002 },
-  { aspect: "threads", version: 3, name: "unread", sql: migration0003 },
+  { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
 ];
 
-/** The most the unread count counts (countUnread): past it, the header says "99+". */
-const UNREAD_MOST = 100;
+/** The most the unread count counts (countUnread): past it, the header's label says "9+". */
+const UNREAD_MOST = 10;
 
 /** How long an event is remembered as seen: far past any queue's retries. */
 const SEEN_MS = 7 * 86_400_000;
@@ -84,6 +81,12 @@ const relationOf = (v: string | null): Inbox.Relation | null =>
 const roleOf = (v: string | null): Role | null =>
   ROLES.find((r) => r === v) ?? null;
 
+/** How a line asked to be heard, as a thread says it: only watched (`list`) is no choice of anyone's. */
+function choiceOf(stored: string | null): Inbox.Thread["reach"] {
+  const reach = reachOf(stored);
+  return reach === undefined || reach === "list" ? null : reach;
+}
+
 /** A row as the contract answers it; undefined when its stored JSON doesn't read. */
 function threadOf(r: ThreadRow): Inbox.Thread | undefined {
   const subject = subjectOf(parseText(r.subject));
@@ -102,7 +105,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     role: roleOf(r.role),
     retiredMentionId: r.retiredMentionId,
     watch: stored(r.watch, watchMatchOf) ?? null,
-    reach: unread ? (reachOf(r.reach) ?? null) : null,
+    reach: unread ? choiceOf(r.reach) : null,
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
   };
@@ -262,6 +265,37 @@ function insertNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
     .toArray()[0]?.threadId;
 }
 
+/**
+ * The account's own notices still unread (GET /ready: an incident, an agent stopped, a budget spent),
+ * at most `limit`, in no order: read by threads_unread's account entries (repo_id null), which hold
+ * only what's unread, so the caller orders the few it gets in memory.
+ */
+function unreadNotices(
+  sql: SqlStorage,
+  q: { readonly since: number | null; readonly limit: number },
+  scope: Inbox.Scope | null,
+): {
+  readonly key: string;
+  readonly subject: string;
+  readonly reason: string;
+  readonly at: number;
+}[] {
+  const scoped = scopeTerm(scope);
+  return sql
+    .exec<{ key: string; subject: string; reason: string; at: number }>(
+      "SELECT key, subject, reason, updated_at AS at FROM threads INDEXED BY threads_unread " +
+        "WHERE repo_id IS NULL AND unread = 1 AND done = 0 AND key >= 'account|' AND key < 'account}'" +
+        (q.since === null ? "" : " AND updated_at > ?") +
+        " AND " +
+        scoped.sql +
+        " LIMIT ?",
+      ...(q.since === null ? [] : [q.since]),
+      ...scoped.args,
+      q.limit,
+    )
+    .toArray();
+}
+
 /** The most actors a folded notice keeps by id: past it, it counts on, naming no more. */
 const FOLDED_KEPT = 200;
 
@@ -385,11 +419,18 @@ function listThreads(
     where.push("t.reason = ?");
     args.push(q.reason);
   }
+  if (q.ready === true) {
+    where.push(
+      "t.reason <> 'message' AND " +
+        "(t.reason = 'account' OR t.reason IN (SELECT value FROM json_each(?)))",
+    );
+    args.push(JSON.stringify(READY_FOR_YOU));
+  }
   if (q.place === "repository") where.push("t.repo_id IS NOT NULL");
   if (q.place === "account") where.push("t.repo_id IS NULL");
   if (after !== null) {
-    where.push("(t.updated_at < ? OR (t.updated_at = ? AND t.thread_id < ?))");
-    args.push(after.updatedAt, after.updatedAt, after.threadId);
+    where.push("(t.updated_at, t.thread_id) < (?, ?)");
+    args.push(after.updatedAt, after.threadId);
   }
   const rows = sql
     .exec<ThreadRow>(
@@ -445,8 +486,9 @@ function getThreadByKey(
 }
 
 /**
- * The unread open threads, counted to at most UNREAD_MOST: the header's dot and its label ("99+")
- * need no more, and then every signed-in page's chrome costs the same however many there are.
+ * The unread open threads, counted to at most UNREAD_MOST: the header shows only a dot, and its
+ * label says "9+" past that, so every signed-in page's chrome reads at most 10 rows for it however
+ * many there are.
  */
 function countUnread(sql: SqlStorage, scope: Inbox.Scope | null): number {
   const scoped = scopeTerm(scope);
@@ -516,6 +558,51 @@ function doneThread(sql: SqlStorage, threadId: number): string | undefined {
     .toArray()[0]?.key;
 }
 
+/** Away this long, and the next look starts a new visit (githost#157, "Since they last looked"). */
+const VISIT_GAP_MS = 30 * 60_000;
+/** Within a visit, when it was last seen is kept to the minute: a load a minute writes nothing. */
+const VISIT_TICK_MS = 60_000;
+
+/**
+ * A look at Home at `now`: where "since" counts from, the start of the visit before this one, or null
+ * on a first visit. A visit starts after VISIT_GAP_MS away and holds still while it lasts, on every
+ * device, with nothing to press. Three markers (visit:start, visit:last, visit:since), read together.
+ */
+function visit(sql: SqlStorage, now: number): number | null {
+  const held = new Map(
+    sql
+      .exec<{ thing: string; at: number }>(
+        "SELECT thing, at FROM marks WHERE thing IN ('visit:start', 'visit:last', 'visit:since')",
+      )
+      .toArray()
+      .map((r) => [r.thing, r.at] as const),
+  );
+  const put = (thing: string, at: number) =>
+    sql
+      .exec(
+        "INSERT INTO marks (thing, at) VALUES (?, ?) ON CONFLICT (thing) DO UPDATE SET at = excluded.at RETURNING thing",
+        thing,
+        at,
+      )
+      .toArray();
+  const start = held.get("visit:start");
+  const last = held.get("visit:last");
+  const since = held.get("visit:since") ?? null;
+  if (start === undefined || last === undefined) {
+    put("visit:start", now);
+    put("visit:last", now);
+    return null;
+  }
+  if (now - last > VISIT_GAP_MS) {
+    put("visit:since", start);
+    put("visit:start", now);
+    put("visit:last", now);
+    return start;
+  }
+  if (now - last > VISIT_TICK_MS) put("visit:last", now);
+  return since;
+}
+
 /**
  * Move the read marker for `thing` to `at` unless it's already later (two tabs can't move it back);
  * `at` 0 only reads. Where it stood before.
@@ -544,27 +631,31 @@ function moveMark(sql: SqlStorage, thing: string, at: number): number | null {
 function pruneThreads(sql: SqlStorage, before: number, limit: number): number {
   return sql
     .exec<{ readonly key: string }>(
-      "DELETE FROM threads WHERE thread_id IN (SELECT thread_id FROM threads " +
-        "WHERE updated_at < ? ORDER BY updated_at LIMIT ?) RETURNING key",
+      "DELETE FROM threads WHERE thread_id IN (SELECT thread_id FROM (" +
+        "SELECT * FROM (SELECT thread_id, updated_at FROM threads WHERE done = 0 AND updated_at < ?1 ORDER BY updated_at LIMIT ?2) " +
+        "UNION ALL " +
+        "SELECT * FROM (SELECT thread_id, updated_at FROM threads WHERE done = 1 AND updated_at < ?1 ORDER BY updated_at LIMIT ?2)" +
+        ") ORDER BY updated_at LIMIT ?2) RETURNING key",
       before,
       limit,
     )
     .toArray().length;
 }
 
-/** When the oldest thread was last updated; null with none. */
+/** When the oldest thread was last updated, open or done; null with none. */
 function oldestThread(sql: SqlStorage): number | null {
-  return (
-    sql
-      .exec<{ readonly updatedAt: number }>(
-        "SELECT updated_at AS updatedAt FROM threads ORDER BY updated_at LIMIT 1",
-      )
-      .toArray()[0]?.updatedAt ?? null
-  );
+  return sql
+    .exec<{ readonly updatedAt: number | null }>(
+      "SELECT MIN(at) AS updatedAt FROM (" +
+        "SELECT MIN(updated_at) AS at FROM threads WHERE done = 0 " +
+        "UNION ALL SELECT MIN(updated_at) FROM threads WHERE done = 1)",
+    )
+    .one().updatedAt;
 }
 
 export type { ThreadState, ThreadWrite };
 export {
+  unreadNotices,
   UNREAD_MOST,
   oldestThread as oldest,
   pruneThreads as prune,
@@ -577,6 +668,7 @@ export {
   insertNotice,
   listThreads as list,
   moveMark,
+  visit,
   readKeys,
   readThread as read,
   readUpTo,

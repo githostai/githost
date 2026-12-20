@@ -1,15 +1,13 @@
 // The account aspect's DO SQL: the Account row, one per object. Every statement touches that row.
 
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/account/0001-initial.sql";
-import migration0002 from "../../migrations/account/0002-placeholder.sql";
+import migration0002 from "../../migrations/account/0002-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Account from "./account.ts";
 
 /** The account aspect's migrations, spread into the Domain's list. Append only. */
 const accountMigrations: readonly Migration[] = [
-  { aspect: "account", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "account", version: 2, name: "placeholder", sql: migration0002 },
+  { aspect: "account", version: 2, name: "tables", sql: migration0002 },
 ];
 
 const ACCOUNT_COLUMNS =
@@ -54,7 +52,7 @@ function insertAccount(
 
 /**
  * Change the account's mutable fields. The id, login, type and owner are fixed (a rename is out of
- * scope, account-domain.md §6), so those fields of `update` are not read.
+ * scope), so those fields of `update` are not read.
  */
 function updateAccount(
   sql: SqlStorage,

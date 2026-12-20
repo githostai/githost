@@ -14,11 +14,19 @@ const BODY_MAX = 140;
 const cut = (s: string, n: number): string =>
   s.length <= n ? s : s.slice(0, Math.max(1, n - 1)).trimEnd() + "…";
 
-/** "#12 Cache lookups for an hour"; a subject with no number, its title alone. */
+/**
+ * "#12 Cache lookups for an hour"; a subject with no number, its title alone. A notice for several
+ * agents leaves out how many, where it has words for that: more may come once the push is sent.
+ */
 function titleOf(s: Settled): string {
   const head =
     s.subject.number === undefined ? "" : "#" + String(s.subject.number) + " ";
-  return head + cut(s.subject.title, Math.max(12, TITLE_MAX - head.length));
+  const { many, folded } = s.subject;
+  const title =
+    folded !== undefined && folded.length > 1
+      ? (many?.uncounted ?? s.subject.title)
+      : s.subject.title;
+  return head + cut(title, Math.max(12, TITLE_MAX - head.length));
 }
 
 /** Why it's yours, in GitHub's words for the reason. */
@@ -31,6 +39,8 @@ function whyOf(s: Settled): string {
       return "Assigned to you";
     case "review_requested":
       return "Review requested";
+    case "approval_requested":
+      return "Waits for your approval to run";
     case "author":
       return "You opened it";
     case "comment":
@@ -88,6 +98,10 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
     case "review_requested":
       if (c.on && reason === "review_requested") return undefined;
       return c.on ? "review requested" : "review request withdrawn";
+    case "approval_requested":
+      return reason === "approval_requested"
+        ? undefined
+        : "its workflows wait for your approval";
     case "comments":
       return c.count === 1
         ? "1 new comment"
@@ -102,6 +116,8 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return c.verdict === "commented"
         ? "reviewed"

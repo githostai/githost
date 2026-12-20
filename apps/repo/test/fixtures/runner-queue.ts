@@ -31,6 +31,9 @@ const runnerVal: RunnerQueue.Val = {
   image: null,
   leftAt: null,
   leftHow: null,
+  conditions: [],
+  machineState: null,
+  machineIdleMinutes: null,
 };
 
 const agent: RunnerQueue.JobAgent = {
@@ -54,12 +57,17 @@ const job: RunnerQueue.Job = {
 
 const RUNNER_QUEUE_FIXTURES = {
   theOwnerRegistersARunner: {
-    name: "the owner registers a runner",
+    name: "auth constructs a computer's queue as it joins",
     method: "POST",
     route: "/",
     path: "/",
     object: { class: "RunnerQueueDomain", name: "rrn2" },
-    caller: { kind: "seal", as: "person" },
+    caller: {
+      kind: "service",
+      iss: "auth",
+      purpose: "runner-joined",
+      for: "person",
+    },
     body: {
       runnerId: "rn2",
       ownerId: ACCOUNTS.person,
@@ -96,6 +104,7 @@ const RUNNER_QUEUE_FIXTURES = {
       folders: [],
       jobs: [],
       openJobs: 0,
+      limitedAt: null,
       jobsPrunedBefore: null,
       askedAt: null,
       online: false,

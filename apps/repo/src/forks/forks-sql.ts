@@ -5,27 +5,49 @@
 import { pastCounting } from "@githost/lib/page-skip";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/forks/0001-forks.sql";
-import migration0002 from "../../migrations/forks/0002-outgoing.sql";
-import migration0003 from "../../migrations/forks/0003-held.sql";
-import migration0004 from "../../migrations/forks/0004-made-by.sql";
+import migration0008 from "../../migrations/forks/0008-tables.sql";
+import migration0009 from "../../migrations/forks/0009-recount.sql";
+import migration0010 from "../../migrations/forks/0010-recounted.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
+import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Forks from "./forks.ts";
 
 const forksMigrations: readonly Migration[] = [
-  { aspect: "forks", version: 1, name: "forks", sql: migration0001 },
-  { aspect: "forks", version: 2, name: "outgoing", sql: migration0002 },
-  { aspect: "forks", version: 3, name: "held", sql: migration0003 },
-  { aspect: "forks", version: 4, name: "made-by", sql: migration0004 },
+  { aspect: "forks", version: 8, name: "tables", sql: migration0008 },
+  { aspect: "forks", version: 9, name: "recount", sql: migration0009 },
+  { aspect: "forks", version: 10, name: "recounted", sql: migration0010 },
   {
     aspect: "fork-pull-heads",
     version: 1,
     name: "fork-pull-heads",
     sql: pullHeads0001,
   },
+  {
+    aspect: "fork-pull-heads",
+    version: 2,
+    name: "roots-log",
+    sql: pullHeads0002,
+  },
 ];
+
+/**
+ * Head `head` tells this repository of its event `seq` (deleted, or restored): false when it told a
+ * later one already, so this one arrived late.
+ */
+function hearHead(sql: SqlStorage, head: number, seq: number): boolean {
+  return (
+    sql
+      .exec(
+        "INSERT INTO fork_heads_told (head_repo_id, seq) VALUES (?1, ?2) " +
+          "ON CONFLICT (head_repo_id) DO UPDATE SET seq = ?2 WHERE seq <= ?2 RETURNING seq",
+        head,
+        seq,
+      )
+      .toArray().length > 0
+  );
+}
 
 /** Base `base` has pulls from branch `ref` here. */
 function trackOutgoing(sql: SqlStorage, ref: string, base: number): void {
@@ -165,7 +187,7 @@ function insertFork(
   fork: Forks.Val,
   madeBy: Repo.AccountId | null,
 ): void {
-  sql.exec(
+  const added = sql.exec(
     "INSERT OR IGNORE INTO forks (repo_id, owner_id, name, visibility, created_at, made_by) VALUES (?, ?, ?, ?, ?, ?)",
     fork.repoId,
     fork.ownerId,
@@ -173,7 +195,63 @@ function insertFork(
     fork.visibility,
     fork.createdAt,
     madeBy,
+  ).rowsWritten;
+  if (added > 0 && fork.visibility === "public") countFork(sql, 1);
+}
+
+/** fork_count moves by `by` (the migration made its row). */
+function countFork(sql: SqlStorage, by: number): void {
+  sql.exec(
+    "UPDATE fork_count SET public = max(public + ?, 0) WHERE one = 1",
+    by,
   );
+}
+
+/**
+ * Fork `repoId` was deleted (`gone`), or restored: its row says so, and a public one moves the count.
+ * Nothing for a repository that isn't a fork of this one, or a telling that changes nothing.
+ */
+function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
+  if (setForkGone(sql, repoId, gone)) countFork(sql, gone ? -1 : 1);
+}
+
+/** Fork `repoId`'s row says whether it's deleted: true when that changed and it's public, so the count moves. */
+function setForkGone(sql: SqlStorage, repoId: number, gone: boolean): boolean {
+  const [row] = sql
+    .exec<{ visibility: string }>(
+      "UPDATE forks SET gone = ?1 WHERE repo_id = ?2 AND gone != ?1 RETURNING visibility",
+      gone ? 1 : 0,
+      repoId,
+    )
+    .toArray();
+  return row?.visibility === "public";
+}
+
+/** The most of a reader's own private forks counted: past it, the count says that many. */
+const OWN_COUNTED = 100;
+
+/**
+ * The reader's own private direct forks not deleted (by owner or maker), as the list shows them beside
+ * the public ones: at most OWN_COUNTED rows, by index.
+ */
+function selectOwnForkCount(sql: SqlStorage, viewer: number): number {
+  const [row] = sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM forks WHERE gone = 0 AND visibility != 'public' " +
+        "AND (owner_id = ?1 OR made_by = ?1) LIMIT ?2)",
+      viewer,
+      OWN_COUNTED,
+    )
+    .toArray();
+  return row?.n ?? 0;
+}
+
+/** GitHub's forks_count: this repository's public direct forks not deleted. One row. */
+function selectForkCount(sql: SqlStorage): number {
+  const [row] = sql
+    .exec<{ public: number }>("SELECT public FROM fork_count WHERE one = 1")
+    .toArray();
+  return row?.public ?? 0;
 }
 
 const hasFork = (sql: SqlStorage, repoId: number): boolean =>
@@ -356,10 +434,11 @@ function setMissing(
   missing: Pulls.HeadMissing,
 ): void {
   sql.exec(
-    "UPDATE fork_pull_heads SET missing_oid = ?, missing = ? WHERE number = ?",
+    "INSERT INTO fork_pull_heads (number, missing_oid, missing) VALUES (?1, ?2, ?3) " +
+      "ON CONFLICT (number) DO UPDATE SET missing_oid = ?2, missing = ?3",
+    number,
     oid,
     missing,
-    number,
   );
 }
 
@@ -385,6 +464,7 @@ function dropPullHead(sql: SqlStorage, number: number): void {
 
 export type { ForksCursor as Cursor };
 export {
+  hearHead,
   dropHeld,
   dropPullHead,
   outsideBytes,
@@ -406,6 +486,9 @@ export {
   hold,
   insertFork,
   isHeld,
+  markForkGone,
+  selectForkCount,
+  selectOwnForkCount,
   letGo,
   parseCursor,
   selectForks,

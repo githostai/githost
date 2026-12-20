@@ -35,7 +35,7 @@ interface RecipientsInput {
    * is told all the same (docs/api/accounts.md), since githost did it, not that account.
    */
   readonly handedBack?: boolean;
-  /** Whom an event tells by name, and why (a decision's holder and delegators). */
+  /** Whom an event tells by name, and why. */
   readonly told: readonly {
     readonly accountId: number;
     readonly reason: Inbox.Reason;
@@ -60,6 +60,8 @@ const AUTHOR_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
   "pulls.merged": "state_change",
   "pulls.ready_for_review": "state_change",
   "pulls.converted_to_draft": "state_change",
+  // What it changes, and where it lands, is another thing now, and its approvals went.
+  "pulls.base_changed": "state_change",
   "pulls.synchronized": "author",
   "issues.edited": "author",
   "pulls.edited": "author",
@@ -85,22 +87,19 @@ const NAMED_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
 };
 
 /**
- * Event types that tell exactly whom they name (`told`), and nobody else: a decision's events
- * tell its holder, its asker and its delegators, never the item's author for being the author.
+ * Event types that tell exactly whom they name (`told`), and nobody else, never the item's author
+ * for being the author.
  */
 const TELLS_BY_NAME: ReadonlySet<Events.Type> = new Set<Events.Type>([
-  "decisions.asked",
-  "decisions.delegated",
-  "decisions.taken_back",
-  "decisions.decided",
-  "decisions.reopened",
-  "decisions.withdrawn",
   "record.file_changed",
   // Its agent's, when stopping it turned this off; anyone else's doing tells nobody.
   "merge.auto_merge_disabled",
   "merge_queue.removed",
   // A run that failed or timed out tells whoever triggered it (ci_activity).
   "runs.completed",
+  // One held for approval tells who may give it, and tells them again once it's given.
+  "runs.requested",
+  "runs.approved",
 ]);
 
 /** Of those, the types that are nobody's news when they tell nobody: not even their actor's look. */
@@ -108,6 +107,8 @@ const ONLY_WHEN_TOLD: ReadonlySet<Events.Type> = new Set<Events.Type>([
   "merge.auto_merge_disabled",
   "merge_queue.removed",
   "runs.completed",
+  "runs.requested",
+  "runs.approved",
 ]);
 
 /** Does an event of this type, which names `told`, notify anyone? */
@@ -127,6 +128,19 @@ function heardByParticipants(type: Events.Type): boolean {
     reason === "comment" ||
     reason === "state_change" ||
     type === "issues.cross_referenced"
+  );
+}
+
+/**
+ * What a repository's watchers hear, as GitHub's do: each issue and pull request opened, what's said on
+ * them, their changes of state, and each release published. Not a reference from another issue, which GitHub tells no one.
+ */
+function heardByWatchers(type: Events.Type): boolean {
+  return (
+    type === "issues.opened" ||
+    type === "pulls.opened" ||
+    type === "releases.published" ||
+    (heardByParticipants(type) && type !== "issues.cross_referenced")
   );
 }
 
@@ -190,4 +204,9 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
 }
 
 export type { RecipientsInput as Input };
-export { heardByParticipants, notifies, recipientsOf as recipients };
+export {
+  heardByParticipants,
+  heardByWatchers,
+  notifies,
+  recipientsOf as recipients,
+};

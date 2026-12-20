@@ -1,0 +1,36 @@
+---
+/**
+ * Where an agent runs, as a form's radios (lib/where.ts): each computer of its owner's, githost, and
+ * the one and then the other. Posts `where`. The start form and the Sessions tab's own form share it.
+ *
+ * @example <WhereFields choices={whereChoices(…)} chosen="githost" />
+ */
+import type { WhereChoice } from "../../lib/where";
+
+interface Props {
+  choices: readonly WhereChoice[];
+  chosen: string | null;
+  /** The heading right above says it: the group's name is for a screen reader alone. */
+  headed?: boolean;
+}
+const { choices, chosen, headed = false } = Astro.props;
+---
+<fieldset class="wf">
+  <legend class:list={{ "sr-only": headed }}>Where it runs</legend>
+  {choices.map((c) => (
+    <label class="wf-choice">
+      <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} required />
+      <span><strong>{c.label}</strong><span class="wf-detail">{c.detail}</span></span>
+    </label>
+  ))}
+</fieldset>
+
+<style>
+  .wf { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
+  .wf > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: 600; }
+  .wf-choice { display: flex; gap: var(--space-parts); align-items: flex-start; padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); cursor: pointer; }
+  .wf-choice:has(input:checked) { border-color: var(--border-current); }
+  .wf-choice > input { margin-top: 0.2em; } /* spacing: scales with its text */
+  .wf-choice > span { display: grid; gap: var(--space-pair); min-width: 0; }
+  .wf-detail { color: var(--fg-muted); font-size: var(--text-sm); font-weight: 400; }
+</style>

@@ -9,7 +9,7 @@
 #
 # The container is the agent's and nobody else's, so it's the boundary: inside, the agent may do as it
 # likes, `sudo apt-get install` included. Nothing of lasting value is in here. The runner's
-# credential and the person's Claude key are added outside, by whatever answers GITHOST_GATEWAY.
+# credential and its owner's Claude credential are added outside, by whatever answers GITHOST_GATEWAY.
 # What's under the agent's home is kept when the container sleeps; the rest is this image again.
 FROM rust:1.98-slim-trixie AS rust
 
@@ -28,13 +28,15 @@ COPY crates/githostd crates/githostd
 COPY crates/wire crates/wire
 COPY crates/commit crates/commit
 COPY crates/source-hash.rs crates/source-hash.rs
+COPY vendor/russh vendor/russh
+COPY plugins/githost plugins/githost
 RUN for c in crates/*/; do [ -d "$c/src" ] || { mkdir "$c/src" && : > "$c/src/lib.rs" && echo 'fn main() {}' > "$c/src/main.rs"; }; done
 RUN cargo build --release --locked -p githostd
 
 FROM node:24-trixie-slim AS agent
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bash bubblewrap build-essential ca-certificates curl git jq less openssh-client pkg-config \
+      bash bubblewrap build-essential ca-certificates curl git jq less openssh-client openssh-server pkg-config \
       procps python3 python3-pip python3-pytest python3-venv ripgrep socat sudo tini unzip xz-utils \
  && rm -rf /var/lib/apt/lists/*
 # GitHub's CLI, from GitHub's own repository (Debian's lags): the first thing people and agents reach
@@ -68,6 +70,17 @@ RUN npm install -g @anthropic-ai/claude-code@2.1.348 && npm cache clean --force 
 # The agent is an ordinary user, as on a person's machine, who may become root.
 RUN userdel -r node && useradd -m -u 1000 -s /bin/bash agent \
  && echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && chmod 0440 /etc/sudoers.d/agent
+# `gh codespace ssh` and `cp` land in an sshd githostd starts as the agent (tunnel_sshd.rs). sshd
+# refuses a locked account (useradd's `!`), so the agent's is `*`: unlocked, and still no password
+# anyone could log in with; githostd's sshd takes keys only. The image's own host keys go: nothing
+# uses them, and every container would share them.
+RUN usermod -p '*' agent && rm -f /etc/ssh/ssh_host_*
+# A gh ssh session's environment (the door shell's, codespace secrets included) is a file githostd
+# keeps in memory and names in GITHOST_SSH_ENV. A login shell reads it from profile.d; `ssh host cmd`
+# runs bash with a socket for stdin, which reads /etc/bash.bashrc and nothing else (not BASH_ENV), so
+# the same line goes at that file's top, before its "not interactive" return.
+COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
+RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
 # Rust as the official image lays it out (rustup's minimal profile at RUSTUP_HOME and CARGO_HOME), with what a Rust workspace's checks use: clippy, rustfmt, and the
 # wasm32 target Workers' Rust compiles to. The agent owns both, so rustup and cargo install need no sudo.
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
@@ -84,7 +97,7 @@ RUN printf '%s\n' 'export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/ca
 # pnpm, pinned as githost's package.json pins it, so a checkout installs without fetching a package
 # manager first.
 RUN npm install -g pnpm@12.29.0 && npm cache clean --force && pnpm --version
-COPY --from=build /src/target/release/githostd /usr/local/bin/githostd
+COPY --from=build /src/target/release/githost-runner /usr/local/bin/githost-runner
 COPY plugins/githost /opt/githost/plugin
 # Trusts the certificate of githost's key door when the container has one (trust-intercept.sh).
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
@@ -93,14 +106,16 @@ ENV HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash LANG=C.UTF-8 GITHO
 WORKDIR /home/agent
 # pnpm's store under ~/.cache, which githostd doesn't save: node_modules isn't saved either, so a wake
 # installs again whatever it does, and a store kept (most of a gigabyte for githost) would be put back
-# from R2 at every wake to save a download about as long (program projects/runner/notebooks/box.md).
+# from R2 at every wake to save a download about as long (the wiki's
+# What-we-learned-about-Cloudflare-Containers).
 RUN pnpm config set --global store-dir /home/agent/.cache/pnpm/store # paths-ok: the image's own user
 # tini: githostd isn't written to be process 1, which must reap every orphan the agent leaves.
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githostd", "container"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 
 # The `web` image: this one and WebKit, Safari's engine, which Playwright's server gives as it gives
 # Chrome. Its libraries are ~770 MB and cost every cold start tens of seconds, so only an agent started
-# with image "web" has them (lib's agent-image.ts; program projects/runner/notebooks/kit.md).
+# with image "web" has them (lib's agent-image.ts; the wiki's
+# What-we-learned-about-Cloudflare-Containers).
 FROM agent AS web
 USER root
 RUN cd /opt/githost/browsers && node node_modules/playwright-core/cli.js install --with-deps webkit \

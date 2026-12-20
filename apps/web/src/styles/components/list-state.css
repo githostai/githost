@@ -1,0 +1,55 @@
+/* ---- ListState (a list's state: Open / Closed / All, in the list's head). A choice within the
+   list, so not a tab: no underline. The chosen state sits on a quiet neutral pill in ink, weight
+   500; the others are muted words. Counts stay on each. Wraps rather than scrolls: a list has few
+   states, and none is ever hidden off an edge. */
+.lstate ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-pair);
+}
+.lstate a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-inline);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-inline);
+  padding-block: max(0px, calc((var(--control-sm) - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
+  border-radius: var(--radius-control);
+  color: var(--fg-muted);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.lstate a > .octicon {
+  align-self: baseline;
+  position: relative;
+  top: calc((16px - 1cap) / 2);
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
+  flex-shrink: 0;
+  color: inherit;
+} /* an icon among words: on their baseline, its middle on their cap height's */
+.lstate a:hover {
+  color: var(--fg-default);
+  text-decoration: none;
+}
+.lstate a[aria-current="page"] {
+  background: var(--bg-neutral);
+  color: var(--fg-default);
+  font-weight: var(--fw-medium);
+}
+.lstate a:focus-visible {
+  outline-offset: 0;
+}
+/* The chosen state's weight doesn't move the row: each label reserves its medium width. */
+.lstate-label {
+  display: inline-grid;
+}
+.lstate-label::after {
+  content: attr(data-text);
+  font-weight: var(--fw-medium);
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+}

@@ -39,6 +39,8 @@ interface ReleaseVal extends ReleaseDef, Repo.Versioned {
   readonly createdAt: Repo.Millis;
   /** Null for a draft. */
   readonly publishedAt: Repo.Millis | null;
+  /** Its writer asked that it never be the latest (make_latest "false"). */
+  readonly neverLatest: boolean;
 }
 
 interface AssetRef extends Repo.Ref {
@@ -92,6 +94,19 @@ interface ReleasePatch {
   readonly draft?: boolean | undefined;
   readonly prerelease?: boolean | undefined;
   readonly makeLatest?: MakeLatest | undefined;
+  /**
+   * What a field held when its editor opened it. The edit is refused (409) when it holds something
+   * else now, unless that's what the edit asks for; absent, it's written over whatever is there.
+   */
+  readonly tagWas?: string | undefined;
+  readonly targetWas?: string | undefined;
+  readonly nameWas?: string | null | undefined;
+  readonly bodyWas?: string | null | undefined;
+  /**
+   * Its assets to delete with the edit, at most LISTED_ASSETS (all its value lists). One that's gone
+   * already, or another release's, is passed over.
+   */
+  readonly removeAssets?: readonly number[] | undefined;
 }
 
 /** `GET /releases?before=&limit=`: newest first, by id. */
@@ -150,9 +165,13 @@ interface AssetPart {
   readonly etag: string;
 }
 
-/** `POST /releases/assets/:assetId/parts/complete`: the upload's parts, each once. */
+/**
+ * `POST /releases/assets/:assetId/parts/complete`: the upload's parts, each once. `as` is the name
+ * it takes as it completes, in place of the file that has it: that one stays until then.
+ */
 interface AssetParts {
   readonly parts: readonly AssetPart[];
+  readonly as?: string | undefined;
 }
 
 /** What `POST /releases/assets/:assetId/download` answers (RepoService only): where the bytes are. */

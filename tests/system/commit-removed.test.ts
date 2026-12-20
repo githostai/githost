@@ -3,7 +3,7 @@
 // holds is shown as in the way; once the branch is rewritten, what confirming lets go of (kept tips,
 // a closed pull) is named; confirmed, it ends gone, and then nothing serves it to anyone by its id:
 // git, the API, the web. Everything is read once before, signed out and in, so a cache that kept it
-// would show (rev-authority's proof for open holes 16 and 28).
+// would show.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -21,6 +21,7 @@ import {
   signInByLink,
 } from "../signin/claim.ts";
 import { countSubrequests } from "./subrequests.ts";
+import { holdSuiteRows } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -455,6 +456,13 @@ void describe("a commit removed for good", () => {
     strictEqual(reopen.status, 422, await reopen.text());
   });
 
+  void it("kept every Durable Object use within its rows ceiling", async () => {
+    const over = await holdSuiteRows(base);
+    ok(
+      over.length === 0,
+      `rows over their ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's rows):\n${over.join("\n")}`,
+    );
+  });
   void it("kept every invocation within its bound", async () => {
     const count = await countSubrequests(base);
     ok(count.invocations.some((i) => i.start >= ready));

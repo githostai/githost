@@ -107,6 +107,68 @@ function refMatches(pattern: string, ref: string): boolean {
   return can[ref.length] === 1;
 }
 
+const bytes = new TextEncoder();
+
+/** The globs' bytes times the paths', at most, that mayCover tries: past it every hook may. */
+const COVER_STEPS = 2_000_000;
+
+/**
+ * Whether one of `globs` may cover one of `paths`: the engine's own match (owners.rs glob: `*` and
+ * `?` within a segment, `**` across, bytes), never backtracking. Null globs cover every path; more
+ * than COVER_STEPS of work is a yes, since a yes is looked at again and a no is final.
+ */
+function mayCover(
+  globs: readonly string[] | null,
+  paths: readonly string[],
+): boolean {
+  if (globs === null || globs.length === 0) return true;
+  const ps = globs.map((g) => bytes.encode(g.replace(/^\/+/, "")));
+  const ss = paths.map((p) => bytes.encode(p));
+  const total = (xs: readonly Uint8Array[]): number =>
+    xs.reduce((n, x) => n + x.length + 1, 0);
+  if (total(ps) * total(ss) > COVER_STEPS) return true;
+  return ps.some((p) => ss.some((s) => covers(p, s)));
+}
+
+const SLASH = 47;
+const STAR = 42;
+const ANY = 63;
+
+function covers(p: Uint8Array, s: Uint8Array): boolean {
+  // can[j]: the glob so far matches s's first j bytes.
+  let can = new Uint8Array(s.length + 1);
+  can[0] = 1;
+  for (let i = 0; i < p.length; i++) {
+    const next = new Uint8Array(s.length + 1);
+    if (p[i] === STAR) {
+      const across = p[i + 1] === STAR;
+      const dirs = across && p[i + 2] === SLASH;
+      i += dirs ? 2 : across ? 1 : 0;
+      /** The glob so far matched somewhere before here. */
+      let before = 0;
+      for (let j = 0; j <= s.length; j++) {
+        const slash = j > 0 && s[j - 1] === SLASH;
+        next[j] =
+          can[j] === 1 ||
+          (dirs
+            ? slash && before === 1
+            : j > 0 && next[j - 1] === 1 && (across || !slash))
+            ? 1
+            : 0;
+        if (can[j] === 1) before = 1;
+      }
+    } else
+      for (let j = 1; j <= s.length; j++)
+        next[j] =
+          can[j - 1] === 1 &&
+          (p[i] === ANY ? s[j - 1] !== SLASH : s[j - 1] === p[i])
+            ? 1
+            : 0;
+    can = next;
+  }
+  return can[s.length] === 1;
+}
+
 /** The hooks of `reg` that hear `event`, by index: a push's, those whose `ref` covers the one it moved. */
 function hearers(
   reg: Registration,
@@ -213,6 +275,7 @@ async function register(
     (w) => `.githost/config: ${w}`,
   );
   let hooks: Registration["hooks"] = [];
+  let permissions: Registration["permissions"] = null;
   let code: string | null = null;
   let bundle: string | null = null;
   let loaded = false;
@@ -223,6 +286,7 @@ async function register(
   ) {
     // register.ts unchanged (a config edit): its hooks stand, no leaf call; the stored code is kept.
     hooks = current.hooks;
+    permissions = current.permissions;
     bundle = current.bundle;
   } else if (g.register !== undefined) {
     if (g.register.source === undefined)
@@ -242,9 +306,15 @@ async function register(
     // Checked, never trusted: register.ts shares the runtime's isolate.
     const checked = checkRegistered(got.result);
     if ("error" in checked) return `register.ts: ${checked.error}`;
-    hooks = checked.map((h) => ({ module: MODULE, ...h }));
+    hooks = checked.hooks.map((h) => ({ module: MODULE, ...h }));
+    permissions = checked.permissions;
   }
-  const registration: Registration = { tree: g.tree, bundle, hooks };
+  const registration: Registration = {
+    tree: g.tree,
+    bundle,
+    hooks,
+    permissions,
+  };
   const m = matchers(registration);
   if (
     m.length > MAX_MATCHERS ||
@@ -544,6 +614,7 @@ export {
   judged,
   matchers,
   hearers,
+  mayCover,
   refMatches,
   register,
   specOf,

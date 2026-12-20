@@ -4,7 +4,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AccountOps from "../account/account-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
 import * as Budget from "./budget.ts";
-import type * as Ledger from "./ledger.ts";
+import * as Ledger from "./ledger.ts";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -54,9 +54,11 @@ function parseFund(body: unknown): Budget.FundBody & Budget.AllotBody {
 /** PUT /budget's body. */
 function parseSet(body: unknown): Budget.SetBody {
   const { budget, was } = record(body);
-  if (!isMicros(budget) || budget > Budget.MAX_AMOUNT)
+  if (budget !== null && (!isMicros(budget) || budget > Budget.MAX_AMOUNT))
     throw invalid(
-      "budget: whole micro-dollars, at most " + Budget.usd(Budget.MAX_AMOUNT),
+      "budget: whole micro-dollars, at most " +
+        Budget.usd(Budget.MAX_AMOUNT) +
+        ", or null for none",
     );
   if (was !== null && !isMicros(was))
     throw invalid(
@@ -77,7 +79,7 @@ function parseChildId(text: string): number {
   return id;
 }
 
-/** The longest name an entry carries: a goal's, a repository's full name and an issue file's path. */
+/** The longest name an entry carries: a goal's, in words or a repository's full name and an issue's number. */
 const MAX_NAME = 1024;
 
 /** One ledger entry. */
@@ -138,6 +140,26 @@ const parseChain = (value: unknown): readonly number[] => {
   return ids;
 };
 
+/** The longest model or effort name a call may give: Claude's own are far shorter. */
+const MAX_ASKED = 200;
+
+const askedName = (value: unknown, name: string): string | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || value === "" || value.length > MAX_ASKED)
+    throw invalid(name + ": a name, or null");
+  return value;
+};
+
+/** POST /budget/ask's body: none (a container's start, a token count) asks for nothing. */
+function parseAsk(body: unknown): Budget.AskBody {
+  if (body === null) return { model: null, effort: null };
+  const b = record(body);
+  return {
+    model: askedName(b["model"], "model"),
+    effort: askedName(b["effort"], "effort"),
+  };
+}
+
 /** POST /budget/below/ask's body. */
 function parseBelow(body: unknown): Budget.BelowBody {
   const b = record(body);
@@ -147,13 +169,51 @@ function parseBelow(body: unknown): Budget.BelowBody {
   };
 }
 
+/** One running total. */
+function parseRun(value: unknown): Ledger.Run {
+  const r = record(value);
+  const { budgetId, letGo, lastAt } = r;
+  const { id, at, session, goal, rule, model, uncached, cached, output } =
+    parseEntry({
+      ...r,
+      kind: "spend",
+      agentId: budgetId,
+      otherId: null,
+      byId: null,
+    });
+  const { microUsd } = r;
+  if (!isMicros(microUsd) || !isMicros(lastAt) || model === null)
+    throw invalid("run: what it came to, when the last was, and the model");
+  if (typeof letGo !== "boolean") throw invalid("run.letGo: true or false");
+  return {
+    id,
+    budgetId: agentId(budgetId, "run.budgetId"),
+    letGo,
+    at,
+    lastAt,
+    session,
+    goal,
+    rule,
+    model,
+    microUsd,
+    uncached,
+    cached,
+    output,
+  };
+}
+
 /** POST /budget/below/spend's body: the agent's own spends. */
 function parseBelowSpend(body: unknown): Budget.BelowSpendBody {
   const b = record(body);
   const below = parseBelow(body);
-  const { letGo, entries } = b;
+  const { letGo, entries, runs } = b;
   if (typeof letGo !== "boolean")
     throw invalid("letGo: whether it let them go");
+  if (runs !== undefined) {
+    if (!Array.isArray(runs) || runs.length > Ledger.MAX_RUNS)
+      throw invalid("runs: a list, at most " + String(Ledger.MAX_RUNS));
+    return { ...below, letGo, runs: runs.map(parseRun) };
+  }
   if (!Array.isArray(entries)) throw invalid("entries: a list");
   const parsed = entries.map(parseEntry);
   if (
@@ -207,6 +267,7 @@ function parseAbove(body: unknown): Budget.AboveBody {
 
 export {
   parseAbove,
+  parseAsk,
   parseBelow,
   parseBelowSpend,
   parseChildId,

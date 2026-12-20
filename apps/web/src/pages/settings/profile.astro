@@ -11,7 +11,8 @@ import Time from "../../components/Time.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { isWhole, ownerLogin, saveProfile, viewerAccount } from "../../lib/account/read";
 import { orgPath, profilePath, settingsPath } from "../../lib/format";
-import { flash, unsent } from "../../lib/page";
+import { unsent } from "../../lib/form-fields";
+import { flash } from "../../lib/page";
 
 const { services } = Astro.locals;
 const here = settingsPath("profile");
@@ -84,15 +85,15 @@ const note = flash(Astro.url);
 <style>
   .pr-id {
     display: flex;
-    gap: var(--space-4);
+    gap: var(--gap-rows);
     align-items: center;
-    padding: var(--card-pad);
+    padding: var(--pad-inline);
   }
   .pr-who {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   .pr-who p {
     margin: 0;
@@ -103,12 +104,12 @@ const note = flash(Astro.url);
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
 
   @media (max-width: 33.99rem) {
     .pr-id {
-      padding: var(--space-4);
+      padding: var(--gap-rows);
     }
     .set-foot {
       flex-wrap: wrap;

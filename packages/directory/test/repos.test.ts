@@ -7,6 +7,7 @@ import {
   deletedRepos,
   deletedReposQuery,
   ownerRepos,
+  isWikiNamed,
   repoByName,
   tenantsOf,
 } from "../src/read.ts";
@@ -38,7 +39,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "directory");
 async function fresh(): Promise<{ d1: SqliteD1; w: Writer; octo: number }> {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  const w = { reads: reads(d1), expected: DIRECTORY_MIGRATIONS.length };
+  const w = { reads: reads(d1), expected: DIRECTORY_MIGRATIONS };
   const { id } = await createAccount(w, { login: "octo", type: "User" });
   return { d1, w, octo: id };
 }
@@ -429,6 +430,21 @@ void describe("wikis (program#395)", () => {
     await assert.rejects(claimWiki(w, parent), Conflict);
     // A wiki has no wiki, and a repository not ready has none yet.
     assert.equal(await claimWiki(w, wiki.id), undefined);
+  });
+
+  void it("tells a wiki's name from an ordinary repository's that ends the same, by an old name too", async () => {
+    const { w, octo } = await fresh();
+    const parent = await ready(w, octo, "notes");
+    const wiki = await claimWiki(w, parent);
+    assert.ok(wiki !== undefined);
+    await settleRepo(w, wiki.id);
+    await ready(w, octo, "older.wiki");
+    assert.equal(await isWikiNamed(w.reads, "Octo", "Notes.wiki"), true);
+    assert.equal(await isWikiNamed(w.reads, "octo", "notes"), false);
+    assert.equal(await isWikiNamed(w.reads, "octo", "older.wiki"), false);
+    assert.equal(await isWikiNamed(w.reads, "octo", "none.wiki"), false);
+    assert.equal(await renameRepo(w, parent, "journal"), true);
+    assert.equal(await isWikiNamed(w.reads, "octo", "notes.wiki"), true);
   });
 
   void it("renames and moves the wiki with its parent, in the same batch", async () => {

@@ -1,5 +1,5 @@
 // The Repo Domain's composing aspect: the repository entity, and the shapes every aspect's routes
-// share (principals, pages, errors). Program design: projects/platform/notebooks/design/repo.md.
+// share (principals, pages, errors). See ARCHITECTURE.md, "Who owns which data".
 //
 // Principals are account ids, never logins. A login is display only, kept in one place
 // (directory.accounts), so a rename never rewrites a repository's rows. A front that shows
@@ -46,6 +46,13 @@ interface RepoActor {
   readonly accountId: AccountId;
   /** An agent's owner (Bot kind), or null for a person or an organization. */
   readonly ownerId: AccountId | null;
+  /**
+   * The program a person did it through, their personal token's name then: "mona via agent-programs"
+   * (githost#112, lib's viaOf). Absent for what they did themselves, and for an agent's.
+   */
+  readonly via?: string | undefined;
+  /** The app id GitHub's performed_via_github_app gives that program (lib's viaAppOf); with `via`. */
+  readonly viaApp?: number | undefined;
 }
 
 /**
@@ -131,6 +138,11 @@ interface RepoSettings {
    * again whenever the visibility changes, so that never publishes words by itself.
    */
   readonly publicStatuses: boolean;
+  /**
+   * GitHub's `security_and_analysis.secret_scanning_push_protection`: whether a githost token found in a push
+   * refuses it. Off, it's let through and still revoked (secret scanning is always on).
+   */
+  readonly secretScanningPushProtection: boolean;
 }
 
 /** What the caller may do here, computed by can() for the caller of the route. */
@@ -148,10 +160,27 @@ interface RepoView {
   /** Open pull requests (the header's count): one aggregate over the issues table. */
   readonly openPulls: number;
   /**
+   * Open issues, pull requests left out (the Issues tab's count): one row, kept by triggers.
+   * Always answered by GET /; optional for the views other callers build (tests' fakes).
+   */
+  readonly openIssues?: number;
+  /**
+   * Its public direct forks not deleted (GitHub's forks_count): one row, kept as forks come and go.
+   * Always answered by GET /; optional for the views other callers build (tests' fakes): read as 0.
+   */
+  readonly forksCount?: number;
+  /**
+   * How many watch it (GitHub's subscribers_count): one row, kept by triggers. Always answered by
+   * GET /; optional for the views other callers build (tests' fakes): read as 0.
+   */
+  readonly subscribersCount?: number;
+  /**
    * The caller holds a role here (owner, grant, team, membership), not only the visibility's read:
    * who holds roles is shown to those inside.
    */
   readonly inside: boolean;
+  /** Set when the caller watches it (the subscriptions aspect): they're told what's said here. */
+  readonly subscribed?: true;
   /**
    * Set when the caller's token or grant doesn't include this public repository: it's read as a
    * visitor's, and nothing may be done here as the caller.
@@ -159,8 +188,6 @@ interface RepoView {
   readonly visitor?: true;
   /** The default branch has `.githost/config` as the record's last pass read it (the Record tab). */
   readonly record: boolean;
-  /** A new issue here is a file, for a caller who may commit (RecordOps.keepsIssueFiles). */
-  readonly issueFiles: boolean;
   /**
    * The payer's limits, counters and warnings, for an administrator; null for anyone else, or
    * when the payer's Tenant didn't answer (the view doesn't fail for it).
@@ -229,6 +256,8 @@ interface RepoRefUpdate {
   readonly kept: boolean;
   /** Whether it replaced its old tip (a deletion or a forced update), kept still or not. */
   readonly replaced: boolean;
+  /** The newest pull request whose head is or was `new`; absent for none (GET /log newest first). */
+  readonly pull?: number;
 }
 
 /**
@@ -316,9 +345,11 @@ interface RepoPorts {
   readonly starts?: RepoStartsPort;
 }
 
-/** A hook's start, for auth to check at the agent (githost-mod-start). */
+/** A hook's start, or an assignment's, for auth to check at the agent (githost-mod-start). */
 interface RepoStartsPort {
-  send(message: Inbound.ModStartMessage): Promise<void>;
+  send(
+    message: Inbound.ModStartMessage | Inbound.AssignStartMessage,
+  ): Promise<void>;
 }
 
 /** For ops inside the Domain: the context, and who is asking (undefined: anonymous, or queued work). */

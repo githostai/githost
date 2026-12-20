@@ -56,6 +56,18 @@ function deliverIn(
   const sql = context.sql;
   // A retired agent keeps nothing: what was addressed to it has gone on (heir-ops.ts).
   if (context.entity.retiredAt !== null) return;
+  // Muted or not: what's held still follows the text. It isn't remembered as seen: one that comes again
+  // changes nothing (its version says), most who get one hold nothing, and an heir's own copy mustn't
+  // stop the one that follows a line passed on to it.
+  if (delivery.rewrite === true) {
+    SlotsOps.rewrite(context, delivery, t);
+    return;
+  }
+  // The same holds of one that tells nobody anything.
+  if (delivery.quiet === true) {
+    SlotsOps.quiet(context, delivery, t);
+    return;
+  }
   // One push can match several of one principal's watches: each is its own delivery of the event.
   const d =
     delivery.watch === null
@@ -203,6 +215,17 @@ function message(
       .join("");
   // The message and its timeline copies are one write: what's delivered is also kept.
   const at = context.ports.now();
+  const actor: Inbox.Delivery["actor"] = {
+    accountId: sender.id,
+    kind: sender.kind === "agent" ? "Bot" : "User",
+    ownerId: sender.owner,
+    // Who answers for the sender may ask whether it was read (SlotsOps.messageState).
+    ...(sender.kind === "agent" ? { above: [...sender.chain] } : {}),
+    // A person's message through a program says so (githost#112).
+    ...(sender.kind !== "agent" && sender.via !== undefined
+      ? { via: sender.via }
+      : {}),
+  };
   context.storage.transactionSync(() => {
     deliverIn(
       context,
@@ -221,13 +244,7 @@ function message(
         },
         reason: "message",
         involved: null,
-        actor: {
-          accountId: sender.id,
-          kind: sender.kind === "agent" ? "Bot" : "User",
-          ownerId: sender.owner,
-          // Who answers for the sender may ask whether it was read (SlotsOps.messageState).
-          ...(sender.kind === "agent" ? { above: [...sender.chain] } : {}),
-        },
+        actor,
         retiredMentionId: meantFor,
         watch: null,
         state: { v: 1, now: { message: m.text }, was: { message: "" } },
@@ -244,6 +261,9 @@ function message(
         id: sender.id,
         kind: sender.kind,
         home: sender.owner ?? sender.id,
+        ...(sender.kind !== "agent" && sender.via !== undefined
+          ? { via: sender.via }
+          : {}),
       },
       to: { id: context.entity.accountId, home: how.home },
       text: m.text,
@@ -251,7 +271,10 @@ function message(
       steering: steers(context, sender),
     });
   });
-  return { messageId: id };
+  return {
+    messageId: id,
+    ...(SlotsOps.mayWait(context, sender, how.home) ? { uncertain: true } : {}),
+  };
 }
 
 /**
@@ -286,13 +309,10 @@ function subjectKeysOf(body: Readonly<Record<string, unknown>>): string[] {
       !isObject(s) ||
       !isInt(s.repoId) ||
       !isSubjectType(s.type) ||
-      !isIntOrNull(s.number) ||
-      (s.path !== null && !isStr(s.path))
+      !isInt(s.number)
     )
-      return contract("each subject is {repoId, type, number, path}");
-    const id = s.number !== null ? String(s.number) : s.path;
-    if (id === null) return contract("a subject names its number or its path");
-    return String(s.repoId) + "|" + s.type + "|" + id;
+      return contract("each subject is {repoId, type, number}");
+    return String(s.repoId) + "|" + s.type + "|" + String(s.number);
   });
 }
 
@@ -303,7 +323,7 @@ function readKeys(
   now: number,
 ): void {
   context.storage.transactionSync(() => {
-    SlotsOps.readSubjects(context, keys);
+    SlotsOps.readSubjects(context, keys, now);
     ThreadsSql.readKeys(context.sql, keys, now);
   });
 }

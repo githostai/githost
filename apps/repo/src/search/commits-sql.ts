@@ -1,4 +1,4 @@
-// Commit search's tables (migrations/search/0002-commits.sql): the commits indexed, their messages'
+// Commit search's tables (migrations/search): the commits indexed, their messages'
 // FTS5 index, and the walk that fills them (commits-ops.ts).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
@@ -92,6 +92,12 @@ function insertCommits(
       .toArray();
     if (r.length > 0) added.push(c);
   }
+  // Full-text search holds the new messages' terms in memory and writes its segments when the
+  // transaction commits, outside any statement, where no cursor counts the rows. A merge flushes them
+  // first, inside this statement, so what the step writes is counted (and billed) as it's done;
+  // a merge of one page does next to nothing more.
+  if (added.length > 0)
+    sql.exec("INSERT INTO commits_fts (commits_fts, rank) VALUES ('merge', 1)");
   return added;
 }
 
@@ -267,4 +273,11 @@ function searchCommits(
 }
 
 export type { CommitQuery, Range, Walk };
-export { insertCommits, searchCommits, selectIndexed, selectWalk, setWalk };
+export {
+  MAX_MESSAGE,
+  insertCommits,
+  searchCommits,
+  selectIndexed,
+  selectWalk,
+  setWalk,
+};

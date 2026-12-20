@@ -3,7 +3,6 @@
 // watchOut, and push/copy.ts for a thread's `summary`). The values are the Inbox's (apps/repo's
 // inbox/inbox.ts), read structurally; they carry ids, and a front hands the shapes the names its
 // one bulk directory read found. A name it didn't find is left out, never invented.
-import { issueSlug } from "@githost/lib/record-page";
 import { iso } from "./time.ts";
 import type { Account } from "./users.ts";
 
@@ -31,8 +30,10 @@ export type ChangeFacts =
       readonly repoId?: number | undefined;
     }
   | { readonly kind: "referenced"; readonly from: "private" }
+  | { readonly kind: "referenced"; readonly from: "unchecked" }
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
+  | { readonly kind: "approval_requested" }
   | { readonly kind: "comments"; readonly count: number }
   | { readonly kind: "mentioned" }
   | WroteFacts
@@ -47,6 +48,8 @@ export type ChangeFacts =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
@@ -124,11 +127,13 @@ export interface WatchMatchFacts {
 /** The parts of an Inbox thread its shape reads (Inbox.Thread's fields). */
 export interface ThreadFacts {
   readonly threadId: number;
+  /** Its repository couldn't be checked just now, so it says nothing of it (Inbox.Thread's `hidden`). */
+  readonly hidden?: "unchecked" | undefined;
   readonly subject: {
     readonly type: string;
     readonly title: string;
     readonly url: string;
-    /** An issue's, a pull request's or a numbered issue file's. */
+    /** An issue's or a pull request's. */
     readonly number?: number | undefined;
   };
   readonly reason: string;
@@ -139,6 +144,8 @@ export interface ThreadFacts {
     readonly accountId: number;
     readonly kind: "User" | "Bot";
     readonly ownerId: number | null;
+    /** The program a person did it through, their token's name then (githost#112). */
+    readonly via?: string | undefined;
   } | null;
   readonly retiredMentionId: number | null;
   readonly watch: WatchMatchFacts | null;
@@ -173,6 +180,8 @@ export interface ThreadActor {
   readonly owner?: string | undefined;
   /** Ours, present only as true: an agent since retired. A person's Notifications leaves it out. */
   readonly retired?: true | undefined;
+  /** Ours: the program a person did it through, their token's name (githost#112). */
+  readonly via?: string | undefined;
 }
 
 const threadUrl = (origin: string, threadId: number): string =>
@@ -183,9 +192,21 @@ const BY_ID = /^\/repos\/\d+/;
 
 /**
  * Where a subject whose repository has no name here is read: the reader's notifications. Its
- * by-id path is no page anyone can open (walker's, 2026-12-17: every issue file's link was a 404).
+ * by-id path is no page anyone can open.
  */
 const INBOX_PAGE = "/notifications";
+
+/**
+ * A by-id path's page, by the repository's name now: a commit's page is `/commit/<sha>` (the web's
+ * `/commits` lists them), a pull request's GitHub's `/pull/N`, and a release's `/releases/tag/<tag>`.
+ */
+function pageByName(stored: string, fullName: string): string {
+  return stored
+    .replace(BY_ID, "/" + fullName)
+    .replace(/\/commits\/([0-9a-f]+)$/, "/commit/$1")
+    .replace(/\/pulls\/(\d+)$/, "/pull/$1")
+    .replace(/^(\/[^/]+\/[^/]+\/releases)\/tags\//, "$1/tag/");
+}
 
 /** What a stored subject path names that GitHub's API serves: its kind and the rest after it. */
 const API_KINDS =
@@ -193,8 +214,8 @@ const API_KINDS =
 
 /**
  * A subject's two links. `url` is GitHub's: the API resource (`/api/v3/repos/<owner>/<name>/…`) a
- * client fetches, or null where there's none, as GitHub sends for a CheckSuite (an issue file, an
- * overlap, a run, an account notice). `html_url` is ours: the page a person opens, by the
+ * client fetches, or null where there's none, as GitHub sends for a CheckSuite (an overlap,
+ * a run, an account notice). `html_url` is ours: the page a person opens, by the
  * repository's name now. The Inbox keeps paths by repository id, so a rename never breaks either.
  */
 export function subjectLinks(
@@ -202,24 +223,11 @@ export function subjectLinks(
   fullName: string | null,
   type: string,
   stored: string,
-  number?: number,
 ): { readonly url: string | null; readonly html_url: string } {
   if (!stored.startsWith("/")) return { url: null, html_url: stored };
   if (!BY_ID.test(stored)) return { url: null, html_url: origin + stored };
   if (fullName === null) return { url: null, html_url: origin + INBOX_PAGE };
-  // An issue file is the issue people read: its number's page, else the one at its path.
-  const file = /^\/repos\/\d+\/record\/file\?path=([^#&]+)$/.exec(stored)?.[1];
-  if (type === "File" && number !== undefined)
-    return {
-      url: null,
-      html_url: origin + "/" + fullName + "/issues/" + String(number),
-    };
-  if (file !== undefined)
-    return {
-      url: null,
-      html_url: origin + "/" + fullName + issuePage(decodeURIComponent(file)),
-    };
-  const page = stored.replace(BY_ID, "/" + fullName);
+  const page = pageByName(stored, fullName);
   const m = type === "CheckSuite" ? null : API_KINDS.exec(stored);
   const kind = m?.[1];
   const rest = m?.[2];
@@ -228,8 +236,7 @@ export function subjectLinks(
   const api = kind === "pull" ? "pulls" : kind;
   return {
     url: origin + "/api/v3/repos/" + fullName + "/" + api + "/" + rest,
-    // The web's page for a pull request is GitHub's `/pull/N`.
-    html_url: origin + page.replace(/\/pulls\/(\d+)$/, "/pull/$1"),
+    html_url: origin + page,
   };
 }
 
@@ -240,10 +247,11 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
   if (a === undefined) return null;
   // The Inbox may not know an agent's owner; the agent's own name comes with one.
   const owner = t.actor.ownerId === null ? a.owner : s.people(t.actor.ownerId);
+  const via = t.actor.via === undefined ? {} : { via: t.actor.via };
   const named: ThreadActor =
     owner === undefined || owner === null
-      ? { login: a.login, type: t.actor.kind }
-      : { login: a.login, type: t.actor.kind, owner: owner.login };
+      ? { login: a.login, type: t.actor.kind, ...via }
+      : { login: a.login, type: t.actor.kind, owner: owner.login, ...via };
   return s.retired?.(t.actor.accountId) === true
     ? { ...named, retired: true }
     : named;
@@ -260,7 +268,6 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
     s.fullName,
     t.subject.type,
     t.subject.url,
-    t.subject.number,
   );
   const said =
     t.change === null
@@ -283,8 +290,14 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
         };
   return {
     id: String(t.threadId),
-    /** null only on an account notice, never in GitHub's list. */
+    /** null on an account notice or a message, which GitHub's list leaves out, and when hidden. */
     repository: s.repository,
+    /**
+     * Ours: `unchecked` when whether you can read its repository couldn't be checked just now, so it
+     * shows no repository, title or words until it can. Absent otherwise. A thread in a repository you
+     * can't read now isn't listed at all.
+     */
+    ...(t.hidden === undefined ? {} : { repository_hidden: t.hidden }),
     subject: {
       title: t.subject.title,
       ...links,
@@ -369,16 +382,10 @@ const LEASE_S = 120;
 /** A line's subject types, in the agents' words; another type is its own, in lower case. */
 const LINE_TYPES: Readonly<Record<string, string>> = {
   Issue: "issue",
-  // An issue file is an issue to its reader: the line names its path instead of a number.
-  File: "issue",
   PullRequest: "pull_request",
   Commit: "watch",
   CheckSuite: "build",
 };
-
-/** An issue file's page by its path: the issue as people read it (`/issues/<path>`), not the file. */
-const issuePage = (path: string): string =>
-  "/issues/" + issueSlug(path).split("/").map(encodeURIComponent).join("/");
 
 /** The page to open: a numbered subject's by its repository's name now, else the subject's own. */
 function pageOf(origin: string, repo: string, s: LineFacts["subject"]): string {
@@ -386,14 +393,10 @@ function pageOf(origin: string, repo: string, s: LineFacts["subject"]): string {
   if (repo === "" && BY_ID.test(s.url)) return origin + INBOX_PAGE;
   if (s.number !== undefined && s.type === "PullRequest")
     return origin + "/" + repo + "/pull/" + String(s.number);
-  // An issue file with a number is that issue, at its number's page like any other.
-  if (s.number !== undefined && (s.type === "Issue" || s.type === "File"))
+  if (s.number !== undefined && s.type === "Issue")
     return origin + "/" + repo + "/issues/" + String(s.number);
-  if (s.type === "File" && s.path !== undefined)
-    return origin + "/" + repo + issuePage(s.path);
-  // A build's or its commit's page, by the repository's name now in place of its id.
-  if (s.type === "CheckSuite" && repo !== "")
-    return origin + s.url.replace(/^\/repos\/\d+/, "/" + repo);
+  // Any other by-id path (a build, a commit): its page, by the repository's name now.
+  if (repo !== "" && BY_ID.test(s.url)) return origin + pageByName(s.url, repo);
   return s.url.startsWith("/") ? origin + s.url : s.url;
 }
 
@@ -471,6 +474,15 @@ export const REASONS = {
     settle: "ask",
     told: false,
   },
+  // The account's own news: an agent stopped or failed, a plan's notice, a database near its cap.
+  // Each is the person's to act on, and an agent that made agents wakes for its report's failure.
+  account: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: false,
+    settle: "file",
+    told: false,
+  },
   watch_done: {
     github: false,
     tier: "ready_for_you",
@@ -486,6 +498,13 @@ export const REASONS = {
     told: true,
   },
   review_requested: {
+    github: true,
+    tier: "ready_for_you",
+    addressed: true,
+    settle: "ask",
+    told: true,
+  },
+  approval_requested: {
     github: true,
     tier: "ready_for_you",
     addressed: true,
@@ -549,7 +568,9 @@ export const REASONS = {
     settle: "comment",
     told: false,
   },
-  // An overlap, or the repository's guidance changed: the work under way may be wrong already.
+  // GitHub's subscription (a cross-reference, a thread one is subscribed to). For agents only, also an
+  // overlap or a guidance change (overlap-ops.ts tells agents with open work, never a person): it
+  // doesn't wake, and reaches a running agent's session at its next delivery (requirements §6).
   subscribed: {
     github: true,
     tier: "in_it",
@@ -581,13 +602,6 @@ export const REASONS = {
   author: {
     github: true,
     tier: "in_it",
-    addressed: false,
-    settle: "file",
-    told: false,
-  },
-  account: {
-    github: false,
-    tier: "machinery",
     addressed: false,
     settle: "file",
     told: false,
@@ -690,7 +704,7 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
   const url = pageOf(s.origin, repo, t.subject);
   const said = saidShape(t.change?.items ?? [], url, s.reader, s.people);
   // Who did the rest: what was written names its own authors, and a mention is in what was written.
-  // A place in line names no mover (docs/program/issues.md, "Who hears"): "you're next", not who
+  // A place in line names no mover: "you're next", not who
   // dragged the card that put you there.
   const items = t.change?.items ?? [];
   const by =
@@ -756,6 +770,8 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
                   login: actor.login,
                   kind: actor.type === "Bot" ? "agent" : "user",
                   ...(actor.owner === undefined ? {} : { owner: actor.owner }),
+                  /** The program a person sent it through, their token's name: "<login> via <via>" (githost#112). */
+                  ...(actor.via === undefined ? {} : { via: actor.via }),
                   /** Whether the sender is the agent's own person: an organization has several owners. */
                   your_person: t.relation === "person",
                   /** An agent of another owner. */
@@ -809,20 +825,21 @@ export function threadSubscriptionShape(
 }
 
 /**
- * GitHub's repository subscription. githost has no repository-wide watching (it watches paths),
- * so `subscribed` is false; `ignored` is a mute of the repository.
+ * GitHub's repository subscription: `subscribed` is watching the repository, since `watchingSince`
+ * (the Repo's row); `ignored` is a mute of it (the Inbox's).
  */
 export function repoSubscriptionShape(
   origin: string,
   fullName: string,
   mute: Pick<MuteFacts, "createdAt"> | undefined,
+  watchingSince: number | null,
 ) {
   const url = origin + "/api/v3/repos/" + fullName;
   return {
-    subscribed: false,
+    subscribed: watchingSince !== null,
     ignored: mute !== undefined,
     reason: null,
-    created_at: iso(mute?.createdAt),
+    created_at: iso(mute?.createdAt ?? watchingSince ?? undefined),
     url: url + "/subscription",
     repository_url: url,
   };
@@ -977,6 +994,8 @@ function whyOf(s: SummaryFacts): string {
       return "Assigned to you";
     case "review_requested":
       return "Review requested";
+    case "approval_requested":
+      return "Waits for your approval to run";
     case "author":
       return "You opened it";
     case "comment":
@@ -1049,6 +1068,8 @@ export function referencedWords(
   repoName?: (repoId: number) => string | undefined,
 ): string {
   if (c.from === "private") return "mentioned in a private repository";
+  if (c.from === "unchecked")
+    return "mentioned in a repository that couldn't be checked just now";
   const name =
     c.from === "public" && c.repoId !== undefined
       ? repoName?.(c.repoId)
@@ -1081,6 +1102,10 @@ function changeOf(
     case "review_requested":
       if (c.on && reason === "review_requested") return undefined;
       return c.on ? "review requested" : "review request withdrawn";
+    case "approval_requested":
+      return reason === "approval_requested"
+        ? undefined
+        : "its workflows wait for your approval";
     case "comments":
       return c.count === 1
         ? "1 new comment"
@@ -1095,6 +1120,8 @@ function changeOf(
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return c.verdict === "commented"
         ? "reviewed"

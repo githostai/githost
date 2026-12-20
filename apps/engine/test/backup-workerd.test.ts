@@ -2,7 +2,7 @@
 // backupEgress with backupBucket (src/backup-r2.ts) on Miniflare's R2, the answers read from outside
 // the runtime as the Container reads them. What Node's tests can't show: that a HEAD's size arrives
 // (workerd decides a null body's content-length itself, so the size has its own header, and a size
-// read as 0 would send every stored pack again, into the bucket lock's refusal: rev-eng), and that
+// read as 0 would send every stored pack again, into the bucket lock's refusal), and that
 // a body goes into R2 through a FixedLengthStream whole, in one write and in parts; that R2 refuses
 // a whole write whose sha256 isn't the one stated, and keeps it for a HEAD; that a part is hashed as it
 // streams through; and that a HEAD of an object written in parts reads it back and hashes it.
@@ -35,13 +35,15 @@ before(async () => {
           fetch(request, env) {
             return backupEgress(request, {
               run: true,
-              gateway: "https://${HOST}",
+              api: {
+                ApiService: { fetch: () => Promise.resolve(new Response("no api here", { status: 500 })) },
+                origin: "https://${HOST}",
+                seal: () => Promise.resolve("sealed"),
+              },
               host: "${HOST}",
-              mint: () => Promise.resolve("sealed"),
               bucket: backupBucket(env.backups),
               heard: () => Promise.resolve(),
               report: () => Promise.resolve(),
-              send: () => Promise.resolve(new Response("no api here", { status: 500 })),
             });
           },
         };`,

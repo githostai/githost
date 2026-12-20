@@ -6,6 +6,7 @@
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as IssuesClosing from "../issues/issues-closing.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -23,6 +24,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import { pusherOf } from "../repo/acting.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as SearchOps from "../search/search-ops.ts";
+import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as MirrorOps from "../mirror/mirror-ops.ts";
 import { can, decidingClaims } from "../repo/can.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -30,7 +32,7 @@ import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
 import { isEnded, isRefName, keptName, ZERO_OID } from "./refs.ts";
 import * as RefsSql from "./refs-sql.ts";
-import * as OverlapOps from "../overlap/overlap-ops.ts";
+import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as PushHooks from "../pushhooks/pushhooks.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
@@ -153,7 +155,7 @@ function applyRefs(
         : [],
     ),
   );
-  // What a clone may be given changed (clone-carries.md, step 2): a kept tip's commits, or a ref
+  // What a clone may be given changed: a kept tip's commits, or a ref
   // that may now reach into a hidden pack. A push's check never sees a hidden pack.
   ReclaimOps.noteHidden(
     access.context.sql,
@@ -198,8 +200,10 @@ function applyRefs(
   // The repository's row at the payer's Tenant follows every write that moved a ref: pushed_at
   // first (a push's, which GitHub's `pushed` order reads), then its facts.
   if (results.some((r) => r.ok)) {
-    if (write.reason === "push") RepoSql.setPushedAt(access.context.sql, now);
-    ReplicationOps.recordFacts(access.context, now);
+    if (write.reason === "push")
+      RepoSql.setPushedAt(access.context.sql, now, write.pushedBytes);
+    if (write.factsWithEvent !== true)
+      ReplicationOps.recordFacts(access.context, now);
   }
   // A branch that moved (or was deleted) recomputes its pulls' mergeability and rebuilds (or, when
   // deleted, clears) its merge queue (MergeQueueOps.baseMoved); the queue's own refs aren't bases.
@@ -213,15 +217,7 @@ function applyRefs(
     RecordOps.refsMoved(
       access,
       now,
-      // The default branch rewritten: known only where the push's check walked it (a rule's branch).
-      commands.some(
-        (c, i) =>
-          results[i]?.ok === true &&
-          c.name === HEADS + access.context.entity.defaultBranch &&
-          c.forced === true &&
-          c.old !== ZERO_OID &&
-          c.new !== ZERO_OID,
-      ),
+      commands.filter((_, i) => results[i]?.ok === true),
     );
   // HEAD's branch moved: code search's index follows it (SearchOps.noteTip, a build a little later).
   const head = RefsSql.selectHead(
@@ -233,8 +229,11 @@ function applyRefs(
     head !== undefined &&
     !head.startsWith(QUEUE_REFS) &&
     results.some((r) => r.ok && r.name === head)
-  )
+  ) {
     SearchOps.noteTip(access.context.sql, now);
+    if (access.context.entity.wikiOf !== null)
+      WikiIndexNote.noteTip(access.context.sql, now);
+  }
   // The default branch or a v* tag moved: the mirror follows it (MirrorOps.noteRefs, a push a little later).
   MirrorOps.noteRefs(
     access.context.sql,
@@ -243,6 +242,9 @@ function applyRefs(
     now,
   );
   const defaultRef = HEADS + access.context.entity.defaultBranch;
+  // Whether the default branch passes is its newest checked commit's answer (Home).
+  if (results.some((r) => r.ok && r.name === defaultRef))
+    DefaultChecksOps.tipMoved(access.context, now);
   // And the open pulls it heads follow it (MergeQueueOps.pushedHead): a new revision each, as the
   // ref's author. Each branch heads at most PullsOps.MAX_TRACKING open pulls.
   const by = pusherOf(access, write);
@@ -251,16 +253,14 @@ function applyRefs(
     // A moved branch may ring its watchers (watches/ring, armed here; matching is the step's).
     if (r.ok && c !== undefined) {
       WatchesOps.refMoved(access, write, c, now);
-      // A moved branch joins the overlap index (overlap/fold, armed here; a deleted one leaves it).
-      OverlapOps.refMoved(access, write, c, now);
+      // Its own row of open work (overlaps, §5): rewritten, dropped, or the sweep armed.
+      OverlapsOps.refMoved(access, write, c, now);
     }
-    // The default branch moved (not created or deleted): what it gained may close issues. An issue or
-    // a comment githost wrote closes nothing by its words: its writer may have no right to. Nor does
-    // a hook's commit, whose message quotes a title anyone may have written.
+    // The default branch moved (not created or deleted): what it gained may close issues. A
+    // hook's commit closes nothing by its words: its message quotes a title anyone may have written.
     if (
       r.ok &&
       write.act.hook === null &&
-      write.as !== "issue" &&
       c !== undefined &&
       r.name === defaultRef &&
       c.old !== ZERO_OID &&
@@ -278,7 +278,10 @@ function applyRefs(
         access,
         MergeQueuePath.domainPath,
         branch,
-        c.new === ZERO_OID ? null : c.new,
+        {
+          from: c.old === ZERO_OID ? null : c.old,
+          tip: c.new === ZERO_OID ? null : c.new,
+        },
         now,
       );
       // Bases with pulls from this branch (a fork's) are told (forks/sync-outgoing, armed here).
@@ -300,7 +303,7 @@ function applyRefs(
             // Unknown counts as a rewrite (protect.rs's check): the outdate then reads both sides.
             forced: c.forced !== false,
             act: write.act,
-            quiet: write.standsFor !== undefined,
+            workflows: c.workflows,
           },
           now,
         );
@@ -762,9 +765,9 @@ async function deleteRef(
 /**
  * The repository's delete_branch_on_merge, inside the merge's transaction (synchronous): delete the
  * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete), is
- * still at the merged head (a push since keeps it), isn't the default branch, isn't another open
- * pull's base, and protection allows its deletion. Written as the merge's own update, by the merger;
- * the tip is kept, so it can be restored. Whether it was deleted.
+ * still at the merged head (a push since keeps it), isn't the default branch, and protection allows
+ * its deletion. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
+ * merge's own update, by the merger; the tip is kept, so it can be restored. Whether it was deleted.
  */
 function deleteMergedHead(
   access: Repo.ContextAccess,
@@ -780,15 +783,6 @@ function deleteMergedHead(
   const ref = HEADS + short;
   if (short === entity.defaultBranch) return false;
   if (RefsSql.select(sql, ref)?.oid !== head.oid) return false;
-  const base = sql
-    .exec(
-      "SELECT 1 FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.base_ref IN (?, ?) AND i.state = 'open' LIMIT 1",
-      short,
-      ref,
-    )
-    .toArray();
-  if (base.length > 0) return false;
   const rule = mostSpecific(
     ref,
     ProtectionSql.list(sql).map(protectionSummary),

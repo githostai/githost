@@ -442,13 +442,21 @@ async function push(
 ): Promise<Refusal | null> {
   const { context } = access;
   const commands = [command];
-  const opened = await openReceive(access, {
-    commands,
-    atomic: true,
-    declared: EMPTY_PACK_BYTES,
-    hooksOption: null,
-    staged: false,
-  });
+  // Held here, not in a row: this request commits it, and it stores no pack. One that dies on the way
+  // leaves only what it reserved, which lapses at the Tenant.
+  let receive: PacksSql.Receive | undefined;
+  const opened = await openReceive(
+    access,
+    {
+      commands,
+      atomic: true,
+      declared: EMPTY_PACK_BYTES,
+      hooksOption: null,
+    },
+    (held) => {
+      receive = held;
+    },
+  );
   if ("overLimit" in opened) throw overLimit(opened.overLimit);
   if ("refused" in opened) return fail(403, "forbidden", opened.message);
   if ("report" in opened) return refusalIn(opened.report);
@@ -472,10 +480,13 @@ async function push(
         hooks,
         session: null,
         propose: { title: null, description: null, topic: null },
+        repoPath: null,
         staged: false,
       },
       // A ref at stored objects brings no pack, so it holds no new token.
       true,
+      undefined,
+      receive,
     ),
   );
 }

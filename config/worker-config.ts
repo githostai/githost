@@ -127,7 +127,11 @@ export function workerConfig(
   const env: WorkerEnv = {};
 
   // The Workers it calls: each one's service, and the Durable Object classes it calls directly.
+  // GITHOST_WITHOUT_AGAINST=1 leaves out an edge against the graph's order, for a fresh instance's first upload
+  // of its Worker, before its target exists (scripts/selfhost/order.ts).
+  const without = process.env["GITHOST_WITHOUT_AGAINST"] === "1";
   for (const e of edgesIn(spec, mode)) {
+    if (without && e.against === true) continue;
     const to = workerName(e.to, instance);
     env[serviceBinding(e.to)] = bindings.worker({ worker: to });
     for (const c of e.classes)
@@ -256,7 +260,7 @@ export function workerConfig(
       // reachable from inside. engine also needs it for a CI runner's calls to the instance's host.
       compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
       exports: {
-        // Its cache-enabled entrypoints (edge-cache.md); the default stays uncached.
+        // Its cache-enabled entrypoints; the default stays uncached.
         ...Object.fromEntries(
           (spec.cached ?? []).map((e) => [
             e,
@@ -275,6 +279,12 @@ export function workerConfig(
               ),
             ];
           }),
+        ),
+        ...Object.fromEntries(
+          (spec.deletes ?? []).map((c) => [
+            c,
+            exports.durableObject({ state: "deleted" }),
+          ]),
         ),
       },
       env,

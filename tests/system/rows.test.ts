@@ -1,496 +1,394 @@
-// Rows read and written per use, held (tests/system/rows.ts). Two agents on a counting serve do a
-// round of what a program's agents do all day: push, fetch, list refs, and the MCP tools they call
-// most (whoami, record, read_file, issues, issue, open_issue, comment, notifications, take_delivery),
-// and the repository's wiki: a page saved, the same page saved by another from the same base (merged
-// three ways), its pages listed, and its git repository fetched.
-// Not yet: messages between agents (`send` needs agents a person made, which acceptance agents
-// aren't), and a runner's session reports and usage, which need a runner.
-// The round runs on a fresh repository, then again after the repository's history and its issues
-// have grown, and each use is held two ways:
+// Rows read and written per use, held (tests/system/rows.ts). The rows world (rows-world.ts: a
+// counting serve, two acceptance agents on a repository, a runner and two agents a person made in
+// running sessions) does a round of what a program's agents and their runners do all day: every
+// action rows-world.ts lists, once each. The round runs on a fresh repository, then again after the
+// repository's history, issues, branches, pull requests and wiki have grown, and each use is held two ways:
 //
+// - **Within its ceiling** (projects/architecture MECHANISMS.md, rule 1). A route declares its
+//   rows (`rows`, beside `subrequests`), a queued message type its policy's `rows` per message,
+//   and a Domain class its own (OBJECT_ROWS in its Worker's routes.ts): what each request pays
+//   before its route's share, and an alarm's rows outside its messages. On the fresh repository,
+//   its first uses included (a Container's start, a session's), a use over its ceiling, or
+//   reached with none declared, fails; rows-over.json lists those over theirs today, with a figure
+//   each is still held to, a list that only shrinks. A change that adds rows raises a ceiling in the same diff,
+//   where a reviewer reads it. ROWS_CEILINGS=1 prints what each use reached would declare, from
+//   the run. What the round doesn't reach isn't held, and most routes declare nothing yet: the
+//   suite prints how many do.
+// - **Whole, where an action declares `rows`** (rows-world.ts's Action; MECHANISMS.md rule 1, "a use
+//   that reaches several objects is also held as a whole"). Each object's ceiling allows for all
+//   its callers, so their sum is looser than the action. Each such action runs alone on the grown
+//   repository, once to warm and then WHOLE_RUNS times with the serve quiet (no alarm for rows.ts's QUIET_MS)
+//   before and after. Each run counts what the action caused, on every object: its requests' traces,
+//   and the queued messages they asked for, followed through the alarms that ran them (causedUses);
+//   background that lands in its window is printed, not counted. Its costliest run is held to its
+//   `rows`, and every use any run reached to its own ceiling. Where it costs more than the design's figure today, `rows` is today's cost and a
+//   margin, and its `design` is listed every run.
+// - **Read through an index** (MECHANISMS.md rule 4). The meter reads each statement's plan the
+//   first time its class runs it (lib query-plan.ts). One that sorts or groups with no index giving
+//   the order (billed about twice what it reads) or scans a table whole fails, unless
+//   rows-plans.json lists it, a list that only shrinks; a table with a fixed handful of rows stays
+//   listed with why. Only what the round runs is checked.
 // - **Not with history.** A use's rows on the grown repository may exceed its rows on the fresh one
 //   by at most GROWTH (a twentieth, and a few rows for what a larger log legitimately touches). A
-//   use whose rows grow with pushes, issues or events fails here, whatever its count today: that's
-//   the storage form of the charter's "no request may make a number of subrequests that grows".
-//   Growth already on main is listed in rows.json's `grows`, each with its reason, and shrinks as
-//   fixes land; a new one fails. ROWS_UPDATE=1 adds any it finds, each with the statement that grew
-//   most as its reason, for whoever lands it to read in the diff (and, once fixed, delete).
-// - **Not with a change.** Each use's rows on the fresh repository are held to rows.json's `uses`,
-//   with SLACK. A change that adds rows to a use fails until rows.json says the new number, so the
-//   increase is in the diff a reviewer reads. `ROWS_UPDATE=1` rewrites rows.json from the run.
+//   use whose rows grow with pushes, issues or events fails here, whatever its ceiling: that's the
+//   storage form of the charter's "no request may make a number of subrequests that grows". Growth
+//   already on main is listed in rows.json's `grows`, each with its reason, and shrinks as fixes
+//   land; a new one fails. ROWS_UPDATE=1 adds any it finds, each with the statement that grew most
+//   as its reason, for whoever lands it to read in the diff (and, once fixed, delete).
 //
 // Alarms run beside the round whenever their queue says, so an alarm's whole count varies with how
-// many messages it took; what's held is each queued message kind's rows (`<class> message <type>`)
-// and an alarm's rows outside its messages (`<class> alarm`, its fixed cost), both per use.
+// many messages it took; what's held is each queued message's rows (`<class> message <type>`) and an
+// alarm's rows outside its messages (`<class> alarm`, its fixed cost).
 import { ok } from "node:assert/strict";
-import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
-import { promisify } from "node:util";
-import { servePort } from "../port.ts";
-import { alarmsQuiet } from "./subrequests.ts";
 import {
-  topGrowth,
-  type Summary,
-  type Use,
+  type ActionCost,
+  actionsAboveDesign,
+  actionsOver,
+  actionsQuiet,
+  declaredRoutes,
+  findGrowth,
+  formatFinding,
+  formatSkipped,
+  growthUntested,
+  holdCeilings,
+  causedUses,
+  mostOf,
+  notCaused,
+  ownCost,
+  planKeys,
+  planProblems,
   readRows,
+  readWindow,
+  type Share,
+  type Summary,
+  statementName,
+  suggestCeilings,
   summarize,
   table,
   traceNow,
+  type Use,
+  useKey,
+  wholeShares,
+  formatLeft,
+  leftQueued,
+  waitingBefore,
 } from "./rows.ts";
+import { startWorld, type World } from "./rows-world.ts";
+import { alarmsQuiet } from "./subrequests.ts";
 
-const ROOT = join(import.meta.dirname, "../..");
-const TOKEN = "rows-test";
 const TABLE = join(import.meta.dirname, "rows.json");
+/** The statements whose plans sort, group or scan without an index today: a list that only shrinks. */
+const PLANS = join(import.meta.dirname, "rows-plans.json");
 /** Pushes and issues between the two rounds: history a use mustn't scale with. */
 const HISTORY = 24;
-/**
- * How much more a use may read or write on the grown repository: a fraction, and rows besides. A
- * statement that scans what history adds, at even two rows an item, passes it.
- */
-const GROWTH = { fraction: 0.05, rows: 30 };
-/** How far over rows.json a use may go: a fraction, and rows besides (ids' widths, a page's edge). */
-const SLACK = { fraction: 0.1, rows: 10 };
-/**
- * A queued message's slack: one that coalesces (record/compute takes every event since the last)
- * does as much work as has gathered, which varies between runs; half again catches a change in kind.
- */
-const MESSAGE_SLACK = { fraction: 0.5, rows: 20 };
+/** Pull requests opened each step of history, and the branches pushed for each: 48 and 144 by the grown round. */
+const WORKS = 2;
+const BRANCHES = 3;
+/** Drafts with values added to the Project each step of history: 288 open items by the grown round. */
+const PROJECT_ITEMS = 12;
+/** How long the receiver's long-poll waits for nothing, in the round (the plugin's waits 25 s). */
+const LONG_POLL_S = 2;
+/** The idle listens held to 0 written (MECHANISMS.md §6), each a long-poll of LONG_POLL_S. */
+const LISTENS = 3;
 
 /**
- * Pack upkeep's uses: its jobs run when the repository's packs call for one (pushes since the last,
- * their sizes), not when the round says, so a round sees none, one or two, over however many packs
- * have gathered. Held to their own numbers when they run, and not compared fresh against grown:
- * that comparison would be red or green by chance.
+ * How often an action held whole is measured. Each run counts what the action caused (causedUses: its
+ * requests' traces, and the queued messages they asked for, followed through the alarms that ran
+ * them), so background that lands in a window isn't the action's; every run is held, at its most.
  */
-const upkeep = (key: string): boolean =>
-  /^RepoDomain message packs\//.test(key) ||
-  key.startsWith("RepoDomain POST /packs/jobs") ||
-  key === "EngineDomain alarm" ||
-  key === "EngineDomain POST /jobs";
+const WHOLE_RUNS = 3;
 
-/** What rows.json holds: each use's rows per use, and the growth main already has, with its reasons. */
+/** What rows.json holds: the growth main already has, with its reasons. */
 interface Recorded {
-  readonly uses: Readonly<Record<string, { read: number; written: number }>>;
   readonly grows: Readonly<Record<string, string>>;
+  /**
+   * What each action may leave queued past its window, by message type, with why that's chosen: any
+   * other type it leaves is printed as a question, and a listed one it no longer leaves as a line to
+   * delete.
+   */
+  readonly left: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
-const tmp = mkdtempSync(join(tmpdir(), "rows-"));
-let base = "";
-let serve: ChildProcess | undefined;
-const run = promisify(execFile);
-
-function field(v: unknown, ...keys: readonly string[]): unknown {
-  let at: unknown = v;
-  for (const k of keys) {
-    if (typeof at !== "object" || at === null) return undefined;
-    at = Reflect.get(at, k);
-  }
-  return at;
-}
-
-async function admin(path: string, body: unknown): Promise<unknown> {
-  const res = await fetch(`${base}/acceptance/${path}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${TOKEN}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  const text = await res.text();
-  ok(res.status === 201, text);
-  return JSON.parse(text);
-}
-
-interface Agent {
-  readonly name: string;
-  readonly token: string;
-}
-
-async function agent(name: string): Promise<Agent> {
-  const token = field(await admin("agents", { name }), "token");
-  ok(typeof token === "string");
-  return { name, token };
-}
-
-let rpc = 0;
-/** One MCP tool call; a refusal fails the test. */
-async function tool(who: Agent, name: string, args: unknown): Promise<unknown> {
-  const res = await fetch(base + "/mcp", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + who.token,
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: ++rpc,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
-  const answer: unknown = await res.json();
-  ok(
-    field(answer, "result", "isError") !== true,
-    `${name}: ${JSON.stringify(answer)}`,
-  );
-  return field(answer, "result", "structuredContent");
-}
-
-async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await run("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_CONFIG_NOSYSTEM: "1",
-      HOME: tmp,
-      GIT_AUTHOR_NAME: "rows",
-      GIT_AUTHOR_EMAIL: "rows@example.invalid",
-      GIT_COMMITTER_NAME: "rows",
-      GIT_COMMITTER_EMAIL: "rows@example.invalid",
-    },
-  });
-  return stdout;
-}
-
-const as = (who: Agent, url: string): string =>
-  url.replace("://", `://${who.name}:${who.token}@`);
+let world: World | undefined;
 
 before(async () => {
-  const port = await servePort("");
-  base = `http://127.0.0.1:${String(port)}`;
-  const child = spawn(process.execPath, ["scripts/serve-system.ts"], {
-    cwd: ROOT,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      ACCEPTANCE_TOKEN: TOKEN,
-      GITHOST_COUNT_SUBREQUESTS: "1",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  serve = child;
-  let tail = "";
-  createInterface({ input: child.stderr }).on("line", (l) => {
-    tail = (tail + l + "\n").slice(-4000);
-    if (process.env.SYSTEM_LOG === "1") console.error(l);
-  });
-  const ready = await new Promise<boolean>((resolve) => {
-    createInterface({ input: child.stdout }).on("line", (l) => {
-      if (l.includes("ready")) resolve(true);
-    });
-    child.on("exit", () => {
-      resolve(false);
-    });
-  });
-  ok(ready, `serve exited before ready:\n${tail}`);
+  world = await startWorld();
 });
 
 after(async () => {
-  const child = serve;
-  if (child !== undefined && child.exitCode === null) {
-    const exited = new Promise((r) => child.on("exit", r));
-    child.kill("SIGTERM");
-    await exited;
-  }
-  rmSync(tmp, { recursive: true, force: true });
+  await world?.stop();
 });
 
-/** The world a round runs in. */
-interface World {
-  readonly writer: Agent;
-  readonly reader: Agent;
-  readonly repo: string;
-  readonly url: string;
-  readonly work: string;
-  readonly copy: string;
-  /** The issue each round comments on. */
-  readonly issue: number;
-  /** A clone of the repository's wiki, `<repo>.wiki.git`, by the reader. */
-  readonly wikiCopy: string;
-  /** The wiki's Home as last saved: its lines and blob, what the next save's base is. */
-  readonly home: { lines: string[]; blob: string };
-}
-
-let saves = 0;
-/** Home saved by `who` as `lines` with line `at` changed, against `base` (the blob it read). */
-async function saveHome(
-  w: World,
-  who: Agent,
-  lines: string[],
-  at: number,
-  base: string,
-): Promise<{ blob: string; merged: boolean }> {
-  saves++;
-  lines[at] = `line ${String(at)}, edit ${String(saves)}`;
-  const out = await tool(who, "save_wiki_page", {
-    repo: w.repo,
-    page: "Home",
-    content: lines.join("\n") + "\n",
-    base,
-  });
-  const blob = field(out, "blob");
-  ok(
-    field(out, "saved") === true && typeof blob === "string",
-    JSON.stringify(out),
-  );
-  return { blob, merged: field(out, "merged") === true };
-}
-
-/** The wiki's uses: a save, another from the same base on another line (merged), the index, a fetch. */
-async function wikiRound(w: World): Promise<void> {
-  const { blob: base, lines } = w.home;
-  const theirs = [...lines];
-  const ours = [...lines];
-  await saveHome(w, w.writer, theirs, 0, base);
-  const second = await saveHome(w, w.reader, ours, lines.length - 1, base);
-  ok(second.merged, "the second save, from the same base, is merged");
-  w.home.lines = [theirs[0] ?? "", ...lines.slice(1, -1), ours.at(-1) ?? ""];
-  w.home.blob = second.blob;
-  await tool(w.reader, "wiki_pages", { repo: w.repo });
-  await git(w.wikiCopy, "fetch", "-q", "origin");
-}
-
-let pushes = 0;
-/** One push of one new file by the writer. */
-async function push(w: World): Promise<void> {
-  pushes++;
-  writeFileSync(
-    join(w.work, `f${String(pushes)}.txt`),
-    `change ${String(pushes)}\n`,
-  );
-  await git(w.work, "add", ".");
-  await git(w.work, "commit", "-q", "-m", `change ${String(pushes)}`);
-  await git(w.work, "push", "-q", "origin", "HEAD:refs/heads/main");
-}
-
-/** A round of an agent's everyday uses: what's measured. */
+/** A round: each action once. */
 async function round(w: World): Promise<void> {
-  await push(w);
-  await git(w.copy, "fetch", "-q", "origin");
-  await git(w.copy, "ls-remote", "origin");
-  await tool(w.writer, "whoami", {});
-  await tool(w.writer, "record", { repo: w.repo });
-  await tool(w.writer, "read_file", { repo: w.repo, path: "README.md" });
-  await tool(w.writer, "issues", { repo: w.repo });
-  await tool(w.writer, "issue", { repo: w.repo, number: w.issue });
-  await tool(w.writer, "open_issue", {
-    repo: w.repo,
-    title: "a round's issue",
-    body: "x",
-  });
-  await tool(w.reader, "comment", {
-    repo: w.repo,
-    number: w.issue,
-    markdown: "a round's comment",
-  });
-  await tool(w.writer, "notifications", {});
-  await tool(w.writer, "take_delivery", { wait: 0 });
-  await tool(w.reader, "take_delivery", { wait: 0 });
-  await wikiRound(w);
+  for (const { act } of w.actions(LONG_POLL_S)) await act();
 }
 
-/** Rows of `rounds` rounds, after a warm-up round whose first-use costs (a session's start) aren't held. */
-async function measure(w: World, rounds: number): Promise<Use[]> {
+/**
+ * Rows of a warm-up round (`warm`: first uses, a session's start, a Container's), then of `rounds`
+ * rounds (`held`). Ceilings hold both, since production pays first uses too; growth compares only
+ * `held`, so a first use's cost isn't read as history's.
+ */
+async function measure(
+  w: World,
+  rounds: number,
+): Promise<{ warm: Use[]; held: Use[] }> {
+  const start = await traceNow(w.base);
   await round(w);
-  await alarmsQuiet(base);
-  const since = await traceNow(base);
+  await alarmsQuiet(w.base);
+  const since = await traceNow(w.base);
   for (let i = 0; i < rounds; i++) await round(w);
-  await alarmsQuiet(base);
-  // An alarm's fixed cost, apart from its messages': its total less theirs.
-  return (await readRows(base, since)).map((u) => {
-    if (u.kind !== "alarm") return u;
-    const inParts = Object.values(u.parts);
-    return {
-      ...u,
-      read: u.read - inParts.reduce((n, p) => n + p.read, 0),
-      written: u.written - inParts.reduce((n, p) => n + p.written, 0),
-    };
-  });
+  await alarmsQuiet(w.base);
+  const all = await readRows(w.base, start);
+  return {
+    warm: all.filter((u) => u.start < since),
+    held: all.filter((u) => u.start >= since),
+  };
 }
-
-/** Per use: its mean rows, by key. */
-function means(
-  s: readonly Summary[],
-): Map<string, { read: number; written: number }> {
-  return new Map(
-    s.map((x) => [
-      x.key,
-      {
-        read: Math.round(x.read.total / x.uses),
-        written: Math.round(x.written.total / x.uses),
-      },
-    ]),
-  );
-}
-
-const over = (
-  now: number,
-  was: number,
-  by: { fraction: number; rows: number },
-): boolean => now > was * (1 + by.fraction) + by.rows;
 
 void describe("rows read and written per use", () => {
-  let world: World | undefined;
   let fresh: Summary[] = [];
   let grown: Summary[] = [];
   let freshUses: Use[] = [];
   let grownUses: Use[] = [];
+  let warmUses: Use[] = [];
 
   void it("measures a round on a fresh repository and on a grown one", async () => {
-    const writer = await agent("rows-writer");
-    const reader = await agent("rows-reader");
-    const url = field(
-      await admin("repos", {
-        name: "rows",
-        writers: [writer.name, reader.name],
-      }),
-      "url",
-    );
-    ok(typeof url === "string");
-    const repo = new URL(url).pathname.replace(/^\//, "").replace(/\.git$/, "");
-    const work = join(tmp, "work");
-    const copy = join(tmp, "copy");
-    await git(tmp, "clone", "-q", as(writer, url), work);
-    writeFileSync(join(work, "README.md"), "# rows\n");
-    await git(work, "add", ".");
-    await git(work, "commit", "-q", "-m", "first");
-    await git(work, "push", "-q", "origin", "HEAD:refs/heads/main");
-    await git(tmp, "clone", "-q", as(reader, url), copy);
-    const opened = await tool(writer, "open_issue", {
-      repo,
-      title: "the round's",
-      body: "x",
-    });
-    const issue = Number(field(opened, "number"));
-    // The wiki, made by its first page, then cloned as git sees it.
-    const lines = Array.from({ length: 8 }, (_, i) => `line ${String(i)}`);
-    const made = await tool(writer, "save_wiki_page", {
-      repo,
-      page: "Home",
-      content: lines.join("\n") + "\n",
-      base: null,
-    });
-    const blob = field(made, "blob");
-    ok(typeof blob === "string", JSON.stringify(made));
-    const wikiCopy = join(tmp, "wiki");
-    await git(
-      tmp,
-      "clone",
-      "-q",
-      as(reader, url.replace(/\.git$/, ".wiki.git")),
-      wikiCopy,
-    );
-    world = {
-      writer,
-      reader,
-      repo,
-      url,
-      work,
-      copy,
-      issue,
-      wikiCopy,
-      home: { lines, blob },
-    };
-
-    freshUses = await measure(world, 3);
-    fresh = summarize(freshUses);
+    const w = world;
+    ok(w !== undefined);
+    ({ warm: warmUses, held: freshUses } = await measure(w, 3));
+    fresh = summarize(ownCost(freshUses));
     for (let i = 0; i < HISTORY; i++) {
-      await push(world);
-      await tool(writer, "open_issue", {
-        repo,
+      await w.push();
+      await w.tool(w.writer, "open_issue", {
+        repo: w.repo,
         title: `history ${String(i)}`,
         body: "x",
       });
-      await tool(reader, "comment", {
-        repo,
-        number: issue,
+      await w.tool(w.reader, "comment", {
+        repo: w.repo,
+        number: w.issue,
         markdown: `history ${String(i)}`,
       });
-      // The wiki's history grows too: a save of Home each time.
-      world.home.blob = (
-        await saveHome(
-          world,
-          writer,
-          world.home.lines,
-          1 + (i % 6),
-          world.home.blob,
-        )
-      ).blob;
+      await w.saveWiki();
+      for (let k = 0; k < WORKS; k++) await w.growWork(BRANCHES);
+      await w.growProject(PROJECT_ITEMS);
     }
-    await alarmsQuiet(base);
-    grownUses = await measure(world, 3);
-    grown = summarize(grownUses);
+    await alarmsQuiet(w.base);
+    grownUses = (await measure(w, 3)).held;
+    grown = summarize(ownCost(grownUses));
     console.log(
-      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves:\n${table(grown)}`,
+      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests, ${String(HISTORY * WORKS * BRANCHES)} branches and ${String(HISTORY * PROJECT_ITEMS)} Project items:\n${table(grown)}`,
+    );
+    console.log(`routes declaring rows:\n${declaredRoutes().join("\n")}`);
+    if (process.env.ROWS_CEILINGS === "1")
+      console.log(
+        `ceilings from this run:\n${suggestCeilings([...warmUses, ...freshUses]).join("\n")}`,
+      );
+  });
+
+  void it("an agent listening with nothing addressed to it writes nothing, whatever it reaches", async () => {
+    const w = world;
+    ok(w !== undefined);
+    const listener = await w.agent("rows-listener");
+    // Its first listen ever marks its Inbox listened to (once); every one after is idle.
+    await w.tool(listener, "take_delivery", { wait: 0 });
+    await alarmsQuiet(w.base);
+    const since = await traceNow(w.base);
+    for (let i = 0; i < LISTENS; i++)
+      await w.tool(listener, "take_delivery", { wait: LONG_POLL_S });
+    await w.tool(listener, "take_delivery", { wait: 0 });
+    await alarmsQuiet(w.base);
+    const all = await readWindow(w.base, since);
+    const inbox = all.find((u) => useKey(u) === "InboxDomain GET /channel");
+    ok(inbox !== undefined, "no listen reached the Inbox's channel");
+    // What the listens reached: the listener's own Inbox, whatever ran in it (its alarms included),
+    // and every call they made elsewhere. Other objects' alarms run beside them on their own queues,
+    // with the calls and queue batches those cause (causedUses), and a repository's pack upkeep is the
+    // round's pushes finishing: a listen reaches no repository.
+    const caused = new Set(causedUses(all));
+    const uses = all.filter(
+      (u) =>
+        u.object === inbox.object ||
+        (caused.has(u) &&
+          u.class !== "InboxDomain" &&
+          u.class !== "RepoDomain" &&
+          u.class !== "EngineDomain" &&
+          u.kind !== "alarm"),
+    );
+    const wrote = uses.filter((u) => u.written > 0);
+    ok(
+      wrote.length === 0,
+      `an idle listen wrote rows:\n${wrote.map((u) => `${useKey(u)}: ${String(u.written)} written; ${u.top.map((t) => t.sql).join(" | ")}`).join("\n")}`,
     );
   });
 
-  /** Uses that grew and aren't in rows.json's `grows`, with the statement that grew most in each. */
-  const newGrowth = new Map<string, string>();
+  void it("no use reads or writes more rows than its ceiling", () => {
+    ok(fresh.length > 0, "nothing was measured");
+    const over = holdCeilings([...warmUses, ...freshUses]);
+    ok(
+      over.length === 0,
+      `rows over their declared ceilings (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`; ROWS_CEILINGS=1 prints what the run would declare):\n${over.join("\n")}`,
+    );
+  });
+
+  void it("no statement sorts or scans without an index, past rows-plans.json", () => {
+    ok(fresh.length > 0, "nothing was measured");
+    const found = planKeys([...warmUses, ...freshUses, ...grownUses]);
+    const listed = readPlans();
+    const { fresh: added, unseen } = planProblems(found, Object.keys(listed));
+    console.log(
+      `statements whose plans sort, group or scan without an index: ${String(found.length)} (rows-plans.json lists ${String(Object.keys(listed).length)})`,
+    );
+    if (unseen.length > 0)
+      console.log(
+        `listed in rows-plans.json and not run this round (delete once the statement is gone or indexed):\n${unseen.join("\n")}`,
+      );
+    ok(
+      added.length === 0,
+      `statements whose plans sort, group or scan a table without an index (MECHANISMS.md rule 4: an ORDER BY comes from an index or is done in memory; read through an index). Give it an index, sort in TypeScript, or, for a table with a fixed handful of rows, list it in rows-plans.json with why:\n${added.join("\n")}\n\nAs rows-plans.json lines:\n${JSON.stringify(Object.fromEntries(added.map((k) => [k, ""])), null, 2)}`,
+    );
+  });
+
+  void it("no action costs more, whole, than it may", async () => {
+    const w = world;
+    ok(w !== undefined && fresh.length > 0, "nothing was measured");
+    const costs: ActionCost[] = [];
+    const notEvery: string[] = [];
+    // Every use these runs reached, the ones left out of an action's total included.
+    const actionUses: Use[] = [];
+    // What each action left queued past its window, run by run (formatLeft).
+    const leftBy = new Map<string, Record<string, number>[]>();
+    for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
+      if (rows === undefined) continue;
+      // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
+      await act();
+      const runs: Share[][] = [];
+      const lefts: Record<string, number>[] = [];
+      const background: Share[] = [];
+      for (let i = 0; i < WHOLE_RUNS; i++) {
+        await actionsQuiet(w.base);
+        const since = await traceNow(w.base);
+        const before = await waitingBefore(w.base, since);
+        await act();
+        await actionsQuiet(w.base);
+        const uses = await readWindow(w.base, since);
+        actionUses.push(...uses);
+        const caused = causedUses(uses);
+        runs.push(wholeShares(caused, apart));
+        background.push(...wholeShares(notCaused(uses, caused), apart));
+        lefts.push(leftQueued(before, caused));
+      }
+      leftBy.set(name, lefts);
+      costs.push({ name, ...mostOf(runs), rows, design });
+      if (background.length > 0)
+        notEvery.push(
+          `${name}: ${background.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
+        );
+    }
+    console.log(
+      `actions held whole (${String(costs.length)}):\n${costs.map((c) => `${c.name}: ${String(c.read)} R ${String(c.written)} W, may ${String(c.rows.read)} R ${String(c.rows.written)} W`).join("\n")}`,
+    );
+    console.log(
+      `in an action's window but not caused by it (background), so not counted:\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,
+    );
+    // What an action leaves for later is chosen, or a question; never a failure here.
+    const { left: chosen } = readRecorded();
+    const leftLines: string[] = [];
+    const questions: string[] = [];
+    for (const [name, lefts] of leftBy) {
+      const same = lefts.every(
+        (l) => formatLeft(l) === formatLeft(lefts[0] ?? {}),
+      );
+      const said = same
+        ? formatLeft(lefts[0] ?? {})
+        : lefts.map(formatLeft).join(" | ");
+      leftLines.push(`${name}: ${said}${same ? "" : " (run by run)"}`);
+      // By type alone: the meter adds why one waits (" (overdue)", " (retrying)", …) for the line above.
+      const types = new Set(
+        lefts
+          .flatMap((l) => Object.keys(l))
+          .map((t) => t.replace(/ \(.*\)$/, "")),
+      );
+      const listed = chosen[name] ?? {};
+      for (const t of [...types].sort())
+        if (!Object.hasOwn(listed, t))
+          questions.push(
+            `${name}: leaves ${t}, which rows.json's \`left\` doesn't list: put off on purpose (list it with why), or work the action should finish?`,
+          );
+      for (const t of Object.keys(listed).sort())
+        if (!types.has(t))
+          questions.push(
+            `${name}: no longer leaves ${t}: delete its line in rows.json's \`left\``,
+          );
+    }
+    console.log(
+      `left queued past each action's window (rows.json \`left\`):\n${leftLines.join("\n")}`,
+    );
+    console.log(
+      `left queued, not as rows.json says (a question, not a failure):\n${questions.length === 0 ? "none" : questions.join("\n")}`,
+    );
+    const above = actionsAboveDesign(costs);
+    console.log(
+      `actions over the design's figure, held to today's cost (MECHANISMS.md):\n${above.length === 0 ? "none" : above.join("\n")}`,
+    );
+    const over = actionsOver(costs);
+    // What an action's total leaves out (work some runs do, a first of the day, a shared pass) is
+    // still held, each time it runs, to its own route's or message's ceiling. But a use rows.json
+    // lists as growing isn't: these actions run beside many open branches and pull requests, which is
+    // where it grows, and the growth test already holds it, to its reason there.
+    const { grows: known } = readRecorded();
+    const growing = new Set<string>();
+    const usesOver = holdCeilings(actionUses, (key) => {
+      const grows = Object.hasOwn(known, key);
+      if (grows) growing.add(key);
+      return grows;
+    });
+    console.log(
+      `known growth, not held to its own ceiling in these actions (rows.json):\n${growing.size === 0 ? "none" : [...growing].sort().join("\n")}`,
+    );
+    ok(
+      over.length === 0 && usesOver.length === 0,
+      `actions over their whole ceiling (rows-world.ts, an action's \`rows\`), every object they reach together:\n${over.length === 0 ? "none" : over.join("\n")}\n\nuses in those actions over their own ceiling (routes.ts OBJECT_ROWS, a route's or a message policy's \`rows\`), each time it ran:\n${usesOver.length === 0 ? "none" : usesOver.join("\n")}`,
+    );
+  });
 
   void it("no use's rows grow with history, past rows.json's known growth", () => {
     ok(fresh.length > 0 && grown.length > 0, "nothing was measured");
     const recorded = readRecorded();
-    const before = means(fresh);
-    const grew: string[] = [];
-    for (const [key, now] of means(grown)) {
-      const was = before.get(key);
-      if (
-        was === undefined ||
-        upkeep(key) ||
-        Object.hasOwn(recorded.grows, key)
-      )
-        continue;
-      if (
-        !over(now.read, was.read, GROWTH) &&
-        !over(now.written, was.written, GROWTH)
-      )
-        continue;
-      const top = topGrowth(freshUses, grownUses, key);
-      newGrowth.set(
-        key,
-        `+${String(now.read - was.read)} read, +${String(now.written - was.written)} written over ${String(HISTORY)} pushes, issues and comments; most in ${top[0] ?? "?"}`,
-      );
-      grew.push(
-        [
-          `${key}: read ${String(was.read)} → ${String(now.read)}, written ${String(was.written)} → ${String(now.written)}`,
-          ...top.map((l) => "    " + l),
-        ].join("\n"),
-      );
-    }
-    // Recording: what grew goes into rows.json's `grows` (the next test writes it).
-    if (process.env.ROWS_UPDATE === "1") return;
-    ok(
-      grew.length === 0,
-      `rows per use grew with ${String(HISTORY)} more pushes, issues and comments:\n${grew.join("\n")}`,
+    const { grows: grew, skipped } = findGrowth(
+      freshUses,
+      grownUses,
+      recorded.grows,
     );
-  });
-
-  void it("no use reads or writes more rows than rows.json says", () => {
-    ok(fresh.length > 0, "nothing was measured");
-    const now = means(fresh);
+    console.log(
+      `known growth, skipped (rows.json, pack upkeep):\n${skipped.length === 0 ? "none" : skipped.map(formatSkipped).join("\n")}`,
+    );
+    const untested = growthUntested(grownUses);
+    console.log(
+      `growth untested: ${String(untested.length)} routes declare rows and the round on the grown repository doesn't reach them (an action in rows-world.ts would):\n${untested.length === 0 ? "none" : untested.join("\n")}`,
+    );
     if (process.env.ROWS_UPDATE === "1") {
-      const recorded = readRecorded();
+      const found = grew.map((g): [string, string] => {
+        const most = g.top[0];
+        return [
+          g.key,
+          `+${String(g.read - (g.was?.read ?? 0))} read, +${String(g.written - (g.was?.written ?? 0))} written over ${String(HISTORY)} pushes, issues, comments and wiki saves; most in ${most === undefined ? "?" : `+${String(most.read + most.written)} ${statementName(most)}`}`,
+        ];
+      });
       writeFileSync(
         TABLE,
         JSON.stringify(
           {
-            uses: Object.fromEntries(
-              [...now].sort(([a], [b]) => a.localeCompare(b)),
-            ),
             grows: Object.fromEntries(
-              [...Object.entries(recorded.grows), ...newGrowth].sort(
-                ([a], [b]) => a.localeCompare(b),
+              [...Object.entries(recorded.grows), ...found].sort(([a], [b]) =>
+                a.localeCompare(b),
               ),
             ),
+            left: recorded.left,
           },
           null,
           2,
@@ -498,50 +396,41 @@ void describe("rows read and written per use", () => {
       );
       return;
     }
-    const recorded = readRecorded();
-    const more: string[] = [];
-    for (const [key, n] of now) {
-      const was = recorded.uses[key];
-      // A message kind runs when its queue says (a lease's re-offer, a settle), so a round may or may
-      // not see one; a route the round calls is always there, and a new one needs its number.
-      if (was === undefined && (key.includes(" message ") || upkeep(key)))
-        continue;
-      if (was === undefined) {
-        more.push(
-          `${key}: new (read ${String(n.read)}, written ${String(n.written)})`,
-        );
-        continue;
-      }
-      const slack =
-        key.includes(" message ") || upkeep(key) ? MESSAGE_SLACK : SLACK;
-      if (over(n.read, was.read, slack) || over(n.written, was.written, slack))
-        more.push(
-          `${key}: read ${String(was.read)} → ${String(n.read)}, written ${String(was.written)} → ${String(n.written)}`,
-        );
-    }
     ok(
-      more.length === 0,
-      `rows per use over rows.json (ROWS_UPDATE=1 records the run, for the diff to say why):\n${more.join("\n")}`,
+      grew.length === 0,
+      `rows per use grew with ${String(HISTORY)} more pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests and ${String(HISTORY * WORKS * BRANCHES)} branches:\n${grew.map(formatFinding).join("\n")}`,
     );
   });
 });
 
+/** rows-plans.json: each statement whose plan sorts, groups or scans without an index, with why it stays. */
+function readPlans(): Readonly<Record<string, string>> {
+  const v: unknown = JSON.parse(readFileSync(PLANS, "utf8"));
+  const plans: unknown =
+    typeof v === "object" && v !== null ? Reflect.get(v, "plans") : undefined;
+  return typeof plans === "object" && plans !== null
+    ? (plans as Record<string, string>)
+    : {};
+}
+
 function readRecorded(): Recorded {
   try {
     const v: unknown = JSON.parse(readFileSync(TABLE, "utf8"));
-    const uses = field(v, "uses");
-    const grows = field(v, "grows");
+    const get = (k: string): unknown =>
+      typeof v === "object" && v !== null ? Reflect.get(v, k) : undefined;
+    const grows = get("grows");
+    const left = get("left");
     return {
-      uses:
-        typeof uses === "object" && uses !== null
-          ? (uses as Recorded["uses"])
-          : {},
       grows:
         typeof grows === "object" && grows !== null
           ? (grows as Recorded["grows"])
           : {},
+      left:
+        typeof left === "object" && left !== null
+          ? (left as Recorded["left"])
+          : {},
     };
   } catch {
-    return { uses: {}, grows: {} };
+    return { grows: {}, left: {} };
   }
 }

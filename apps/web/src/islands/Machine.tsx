@@ -1,10 +1,11 @@
-// An agent's codespace, in the page (program#394, journey 1; the frames in program's project/design,
-// projects/design/machines): its folder as a tree, what it changed lately, a file read (Markdown rendered,
+// An agent's codespace, in the page (program#394;
+// docs/contributing/runners.md): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
 // an image shown, a log that tails), files put in and taken out, and shells of the person's own. The page
 // (pages/agents/[...name]/codespace.astro) only places it; from arriving on, every call is the page's own
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. Where the page says
 // "codespace", the platform says "machine": the agent's container, which is GitHub's codespace.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
+import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import {
@@ -14,6 +15,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useLayoutEffect,
   useState,
   type DragEvent,
   type ReactNode,
@@ -22,6 +24,8 @@ import { ICONS, type IconName } from "../components/icons";
 import { bytes, relative, sessionsPath } from "../lib/format";
 import {
   joinPath,
+  limitedAtOf,
+  limitLookMs,
   live,
   lookOf,
   machineUrl,
@@ -55,6 +59,8 @@ interface Opened {
   readonly folder: MachineListing;
   readonly lately: readonly MachineChange[];
   readonly now: number;
+  /** When the month's machine time is, or will be, used up (limitedAtOf). */
+  readonly limitedAt: number | null;
 }
 
 /** An icon from githost's set, decorative: the words beside it say the thing. */
@@ -146,24 +152,34 @@ export default function Machine(props: Props): ReactNode {
     const lately = changed.ok
       ? ((await changed.json()) as { entries: MachineChange[] }).entries
       : [];
-    return { folder, lately, now: Date.now() };
+    return {
+      folder,
+      lately,
+      now: Date.now(),
+      limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
+    };
   }, [agent]);
 
   const wake = useCallback(async () => {
+    // Said at once: the request is on its way, and a press that shows nothing reads as broken.
+    setTick(0);
+    setState({ kind: "waking", since: Date.now() });
     const res = await fetch(machineUrl(agent, "wake"), {
       method: "POST",
       credentials: "same-origin",
-    });
-    if (!res.ok) {
+    }).catch(() => null);
+    if (res === null)
+      setState({
+        kind: "refused",
+        refusal: { kind: "unreachable", status: 0 },
+      });
+    else if (!res.ok) {
       const { type, message } = await refusalBody(res);
       setState({
         kind: "refused",
         refusal: refusalOf(res.status, type, message),
       });
-      return;
     }
-    setTick(0);
-    setState({ kind: "waking", since: Date.now() });
   }, [agent]);
 
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away.
@@ -196,8 +212,11 @@ export default function Machine(props: Props): ReactNode {
         const r = await arrive();
         if ("folder" in r) setState({ kind: "open", opened: r });
         else if (
-          r.kind !== "asleep" &&
-          !(r.kind === "unreachable" && Date.now() - state.since < 180_000)
+          // Past three minutes it isn't coming: still asleep, it offers to wake it again.
+          !(
+            (r.kind === "asleep" || r.kind === "unreachable") &&
+            Date.now() - state.since < 180_000
+          )
         )
           setState({ kind: "refused", refusal: r });
       })();
@@ -326,6 +345,19 @@ export default function Machine(props: Props): ReactNode {
             >
               Start a session…
             </a>
+            <a className="btn" href={back}>
+              Back to {short}
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "limit" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short}’s codespace can’t open until a limit is lifted
+          </h1>
+          <p>{r.line} Its work is saved.</p>
+          <div className="mc-acts">
             <a className="btn" href={back}>
               Back to {short}
             </a>
@@ -463,6 +495,43 @@ async function refusalBody(
   }
 }
 
+/**
+ * Whether the month's machine time has run out under an open codespace, and when it stops for that: asked of
+ * the codespace itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up.
+ */
+function useLimit(
+  agent: string,
+  first: number | null,
+): { readonly stopsAt: number; readonly stopped: boolean } | null {
+  const [at, setAt] = useState(first);
+  const [looked, setLooked] = useState(() => Date.now());
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    if (stopped) return;
+    const t = window.setTimeout(
+      () => {
+        void (async () => {
+          const res = await fetch(
+            machineUrl(agent, "lately", { within: "60" }),
+            { credentials: "same-origin" },
+          ).catch(() => null);
+          if (res?.ok === true) {
+            await res.body?.cancel();
+            setAt(limitedAtOf(res.headers));
+          } else if (at !== null && Date.now() >= at + MACHINE_FINISH_MS)
+            setStopped(true);
+          setLooked(Date.now());
+        })();
+      },
+      limitLookMs(at, Date.now()),
+    );
+    return () => window.clearTimeout(t);
+  }, [agent, at, looked, stopped]);
+  return at === null || at > looked
+    ? null
+    : { stopsAt: at + MACHINE_FINISH_MS, stopped };
+}
+
 /** The machine, open: the strip, the files and the shells. */
 function Open({
   agent,
@@ -472,7 +541,9 @@ function Open({
   folder,
   lately,
   now,
+  limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
+  const limit = useLimit(agent, limitedAtFirst);
   const [view, setView] = useState<"files" | "shell">("files");
   // The shell beside the files (at 1440), once opened; with view "shell" it fills the page.
   const [dock, setDock] = useState(false);
@@ -484,6 +555,27 @@ function Open({
   const [shown, setShown] = useState<Shown>({ kind: "lately" });
   const [changes, setChanges] = useState(lately);
   const [note, setNote] = useState<Note | null>(null);
+  const [noteAt, setNoteAt] = useState<string | undefined>(undefined);
+  // A notice sits just above the shell's bar or the docked shell, so it never covers them.
+  useLayoutEffect(() => {
+    if (note === null) return;
+    const place = (): void => {
+      const foot = document.querySelector(".mc-dockbar, .mc-dock.open");
+      const top = foot?.getBoundingClientRect().top;
+      setNoteAt(
+        top === undefined || top >= window.innerHeight
+          ? undefined
+          : `${String(Math.round(window.innerHeight - top + 12))}px`,
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, { passive: true });
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place);
+    };
+  }, [note]);
   const [drag, setDrag] = useState<{
     readonly over: string;
     readonly name: string;
@@ -601,7 +693,8 @@ function Open({
           text:
             res.status === 422 ? (
               <>
-                <code>{file.name}</code> arrived damaged; try again.
+                <code>{file.name}</code> arrived damaged each time it was sent,
+                so it wasn’t put in. Try again.
               </>
             ) : (
               <>Not put in: {await reason(res)}</>
@@ -617,7 +710,7 @@ function Open({
         text: (
           <>
             <b>Put in.</b> <code>{file.name}</code> is in{" "}
-            <code>{dir === "" ? "its folder" : `${dir}/`}</code>, and {short}{" "}
+            {dir === "" ? "its folder" : <code>{`${dir}/`}</code>}, and {short}{" "}
             hasn’t been told.{" "}
             <a
               href={`${back}?${new URLSearchParams({ draft: `I put ${path} in your folder.` }).toString()}#write`}
@@ -690,8 +783,11 @@ function Open({
         </span>
         <h1 className="mc-title">Its codespace</h1>
         <span className="mc-state">
-          <span className="mc-dot" aria-hidden="true" />
-          running
+          <span
+            className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
+            aria-hidden="true"
+          />
+          {limit?.stopped === true ? "stopped" : "running"}
         </span>
         <div className="mc-seg" role="tablist" aria-label="Its codespace">
           <button
@@ -720,9 +816,22 @@ function Open({
         </a>
       </div>
       <p className="mc-note">
-        You’re in {short}’s codespace. What you open, put in or take out shows
-        on its page, as one line for this visit.
+        You’re in {short}’s codespace. Its page keeps a line for this visit:
+        that you came, whether you used the shell, and what you put in or took
+        out.
       </p>
+      <div role="status">
+        {limit !== null && (
+          <p className="mc-note mc-limit">
+            <b>This month’s machine time is used up.</b>{" "}
+            {limit.stopped
+              ? "This codespace has stopped, with its work saved."
+              : `This codespace saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
+            It can open again when the month turns, or when whoever runs this
+            githost raises the limit.
+          </p>
+        )}
+      </div>
 
       <div
         className="mc-body"
@@ -871,7 +980,20 @@ function Open({
         </button>
       )}
       {note !== null && (
-        <div className={`mc-toast ${note.tone}`} role="status">
+        <div
+          className={`mc-toast ${note.tone}`}
+          role="status"
+          style={
+            noteAt === undefined
+              ? undefined
+              : ({ "--mc-toast-at": noteAt } as React.CSSProperties)
+          }
+        >
+          {note.tone === "failed" && (
+            <span className="mc-toast-i">
+              <Ico name="alert" />
+            </span>
+          )}
           <p>{note.text}</p>
           <button
             type="button"
@@ -1000,7 +1122,7 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
   );
 }
 
-/** What the agent changed in the last hour, newest first: nearly always why someone came. */
+/** What changed in its folder in the last hour, whoever changed it, newest first: nearly always why someone came. */
 function Lately(p: {
   agent: string;
   short: string;
@@ -1024,18 +1146,19 @@ function Lately(p: {
       <h2 id="mc-lately-h">Lately</h2>
       {files.length === 0 ? (
         <p className="mc-lede">
-          {p.short} hasn’t changed anything in its folder in the last hour. Its
-          whole folder is in the tree.
+          Nothing in {p.short}’s folder changed in the last hour. The whole
+          folder is in the tree.
         </p>
       ) : (
         <>
           <p className="mc-lede">
-            What {p.short} changed in the last hour, newest first.
+            What changed in {p.short}’s folder in the last hour, newest first.
           </p>
           <ul className="mc-sheet mc-changes">
             {files.map((c) => {
               const { dir, name } = splitPath(c.path);
-              const writing = live(c.mtime, at);
+              // Only a log says it's being written: any other file just changed, perhaps by whoever is looking.
+              const writing = lookOf(c.path) === "log" && live(c.mtime, at);
               return (
                 <li key={c.path}>
                   <Ico

@@ -1,11 +1,10 @@
 // The repo aspect's typed client (backend-client): the repository object `r<repoId>` itself. The
 // caller passes the seal it acts with, or none for an anonymous read; whether the caller may read
 // the repository is the object's to decide (not-found for one who can't).
-import type { CodeVersion } from "@githost/lib/code-version";
-import { HttpError } from "@githost/lib/http-error";
 import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
+import type * as Members from "./members.ts";
 import type * as Repo from "./repo.ts";
 
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
@@ -14,24 +13,6 @@ async function getRepo(
   repoId: number,
 ): Promise<Repo.View> {
   return (await callRepo(access, repoId, "GET", "/")).json<Repo.View>();
-}
-
-/**
- * `GET /version` (anyone): which upload of the repo Worker the object runs. Undefined where it
- * answers 404: its code is older than the route, so not this deploy's. One subrequest.
- */
-async function getRepoVersion(
-  access: CollabAccess,
-  repoId: number,
-): Promise<CodeVersion | undefined> {
-  try {
-    return await (
-      await callRepo(access, repoId, "GET", "/version")
-    ).json<CodeVersion>();
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return undefined;
-    throw error;
-  }
 }
 
 /**
@@ -144,15 +125,25 @@ async function forgetRoles(
   await callRepo(access, repoId, "POST", "/roles/forget");
 }
 
+/** `POST /roles/changed` (S(repo, roles)): a collaborator was added, changed or removed. No subrequest. */
+async function roleChanged(
+  access: CollabAccess,
+  repoId: number,
+  change: Members.Change,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/roles/changed", change);
+}
+
 /**
- * `POST /facts/archived` (S(repo, archived-facts)): an archived repository sends its facts to its
- * Tenant again, which then knows it's archived; one that isn't does nothing (0). 204.
+ * `POST /facts/backfill` (S(repo, facts-backfill)): an archived repository sends its facts to its
+ * Tenant again, which then knows it's archived, and one that hasn't worked out whether its default
+ * branch passes does, and sends it (0). 204.
  */
-async function sendArchivedFacts(
+async function backfillFacts(
   access: CollabAccess,
   repoId: number,
 ): Promise<void> {
-  await callRepo(access, repoId, "POST", "/facts/archived");
+  await callRepo(access, repoId, "POST", "/facts/backfill");
 }
 
 /** `GET /agent-work/:agentId` (S(repo, agent-work)): the merges it set to happen by themselves there, and its unfinished runs. */
@@ -169,9 +160,9 @@ async function agentWorkOf(
 export {
   agentWorkOf as agentWork,
   forgetRoles,
-  sendArchivedFacts,
+  backfillFacts,
+  roleChanged,
   getRepo as get,
-  getRepoVersion as version,
   pitrRepo as pitr,
   restartRepo as restart,
   transferRepo as transfer,

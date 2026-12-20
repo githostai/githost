@@ -21,6 +21,7 @@ import {
   AGENT_IDS,
   GITHOST_ID,
   JOB_ID,
+  MODS_ID,
   BLOCK_SIZE,
   LEGACY_AGENT_IDS,
   MAX_ID_BLOCKS,
@@ -46,7 +47,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "directory");
 function fresh(): { d1: SqliteD1; w: Writer } {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  return { d1, w: { reads: reads(d1), expected: DIRECTORY_MIGRATIONS.length } };
+  return { d1, w: { reads: reads(d1), expected: DIRECTORY_MIGRATIONS } };
 }
 
 const count = (d1: SqliteD1, sql: string): number => {
@@ -286,10 +287,15 @@ void describe("accounts' writes", () => {
 
   void it("names the built-in bots, which have no row, and knows their logins", async () => {
     const { w } = fresh();
-    const { accounts } = await namedByIds(w.reads, [JOB_ID, GITHOST_ID]);
+    const { accounts } = await namedByIds(w.reads, [
+      JOB_ID,
+      GITHOST_ID,
+      MODS_ID,
+    ]);
     for (const [id, login] of [
       [JOB_ID, "github-actions[bot]"],
       [GITHOST_ID, "githost[bot]"],
+      [MODS_ID, "githost-mods[bot]"],
     ] as const) {
       assert.equal(accounts.get(id)?.login, login);
       assert.equal(builtinBot(id)?.login, login);
@@ -503,15 +509,27 @@ void describe("accounts' writes", () => {
     const p1 = await exportAccounts(w.reads, "", 2);
     assert.deepEqual(
       p1.items.map((a) => a.login),
-      ["acceptance", "b"],
+      ["b", "c"],
     );
-    assert.equal(p1.next, "b");
+    assert.equal(p1.next, "c");
     const p2 = await exportAccounts(w.reads, p1.next, 2);
     assert.deepEqual(
       p2.items.map((a) => a.login),
-      ["c", "d"],
+      ["d"],
     );
     assert.equal(p2.next, undefined);
+  });
+
+  void it("exports the acceptance organization only once its interface has been used", async () => {
+    const { w } = fresh();
+    await createAccount(w, { login: "b", type: "User" });
+    const logins = async (): Promise<string[]> =>
+      (await exportAccounts(w.reads)).items.map((a) => a.login);
+    // Every directory starts with its row, and nothing is behind it: no account to export.
+    assert.deepEqual(await logins(), ["b"]);
+    // The interface's first agent: auth claims the holder, then makes the organization.
+    await createAccount(w, { login: "acceptance-agents", type: "User" });
+    assert.deepEqual(await logins(), ["acceptance", "acceptance-agents", "b"]);
   });
 
   void it("exports live owned agents as owner/name among the accounts, in login order", async () => {
@@ -547,7 +565,6 @@ void describe("accounts' writes", () => {
     assert.deepEqual(
       all.items.map((a) => `${a.login}:${a.type}`),
       [
-        "acceptance:Organization",
         "Ada:User",
         "Ada/kid:Bot",
         "Ada/Scout:Bot",
@@ -571,20 +588,15 @@ void describe("accounts' writes", () => {
     const p1 = await exportAccounts(w.reads, "", 3);
     assert.deepEqual(
       p1.items.map((a) => a.login),
-      ["acceptance", "Ada", "Ada/kid"],
+      ["Ada", "Ada/kid", "Ada/Scout"],
     );
-    assert.equal(p1.next, "ada/kid");
+    assert.equal(p1.next, "ada/scout");
     const p2 = await exportAccounts(w.reads, p1.next, 3);
     assert.deepEqual(
       p2.items.map((a) => a.login),
-      ["Ada/Scout", "gone", "zed"],
+      ["gone", "zed", "zed/helper"],
     );
-    const p3 = await exportAccounts(w.reads, p2.next, 3);
-    assert.deepEqual(
-      p3.items.map((a) => a.login),
-      ["zed/helper"],
-    );
-    assert.equal(p3.next, undefined);
+    assert.equal(p2.next, undefined);
   });
 });
 

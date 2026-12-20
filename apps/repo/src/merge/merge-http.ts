@@ -22,6 +22,7 @@ import type * as Repo from "../repo/repo.ts";
 import { matchPath, matchRoute, requireAccepted } from "../route-guard.ts";
 import * as MergeOps from "./merge-ops.ts";
 import * as MergePath from "./merge-path.ts";
+import * as MergeReviewers from "./merge-reviewers.ts";
 import { MERGE_ROUTES } from "./merge-routes.ts";
 import type * as Merge from "./merge.ts";
 import { updateBranch } from "./update-branch.ts";
@@ -72,6 +73,7 @@ function parseMerge(body: unknown): Merge.Request {
       Parse.MAX_TEXT,
     ),
     sha,
+    bypass: Parse.optBool(b["bypass"], "bypass"),
   };
 }
 
@@ -133,7 +135,11 @@ async function routeMerge(
       return json(
         MergeOps.mergeBox(
           access,
-          MergeOps.whoOf(readerOf(access, answer), answer),
+          MergeOps.whoOf(
+            readerOf(access, answer),
+            answer,
+            await MergeReviewers.reviewersToShow(access, [number]),
+          ),
           number,
         ),
       );

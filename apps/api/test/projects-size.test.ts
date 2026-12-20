@@ -22,8 +22,8 @@ const PROJECT: Projects.ProjectVal = {
   closedAt: null,
   creator: PERSON,
   baseRole: "none",
-  folder: null,
   template: false,
+  status: null,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -85,6 +85,10 @@ const ITEMS: Projects.ItemVal[] = Array.from({ length: 100 }, (_, n) => ({
         state: "open",
       },
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
+      reviewers: [],
       subIssues: { total: 0, completed: 0 },
       createdAt: 1,
       updatedAt: 1,
@@ -96,6 +100,7 @@ const ITEMS: Projects.ItemVal[] = Array.from({ length: 100 }, (_, n) => ({
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: FIELDS.filter((f) => f.dataType === "TEXT").map((f) => ({
     fieldId: f.fieldId,
     kind: "text" as const,

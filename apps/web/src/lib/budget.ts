@@ -3,13 +3,11 @@
 // construction and a page that would pass the limit fails in tests, not in production.
 
 /**
- * 20, a fixed count far inside the Workers Paid limit. Home sets it: identity, unread and its 6
- * calls (8), its feed's 4 older pages back to the marker as main's read (lib/home/feed.ts), and
- * then the names it shows (2), which of its decisions' repositories the viewer still reads (1)
- * and up to 5 merge boxes: 20 at most, so Home always reads the feed's full depth. Each page's own
- * count is held by its ceiling, not by this.
+ * 21, a fixed count far inside the Workers Paid limit. Home sets it, 19 of its own and the shell's 2
+ * (lib/home/read.ts), and so does an agent's page (lib/account/profile.ts). Each page's own count is
+ * held by its ceiling, not by this.
  */
-export const BUDGET = 20;
+export const BUDGET = 21;
 
 /**
  * Calls a page may make again, apart from its BUDGET, when a seal is refused for its grant
@@ -144,7 +142,7 @@ const LOGGED = 40;
  * One line per signed-in page, logged when its body has streamed (Workers Logs): its route, who
  * viewed it, its time to headers and to its last byte, and each call as [what, asked at, ms], in
  * the order asked. A component that reads while it renders finishes after the headers, so
- * Server-Timing can't name it; this can. Read for #393: is each start page under a second for the
+ * Server-Timing can't name it; this can. Read for program#393: is each start page under a second for the
  * person who leads the agents, and if not, which calls in a row made it slow. The viewer's login
  * and the calls' paths (an internal id, a login) are in it on purpose, to trace one person's slow
  * page: it belongs in Workers Logs, for operators, and is never copied anywhere public.

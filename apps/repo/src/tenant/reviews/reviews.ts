@@ -231,6 +231,13 @@ interface ReviewNarrow {
   readonly archived?: boolean | "any" | undefined;
   /** Count the matches on a first page (the answer's `total`). */
   readonly count?: boolean | undefined;
+  /**
+   * The search's last word may be the start of one, as a picker narrows while someone types
+   * (web's Add item `#` picker); absent, every word is whole, as GitHub's search reads them.
+   */
+  readonly prefix?: boolean | undefined;
+  /** The words are matched in titles alone (in:title); absent, in titles and text. */
+  readonly inTitle?: boolean | undefined;
 }
 
 /** The matches a first page counted: at most MAX_COUNT, past which `capped`. */
@@ -283,6 +290,11 @@ interface ReviewsAnswer {
    * when it lacks none.
    */
   readonly withheld?: readonly string[] | undefined;
+  /**
+   * One person's open pull requests newest first read at most MAX_COUNT of them, and they're on
+   * more: the order covers those read, as search's cap does. Absent otherwise.
+   */
+  readonly incomplete?: true | undefined;
 }
 
 export type {

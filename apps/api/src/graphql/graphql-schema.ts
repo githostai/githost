@@ -10,6 +10,8 @@ scalar URI
 scalar GitObjectID
 scalar HTML
 scalar Date
+"githost: an id as a number, as REST gives it. GitHub's is an Int, which holds 32 bits; a ruleset's here can be larger."
+scalar LargeInt
 
 type Query {
   repository(owner: String!, name: String!, followRenames: Boolean = true): Repository
@@ -34,6 +36,8 @@ type SearchResultItemConnection { nodes: [SearchResultItem], edges: [SearchResul
 interface UniformResourceLocatable { resourcePath: URI!, url: URI! }
 
 type Mutation {
+  "What the viewer says it's on, kept with everything else it said. No message and no emoji clears it."
+  changeUserStatus(input: ChangeUserStatusInput!): ChangeUserStatusPayload
   createRepository(input: CreateRepositoryInput!): CreateRepositoryPayload
   createIssue(input: CreateIssueInput!): CreateIssuePayload
   addComment(input: AddCommentInput!): AddCommentPayload
@@ -51,10 +55,15 @@ type Mutation {
   updateIssue(input: UpdateIssueInput!): UpdateIssuePayload
   addBlockedBy(input: AddBlockedByInput!): AddBlockedByPayload
   removeBlockedBy(input: RemoveBlockedByInput!): RemoveBlockedByPayload
+  addSubIssue(input: AddSubIssueInput!): AddSubIssuePayload
+  removeSubIssue(input: RemoveSubIssueInput!): RemoveSubIssuePayload
+  reprioritizeSubIssue(input: ReprioritizeSubIssueInput!): ReprioritizeSubIssuePayload
   updateIssueIssueType(input: UpdateIssueIssueTypeInput!): UpdateIssueIssueTypePayload
   updateIssueComment(input: UpdateIssueCommentInput!): UpdateIssueCommentPayload
   deleteIssueComment(input: DeleteIssueCommentInput!): DeleteIssueCommentPayload
   addLabelsToLabelable(input: AddLabelsToLabelableInput!): AddLabelsToLabelablePayload
+  lockLockable(input: LockLockableInput!): LockLockablePayload
+  unlockLockable(input: UnlockLockableInput!): UnlockLockablePayload
   removeLabelsFromLabelable(input: RemoveLabelsFromLabelableInput!): RemoveLabelsFromLabelablePayload
   replaceActorsForAssignable(input: ReplaceActorsForAssignableInput!): ReplaceActorsForAssignablePayload
   reopenPullRequest(input: ReopenPullRequestInput!): ReopenPullRequestPayload
@@ -75,6 +84,9 @@ type Mutation {
   createProjectV2View(input: CreateProjectV2ViewInput!): CreateProjectV2ViewPayload
   updateProjectV2View(input: UpdateProjectV2ViewInput!): UpdateProjectV2ViewPayload
   deleteProjectV2View(input: DeleteProjectV2ViewInput!): DeleteProjectV2ViewPayload
+  createProjectV2StatusUpdate(input: CreateProjectV2StatusUpdateInput!): CreateProjectV2StatusUpdatePayload
+  updateProjectV2StatusUpdate(input: UpdateProjectV2StatusUpdateInput!): UpdateProjectV2StatusUpdatePayload
+  deleteProjectV2StatusUpdate(input: DeleteProjectV2StatusUpdateInput!): DeleteProjectV2StatusUpdatePayload
   "githost's: moves a view among the Project's tabs, as updateProjectV2ItemPosition moves an item (afterId null: first)."
   updateProjectV2ViewPosition(input: UpdateProjectV2ViewPositionInput!): UpdateProjectV2ViewPositionPayload
   updateProjectV2Collaborators(input: UpdateProjectV2CollaboratorsInput!): UpdateProjectV2CollaboratorsPayload
@@ -89,6 +101,22 @@ type Mutation {
   unarchiveProjectV2Item(input: UnarchiveProjectV2ItemInput!): UnarchiveProjectV2ItemPayload
   linkProjectV2ToRepository(input: LinkProjectV2ToRepositoryInput!): LinkProjectV2ToRepositoryPayload
   unlinkProjectV2FromRepository(input: UnlinkProjectV2FromRepositoryInput!): UnlinkProjectV2FromRepositoryPayload
+}
+
+input ChangeUserStatusInput { emoji: String, expiresAt: DateTime, limitedAvailability: Boolean = false, message: String, organizationId: ID, clientMutationId: String }
+type ChangeUserStatusPayload { status: UserStatus, clientMutationId: String }
+"What an account says it's on: its newest status the viewer may read."
+type UserStatus implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  message: String
+  emoji: String
+  emojiHTML: HTML
+  expiresAt: DateTime
+  indicatesLimitedAvailability: Boolean!
+  user: User!
+  organization: Organization
 }
 
 input CreateProjectV2Input { ownerId: ID!, title: String!, repositoryId: ID, teamId: ID, clientMutationId: String }
@@ -118,6 +146,12 @@ input CreateProjectV2ViewInput { projectId: ID!, name: String!, layout: ProjectV
 type CreateProjectV2ViewPayload { projectV2View: ProjectV2View, clientMutationId: String }
 input UpdateProjectV2ViewInput { viewId: ID!, name: String, layout: ProjectV2ViewLayout, filter: String, configuration: ProjectV2ViewConfigurationInput, clientMutationId: String }
 type UpdateProjectV2ViewPayload { projectV2View: ProjectV2View, clientMutationId: String }
+input CreateProjectV2StatusUpdateInput { projectId: ID!, status: ProjectV2StatusUpdateStatus, startDate: Date, targetDate: Date, body: String, clientMutationId: String }
+type CreateProjectV2StatusUpdatePayload { statusUpdate: ProjectV2StatusUpdate, clientMutationId: String }
+input UpdateProjectV2StatusUpdateInput { statusUpdateId: ID!, status: ProjectV2StatusUpdateStatus, startDate: Date, targetDate: Date, body: String, clientMutationId: String }
+type UpdateProjectV2StatusUpdatePayload { statusUpdate: ProjectV2StatusUpdate, clientMutationId: String }
+input DeleteProjectV2StatusUpdateInput { statusUpdateId: ID!, clientMutationId: String }
+type DeleteProjectV2StatusUpdatePayload { deletedStatusUpdateId: ID, projectV2: ProjectV2, clientMutationId: String }
 input DeleteProjectV2ViewInput { viewId: ID!, clientMutationId: String }
 enum ProjectV2Roles { ADMIN NONE READER WRITER }
 input ProjectV2Collaborator { userId: ID, teamId: ID, role: ProjectV2Roles! }
@@ -189,6 +223,8 @@ type User implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   repositories(first: Int, after: String, last: Int, before: String, privacy: RepositoryPrivacy, isFork: Boolean, ownerAffiliations: [RepositoryAffiliation], orderBy: RepositoryOrder): RepositoryConnection!
   projectV2(number: Int!): ProjectV2
   projectsV2(first: Int, after: String, last: Int, before: String, query: String, orderBy: ProjectV2Order, minPermissionLevel: ProjectV2PermissionLevel = READ): ProjectV2Connection!
+  "What it says it's on, as the viewer may read it: a person's or an agent's."
+  status: UserStatus
 }
 
 type Bot implements Node & Actor & RepositoryOwner {
@@ -284,12 +320,31 @@ type Repository implements Node {
   issues(first: Int, after: String, last: Int, before: String, orderBy: IssueOrder, states: [IssueState!], labels: [String!], filterBy: IssueFilters): IssueConnection!
   pullRequests(first: Int, after: String, last: Int, before: String, orderBy: IssueOrder, states: [PullRequestState!], labels: [String!], headRefName: String, baseRefName: String): PullRequestConnection!
   labels(first: Int, after: String, last: Int, before: String, orderBy: LabelOrder, query: String): LabelConnection
+  "Who may be assigned: its people with triage or more, by login (gh on an Enterprise host asks it)."
+  assignableUsers(first: Int, after: String, last: Int, before: String, query: String): UserConnection!
   milestones(first: Int, after: String, last: Int, before: String, states: [MilestoneState!]): MilestoneConnection
+  "In the order their patterns were protected. Every one is the repository's own, so includeParents changes nothing."
+  rulesets(first: Int, after: String, last: Int, before: String, includeParents: Boolean = true): RepositoryRulesetConnection
   "Newest first (CREATED_AT DESC): drafts only to a writer."
   releases(first: Int, after: String, last: Int, before: String, orderBy: ReleaseOrder): ReleaseConnection!
   release(tagName: String!): Release
   latestRelease: Release
 }
+
+enum RepositoryRulesetTarget { BRANCH TAG PUSH REPOSITORY }
+enum RuleEnforcement { DISABLED ACTIVE EVALUATE }
+union RuleSource = Organization | Repository
+type RepositoryRuleConnection { totalCount: Int! }
+type RepositoryRuleset {
+  databaseId: LargeInt
+  name: String!
+  target: RepositoryRulesetTarget
+  enforcement: RuleEnforcement!
+  source: RuleSource!
+  rules(first: Int, after: String, last: Int, before: String): RepositoryRuleConnection
+}
+type RepositoryRulesetEdge { cursor: String!, node: RepositoryRuleset }
+type RepositoryRulesetConnection { nodes: [RepositoryRuleset], edges: [RepositoryRulesetEdge], totalCount: Int!, pageInfo: PageInfo! }
 
 enum ReleaseOrderField { CREATED_AT NAME }
 input ReleaseOrder { field: ReleaseOrderField!, direction: OrderDirection! }
@@ -405,11 +460,30 @@ type ProjectV2 implements Node & Closable & Updatable {
   field(name: String!): ProjectV2FieldConfiguration
   fields(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2FieldOrder): ProjectV2FieldConfigurationConnection!
   items(first: Int, after: String, last: Int, before: String, archivedStates: [ProjectV2ItemArchivedState!] = [NOT_ARCHIVED], orderBy: ProjectV2ItemOrder, query: String = ""): ProjectV2ItemConnection!
+  statusUpdates(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2StatusOrder = {field: CREATED_AT, direction: DESC}): ProjectV2StatusUpdateConnection!
   view(number: Int!): ProjectV2View
   views(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2ViewOrder = {field: POSITION, direction: ASC}): ProjectV2ViewConnection!
   workflow(number: Int!): ProjectV2Workflow
   workflows(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2WorkflowOrder = {field: NAME, direction: ASC}): ProjectV2WorkflowConnection!
 }
+enum ProjectV2StatusUpdateStatus { AT_RISK COMPLETE INACTIVE OFF_TRACK ON_TRACK }
+enum ProjectV2StatusUpdateOrderField { CREATED_AT }
+input ProjectV2StatusOrder { field: ProjectV2StatusUpdateOrderField!, direction: OrderDirection! }
+type ProjectV2StatusUpdate implements Node {
+  id: ID!
+  databaseId: Int
+  fullDatabaseId: String
+  status: ProjectV2StatusUpdateStatus
+  startDate: Date
+  targetDate: Date
+  body: String
+  creator: Actor
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  project: ProjectV2!
+}
+type ProjectV2StatusUpdateEdge { cursor: String!, node: ProjectV2StatusUpdate }
+type ProjectV2StatusUpdateConnection { nodes: [ProjectV2StatusUpdate], edges: [ProjectV2StatusUpdateEdge], totalCount: Int!, pageInfo: PageInfo! }
 enum ProjectV2WorkflowsOrderField { CREATED_AT NAME NUMBER UPDATED_AT }
 input ProjectV2WorkflowOrder { field: ProjectV2WorkflowsOrderField!, direction: OrderDirection! }
 type ProjectV2Workflow implements Node {
@@ -611,10 +685,11 @@ type IssueComment implements Node {
 type IssueCommentEdge { cursor: String!, node: IssueComment }
 type IssueCommentConnection { nodes: [IssueComment], edges: [IssueCommentEdge], totalCount: Int!, pageInfo: PageInfo! }
 
-type Issue implements Node & UniformResourceLocatable {
+type Issue implements Node & UniformResourceLocatable & Lockable {
   resourcePath: URI!
   id: ID!
   databaseId: Int
+  fullDatabaseId: String
   number: Int!
   title: String!
   body: String!
@@ -628,6 +703,7 @@ type Issue implements Node & UniformResourceLocatable {
   author: Actor
   authorAssociation: CommentAuthorAssociation!
   locked: Boolean!
+  activeLockReason: LockReason
   repository: Repository!
   milestone: Milestone
   assignees(first: Int, after: String, last: Int, before: String): UserConnection!
@@ -682,8 +758,6 @@ type PullRequestReview implements Node {
   includesCreatedEdit: Boolean!
   reactionGroups: [ReactionGroup!]
   url: URI!
-  "githost: who delegated the decision this review answered, in order (REST's delegated_by); empty when made directly."
-  delegatedBy: [Actor!]!
 }
 type PullRequestReviewConnection { nodes: [PullRequestReview], totalCount: Int!, pageInfo: PageInfo! }
 
@@ -749,14 +823,28 @@ type Commit implements Node {
   abbreviatedOid: String!
   url: URI!
   statusCheckRollup: StatusCheckRollup
+  "Answered on a pull request's commits (its list of at most 250)."
+  message: String!
+  messageHeadline: String!
+  messageBody: String!
+  committedDate: DateTime!
+  authoredDate: DateTime!
+  author: GitActor
+  committer: GitActor
+  "Its author, then each Co-authored-by trailer's."
+  authors(first: Int, after: String, last: Int, before: String): GitActorConnection!
 }
+type GitActor { name: String, email: String, date: DateTime, user: User, avatarUrl(size: Int): URI! }
+type GitActorEdge { cursor: String!, node: GitActor }
+type GitActorConnection { nodes: [GitActor], edges: [GitActorEdge], totalCount: Int!, pageInfo: PageInfo! }
 type PullRequestCommit implements Node { id: ID!, commit: Commit!, url: URI! }
 type PullRequestCommitConnection { nodes: [PullRequestCommit], totalCount: Int, pageInfo: PageInfo! }
 
-type PullRequest implements Node & UniformResourceLocatable {
+type PullRequest implements Node & UniformResourceLocatable & Lockable {
   resourcePath: URI!
   id: ID!
   databaseId: Int
+  fullDatabaseId: String
   number: Int!
   title: String!
   body: String!
@@ -772,6 +860,7 @@ type PullRequest implements Node & UniformResourceLocatable {
   author: Actor
   authorAssociation: CommentAuthorAssociation!
   locked: Boolean!
+  activeLockReason: LockReason
   repository: Repository!
   milestone: Milestone
   assignees(first: Int, after: String, last: Int, before: String): UserConnection!
@@ -869,12 +958,24 @@ input AddBlockedByInput { issueId: ID!, blockingIssueId: ID!, clientMutationId: 
 type AddBlockedByPayload { blockingIssue: Issue, clientMutationId: String, issue: Issue }
 input RemoveBlockedByInput { issueId: ID!, blockingIssueId: ID!, clientMutationId: String }
 type RemoveBlockedByPayload { blockingIssue: Issue, clientMutationId: String, issue: Issue }
+input AddSubIssueInput { issueId: ID!, subIssueId: ID, subIssueUrl: String, replaceParent: Boolean, clientMutationId: String }
+type AddSubIssuePayload { clientMutationId: String, issue: Issue, subIssue: Issue }
+input RemoveSubIssueInput { issueId: ID!, subIssueId: ID!, clientMutationId: String }
+type RemoveSubIssuePayload { clientMutationId: String, issue: Issue, subIssue: Issue }
+input ReprioritizeSubIssueInput { issueId: ID!, subIssueId: ID!, afterId: ID, beforeId: ID, clientMutationId: String }
+type ReprioritizeSubIssuePayload { clientMutationId: String, issue: Issue }
 input UpdateIssueIssueTypeInput { issueId: ID!, issueTypeId: ID, clientMutationId: String }
 type UpdateIssueIssueTypePayload { clientMutationId: String, issue: Issue }
 input UpdateIssueCommentInput { id: ID!, body: String!, clientMutationId: String }
 type UpdateIssueCommentPayload { clientMutationId: String, issueComment: IssueComment }
 input DeleteIssueCommentInput { id: ID!, clientMutationId: String }
 type DeleteIssueCommentPayload { clientMutationId: String }
+enum LockReason { OFF_TOPIC TOO_HEATED RESOLVED SPAM }
+interface Lockable { activeLockReason: LockReason, locked: Boolean! }
+input LockLockableInput { lockableId: ID!, lockReason: LockReason, clientMutationId: String }
+type LockLockablePayload { clientMutationId: String, lockedRecord: Lockable }
+input UnlockLockableInput { lockableId: ID!, clientMutationId: String }
+type UnlockLockablePayload { clientMutationId: String, unlockedRecord: Lockable }
 union Labelable = Issue | PullRequest
 union Assignable = Issue | PullRequest
 input AddLabelsToLabelableInput { labelableId: ID!, labelIds: [ID!]!, clientMutationId: String }

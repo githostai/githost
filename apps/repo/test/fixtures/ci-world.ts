@@ -21,7 +21,11 @@ import type * as Dispatch from "../../src/ci/ci-dispatch.ts";
 import * as CiPumpOps from "../../src/ci/ci-pump-ops.ts";
 import * as CiRunsSql from "../../src/ci/ci-runs-sql.ts";
 import * as CiStepOps from "../../src/ci/ci-step-ops.ts";
+import type * as Events from "../../src/events/events.ts";
 import * as RecordEvent from "../../src/events/record.ts";
+import * as ForksSql from "../../src/forks/forks-sql.ts";
+import * as IssuesSql from "../../src/issues/issues-sql.ts";
+import * as PullsSql from "../../src/pulls/pulls-sql.ts";
 import type * as Jobs from "../../src/repo/jobs-port.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
 import type * as Repo from "../../src/repo/repo.ts";
@@ -111,7 +115,6 @@ const unusedDirectory: Repo.Ports["directory"] = {
   placeholders: () => Promise.resolve(new Map()),
   codeOwners: unused,
   logins: unused,
-  ended: unused,
   siteAdmins: unused,
   askHearers: unused,
   takenNames: unused,
@@ -276,6 +279,9 @@ async function world(): Promise<World> {
           }),
         teamIds: () => Promise.resolve([]),
         expandTeams: () => Promise.resolve({ members: [], next: null }),
+        // The repository's one administrator is its owner.
+        approvers: (_t, _repo, except) =>
+          Promise.resolve([OWNER].filter((id) => id !== except)),
         owns: () => Promise.resolve(false),
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
@@ -412,6 +418,8 @@ async function pushed(
   actor: Repo.Actor | null = person,
   /** What their credential let them do, when not everything. */
   credential?: Acts.Credential,
+  /** What the engine said of the push besides (git-receive.ts): its tip's workflow files. */
+  said: Events.Def["payload"] = {},
 ): Promise<void> {
   await runInDurableObject(
     w.stub,
@@ -433,7 +441,14 @@ async function pushed(
             type: "refs.pushed",
             actor,
             subject: { kind: "ref", id: ref },
-            payload: { ref, old, new: now, forced: false, session: null },
+            payload: {
+              ref,
+              old,
+              new: now,
+              forced: false,
+              session: null,
+              ...said,
+            },
           },
           Date.now(),
           { act },
@@ -441,6 +456,68 @@ async function pushed(
       });
     },
   );
+}
+
+/**
+ * A pull from another repository's `fix`, by `author`, as `over` says they stood then, opened, and
+ * planned; or, `proposal`, one proposed here by a push to refs/for/main.
+ */
+async function forkPull(
+  w: World,
+  author: Repo.Actor,
+  over: Partial<Acts.Def> = {},
+  proposal = false,
+): Promise<void> {
+  const act = actBy(author, over);
+  await runInDurableObject(
+    w.stub,
+    (instance: RepoDomain, state: DurableObjectState) => {
+      const context = instance.context;
+      if (context === undefined) throw new Error("not constructed");
+      const sql = state.storage.sql;
+      // A fork's head is in this repository's network, whose packs its pull's run reads.
+      ForksSql.setNetwork(sql, w.repoId);
+      state.storage.transactionSync(() => {
+        const number = IssuesSql.allocateNumber(sql, "pull", 1);
+        IssuesSql.insert(sql, {
+          repoId: w.repoId,
+          number,
+          title: "Fix from a fork",
+          body: "",
+          author,
+          isPull: true,
+          authorRelation: "none",
+          milestone: null,
+          createdAt: 1,
+        });
+        PullsSql.insert(sql, {
+          number,
+          head: proposal
+            ? { ref: "", oid: B, repoId: w.repoId }
+            : { ref: "refs/heads/fix", oid: B, repoId: w.repoId + 1000 },
+          base: { ref: "refs/heads/main", oid: A, repoId: w.repoId },
+          draft: false,
+          maintainerCanModify: false,
+          waitingOn: { kind: "reviewers", accounts: [] },
+          act,
+          topic: proposal ? "" : null,
+        });
+        PullsSql.insertRevision(sql, number, 1, B, A, act, 1);
+        RecordEvent.event(
+          context,
+          {
+            type: "pulls.opened",
+            actor: author,
+            subject: { kind: "pull", id: String(number) },
+            payload: {},
+          },
+          Date.now(),
+          { act: ActsSql.put(sql, act) },
+        );
+      });
+    },
+  );
+  await drive(w);
 }
 
 /** Every dispatch row, oldest first. */
@@ -754,6 +831,7 @@ const withAccess = <T>(w: World, fn: (access: Repo.ContextAccess) => T) =>
 
 export type { Started, World };
 export {
+  forkPull,
   A,
   B,
   OWNER,

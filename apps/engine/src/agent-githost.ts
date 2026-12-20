@@ -22,15 +22,8 @@ interface AgentGithost {
   readonly origin: string;
   /** The engine's service ring (SERVICE_KEYS). */
   readonly serviceKeys: string;
-  /** What opens a Claude key (CLAUDE_KEYS). */
-  readonly claudeKeys: string;
   /** Claude's API's origin (CLAUDE_API). */
   readonly claudeApi: string;
-  /** The operator's own token and the one account it's for (CLAUDE_TOKEN). */
-  readonly claudeToken: {
-    readonly account: string;
-    readonly token: string | undefined;
-  };
   /**
    * The keys ring codespace secrets are sealed to: what opens the owner's Claude credential and a person's Remote
    * Control login (KEYS_PRIVATE_KEYS), and what seals a refreshed login back (KEYS_PUBLIC_KEYS, the same value repo
@@ -44,7 +37,7 @@ interface AgentGithost {
 }
 
 /**
- * May the agent call Claude: with this API key, or the operator's own token; or not, and why, in words
+ * May the agent call Claude: with this API key, or a subscription's token; or not, and why, in words
  * its person can act on.
  */
 type AgentSpend =
@@ -55,7 +48,15 @@ type AgentSpend =
       /** The agent whose budget let the call go, and takes what it used; undefined: githost said none. */
       readonly budgetId?: number | undefined;
     }
-  | { readonly may: false; readonly message: string };
+  | {
+      readonly may: false;
+      readonly message: string;
+      /**
+       * What the runner reads the cause from: the budget it draws on is spent, so it waits for funds
+       * (`budget`), or its owner keeps no Claude secret it may use (`no-key`).
+       */
+      readonly why?: "budget" | "no-key" | undefined;
+    };
 
 /** What a call to Claude used, as its answer said. */
 interface AgentUsed {
@@ -100,6 +101,7 @@ async function callAs(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<Response> {
   return await githost.send(
     new Request(new URL(path, githost.origin), {
@@ -110,51 +112,67 @@ async function callAs(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "manual",
+      ...(signal === undefined ? {} : { signal }),
     }),
   );
 }
 
+/** How long one report of what a call used waits for githost's answer before it's tried again. */
+const USED_MS = 30_000;
+
 /**
  * What one call to Claude used, as Claude's answer said, told to the agent's record: the agent's
- * spend (claude-usage.ts). One call. Throws when githost doesn't take it.
+ * spend (claude-usage.ts), numbered `seq` in `stream` (spend-outbox.ts), so it's counted once
+ * however often it's told; or that the stream is over, and its number needn't be kept. One call.
+ * "refused" when githost won't take it, however often it's told, "unproven" when it's the claim it
+ * doesn't take; throws when it's away or busy.
  */
 async function used(
   githost: AgentGithost,
   of: AgentOf,
-  what: AgentUsed,
-): Promise<void> {
+  what:
+    | (AgentUsed & { readonly stream: string; readonly seq: number })
+    | { readonly over: string },
+): Promise<"taken" | "refused" | "unproven"> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude/used",
     { agent: of.agentId, ...what },
+    AbortSignal.timeout(USED_MS),
   );
   await response.body?.cancel();
-  if (!response.ok)
-    throw new Error("githost answered " + String(response.status));
+  const { status } = response;
+  if (response.ok) return "taken";
+  if (status === 401 || status === 403) return "unproven";
+  if (
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 425 &&
+    status !== 429
+  )
+    return "refused";
+  throw new Error("githost answered " + String(status));
 }
 
 /** What an account's codespace secret is bound to: as repo's Codespaces.boxContext, at an account's level. */
 const secretContext = (accountId: number, name: string): string =>
   "codespace-secret a" + String(accountId) + " " + name;
 
-/** What a key's box is bound to: as auth's claude.ts boxContext. */
-const boxContext = (ownerId: number): string =>
-  "claude-key a" + String(ownerId);
-
 const ANTHROPIC = "https://api.anthropic.com";
 /** A key or token nobody could take for a real one. */
 const MADE_UP = /^(?:sk-ant-(?:oat01-)?)?stand-in-/;
 /**
- * A Claude subscription's token (`claude setup-token`), which only a site administrator may give
- * (auth's claude.ts): Claude Code takes it as CLAUDE_CODE_OAUTH_TOKEN, and Anthropic as a bearer.
+ * A Claude subscription's token (`claude setup-token`), which only a site administrator may keep
+ * (lib's secret-names.ts): Claude Code takes it as CLAUDE_CODE_OAUTH_TOKEN, and Anthropic as a bearer.
  */
 const SUBSCRIPTION_TOKEN = /^sk-ant-o[ar]t/;
 
 /**
  * `spend`, unless it would send a real key somewhere that isn't Anthropic: a test instance's CLAUDE_API
- * names a stand-in, and one left there would be handed every key and the operator's token.
+ * names a stand-in, and one left there would be handed every key.
  */
 function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
   if (!spend.may || githost.claudeApi === ANTHROPIC || MADE_UP.test(spend.key))
@@ -185,14 +203,18 @@ function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
 async function spendOf(
   githost: AgentGithost,
   of: AgentOf,
-  call?: string,
+  call?: {
+    readonly call: string;
+    readonly model: string | null;
+    readonly effort: string | null;
+  },
 ): Promise<AgentSpend> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude",
-    call === undefined ? undefined : { call },
+    call,
   );
   if (!response.ok) {
     await response.body?.cancel();
@@ -202,12 +224,14 @@ async function spendOf(
   const part = (name: string): unknown => Reflect.get(Object(answer), name);
   if (part("may") !== true) {
     const message = part("message");
+    const why = part("why");
     return {
       may: false,
       message:
         typeof message === "string"
           ? message
           : "This agent may not call Claude",
+      why: why === "budget" || why === "no-key" ? why : undefined,
     };
   }
   const budgetId = part("budgetId");
@@ -215,70 +239,35 @@ async function spendOf(
     spend.may && typeof budgetId === "number" ? { ...spend, budgetId } : spend;
   const box = part("box");
   const name = part("name");
-  if (name === "CLAUDE_CODE_OAUTH_TOKEN" || name === "ANTHROPIC_API_KEY") {
-    // The owner's own codespace secret (program projects/keys/notebooks/codespace-secrets.md), opened in memory
-    // for this call only. A value pasted with a trailing newline is the same token.
-    const opened =
-      typeof box === "string" && githost.keys.open !== undefined
-        ? (
-            await openBox(
-              githost.keys.open,
-              secretContext(of.ownerId, name),
-              box,
-            )
-          )?.trim()
-        : undefined;
-    return opened === undefined || opened === ""
-      ? {
-          may: false,
-          message:
-            "githost can't open this agent's " +
-            name +
-            " codespace secret: set it again",
-        }
-      : from(
-          onlyToAnthropic(githost, {
-            may: true,
-            kind:
-              name === "CLAUDE_CODE_OAUTH_TOKEN" ||
-              SUBSCRIPTION_TOKEN.test(opened)
-                ? "token"
-                : "key",
-            key: opened,
-          }),
-        );
-  }
-  if (box === null) {
-    // auth said whose agent it is, from its own record. Checked against this Worker's setting too, so
-    // neither one alone gives the token to an account.
-    const { account, token } = githost.claudeToken;
-    return token !== undefined &&
-      token !== "" &&
-      account === String(of.ownerId) &&
-      part("ownerId") === of.ownerId
-      ? from(onlyToAnthropic(githost, { may: true, kind: "token", key: token }))
-      : {
-          may: false,
-          message: "This githost has no Claude token for this account's agents",
-        };
-  }
+  // The owner's own Codespaces secret (program projects/keys/notebooks/codespace-secrets.md), opened in memory for this
+  // call only. A value pasted with a trailing newline is the same token.
+  if (name !== "CLAUDE_CODE_OAUTH_TOKEN" && name !== "ANTHROPIC_API_KEY")
+    throw new Error("githost answered a Claude credential with no name");
   const key =
-    typeof box === "string"
-      ? await openBox(githost.claudeKeys, boxContext(of.ownerId), box)
+    typeof box === "string" && githost.keys.open !== undefined
+      ? (
+          await openBox(githost.keys.open, secretContext(of.ownerId, name), box)
+        )?.trim()
       : undefined;
-  return key === undefined
-    ? {
-        may: false,
-        message:
-          "githost can't open the Claude key it was given: give it again",
-      }
-    : from(
-        onlyToAnthropic(githost, {
-          may: true,
-          kind: SUBSCRIPTION_TOKEN.test(key) ? "token" : "key",
-          key,
-        }),
-      );
+  if (key === undefined || key === "")
+    return {
+      may: false,
+      message:
+        "githost can't open this agent's " +
+        name +
+        " codespace secret: set it again",
+      why: "no-key",
+    };
+  return from(
+    onlyToAnthropic(githost, {
+      may: true,
+      kind:
+        name === "CLAUDE_CODE_OAUTH_TOKEN" || SUBSCRIPTION_TOKEN.test(key)
+          ? "token"
+          : "key",
+      key,
+    }),
+  );
 }
 
 /**
@@ -316,7 +305,7 @@ async function keyRefused(
     "Anthropic refused this agent's Claude key: " +
     (typeof said === "string"
       ? said.split(spend.key).join("[the key]").slice(0, 300)
-      : "give githost another")
+      : "set another")
   );
 }
 
@@ -326,12 +315,4 @@ export type {
   AgentSpend as Spend,
   AgentUsed as Used,
 };
-export {
-  boxContext,
-  callAs,
-  claimOf,
-  keyRefused,
-  secretContext,
-  spendOf,
-  used,
-};
+export { callAs, claimOf, keyRefused, secretContext, spendOf, used };

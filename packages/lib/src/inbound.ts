@@ -1,4 +1,4 @@
-// What repo tells Account, by Workers Queue (system-design.md: repo never calls auth). auth consumes
+// What repo tells Account, by Workers Queue (repo never calls auth). auth consumes
 // both queues. Each message names its agent by id, never by login. A Workers Queue keeps no order,
 // so every message carries what lets its receiver drop a stale one: a wake or a take its time, a
 // session's move RunnerQueue's outbox seq.
@@ -7,13 +7,24 @@
 // (plat-retire removes auth's when auth imports this one). Pure: no Env and no I/O.
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
-// repo's RunnerQueue puts `SessionMovedMessage` and `RunnerDiskMessage` on `githost-session-moved`, and repo's Tenant puts
+// repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
 // `MemberLeftMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
-// repository's `POST /push-hooks/start-answer`. repo's receive puts `CredentialLeakedMessage` on
+// repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
+
+import { ranOnOf, type RanOn } from "./agent-model.ts";
+import {
+  remoteControlLinkOf,
+  type RemoteControlLink,
+} from "./remote-control.ts";
+import {
+  isIdleMinutes,
+  isMachineState,
+  type MachineState,
+} from "./machine-state.ts";
 
 /** The queues auth consumes. */
 const WAKE_QUEUE = "githost-wake";
@@ -31,12 +42,33 @@ const LEAKED_WHERE = 400;
 /** The most characters of a mod's first message to the agent it starts (hooks EFFECT_CAPS.startChars). */
 const MOD_START_CHARS = 4000;
 
-/** What a usage notice is about: the plan's CI minutes this period. */
-const USAGE_METRICS = ["ci", "storage"] as const;
+/** What a usage notice is about: the plan's CI minutes this period, its storage, or the month's machine time. */
+const USAGE_METRICS = ["ci", "storage", "machine"] as const;
 type InboundUsageMetric = (typeof USAGE_METRICS)[number];
+/** Most agents a machine-time notice names. */
+const USAGE_AGENTS = 3;
 
 /** The most authors one wake names; the producer cuts to these, newest first. */
 const WAKE_AUTHORS = 100;
+
+const WROTE_WHATS = ["comment", "review_comment", "review"] as const;
+
+/** A comment, review or line comment that woke an agent: whose, and where it is. */
+interface InboundWakeFrom {
+  /** Who wrote it: one of the wake's authors. */
+  readonly by: number;
+  readonly repoId: number;
+  /** The issue's or pull request's number. */
+  readonly number: number;
+  readonly what: (typeof WROTE_WHATS)[number];
+  readonly id: number;
+}
+
+/** Something addressed to an agent (but an assignment, a start of its own) by its owner or someone in its chain: whose, and when. */
+interface InboundWakeAsked {
+  readonly by: number;
+  readonly at: number;
+}
 
 /**
  * Something addressed to an agent waits and nothing is taking it. Whoever caused it, the agent's own
@@ -50,17 +82,32 @@ interface InboundWakeMessage {
    * session says who woke it.
    */
   readonly authors: readonly number[];
+  /** What its first author wrote that waits, so the session can say what woke it; absent for anything else. */
+  readonly from?: InboundWakeFrom | undefined;
+  /**
+   * The newest that its owner or someone in its chain addressed to it, of what waits: the one thing that
+   * starts it again once its session was canceled. Absent when none of it is.
+   */
+  readonly asked?: InboundWakeAsked | undefined;
   /** Why it's waiting ("message", "mention", …). */
   readonly reasons: readonly string[];
   /** The Inbox's clock when it found nothing taking. */
   readonly at: number;
 }
 
-/** Something takes the agent's deliveries again, after a wake was asked for. */
+/** Something takes the agent's deliveries again, after a wake was asked for or it was said gone. */
 interface InboundTookMessage {
   readonly kind: "took";
   readonly agentId: number;
   /** The take's time on the Inbox's clock. A wake from before it marks nothing. */
+  readonly at: number;
+}
+
+/** Nothing has listened for the agent's deliveries for a while (the Inbox's GONE_AFTER_MS). */
+interface InboundGoneMessage {
+  readonly kind: "gone";
+  readonly agentId: number;
+  /** The Inbox's clock when it found so. A take after it wins, whichever arrives first. */
   readonly at: number;
 }
 
@@ -74,6 +121,7 @@ interface InboundCoverMessage {
 type InboundWakeQueueMessage =
   | InboundWakeMessage
   | InboundTookMessage
+  | InboundGoneMessage
   | InboundCoverMessage;
 
 /** A session's states, as the runner reports them. */
@@ -86,9 +134,15 @@ const SESSION_STATES = [
 ] as const;
 type InboundSessionState = (typeof SESSION_STATES)[number];
 
+/**
+ * A kept entry's `repo` for the agent's whole folder, when saving it failed with work only in it. No
+ * repository's is: theirs are relative to that folder.
+ */
+const WHOLE_FOLDER = "/";
+
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
 interface InboundKeptWork {
-  /** The repository's folder, relative to the agent's. */
+  /** The repository's folder, relative to the agent's, or WHOLE_FOLDER. */
   readonly repo: string;
   /**
    * The repository on githost the work went to, `owner/name`, where the runner said; absent from
@@ -130,12 +184,35 @@ interface InboundSessionMovedMessage {
    */
   readonly remoteControlUrl?: string | null | undefined;
   /**
+   * Whether that link is live, since when and why not, as of the move; null until its runner says.
+   * Absent from a RunnerQueue older than it.
+   */
+  readonly remoteControlLink?: RemoteControlLink | null | undefined;
+  /**
+   * What its newest answer really ran on, as of the move; null until a turn said. Absent from a
+   * RunnerQueue older than it.
+   */
+  readonly ran?: RanOn | null | undefined;
+  /**
    * The cause this move shares with others, as one key (`runner:<runner>:<report>` for the sessions
    * one runner's report ended, later `deploy:<version>` and `limit:<until>`): their makers
    * hear one line for them all (program#393 journey 6). Absent for a move of its own.
    */
   readonly incident?: string | undefined;
+  /**
+   * Asleep because its machine stopped in the middle of its turn, and how: the agent's Account wakes
+   * it to carry on, unless something holds it (a stop, a spent budget, a goal done or cleared).
+   * Absent for any other move.
+   */
+  readonly cut?: string | undefined;
 }
+
+/**
+ * A moved session's `why` that undoes a renewal: its runner never said it ended the old session (a
+ * lapsed lease, a boot given up, a renewal refused first). So the old session goes back from the
+ * stopping its renew put it in, to the state moved to: what it was, or asleep if no machine is up.
+ */
+const NOT_RENEWED = "not renewed: its renewal didn't start";
 
 /**
  * A container's disk has dropped past a mark (RunnerQueue's disk-ops.ts): told once on the way down
@@ -151,6 +228,33 @@ interface InboundRunnerDiskMessage {
   /** Bytes of the container's disk. */
   readonly total: number;
   /** When it reported, ms. */
+  readonly at: number;
+}
+
+/**
+ * A container's machine changed state (RunnerQueue's machine-ops.ts): told on a transition, never again
+ * while nothing changes. `at` orders them: Account drops one older than what it keeps.
+ */
+interface InboundRunnerMachineMessage {
+  readonly kind: "runner/machine";
+  readonly agentId: number;
+  readonly runner: string;
+  readonly state: MachineState;
+  /** The idle timeout githostd runs it with, in minutes (0: never); null when it didn't say. */
+  readonly idleMinutes: number | null;
+  readonly at: number;
+}
+
+/**
+ * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
+ * owner's Account keeps it, for the list of runners and the pick of one.
+ */
+interface InboundRunnerLinkMessage {
+  readonly kind: "runner/link";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly online: boolean;
+  /** When it opened or closed, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
 
@@ -211,7 +315,7 @@ interface InboundModStartMessage {
   readonly run: number;
   /** The hook's name in register.ts. */
   readonly hook: string;
-  /** Whoever landed register.ts, whom the hook acts for: they must be able to start the agent by hand. */
+  /** Whoever landed register.ts, who answers for it: they must be able to start the agent by hand. */
   readonly lander: InboundModStartPerson;
   /**
    * Who chose the agent, when the event named it (`start: {assignee}` or `{reviewer}`): whoever
@@ -266,22 +370,42 @@ function isKeptWork(v: unknown): v is InboundKeptWork {
   );
 }
 
+/** Is `v` a comment, review or line comment a wake names? */
+function isWakeFrom(v: unknown): v is InboundWakeFrom {
+  return (
+    isRecord(v) &&
+    isAuthor(v["by"]) &&
+    isId(v["repoId"]) &&
+    isId(v["number"]) &&
+    isId(v["id"]) &&
+    WROTE_WHATS.some((w) => w === v["what"])
+  );
+}
+
+/** Is `v` what someone addressed to an agent, as a wake names it? */
+function isWakeAsked(v: unknown): v is InboundWakeAsked {
+  return isRecord(v) && isId(v["by"]) && isTime(v["at"]);
+}
+
 /** Is `v` a message auth's `githost-wake` consumer accepts? Fields it doesn't name are let by. */
 function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
-  if (v["kind"] === "took" || v["kind"] === "cover") return true;
+  if (v["kind"] === "took" || v["kind"] === "gone" || v["kind"] === "cover")
+    return true;
   return (
     v["kind"] === "wake" &&
     Array.isArray(v["authors"]) &&
     v["authors"].length <= WAKE_AUTHORS &&
     v["authors"].every(isAuthor) &&
+    (v["from"] === undefined || isWakeFrom(v["from"])) &&
+    (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
     isStrings(v["reasons"])
   );
 }
 
 /**
  * A person left an organization (removed, or left themselves): the credentials they made for its
- * agents end (rev-authority A2b). `at` is the Tenant's clock at the removal; a rejoin after it
+ * agents end. `at` is the Tenant's clock at the removal; a rejoin after it
  * doesn't bring them back.
  */
 interface InboundMemberLeftMessage {
@@ -302,9 +426,23 @@ function isMemberLeftMessage(v: unknown): v is InboundMemberLeftMessage {
   );
 }
 
+/** An agent's share of the month's machine time, in micro-dollars. */
+interface InboundUsageAgent {
+  readonly id: number;
+  readonly micros: number;
+}
+
+const isUsageAgent = (v: unknown): v is InboundUsageAgent =>
+  isRecord(v) &&
+  isId(v["id"]) &&
+  typeof v["micros"] === "number" &&
+  Number.isSafeInteger(v["micros"]) &&
+  v["micros"] >= 0;
+
 /**
  * A payer crossed `level` percent of its plan's `metric` in `period` ("YYYY-MM"): its Account tells
- * its people: CI's once per period and level, storage's once per crossing (keyed by `at`). The
+ * its people: CI's and machine time's once per period and level, storage's once per crossing (keyed by
+ * `at`). Machine time's limit is the operator's, not a plan's, and it names who used the most. The
  * Tenant sends each once, and a resend is the same notice.
  */
 interface InboundUsageNoticeMessage {
@@ -313,9 +451,11 @@ interface InboundUsageNoticeMessage {
   readonly metric: InboundUsageMetric;
   readonly period: string;
   readonly level: 80 | 100;
-  /** What the period used and what the plan includes, in the metric's unit (CI: minutes; storage: bytes). */
+  /** Used and included, in the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
   readonly included: number;
+  /** machine: the agents that used the most, most first, at most USAGE_AGENTS. */
+  readonly agents?: readonly InboundUsageAgent[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;
   readonly at: number;
@@ -337,6 +477,10 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     typeof v["included"] === "number" &&
     Number.isSafeInteger(v["included"]) &&
     v["included"] > 0 &&
+    (v["agents"] === undefined ||
+      (Array.isArray(v["agents"]) &&
+        v["agents"].length <= USAGE_AGENTS &&
+        v["agents"].every(isUsageAgent))) &&
     typeof v["plan"] === "string" &&
     v["plan"].length <= 100 &&
     isTime(v["at"])
@@ -383,6 +527,60 @@ function isModStartMessage(v: unknown): v is InboundModStartMessage {
   );
 }
 
+/**
+ * Someone assigned an issue or a pull request to an agent (program#393 journey 4: assigning is
+ * handing over), and the repository checked what it can alone: the assigner was a writer here acting
+ * as themselves, and the assignee is an agent that isn't the assigner. auth starts the agent at its
+ * Account as the assigner, as a start by hand would be checked, with the issue as its goal: an agent
+ * already running or asleep is left as it is, since it hears the assignment anyway. A refusal reaches
+ * the assigner's Notifications. Same queue as mod-start; answered once per `key`, to no one.
+ *
+ * Changing it: as InboundModStartMessage says, a changed shape is a new `kind`.
+ */
+interface InboundAssignStartMessage {
+  readonly kind: "assign-start";
+  /** `a<repoId>.<seq>`, the assignment's event: the same start however often it's sent. */
+  readonly key: string;
+  readonly agentId: number;
+  /** Where the issue is; `name` is owner/name. */
+  readonly repo: {
+    readonly repoId: number;
+    readonly tenantId: number;
+    readonly name: string;
+  };
+  /** The issue's or pull request's number: the goal. */
+  readonly issue: number;
+  /** It's a pull request. */
+  readonly pull: boolean;
+  /** Who assigned it: the start goes as them. */
+  readonly by: InboundModStartPerson;
+  /** Their owner, when they're an agent; null for a person. */
+  readonly byOwner: number | null;
+  /** The repository's clock when it was assigned. */
+  readonly at: number;
+}
+
+/** Is `v` an assign-start auth's `githost-mod-start` consumer accepts? */
+function isAssignStartMessage(v: unknown): v is InboundAssignStartMessage {
+  if (!isRecord(v) || v["kind"] !== "assign-start") return false;
+  const { repo } = v;
+  return (
+    typeof v["key"] === "string" &&
+    v["key"].length <= 100 &&
+    isId(v["agentId"]) &&
+    isRecord(repo) &&
+    isId(repo["repoId"]) &&
+    isId(repo["tenantId"]) &&
+    typeof repo["name"] === "string" &&
+    repo["name"].length <= 200 &&
+    isId(v["issue"]) &&
+    typeof v["pull"] === "boolean" &&
+    isPerson(v["by"]) &&
+    (v["byOwner"] === null || isId(v["byOwner"])) &&
+    isTime(v["at"])
+  );
+}
+
 const isBytes = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
@@ -396,6 +594,31 @@ function isRunnerDiskMessage(v: unknown): v is InboundRunnerDiskMessage {
     isBytes(v["free"]) &&
     isBytes(v["total"]) &&
     v["total"] > 0 &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` a machine's transition, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerMachineMessage(v: unknown): v is InboundRunnerMachineMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/machine" &&
+    isId(v["agentId"]) &&
+    typeof v["runner"] === "string" &&
+    isMachineState(v["state"]) &&
+    (v["idleMinutes"] === null || isIdleMinutes(v["idleMinutes"])) &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` a computer's socket opening or closing, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/link" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    typeof v["online"] === "boolean" &&
     isBytes(v["at"])
   );
 }
@@ -443,10 +666,20 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["until"] === "number" && Number.isSafeInteger(v["until"]))) &&
     (v["remoteControlUrl"] === undefined ||
       isNullableString(v["remoteControlUrl"])) &&
+    (v["remoteControlLink"] === undefined ||
+      v["remoteControlLink"] === null ||
+      remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
+    (v["ran"] === undefined ||
+      v["ran"] === null ||
+      ranOnOf(v["ran"]) !== undefined) &&
     (v["incident"] === undefined ||
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
-        v["incident"].length <= INCIDENT_MAX))
+        v["incident"].length <= INCIDENT_MAX)) &&
+    (v["cut"] === undefined ||
+      (typeof v["cut"] === "string" &&
+        v["cut"] !== "" &&
+        v["cut"].length <= INCIDENT_MAX))
   );
 }
 
@@ -485,22 +718,31 @@ function isCredentialLeakedMessage(
 
 export type {
   InboundCredentialLeakedMessage as CredentialLeakedMessage,
+  InboundWakeAsked as WakeAsked,
+  InboundWakeFrom as WakeFrom,
   InboundWakeMessage as WakeMessage,
+  InboundGoneMessage as GoneMessage,
   InboundTookMessage as TookMessage,
   InboundCoverMessage as CoverMessage,
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,
   InboundKeptWork as KeptWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
+  InboundRunnerMachineMessage as RunnerMachineMessage,
+  InboundRunnerLinkMessage as RunnerLinkMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
+  InboundUsageAgent as UsageAgent,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
   InboundModStartMessage as ModStartMessage,
   InboundModStartPerson as ModStartPerson,
+  InboundAssignStartMessage as AssignStartMessage,
 };
 export {
+  NOT_RENEWED,
+  WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,
   MEMBER_LEFT_QUEUE,
@@ -511,15 +753,21 @@ export {
   LEAKED_WHERE,
   isCredentialLeakedMessage,
   MOD_START_CHARS,
+  USAGE_AGENTS,
   USAGE_METRICS,
   WAKE_AUTHORS,
   SESSION_STATES,
   isAuthor,
+  isWakeAsked,
+  isWakeFrom,
   isWakeQueueMessage,
   isRunnerDiskMessage,
+  isRunnerMachineMessage,
+  isRunnerLinkMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   isMemberLeftMessage,
   isUsageNoticeMessage,
   isModStartMessage,
+  isAssignStartMessage,
 };

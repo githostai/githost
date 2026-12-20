@@ -7,6 +7,7 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as AuditActs from "../audit/audit-acts.ts";
+import type * as Events from "../events/events.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
@@ -75,11 +76,40 @@ function changed(
   });
 }
 
+/** A rule's settings for its event. Not who may bypass it: the log is no place for that list. */
+function settingsOf(r: Protection.Rule): Events.Json {
+  return {
+    reviews: r.reviews === null ? null : { ...r.reviews },
+    checks:
+      r.checks === null
+        ? null
+        : {
+            strict: r.checks.strict,
+            contexts: [...r.checks.contexts],
+            runner: [...r.checks.runner],
+          },
+    enforceAdmins: r.enforceAdmins,
+    linearHistory: r.linearHistory,
+    forcePushes: r.forcePushes,
+    deletions: r.deletions,
+    lock: r.lock,
+    conversationResolution: r.conversationResolution,
+    mergeQueue: r.mergeQueue !== null,
+    blockCreations: r.blockCreations,
+  };
+}
+
+const idOf = (access: Repo.ContextAccess, pattern: string): number =>
+  ProtectionSql.idOf(access.context.sql, pattern) ??
+  fail(500, "internal", "the rule for " + pattern + " has no row");
+
 function record(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   type: "protection.created" | "protection.edited" | "protection.deleted",
   pattern: string,
+  rule: { readonly id: number; readonly is: Protection.Rule },
+  was: Protection.Rule | null,
   now: number,
 ): void {
   RecordEvent.event(
@@ -88,7 +118,12 @@ function record(
       type,
       actor: acting.actor,
       subject: { kind: "protection", id: normalizePattern(pattern) },
-      payload: { pattern: normalizePattern(pattern) },
+      payload: {
+        pattern: normalizePattern(pattern),
+        id: rule.id,
+        rule: settingsOf(rule.is),
+        ...(was === null ? {} : { was: settingsOf(was) }),
+      },
     },
     now,
     { act: ActsSql.put(access.context.sql, acting.act) },
@@ -107,7 +142,7 @@ async function putRule(
   now: number,
 ): Promise<Protection.Val> {
   const bypassTeams = await resolveTeams(access, write.bypassTeams);
-  const rule: Protection.Rule = {
+  const rule: Omit<Protection.Rule, "blockCreations"> = {
     reviews: write.reviews,
     checks: write.checks,
     enforceAdmins: write.enforceAdmins,
@@ -124,18 +159,62 @@ async function putRule(
   return AuditActs.byCaller(access, { now }, () => {
     const { sql } = context;
     const had = ProtectionSql.select(sql, pattern);
-    if (had === undefined && ProtectionSql.count(sql) >= MAX_RULES)
+    // Moved from another pattern: that one's row goes, and this one takes its number.
+    const moved =
+      write.from === undefined ||
+      normalizePattern(write.from) === normalizePattern(pattern)
+        ? undefined
+        : (ProtectionSql.select(sql, write.from) ??
+          fail(
+            404,
+            "not-found",
+            normalizePattern(write.from) + " isn't protected",
+          ));
+    if (moved !== undefined && had !== undefined)
+      fail(
+        422,
+        "validation",
+        normalizePattern(pattern) + " has a rule already: change that one",
+      );
+    if (moved !== undefined) {
+      const gone = { id: idOf(access, moved.pattern), is: moved.rule };
+      ProtectionSql.remove(sql, moved.pattern);
+      record(
+        access,
+        acting,
+        "protection.deleted",
+        moved.pattern,
+        gone,
+        null,
+        now,
+      );
+      changed(access, moved.pattern, now);
+    } else if (had === undefined && ProtectionSql.count(sql) >= MAX_RULES)
       fail(
         422,
         "validation",
         "at most " + String(MAX_RULES) + " protected patterns",
       );
-    ProtectionSql.put(sql, pattern, rule, acting.actor.accountId, now);
+    // A writer who doesn't name it (a tool from before it, or GitHub's defaults) never loosens a rule,
+    // nor one moved to another pattern.
+    const blockCreations =
+      write.blockCreations ?? (had ?? moved)?.rule.blockCreations ?? false;
+    const whole: Protection.Rule = { ...rule, blockCreations };
+    ProtectionSql.put(
+      sql,
+      pattern,
+      whole,
+      acting.actor.accountId,
+      now,
+      moved?.number,
+    );
     record(
       access,
       acting,
       had === undefined ? "protection.created" : "protection.edited",
       pattern,
+      { id: idOf(access, pattern), is: whole },
+      had?.rule ?? null,
       now,
     );
     changed(access, pattern, now);
@@ -156,10 +235,12 @@ function removeRule(
   const { context } = access;
   AuditActs.byCaller(access, { now }, () => {
     const { sql } = context;
-    if (ProtectionSql.select(sql, pattern) === undefined)
+    const had =
+      ProtectionSql.select(sql, pattern) ??
       fail(404, "not-found", normalizePattern(pattern) + " isn't protected");
+    const rule = { id: idOf(access, pattern), is: had.rule };
     ProtectionSql.remove(sql, pattern);
-    record(access, acting, "protection.deleted", pattern, now);
+    record(access, acting, "protection.deleted", pattern, rule, null, now);
     changed(access, pattern, now);
   });
 }
@@ -183,7 +264,7 @@ function changedStep(
       const page = MergeSql.selectOpenAfter(sql, message.pulls, PULLS_PAGE);
       for (const open of page)
         if (matchesAny(normalizePattern(open.baseRef), pattern))
-          MergeOps.requestCompute(access, open.number, now);
+          MergeOps.requestCompute(access, open.number, now, true);
       const last = page.at(-1);
       next(
         access,

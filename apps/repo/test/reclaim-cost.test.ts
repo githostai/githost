@@ -2,8 +2,7 @@
 // kept tips, pulls) and a push every 25 s all day, a third of them forced. A fake engine finishes
 // each job 20 s after it starts. A simulated hour of pack maintenance is driven step by step, and
 // every SQL statement reclaim's start and swap run is counted (cursor rowsRead and rowsWritten), so
-// the rows per job and per hour are measured, not estimated (projects/platform/notebooks/
-// pack-upkeep.md in the program repository has the numbers before and after).
+// the rows per job and per hour are measured, not estimated (docs/contributing/git.md, Reclaiming what nothing reaches).
 //
 // What has to hold: a job's rows written don't grow with the roots (no copy from scratch), a rewrite
 // refused because a root moved isn't started again at once, and an hour of it stays within a fixed
@@ -19,7 +18,8 @@ import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
-import { noEngine } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
+import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -91,9 +91,10 @@ async function construct(repoId: number, started: JobRequest[]): Promise<void> {
         async putRoots(_granted, _key, roots) {
           await new Response(roots).arrayBuffer();
         },
-        startJob(req) {
+        async startJob(req) {
           started.push(req);
-          return Promise.resolve({ job_id: req.job_id, forgotten: [] });
+          await attest(req);
+          return { job_id: req.job_id, forgotten: [] };
         },
       },
     };
@@ -154,6 +155,8 @@ type Measured = {
 type Hour = {
   roots: number;
   pushes: number;
+  /** What the pushes' own statements read and wrote, summed, and of the writes the roots log's rows. */
+  push: Rows & { logged: number };
   jobs: Measured[];
   written: number;
   read: number;
@@ -227,6 +230,7 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
   vi.useFakeTimers({ toFake: ["Date"] });
   const measured: Measured[] = [];
   let pushes = 0;
+  const push = { read: 0, written: 0, logged: 0 };
   let keptSeq = shape.kept;
   // When pushes land: a seeded Poisson stream, one every PUSH_EVERY_S on average, so they fall
   // anywhere in a job's run as they do on githost.ai.
@@ -251,19 +255,25 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
         const forced = pushes % 3 === 2;
         const b = pushes % shape.refs;
         pushes++;
-        await inRepo(repoId, (c) => {
+        await inRepo(repoId, (ctx) => {
+          const meter = counting(ctx.sql);
+          const c = { ...ctx, sql: meter.sql };
+          const log = (): number =>
+            ctx.sql
+              .exec<{ n: number }>(
+                "SELECT COUNT(*) AS n FROM pack_roots_changed",
+              )
+              .one().n;
+          const logBefore = log();
           c.storage.transactionSync(() => {
             const to = fresh();
             const from = branches[b] ?? "";
             branches[b] = to;
+            moveRef(c.sql, `refs/heads/b${String(b)}`, to);
             c.sql.exec(
-              "UPDATE refs SET oid = ? WHERE name = ?",
+              "UPDATE pulls SET head_oid = ? WHERE head_repo_id = ? AND head_ref = ?",
               to,
-              `refs/heads/b${String(b)}`,
-            );
-            c.sql.exec(
-              "UPDATE pulls SET head_oid = ? WHERE head_ref = ?",
-              to,
+              repoId,
               `b${String(b)}`,
             );
             listPack(
@@ -294,6 +304,10 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
             PacksSql.clearWork(c.sql, "repack");
             c.sql.exec("DELETE FROM actor_queue WHERE type = 'packs/repack'");
           });
+          const rows = meter.take();
+          push.read += rows.read;
+          push.written += rows.written;
+          push.logged += log() - logBefore;
         });
       }
       // The running job's report, JOB_S after its start, and its swap.
@@ -314,14 +328,13 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
                       bytes: p.bytes,
                       live: old ? p.bytes - 1_000 : p.bytes,
                       unreachable: old ? 1_000 : 0,
+                      hidden: 0,
                       duplicates: 0,
                     };
                   }),
                   reachable: roots,
                   missing: 0,
-                  ...(req.job.reach === undefined
-                    ? {}
-                    : { reach: req.job.reach }),
+                  reach: req.job.reach,
                 },
               }
             : req.job.kind === "rewrite"
@@ -344,11 +357,12 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
           repo: "r" + String(repoId),
           job_id: req.job_id,
           kind: req.job.kind,
+          ...rootsRead(req.job_id),
           result,
         });
-        await inRepo(repoId, (c) => {
+        await inRepo(repoId, async (c) => {
           const meter = counting(c.sql);
-          JobsOps.swap(
+          await JobsOps.swap(
             { ...c, sql: meter.sql },
             { type: "packs/swap", jobId: req.job_id },
           );
@@ -391,6 +405,7 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
   return {
     roots,
     pushes,
+    push,
     jobs: measured,
     written: sum((j) => j.start.written + j.swap.written),
     read: sum((j) => j.start.read + j.swap.read),
@@ -402,6 +417,11 @@ function summary(
   name: string,
   h: Hour,
 ): {
+  readonly rewrites: {
+    readonly tookEffect: number;
+    readonly putOff: number;
+    readonly mostInARow: number;
+  };
   readonly first: number;
   readonly maxWritten: number;
   readonly writtenPerHour: number;
@@ -433,7 +453,25 @@ function summary(
       },
     ]),
   );
+  // Rewrites that took effect, and how often one was put off in a row (refused for a root that
+  // moved, then started again): a rewrite that never lands would need swaps put off only on a real
+  // conflict (MECHANISMS.md, 2c).
+  let row = 0;
+  let mostInARow = 0;
+  for (const j of h.jobs.filter((j) => j.kind === "rewrite")) {
+    row = j.ended === "refused" ? row + 1 : 0;
+    mostInARow = Math.max(mostInARow, row);
+  }
   const out = {
+    rewrites: {
+      tookEffect: h.jobs.filter(
+        (j) => j.kind === "rewrite" && j.ended === "swapped",
+      ).length,
+      putOff: h.jobs.filter(
+        (j) => j.kind === "rewrite" && j.ended === "refused",
+      ).length,
+      mostInARow,
+    },
     first: head === undefined ? 0 : total(head).written,
     maxWritten: Math.max(0, ...rest.map((j) => total(j).written)),
     writtenPerHour: rest.reduce((n, j) => n + total(j).written, 0),
@@ -446,6 +484,11 @@ function summary(
         name,
         roots: h.roots,
         pushes: h.pushes,
+        perPush: {
+          read: Math.round(h.push.read / h.pushes),
+          written: Math.round(h.push.written / h.pushes),
+          logged: Math.round((h.push.logged / h.pushes) * 10) / 10,
+        },
         jobs: h.jobs.length,
         ...out,
       }),
@@ -485,6 +528,10 @@ describe("reclaim's cost on a busy repository", () => {
   it("collects a rewrite a root moved under a minute on, not at once", () => {
     const refused = large.jobs.filter((j) => j.ended === "refused");
     expect(refused.length).toBeGreaterThan(0);
+    // And rewrites still land at this push rate.
+    expect(
+      large.jobs.some((j) => j.kind === "rewrite" && j.ended === "swapped"),
+    ).toBe(true);
     // The next job waits the minute, unless it's a scan a forced push made due on its own cadence
     // (noteHidden: at most one every RECLAIM_STRAY_MS).
     for (const [i, j] of large.jobs.entries()) {

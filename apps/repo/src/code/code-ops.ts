@@ -37,6 +37,7 @@ import { absent, namedAbsent } from "./code-missing.ts";
 import * as CommitsOps from "../search/commits-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import type * as Engine from "../repo/engine-port.ts";
+import { callerOf, can, sameCaller } from "../repo/can.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type {
@@ -65,7 +66,8 @@ const ABBREVIATED = /^[0-9a-f]{7,39}$/;
 /** Every name a ref under `prefix` can have sorts before `prefix + TOP` (refs-sql's bound). */
 /**
  * The most branch or tag tips one page sends the engine to order by date (about 0.5 MB of body).
- * Past it, the first by name are ordered and the answer says `truncated`, with the true total.
+ * Past it, the default branch and the latest pushed are ordered, and the answer says how many were
+ * `listed`, with the true total.
  */
 const MAX_TIPS = 5000;
 /**
@@ -213,12 +215,18 @@ interface Resolved {
 
 /**
  * An abbreviated id's commit, from the engine's candidates: 404 for none, and for two or more the
- * 422 git gives, naming them (`git rev-parse`'s "short object ID … is ambiguous").
+ * 422 git gives, naming them (`git rev-parse`'s "short object ID … is ambiguous"), or saying there
+ * are too many to (null).
  */
 function byPrefix(
   want: string,
-  candidates: readonly string[] | undefined,
+  candidates: readonly string[] | null | undefined,
 ): { ref: string; oid: string; byId: true } {
+  if (candidates === null)
+    return fail(
+      422,
+      `short SHA ${want} is ambiguous: too many objects start with it to name them, so give more of the id`,
+    );
   const [oid, other] = candidates ?? [];
   if (oid === undefined) return fail(404, `unknown ref ${want}`);
   if (other !== undefined)
@@ -237,7 +245,7 @@ function byPrefix(
 async function lookUp(
   call: CodeCall,
   prefixes: readonly string[],
-): Promise<Record<string, string[]>> {
+): Promise<Record<string, string[] | null>> {
   const { context } = call;
   const readable = readableFor(context, [], true);
   const params: Engine.Params = {
@@ -290,6 +298,14 @@ function optBool(p: Params, k: string): boolean {
   const v = p[k];
   if (v === undefined || v === null) return false;
   return typeof v === "boolean" ? v : fail(400, `${k} must be a boolean`);
+}
+
+/**
+ * `ignoreWhitespace` for a diff the engine builds: sent only when asked for, so an ordinary diff's
+ * params (and its key in the code cache) are what they always were, and the two never share a key.
+ */
+function whitespace(p: Params): { ignoreWhitespace?: true } {
+  return optBool(p, "ignoreWhitespace") ? { ignoreWhitespace: true } : {};
 }
 
 /** An integer parameter in 0..max; absent and 0 both mean `def` (the gateway's intParam). */
@@ -460,6 +476,10 @@ interface CodeCall {
   readonly repo: RepoName;
   /** The pull request the read is for, when its head may be a fork's (its grant borrows it). */
   readonly pull: number | null;
+  /** Who asks, for a read another repository decides too (a compare's `headRepoId`). */
+  readonly access?: Repo.ContextAccess;
+  /** The repository a compare's `head` is a branch of; null: the name it was given has none. */
+  readonly headRepoId?: number | null;
   /**
    * The ids the caller named rather than refs (byId), checked before the engine reads them
    * (checked). Each read's own: readAction and planStream start it.
@@ -521,6 +541,21 @@ async function readAction(
   try {
     return { ok: true, value: await answerOf(call, action, params) };
   } catch (error) {
+    // A pull whose fork was deleted, its head not kept here: what happened, never the engine's missing object.
+    const gone =
+      read.pull === null
+        ? null
+        : PullsSql.headGoneWhy(
+            read.context.sql,
+            read.context.entity.repoId,
+            read.pull,
+          );
+    if (gone !== null)
+      return {
+        ok: false,
+        status: 409,
+        value: { error: gone, type: "head-gone" },
+      };
     const id =
       error instanceof HttpError && error.status === 502
         ? namedAbsent(error.message, params)
@@ -616,7 +651,8 @@ const SEARCH_MAX_QUERY = 256;
 /**
  * Code search over HEAD's branch: the index's manifest read, and a build asked for when it's behind
  * (SearchOps.ask, at most once per SEARCH_ASK_MS); then one engine call over its segments, under a
- * code grant. Nothing indexed yet: no call, no matches, `behind`.
+ * code grant. Nothing indexed yet: no call, no matches, `behind`. The engine finds a segment gone or
+ * damaged (410): the index starts over, and the answer is the same as with nothing indexed yet.
  */
 async function search(call: CodeCall, p: Params): Answer<"search"> {
   const q = needString(p, "q").trim();
@@ -661,6 +697,22 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
   } catch (error) {
     if (error instanceof HttpError && error.status === 422)
       return fail(422, error.message);
+    if (error instanceof HttpError && error.status === 410) {
+      context.storage.transactionSync(() => {
+        SearchOps.foundBroken(
+          context,
+          manifest.segments,
+          error.message,
+          Date.now(),
+        );
+      });
+      return {
+        ...empty,
+        incomplete_results: true,
+        indexed: null,
+        behind: true,
+      };
+    }
     throw error;
   }
   return {
@@ -672,16 +724,19 @@ async function search(call: CodeCall, p: Params): Answer<"search"> {
 }
 
 /** What the code index holds: the Repo's own manifest (search/search-sql.ts), no engine call. */
-function searchIndex(call: CodeCall): Answer<"searchIndex"> {
-  const m = SearchSql.selectStatus(call.context.sql);
-  return Promise.resolve({
+const searchIndex = (call: CodeCall): Answer<"searchIndex"> =>
+  Promise.resolve(indexHeld(call.context.sql));
+
+function indexHeld(sql: SqlStorage): CodeActions["searchIndex"]["answer"] {
+  const m = SearchSql.selectStatus(sql);
+  return {
     indexed: m.indexed,
     updatedAt: m.updatedAt,
     segments: m.segments.length,
     documents: m.segments.reduce((n, x) => n + x.docs, 0),
     bytes: m.segments.reduce((n, x) => n + x.bytes, 0),
     stats: m.stats,
-  });
+  };
 }
 
 /** Commit search over the Repo's own index of HEAD's branch's history (search/commits-ops.ts). */
@@ -892,7 +947,7 @@ async function commit(asked: CodeCall, p: Params): Answer<"commit"> {
   const c = await engine<
     Omit<CodeActions["commit"]["answer"], "pushedBy" | "provenance"> &
       CodeEngineCommit
-  >(call, "commit", { oid, hl: optBool(p, "hl") });
+  >(call, "commit", { oid, hl: optBool(p, "hl"), ...whitespace(p) });
   const [joined] = joinCommits(call, [c]);
   return joined === undefined
     ? fail(404, "unknown commit")
@@ -960,6 +1015,78 @@ function withinCap(
   return { keep: Math.max(0, Math.min(per, cap - (page - 1) * per)) };
 }
 
+/**
+ * Branch `want` of repository `headRepoId`, in this one's fork network, as the caller reads it there:
+ * its tip, and that repository's packs lent for one read. A branch alone, never an id: the tip is
+ * what the lender answers it has. 404 with one sentence for a repository that doesn't exist, isn't
+ * in the network, can't be read by the caller or has no such branch, so it says nothing of which.
+ * can() ≤2 for who asks (an agent's act), the loan 1.
+ */
+async function borrowedHead(
+  call: CodeCall,
+  headRepoId: number | null,
+  want: string,
+): Promise<{ readonly head: Resolved; readonly keys: readonly string[] }> {
+  const { context, access } = call;
+  const branch = want.replace(/^refs\/heads\//, "");
+  const none = (): never =>
+    fail(
+      404,
+      `no branch ${branch} that you can read in that repository, in this one's fork network`,
+    );
+  const networkId = ForksSql.selectNetwork(context.sql);
+  if (access === undefined || headRepoId === null || networkId === undefined)
+    return none();
+  const { subject, act } = await can(access, "contents:read");
+  const lent = await context.ports.forks
+    .upstream(
+      headRepoId,
+      { repoId: context.entity.repoId, visibility: context.entity.visibility },
+      networkId,
+      branch,
+      act,
+      // A visitor has no claims to go with the loan: the lender reads as no one, so a public one.
+      subject.accountId === null
+        ? null
+        : sameCaller(callerOf(access), {
+            accountId: subject.accountId,
+            ownerId: subject.ownerId,
+          }),
+    )
+    .catch((error: unknown) => {
+      // Less widely read than this one: the lender says so before it asks who reads, so it isn't passed on.
+      if (error instanceof HttpError && error.status === 422)
+        return "refused" as const;
+      throw error;
+    });
+  if (lent === "unreadable" || lent === "refused") return none();
+  const oid = lent.tip ?? null;
+  if (oid === null) return none();
+  return { head: { ref: "refs/heads/" + branch, oid }, keys: lent.keys };
+}
+
+/**
+ * engine(), with another repository's packs lent for the read. Never from the code cache, which is
+ * this repository's readers': they may not read the one that lent them.
+ */
+async function engineAcross<T>(
+  call: CodeCall,
+  borrowed: readonly string[],
+  action: CodeRequest["action"],
+  params: Engine.Params,
+): Promise<T> {
+  const answer = await call.context.ports.engine.code<T>(
+    await grantWith(call.context, call.forId, "code", borrowed),
+    action,
+    checked(call, params),
+  );
+  if (answer.ok) return answer.value;
+  throw new EngineFail(answer.status, {
+    ...answer.detail,
+    error: answer.message,
+  });
+}
+
 async function compare(call: CodeCall, p: Params): Answer<"compare"> {
   if (ofPull(call, p)) {
     // A pull's commits (GET /pulls/:n/commits): its own sides, at most PULL_COMMITS in all.
@@ -990,20 +1117,21 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
       truncated: cmp.totalCommits > PULL_COMMITS,
     };
   }
-  const [base, head] = await resolveAll(call, [
-    needString(p, "base"),
-    needString(p, "head"),
-  ] as const);
+  const across =
+    call.headRepoId !== undefined &&
+    call.headRepoId !== call.context.entity.repoId
+      ? await borrowedHead(call, call.headRepoId, needString(p, "head"))
+      : null;
+  const [base, head] =
+    across === null
+      ? await resolveAll(call, [
+          needString(p, "base"),
+          needString(p, "head"),
+        ] as const)
+      : [await resolve(call, needString(p, "base")), across.head];
   const files = p.files;
   const path = optString(p, "path");
-  const cmp = await engine<
-    Omit<
-      CodeActions["compare"]["answer"],
-      "commits" | "baseRef" | "headRef"
-    > & {
-      commits: CodeEngineCommit[];
-    }
-  >(call, "compare", {
+  const params: Engine.Params = {
     base: base.oid,
     head: head.oid,
     page: intParam(p, "page", 1, 1_000_000),
@@ -1015,7 +1143,16 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
       : {}),
     // path: that one file's diff, under the one-file budget (a page's "Load diff").
     ...(path !== undefined ? { path } : {}),
-  });
+    ...whitespace(p),
+  };
+  type Compared = Omit<
+    CodeActions["compare"]["answer"],
+    "commits" | "baseRef" | "headRef"
+  > & { commits: CodeEngineCommit[] };
+  const cmp =
+    across === null
+      ? await engine<Compared>(call, "compare", params)
+      : await engineAcross<Compared>(call, across.keys, "compare", params);
   return {
     ...cmp,
     baseRef: base.ref,
@@ -1043,6 +1180,7 @@ async function diff(call: CodeCall, p: Params): Answer<"diff"> {
       perPage: keep === 0 ? 0 : perPage,
       stats: optBool(p, "stats"),
       hl: optBool(p, "hl"),
+      ...whitespace(p),
     });
     return {
       ...out,
@@ -1065,6 +1203,7 @@ async function diff(call: CodeCall, p: Params): Answer<"diff"> {
     perPage: p.perPage === 0 ? 0 : intParam(p, "perPage", 100, 100),
     stats: optBool(p, "stats"),
     hl: optBool(p, "hl"),
+    ...whitespace(p),
   });
 }
 
@@ -1257,10 +1396,20 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
           limit: MAX_TIPS + 1,
         });
   const cut = heads.length > MAX_TIPS;
+  // By name costs least; only past the cut does it matter which are kept.
+  const kept =
+    cut && needle === ""
+      ? RefsSql.selectRecent(
+          sql,
+          "refs/heads/",
+          head ?? "refs/heads/" + call.context.entity.defaultBranch,
+          MAX_TIPS,
+        )
+      : heads.slice(0, MAX_TIPS);
   const out = await engine<EngineBranches>(call, "branches", {
     base,
     default: head,
-    tips: heads.slice(0, MAX_TIPS).map((r) => [r.name, r.oid]),
+    tips: kept.map((r) => [r.name, r.oid]),
     page,
     perPage,
   });
@@ -1268,7 +1417,7 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
   return {
     default: head,
     total: cut && needle === "" ? RefsSql.count(sql).branches : out.total,
-    ...(cut ? { truncated: true } : {}),
+    ...(cut ? { listed: MAX_TIPS } : {}),
     page,
     perPage,
     branches: out.branches.map((x) => ({
@@ -1288,17 +1437,20 @@ async function tags(call: CodeCall, p: Params): Answer<"tags"> {
     limit: MAX_TIPS + 1,
   });
   const cut = all.length > MAX_TIPS;
+  const kept = cut
+    ? RefsSql.selectRecent(call.context.sql, "refs/tags/", "", MAX_TIPS)
+    : all;
   const out = await engine<EngineBranches>(call, "branches", {
     base: null,
     default: null,
-    tips: all.slice(0, MAX_TIPS).map((r) => [r.name, r.peeled ?? r.oid]),
+    tips: kept.map((r) => [r.name, r.peeled ?? r.oid]),
     page,
     perPage,
   });
   return {
     default: null,
     total: cut ? RefsSql.count(call.context.sql).tags : out.total,
-    ...(cut ? { truncated: true } : {}),
+    ...(cut ? { listed: MAX_TIPS } : {}),
     page,
     perPage,
     branches: out.branches.map((x) => ({ ...x, protected: false })),
@@ -1461,4 +1613,4 @@ async function planStream(
 }
 
 export type { CodeCall };
-export { MAX_TIPS, codeGrant, grantWith, planStream, readAction };
+export { MAX_TIPS, codeGrant, grantWith, indexHeld, planStream, readAction };

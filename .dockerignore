@@ -1,15 +1,20 @@
-# Context for the images' Dockerfiles (the repository root): Rust sources, the plugin the agents'
+# Context for the images' Dockerfiles (the repository root): Rust sources (vendor/russh among them), the plugin the agents'
 # image carries, and the scripts the backup image runs.
 *
 !Cargo.toml
 !Cargo.lock
 !crates/
+!vendor/russh/
 crates/**/target
 !plugins/githost/
 plugins/githost/test
 !scripts/backup.ts
+!scripts/backup-projects.ts
+!scripts/backup-statuses.ts
 !scripts/backup-upload.ts
 !scripts/backup-scheduled.ts
+!scripts/restore-run.ts
 !scripts/env.ts
 !packages/lib/src/backup-run.ts
+!packages/lib/src/restore-run.ts
 !packages/lib/src/content-digest.ts

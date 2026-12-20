@@ -1,26 +1,30 @@
-// The wake aspect's tables (wake, wake_state). Only this module writes them.
+// The wake aspect's table (wake). Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/wake/0001-wake.sql";
+import migration0001 from "../../../migrations/wake/0001-tables.sql";
+import migration0002 from "../../../migrations/wake/0002-no-mark.sql";
 import type { Migration } from "@githost/lib/migrate";
-import type { MarkSpec } from "../inbox-marks.ts";
 
 const wakeMigrations: readonly Migration[] = [
-  { aspect: "wake", version: 1, name: "wake", sql: migration0001 },
+  { aspect: "wake", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "wake", version: 2, name: "no-mark", sql: migration0002 },
 ];
 
-/** wake/judge's mark. */
-const JUDGE_MARK: MarkSpec = { table: "wake_state", column: "judge_at" };
-
 type WakeRow = {
+  /** When the agent first listened (or its session slept): null for an Inbox nobody listened to. */
   readonly tookAt: number | null;
   readonly sentAt: number | null;
   readonly tries: number;
   readonly said: string | null;
   readonly tookPending: number;
+  /**
+   * Null: nothing said since the agent last listened. 0: its runner said its session slept. Later: when
+   * auth was told nothing listens any more (wake-ops.ts "gone"). Either way, it's judged at once.
+   */
+  readonly goneAt: number | null;
 };
 
 const COLUMNS =
-  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending";
+  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt";
 
 function selectWake(sql: SqlStorage): WakeRow | undefined {
   return sql
@@ -29,41 +33,70 @@ function selectWake(sql: SqlStorage): WakeRow | undefined {
 }
 
 /**
- * The agent is listening (a channel opened): what waits is judged afresh. When a wake was said since
- * it last listened, a "took" is owed (sent by wake/judge). Whether one is.
+ * Whether a listen changes anything: an Inbox never listened to, a session that slept or was told
+ * gone, or a wake said since the agent last listened. Otherwise a listen writes nothing (MECHANISMS.md
+ * §6: connecting writes nothing; presence is the open socket).
  */
-function listened(sql: SqlStorage, at: number): boolean {
-  const said = selectWake(sql)?.sentAt ?? null;
+const listenChanges = (row: WakeRow | undefined): boolean =>
+  row === undefined ||
+  row.tookAt === null ||
+  row.goneAt !== null ||
+  row.sentAt !== null;
+
+/**
+ * The agent is listening, and that changes something (listenChanges): the Inbox has been listened
+ * to, the session is awake, and a wake or a gone said since is cleared. When one was, a "took" is owed
+ * (sent by wake/judge). Whether one is.
+ */
+function listened(
+  sql: SqlStorage,
+  at: number,
+  row: WakeRow | undefined,
+): boolean {
+  const owed =
+    row !== undefined && (row.sentAt !== null || (row.goneAt ?? 0) > 0);
   sql
     .exec(
-      "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending) VALUES (1, ?, NULL, 0, NULL, ?) " +
-        "ON CONFLICT (id) DO UPDATE SET took_at = excluded.took_at, sent_at = NULL, tries = 0, said = NULL, " +
-        "took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
+      "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, ?, NULL, 0, NULL, ?, NULL) " +
+        "ON CONFLICT (id) DO UPDATE SET took_at = COALESCE(wake.took_at, excluded.took_at), sent_at = NULL, tries = 0, " +
+        "said = NULL, gone_at = NULL, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
       at,
-      said === null ? 0 : 1,
+      owed ? 1 : 0,
     )
     .toArray();
-  return said !== null;
-}
-
-/** The last channel closed at `at`: the agent listened until then. */
-function stoppedListening(sql: SqlStorage, at: number): void {
-  sql
-    .exec("UPDATE wake SET took_at = ? WHERE id = 1 RETURNING id", at)
-    .toArray();
+  return owed;
 }
 
 /**
- * The session went to sleep: the last listen counts as `quietMs` old, and a wake already said counts
- * for nothing (it was said to a session that has only now gone).
+ * The session went to sleep: what settles is judged at once until the agent listens again, and auth,
+ * which said so, isn't told it's gone (gone_at 0). A wake said since the agent last listened (sent_at,
+ * which a listen clears) is kept with its tries: a session that wakes and sleeps again without ever
+ * taking what waits is woken on the backoff (REWAKE_MS, at most WAKE_TRIES), never again at once.
+ * A session put to sleep before it ever listened (its first take failed, say) took nothing: its row
+ * is made, so what already waits wakes it, on the same backoff.
  */
-function slept(sql: SqlStorage, at: number, quietMs: number): void {
+function slept(sql: SqlStorage): void {
   sql
     .exec(
-      "UPDATE wake SET took_at = MIN(COALESCE(took_at, ?), ?), sent_at = NULL, tries = 0, said = NULL " +
-        "WHERE id = 1 RETURNING id",
-      at - quietMs,
-      at - quietMs,
+      "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, 0, NULL, 0, NULL, 0, 0) " +
+        "ON CONFLICT (id) DO UPDATE SET gone_at = 0 RETURNING id",
+    )
+    .toArray();
+}
+
+/** auth is being told, at `at`, that nothing listens any more (marked first). */
+function setGone(sql: SqlStorage, at: number): void {
+  sql
+    .exec("UPDATE wake SET gone_at = ? WHERE id = 1 RETURNING id", at)
+    .toArray();
+}
+
+/** The gone marked told at `at` wasn't sent: unmarked, unless a listen since cleared it. */
+function unsayGone(sql: SqlStorage, at: number): void {
+  sql
+    .exec(
+      "UPDATE wake SET gone_at = NULL WHERE id = 1 AND gone_at = ? RETURNING id",
+      at,
     )
     .toArray();
 }
@@ -118,13 +151,14 @@ function unsayWake(
 
 export type { WakeRow };
 export {
-  JUDGE_MARK,
+  listenChanges,
   listened,
   sayWake,
   selectWake as select,
+  setGone,
   setTookPending,
   slept,
-  stoppedListening,
+  unsayGone,
   unsayWake,
   wakeMigrations as migrations,
 };

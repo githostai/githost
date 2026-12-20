@@ -19,7 +19,7 @@ Each function in the file is a **hook**. A hook hears whatever a [webhook](notif
 would be sent: pushes, issues, comments, pull requests, reviews, releases, builds and the rest. Because
 it runs inside githost, it also gets what a webhook doesn't: the change itself (which files, and with
 `content: true` their old and new text), and githost's own actions as plain function calls, made
-within what whoever landed the file may do, with no API key. What a mod does is up to you. Starting an
+as the repository's own bot, within the permissions the file declares, with no API key. What a mod does is up to you. Starting an
 agent on the work, telling the right person, commenting and refusing a push are all examples.
 
 ## An example: start an agent when an issue is labeled or a build fails
@@ -43,7 +43,7 @@ export function register(on) {
 ```
 
 The agent named in `start` is the only one the hook can start, so whoever reviews `register.ts` sees
-it. githost starts it only where whoever landed the file could by hand, out of the agent's own
+it. githost starts it only where whoever put the file in place could by hand, out of the agent's own
 budget, and never while it's already running ("What a hook can do" has every condition). A hook can
 also [tell people](#what-a-hook-can-do), comment on a pull request or an issue, and, run inside a
 push, [refuse it](#what-hooks-judge) before any ref moves.
@@ -57,7 +57,7 @@ Your own git hooks (`.git/hooks`) still run on your machine, as always. And:
 - **Anyone who may push to the default branch may change it.** To have changes to it reviewed,
   protect the branch, as you would for the rest of its code (see "Who may change hooks").
 - **The hooks already registered judge each push, never the pushed commits' own.** So the push that
-  brings a new `register.ts` isn't judged by it: the next push is. Once it has landed, though, its own
+  brings a new `register.ts` isn't judged by it: the next push is. Once it's on the default branch, though, its own
   `push` hooks hear it.
 
 ## Write one: .githost/register.ts
@@ -95,7 +95,7 @@ Your own git hooks (`.git/hooks`) still run on your machine, as always. And:
 - **A throw refuses the push, naming the hook**, unless the hook has a handler:
   `on("pre-receive", m, hook).catch((err, $, e, next) => …)` answers instead, the way a hook does.
 
-githost checks the file when it lands on the default branch, by the version of githost the host
+githost checks the file when it reaches the default branch, by the version of githost the host
 runs. So a file that uses an event, a matcher key or an effect newer than that version is refused
 there, naming what it doesn't know (`matcher key "work": a matcher for push has ref, paths, …`).
 Push it again once the host has been upgraded.
@@ -129,14 +129,6 @@ export function register(on) {
 }
 ```
 
-**Issue files are heard like any issue.** In a repository with a `.githost/` directory, as yours is
-once it has a `register.ts`, an issue opened by someone with a role there [is a file](../program/issues.md). Whatever changes it raises the same `issues` and `issue_comment` events: the page,
-the API, `gh`, MCP, a push or a merge. Each commit raises its own, so a push that opens an issue and
-comments on it is `issues.opened`, then `issue_comment.created`. An issue kept on a project's own branch is heard when that branch moves.
-`e.issue.number` is its number,
-and closing it in its front matter is `issues.closed`, however that line changed. A comment's file
-is its `e.comment`.
-
 ### The events
 
 They're the ones githost's webhooks are sent, under GitHub's names. `"issues"` hears every action of
@@ -146,7 +138,7 @@ an issue, `"issues.labeled"` that one.
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `push`                               | A branch or tag moved, however it moved: a push, a merge, a file committed through the API                                                                                                                                                                              |
 | `create`, `delete`                   | A branch or tag was made, or deleted: a `push` too                                                                                                                                                                                                                      |
-| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`), and `deleted` for an issue file                                         |
+| `issues`                             | An issue: `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned`, `unassigned`, `milestoned`, `demilestoned`, `locked`, `unlocked`, `typed`, `untyped` (with the `type`)                                         |
 | `issue_comment`                      | A comment on an issue or in a pull request's conversation: `created`, `edited`, `deleted`                                                                                                                                                                               |
 | `sub_issues`                         | An issue's sub-issues, told on both ends: `sub_issue_added`, `sub_issue_removed` (the parent's), `parent_issue_added`, `parent_issue_removed` (the sub-issue's), with `parent_issue` and `sub_issue` whole                                                              |
 | `issue_dependencies`                 | An issue's dependencies, told on both ends: `blocked_by_added`, `blocked_by_removed` (the blocked issue's), `blocking_added`, `blocking_removed` (its blocker's), with `blocked_issue` and `blocking_issue` whole                                                       |
@@ -158,6 +150,9 @@ an issue, `"issues.labeled"` that one.
 | `workflow_run`, `workflow_job`       | A workflow's run, and each of its jobs: `requested` (a job: `queued`, `waiting`), `in_progress`, `completed`                                                                                                                                                            |
 | `check_suite`, `check_run`, `status` | A commit's checks: a suite's `requested` and `completed`, a check's `created`, `rerequested` and `completed`; a status has no actions                                                                                                                                   |
 | `repository`, `fork`                 | The repository: `edited`, `renamed`, `publicized`, `privatized`, `deleted`; someone forked it                                                                                                                                                                           |
+| `label`, `milestone`                 | The repository's labels: `created`, `edited`, `deleted`; its milestones, `closed` and `opened` too                                                                                                                                                                      |
+| `branch_protection_rule`             | A rule on a branch or a pattern of them: `created`, `edited`, `deleted`                                                                                                                                                                                                 |
+| `member`                             | A collaborator: `added`, `edited` (another role), `removed`. A team's access and an organization's base role send nothing. Heard only with `from: "anyone"` and `contents: write`, and its runs are listed only for those who can write                                                                                                                                               |
 | `provenance`                         | Ours: a session attached to commits through the API, `session_attached`                                                                                                                                                                                                 |
 | `budget`                             | Ours: `spent`, the budget an agent spends from was used up by its work on an issue here: `budget` (whose it is) and `issue`, with no amounts                                                                                                                            |
 
@@ -175,14 +170,14 @@ an issue, `"issues.labeled"` that one.
   pull request from a fork (`refs/pull/<n>/head`); `pull` is its open pull request's number, or null;
   `by` is the login of whoever last pushed it; `paths` are the paths it shares with this push, sorted,
   at most 20, and `more` counts the rest; `pushed_at` is when it was last pushed. `e.work_truncated`
-  is true when there was more work than this. It's the work githost's overlap notices know: branches
-  here other than the default, and open pull requests' heads, each pushed in the last week or with
-  a pull request still open, each measured against the default branch or its pull request's base. Left out are the pushed branch
-  itself, branches deleted and pull requests closed, and work whose shared paths only the pusher
-  pushed, such as the branch a change was landed from. On a branch other than the default, so is its
+  is true when there was more work than this. It's the work a push's own `overlaps`
+  lines know: the 100 most recently pushed open branches here, and pull requests' heads, each pushed in
+  the last week or with a pull request still open, each measured against the default branch or its
+  pull request's base. With more than 100 open, `work_truncated` is true. Left out are the pushed
+  branch itself and the pusher's own branches. On a branch other than the default, so is its
   own line of work: a pull request into it, or the branch its pull request goes into. On the default
   branch, the pull requests into it are exactly the work it moved under, so they count. It's how
-  "main moved: rebase before you land" reaches whoever needs it:
+  "main moved: rebase before you merge" reaches whoever needs it:
 
   ```ts
   on("push", { ref: "refs/heads/main", work: true }, function mainMoved($, e) {
@@ -191,19 +186,19 @@ an issue, `"issues.labeled"` that one.
       const rest = w.paths.length + w.more - 3;
       const paths = w.paths.slice(0, 3).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
       const yours = w.branch ?? `#${w.pull}`;
-      $.notify(w.by, `main moved: ${e.sender.login} changed ${paths}, which ${yours} changes too. Rebase before you land.`, { key: w.ref });
+      $.notify(w.by, `main moved: ${e.sender.login} changed ${paths}, which ${yours} changes too. Rebase before you merge.`, { key: w.ref });
     }
   });
   ```
 
   A hook notifies at most 5 times a run, so tell the newest five, or gather the rest in one notice.
-  It earns its place where work lands by hand. Where every landing already goes through a queue that
+  It earns its place where work is merged by hand. Where every merge already goes through a queue that
   merges the default branch in and checks again (githost's own repository does this), the notice
   only repeats what the queue is about to do. Don't run both.
 
 - **Saved work sets nothing off:** a push to `ended/…`, where a stopped agent's unfinished work is kept.
-- **A draft release is heard only while whoever landed `register.ts` can write here,** since
-  only writers see drafts. Its runs are listed only for people who can write here, and the words githost
+- **A draft release is heard only with `contents: write`** in the file's permissions (see "Who it acts
+  as"), since only writers see drafts. Its runs are listed only for people who can write here, and the words githost
   adds don't name its tag. What your hook says about it is yours to judge.
 
 ### Whom a hook hears
@@ -214,16 +209,8 @@ an issue, `"issues.labeled"` that one.
 - **A build is heard as whoever began it.** One that runs a fork's code is a stranger's, whoever
   approved it or ran it again.
 - **A push to a fork is heard as a stranger's,** whoever pushed it, when it updates a pull request here.
-- **A change to an issue file is heard as whoever brought it here,** not whoever's name is in it:
-  whoever githost saw push its commit, with what they could do then. A comment githost wrote for
-  someone with a role who can't push is theirs, and a stranger's. A commit from a fork is the pull
-  request's opener's, as a stranger's, whoever merged it, and so is the commit a squash of it makes.
-  When githost can't tell (a branch moved in a way it didn't see), it's whoever moved the branch, as no
-  writer. A commit's author line counts for nothing, since anyone can write one.
 - **What githost itself or a CI job does sets no hook off.**
-- **No loops:** nothing a hook does sets any hook off, in this file or through it: its comments, its
-  commits to issue files, or the builds those commits start (they start builds as any commit does). A
-  build of its commit that someone runs again is theirs, and heard.
+- **No loops:** nothing a hook does sets any hook off, in this file or through it.
 - **An issue's text is whoever wrote it, not whoever set the hook off.** When a writer labels a
   stranger's issue, the hook runs, and `e.issue.title` and `e.issue.body` are still the stranger's.
   Match on them, but don't repeat them as if they were yours. The same goes for a comment, a pull
@@ -233,22 +220,19 @@ an issue, `"issues.labeled"` that one.
 
 - **`$.notify(to, text, {key?})`** tells people, in their inbox, with the reason `hook`. `to` is a
   login or a list of logins, each whole: an agent's is `owner/agent`. The notice is the hook's own: it names the hook, what set it off
-  and who answers for the hook (whoever githost saw land `register.ts`), its title is `text`, and it links to what it's about. Notices from one hook with one `key` gather in one
+  and who answers for the hook (whoever githost saw put `register.ts` in place), its title is `text`, and it links to what it's about. Notices from one hook with one `key` gather in one
   thread. By default that's the issue's or pull request's number, the pushed ref, or a build's commit.
   Give one `key` to gather them, above all with `from: "anyone"`: a hundred issues are then one thread,
   not a hundred. Whoever set the hook off isn't told of their own act, unless it's a build, and no one
   who can't read the repository is told anything.
 - **`$.comment({pull: n} | {issue: n}, body)`** comments on a pull request or an issue as
-  whoever landed `register.ts`, never as whoever set it off, who may not have seen the hook (see "Who it
+  the repository's own bot, `githost-mods[bot]`, never as whoever set it off (see "Who it
   acts as"). It starts with a line in small type saying which mod made it, in which repository, on what and by
   whom, and who answers for it:
   `mod needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
-  links to `register.ts` at the commit that landed the version that ran, and whoever answers for it is
-  whoever githost saw push or merge that version, never a commit's author line. On an issue file (an issue that's a
-  file in the repository, numbered as GitHub's issue routes number it), the comment is a file beside
-  it, committed on the default branch as whoever landed `register.ts`, with their authority as it stands
-  then: their push to that branch, their path grants and its protection. A number that's neither a pull
-  request nor an issue, or a write they couldn't make, fails the hook's run, saying so; the hook's other
+  links to `register.ts` at the commit that brought in the version that ran, and whoever answers for it is
+  whoever githost saw push or merge that version, never a commit's author line. A number
+  that's neither a pull request nor an issue, or a write the bot can't make, fails the hook's run, saying so; the hook's other
   effects still apply.
 - **`$.start({goal?, message})`** starts an agent, named in the hook's matcher and never inside the
   function, so whoever reviews `register.ts` sees who it can start:
@@ -262,13 +246,12 @@ an issue, `"issues.labeled"` that one.
 
   `start` is the agent's whole login, `owner/agent`. `goal` is an issue's number in this repository,
   and `message` (at most 4,000 characters) is what the agent reads first. githost writes a line above
-  it saying which hook started it, what happened, and who did it. If that came in a commit (a push, or
-  an issue file), it says the person brought it, not wrote it, since a commit's author line can name
+  it saying which hook started it, what happened, and who did it. If that came in a push, it says the person brought it, not wrote it, since a commit's author line can name
   anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
   hold:
   - whoever set the hook off can push here: someone whose role lets them write, on a token or grant
     without `contents: write`, is heard by every hook, but sets off no start;
-  - whoever landed `register.ts` could start the agent by hand, with the credential they landed it
+  - whoever put `register.ts` in place could start the agent by hand, with the credential they put it in place
     with: signed in, an agent's session, or a full-access token;
   - the agent has a budget with some of it left;
   - nobody has stopped it;
@@ -303,8 +286,7 @@ an issue, `"issues.labeled"` that one.
   });
   ```
 
-  - `{assignee: globs}` takes the issue's or pull request's assignees (an issue file's are its
-    `assignees:`). `{reviewer: globs}` takes a pull request's requested reviewers, and only events
+  - `{assignee: globs}` takes the issue's or pull request's assignees. `{reviewer: globs}` takes a pull request's requested reviewers, and only events
     about a pull request take it.
   - `globs` is one glob or a list of at most 20, each over a whole login: `acme/*`, `acme/fix-*`,
     `ines/helper`. `*/*` is allowed, but you have to write it, so whoever reviews `register.ts` sees
@@ -317,8 +299,7 @@ an issue, `"issues.labeled"` that one.
     - it wasn't the agent itself, or an agent above or below it in its own chain. Otherwise agents
       could set each other working in a loop. Two agents made by the same lead aren't each other's
       chain: one can assign the other, and only the 10-an-hour limit and their budgets bound that;
-    - githost knows who did it. An issue file's assignee, added by a commit githost didn't see pushed,
-      starts nothing: assign the agent again.
+    - githost knows who did it. Where it doesn't, assign the agent again.
   - Exactly one counts: githost starts it. None: nothing starts, and the run says why. More than
     one: `$.start({agent: "acme/fixer", message})` picks among them, and without `agent` nothing
     starts and the run lists them.
@@ -329,8 +310,19 @@ an issue, `"issues.labeled"` that one.
     the agent and why: `didn't start an agent: acme/fixer was assigned by sam, who can't push here,
     and only someone who can picks the agent a mod starts`.
 
-- **A notice or a comment doesn't wake a sleeping agent:** an agent hears them when it next pauses or
-  starts.
+- **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
+  is asked to look now, as anyone's @-mention asks. A working one hears it after the step it's on, and an
+  asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
+  - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
+  - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs,
+    even one that's stopped.
+    The run still passes, and says `didn't wake acme/fixer: a hook wakes agents at most 10 times an hour`;
+  - no budget covers it and only mods, or others from outside, are asking: then it waits for a turn something
+    else starts. A mod starts and wakes only agents with a budget. The hook's run doesn't say so, since
+    whether an agent wakes is worked out later, from everything waiting for it.
+
+  Anyone else the comment reaches, such as the issue's author, hears it as they'd hear any comment, and
+  no agent among them wakes for it. A comment doesn't reach the teams it mentions.
 - **`$.log(...)`** lines become the hook's run's message, each as `<hook>: <line>`, since a reaction
   has no `remote:` lines.
 - **All or nothing:** a hook that throws does nothing, and its run records `threw` with the
@@ -344,36 +336,55 @@ an issue, `"issues.labeled"` that one.
   throws from `$` (`$.notify: at most 50 recipients a notice (51 given)`), and the hook does
   nothing. githost checks the same caps again on what comes back from the sandbox.
 - **A build is many events, so it has a limit of its own:** over all of one commit's builds and checks,
-  a hook can notify and comment at most 50 times, and all the hooks together can make 10 comments on
-  issue files. Past that, its runs say so and do nothing.
+  a hook can notify and comment at most 50 times. Past that, its runs say so and do nothing.
 
 ### Who it acts as
 
-This holds for every hook but a `pre-receive` one, which writes nothing. Someone who pushes or labels
-an issue didn't write your hook, so it doesn't borrow what they can do. **Its comments are written as
-whoever landed `register.ts`** on the default branch: who pushed it, or merged it. They're allowed
-only while that person or agent has access to the repository and could comment there themselves.
+A mod acts as its repository's own bot, `githost-mods[bot]`, as a workflow's job does as
+`github-actions[bot]`: never as whoever put it in place, and never as whoever set it off. What the bot
+may do is what `register.ts` declares:
+
+```ts
+export const permissions = { issues: "write" };
+
+export function register(on) {
+```
+
+- **`permissions`** takes `contents`, `issues` and `pull_requests`, each `"read"`, `"write"` or
+  `"none"`. One you leave out is `"none"`. A file that declares no `permissions` gets write on all
+  three. A comment on an issue takes `issues: write`; on a pull request, `issues` or `pull_requests`.
+- **That's the most a mod can have,** and only in its own repository. It can't be given administration,
+  secrets or the making of agents, and it never changes a workflow, `register.ts` or `.githost/config`. A
+  file that asks for more is refused when it's pushed or merged, saying what it asked for.
+- **What the bot does sets nothing off:** no other hook hears it, and no workflow runs for it.
+
+**Whoever put `register.ts` in place on the default branch answers for it:** who pushed it, or merged it.
+Each comment and notice names them, and so does each run.
 
 - **Landing it is what approves it.** It doesn't matter who wrote the file, or whose pull request it
-  came in: merging an agent's `register.ts`, or a fork's, lets it act for you. So read it first, as you
-  would a change to a workflow, since you answer for all of it. Its runs name you.
-- **It's checked each time.** Take away someone's access, and a `register.ts` they landed stops
-  commenting, on a public repository too, where anyone may comment by hand. To put it right, someone
-  who may comment changes the file and lands it.
-- **A credential lends only what it carried.** A `register.ts` pushed or merged with a fine-grained
-  token can comment only if the token had `issues: write`, and on an issue file only within the branches
-  and paths it was limited to. One that lands by auto-merge or the merge queue has the credential of
-  whoever turned that on, or queued it. A push with a token that can't comment says so on its `remote:`
-  lines.
-- **Making another branch the default one lands its `register.ts`,** as whoever made it so. If
+  came in: until someone who can write here merges it, nothing in it runs. So read it first, as you would
+  a change to a workflow. A token or an agent's grant needs `workflows: write` to push or merge one.
+- **Its hooks go on when they lose access here,** and so do its comments and notices, since they're the
+  repository's own, as a workflow goes on when whoever added it leaves. Only the starts stop. To stop a
+  mod, take it out of `register.ts`; to stop what it writes, leave that out of `permissions`.
+- **Suspending or revoking an agent doesn't stop the mods it put in place.** Their schedules wait, as a scheduled
+  workflow it last changed does, until that's lifted or someone else pushes or merges the file. Their other hooks
+  still run, comment and notify, and start no agent.
+- **Its comments start no workflow:** one on `issue_comment` doesn't run for them, as it doesn't for a
+  comment made with a workflow job's own token.
+- **Starting an agent rests on them, not on the bot,** since it spends the agent's budget: they have to
+  be able to start it by hand, each time, with the credential they put the file in place with (see `$.start`).
+  One that merges by auto-merge or the merge queue has the credential of whoever turned that on, or queued
+  it.
+- **Making another branch the default one puts its `register.ts` in place,** as whoever made it so. If
   that file doesn't load, the change is refused with its error.
-- **Changing only `.githost/config` isn't landing `register.ts`:** whoever landed it stays.
+- **Changing only `.githost/config` isn't putting `register.ts` in place:** whoever did stays.
 
-`GET …/push-hooks` shows who that is, as `registration.landed`: `{by, pull_request, problem,
-start_problem}`. `problem` says why its comments can't be made, when how it landed decides that.
-`start_problem` says the credential it landed with couldn't start an agent by hand (a fine-grained
-token's, or a connected app's), when a hook in it starts one. Then its hooks start nothing, and each
-run says why, until someone lands the file again signed in or with a full-access token.
+`GET …/push-hooks` shows what the bot may do, as `registration.permissions`, and who answers for it, as
+`registration.landed`: `{by, pull_request, start_problem}`. `start_problem` says the credential it was put in
+place with couldn't start an agent by hand (a fine-grained token's, or a connected app's), when a hook in it
+starts one. Then its hooks start nothing, and each run says why, until someone pushes or merges the file again signed
+in or with a full-access token.
 
 ## On a schedule
 
@@ -396,16 +407,12 @@ export function register(on) {
 - **`at`** is in UTC: the minute past the hour for `"hour"` (`":15"`), and the time of day for
   `"day"` and `"week"` (`"07:00"`, a week's on Monday). Without it, `":00"` or `"00:00"`.
 - **`e`** is `{event: "schedule", schedule: {every, at}, due_at, repository, sender}`. `due_at` is when
-  it was due; `sender` is whoever landed `register.ts`, as whom it acts (see "Who it acts as"),
-  and whose standing `start` needs.
-- **It runs only while whoever landed `register.ts` can push here.** Nobody acted, so nobody's act
-  vouches for it. Once they can't, its runs are `skipped`, saying who; someone who can push lands the
-  file again. What counts is their role here: revoking the token a person landed `register.ts` with
-  doesn't stop its schedule, and taking away their role does.
+  it was due; `sender` is the repository's bot, since nobody acted (see "Who it acts as"). Its runs are
+  listed under whoever put `register.ts` in place, whose standing `start` needs.
 - **It runs at most once each time it's due,** a little after `due_at`. A run githost missed (the
   repository's object was busy, or githost was down) isn't caught up: the hook runs once, and next at
   its next due time.
-- **Landing `register.ts` plans it.** A schedule unchanged by a new `register.ts` keeps its next time; a
+- **Putting `register.ts` in place plans it.** A schedule unchanged by a new `register.ts` keeps its next time; a
   new or changed one is next due from then. Only the default branch's copy counts.
 - **It starts at most one agent a run,** as every hook does, within the 10 an hour. An agent still running from the
   last run isn't started again.
@@ -429,26 +436,26 @@ hooks, the same limits, recorded the same way.
 | How the branch moves                                                                                                                                   | How a refusal reaches you                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `git push`                                                                                                                                             | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`, `open_issue`, `comment` and the rest) or the web | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
 | A pull request merged through the API, GraphQL or the web                                                                                              | 422 with the lines; nothing merges                                                                                                                  |
 | Auto-merge                                                                                                                                             | once on the pull request's timeline (`auto_merge_refused`, with the lines); it stays on and tries again when the head, the base or the rules change |
 | The merge queue                                                                                                                                        | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
 | A suggestion applied to a pull request, a branch deleted through the API, a fork's branch synced from its upstream                                     | 422 with the lines                                                                                                                                  |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
-goes through the merge queue like any other, and its hooks are registered when it lands. Imports, a new fork's first copy, restores and tags aren't judged.
+goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy, restores and tags aren't judged.
 
 ## An example: keep a folder's files
 
 A hook that sees a push's changes can refuse one kind of them. This one refuses deleting a file in any
-`issues` folder, and says what to do instead:
+`runbooks` folder, and says what to do instead:
 
 ```ts
 export function register(on) {
-  on("pre-receive", { paths: ["**/issues/**"] }, function keepIssues($, e, next) {
+  on("pre-receive", { paths: ["**/runbooks/**"] }, function keepRunbooks($, e, next) {
     const gone = e.changes.find((c) => c.status === "D");
     if (gone !== undefined)
-      return { refuse: `${gone.path}: issues are kept. Set deleted: true in its front matter instead.` };
+      return { refuse: `${gone.path}: runbooks are kept. Say in the file what replaced it instead.` };
     return next(e);
   });
 }
@@ -482,44 +489,44 @@ reacts to a push, and one that can refuse one:
 
 ```ts
 export function register(on) {
-  // Once main's decisions change: tell bo, and say so on the pull requests into main.
-  on("push", { ref: "refs/heads/main", paths: ["decisions/**"] }, function decisionsChanged($, e) {
+  // Once main's migrations change: tell bo, and say so on the pull requests into main.
+  on("push", { ref: "refs/heads/main", paths: ["migrations/**"] }, function migrationsChanged($, e) {
     const paths = e.changes.map((c) => c.path).join(", ");
     $.notify("acceptance-agents/bo", `${e.sender.login} changed ${paths}`);
     for (const p of e.pulls.filter((p) => p.base === "main").slice(0, 3))
-      $.comment({ pull: p.number }, `Decisions on main changed (${paths}): rebase before merging.`);
+      $.comment({ pull: p.number }, `Migrations on main changed (${paths}): rebase, and number yours after them.`);
   });
-  // Every decision says who decided it. Hooks get raw text: front matter is theirs to read.
-  on("pre-receive", { paths: ["decisions/**"], content: true }, function decidedBy($, e, next) {
+  // A migration that drops data says where the data went. Hooks get each file's text, before and after.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
     for (const c of e.changes)
-      if (c.new !== undefined && !/^decided_by:/m.test(c.new))
-        return { refuse: `${c.path}: say who decided it (a decided_by: line in its front matter)` };
+      if (c.new !== undefined && /\bdrop (table|column)\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
+        return { refuse: `${c.path}: this drops data, so say where it went (a "-- moved:" line)` };
     return next(e);
   });
 }
 ```
 
 cy opens a pull request into `main` (`POST /api/v3/repos/acceptance/notes/pulls`), then pushes
-`decisions/sqlite.md` with no `decided_by:` line:
+`migrations/0002-tags.sql`, which holds `DROP TABLE tags;` and no `-- moved:` line:
 
 ```
-remote: register.ts's hook decidedBy refused refs/heads/main:
-remote:   decisions/sqlite.md: say who decided it (a decided_by: line in its front matter)
- ! [remote rejected] main -> main (refused by hook decidedBy: decisions/sqlite.md: say who decided it (a decided_by: line in its front matter))
+remote: register.ts's hook dropsSayWhere refused refs/heads/main:
+remote:   migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line)
+ ! [remote rejected] main -> main (refused by hook dropsSayWhere: migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line))
 ```
 
 The `! [remote rejected]` line carries the refusal's first line (up to 100 characters), so lead with
 what to fix: it's the line that survives when someone pipes `git push` through `tail`.
 
 (git pads `remote:` lines with spaces at the end: trim them before comparing.) With the line added,
-the push lands, and a few seconds later the reaction shows:
+the push goes in, and a few seconds later the reaction shows:
 
 - **The notice**, in bo's inbox, `GET /api/v3/notifications` as bo: `"reason": "hook"`, the
-  subject titled `acceptance-agents/cy changed decisions/sqlite.md` and linking the pushed commit. A notice settles
+  subject titled `acceptance-agents/cy changed migrations/0002-tags.sql` and linking the pushed commit. A notice settles
   for 5 seconds before it's delivered, as a comment's does.
 - **The comment**, on the pull request, `GET /api/v3/repos/acceptance/notes/issues/<n>/comments`:
-  by ana, who landed `register.ts`, starting
-  `mod decisionsChanged in acceptance/notes, on push by acceptance-agents/cy · ana answers for it`,
+  by `githost-mods[bot]`, starting
+  `mod migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
   with the mod's name linked to the `register.ts` that ran.
 - **The runs**, `GET /api/v3/repos/acceptance/notes/push-hooks` as ana (see "What githost
   records").
@@ -604,30 +611,31 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
 ```json
 {
   "registration": {
-    "githost_tree": "1414815c…",
-    "register_sha": "b4872087…",
+    "githost_tree": "176c89db…",
+    "register_sha": "4838f0e7…",
     "hooks": [
-      { "module": "register.ts", "name": "decisionsChanged", "event": "push",
-        "ref": ["refs/heads/main"], "paths": ["decisions/**"], "content": false,
+      { "module": "register.ts", "name": "migrationsChanged", "event": "push",
+        "ref": ["refs/heads/main"], "paths": ["migrations/**"], "content": false,
         "partial": false, "work": false, "from": null, "catches": false },
-      { "module": "register.ts", "name": "decidedBy", "event": "pre-receive", "ref": null,
-        "paths": ["decisions/**"], "content": true, "partial": false, "work": false, "from": null,
+      { "module": "register.ts", "name": "dropsSayWhere", "event": "pre-receive", "ref": null,
+        "paths": ["migrations/**"], "content": true, "partial": false, "work": false, "from": null,
         "catches": false }
     ],
-    "landed": { "by": { "login": "ana" }, "pull_request": null, "problem": null,
-      "start_problem": null }
+    "permissions": { "contents": "write", "issues": "write", "pull_requests": "write" },
+    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null }
   },
-  "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-15T00:00:00Z" },
+  "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-20T00:00:00Z" },
+  "schedules": [],
   "runs": [
-    { "id": 3, "ref": "refs/heads/main", "before": "ddaa6ba5…", "after": "10280916…",
-      "hook": "decisionsChanged", "event": "push", "outcome": "pass", "message": null,
-      "duration_ms": 1, "register_sha": "b4872087…", "pusher": { "login": "cy" },
-      "created_at": "2026-12-14T12:54:50Z" },
-    { "id": 1, "ref": "refs/heads/main", "before": "ddaa6ba5…", "after": "3341c69c…",
-      "hook": "decidedBy", "event": "pre-receive", "outcome": "refuse",
-      "message": "decisions/sqlite.md: say who decided it (a decided_by: line in its front matter)",
-      "duration_ms": 6, "register_sha": "b4872087…", "pusher": { "login": "cy" },
-      "created_at": "2026-12-14T12:54:50Z" }
+    { "id": 3, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "c9d0af30…",
+      "hook": "migrationsChanged", "cause": null, "event": "push", "outcome": "pass", "message": null,
+      "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
+      "created_at": "2026-12-19T22:48:40Z" },
+    { "id": 1, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "096c2823…",
+      "hook": "dropsSayWhere", "cause": null, "event": "pre-receive", "outcome": "refuse",
+      "message": "migrations/0002-tags.sql: this drops data, so say where it went (a \"-- moved:\" line)",
+      "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
+      "created_at": "2026-12-19T22:48:39Z" }
   ]
 }
 ```
@@ -643,7 +651,7 @@ saying what happened, what it was about and who did it, and its `pusher` is that
 
 ```json
 { "id": 9, "ref": null, "before": null, "after": null,
-  "cause": { "event": "issues.labeled", "subject": { "type": "issue", "id": "12" }, "by": { "login": "cy" } },
+  "cause": { "event": "issues.labeled", "subject": { "type": "issue", "id": "12" }, "by": { "login": "acceptance-agents/cy" } },
   "hook": "needsSteps", "event": "issues.labeled", "outcome": "pass", "message": null, … }
 ```
 
@@ -656,17 +664,15 @@ What's missing, and meant to come:
 
 - **A mod can't call anywhere outside githost.** Until it can, some people still need a
   webhook.
-- **What has no one behind it sets off nothing:** what a CI job does with its own token, and a
-  repository's transfer.
+- **What has no one behind it sets off nothing:** what a CI job does with its own token.
 - **What they can do is refuse, notify, comment and start an agent.** Opening or moving an issue,
-  requesting a review, starting a CI run, effects that land only with the push (`$.stage`) and
+  requesting a review, starting a CI run, effects that happen only with the push (`$.stage`) and
   rewriting a push aren't there.
 - **A start that's refused isn't tried again.** An agent out of budget isn't started once someone funds
   it; the hook has to run again. A running agent isn't told the message, and an agent isn't started
   again while a stop stands.
 - **A start's limit is the hook's, in one repository.** Nothing yet limits the starts over everything a
   person owns, or refuses an agent whose own helpers have no budget.
-- **A mod's notice or comment wakes no one.** A sleeping agent hears it when it next starts.
 - **A hook can't wake or start whoever set it off.** It starts only the agent its matcher names, or the
   one the event's assignment or review request names, so the agent whose push failed a build isn't
   woken: name a fixer instead, and notify the pusher.

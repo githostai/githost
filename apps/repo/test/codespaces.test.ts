@@ -9,7 +9,7 @@ import type { DurableObjectState } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type * as KeyPlace from "@githost/lib/key-place";
 import { openBox } from "@githost/lib/sealed-box";
-import { b64, sealTo, unb64 } from "../src/ci/ci-secrets-ops.ts";
+import { b64, sealTo, sealValue, unb64 } from "../src/ci/secret-seal.ts";
 import * as Codespaces from "../src/codespaces/codespaces.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -30,6 +30,15 @@ interface Answered<T> {
   readonly body: T;
 }
 
+/** The clear value in a PUT's body, written as `{value: {value}}`. */
+function clearValue(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const value = (body as Record<string, unknown>)["value"];
+  if (typeof value !== "object" || value === null) return undefined;
+  const clear = (value as Record<string, unknown>)["value"];
+  return typeof clear === "string" ? clear : undefined;
+}
+
 async function call<T>(
   name: string,
   token: string,
@@ -37,6 +46,14 @@ async function call<T>(
   path: string,
   body?: unknown,
 ): Promise<Answered<T>> {
+  // A value written in clear here, `{value: {value}}`, goes sealed to this level's key, as gh sends it: the keys
+  // object takes nothing else (MECHANISMS.md §9).
+  const clear = clearValue(body);
+  if (clear !== undefined)
+    body = {
+      ...(body as Record<string, unknown>),
+      value: await sealedAt(name, token, clear),
+    };
   const stub = env.KeysDomain.getByName(name);
   const res = await stub.fetch("https://keys.local/codespaces" + path, {
     method,
@@ -82,6 +99,23 @@ async function account(
   };
 }
 
+/** `value` as a PUT to keys object `name` carries it: sealed to that level's public key, as `gh` seals it. */
+async function sealedAt(
+  name: string,
+  token: string,
+  value: string,
+): Promise<{ encrypted: string; keyId: string }> {
+  const k = await call<{ keyId: string; key: string }>(
+    name,
+    token,
+    "GET",
+    "/public-key",
+  );
+  const encrypted = sealValue(value, k.body.key);
+  if (encrypted === undefined) throw new Error("no public key");
+  return { encrypted, keyId: k.body.keyId };
+}
+
 const opened = (scope: Codespaces.Scope, name: string, box: string) =>
   openBox(TEST_KEYS.boxPrivate, Codespaces.boxContext(scope, name), box);
 
@@ -95,7 +129,7 @@ describe("an account's codespace secrets", () => {
       user,
       "PUT",
       "/secrets/MINE",
-      { by: id, value: { value: VALUE } },
+      { by: id, value: await sealedAt(name, user, VALUE) },
     );
     expect(put.status, JSON.stringify(put.body)).toBe(201);
     expect(put.body.secret).toMatchObject({
@@ -157,7 +191,7 @@ describe("an account's codespace secrets", () => {
       "/secrets/my_token",
       {
         by: 7,
-        value: { value: VALUE },
+        value: await sealedAt(a.name, a.token, VALUE),
       },
     );
     expect(put.status).toBe(201);
@@ -212,11 +246,40 @@ describe("an account's codespace secrets", () => {
       "/secrets/MY_TOKEN",
       {
         by: 7,
-        value: { value: VALUE + "2" },
+        value: await sealedAt(a.name, a.token, VALUE + "2"),
       },
     );
     expect(again.status).toBe(200);
     expect(again.body.secret.version).toBe(2);
+  });
+
+  it("still answers once started without its name, which it keeps from before", async () => {
+    const id = fresh();
+    const a = await account(id);
+    const put = await call(a.name, a.token, "PUT", "/secrets/KEPT", {
+      by: id,
+      value: { value: VALUE },
+    });
+    expect(put.status).toBe(201);
+    // Started by its id alone, it has no name, and calls by name after that find it as it is.
+    const unnamed = () =>
+      env.KeysDomain.get(
+        env.KeysDomain.idFromString(
+          env.KeysDomain.idFromName(a.name).toString(),
+        ),
+      );
+    await runInDurableObject(unnamed(), (_d, state: DurableObjectState) => {
+      state.abort("started again without its name");
+    }).catch(() => undefined);
+    await runInDurableObject(unnamed(), (_d, state: DurableObjectState) => {
+      expect(state.id.name).toBeUndefined();
+    });
+    const kept = await call(a.name, a.token, "GET", "/secrets/KEPT");
+    expect(kept.status).toBe(200);
+    const { token } = await account(id + 100_000);
+    expect((await call(a.name, token, "GET", "/secrets/KEPT")).status).not.toBe(
+      200,
+    );
   });
 
   it("opens a value sealed to this level's public key, as gh seals one, and refuses another level's key", async () => {
@@ -294,10 +357,10 @@ describe("an account's codespace secrets", () => {
 
   it("gives a start what GitHub's visibility gives, and no box for a secret with a place", async () => {
     const a = await account(fresh());
-    const put = (name: string, body: Record<string, unknown>) =>
+    const put = async (name: string, body: Record<string, unknown>) =>
       call(a.name, a.token, "PUT", "/secrets/" + name, {
         by: 7,
-        value: { value: VALUE },
+        value: await sealedAt(a.name, a.token, VALUE),
         ...body,
       });
     await put("ALL", {});
@@ -390,7 +453,7 @@ describe("an account's codespace secrets", () => {
         (
           await call(a.name, a.token, "PUT", "/secrets/" + bad, {
             by: 7,
-            value: { value: "x" },
+            value: await sealedAt(a.name, a.token, "x"),
           })
         ).status,
       ).toBe(422);
@@ -398,7 +461,11 @@ describe("an account's codespace secrets", () => {
       (
         await call(a.name, a.token, "PUT", "/secrets/BIG", {
           by: 7,
-          value: { value: "x".repeat(Codespaces.MAX_SECRET_BYTES + 1) },
+          value: await sealedAt(
+            a.name,
+            a.token,
+            "x".repeat(Codespaces.MAX_SECRET_BYTES + 1),
+          ),
         })
       ).status,
     ).toBe(422);
@@ -426,7 +493,7 @@ describe("a repository's codespace secrets", () => {
       "/secrets/DEPLOY",
       {
         by: 7,
-        value: { value: VALUE },
+        value: await sealedAt(name, token, VALUE),
         visibility: "selected",
         selected: [1],
       },
@@ -460,6 +527,95 @@ describe("a repository's codespace secrets", () => {
         start.body.secrets[0]?.box ?? "",
       ),
     ).toBe(VALUE);
+  });
+});
+
+describe("a held-back secret goes somewhere new, or into machines, only with its value again", () => {
+  it.each([
+    ["a person's", "auth", "codespaces-user", "a"],
+    ["an organization's", "auth", "codespaces", "a"],
+    ["a repository's", "repo", "codespaces", "r"],
+  ] as const)("%s", async (_level, iss, purpose, prefix) => {
+    const id = fresh();
+    const token = await claim(iss, purpose, id);
+    const path = "/secrets/CLOUDFLARE_API_TOKEN";
+    const put = (body: Record<string, unknown>) =>
+      call<Codespaces.PutAnswer>(prefix + String(id), token, "PUT", path, {
+        by: id,
+        ...body,
+      });
+    const value = { value: VALUE };
+    const twoHosts = { ...WHERE, hosts: ["api.example.com", "b.example.com"] };
+    const oneCall = {
+      ...WHERE,
+      calls: [{ name: "me", method: "GET", path: "/v1/me" }],
+    };
+    expect((await put({ value })).status).toBe(201);
+    // Holding it back, then narrowing where it goes, host by host and call by call.
+    for (const place of [twoHosts, WHERE, oneCall])
+      expect((await put({ place })).status, JSON.stringify(place)).toBe(200);
+    for (const place of [
+      null,
+      WHERE,
+      { ...oneCall, hosts: ["other.example.net"] },
+      { ...oneCall, headers: [{ header: "x-other", how: "bare" }] },
+    ]) {
+      const refused = await put({ place });
+      expect(refused.status, JSON.stringify(place)).toBe(422);
+      expect(refused.body).toMatchObject({ type: "value-needed" });
+    }
+    const now = await call<Codespaces.SecretVal>(
+      prefix + String(id),
+      token,
+      "GET",
+      path,
+    );
+    expect(now.body.place).toEqual(oneCall);
+    // With the value, anywhere its setter says.
+    expect((await put({ value, place: twoHosts })).body.secret.place).toEqual(
+      twoHosts,
+    );
+    expect((await put({ value, place: null })).body.secret.place).toBeNull();
+  });
+});
+
+describe("a new model login is held back to Anthropic's API unless its setter says otherwise", () => {
+  it.each([
+    ["an organization's", "auth", "a"],
+    ["a repository's", "repo", "r"],
+  ] as const)("%s", async (_level, iss, prefix) => {
+    const id = fresh();
+    const token = await claim(iss, "codespaces", id);
+    const path = "/secrets/ANTHROPIC_API_KEY";
+    const put = (body: Record<string, unknown>) =>
+      call<Codespaces.PutAnswer>(prefix + String(id), token, "PUT", path, {
+        by: id,
+        value: { value: VALUE },
+        ...body,
+      });
+    const made = await put({});
+    expect(made.status).toBe(201);
+    expect(made.body.secret).toMatchObject({
+      agents: "all",
+      place: {
+        hosts: ["api.anthropic.com"],
+        headers: [{ header: "x-api-key", how: "bare" }],
+      },
+    });
+    const start = await call<Codespaces.StartAnswer>(
+      prefix + String(id),
+      await claim("api", "codespaces-start", 1),
+      "POST",
+      "/start",
+      { repoId: id, private: true },
+    );
+    expect(start.body.secrets.map((s) => s.name)).toEqual([
+      "ANTHROPIC_API_KEY",
+    ]);
+    expect(start.body.secrets[0]?.box).toBeNull();
+    // Setting the value again keeps the place it has, whatever the default.
+    expect((await put({ place: null })).body.secret.place).toBeNull();
+    expect((await put({})).body.secret.place).toBeNull();
   });
 });
 
@@ -582,7 +738,10 @@ describe("a person's secrets, by agent, and held back (access.md §5, MECHANISMS
     expect(await p.use("CLOUDFLARE_API_TOKEN", AGENT)).toMatchObject({
       may: true,
     });
-    await p.put("CLOUDFLARE_API_TOKEN", { place: null });
+    await p.put("CLOUDFLARE_API_TOKEN", {
+      value: { value: VALUE },
+      place: null,
+    });
     expect(await p.use("CLOUDFLARE_API_TOKEN", AGENT)).toMatchObject({
       may: false,
     });
@@ -662,35 +821,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, MECHANISMS
       await call(p.name, p.token, "DELETE", one),
     ].map((r) => r.status);
     expect(statuses).toEqual([422, 422, 422]);
-    // One kept as "selected" reads "all" too, with no list, and setting it again leaves it so.
-    await runInDurableObject(
-      env.KeysDomain.getByName(p.name),
-      (_: unknown, state: DurableObjectState) => {
-        state.storage.sql.exec(
-          "UPDATE codespaces_secrets SET agents = 'selected' WHERE name = ?",
-          LOGIN,
-        );
-        state.storage.sql.exec(
-          "INSERT INTO codespaces_selected_agents (name, agent_id) VALUES (?, ?)",
-          LOGIN,
-          AGENT,
-        );
-      },
-    );
-    const kept = await call<Codespaces.SecretVal>(
-      p.name,
-      p.token,
-      "GET",
-      "/secrets/" + LOGIN,
-    );
-    expect(kept.body).toMatchObject({ agents: "all", selectedAgentsCount: 0 });
-    const list = await call<Codespaces.SelectedAgents>(
-      p.name,
-      p.token,
-      "GET",
-      at,
-    );
-    expect(list.body).toEqual({ totalCount: 0, agentIds: [] });
     const again = await p.put(LOGIN, { value: { value: VALUE } });
     expect(again.body.secret).toMatchObject({ agents: "all", place: null });
   });

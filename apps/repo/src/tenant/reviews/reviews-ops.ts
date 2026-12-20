@@ -1,4 +1,4 @@
-// The reviews aspect's read (event-path.md, piece C): the Tenant's issues and pull requests as a
+// The reviews aspect's read: the Tenant's issues and pull requests as a
 // reader may see them, newest update first. A page scans at most MAX_SCAN rows, and each row's
 // repository is ranked for the reader by the one rule, as the directory's listing is.
 import { HttpError } from "@githost/lib/http-error";
@@ -110,13 +110,10 @@ function parsePull(v: unknown): Reviews.Pull | null {
     !isCountOrNull(changedFiles)
   )
     return null;
-  // An entry from before verdicts were carried has none, at revision 0.
-  const revision: unknown = Reflect.get(v, "revision") ?? 0;
-  const verdicts: unknown = Reflect.get(v, "verdicts") ?? [];
-  // And one from before failing required checks were carried names none.
-  const failing: unknown = Reflect.get(v, "failingRequired") ?? [];
-  // And one from before their URLs were carried links none.
-  const urls: unknown = Reflect.get(v, "failingUrls") ?? [];
+  const revision: unknown = Reflect.get(v, "revision");
+  const verdicts: unknown = Reflect.get(v, "verdicts");
+  const failing: unknown = Reflect.get(v, "failingRequired");
+  const urls: unknown = Reflect.get(v, "failingUrls");
   const checks: unknown = Reflect.get(v, "checks");
   if (
     !isCount(revision) ||
@@ -189,7 +186,7 @@ function listedPull(
   };
 }
 
-/** A row's labels (json_group_array's), each a name and a color. */
+/** A row's labels (json_group_array's), each a name and a color, by name whatever its case. */
 function labelsOf(stored: string): Reviews.ListedLabel[] {
   const v: unknown = JSON.parse(stored);
   if (!Array.isArray(v)) return [];
@@ -201,7 +198,8 @@ function labelsOf(stored: string): Reviews.ListedLabel[] {
     if (typeof name === "string" && typeof color === "string")
       out.push({ name, color });
   }
-  return out;
+  const key = (l: Reviews.ListedLabel): string => l.name.toLowerCase();
+  return out.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 function entryOf(
@@ -279,13 +277,21 @@ function list(
   const rank = DirectoryOps.readerRank(reader);
   const granted = DirectoryOps.readerGrants(reader, now);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
-  const match = q.q === null ? null : ReviewsSql.matchOf(q.q);
   const narrow = q.narrow ?? {};
+  const match =
+    q.q === null
+      ? null
+      : ReviewsSql.matchOf(
+          q.q,
+          narrow.prefix === true,
+          narrow.inTitle === true,
+        );
   // Waiting is a pull request's, and only while it's open.
+  const pulls = waiting || (q.kind === null && ReviewsSql.pullsOnly(narrow));
   const filters: ReviewsSql.ReviewFilters = {
     state: waiting ? "open" : q.state,
     repoId: q.repoId,
-    kind: waiting ? "pull" : q.kind,
+    kind: pulls ? "pull" : q.kind,
     authorId: q.filter === "authored" ? self : null,
     involvedId: q.filter === "involved" ? self : null,
     match,
@@ -305,15 +311,53 @@ function list(
         )
       : undefined;
   const out: Reviews.Listed[] = [];
+  // One person's open pull requests, newest update first: their keys read once and sorted, then
+  // the page's rows by key.
+  const person = waiting
+    ? null
+    : ReviewsSql.personUpdated(context.sql, {
+        ...filters,
+        after,
+        cap: Reviews.MAX_COUNT,
+      });
+  if (person !== null) {
+    let i = 0;
+    while (out.length < q.limit && i < person.keys.length) {
+      const keys = person.keys.slice(
+        i,
+        i + Math.min(STEP, q.limit - out.length),
+      );
+      const rows = ReviewsSql.reviewsByKeys(context.sql, { self, rank, keys });
+      for (const r of rows) {
+        i++;
+        after = { key: r.updatedAt, repoId: r.repoId, number: r.number };
+        if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+        if (out.length === q.limit) break;
+      }
+    }
+    return {
+      reviews: out,
+      // Past the cap there's more, read again from the last row's place.
+      cursor:
+        (i < person.keys.length || person.capped) && after !== null
+          ? cursorOf(after, order)
+          : null,
+      ...(total === undefined ? {} : { total }),
+      ...(person.capped ? { incomplete: true } : {}),
+      ...withheld,
+    };
+  }
   let scanned = 0;
   while (out.length < q.limit && scanned < MAX_SCAN) {
+    // What the page still lacks and one more, so a page whose rows the reader sees reads no more.
+    const step = Math.min(STEP, q.limit - out.length + 1);
     const rows = ReviewsSql.reviewsPage(context.sql, {
       ...filters,
       self,
       after,
       order,
       rank,
-      limit: STEP,
+      limit: step,
     });
     for (const r of rows) {
       scanned++;
@@ -325,7 +369,7 @@ function list(
       if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
       if (out.length === q.limit) break;
     }
-    if (rows.length < STEP && out.length < q.limit)
+    if (rows.length < step && out.length < q.limit)
       return {
         reviews: out,
         cursor: null,

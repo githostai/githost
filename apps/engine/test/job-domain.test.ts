@@ -201,6 +201,19 @@ void describe("JobDomain", () => {
     assert.equal(seen.length, 0);
   });
 
+  void it("takes its own job, and no other, when it started without its name", async () => {
+    const ns = await mf.getDurableObjectNamespace(
+      "JobDomain",
+      "githost-engine",
+    );
+    // Started by its id alone, it has no name, and calls by name after that find it as it is.
+    const id = ns.idFromString(ns.idFromName("501-7").toString());
+    assert.equal((await ns.get(id).fetch("https://job/")).status, 404);
+    assert.equal((await call("501-7", "/job", jobOf(8))).status, 400);
+    await untilHanded(7);
+    assert.equal(seen.length, 1);
+  });
+
   void it("tries again what failed, when it's asked again", async () => {
     answer = 500;
     await call("501-4", "/job", jobOf(4));
@@ -279,29 +292,5 @@ void describe("JobDomain", () => {
     const after = await kept();
     assert.match(after, /handed/);
     assert.ok(!after.includes(SERVICE));
-  });
-});
-
-void describe("RunnerDomain, retired (runner-domain.ts)", () => {
-  void it("refuses an older repo's dispatch and cancel for good, and starts nothing", async () => {
-    const ns = await mf.getDurableObjectNamespace(
-      "RunnerDomain",
-      "githost-engine",
-    );
-    const before = seen.length;
-    for (const path of ["/dispatch", "/cancel"]) {
-      const res = await ns.getByName("d-1").fetch("https://runner" + path, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ dispatch: "d-1", token: "t" }),
-      });
-      // 422: the old runner port's answer that means never, so it stops asking.
-      assert.equal(res.status, 422, path);
-      assert.match(
-        String(Reflect.get(Object(await res.json()), "message")),
-        /Re-run it/,
-      );
-    }
-    assert.equal(seen.length, before);
   });
 });

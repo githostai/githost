@@ -1,7 +1,7 @@
-// The said aspect's contract: what agents said they were on that named an issue in this repository.
+// The said aspect's contract: what agents said they were on that named this repository.
 // A copy of the status each keeps at its home (tenant/status), here so that whoever reads the issues
 // reads it with no call to anyone's home.
-import type { Removed } from "../tenant/status/status.ts";
+import type { Issue, Removed } from "../tenant/status/status.ts";
 
 /** A page, at most. */
 const MAX_PAGE = 100;
@@ -13,7 +13,9 @@ const MAX_PAGE = 100;
 const RESTORED = 2 ** 40;
 
 /** The issue a status named here. */
-type SaidIssue = { readonly number: number } | { readonly path: string };
+interface SaidIssue {
+  readonly number: number;
+}
 
 /** Which status: the agent's home (its owner) and the status's id there. */
 interface SaidRef {
@@ -25,7 +27,10 @@ interface SaidRef {
 interface SaidDef extends SaidRef {
   readonly at: number;
   readonly text: string;
-  readonly issue: SaidIssue;
+  /** The first issue here that it names; null only where `first` is in another repository. */
+  readonly issue: SaidIssue | null;
+  /** The issue it names first, where that's in another repository; null where that's `issue`. */
+  readonly first: Issue | null;
 }
 
 /** Who can read what was just said: those with a role here, and whoever else the setting lets. */
@@ -48,22 +53,16 @@ interface SaidVal extends SaidRef {
   readonly at: number;
   /** Empty once removed. */
   readonly text: string;
-  /** Null only where it was removed before the repository had it. */
+  /** Null where it names this repository and no issue in it, or was removed before it arrived. */
   readonly issue: SaidIssue | null;
+  /** As in SaidDef: whoever may be shown the status may know that repository, which is public. */
+  readonly first: Issue | null;
   readonly removed: Removed | null;
 }
 
-/**
- * Which statuses: those that named one issue, one agent's here, each agent's newest, or all. An issue
- * file with a number is one issue an agent may name either way, so both are asked for together.
- */
+/** Which statuses: those that named one issue, one agent's here, each agent's newest, or all. */
 type SaidOf =
-  | { readonly kind: "issue"; readonly number: number; readonly path?: string }
-  | {
-      readonly kind: "issue";
-      readonly number?: undefined;
-      readonly path: string;
-    }
+  | { readonly kind: "issue"; readonly number: number }
   | { readonly kind: "agent"; readonly agentId: number }
   | { readonly kind: "newest" }
   | { readonly kind: "all" };
@@ -82,6 +81,23 @@ interface SaidList {
   readonly next: number | null;
 }
 
+/**
+ * `POST /statuses/names`: which repository here each one that restored statuses name is (said-restore-ops.ts).
+ * `seqs` are the statuses' rows, the same here as in the backup.
+ */
+interface SaidRestoredNames {
+  readonly seqs: readonly number[];
+  readonly repositories: readonly {
+    /** Its id in the backup. */
+    readonly was: number;
+    /** Its id here. */
+    readonly is: number;
+  }[];
+}
+
+/** The most statuses, and the most repositories, one `POST /statuses/names` gives. */
+const MAX_RESTORED = 100;
+
 /** The most agents `GET /agents/now` answers, those who spoke last. */
 const NOW_AGENTS = 100;
 
@@ -91,13 +107,14 @@ interface SaidNow {
 }
 
 /** The most issues one `GET /statuses/issues` names. */
-const MAX_ISSUES = 50;
+const MAX_ISSUES = 100;
 
-/** An issue a status named, as it stands now. One named by number is answered by it, file or not. */
+/** An issue or pull request a status named, as it stands now. */
 interface SaidIssueNow {
   readonly issue: SaidIssue;
   readonly title: string;
-  readonly open: boolean;
+  readonly isPull: boolean;
+  readonly state: "open" | "closed" | "merged";
 }
 
 export type {
@@ -111,5 +128,6 @@ export type {
   SaidQuery as Query,
   SaidList as List,
   SaidNow as Now,
+  SaidRestoredNames as RestoredNames,
 };
-export { MAX_ISSUES, MAX_PAGE, NOW_AGENTS, RESTORED };
+export { MAX_ISSUES, MAX_PAGE, MAX_RESTORED, NOW_AGENTS, RESTORED };

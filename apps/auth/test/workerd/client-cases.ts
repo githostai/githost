@@ -279,6 +279,10 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["POST /tokens/full"](CredentialF.aFullTokenMakesNoFullToken, sent),
   },
+  noSuchApp: {
+    f: CredentialF.noSuchApp,
+    call: (sent) => CALLS["GET /apps/:appId"](CredentialF.noSuchApp, sent),
+  },
   noSuchDeviceCode: {
     f: CredentialF.noSuchDeviceCode,
     call: (sent) =>
@@ -341,22 +345,6 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
     call: (sent) =>
       CALLS["POST /tokens/:tokenId/agents"](
         CredentialF.authRecordsAnAgentUnderAToken,
-        sent,
-      ),
-  },
-  theRunnersATokenRegistered: {
-    f: CredentialF.theRunnersATokenRegistered,
-    call: (sent) =>
-      CALLS["GET /tokens/:tokenId/runners"](
-        CredentialF.theRunnersATokenRegistered,
-        sent,
-      ),
-  },
-  authRecordsARunnerUnderAToken: {
-    f: CredentialF.authRecordsARunnerUnderAToken,
-    call: (sent) =>
-      CALLS["POST /tokens/:tokenId/runners"](
-        CredentialF.authRecordsARunnerUnderAToken,
         sent,
       ),
   },
@@ -704,17 +692,29 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
 };
 
 const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
-  register: {
-    f: RunnerF.register,
-    call: (sent) => CALLS["POST /runners"](RunnerF.register, sent),
+  link: {
+    f: RunnerF.link,
+    call: (sent) => CALLS["POST /runner/link"](RunnerF.link, sent),
   },
-  registerOrg: {
-    f: RunnerF.registerOrg,
-    call: (sent) => CALLS["POST /runners"](RunnerF.registerOrg, sent),
+  join: {
+    f: RunnerF.join,
+    call: (sent) => CALLS["POST /joins"](RunnerF.join, sent),
   },
-  registerElsewhere: {
-    f: RunnerF.registerElsewhere,
-    call: (sent) => CALLS["POST /runners"](RunnerF.registerElsewhere, sent),
+  joinOrg: {
+    f: RunnerF.joinOrg,
+    call: (sent) => CALLS["POST /joins"](RunnerF.joinOrg, sent),
+  },
+  joinElsewhere: {
+    f: RunnerF.joinElsewhere,
+    call: (sent) => CALLS["POST /joins"](RunnerF.joinElsewhere, sent),
+  },
+  joinGone: {
+    f: RunnerF.joinGone,
+    call: (sent) => CALLS["GET /joins/:id"](RunnerF.joinGone, sent),
+  },
+  joinNoCode: {
+    f: RunnerF.joinNoCode,
+    call: (sent) => CALLS["POST /service/join"](RunnerF.joinNoCode, sent),
   },
   list: {
     f: RunnerF.list,
@@ -771,6 +771,14 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.verifyPersonal,
     call: (sent) => CALLS["POST /runner/verify"](RunnerF.verifyPersonal, sent),
   },
+  leave: {
+    f: RunnerF.leave,
+    call: (sent) => CALLS["POST /runner/leave"](RunnerF.leave, sent),
+  },
+  leaveRemoved: {
+    f: RunnerF.leaveRemoved,
+    call: (sent) => CALLS["POST /runner/leave"](RunnerF.leaveRemoved, sent),
+  },
   verifyNoContainer: {
     f: RunnerF.verifyNoContainer,
     call: (sent) =>
@@ -788,6 +796,14 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.pickNotOwned,
     call: (sent) => CALLS["POST /runners/pick"](RunnerF.pickNotOwned, sent),
   },
+  placeSet: {
+    f: RunnerF.placeSet,
+    call: (sent) => CALLS["PUT /places/:agentId"](RunnerF.placeSet, sent),
+  },
+  placeNotOwned: {
+    f: RunnerF.placeNotOwned,
+    call: (sent) => CALLS["GET /places/:agentId"](RunnerF.placeNotOwned, sent),
+  },
 };
 
 const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {
@@ -803,21 +819,13 @@ const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {
 };
 
 const CLAUDE_CASES: Readonly<Record<keyof typeof ClaudeF, Case>> = {
-  give: {
-    f: ClaudeF.give,
-    call: (sent) => CALLS["PUT /claude-key"](ClaudeF.give, sent),
+  here: {
+    f: ClaudeF.here,
+    call: (sent) => CALLS["GET /claude"](ClaudeF.here, sent),
   },
-  giveElsewhere: {
-    f: ClaudeF.giveElsewhere,
-    call: (sent) => CALLS["PUT /claude-key"](ClaudeF.giveElsewhere, sent),
-  },
-  none: {
-    f: ClaudeF.none,
-    call: (sent) => CALLS["GET /claude-key"](ClaudeF.none, sent),
-  },
-  remove: {
-    f: ClaudeF.remove,
-    call: (sent) => CALLS["DELETE /claude-key"](ClaudeF.remove, sent),
+  hereElsewhere: {
+    f: ClaudeF.hereElsewhere,
+    call: (sent) => CALLS["GET /claude"](ClaudeF.hereElsewhere, sent),
   },
   loginHolding: {
     f: ClaudeF.loginHolding,
@@ -827,11 +835,6 @@ const CLAUDE_CASES: Readonly<Record<keyof typeof ClaudeF, Case>> = {
     f: ClaudeF.loginStanding,
     call: (sent) =>
       CALLS["POST /claude-login/standing"](ClaudeF.loginStanding, sent),
-  },
-  loginForgetOld: {
-    f: ClaudeF.loginForgetOld,
-    call: (sent) =>
-      CALLS["DELETE /claude-login/old"](ClaudeF.loginForgetOld, sent),
   },
   spend: {
     f: ClaudeF.spend,
@@ -884,6 +887,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.disk,
     call: (sent) => CALLS["POST /session/disk"](SessionF.disk, sent),
   },
+  machine: {
+    f: SessionF.machine,
+    call: (sent) => CALLS["POST /session/codespace"](SessionF.machine, sent),
+  },
   wakeCheck: {
     f: SessionF.wakeCheck,
     call: (sent) => CALLS["POST /session/wake-check"](SessionF.wakeCheck, sent),
@@ -891,6 +898,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   mod: {
     f: SessionF.mod,
     call: (sent) => CALLS["POST /session/mod"](SessionF.mod, sent),
+  },
+  assign: {
+    f: SessionF.assign,
+    call: (sent) => CALLS["POST /session/assign"](SessionF.assign, sent),
   },
   listed: {
     f: SessionF.listed,
@@ -900,9 +911,17 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.retell,
     call: (sent) => CALLS["POST /session/retell"](SessionF.retell, sent),
   },
+  limited: {
+    f: SessionF.limited,
+    call: (sent) => CALLS["POST /session/limited"](SessionF.limited, sent),
+  },
   ends: {
     f: SessionF.ends,
     call: (sent) => CALLS["GET /session/ends"](SessionF.ends, sent),
+  },
+  keyStanding: {
+    f: SessionF.keyStanding,
+    call: (sent) => CALLS["GET /stop/standing"](SessionF.keyStanding, sent),
   },
   sessionToken: {
     f: SessionF.sessionToken,

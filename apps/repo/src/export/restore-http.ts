@@ -10,6 +10,8 @@
 // - `POST /export-restore/:id/commit` → {rows}
 // - `POST /export-restore/:id/keys/:part` {rows} → {restored, skipped, dropped}: before the commit (export-keys.ts)
 // - `POST /export-restore/:id/key` {path} → {key}: where a whole object goes
+// - `POST /export-restore/:id/segment` {path, accounts} → {key, accounts, ids, sourceRepo, targetRepo}:
+//   where a segment of the event log goes, and what RepoService rewrites it with (restore-segment.ts)
 // - `POST /export-restore/:id/stored` {path, size} → 204: a whole object stored
 // - `POST /export-restore/:id/uploads` {path} → 201 {upload, partSize}
 // - `GET /export-restore/:id/uploads/:upload` → {key, uploadId}: where its parts go
@@ -22,6 +24,9 @@ import type * as Repo from "../repo/repo.ts";
 import { EXPORT_ID } from "./export-http.ts";
 import * as ExportKeys from "./export-keys.ts";
 import * as RestoreOps from "./restore-ops.ts";
+
+/** The most accounts a segment's rows can name: a few for each of its SEGMENT_ROWS rows. */
+const MAX_SEGMENT_ACCOUNTS = 20_000;
 
 const notFound = (): never => {
   throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -53,7 +58,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
 const pathOf = (b: Record<string, unknown>): string =>
   typeof b.path === "string" ? b.path : invalid("path is required");
 
-/** A table's page: {columns: string[], rows: array[]} (B-7). */
+/** A table's page: {columns: string[], rows: array[]}. */
 function pageOf(b: Record<string, unknown>): {
   columns: string[];
   rows: unknown[][];
@@ -73,7 +78,7 @@ function pageOf(b: Record<string, unknown>): {
   return { columns, rows: out };
 }
 
-/** An upload's parts: [{partNumber, etag}], none malformed (B-10). S3's quoted ETags unquoted. */
+/** An upload's parts: [{partNumber, etag}], none malformed. S3's quoted ETags unquoted. */
 function partsOf(v: unknown): R2UploadedPart[] {
   const bad = (): never =>
     invalid("body must be {parts: [{partNumber, etag}]}");
@@ -135,6 +140,26 @@ async function routeRestore(
     );
   if (what === "key" && isPathEnd(afterWhat) && method === "POST")
     return json(await RestoreOps.key(access, id, pathOf(await body(request))));
+  if (what === "segment" && isPathEnd(afterWhat) && method === "POST") {
+    const b = await body(request);
+    const accounts = Array.isArray(b.accounts) ? b.accounts : [];
+    if (
+      !Array.isArray(b.accounts) ||
+      accounts.length > MAX_SEGMENT_ACCOUNTS ||
+      !accounts.every((n) => typeof n === "number" && Number.isSafeInteger(n))
+    )
+      return invalid(
+        `accounts must be a list of at most ${String(MAX_SEGMENT_ACCOUNTS)} ids`,
+      );
+    return json(
+      await RestoreOps.segment(
+        access,
+        id,
+        pathOf(b),
+        accounts.filter((n) => typeof n === "number"),
+      ),
+    );
+  }
   if (what === "stored" && isPathEnd(afterWhat) && method === "POST") {
     const b = await body(request);
     const size =

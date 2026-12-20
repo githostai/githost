@@ -1,7 +1,7 @@
 // What a call to Claude used, read from Claude's own answer as it passes the door (agent-egress.ts).
 // This count is the agent's spend: Claude's answer is the one account of what a call used that
 // nothing in the container can change. The plugin's report is a cross-check, written by code the
-// agent can edit (program projects/runner/notebooks/hosted.md, "The door counts").
+// agent can edit (docs/contributing/agents.md, "Budgets and spend").
 //
 // Claude's Messages API gives usage in two shapes:
 // - streamed (text/event-stream): `message_start` carries the model and the input's counts, and each

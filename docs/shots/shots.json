@@ -4,12 +4,12 @@
     "height": 900,
     "phone": true
   },
-  "board": {
+  "commit": {
     "width": 1440,
     "height": 900,
     "phone": true
   },
-  "commit": {
+  "home": {
     "width": 1440,
     "height": 900,
     "phone": true
@@ -20,11 +20,6 @@
     "phone": true
   },
   "issues-filtered": {
-    "width": 1440,
-    "height": 900,
-    "phone": true
-  },
-  "needs-you": {
     "width": 1440,
     "height": 900,
     "phone": true
@@ -45,6 +40,11 @@
     "phone": true
   },
   "project": {
+    "width": 1440,
+    "height": 900,
+    "phone": true
+  },
+  "project-board": {
     "width": 1440,
     "height": 900,
     "phone": true
@@ -70,6 +70,11 @@
     "phone": true
   },
   "repo": {
+    "width": 1440,
+    "height": 900,
+    "phone": true
+  },
+  "repo-people": {
     "width": 1440,
     "height": 900,
     "phone": true

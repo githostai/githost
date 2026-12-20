@@ -1,6 +1,6 @@
-// Saying that a budget is running low, while there's time to add some, and that it's spent (program
-// projects/product/issues/budget-running-low.md). It's the budget's agent that says it, for itself and
-// everyone who spends from it.
+// Saying that a budget is running low, while there's time to add some, and that it's spent
+// (docs/contributing/agents.md, "Who hears, and who sees"). It's the budget's agent that says it, for
+// itself and everyone who spends from it.
 //
 // One message (budget/low) walks up from the agent, an account a step, to the nearest that can add
 // money: 45 minutes of work left is told to an agent above, or the person when none can cover it; a day
@@ -25,6 +25,7 @@ import * as LedgerSql from "./ledger-sql.ts";
 
 const TRIES = 6;
 const RETRY_MS = 5_000;
+const DAY_MS = 86_400_000;
 
 const queueLow = (
   context: Account.Context,
@@ -46,7 +47,10 @@ function noteSpent(
   context: Account.Context,
   books: Ledger.Books,
   by:
-    | { readonly entry: Ledger.Entry; readonly chain: readonly number[] }
+    | {
+        readonly entry: Pick<Ledger.Entry, "goal" | "agentId">;
+        readonly chain: readonly number[];
+      }
     | undefined,
 ): void {
   if (BudgetOps.isHalted(context)) return;
@@ -175,6 +179,18 @@ function leftLine(
         " pace";
 }
 
+/**
+ * Whether other agents have spent from this budget in the last day and still do: they stop with it. One
+ * given its own since doesn't.
+ */
+const isShared = (books: Ledger.Books, now: number): boolean =>
+  [...books.used.values()].some(
+    (u) =>
+      u.agentId !== books.self &&
+      u.lastAt > now - DAY_MS &&
+      (books.shares.get(u.agentId)?.open ?? null) === null,
+  );
+
 /** Where the walk goes next: nowhere, the next account up, or the same one later. */
 type Step = "done" | "up" | "again";
 
@@ -208,7 +224,17 @@ async function tellLow(
   const state = Ledger.stateOf(books);
   const pace = Ledger.paceOf(books, at);
   const line = leftLine(state, pace, horizon === "day");
-  const yours = leftLine(state, pace, false, "your");
+  const shared = isShared(books, at);
+  const stops =
+    ". It stops when that's spent" +
+    (shared ? ", and so do the agents that spend from its budget" : "");
+  const goOn = shared
+    ? ": fund it to let it, and the agents that spend from its budget, go on"
+    : ": fund it to let it go on";
+  const yours =
+    leftLine(state, pace, false, "your") +
+    ". You stop when that's spent, until it's raised" +
+    (shared ? ", and so do the agents that spend from your budget" : "");
   const access = { context, rid: crypto.randomUUID() };
   let via = message.via;
   let step: Step;
@@ -236,10 +262,10 @@ async function tellLow(
           title:
             (spent
               ? BudgetOps.spentTitle(entity.login, state)
-              : entity.login + " has " + line) +
+              : entity.login + " has " + line + stops) +
             (via === null
               ? spent
-                ? ": fund it to let it go on"
+                ? goOn
                 : ". Add to its budget to keep it going"
               : ". " +
                 via +
@@ -261,7 +287,7 @@ async function tellLow(
         title:
           BudgetOps.spentTitle(entity.login, state) +
           (hop === 0 ? "" : ". No agent above it can cover it") +
-          ": fund it to let it go on",
+          goOn,
         at,
         once: funded,
       });
@@ -276,7 +302,12 @@ async function tellLow(
           entity.login +
           " has " +
           line +
-          (horizon === "day" ? ", so it may stop before tomorrow" : "") +
+          (horizon === "day"
+            ? ", so it may stop before tomorrow" +
+              (shared
+                ? ", and so may the agents that spend from its budget"
+                : "")
+            : stops) +
           (hop === 0 ? "" : ". No agent above it can cover it") +
           ". Add to its budget to keep it going",
         at,

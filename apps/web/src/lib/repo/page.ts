@@ -4,6 +4,7 @@
 
 import type { AstroGlobal } from "astro";
 import { load } from "../page";
+import { withIgnored } from "./hears";
 import { readRepo, type RepoRead } from "./read";
 
 export type FoundRepo = Extract<RepoRead, { moved: false }>;
@@ -11,9 +12,15 @@ export type FoundRepo = Extract<RepoRead, { moved: false }>;
 export async function repoPage(
   Astro: AstroGlobal,
   handle: string,
+  what?: string,
 ): Promise<FoundRepo | Response> {
-  const r = await load(Astro, () => readRepo(Astro.locals.services, handle));
-  if (r instanceof Response || !r.moved) return r;
+  const r = await load(
+    Astro,
+    () => readRepo(Astro.locals.services, handle),
+    what,
+  );
+  if (r instanceof Response) return r;
+  if (!r.moved) return withIgnored(Astro.locals.services, r);
   // /<owner>/<name>/<rest>: the same page and query under the new name.
   const rest = Astro.url.pathname.split("/").slice(3).join("/");
   const to = `/${r.fullName}${rest === "" ? "" : `/${rest}`}${Astro.url.search}`;

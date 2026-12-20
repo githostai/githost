@@ -1,0 +1,26 @@
+---
+// A Project's insights, opening on the burn-up (target URL `/orgs/<org>/projects/<n>/insights`), GitHub's: charts of
+// its items, drawn from the query or as saved (lib/projects/project-insights.ts). Its forms post
+// here and redirect back.
+import ChartsTooLarge from "../../../../../components/projects/ChartsTooLarge.astro";
+import ProjectBurnup from "../../../../../components/projects/ProjectBurnup.astro";
+import ProjectInsights from "../../../../../components/projects/ProjectInsights.astro";
+import { burnupPage, insightsPage, insightsWrite, isBurnup } from "../../../../../lib/projects/project-insights";
+
+const route = { kind: "orgs" as const, owner: Astro.params.org ?? "", number: Astro.params.n ?? "" };
+if (Astro.request.method === "POST") {
+  const to = await insightsWrite(Astro.locals.services, route, Astro.request);
+  if (to === undefined) return Astro.rewrite("/404");
+  return Astro.redirect(to, 303);
+}
+// It opens on the burn-up, GitHub's default; a URL naming a chart draws that one.
+const opens = isBurnup(Astro.url);
+const burnup = opens ? await burnupPage(Astro.locals.services, route, Astro.url) : undefined;
+const page = opens ? undefined : await insightsPage(Astro.locals.services, route, Astro.url);
+if (burnup === undefined && page === undefined) return Astro.rewrite("/404");
+---
+{burnup !== undefined ? (
+  "tooLarge" in burnup ? <ChartsTooLarge page={burnup} /> : <ProjectBurnup page={burnup} url={Astro.url} />
+) : page !== undefined && (
+  "tooLarge" in page ? <ChartsTooLarge page={page} /> : <ProjectInsights page={page} url={Astro.url} />
+)}

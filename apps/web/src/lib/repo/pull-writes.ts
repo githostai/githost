@@ -1,12 +1,11 @@
 // The pull request forms' writes (collab-forms.ts PullWrites) on repo's typed clients: reviews and
-// line comments on the pulls client, the merge on the merge client, the queue on the merge-queue
-// client, and decisions on the decisions client. Each write is one call with the viewer's seal
+// line comments on the pulls client, the merge on the merge client, and the queue on the
+// merge-queue client. Each write is one call with the viewer's seal
 // (onRepo); naming someone (a reviewer asked, a review's @mentions) adds one directory read for
 // their ids, and submitting a pending review one more for its drafts, which tell no one until then.
 import { leftOutNotice } from "@githost/rest/bodies";
 import { mentionsOf, noOne, repoIssueWrites } from "./collab-writes";
 import { HttpError } from "@githost/lib/http-error";
-import * as DecisionsClient from "@githost/repo/decisions-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
 import * as PullsClient from "@githost/repo/pulls-client";
@@ -90,14 +89,6 @@ export function repoPullWrites(
   number: number,
 ): PullWrites {
   const { repoId, full } = repo;
-  const act = async (
-    id: number,
-    input: Parameters<typeof DecisionsClient.actOnDecision>[3],
-  ): Promise<void> => {
-    await onRepo(s, "repo decision act", (a) =>
-      DecisionsClient.actOnDecision(a, repoId, id, input),
-    );
-  };
   return {
     requestReviewers: async (add, remove) => {
       // One directory read for every name, then a request and a withdrawal (repo's 422 for one
@@ -135,11 +126,6 @@ export function repoPullWrites(
         );
     },
     comment: (body) => repoIssueWrites(s, repo, number).comment(body),
-    answerDecision: async (id, verdict, note) => {
-      // A note on a review is the review's body, so it tells whom it names.
-      const told = await mentionsOf(s, full, [note]);
-      await act(id, { action: verdict, note: note ?? null, ...told });
-    },
     submitReview: async (r) => {
       const commitOid = sha40(r.head);
       const told = await mentionsOf(s, full, [r.body]);
@@ -191,10 +177,10 @@ export function repoPullWrites(
       );
     },
     // One draft comment of the viewer's pending review, by its id (pendingOf).
-    editPending: async (comment, body) => {
+    editPending: async (comment, body, was) => {
       const id = idOf(comment, "comment");
       await onRepo(s, "repo pending comment edit", (a) =>
-        PullsClient.editPendingComment(a, repoId, number, id, body),
+        PullsClient.editLineComment(a, repoId, id, body, was),
       );
     },
     deletePending: async (comment) => {
@@ -225,10 +211,10 @@ export function repoPullWrites(
       );
       return { id: out.commentId };
     },
-    editLine: async (comment, body) => {
+    editLine: async (comment, body, was) => {
       const id = idOf(comment, "comment");
       await onRepo(s, "repo line comment edit", (a) =>
-        PullsClient.editLineComment(a, repoId, id, body),
+        PullsClient.editLineComment(a, repoId, id, body, was),
       );
     },
     deleteLine: async (comment) => {
@@ -237,10 +223,10 @@ export function repoPullWrites(
         PullsClient.deleteLineComment(a, repoId, id),
       );
     },
-    editReview: async (review, body) => {
+    editReview: async (review, body, was) => {
       const id = idOf(review, "review");
       await onRepo(s, "repo review edit", (a) =>
-        PullsClient.editReview(a, repoId, number, id, body),
+        PullsClient.editReview(a, repoId, number, id, body, was),
       );
     },
     // One review comment's suggestion, committed onto the head branch as the viewer.
@@ -260,6 +246,7 @@ export function repoPullWrites(
             ...(m.title !== undefined ? { commitTitle: m.title } : {}),
             ...(m.message !== undefined ? { commitMessage: m.message } : {}),
             ...(sha !== undefined ? { sha } : {}),
+            bypass: m.bypass,
           }),
         );
         return { sha: out.oid };

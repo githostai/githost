@@ -12,20 +12,22 @@
 // `_x_c_<table>` at the start; those are the small link tables (labels on issues, reviewers, …).
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import {
-  appliedMigrations,
   hasTable,
   type Migration,
+  migrationKeys,
+  type MigrationRef,
 } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/export/0001-exports.sql";
-import { EXPORTED, NOT_EXPORTED } from "./export-tables.ts";
+import { EMPTIED, EXPORTED, NOT_EXPORTED } from "./export-tables.ts";
 import { GHOST_ID } from "./restore-remap.ts";
 import {
   PAGE_BYTES,
   PAGE_ROWS,
   PEOPLE,
   SEQUENCES,
-  type Manifest,
+  type IdKind,
   type Page,
+  type Snapshot,
   type Table,
 } from "./export.ts";
 
@@ -64,11 +66,22 @@ function userTables(sql: SqlStorage): UserTable[] {
   }));
 }
 
+/** What a snapshot holds of one kind of object: each exported table's id columns, and why the rest stay. */
+interface Classes {
+  readonly exported: Readonly<Record<string, Readonly<Record<string, IdKind>>>>;
+  readonly notExported: Readonly<Record<string, string>>;
+  /** Queries for the account ids its rows hold elsewhere than in an id column (in JSON), one column each. */
+  readonly peopleIn?: readonly string[];
+}
+
+/** The repository's (export-tables.ts); a Project's are its own (projects/projects-export.ts). */
+const REPOSITORY: Classes = { exported: EXPORTED, notExported: NOT_EXPORTED };
+
 /** The tables the Domain has that the classification names neither way (export-tables.ts). */
-function unclassified(sql: SqlStorage): string[] {
+function unclassified(sql: SqlStorage, classes = REPOSITORY): string[] {
   return userTables(sql)
     .map((t) => t.name)
-    .filter((t) => !(t in EXPORTED) && !(t in NOT_EXPORTED));
+    .filter((t) => !(t in classes.exported) && !(t in classes.notExported));
 }
 
 function columnsOf(sql: SqlStorage, t: string): string[] {
@@ -81,8 +94,8 @@ function columnsOf(sql: SqlStorage, t: string): string[] {
 /**
  * Drop the snapshot, if any: its triggers on the live tables, its saved rows, copies and pins. A
  * pinned pack that's garbage starts its collection grace now, at the unpin, not from when it became
- * garbage: a download of it the client began before its hold ran out has the grace to finish
- * (rev-wire), where a pack garbage for hours would otherwise be deleted mid-stream.
+ * garbage: a download of it the client began before its hold ran out has the grace to finish,
+ * where a pack garbage for hours would otherwise be deleted mid-stream.
  */
 function drop(sql: SqlStorage): void {
   if (hasTable(sql, "pack_garbage"))
@@ -194,13 +207,14 @@ type Top = number | "copied";
 function snapshot(
   sql: SqlStorage,
   carry: boolean,
+  classes = REPOSITORY,
 ): {
   tables: Table[];
   tops: Record<string, Top>;
   unlisted: Record<string, number>;
 } {
   drop(sql);
-  const unnamed = new Set(unclassified(sql));
+  const unnamed = new Set(unclassified(sql, classes));
   const unlisted: Record<string, number> = {};
   const tables: Table[] = [];
   const tops: Record<string, Top> = {};
@@ -212,7 +226,7 @@ function snapshot(
         .one().n;
       continue;
     }
-    const named = unknown ? {} : EXPORTED[t.name];
+    const named = unknown ? {} : classes.exported[t.name];
     if (named === undefined) continue;
     const columns = columnsOf(sql, t.name);
     // Only the id columns the table has: reading one it lacks fails the export. Those are said.
@@ -283,6 +297,11 @@ function snapshot(
       ...(missing.length > 0 ? { missing_ids: missing } : {}),
     });
   }
+  for (const ids of classes.peopleIn ?? [])
+    sql.exec(
+      `INSERT OR IGNORE INTO export_people (account_id) SELECT id FROM (SELECT id FROM (${ids})) WHERE id > ?`,
+      GHOST_ID,
+    );
   // AUTOINCREMENT counters: a restored repository mustn't reuse an id the export had used.
   sql.exec(
     `CREATE TABLE ${q(copied(SEQUENCES))} AS SELECT name, seq FROM sqlite_sequence`,
@@ -319,7 +338,7 @@ function snapshot(
 /** Record the snapshot's manifest and moment, and pin its packs (`r2` keys) against collection. */
 function insertExport(
   sql: SqlStorage,
-  m: Manifest,
+  m: Snapshot,
   tops: Readonly<Record<string, Top>>,
   until: number,
 ): void {
@@ -345,7 +364,7 @@ function holdExport(sql: SqlStorage, id: string, until: number): void {
 }
 
 interface OpenExport {
-  readonly manifest: Manifest;
+  readonly manifest: Snapshot;
   readonly tops: Readonly<Record<string, Top>>;
   readonly until: number;
 }
@@ -362,7 +381,7 @@ function selectExport(sql: SqlStorage, id: string): OpenExport | undefined {
   const manifest: unknown = JSON.parse(row.manifest);
   const tops: unknown = JSON.parse(row.tops);
   // Written by insertExport from these types: anything else is a broken row, and no export.
-  if (!isManifest(manifest) || !isTops(tops)) return undefined;
+  if (!isSnapshot(manifest) || !isTops(tops)) return undefined;
   return { manifest, tops, until: row.until };
 }
 
@@ -370,7 +389,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A manifest as insertExport wrote it: its id, format, tables and packs are what's read back. */
-function isManifest(v: unknown): v is Manifest {
+function isSnapshot(v: unknown): v is Snapshot {
   return (
     isObject(v) &&
     typeof v.id === "string" &&
@@ -396,20 +415,17 @@ function isTops(v: unknown): v is Record<string, Top> {
   );
 }
 
-/** Whether the migrations applied now are still those the snapshot was taken under. */
-function sameMigrations(sql: SqlStorage, m: Manifest): boolean {
-  return [...appliedMigrations(sql)].sort().join() === m.migrations.join();
+/** Whether this githost's migrations are still those the snapshot was taken under. */
+function sameMigrations(m: Snapshot, list: readonly MigrationRef[]): boolean {
+  return migrationKeys(list).join() === m.migrations.join();
 }
 
 const SNAPSHOT_TRIGGERS =
   "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '\\_x\\_%' ESCAPE '\\'";
 
-/** Whether any snapshot trigger is there; with `legacy`, only one that copies `SELECT rowid, *`. */
-function hasTriggers(sql: SqlStorage, legacy: boolean): boolean {
-  return sql
-    .exec<{ name: string; sql: string }>(SNAPSHOT_TRIGGERS)
-    .toArray()
-    .some((t) => !legacy || t.sql.includes("SELECT rowid, *"));
+/** Whether any snapshot trigger is there. */
+function hasTriggers(sql: SqlStorage): boolean {
+  return sql.exec(SNAPSHOT_TRIGGERS).toArray().length > 0;
 }
 
 /** Whether a snapshot is open, or its triggers are left on the live tables. */
@@ -417,20 +433,8 @@ function hasSnapshot(sql: SqlStorage): boolean {
   if (!hasTable(sql, "exports")) return false;
   return (
     sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM exports").one().n > 0 ||
-    hasTriggers(sql, false)
+    hasTriggers(sql)
   );
-}
-
-/**
- * Before migrating: drop a snapshot whose triggers copy `SELECT rowid, *` (taken by code before
- * they named their columns), and say whether one was dropped. Under those, a migration that adds a
- * column and fills it fires the trigger a column short and throws on every wake (githost.ai,
- * 2026-12-16). A snapshot with named columns stays: migrate tries the migrations under it.
- */
-function dropBeforeMigrating(sql: SqlStorage): boolean {
-  if (!hasTable(sql, "exports") || !hasTriggers(sql, true)) return false;
-  drop(sql);
-  return true;
 }
 
 /**
@@ -443,7 +447,10 @@ function dropBeforeMigrating(sql: SqlStorage): boolean {
  * for, and a trigger a rebuilt table lost comes back only if its table is still whole. Triggers
  * with no export row are a snapshot whose row is gone: dropped too.
  */
-function keepAfterMigrating(sql: SqlStorage): "unchanged" | "kept" | "dropped" {
+function keepAfterMigrating(
+  sql: SqlStorage,
+  list: readonly MigrationRef[],
+): "unchanged" | "kept" | "dropped" {
   if (!hasTable(sql, "exports")) return "unchanged";
   const rows = sql
     .exec<{ export_id: string }>("SELECT export_id FROM exports")
@@ -451,18 +458,17 @@ function keepAfterMigrating(sql: SqlStorage): "unchanged" | "kept" | "dropped" {
   const open =
     rows.length === 1 ? selectExport(sql, rows[0]?.export_id ?? "") : undefined;
   if (open === undefined) {
-    if (rows.length === 0 && !hasTriggers(sql, false)) return "unchanged";
+    if (rows.length === 0 && !hasTriggers(sql)) return "unchanged";
     drop(sql);
     return "dropped";
   }
-  if (sameMigrations(sql, open.manifest) && !hasTriggers(sql, true))
-    return "unchanged";
+  if (sameMigrations(open.manifest, list)) return "unchanged";
   // A table rebuilt (SQLite's recipe for what ALTER can't do: copy into a new table, drop, rename)
-  // may have renumbered its rowids, so the moment's top and saved rows name other rows (rev-wire).
+  // may have renumbered its rowids, so the moment's top and saved rows name other rows.
   // Dropping it took its triggers with it, so a held table without them isn't whole, even one
   // rebuilt with its rowids kept: a lost snapshot, never a wrong one.
-  // By the table each is on, not its name alone: a table renamed away keeps its triggers' names
-  // (rev-wire), so `t_old` left behind would otherwise pass for `t`.
+  // By the table each is on, not its name alone: a table renamed away keeps its triggers' names,
+  // so `t_old` left behind would otherwise pass for `t`.
   const triggers = new Set(
     sql
       .exec<{ name: string; tbl_name: string }>(
@@ -537,6 +543,7 @@ function selectPage(sql: SqlStorage, t: Table, top: Top, after: number): Page {
           from,
           top,
         );
+  const emptied = EMPTIED[t.name] ?? {};
   const rows: unknown[][] = [];
   let bytes = 0;
   let last = from;
@@ -544,7 +551,7 @@ function selectPage(sql: SqlStorage, t: Table, top: Top, after: number): Page {
   let seen = 0;
   for (const r of page) {
     seen++;
-    const row = t.columns.map((c) => encode(r[c]));
+    const row = t.columns.map((c) => (c in emptied ? null : encode(r[c])));
     const n = JSON.stringify(row).length;
     if (rows.length > 0 && last > 0 && bytes + n > PAGE_BYTES) {
       more = true;
@@ -575,21 +582,20 @@ function selectPeople(sql: SqlStorage, after: number, limit: number): number[] {
 /** The packs the open snapshot pins: collection leaves them be until it ends. */
 const PINNED = "NOT EXISTS (SELECT 1 FROM export_pins x WHERE x.key = g.key)";
 
-export type { OpenExport, Top };
+export type { Classes, OpenExport, Top };
 export {
   exportMigrations as migrations,
   PINNED,
   drop,
-  dropBeforeMigrating,
   hasSnapshot,
   keepAfterMigrating,
   holdExport as hold,
   insertExport as insert,
-  sameMigrations,
   selectExport as select,
   selectPage,
   selectPeople,
   snapshot,
+  copied,
   unclassified,
   userTables,
 };

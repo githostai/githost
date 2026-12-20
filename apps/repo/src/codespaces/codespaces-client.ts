@@ -15,16 +15,26 @@ interface Access {
   readonly token: string;
 }
 
-async function call(
+const call = (
   access: Access,
   scope: Codespaces.Scope,
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+): Promise<DomainResponse> =>
+  callLevel(access, scope, method, "/codespaces" + path, body);
+
+/** One call to a level's keys object, whichever aspect's: `path` whole. */
+async function callLevel(
+  access: Access,
+  scope: Codespaces.Scope,
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
 ): Promise<DomainResponse> {
   const response = await fetchDomain(
     access.KeysDomain.getByName(Codespaces.scopeName(scope)),
-    "https://keys.local/codespaces" + path,
+    "https://keys.local" + path,
     {
       method,
       headers: {
@@ -245,7 +255,44 @@ async function removeSelectedAgent(
 }
 
 export type { Access };
+/** A page of a repository's secrets for its export, on Repo's `keys-export` claim: each box still sealed. */
+const exportSecrets = async (
+  access: Access,
+  scope: Codespaces.Scope,
+  after: string | null,
+): Promise<Codespaces.ExportedSecrets<number>> =>
+  (
+    await call(
+      access,
+      scope,
+      "GET",
+      "/export" +
+        (after === null || after === ""
+          ? ""
+          : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Codespaces.ExportedSecrets<number>>();
+
+/**
+ * A page of an export's secrets into this repository, on Repo's `keys-restore` claim. The rows are as the backup
+ * had them but for their accounts, found here: the keys object reads each with care.
+ */
+const restoreSecrets = async (
+  access: Access,
+  scope: Codespaces.Scope,
+  body: {
+    readonly source: number;
+    readonly secrets: readonly Readonly<Record<string, unknown>>[];
+  },
+): Promise<Codespaces.RestoredSecrets> =>
+  (
+    await call(access, scope, "POST", "/restore", body)
+  ).json<Codespaces.RestoredSecrets>();
+
 export {
+  callLevel,
+  exportSecrets,
+  restoreSecrets,
   addSelected,
   addSelectedAgent,
   forAgent,

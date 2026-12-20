@@ -227,6 +227,20 @@ void describe("delivery bodies", () => {
       { event: "status", action: null },
     ]);
     assert.deepEqual(of("webhooks.created", "webhook"), []);
+    assert.deepEqual(of("issues.label_edited", "label"), [
+      { event: "label", action: "edited" },
+    ]);
+    assert.deepEqual(of("issues.label_restored", "label"), []);
+    assert.deepEqual(of("issues.milestone_opened", "milestone"), [
+      { event: "milestone", action: "opened" },
+    ]);
+    assert.deepEqual(of("issues.milestone_restored", "milestone"), []);
+    assert.deepEqual(of("members.removed", "member"), [
+      { event: "member", action: "removed" },
+    ]);
+    assert.deepEqual(of("protection.created", "protection"), [
+      { event: "branch_protection_rule", action: "created" },
+    ]);
   });
 
   void it("sends nothing for what GitHub has no action for, or sends already", () => {
@@ -237,15 +251,14 @@ void describe("delivery bodies", () => {
       "pulls.renamed",
       "pulls.merged",
       "pulls.head_deleted",
+      "pulls.head_restored",
       "pulls.restored",
-      "decisions.asked",
     ])
       assert.deepEqual(of(type, "pull"), [], type);
     for (const type of [
       "issues.renamed",
       "issues.restored",
       "issues.reaction_created",
-      "decisions.decided",
     ])
       assert.deepEqual(of(type, "issue"), [], type);
     assert.deepEqual(of("issues.reaction_created", "issue-comment"), []);

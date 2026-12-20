@@ -1,5 +1,4 @@
-// A site administrator restores an account's pieces from a backup, at main's paths (scripts/backup.ts;
-// program tests/parity/backup.ts B-21):
+// A site administrator restores an account's pieces from a backup, as scripts/backup.ts asks:
 //
 //   POST /api/admin/accounts/:login/identities {provider, issuer, subject, email?, createdAt?, lastUsedAt?}
 //     → 201 {provider, subject, status: "linked"}, or 200 with status "already"
@@ -14,7 +13,8 @@
 // Subrequests: the caller's (CALLER_CALLS), auth's route (1), which makes three of its own: the
 // administrator check, the person by login, the identity in signin.
 //
-//   DELETE /api/principals/:name/token → 204   (B-24)
+//   POST /api/admin/accounts/:name/revoke
+//     → 200 {login, organizations_without_owner: [{id, login}], more, complete}
 //
 // A site administrator revokes an account and the agents it made (main's revokeTree; backup.ts
 // restores an account that was revoked so). Administrators only, as main: siteAdmin asks auth first,
@@ -22,10 +22,11 @@
 // an agent's `owner/name` (one segment, `owner%2Fname`), read from the directory's primary, as
 // backup.ts made it just before; 404 for no such live account. Then the Account's POST /revoke on
 // the caller's seal, where the Account asks the caller's own Account once more and marks the revoke
-// an administrator's, which only an administrator undoes. Subrequests: the caller's
+// an administrator's, which only an administrator undoes. The answer names the organizations a
+// person's revoke leaves with no owner who can act (admin-owners.ts). Subrequests: the caller's
 // (CALLER_CALLS), auth's site-admin (1), the directory (1), the Account (1).
 //
-//   PUT /api/admin/accounts/:login/grant {grant, chosen?} → 200 {login, grant, chosen}   (B-22)
+//   PUT /api/admin/accounts/:login/grant {grant, chosen?} → 200 {login, grant, chosen}
 //
 // A restored agent's grant, once its repositories are back (backup.ts's regrantAgents): main's
 // API shape, {permissions, repositories: "all" | ["owner/name"], refs?, paths?, expires_at?},
@@ -38,7 +39,7 @@
 // so it counts only for a person who is the agent's owner or in its chain as the restore rebuilt it
 // (its Account's GET /tree). Any other (null, gone, no person, a stranger by that name) is attributed
 // to the agent's owner when that's a person, else to the administrator restoring it, so a choice is
-// never lost to no ceiling (rev-auth). Its grant's end may have passed. Subrequests: the caller's
+// never lost to no ceiling. Its grant's end may have passed. Subrequests: the caller's
 // (CALLER_CALLS), auth's site-admin (1), the agent and the chooser on the directory's primary (1),
 // both grants' repositories in one batch (≤1), the agent's GET /tree when a chooser is found (≤1),
 // its Account's PUT /grant (1).
@@ -163,19 +164,24 @@ async function liveAccountId(call: AdminCall, name: string): Promise<number> {
 }
 
 /**
- * @route DELETE /api/principals/:name/token
+ * @route POST /api/admin/accounts/:name/revoke
  */
-async function deletePrincipalToken(
+async function postAccountRevoke(
   call: AdminCall,
   name: string,
 ): Promise<Response> {
   const { caller } = await siteAdmin(call);
   const accountId = await liveAccountId(call, name);
-  await revokeAccount(
+  const { withoutOwner } = await revokeAccount(
     { AccountDomain: call.env.AccountDomain, token: ownSeal(caller) },
     { accountId },
   );
-  return new Response(null, { status: 204 });
+  return Response.json({
+    login: name,
+    organizations_without_owner: withoutOwner?.organizations ?? [],
+    more: withoutOwner?.more ?? false,
+    complete: withoutOwner?.complete ?? true,
+  });
 }
 
 /** main's grant limits: repositories and ref patterns. */
@@ -190,6 +196,8 @@ const GRANT_FIELDS = [
   "expires_at",
   "expiresAt",
   "make_repositories",
+  "models",
+  "max_effort",
 ] as const;
 const REQUIRED = "grant: required (an agent's grant can't be removed)";
 
@@ -206,6 +214,9 @@ interface GrantInput {
   readonly expiresAt: number | null;
   /** githost's own: it may make repositories, and reaches those it makes. */
   readonly makesRepos: boolean;
+  /** The models it may start agents on, and the most effort (auth checks both); null: any. */
+  readonly models: readonly string[] | null;
+  readonly effort: string | null;
 }
 
 /** main's parseGrant: 422 with its words for anything else. */
@@ -286,7 +297,25 @@ function grantInputOf(
   // Left out: what such a grant always could do, with every repository and administration: write.
   const makesRepos =
     makes ?? (repositories === "all" && scopes["administration"] === "write");
-  return { scopes, repositories, refs, paths, expiresAt, makesRepos };
+  const models = v["models"] ?? null;
+  if (
+    models !== null &&
+    !(Array.isArray(models) && models.every((m) => typeof m === "string"))
+  )
+    return unprocessable("grant.models must be a list of model names, or null");
+  const effort = v["max_effort"] ?? null;
+  if (effort !== null && typeof effort !== "string")
+    return unprocessable("grant.max_effort must be an effort, or null");
+  return {
+    scopes,
+    repositories,
+    refs,
+    paths,
+    expiresAt,
+    makesRepos,
+    models: models === null ? null : models.map(String),
+    effort,
+  };
 }
 
 /** A kept choice as the backup exported it, before its person and repositories are resolved. */
@@ -328,6 +357,8 @@ function grantOf(
     paths: input.paths,
     expiresAt: input.expiresAt,
     makesRepos: input.makesRepos,
+    ...(input.models === null ? {} : { models: input.models }),
+    ...(input.effort === null ? {} : { effort: input.effort }),
   };
 }
 
@@ -402,9 +433,15 @@ async function putAccountGrant(
     person === undefined
       ? undefined
       : person.id === agent.owner_id ||
-          (await getTree(auth, { accountId: agent.id })).chain.includes(
-            person.id,
-          )
+          (
+            await getTree(
+              {
+                AccountDomain: call.env.AccountDomain,
+                token: (await adminAccess(call.env, caller, req, "tree")).token,
+              },
+              { accountId: agent.id },
+            )
+          ).chain.includes(person.id)
         ? person
         : undefined;
   const by =
@@ -436,6 +473,8 @@ async function putAccountGrant(
       expires_at:
         set.expiresAt === null ? null : new Date(set.expiresAt).toISOString(),
       make_repositories: set.makesRepos,
+      models: set.models ?? null,
+      max_effort: set.effort ?? null,
     },
     chosen:
       kept === null
@@ -448,4 +487,4 @@ const notFoundAs = (message: string): never => {
   throw new HttpError({ status: 404, type: "not-found", message });
 };
 
-export { deletePrincipalToken, postAccountIdentity, putAccountGrant };
+export { postAccountIdentity, postAccountRevoke, putAccountGrant };

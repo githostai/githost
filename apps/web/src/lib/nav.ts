@@ -10,12 +10,14 @@ import {
   agentsPath,
   branchesPath,
   releasesPath,
+  deploymentsPath,
   tagsPath,
   dashboardPath,
   notificationsPath,
   orgPath,
   orgPeoplePath,
   orgAgentsPath,
+  orgAgentsSettingsPath,
   orgSettingsPath,
   ownerProjectsPath,
   runnersPath,
@@ -89,7 +91,7 @@ export function createMenu(me: Me): MenuLink[] {
     },
   ];
   // The administrator token owns nothing: people and agents create repositories (POST /user/repos),
-  // and only people create organizations (POST /api/orgs makes its creator the owner).
+  // and only people create organizations (POST /api/v3/admin/organizations makes its creator the owner).
   return all.filter(
     (l) =>
       l.enabled &&
@@ -135,12 +137,14 @@ export function avatarMenu(me: Me): MenuLink[] {
 /** What a repository tab can know about its repository when deciding to show itself. */
 export interface RepoTabContext {
   name: string;
-  role: string | null;
-  permissions?: RepoPermissions | null | undefined;
+  /** What the viewer may do; undefined where the repository wasn't read. */
+  permissions?: RepoPermissions | undefined;
   openPulls?: number | null | undefined;
   openIssues?: number | null | undefined;
   /** The repository's wiki is on (GitHub's `has_wiki`, on by default). Unknown shows the tab. */
   hasWiki?: boolean | undefined;
+  /** The viewer may open its Agents page. Unknown hides the tab. */
+  agentsPage?: boolean | undefined;
 }
 
 export type RepoTabKey =
@@ -149,6 +153,7 @@ export type RepoTabKey =
   | "issues"
   | "pulls"
   | "projects"
+  | "agents"
   | "actions"
   | "wiki"
   | "settings";
@@ -163,13 +168,12 @@ export interface RepoTab {
 }
 
 /**
- * The repository tabs, in order. Code: files (with the README), branches, commits, compare and the ref log. Pull requests:
- * today's reviews. Issues and Actions: registered for collab and ci, who enable them when their
- * pages land. Settings: the read-only settings page, for administrators.
+ * The repository tabs, in order. Code: files (with the README), branches, commits, compare and Activity. Settings
+ * shows to whoever may change them.
  */
 export const REPO_TABS: readonly RepoTab[] = [
   /** The repository's front page: what it is, how to start with it, who has access, what happened
-   *  lately, and each part its files hold (a status, a plan, issues, decisions), as far as they go. */
+   *  lately, and each part its files hold (a status, a plan, issues), as far as they go. */
   {
     key: "overview",
     label: "Overview",
@@ -194,13 +198,21 @@ export const REPO_TABS: readonly RepoTab[] = [
     count: (c) => c.openPulls,
     enabled: true,
   },
-  /** The repository's linked Projects (GitHub's Projects v2); its project folders' board is /projects/board. */
+  /** The repository's linked Projects (GitHub's Projects v2). */
   {
     key: "projects",
     label: "Projects",
     icon: "table",
     href: (r) => `${repoPath(r)}/projects`,
     enabled: true,
+  },
+  /** What agents say they're doing here, and what they got done (githost#257). */
+  {
+    key: "agents",
+    label: "Agents",
+    icon: "cpu",
+    href: (r) => `${repoPath(r)}/agents`,
+    enabled: (c) => c.agentsPage === true,
   },
   {
     key: "actions",
@@ -250,9 +262,10 @@ export type CodeViewKey =
   | "branches"
   | "tags"
   | "releases"
+  | "deployments"
   | "commits"
   | "compare"
-  | "log";
+  | "activity";
 /** `enabled: false` hides a view until its page exists. */
 export const CODE_VIEWS: readonly {
   key: CodeViewKey;
@@ -284,6 +297,13 @@ export const CODE_VIEWS: readonly {
     enabled: true,
   },
   {
+    key: "deployments",
+    label: "Deployments",
+    icon: "rocket",
+    href: deploymentsPath,
+    enabled: true,
+  },
+  {
     key: "commits",
     label: "Commits",
     icon: "git-commit",
@@ -298,19 +318,19 @@ export const CODE_VIEWS: readonly {
     enabled: true,
   },
   {
-    key: "log",
-    label: "Ref log",
-    icon: "history",
-    href: (r) => `${repoPath(r)}/log`,
+    key: "activity",
+    label: "Activity",
+    icon: "pulse",
+    href: (r) => `${repoPath(r)}/activity`,
     enabled: true,
   },
 ];
 
 /**
  * The UI's top-level path segments (pages/<segment>). `/<login>` and `/<owner>/<repo>` share the
- * root with them and static routes win, so none of these may be a login: each must be in the
- * gateway's RESERVED (apps/gateway/src/accounts/names.ts), and test/routes.test.ts checks both
- * ways. Adding a top-level page? Add it here, and tell plat-accounts to reserve it. (`-`, for
+ * root with them and static routes win, so none of these may be a login: each must be in
+ * auth's RESERVED (apps/auth/src/account/names.ts), and test/routes.test.ts checks both
+ * ways. Adding a top-level page? Add it here and there. (`-`, for
  * /-/ui, can't be a login anyway: logins start with a letter or digit.)
  */
 export const TOP_LEVEL = [
@@ -332,12 +352,9 @@ export const TOP_LEVEL = [
   "orgs",
   "pricing",
   "pulls",
-  "r",
   "repos",
-  "reviews",
   "new",
   "search",
-  "seen",
   "settings",
   "signin",
   "users",
@@ -412,12 +429,13 @@ export interface SettingsLink {
   /** A heading the entry sits under, after the ungrouped ones ("Instance"). */
   group?: string;
 }
-/** The viewer's settings; `admin`: also the instance's (administrators only); `plans`: the host has plans (Me.plans), so "Billing" is listed. */
+/** The viewer's settings; `admin`: also the instance's (administrators only); `plans`, `machines`: what gives the account its Billing page, called Usage where there are no plans. */
 export function userSettingsNav(
   viewer: {
     admin?: boolean | undefined;
     human?: boolean | undefined;
     plans?: boolean | undefined;
+    machines?: boolean | undefined;
   } = {},
 ): SettingsLink[] {
   const all: SettingsLink[] = [
@@ -438,14 +456,14 @@ export function userSettingsNav(
     {
       key: "watching",
       label: "Watching",
-      icon: "bell",
+      icon: "eye",
       href: settingsPath("watching"),
       enabled: true,
     },
     {
       key: "notifications",
       label: "Notifications",
-      icon: "device-mobile",
+      icon: "bell",
       href: settingsPath("notifications"),
       enabled: true,
     },
@@ -480,6 +498,13 @@ export function userSettingsNav(
       enabled: true,
     },
     {
+      key: "codespaces",
+      label: "Codespaces",
+      icon: "lock",
+      href: "/settings/codespaces",
+      enabled: viewer.human !== false,
+    },
+    {
       key: "runners",
       label: "Where agents run",
       icon: "device-desktop",
@@ -488,10 +513,13 @@ export function userSettingsNav(
     },
     {
       key: "billing",
-      label: "Billing",
+      label: viewer.plans === true ? "Billing" : "Usage",
       icon: "pulse",
       href: settingsPath("billing"),
-      enabled: viewer.plans === true,
+      // An agent's account pays for no machines: its owner's month counts them.
+      enabled:
+        viewer.plans === true ||
+        (viewer.machines === true && viewer.human !== false),
     },
     // The instance (administrators): who may join, invites, providers.
     {
@@ -499,6 +527,14 @@ export function userSettingsNav(
       label: "Instance sign-in",
       icon: "shield-check",
       href: "/settings/instance/sign-in",
+      enabled: viewer.admin === true,
+      group: "Instance",
+    },
+    {
+      key: "instance-organizations",
+      label: "Organizations with no owner",
+      icon: "organization",
+      href: "/settings/instance/organizations",
       enabled: viewer.admin === true,
       group: "Instance",
     },
@@ -511,7 +547,10 @@ export type RepoSettingsKey =
   | "branches"
   | "actions"
   | "keys"
-  | "mirror";
+  | "mirror"
+  | "security_analysis"
+  | "secrets-actions"
+  | "secrets-codespaces";
 /** `detail` is what the viewer may do there: a writer who can't change settings has only the last two.
  */
 export function repoSettingsNav(
@@ -564,6 +603,30 @@ export function repoSettingsNav(
       href: repoSettingsPath(repo, "mirror"),
       enabled: detail !== undefined && viewerCan(detail, "members:admin"),
     },
+    {
+      key: "security_analysis",
+      label: "Code security",
+      icon: "shield-lock",
+      href: repoSettingsPath(repo, "security_analysis"),
+      enabled: detail === undefined || viewerCan(detail, "members:admin"),
+    },
+    // GitHub's "Secrets and variables": the API decides who may, as it does for Actions.
+    {
+      key: "secrets-actions",
+      label: "Actions",
+      icon: "lock",
+      href: `${repoSettingsPath(repo)}/secrets/actions`,
+      enabled: detail === undefined || viewerCan(detail, "secrets:write"),
+      group: "Secrets and variables",
+    },
+    {
+      key: "secrets-codespaces",
+      label: "Codespaces",
+      icon: "lock",
+      href: `${repoSettingsPath(repo)}/secrets/codespaces`,
+      enabled: detail === undefined || viewerCan(detail, "secrets:write"),
+      group: "Secrets and variables",
+    },
   ];
   return all.filter((l) => l.enabled);
 }
@@ -571,19 +634,23 @@ export function repoSettingsNav(
 export type OrgSettingsKey =
   | "general"
   | "member-privileges"
+  | "agents"
   | "issue-types"
   | "runners"
   | "audit-log"
   | "repositories"
+  | "secrets-actions"
+  | "secrets-codespaces"
   | "billing";
 /**
  * An organization's settings, as GitHub's: a side navigation of pages, grouped as GitHub groups
  * them. Members and teams aren't settings: they're the org's People and Teams tabs, where an owner
- * manages them. Billing shows on a host with plans.
+ * manages them. Billing shows on a host with plans; one without, whose own machines agents run on,
+ * has Usage in its place, since nobody pays for anything there.
  */
 export function orgSettingsNav(
   org: string,
-  viewer: { plans: boolean },
+  viewer: { plans: boolean; machines: boolean },
 ): (SettingsLink & { key: OrgSettingsKey })[] {
   const at = (rest: string) => `${orgSettingsPath(org)}${rest}`;
   const all: (SettingsLink & { key: OrgSettingsKey })[] = [
@@ -603,11 +670,19 @@ export function orgSettingsNav(
       group: "Access",
     },
     {
+      key: "agents",
+      label: "Agents",
+      icon: "cpu",
+      href: orgAgentsSettingsPath(org),
+      enabled: true,
+      group: "Access",
+    },
+    {
       key: "billing",
-      label: "Billing and plans",
+      label: viewer.plans ? "Billing and plans" : "Usage",
       icon: "pulse",
       href: at("/billing"),
-      enabled: viewer.plans,
+      enabled: viewer.plans || viewer.machines,
       group: "Access",
     },
     {
@@ -633,6 +708,22 @@ export function orgSettingsNav(
       href: runnersPath(org),
       enabled: true,
       group: "Actions",
+    },
+    {
+      key: "secrets-actions",
+      label: "Actions",
+      icon: "lock",
+      href: at("/secrets/actions"),
+      enabled: true,
+      group: "Secrets and variables",
+    },
+    {
+      key: "secrets-codespaces",
+      label: "Codespaces",
+      icon: "lock",
+      href: at("/secrets/codespaces"),
+      enabled: true,
+      group: "Secrets and variables",
     },
     {
       key: "audit-log",

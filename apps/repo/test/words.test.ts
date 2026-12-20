@@ -1,14 +1,12 @@
 // What someone edited away or deleted leaves every copy the repository made of it (events/words.ts):
-// its own log, which anyone who reads here reads, the timeline, a decision's note, and what it sends
+// its own log, which anyone who reads here reads, the timeline, and what it sends
 // the Tenant's feed and people's Inboxes. Each case writes a secret, takes it back, and looks for it
 // in every row but the one place meant to keep it: the versions an undo reads, which only those who
 // could have made the change see. tenant-domain.test.ts has the Tenant's side, and
 // tests/system/erased-words.test.ts the whole system's.
 import { describe, expect, it } from "vitest";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import * as DecisionsOps from "../src/decisions/decisions-ops.ts";
-import * as DecisionsSql from "../src/decisions/decisions-sql.ts";
-import { withoutSentence, withoutWords } from "../src/events/words.ts";
+import { withoutWords } from "../src/events/words.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -20,6 +18,7 @@ import {
   acting,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const SECRET = "hunter2-is-the-password";
 const A = "a".repeat(40);
@@ -68,20 +67,22 @@ function tablesWith(sql: SqlStorage, kept: readonly string[]): string[] {
     (t) =>
       !t.endsWith("_versions") &&
       !kept.includes(t) &&
-      JSON.stringify(sql.exec(`SELECT * FROM "${t}"`).toArray()).includes(
-        SECRET,
-      ),
+      JSON.stringify(
+        sql
+          .exec(`SELECT * FROM "${t}"`)
+          .toArray()
+          // A log row's sends are the outbox until the fan-out sends them (EventsSql.sent).
+          .map((r) => (t === "repo_events" ? { ...r, sends: null } : r)),
+      ).includes(SECRET),
   );
 }
 
 /** What the feed shows of each comment or review once the Tenant has applied all it was sent. */
-function shown(sql: SqlStorage): Record<string, string> {
+function shown(context: Repo.Context): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const row of sql
-    .exec<{ event: string }>(
-      "SELECT event FROM replication_out WHERE dest LIKE 'tenant:%' ORDER BY seq",
-    )
-    .toArray()) {
+  for (const row of ReplicationOps.pending(context).filter((r) =>
+    r.dest.startsWith("tenant:"),
+  )) {
     const e = parseEvent(JSON.parse(row.event));
     if (e === null) throw new Error("the Tenant refuses " + row.event);
     if (e.type === "feed/reworded")
@@ -100,8 +101,11 @@ function shown(sql: SqlStorage): Record<string, string> {
   return out;
 }
 
-/** The outbox holds what was said until it's sent: in order, so the last word wins (`shown`). */
-const SENT = "replication_out";
+/**
+ * The outbox holds what was said until it's sent: in order, so the last word wins (`shown`). It's
+ * each log row's sends until the fan-out goes through it, then stream_held for a destination behind.
+ */
+const SENT = "stream_held";
 
 describe("words taken back leave every copy", () => {
   it("a comment: edited, deleted, and restored", async () => {
@@ -125,7 +129,7 @@ describe("words taken back leave every copy", () => {
       const afterEdit = tablesWith(sql, [SENT]);
       const deleted = post();
       IssuesOps.deleteComment(access, owner, deleted, T0 + 3);
-      const said = shown(sql);
+      const said = shown(access.context);
       // The tombstone's own row keeps the text for its window, and no read gives it.
       const afterDelete = tablesWith(sql, [SENT, "issue_comments"]);
       IssuesOps.restoreVersion(
@@ -140,7 +144,7 @@ describe("words taken back leave every copy", () => {
         afterEdit,
         afterDelete,
         said,
-        restored: shown(sql)["issue-comment/" + String(deleted)],
+        restored: shown(access.context)["issue-comment/" + String(deleted)],
       };
     });
     expect(out.afterEdit).toEqual([]);
@@ -164,16 +168,13 @@ describe("words taken back leave every copy", () => {
             T0 + 1,
           );
       }
-      shown(sql);
+      shown(access.context);
       return {
         tables: tablesWith(sql, [SENT]),
         // Told nobody's Inbox the text, edited or not.
-        inboxes: sql
-          .exec<{ n: number }>(
-            "SELECT COUNT(*) AS n FROM replication_out WHERE dest LIKE 'inbox:%' AND event LIKE ?",
-            "%" + SECRET + "%",
-          )
-          .one().n,
+        inboxes: ReplicationOps.pending(access.context).filter(
+          (r) => r.dest.startsWith("inbox:") && r.event.includes(SECRET),
+        ).length,
       };
     });
     expect(left).toEqual({ tables: [], inboxes: 0 });
@@ -214,7 +215,7 @@ describe("words taken back leave every copy", () => {
       );
       return {
         ids: [edited, deleted, review],
-        said: shown(sql),
+        said: shown(access.context),
         left: tablesWith(sql, [SENT, "review_comments"]),
       };
     });
@@ -227,54 +228,12 @@ describe("words taken back leave every copy", () => {
     expect(out.left).toEqual([]);
   });
 
-  it("a decision's note: in no event, and gone with the review it became", async () => {
-    const out = await withCollab((access) => {
-      const { sql } = access.context;
-      const number = openPull(access);
-      const person = acting(PERSON, "write");
-      DecisionsOps.askReview(access, owner, number, PERSON, T0);
-      const asked = DecisionsSql.selectOpen(sql, number)[0];
-      if (asked === undefined) throw new Error("not asked");
-      DecisionsOps.act(
-        access,
-        person,
-        asked.id,
-        { action: "feedback", note: SECRET },
-        T0 + 1,
-      );
-      const decided = DecisionsSql.select(sql, asked.id)?.note;
-      const kept = tablesWith(sql, [SENT, "decisions", "reviews"]);
-      const review = sql
-        .exec<{ id: number }>("SELECT review_id AS id FROM reviews")
-        .one().id;
-      PullsOps.editReview(access, person, number, review, "Say more", T0 + 2);
-      shown(sql);
-      return {
-        decided,
-        kept,
-        note: DecisionsSql.select(sql, asked.id)?.note,
-        left: tablesWith(sql, [SENT]),
-      };
-    });
-    expect(out).toEqual({
-      decided: SECRET,
-      kept: [],
-      note: "Say more",
-      left: [],
-    });
-  });
-
-  it("a mention's sentence goes from an old export, and from a feed event an older Repo sent", () => {
+  it("a mention's sentence goes from an old export", () => {
     const mention = { sourceRepoId: 1, sourceNumber: 2, from: "here" };
     expect([
       withoutWords({ ...mention, sentence: SECRET }),
       withoutWords({ ...mention, sourceSentence: SECRET }),
-      withoutSentence({ ...mention, sentence: SECRET }),
-    ]).toEqual([mention, mention, mention]);
-    // The feed's own excerpt stays: it follows its comment.
-    expect(withoutSentence({ excerpt: { text: "Hi" } })).toEqual({
-      excerpt: { text: "Hi" },
-    });
+    ]).toEqual([mention, mention]);
   });
 
   it("an archive made before this is restored without them", () => {
@@ -286,11 +245,6 @@ describe("words taken back leave every copy", () => {
         changes: { title: { from: "It breaks" }, body: { version: 2 } },
         named: [],
       }),
-      withoutWords({
-        decision: 4,
-        note: SECRET,
-        chain: [{ from: 1, to: 2, note: SECRET }],
-      }),
       withoutWords(null),
     ]).toEqual([
       { issue: 1, isPull: false },
@@ -299,7 +253,6 @@ describe("words taken back leave every copy", () => {
         changes: { title: { from: "It breaks" }, body: { version: 2 } },
         named: [],
       },
-      { decision: 4, chain: [{ from: 1, to: 2 }] },
       null,
     ]);
   });

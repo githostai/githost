@@ -1,8 +1,7 @@
 // Sub-issues over real DO SQL: adding, ordering, moving to another parent, removing, the summary on
-// the parent, GitHub's limits (one parent, no loop, depth, no pull request, no issue file), triage,
+// the parent, GitHub's limits (one parent, no loop, depth, no pull request), triage,
 // and the timeline and Repo events on both ends.
 import { describe, expect, it } from "vitest";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -45,13 +44,9 @@ const add = (
   );
 
 const order = (access: Repo.ContextAccess, parent: number): number[] =>
-  IssuesSql.selectSubIssues(
-    access.context.sql,
-    access.context.entity.repoId,
-    parent,
-    100,
-    0,
-  ).map((i) => i.number);
+  IssuesSql.selectSubKeys(access.context.sql, parent).map((k) => k.number);
+
+const here = (number: number): Issues.SubIssueKey => ({ repoId: null, number });
 
 describe("sub-issues", () => {
   it("makes a promoted item its issue's last sub-issue, and where there's no room an issue all the same, saying why", async () => {
@@ -78,7 +73,7 @@ describe("sub-issues", () => {
         );
       const one = promote("one");
       const under = order(access, p);
-      const parentOf = IssuesOps.mustIssue(access, one.number ?? 0).parent;
+      const parentOf = IssuesOps.mustIssue(access, one.number).parent;
       // Up to the most an issue has, then one more.
       for (let i = under.length; i < Issues.MAX_SUB_ISSUES; i += 1)
         add(access, p, open(access, "filler " + String(i)));
@@ -91,13 +86,11 @@ describe("sub-issues", () => {
         two,
         full: order(access, p).length,
         body: IssuesOps.mustIssue(access, p).body,
-        opened: IssuesOps.mustIssue(access, two.number ?? 0),
+        opened: IssuesOps.mustIssue(access, two.number),
       };
     });
     expect(out.one).toEqual({
       number: 3,
-      path: null,
-      commit: null,
       parentRefused: null,
     });
     expect(out.under).toEqual([2, 3]);
@@ -160,9 +153,12 @@ describe("sub-issues", () => {
         state: "open",
         stateReason: null,
       },
+      parentElsewhere: null,
       subIssues: [],
+      subIssueOrder: [],
       blockedBy: [],
       blocking: [],
+      away: { blockedBy: [], blocking: [] },
     });
     expect(out.parentFamily.parent).toBeNull();
     expect(out.parentFamily.subIssues.map((h) => [h.number, h.state])).toEqual([
@@ -186,7 +182,7 @@ describe("sub-issues", () => {
         access,
         owner,
         p,
-        { subIssue: c, before: a },
+        { subIssue: here(c), before: here(a) },
         T0 + 2,
       );
       const first = order(access, p);
@@ -194,7 +190,7 @@ describe("sub-issues", () => {
         access,
         owner,
         p,
-        { subIssue: c, after: b },
+        { subIssue: here(c), after: here(b) },
         T0 + 3,
       );
       return { a, b, c, first, second: order(access, p) };
@@ -234,7 +230,7 @@ describe("sub-issues", () => {
     expect(out.missing).toBe(404);
   });
 
-  it("refuses a loop, itself, nesting past GitHub's depth, a pull request, an issue file, and a reader", async () => {
+  it("refuses a loop, itself, nesting past GitHub's depth, a pull request, and a reader", async () => {
     const out = await withCollab((access) => {
       const chain = Array.from({ length: Issues.MAX_SUB_DEPTH + 1 }, (_, i) =>
         open(access, "level " + String(i)),
@@ -244,17 +240,10 @@ describe("sub-issues", () => {
       const top = chain[0] ?? 0;
       const deepest = chain[Issues.MAX_SUB_DEPTH - 1] ?? 0;
       const spare = chain[Issues.MAX_SUB_DEPTH] ?? 0;
-      const file = IssuesSql.allocateNumber(
-        access.context.sql,
-        "file",
-        "issues/x.md",
-        T0,
-      );
       return {
         loop: thrown(() => add(access, deepest, top)).status,
         self: thrown(() => add(access, top, top)).status,
         deep: thrown(() => add(access, deepest, spare)).status,
-        file: thrown(() => add(access, top, file)).status,
         reader: thrown(() =>
           IssuesSubs.addSubIssue(
             access,
@@ -270,13 +259,12 @@ describe("sub-issues", () => {
       loop: 422,
       self: 422,
       deep: 422,
-      file: 422,
       reader: 403,
     });
   });
 });
 
-describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)", () => {
+describe("the counts kept on the issue row (migrations/issues)", () => {
   /** Every issue whose kept counts differ from a count of its rows: none, after any write. */
   const drift = (access: Repo.ContextAccess): unknown[] =>
     access.context.sql
@@ -339,37 +327,197 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
     expect(out.q.subIssues).toEqual({ total: 1, completed: 0 });
   });
 
-  it("are backfilled by their migration on an object made before it", async () => {
+  it("keeps each end of a link across repositories, one order with those here, and tells the other end what it drops", async () => {
+    const OTHER = 777;
+    // Who changed the link at the other end, as its tell names them.
+    const TOLD = { told: { accountId: 4242, ownerId: null } };
+    const drops = (access: Repo.ContextAccess) =>
+      access.context.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'issues/sub-link-drop' ORDER BY messageId",
+        )
+        .toArray()
+        .map((r) => JSON.parse(r.payload) as IssuesSubs.SubLinkDropMessage);
     const out = await withCollab((access) => {
-      const { sql } = access.context;
+      const me = access.context.entity.repoId;
       const p = open(access, "parent");
       const a = open(access, "a");
       add(access, p, a);
-      IssuesOps.editIssue(
+      // The parent's end: one elsewhere, after `a`, then moved first.
+      const elsewhere = { repoId: OTHER, number: 5 };
+      IssuesSubs.addSubIssueElsewhere(
         access,
         owner,
-        { number: a, patch: { state: "closed" }, mentions: [] },
+        p,
+        { sub: elsewhere, below: 1 },
+        T0 + 1,
+      );
+      const again = IssuesSubs.addSubIssueElsewhere(
+        access,
+        owner,
+        p,
+        { sub: elsewhere, below: 1 },
+        T0 + 1,
+      );
+      const keys1 = IssuesSql.selectSubKeys(access.context.sql, p);
+      // GraphQL's subIssuesSummary counts the family's own; its subIssues reads the rest by their keys.
+      const family = IssuesSql.selectFamily(access.context.sql, me, p);
+      IssuesSubs.moveSubIssue(
+        access,
+        owner,
+        p,
+        { subIssue: elsewhere, before: here(a) },
         T0 + 2,
       );
-      IssuesOps.commentOn(
+      const keys2 = IssuesSql.selectSubKeys(access.context.sql, p);
+      const tooDeep = thrown(() =>
+        IssuesSubs.addSubIssueElsewhere(
+          access,
+          owner,
+          a,
+          { sub: { repoId: OTHER, number: 6 }, below: 8 },
+          T0 + 2,
+        ),
+      ).message;
+      const byReader = thrown(() =>
+        IssuesSubs.addSubIssueElsewhere(
+          access,
+          reader,
+          p,
+          { sub: { repoId: OTHER, number: 7 }, below: 1 },
+          T0 + 2,
+        ),
+      ).status;
+      // The sub-issue's end: `c` takes a parent elsewhere.
+      const c = open(access, "c");
+      const took = IssuesSubs.takeParentElsewhere(
         access,
         owner,
-        { number: a, body: "hi", mentions: [] },
+        c,
+        { parent: { repoId: OTHER, number: 9 }, replaceParent: false },
         T0 + 3,
       );
-      // As an object made before issue-counts holds it: no columns, and the migration not recorded.
-      for (const c of ["comments", "sub_total", "sub_closed"])
-        sql.exec("ALTER TABLE issues DROP COLUMN " + c);
-      sql.exec("DELETE FROM _migrations WHERE aspect = 'issue-counts'");
-      applyAspectMigrations(access.context.storage, IssuesSql.migrations);
+      const cVal = IssuesOps.mustIssue(access, c);
+      const hasOne = thrown(() => add(access, p, c)).message;
+      // A chain crosses once: `c` (its parent elsewhere) can't take a sub-issue whose own sub-issue is elsewhere (p).
+      const twice = thrown(() => add(access, c, p)).message;
+      // Taken here with replace_parent: its end elsewhere is dropped, and that end told.
+      add(access, p, c, true);
+      const cAfter = IssuesOps.mustIssue(access, c);
+      // Removed at the parent's end: the sub-issue's end told.
+      const removed = IssuesSubs.removeSubIssueElsewhere(
+        access,
+        owner,
+        p,
+        elsewhere,
+        T0 + 4,
+      );
+      const missing = thrown(() =>
+        IssuesSubs.removeSubIssueElsewhere(access, owner, p, elsewhere, T0 + 5),
+      ).status;
+      // Told by the other end: dropped quietly, and nothing told back.
+      const d = open(access, "d");
+      IssuesSubs.takeParentElsewhere(
+        access,
+        owner,
+        d,
+        { parent: { repoId: OTHER, number: 9 }, replaceParent: false },
+        T0 + 6,
+      );
+      IssuesSubs.dropParentElsewhere(
+        access,
+        TOLD,
+        d,
+        { repoId: OTHER, number: 8 },
+        T0 + 7,
+      );
+      const kept = IssuesOps.mustIssue(access, d).parentElsewhere;
+      IssuesSubs.dropParentElsewhere(
+        access,
+        TOLD,
+        d,
+        { repoId: OTHER, number: 9 },
+        T0 + 7,
+      );
       return {
-        drift: drift(access),
-        p: IssuesOps.mustIssue(access, p),
-        a: IssuesOps.mustIssue(access, a),
+        me,
+        p,
+        a,
+        c,
+        d,
+        again,
+        keys1,
+        keys2,
+        tooDeep,
+        byReader,
+        took,
+        cVal,
+        hasOne,
+        twice,
+        cAfter,
+        removed,
+        missing,
+        kept,
+        family,
+        dropped: IssuesOps.mustIssue(access, d).parentElsewhere,
+        droppedBy: IssuesSql.selectEvents(
+          access.context.sql,
+          access.context.entity.repoId,
+          d,
+          0,
+          50,
+        )
+          .items.filter((e) => e.data.event === "parent_issue_removed")
+          .map((e) => e.actor?.accountId ?? null),
+        drops: drops(access),
       };
     });
-    expect(out.drift).toEqual([]);
-    expect(out.p.subIssues).toEqual({ total: 1, completed: 1 });
-    expect(out.a.comments).toBe(1);
+    expect(out.keys1).toEqual([
+      { repoId: null, number: out.a },
+      { repoId: OTHER, number: 5 },
+    ]);
+    expect(out.keys2).toEqual([
+      { repoId: OTHER, number: 5 },
+      { repoId: null, number: out.a },
+    ]);
+    // The kept count covers this repository's own (access-set): one elsewhere isn't in it.
+    // Neither REST's sub_issues_summary nor GraphQL's subIssuesSummary counts one elsewhere (access-set):
+    // a count that did would tell a public parent's readers a private issue exists, and whether it's closed.
+    expect(out.again.subIssues).toEqual({ total: 1, completed: 0 });
+    expect(out.family.subIssues.map((h) => h.number)).toEqual([out.a]);
+    expect(out.family.subIssueOrder).toEqual(out.keys1);
+    expect(out.tooDeep).toMatch(/at most 8 levels/);
+    expect(out.byReader).toBe(403);
+    expect(out.took).toEqual({ below: 1 });
+    expect(out.cVal.parentElsewhere).toEqual({ repoId: OTHER, number: 9 });
+    expect(out.cVal.parent).toBeNull();
+    expect(out.hasOne).toMatch(/already has a parent in another repository/);
+    expect(out.twice).toMatch(/cross into another repository once/);
+    expect(out.cAfter.parent).toBe(out.p);
+    expect(out.cAfter.parentElsewhere).toBeNull();
+    expect(out.removed?.subIssues.total).toBe(2);
+    expect(out.missing).toBe(404);
+    expect(out.kept).toEqual({ repoId: OTHER, number: 9 });
+    expect(out.dropped).toBeNull();
+    // A told drop is recorded as whoever dropped it at the other end.
+    expect(out.droppedBy).toEqual([4242]);
+    // Ids and who did it cross: the replaced parent's end, then the removed sub-issue's end. Nothing
+    // for a told drop.
+    expect(out.drops).toEqual([
+      {
+        type: "issues/sub-link-drop",
+        to: { repoId: OTHER, number: 9 },
+        end: "parent",
+        from: { repoId: out.me, number: out.c },
+        actor: { accountId: OWNER, ownerId: null },
+      },
+      {
+        type: "issues/sub-link-drop",
+        to: { repoId: OTHER, number: 5 },
+        end: "sub",
+        from: { repoId: out.me, number: out.p },
+        actor: { accountId: OWNER, ownerId: null },
+      },
+    ]);
   });
 });

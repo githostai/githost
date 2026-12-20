@@ -8,9 +8,11 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { addAccount, placeRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { sealValue } from "../src/ci/secret-seal.ts";
 
 const OWNER = 11;
 const STRANGER = 99;
+const WRITER = 77;
 /** An agent of OWNER's (agent ids are 2^40 and up), and one of STRANGER's. */
 const AGENT = 2 ** 40 + 11;
 const STRANGERS_AGENT = 2 ** 40 + 99;
@@ -192,6 +194,36 @@ async function tenantHolds(repoId: number): Promise<void> {
   await asOwner("/reach/invitations/" + String(inviteId) + "/accept", null);
 }
 
+/** `id`, a person, joins the repository at `role`: OWNER's invitation, and their own answer. */
+async function joins(repoId: number, id: number, role: string): Promise<void> {
+  await addAccount(env.directory, { id, login: "u" + String(id) });
+  const tenant = env.TenantDomain.getByName("t" + String(OWNER));
+  const post = async (by: number, path: string, body?: unknown) => {
+    const res = await tenant.fetch("https://tenant.local" + path, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + (await person(by)),
+        "Content-Type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    expect(res.status, path + ": " + text).toBeLessThan(300);
+    return text;
+  };
+  const invited: unknown = JSON.parse(
+    await post(OWNER, "/reach/invitations", {
+      kind: "repo",
+      repoId,
+      inviteeId: id,
+      role,
+    }),
+  );
+  const inviteId: unknown = Reflect.get(Object(invited), "inviteId");
+  expect(typeof inviteId).toBe("number");
+  await post(id, "/reach/invitations/" + String(inviteId) + "/accept");
+}
+
 /** A person signed in, as auth seals them. */
 const person = (id: number): Promise<string> =>
   testSeal({
@@ -237,13 +269,34 @@ async function call<T>(
   };
 }
 
+/** `value` sealed to repository `r`'s Codespaces public key, as `gh secret set --app codespaces` sends it. */
+async function sealed(
+  r: number,
+  token: string,
+  value: string,
+): Promise<{ encrypted_value: string; key_id: string }> {
+  const k = await call<{ keyId: string; key: string }>(
+    r,
+    token,
+    "GET",
+    "/public-key",
+  );
+  const encrypted = sealValue(value, k.body.key);
+  if (encrypted === undefined) throw new Error("no public key");
+  return { encrypted_value: encrypted, key_id: k.body.keyId };
+}
+
 describe("Repo's /codespaces", () => {
   it("puts, reads and deletes one secret by its name, any case, and never answers its value", async () => {
     const r = await repository();
     const owner = await person(OWNER);
-    const put = await call(r, owner, "PUT", "/secrets/my_token", {
-      value: "made-up-value",
-    });
+    const put = await call(
+      r,
+      owner,
+      "PUT",
+      "/secrets/my_token",
+      await sealed(r, owner, "made-up-value"),
+    );
     expect(put.status, JSON.stringify(put.body)).toBe(201);
     const got = await call<Record<string, unknown>>(
       r,
@@ -254,9 +307,17 @@ describe("Repo's /codespaces", () => {
     expect(got.status, JSON.stringify(got.body)).toBe(200);
     expect(got.body).toMatchObject({ name: "MY_TOKEN", visibility: "all" });
     expect(JSON.stringify(got.body)).not.toContain("made-up-value");
-    const again = await call(r, owner, "PUT", "/secrets/MY_TOKEN", {
-      value: "another-value",
-    });
+    const again = await call(
+      r,
+      owner,
+      "PUT",
+      "/secrets/MY_TOKEN",
+      await sealed(r, owner, "another-value"),
+    );
+    // A value in clear is never taken, as GitHub never takes one (MECHANISMS.md §9).
+    expect(
+      (await call(r, owner, "PUT", "/secrets/MY_TOKEN", { value: "x" })).status,
+    ).toBe(422);
     expect(again.status).toBe(200);
     const list = await call<{ secrets: { name: string }[] }>(
       r,
@@ -281,8 +342,15 @@ describe("Repo's /codespaces", () => {
       "9LIVES",
     ])
       expect(
-        (await call(r, owner, "PUT", "/secrets/" + name, { value: "x" }))
-          .status,
+        (
+          await call(
+            r,
+            owner,
+            "PUT",
+            "/secrets/" + name,
+            await sealed(r, owner, "x"),
+          )
+        ).status,
         name,
       ).toBe(422);
     const stranger = await person(STRANGER);
@@ -290,6 +358,57 @@ describe("Repo's /codespaces", () => {
       (await call(r, stranger, "PUT", "/secrets/MINE", { value: "x" })).status,
     ).toBe(403);
     expect((await call(r, stranger, "GET", "/secrets")).status).toBe(403);
+  });
+
+  it("lets a writer see a repository's secrets, and only an administrator set or delete one", async () => {
+    const r = await repository();
+    const owner = await person(OWNER);
+    const writer = await person(WRITER);
+    await joins(r, WRITER, "write");
+    const place = (hosts: readonly string[]) => ({
+      hosts,
+      headers: [{ header: "authorization", how: "bearer" }],
+      calls: null,
+    });
+    const put = (token: string, body: unknown) =>
+      call(r, token, "PUT", "/secrets/DEPLOY", body);
+    const held = place(["api.example.com", "b.example.com"]);
+    const narrower = place(["api.example.com"]);
+    expect(
+      (
+        await put(owner, {
+          ...(await sealed(r, owner, "made-up")),
+          where: held,
+        })
+      ).status,
+    ).toBe(201);
+    expect((await call(r, writer, "GET", "/secrets")).status).toBe(200);
+    expect((await call(r, writer, "GET", "/public-key")).status).toBe(200);
+    // Refused for who they are: the narrowing is the administrator's to make below.
+    for (const body of [
+      { where: narrower },
+      { where: place(["other.example.net"]) },
+      { where: null },
+      await sealed(r, owner, "another"),
+    ])
+      expect((await put(writer, body)).status, JSON.stringify(body)).toBe(403);
+    expect((await call(r, writer, "DELETE", "/secrets/DEPLOY")).status).toBe(
+      403,
+    );
+    expect((await put(owner, { where: narrower })).status).toBe(200);
+    for (const where of [place(["other.example.net"]), held, null]) {
+      const refused = await put(owner, { where });
+      expect(refused.status, JSON.stringify(where)).toBe(422);
+      expect(refused.body).toMatchObject({ type: "value-needed" });
+    }
+    expect(
+      (
+        await put(owner, {
+          ...(await sealed(r, owner, "made-up")),
+          where: null,
+        })
+      ).status,
+    ).toBe(200);
   });
 
   it("says whether an agent's start may have this repository's secrets: an agent of its owner's yes, a stranger's no", async () => {

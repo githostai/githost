@@ -231,6 +231,24 @@ export function repoByNameQuery(owner: string, name: string): Query<RepoRow[]> {
   };
 }
 
+/**
+ * Whether `owner/name` (as repoByName finds it) is a repository's wiki, which GitHub's REST doesn't
+ * answer as a repository. Asked only for a name ending `.wiki`: an ordinary repository may still have
+ * one it took before wikis. One subrequest.
+ */
+export async function isWikiNamed(
+  r: Reads,
+  owner: string,
+  name: string,
+): Promise<boolean> {
+  const named = repoByNameQuery(owner, name);
+  const rows = await query<{ wiki_of: number | null }>(r, {
+    sql: `SELECT w.wiki_of FROM repos w WHERE w.id = (SELECT id FROM (${named.sql}))`,
+    params: named.params,
+  });
+  return (rows[0]?.wiki_of ?? null) !== null;
+}
+
 export async function repoByName(
   r: Reads,
   owner: string,
@@ -824,11 +842,15 @@ export const JOB_LOGIN = "github-actions[bot]";
  */
 export const GITHOST_ID = -2;
 export const GITHOST_LOGIN = "githost[bot]";
-/** Whether `id` is one of the built-in bots (JOB_ID, GITHOST_ID): a name only, with no row. */
-export const isBuiltinBot = (id: number): boolean =>
-  id === JOB_ID || id === GITHOST_ID;
+/**
+ * Who a repository's mods write as: its own mods bot, which is no account either. The row's
+ * repository says which repository's it is.
+ */
+export const MODS_ID = -3;
+/** Its name. auth reserves `githost-mods`, so no account can pass for it. */
+export const MODS_LOGIN = "githost-mods[bot]";
 
-/** What an id that isn't an owned agent's names: an account, or a CI job's token (JOB_ID), a Bot. */
+/** What an id that isn't an owned agent's names: an account, or a built-in bot (BUILTIN_BOTS). */
 export interface NamedAccount extends Omit<DirectoryAccount, "type"> {
   readonly type: AccountType | "Bot";
 }
@@ -850,7 +872,21 @@ const githostAccount: NamedAccount = {
   login: GITHOST_LOGIN,
 };
 
-const BUILTIN_BOTS: readonly NamedAccount[] = [jobAccount, githostAccount];
+const modsAccount: NamedAccount = {
+  ...jobAccount,
+  id: MODS_ID,
+  login: MODS_LOGIN,
+};
+
+const BUILTIN_BOTS: readonly NamedAccount[] = [
+  jobAccount,
+  githostAccount,
+  modsAccount,
+];
+
+/** Whether `id` is one of the built-in bots (JOB_ID, GITHOST_ID, MODS_ID): a name only, with no row. */
+export const isBuiltinBot = (id: number): boolean =>
+  BUILTIN_BOTS.some((b) => b.id === id);
 
 /** The built-in bot `id` is, or undefined: for a page that names ids itself. */
 export const builtinBot = (id: number): NamedAccount | undefined =>
@@ -894,7 +930,7 @@ export async function namedByIds(
   };
 }
 
-/** The built-in bots `ids` names (a CI job's token, githost's own checks): they have no row to read. */
+/** The built-in bots `ids` names (a CI job's token, githost's own checks, a repository's mods): they have no row to read. */
 const jobIn = (ids: readonly number[]): [number, NamedAccount][] =>
   BUILTIN_BOTS.filter((b) => ids.includes(b.id)).map((b) => [b.id, b]);
 
@@ -925,6 +961,35 @@ export async function namedByIdsWithRepos(
 }
 
 /**
+ * namedByIds, and which of `logins` (owned agents' `owner/name`, at most MAX_LOOKUP) the directory has,
+ * retired ones too, lowercased as asked, in the same one batch: a page that names agents by id and
+ * shows words that mention others. None for none.
+ */
+export async function namedByIdsAndMentions(
+  r: Reads,
+  ids: readonly number[],
+  logins: readonly string[],
+): Promise<Named & { readonly mentioned: ReadonlySet<string> }> {
+  const unique = [...new Set(ids)];
+  if (logins.length === 0)
+    return { ...(await namedByIds(r, unique)), mentioned: new Set() };
+  if (unique.length > MAX_NAMED) throw new TooMany(unique.length);
+  const [a, g, found] = await batch(r, [
+    accountsIn(unique.filter((id) => !isAgentId(id) && !isBuiltinBot(id))),
+    agentsIn(unique.filter(isAgentId)),
+    agentsByLoginsQuery([...new Set(logins)], "retired-too"),
+  ] as const);
+  return {
+    accounts: new Map([
+      ...jobIn(unique),
+      ...a.map((x): [number, NamedAccount] => [x.id, account(x)]),
+    ]),
+    agents: new Map(g.map((x) => [x.id, agent(x)])),
+    mentioned: new Set(found.map((x) => x.asked)),
+  };
+}
+
+/**
  * The furthest standIns climbs: past the longest chain a seal carries, as each step leaves a retired
  * or revoked agent behind.
  */
@@ -934,6 +999,28 @@ const MAX_CLIMB = 64;
 const MAKER =
   // Before the directory kept makers, a person's agent was its owner's; an organization made none.
   "COALESCE(g.maker_id, (SELECT o.id FROM accounts o WHERE o.id = g.owner_id AND o.type = 'User'))";
+
+/**
+ * Of `pairs` ([agent, root]), those whose root is the agent itself or an agent above it, by who made
+ * each (MAKER), up to MAX_CLIMB: where a role an agent of `root`'s tree gave is its own tree's, so the
+ * agent counts as its maker in a required review (access.giver_root). A restored grant's giver is
+ * taken only so: any other would make the agent count as someone it isn't. One query.
+ */
+export function inOwnTreeQuery(
+  pairs: readonly (readonly [number, number])[],
+): Query<{ agent: number; root: number }[]> {
+  return {
+    sql:
+      "WITH RECURSIVE p (agent, root) AS (SELECT value ->> 0, value ->> 1 FROM json_each(?1)), " +
+      "up (agent, root, at, depth) AS (SELECT agent, root, agent, 0 FROM p " +
+      "UNION ALL SELECT up.agent, up.root, " +
+      MAKER +
+      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < " +
+      String(MAX_CLIMB) +
+      ") SELECT DISTINCT agent, root FROM up WHERE at = root",
+    params: [JSON.stringify(pairs)],
+  };
+}
 
 /** Who stands in for a retired agent: an agent (`login` is `owner/name`) or a person. */
 export interface StandIn {
@@ -1055,6 +1142,39 @@ export async function answersFor(
     params: [agent, recipient, MAX_CLIMB],
   });
   return row !== undefined && row.above !== 0;
+}
+
+/** The most senders `answeringToQuery` takes: a delivery's lines, with room. */
+export const MAX_ANSWERING = 100;
+
+/**
+ * Of the agents `agents`, those that answer to the person `person` now: live, and owned by them or
+ * with them up the chain through who made each, as `answersFor` reads one. For a person's own
+ * session, where only their agents' words go (githost#287). One query, however many or however
+ * long the chains; ids past MAX_ANSWERING, and anything not an agent, are left out. Read on the
+ * primary by its caller, so a move just answered is seen.
+ */
+export function answeringToQuery(
+  person: number,
+  agents: readonly number[],
+): Query<{ id: number }[]> {
+  const ids = [...new Set(agents.filter(isAgentId))].slice(0, MAX_ANSWERING);
+  const live =
+    "g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NULL AND g.revoked = 0";
+  return {
+    sql:
+      "WITH RECURSIVE up (start, at, depth) AS (SELECT g.id, " +
+      MAKER +
+      ", 1 FROM agents g WHERE " +
+      live +
+      " UNION ALL SELECT up.start, " +
+      MAKER +
+      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
+      "SELECT g.id FROM agents g WHERE " +
+      live +
+      " AND g.owner_id = ?2 UNION SELECT up.start AS id FROM up WHERE up.at = ?2",
+    params: [JSON.stringify(ids), person, MAX_CLIMB],
+  };
 }
 
 /** A person who answers for an agent, as `peopleAbove` finds them. */
@@ -1351,13 +1471,20 @@ export interface ExportedAccount extends Omit<DirectoryAccount, "type"> {
  * every agent, and with it every agent's grant and every repository's record of what agents did
  * (sh-sysdog's drill, githost/program#366). A retired agent isn't listed: nothing can recreate it,
  * and GET /api/admin/accounts/:name doesn't serve it. Nor is one whose owner is retired.
+ *
+ * Account 1, the organization `acceptance`, is a row every directory starts with, which keeps its id
+ * and its login from anyone else. There's an account behind it only once the acceptance interface
+ * makes its first agent, and auth claims `acceptance-agents` in the directory just before that
+ * (agents-service.ts). Most instances never serve the interface, so until that login is there the
+ * row isn't listed: GET /api/admin/accounts/acceptance is a 404, which would fail the whole backup.
  */
 function exportQuery(after: string, limit: number): Query<ExportRow[]> {
   return {
     sql:
       "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v FROM (" +
       "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v " +
-      "FROM accounts WHERE login_lc > ?1" +
+      "FROM accounts WHERE login_lc > ?1 AND (id != 1 OR EXISTS " +
+      "(SELECT 1 FROM accounts WHERE login_lc = 'acceptance-agents'))" +
       " UNION ALL " +
       "SELECT g.id, a.login || '/' || g.name, a.login_lc || '/' || g.name_lc, 'Bot', " +
       "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0 " +
@@ -1366,6 +1493,20 @@ function exportQuery(after: string, limit: number): Query<ExportRow[]> {
       ") ORDER BY login_lc, id LIMIT ?2",
     params: [after.toLowerCase(), limit],
   };
+}
+
+/**
+ * Which of `agents` answer to `person` now (answeringToQuery), on the primary, so a move just answered
+ * is seen (githost#287).
+ */
+export async function answeringTo(
+  r: Reads,
+  person: number,
+  agents: readonly number[],
+): Promise<Set<number>> {
+  if (agents.length === 0) return new Set();
+  const [rows] = await primary(r, [answeringToQuery(person, agents)]);
+  return new Set(rows.map((x) => x.id));
 }
 
 /**
@@ -1395,4 +1536,38 @@ export async function exportAccounts(
     })),
     next: rows.length > n ? page.at(-1)?.login_lc : undefined,
   };
+}
+
+/**
+ * An owned agent's owner and makers, creator first (as auth's tree has its chain), from the display
+ * index's `maker_id` (derived, never authority): for its creator path where nothing better is to hand
+ * (@githost/lib/creator-path). Undefined when the agent isn't here, or when a maker above it isn't
+ * known (copied before `maker_id`, or deeper than `depth` agents). One query.
+ */
+export async function agentLineage(
+  r: Reads,
+  id: number,
+  depth: number,
+): Promise<{ readonly ownerId: number; readonly chain: number[] } | undefined> {
+  if (!isAgentId(id)) return undefined;
+  const rows = await query<{
+    id: number;
+    owner_id: number;
+    maker_id: number | null;
+  }>(r, {
+    sql:
+      "WITH RECURSIVE up(id, owner_id, maker_id, d) AS (" +
+      "SELECT id, owner_id, maker_id, 0 FROM agents WHERE id = ? " +
+      "UNION ALL SELECT a.id, a.owner_id, a.maker_id, up.d + 1 FROM agents a " +
+      "JOIN up ON a.id = up.maker_id WHERE up.d < ?) " +
+      "SELECT id, owner_id, maker_id FROM up ORDER BY d",
+    params: [id, depth],
+  });
+  const first = rows[0];
+  const last = rows.at(-1);
+  if (first === undefined || last === undefined) return undefined;
+  // Complete only where it ends at a person (or the owner): a null or an agent past the end is a gap.
+  if (last.maker_id === null || isAgentId(last.maker_id)) return undefined;
+  const chain = rows.map((x) => x.maker_id ?? 0);
+  return { ownerId: first.owner_id, chain };
 }

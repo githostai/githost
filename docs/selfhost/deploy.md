@@ -1,7 +1,7 @@
 ---
 title: Deploying
 description: "Deploying githost to your own Cloudflare account with pnpm selfhost, step by step; then what an instance runs, what limits it, what it costs, and plans and billing."
-order: 7
+order: 2
 ---
 
 # Deploying
@@ -9,17 +9,16 @@ order: 7
 `pnpm selfhost` deploys githost to a Cloudflare account of yours, as one instance under one
 hostname. It creates what the instance needs (D1 databases, R2 buckets, KV namespaces, queues, an
 API token for R2), builds and pushes the container images the account doesn't have yet, makes the
-instance's keys, and deploys the eight Workers. `pnpm selfhost --plan` does every read and builds
-every Worker, and creates and uploads nothing.
+instance's keys, and deploys the eight Workers.
 
-This page is the steps, then reference: the command's flags, what an instance runs, its limits and
-cost, and plans and billing.
+This page is the steps, then reference: the command's flags, what to check before and
+after, what an instance runs, its limits and cost, and plans and billing.
 
 ## What you need
 
-- **Node 24.15 or later.**
+- **Node 24.15 or later in the 24 line, or Node 26.** Node 25 isn't supported.
 - **pnpm 12.29.0**, through corepack, which reads the version from `package.json`. Node 24 has
-  corepack; from Node 25 it doesn't, so install it first with `npm install --global corepack`.
+  corepack; Node 26 doesn't, so install it first with `npm install --global corepack`.
   Any pnpm 12.29.0 already on your `PATH` does as well, in place of corepack, which helps where
   npm's global folder isn't yours to write (Homebrew's, say).
 - **Rust, stable, with the `wasm32-unknown-unknown` target.** Install it with
@@ -40,7 +39,8 @@ cost, and plans and billing.
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
   answers at a hostname in it, `<host>`, and at `www.<host>`, `api.<host>` and `mcp.<host>`. None of
-  the four may have a DNS record yet: a first deploy that would replace one stops and names it.
+  the four may have a DNS record yet, or belong to another Worker. Every deploy checks, and stops before it
+  changes anything if one isn't free or the instance's own already.
 - **A few GB of disk** for the checkout, its packages, the Rust toolchain and build, and more for
   Docker's images and build cache.
 
@@ -75,7 +75,7 @@ cost, and plans and billing.
    `CLOUDFLARE_AUTH_PROFILE` to its name.
 
 4. **Register at least one sign-in provider,** and put its client id and secret in the secrets
-   folder. `pnpm selfhost`, even with `--plan`, stops without one: an instance nobody can sign in to
+   folder. `pnpm selfhost` stops without one: an instance nobody can sign in to
    can't be claimed. [Sign-in](signin.md#registering-githost-with-each-provider) has the steps for
    GitHub, Google and OpenID Connect providers. The callback URL is
    `https://<host>/signin/github/callback` (or `google`, `oidc`). For GitHub:
@@ -96,64 +96,42 @@ cost, and plans and billing.
    (and `signin.oidc.name` for the button) in `githost.config.jsonc`, as
    [Sign-in](signin.md) says.
 
-5. **Check everything with a plan.** Choose the hostname and a prefix for the instance's resource
-   and Worker names (lowercase letters, digits and dashes, starting with a letter):
-
-   ```sh
-   pnpm selfhost --plan --host git.example.com --prefix gh
-   ```
-
-   It reads the account (the zone holding the host, then each database, bucket, namespace, queue and
-   image), says what a deploy would create, writes the instance file it would deploy with
-   (`.cloudflare/selfhost-system-plan/<host>/instance.json`, with placeholder ids for what doesn't
-   exist yet), and builds the WebAssembly modules and then every Worker for production. On an
-   instance that's already deployed, it then checks that Cloudflare will accept each Worker's upload
-   over what's live ([upgrading.md](upgrading.md#durable-object-classes)). It ends with "Plan
-   complete". If an image isn't in the registry yet and this machine couldn't build it (Docker
-   not running, no buildx, or uncommitted changes to what it's made from), the plan fails after the
-   builds and says why. The first run takes some minutes, most of it the WebAssembly build.
-
-6. **Deploy.**
+5. **Deploy.** Choose the hostname and a prefix for the instance's resource and Worker names
+   (lowercase letters, digits and dashes, starting with a letter):
 
    ```sh
    pnpm selfhost --host git.example.com --prefix gh --env prod
    ```
 
-   The same steps as the plan, now creating what's missing. The first deploy builds the three
-   images, which can take a long time, longest under emulation. Then it keeps the instance's keys
-   and its own values in the secrets folder (`githost-system.prod.env`; keep a copy: a new key
-   can't open what the old one sealed), applies the D1 migrations, deploys the Workers leaves first,
-   and checks that every Worker serves this commit. A busy Durable Object can keep running the
-   earlier code for minutes after that, so it then asks `https://<host>/healthz/version?tenant=<id>`
-   for each organization's Tenant (up to 10), every 15 seconds, until web and each Tenant answer
-   with this commit, and stops with the ones still behind if that takes more than 10 minutes. The
-   migrations print `Using fallback value in non-interactive context: yes` for each database;
-   that's `cf` answering its own question, and harmless. If a run is cut off partway, run it again: it finds what the first made and carries on.
+   It finds the account holding the host's zone, creates the databases, buckets, namespaces and queues
+   that are missing, and builds the three images, which can take a long time, longest under emulation.
+   It keeps the instance's keys and its own values in the secrets folder (`githost-system.prod.env`;
+   keep a copy: a new key can't open what the old one sealed). Then it builds every Worker, applies the
+   D1 migrations, uploads the Workers leaves first, and says which commit each one serves. The
+   migrations print `Using fallback value in non-interactive context: yes` for each database; that's
+   `cf` answering its own question, and harmless. If a run is cut off partway, run it again: it finds
+   what the first made and carries on.
 
    A new hostname's certificate can take some minutes to be issued. Until it is, that hostname
    fails the TLS handshake (`sslv3 alert handshake failure`, or the browser's equivalent) rather
    than answering with an error page; `<host>` itself may answer while `api.`, `www.` and `mcp.`
    still fail. Wait and try again.
 
-7. **Claim the administrator account.** The deploy ends with a one-time link,
+6. **Claim the administrator account.** The deploy ends with a one-time link,
    `https://<host>/join/claim?code=…`. Open it and sign in with the provider from step 4: that
    account becomes the instance's administrator. Anyone with the link can claim it, once. The code
    is `ADMIN_CLAIM` in `githost-system.prod.env` if you need the link again before it's used.
 
-8. **Choose who may join,** at **Settings → Instance sign-in**: invite only (the default), people
+7. **Choose who may join,** at **Settings → Instance sign-in**: invite only (the default), people
    with an address at your domains, or anyone. Add or change providers as [Sign-in](signin.md) says,
-   and rerun step 6 to apply them.
+   and rerun step 5 to apply them.
 
 To see it work, make a repository (**New repository**, [Repositories](../using/repositories.md)),
 make a token at **Settings → Tokens** ([Access](../using/access.md); a token is git's password), and
 push to it and clone it back.
 
-Rerunning step 6 deploys the checkout as it is, with the keys it kept. It assumes nothing about what
+Rerunning step 5 deploys the checkout as it is, with the keys it kept. It assumes nothing about what
 the instance ran before: [Upgrading](upgrading.md) says what that means for storage.
-
-### What isn't there yet
-
-- **Removing an instance** is one command too ([below](#removing-an-instance)).
 
 ## Removing an instance
 
@@ -176,9 +154,18 @@ The account's backups bucket, `githost-backups`, stays: it's the way back from e
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
 
+engine and api bind each other, and Cloudflare refuses to delete either of two Workers bound to each other.
+So before deleting anything, removal uploads engine once more without its api binding. It builds it from the
+instance file the last deploy from the same checkout wrote, under `.cloudflare/selfhost-system/<host>/`. Without
+that file it says so and relies on the delete's own force flag, which Cloudflare says deletes a Worker even
+when others bind it.
+
+On a fresh instance the deploy does the reverse. engine goes up first without the api binding, then api, then
+engine again with it.
+
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
-(`gh-test` beside `gh`). What an older release of this instance made under its prefix, such as a
-queue that was since folded into another, goes too.
+(`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any
+other name under the prefix, it lists and leaves in place.
 
 The instance's secrets folder files (`githost-system.<env>.env` holds its keys) are yours to delete
 once you no longer need what they open.
@@ -190,242 +177,125 @@ The container images stay: they're the account's, shared by every instance in it
 pnpm exec cf containers images delete githost-<key>:<tag> --force
 ```
 
+## A trial instance
+
+To try a deploy or a [restore](backup.md#restoring) without touching the instance people use, put a second one beside it:
+
+```sh
+node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
+```
+
+It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
+Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
+that no other instance in the account uses. [Remove it](#removing-an-instance) when
+you're done, which takes the sign-in provider too, then delete the folder.
+
 ## `pnpm selfhost`'s flags
 
-| Flag                       | What                                                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--host <hostname>`        | Required. The instance's hostname, in a zone on the account.                                                                                                                                                 |
-| `--prefix <name>`          | Required. Names its Workers (`<prefix>-web`, …) and resources (`<prefix>-packs`, …).                                                                                                                         |
-| `--env prod`               | `prod` (the default) or `staging`: which files in the secrets folder it reads and keeps, `githost-auth.<env>.env` (sign-in providers, and Stripe's secrets if billing is on) and `githost-system.<env>.env`. |
-| `--plan`                   | Read, build and say; create and upload nothing.                                                                                                                                                              |
-| `--secrets-dir <dir>`      | The secrets folder, outside the checkout. Default `~/.config/githost/secrets`.                                                                                                                               |
-| `--config <file>`          | The settings file. Default `githost.config.jsonc` at the checkout's root (gitignored; optional).                                                                                                             |
-| `--namespace <n>`          | The first of five rate limiters' namespace ids, `n` to `n+4`. Default 3001. Two instances in one account need different ones.                                                                                |
-| `--rotate-key <ring>`      | Takes the next step of a signing key's rotation ([below](#rotating-a-signing-key)).                                                                                                                          |
-| `--acceptance`             | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
-| `--remove`                 | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
-| `--confirm <prefix>`       | With `--remove`, the prefix again: deletes what it lists.                                                                                                                                                    |
-| `--backup <dir>`           | A backup taken with `pnpm backup backup <dir>` in the last 24 hours, which the deploy checks and names as its way back ([below](#before-a-deploy-a-recent-backup)).                                          |
-| `--ref <branch or commit>` | Deploys that branch or commit instead of the checkout's, from a worktree of it, by its own script ([below](#an-urgent-fix-from-its-own-branch)).                                                             |
-| `--only <worker>`          | With `--keep-live`: deploys one Worker (`repo` or `gh-repo`) and leaves the others as they are ([below](#an-urgent-fix-from-its-own-branch)).                                                                |
+| Flag                  | What                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--host <hostname>`   | Required. The instance's hostname, in a zone on the account.                                                                                                                                                 |
+| `--prefix <name>`     | Required. Names its Workers (`<prefix>-web`, …) and resources (`<prefix>-packs`, …).                                                                                                                         |
+| `--env prod`          | `prod` (the default) or `staging`: which files in the secrets folder it reads and keeps, `githost-auth.<env>.env` (sign-in providers, and Stripe's secrets if billing is on) and `githost-system.<env>.env`. |
+| `--secrets-dir <dir>` | The secrets folder, outside the checkout. Default `~/.config/githost/secrets`.                                                                                                                               |
+| `--config <file>`     | The settings file. Default `githost.config.jsonc` at the checkout's root (gitignored; optional).                                                                                                             |
+| `--namespace <n>`     | The first of eight rate limiters' namespace ids, `n` to `n+7`. Default 3001. Two instances in one account need different ones.                                                                               |
+| `--keep-live`         | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
+| `--keep-images`       | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
+| `--new-images <keys>` | With `--keep-images`: the images to take from this commit instead, such as `engine,backup`. They have to be in the account's registry already.                                                               |
+| `--new-signing-keys`  | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
+| `--acceptance`        | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
+| `--remove`            | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
+| `--confirm <prefix>`  | With `--remove`, the prefix again: deletes what it lists.                                                                                                                                                    |
 
 `githost.config.jsonc` holds the settings that aren't secrets: `signin` ([Sign-in](signin.md)),
-`vars` (Worker settings by name, such as `PLANS`; each goes to the Workers that declare it),
-`checkRepo` (a repository each deploy pushes to, [below](#pushes-checked)), and
+`vars` (Worker settings by name, such as `PLANS`; each goes to the Workers that declare it), and
 `accountId`, which makes a run stop if the host's zone is on another account.
 
-## Before a deploy: a recent backup
+## Before a deploy
 
-Before it uploads anything over a live instance, the deploy looks for a whole backup taken in the last
-24 hours. It doesn't require one: with none, or one that won't do, it warns at the start and again
-under "Done", and goes on. Taking one first is your call. Putting the earlier version back needs no
-backup, but without one a deploy that damages or drops stored data has no way back.
+The deploy checks none of this for you:
 
-The way back from that is to deploy the version the backup was taken on and
-[restore it](backup.md#restore-a-whole-instance), so a backup of an earlier version still counts,
-only an older one. The deploy prints the backup it found, with its version and age, at the start and
-again under "Done". An instance with no Worker live yet has nothing to back up.
+- **Read every migration** between the live version and the new one. `/api/v3/meta` on the instance says which commit it
+  runs, as `githost_version`:
 
-The backup is your own: take it with `pnpm backup backup` and an administrator's token, and name its
-directory with `--backup`:
+  ```sh
+  git log -p <githost_version>..HEAD -- ':(glob)**/migrations/**'
+  ```
+
+  A new table or column is safe. One that drops or rebuilds a table needs a second look, since
+  [nothing goes back by itself](#sign-in-checked).
+
+- **Run one deploy at a time.** Two at once can leave the Workers on different versions.
+- **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
+  outage of Cloudflare's.
+- **Note the time.** A D1 database can go back to [any moment of the last 30 days](backup.md#on-a-bad-day).
+- **Have a recent backup.**
+
+A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
+the backup [restored onto it](backup.md#on-a-bad-day). A restore onto the damaged instance passes over every account and
+repository that's already there. An instance backs itself up [on a schedule](backup.md#scheduled-backups), or take one by hand with an
+administrator's token:
 
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<admin token> pnpm backup backup ./backups
-pnpm selfhost --host git.example.com … --backup ./backups
 ```
-
-The deploy reads `backups/backup.json` and counts the backup if it was taken from this host in the
-last 24 hours and has the accounts, and if every repository's files still match what the export
-recorded. Running it on a schedule (cron, a CI job) keeps a recent one at hand.
-
-Without `--backup`, the deploy looks for one in an R2 bucket, `githost-backups/<host>/index.json`,
-which lists backups by the version that took them (its 12-hex tag, or the full commit), whether
-they were verified, and how many failed. That's where the instance's own scheduled backup writes
-([backup.md](backup.md#scheduled-backups)), and where githost.ai keeps its own.
-
-**What "failed" means.** A backup exports each repository on its own. One whose export failed
-(the error is in the backup's `backup.json`, under `failed`, with the repository's name) isn't in
-it, and every other repository is. So a backup with failures still counts: the deploy takes the
-newest verified one from the last 24 hours, whatever failed in it, and says what it holds, as
-`78 of 79 repositories, 1 failed`, and names where the failures are listed. Read the count:
-a failed scratch repository is nothing to wait for, and a failed repository people depend on is a
-reason to take another backup first.
-`pnpm backup download` does the same: it brings back the newest verified backup, not an older
-one without failures, and says what that backup lacks.
 
 ## Scripted clients
 
 Cloudflare's Browser Integrity Check refuses some scripted clients (Python's urllib, for one) before
 githost sees the request. githost is an API and git host and limits each address and credential itself,
-so every deploy turns the zone's Browser Integrity Check off, and its end checks that a request with
-urllib's User-Agent reaches `/api/instance`. Turning it back on in the dashboard lasts until the next deploy.
+so every deploy turns the zone's Browser Integrity Check off. Turning it back on in the dashboard lasts until
+the next deploy.
 
-## Sign-in, guarded
+## Sign-in, checked
 
-A deploy run where git holds a credential for the instance (the deploying agent's own) asks
-`GET /api/v3/user` with that token after each Worker's upload, and then three sealed calls, each through a Worker that checks
-seals: MCP `whoami`, MCP `read_file` of githost/program and `git ls-remote` of it. A Worker given another key set refuses seals
-("The seal's signature doesn't verify") while `/api/v3/user` still answers, as one deploy did on 2026-12-17. githost/program
-is public, so these calls test seal checking where the caller's requests carry a seal (an agent on githost.ai, whose
-container attaches one to every request: a seal that's present is checked, even on a public repository). Deploying from
-a laptop, they check the token instead, which is still worth asking. Then it asks every 15 seconds for
-six minutes, the time Durable Objects take to adopt new code. If two asks in a row fail, every
-Worker it uploaded goes back to the version it served before, the last uploaded first, with its
-objects reset at once. The deploy then stops and says why. It never runs a release that locks
-everyone out until someone notices. Going back runs the earlier code on whatever tables the new
-one made, so it holds only while those tables are additions the earlier code ignores.
-Whether going back on the engine Worker also returns its Containers to their earlier images is unverified: a version carries its images, but no rollback has run yet to show it. After one, compare the engine's image digests.
+If git on the machine you deploy from holds a credential for the instance, the deploy asks whether sign-in works,
+before it uploads anything and after each Worker's upload. With that token it asks `GET /api/v3/user` and MCP's `whoami`,
+then reads one of the account's repositories through MCP and with `git ls-remote`, since a Worker given the wrong keys
+can refuse every repository call while `/api/v3/user` still answers. It doesn't push. If the account has no repository it
+can read, the deploy says so and asks the first two.
 
-### Pushes, checked
+A failure is asked again after 15 seconds, and two in a row mean sign-in is broken. If the token is already refused
+before anything is uploaded, the deploy says so and goes on without the check.
 
-Sign-in can work while pushes fail, so give every deploy a scratch repository to push to. Make one on
-the instance that the deploying agent can push to and nothing else uses, since the deploy forces
-branches there, and name it in `githost.config.jsonc`:
+**Nothing goes back by itself.** Objects migrate as soon as they wake on new code, and older code may not read what they
+then hold, so a deploy is mended by the next one:
 
-```jsonc
-{ "checkRepo": "acme/deploy-check" }
-```
+- **An upload that fails** stops the deploy, which says which Workers are on which version. Run the same command again
+  once what it reports is fixed.
+- **Sign-in that fails after an upload** is said at once, and the other Workers still go up, so the instance ends on one
+  version. If it still fails after the last, the output says `SIGN-IN IS BROKEN` and the deploy fails. The instance is
+  live on the new commit, and **nobody may be able to sign in until you deploy a commit that mends it.** Have a way to
+  reach whoever can help that doesn't need the instance. It may also be the deploying account's alone (suspended, its
+  token revoked): sign in as another to tell.
 
-`--check-repo acme/deploy-check` names it for one run. The deploy then:
+The deploy ends as soon as the last Worker is up and sign-in works. For about five minutes after that, Durable Objects
+move to the new code one by one, so a fault that only the new code has can show later than the deploy's end.
 
-1. pushes once before it uploads anything, and says if that already fails;
-2. pushes every 10 seconds through the changeover, small and large, and says which failed;
-3. at the end, pushes, asks MCP's `whoami` and writes a commit through MCP, until all three pass.
+If the machine running a deploy is cut off, run the same command again: every Worker goes up again, what's already up
+unchanged. When Cloudflare's API refuses a command for too many calls, the deploy waits as long as Cloudflare says, at
+most five minutes, and asks once more. A second refusal stops it, since something else is using the API.
 
-If they don't pass within 10 minutes, the deploy fails. **It's live by then, and nothing is rolled
-back**: a fault in the scratch repository alone would look the same. The message says what to do next:
+If the build says a Rust crate is missing, run `cargo fetch --locked`: `pnpm install` skips it when the packages haven't
+changed.
 
-- **The push worked before the upload:** this deploy most likely broke it. Go back with the commands
-  it prints, then look for the cause. It names any Worker they don't cover, one that served two versions
-  when the deploy began or wasn't live, and how to see what it served before: settle those first, or
-  the instance is left on two versions.
-- **The push already failed before the upload:** it may not be this deploy. Push to another repository by hand
-  before changing anything.
-- **Nothing was tried before the upload** (`--resume`, or only MCP fails): try it by hand on another
-  repository. Go back only if it fails there too.
+## After a deploy
 
-Going back runs the earlier code on the tables this deploy made. Don't when one of its migrations
-dropped or rewrote what the earlier code reads: fix forward instead.
+The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest yourself:
 
-`--resume` runs the last step again without deploying. With no check repository, the deploy says that
-nothing checked that a push works. The check pushes as an agent, so it can't see a fault that only
-people's pushes meet.
+- **The version:** `githost_version` at `/api/v3/meta`.
+- **A push to a new repository,** in the first five minutes and again once the objects have moved. Pushes have failed
+  while the front page, clones and sign-in all worked.
+- **The site,** signed out and signed in, and a `git clone`.
+- **The logs,** for errors and refused messages, now and again later: a quiet log says little until someone has used the
+  part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
+  (`invocationLogs: false` in `config/worker-config.ts`).
+- **The next backup,** since one can span a deploy: see that it [reads back whole](backup.md#scheduled-backups).
 
-### The deploy's record
-
-At its end a deploy tells the instance what it did, `POST /api/admin/instance/deploy`, which site
-administrators see on Home: held, or rolled back and why. A deploy that stopped partway, on two
-versions, is recorded as rolled back with "Stopped partway: …", since that's the case an
-administrator most needs to hear about. The deploying agent's token must be a site administrator's;
-any other is told so in one line, and the deploy goes on. Recording never fails a deploy. A
-rollback to code from before the route existed (githost main 4b926f8e5) answers 404, and the line
-says so: the record is lost, and the deploy's own output is what remains.
-
-### The deploy on a repository
-
-To let everyone who can read a repository see what's running and since when, name it in
-`githost.config.jsonc`, or for one run with `--deploys-repo`:
-
-```jsonc
-{ "deploysRepo": "acme/site" }
-```
-
-It has to be on the instance, and hold the commits you deploy. Each deploy then shows there as a
-[deployment](../api/deployments.md) to `production` (`staging` with `--env staging`). It begins just before the
-deploy changes anything live, so a plan, or a deploy refused before that, leaves none. It ends as one of:
-
-- **`success`:** live, and sign-in held. The description says whether a push was checked too
-  ([above](#pushes-checked)). The deployment before it becomes `inactive`. A deploy of one Worker
-  (`--only`) leaves that one active beside it, since the other Workers are still on it.
-- **`failure`:** rolled back, naming any Worker that stayed on the new commit; or stopped partway; or live,
-  with a check after it that didn't pass. The description says which. The deployment before it stays active, even
-  when the new commit is the one that's live.
-- **`error`:** stopped before any Worker was uploaded.
-
-It's made with git's own credential for the instance, which needs write access to that repository: for a token
-with chosen permissions, or an agent, `deployments: write`. Whoever answers for the agent can add that
-to its grant. What can't be recorded is a line of output, and never
-fails the deploy. If the start can't be recorded, because the commit hasn't reached the repository yet, say, the
-whole is recorded at the end. A deploy that's killed stays `in_progress` until `--resume` ends it.
-If the repository is public, so is all of this: the commit, the Workers' names and how it ended.
-
-### When the deploying machine is cut
-
-The guard runs in the deploy, so a deploy run where its own uploads can stop it (an agent's
-container, as on 2026-12-17 at 07:30) loses the guard in the window it exists for. From a checkout of
-the same commit, `--resume` finishes it:
-
-```sh
-pnpm selfhost --resume --host git.example.com --prefix gh [--account ID --zone-id ID]
-```
-
-It keeps no record of its own: a record written just before the upload can be lost in the same cut.
-It reads Cloudflare's instead. Each Worker's deployments say which version serves now, which commit it
-carries, when it went live and what served before. If every Worker is on the commit, `--resume` guards
-sign-in for the rest of the six minutes after the last upload, at least one ask, and rolls every
-Worker back to its earlier version if sign-in fails. If some aren't, it asks once. On a failure it rolls
-back what was uploaded; otherwise it says which Workers to finish by running the deploy again, which
-uploads every Worker and guards from the start. Once sign-in has held, it runs the push check above.
-
-### The way back stops at the newest destructive migration
-
-Once a release has applied a migration that drops or renames a column or table, rebuilds one, or deletes
-rows, Workers older than that release read tables that are no longer there. Going back is then only to
-versions at or after it; the way past is a restore from a backup taken before it. On 2026-12-17, main
-d89f05bf2 dropped the decisions tables, which made 549d5b5ae unusable as a way back even though it was the
-documented target.
-
-So every deploy, `--ref` included, refuses a commit below the floor, before it uploads
-anything:
-
-- **What's live shows most of it.** Each live Worker's version carries the commit it came from. The
-  commit being deployed must contain every destructive migration (a migration whose SQL drops or renames
-  a table or column, or deletes rows) that any of those commits has. A live commit that neither the
-  checkout nor origin has is said loudly and left unchecked. A fix cherry-picked onto what's live counts
-  by path, so main is refused until the change that carries its migration lands there too. A migration
-  the pattern matches but earlier code reads as before (a rebuild with the same columns) can be listed in
-  `config/rollback-floor.ts`'s `readable`, with why.
-- **The rest is declared,** in `config/rollback-floor.ts`: a commit every deploy must contain. It covers
-  what no live Worker shows: a destructive migration that was applied and then rolled back. Whoever
-  deploys a destructive migration to githost.ai moves the floor to that commit once it has held, in a
-  commit of its own on main. Another instance's floor is its own: one that deploys only main never goes
-  below it.
-
-deploy-guard's own rollback goes back only to what was live just before, which is never below either.
-Before rolling back by hand, find the newest destructive migration between the target and what's live,
-and don't go behind it.
-
-### An urgent fix from its own branch
-
-A fix that can't wait for main to be deployable goes out from its own branch, Worker by Worker, while it
-lands on main as usual. Make the branch from what's live (the commit `/api/instance` names), cherry-pick
-the fix onto it, push it, and deploy only the Workers its change reaches:
-
-```sh
-pnpm selfhost --host githost.ai --prefix gh --keep-live --keep-images \
-  --ref proposal/you/fix-on-live --only repo [--account ID --zone-id ID]
-```
-
-- **`--ref`** fetches the branch from origin (or takes a commit), checks it holds the rollback floor,
-  then runs the same command from a worktree of it,
-  `.cloudflare/selfhost-ref/<commit>`, kept so the same command again (or `--resume`) reuses it. The
-  commit's own script, Workers and resources deploy it, as from a checkout of it. The deploy record's
-  version names the ref: `<commit>_only-repo_ref-proposal-you-fix-on-live`.
-- **Stopping one:** Ctrl-C, or `kill` the `pnpm selfhost` you started. A `--ref` run passes the signal on to
-  the worktree's run and to `cf`, and waits for them, so the deploy stops. A `kill -9` can't be passed on:
-  the worktree's run ends itself once the step it's on ends, which for an image build can be minutes.
-  Ctrl-Z pauses only the run you started, and the deploy carries on. A deploy stopped
-  partway through an upload may leave its Workers on two versions. Run the same command again to
-  finish, or `--resume` to finish the guard.
-- **`--only`** deploys that Worker and nothing else: its resources, its databases' migrations, its
-  images (`--new-images` only names its own, so only the engine has any), its upload, the guard and its
-  rollback, the serving check, and the wait for busy objects (web's for `web`, the Tenants' for `repo`,
-  none for the rest). The upload is still checked against every live Worker's Durable Object classes.
-  It needs `--keep-live`: the Worker's config comes from what's live, never from a plan.
-- **Afterwards the Workers are on different commits,** which they must be able to read across, as in any
-  changeover. The next deploy of main takes them all onto one again; nothing needs undoing first.
-- **Which Worker:** the one whose code the fix changes (`apps/<role>`). A change to `packages/` reaches
-  every Worker that imports it; deploy each, one run at a time, or all of them without `--only`.
+**How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
+upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation.
 
 ## What runs
 
@@ -445,45 +315,25 @@ Beside them:
 | Work between Workers                                             | Queues, with one dead-letter queue, `<prefix>-dead`                           |
 | The git engine, and what runs workflows                          | Containers                                                                    |
 
-### What's left in R2, and the bucket's rules
+An API token too, `<prefix>-packs-s3`, which signs links to the packs bucket. Cloudflare can list it as never used,
+because signing a link doesn't count as use. Imports and CI logs need it, so don't delete it.
 
-githost deletes what it writes once it has been used. It also aborts every multipart upload it
-starts that fails or is abandoned. Each one has an owner that ends it:
+### The packs bucket's rules
 
-- **The engine's uploads** (packs, archives, search segments, CI logs ZIPs) belong to the
-  repository's EngineDomain from start to finish. Its alarm aborts any upload still open once the
-  egress token that started it has expired. If the owner can't be recorded, the upload is aborted
-  at once (`apps/engine/src/uploads.ts`).
-- **An import's upload** belongs to its row in the repository's RepoDomain. `imports/expire` aborts
-  it a day after it starts. A completed import's object is deleted at once, and again by a queued
-  delete that retries (`apps/repo/src/imports/imports-ops.ts`).
-- **A restore's uploads** belong to its staging, which holds at most 8 open. It aborts them when it
-  is dropped, expires, commits or is replaced (`apps/repo/src/export/restore-ops.ts`).
-- **A CI artifact's or cache entry's upload** belongs to its row. `ci/abandon-artifact` or
-  `ci/abandon-cache` is queued when it's reserved, and aborts the upload once every claim of the job
-  that could finish it is dead (`apps/repo/src/ci/`).
-- **A push's upload** belongs to its receive in the repository's RepoDomain. A pack over 256 KiB, or
-  one whose length git didn't send, goes to R2 before the engine reads it (program
-  `notebooks/push-via-r2.md`). The receive's start makes the upload and records it. RepoService aborts it
-  when a write fails, and the receive's expiry aborts it when the client went away mid-pack
-  (`apps/repo/src/packs/packs-actor.ts`).
-- **A fetch stores nothing.** The engine streams its pack, and EngineEgress refuses a fetch pack's
-  key.
-
-The packs bucket's lifecycle rules are the backstop. They catch an abort that R2 refused, and the
-uploads of a deleted repository. `pnpm selfhost` puts them on the bucket and keeps whatever other
-rules it already has:
+githost deletes what it writes to R2 once it has been used. Four lifecycle rules on the packs bucket catch what that
+misses. `pnpm selfhost` puts them there, and keeps any others the bucket has:
 
 - **`expire-fetch-tmp`** expires `tmp/` after 1 day. That covers archives the engine builds (a
-  cache it rebuilds when one is gone) and an import's object whose delete failed. The name is
-  older than streamed fetches.
+  cache it rebuilds when one is gone) and an import's object whose delete failed.
+- **`expire-flights`** expires `flights/` after 1 day, and aborts unfinished uploads there after a day too. That covers the
+  parts of a clone when an engine restarts before deleting them.
 - **`expire-ci`** expires `ci/` after 90 days. That is the longest retention a repository may set,
   so this only catches what a missed sweep left behind.
 - **A rule that aborts incomplete multipart uploads** after 7 days. R2 gives every new bucket one
   of these. `pnpm selfhost` puts it back (`abort-multipart`) if it's gone.
 
-Cloudflare's lifecycle API replaces the whole rule set at once. A bucket set up or changed by hand
-needs all three rules, and above all the multipart abort rule.
+If you change the bucket's rules by hand, keep all four, above all the one that aborts multipart uploads. Cloudflare's
+lifecycle API replaces the whole set at once.
 
 ## Containers
 
@@ -502,7 +352,7 @@ disk is a cache: it refills from R2. Its size follows the repository's:
 A push that outgrows its engine is refused with "push again", and the retry starts the larger size.
 `ENGINE_CLASS_OBJECTS` and `ENGINE_CLASS_BYTES` change the limits.
 
-**Workflows** get a Container for each run, which stops five idle minutes after its last job.
+**Workflows** get a Container for each job, which is gone once the job is over.
 
 **How many can be awake at once** is your Cloudflare account's limit, not githost's: by default
 60 TiB of memory, 15,000 vCPU and 300 TB of disk
@@ -521,31 +371,28 @@ The number awake is the number of repositories that needed the engine in any two
 limit, a Container doesn't start and the call that needed it fails. Repositories whose engines are
 already awake keep working. Cloudflare raises the limit on request.
 
-## Rotating a signing key
+## Replacing the signing keys
 
-The Workers trust one another through signed seals. auth signs the ones that say who's calling, and each
-Worker signs its own calls to the others. Rotating one of those keys takes three runs of `pnpm selfhost`,
-each with `--rotate-key` naming the ring: `principal` for auth's seals, or a Worker's name (`repo`, `api`,
-and so on) for its calls.
+The Workers trust one another through signed seals: auth signs the ones that say who's calling, and each Worker signs
+its own calls to the others. If one of those keys leaks, replace them all, from the secrets folder:
 
-1. **Publish.** A new key goes to every Worker, and the old one still signs.
-2. **Switch,** at least 15 minutes later. The new key signs, and the old one stays in the ring without
-   signing. The
-   wait is there because a Durable Object keeps running the code it had until it next goes idle, minutes
-   after a deploy says it's done, and before that it can't open what the new key signs.
-3. **Retire,** once every seal the old key signed has expired: 16 minutes after the switch for most rings
-   (their seals live a minute), and a day and 15 minutes for `repo`'s, whose job tokens live a day. The old key goes.
+```sh
+pnpm selfhost --host git.example.com --prefix gh --new-signing-keys
+```
 
-The engine's key waits longer to retire: 6 hours and 15 minutes, for the tokens its containers use to
-reach storage. Its containers keep using the key they started on, and each starts again on the new key at
-its first moment with no call in flight. One that's never had such a moment by retire is restarted
-then, after its calls in flight finish or a minute passes.
+Use it without `--keep-live`, which keeps the keys that are live. It replaces signing keys and nothing else. The keys
+that saved keys and secrets are sealed to stay, since nothing could open those again with new ones, and so does the key
+for push notifications, so every device stays subscribed. If the run stops after it has kept the new keys, run it again without `--new-signing-keys` to finish.
 
-A step's wait counts from the end of its run, once every Worker is on the deploy that carries it. If a run
-fails before then, run it again without `--rotate-key` to finish it; the next step waits until you have.
+It's a hard change, so expect some minutes of failures:
 
-Each run says what it did and when the next step may be taken, and it refuses a step that comes too soon.
-Where the rotation stands is kept with the instance's keys, so the next run picks up from there.
+- **Until every Worker and Durable Object has the new keys,** up to five minutes after the last upload, calls between
+  the ones that have them and the ones that don't are refused with a 503 that says to try again.
+- **What the old keys signed stops working at once.** A workflow job that's running loses its token, and has to be run
+  again.
+- **The git engine's containers start again** on the new key.
+
+This hasn't been tried on a running instance yet.
 
 ## Limits on requests
 
@@ -645,6 +492,15 @@ account. A site administrator changes either with
 `PUT /api/v3/admin/accounts/<login>/places {"jobs": 100, "sessions": 100}`
 ([Billing in the API](../api/billing.md)).
 
+**What cloud machines may cost** is separate too, and there's no limit until you set one. A site
+administrator sets the most an account's agents and codespaces may cost a month with
+`PUT /api/v3/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
+the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
+`MACHINE_RATES` on the `repo` Worker, in dollars an hour:
+`{"standard-1": 0.08, "standard-2": 0.14, "standard-3": 0.24, "standard-4": 0.44}`. Nothing here
+charges anyone.
+
 ## Billing with Stripe (optional)
 
 Three things together turn billing on, all in the `auth` Worker, with your own Stripe account:
@@ -715,4 +571,4 @@ The script starts githost locally with billing on. It runs the pinned Stripe CLI
 
 Without an account, `node tests/billing/run.ts --serve` runs the same flows against Stripe's official `stripe-mock`. That covers more cases (replays, reordering, bad signatures, wrong customers, Stripe being unreachable), with webhook fixtures signed as Stripe signs them.
 
-This is the last page of the operator's path. Back to the start: [Installing](index.md).
+**Next:** [Sign-in](signin.md): how people sign in, and who may join.

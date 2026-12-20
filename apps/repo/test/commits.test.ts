@@ -15,7 +15,9 @@ import { credentialHash } from "@githost/lib/claims-cache";
 import { parseCommit } from "../src/commits/commits-http.ts";
 import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
-import type * as Commits from "../src/commits/commits.ts";
+import * as CommitsStage from "../src/commits/commits-stage.ts";
+import { blobPackBytes } from "../src/commits/blob-pack.ts";
+import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
@@ -39,6 +41,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import * as WatchesOps from "../src/watches/watches-ops.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 type Rows = [name: string, mode: number, oid: string][];
 
@@ -196,6 +199,8 @@ function owner(scopes: PathScope[] = []): CanAnswer {
       kind: "user",
       chain: [],
       app: null,
+      via: null,
+      viaApp: null,
     },
     pushes: true,
     withheld: [],
@@ -429,11 +434,8 @@ describe("POST /commits", () => {
         settles: settles(w.access),
         events: eventTypes(w.access).filter((t) => t === "refs.pushed"),
         // As a push: the payer's Tenant gets each commit on its feed, and pushed_at moves.
-        feed: w.access.context.sql
-          .exec<{ event: string }>(
-            "SELECT event FROM replication_out WHERE dest LIKE 'tenant:%' ORDER BY seq",
-          )
-          .toArray()
+        feed: ReplicationOps.pending(w.access.context)
+          .filter((r) => r.dest.startsWith("tenant:"))
           .map((r) => JSON.parse(r.event) as { type: string; kind?: string })
           .filter((e) => e.type === "feed/event" && e.kind === "refs.pushed")
           .length,
@@ -466,6 +468,179 @@ describe("POST /commits", () => {
     expect(out.settles.every((b) => b > 0)).toBe(true);
     expect(out.events).toHaveLength(2);
     expect(out.reasons).toEqual(["push", "push"]);
+  });
+
+  it("commits a file uploaded before it, by its staged id: the tree names its blob, its pack is recorded as the commit's and its bytes settled, once (#286)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const big = enc.encode("a large upload\n".repeat(7_000));
+      const blob = await objectOid("blob", big);
+      const staged = await CommitsStage.stage(ctx, owner(), big.length);
+      // Not yet named: no commit may take it.
+      const early = await refused(
+        CommitsOps.commitFiles(w.access, owner(), {
+          branch: "main",
+          message: "Add\n",
+          edits: [
+            {
+              path: "assets/big.txt",
+              content: null,
+              staged: staged.id,
+              base: null,
+            },
+          ],
+        }),
+      );
+      CommitsStage.stored(ctx, owner(), staged.id, blob);
+      const again = await refused(
+        Promise.resolve().then(() =>
+          CommitsStage.stored(ctx, owner(), staged.id, blob),
+        ),
+      );
+      const c = await CommitsOps.commitFiles(w.access, owner(), {
+        branch: "main",
+        message: "Add assets/big.txt\n",
+        edits: [
+          {
+            path: "assets/big.txt",
+            content: null,
+            staged: staged.id,
+            base: null,
+          },
+        ],
+      });
+      const twice = await refused(
+        CommitsOps.commitFiles(w.access, owner(), {
+          branch: "main",
+          message: "Add it again\n",
+          edits: [
+            {
+              path: "assets/copy.txt",
+              content: null,
+              staged: staged.id,
+              base: null,
+            },
+          ],
+        }),
+      );
+      const tooBig = await refused(
+        CommitsStage.stage(ctx, owner(), CommitsStage.MAX_STAGED_BYTES + 1),
+      );
+      return {
+        blob,
+        staged,
+        early,
+        again,
+        twice,
+        tooBig,
+        named: c.blobs["assets/big.txt"],
+        packs: ctx.sql
+          .exec<{ key: string; objects: number; bytes: number }>(
+            "SELECT key, objects, bytes FROM packs WHERE key = ?",
+            staged.key,
+          )
+          .toArray(),
+        receives: ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE id = ?",
+            staged.id,
+          )
+          .one().n,
+        tenant: w.tenant,
+        settles: settles(w.access),
+        size: big.length,
+      };
+    });
+    expect(out.early).toMatchObject({ status: 409, type: "gone" });
+    expect(out.again.status).toBe(409);
+    expect(out.named).toBe(out.blob);
+    expect(out.staged.bytes).toBe(blobPackBytes(out.size));
+    expect(out.tenant).toContain("reserve " + String(out.staged.bytes));
+    expect(out.packs).toEqual([
+      { key: out.staged.key, objects: 1, bytes: out.staged.bytes },
+    ]);
+    expect(out.receives).toBe(0);
+    expect(out.settles).toContain(out.staged.bytes);
+    expect(out.twice).toMatchObject({ status: 409, type: "gone" });
+    expect(out.tooBig.status).toBe(422);
+  });
+
+  it("commits as many uploaded files as a commit may edit (#286)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const edits: Commits.Edit[] = [];
+      for (let i = 0; i < Commits.MAX_EDITS; i++) {
+        const bytes = enc.encode(`day ${String(i)}\n`);
+        const staged = await CommitsStage.stage(ctx, owner(), bytes.length);
+        const blob = await objectOid("blob", bytes);
+        CommitsStage.stored(ctx, owner(), staged.id, blob);
+        edits.push({
+          path: `logs/${String(i)}.txt`,
+          content: null,
+          staged: staged.id,
+          base: null,
+        });
+      }
+      const c = await CommitsOps.commitFiles(w.access, owner(), {
+        branch: "main",
+        message: "Add logs\n",
+        edits,
+      });
+      return {
+        named: Object.keys(c.blobs).length,
+        receives: ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE staged_by IS NOT NULL",
+          )
+          .one().n,
+      };
+    });
+    expect(out).toEqual({ named: 100, receives: 0 });
+  });
+
+  it("refuses an upload in which secret scanning found a githost token: its receive ended and its pack garbage (#286)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const staged = await CommitsStage.stage(ctx, owner(), 1_000);
+      const error = await refused(
+        CommitsStage.refuseLeaked(
+          w.access,
+          owner(),
+          staged.id,
+          [{ account: OTHER, hash: "a".repeat(64) }],
+          false,
+        ).then((e) => {
+          throw e;
+        }),
+      );
+      return {
+        error,
+        receives: ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE id = ?",
+            staged.id,
+          )
+          .one().n,
+        garbage: ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM pack_garbage WHERE key = ?",
+            staged.key,
+          )
+          .one().n,
+      };
+    });
+    expect(out.error.status).toBe(422);
+    expect(out.error.message).toContain(
+      "Secret scanning refused an upload: it holds a githost credential, and none of it was kept (in the uploaded file).",
+    );
+    expect(out.receives).toBe(0);
+    expect(out.garbage).toBe(1);
   });
 
   it("marks a commit's pack as overlapping the listed ones, with the repack that clears it queued", async () => {
@@ -521,7 +696,7 @@ describe("POST /commits", () => {
     expect(out.settles.at(-1)).toBe(0);
   });
 
-  it("judges the commit by the push hooks as a push of it: a refusal is 422 hooks, nothing moves, the run kept (G-395, A-545)", async () => {
+  it("judges the commit by the push hooks as a push of it: a refusal is 422 hooks, nothing moves, the run kept", async () => {
     const judge = async (verdict: { refuse: string; by: string } | null) =>
       withCollab(async (base) => {
         const w = world(base);
@@ -533,6 +708,7 @@ describe("POST /commits", () => {
             registration: {
               tree: "d".repeat(40),
               bundle: "e".repeat(40),
+              permissions: null,
               hooks: [
                 {
                   module: "register.ts",
@@ -721,6 +897,7 @@ describe("POST /commits", () => {
           registration: {
             tree: "d".repeat(40),
             bundle: "e".repeat(40),
+            permissions: null,
             hooks: [
               {
                 module: "register.ts",
@@ -760,25 +937,8 @@ describe("POST /commits", () => {
         ["README.md", 0o100644, one.blobs["README.md"] ?? ""],
         ["notes.md", 0o100644, two.blobs["notes.md"] ?? ""],
       ]);
-      // An issue githost writes for someone who can't push: their commit, but not a push.
-      const three = await CommitsOps.commitFiles(w.access, owner(), {
-        branch: "main",
-        expect: two.commit,
-        message: "Open it\n",
-        edits: [edit("issues/it.md", "# It\n")],
-        as: "issue",
-        role: "triage",
-      });
-      const rows = ProvenanceSql.selectCommitPushes(sql, [
-        two.commit,
-        three.commit,
-      ]);
       return {
         push: { agentId: push?.agentId, login: push?.act.login },
-        marks: [two.commit, three.commit].map((c) => {
-          const r = rows.get(c);
-          return [r?.act.login, r?.as, r?.act.hook, r?.act.role];
-        }),
         runs: sql
           .exec<{ n: number }>("SELECT count(*) AS n FROM ci_dispatches")
           .one().n,
@@ -799,19 +959,11 @@ describe("POST /commits", () => {
           ]),
       };
     });
-    expect(out.log).toEqual(["octo", "octo", "octo"]);
-    // The notes set off the `push` hook and a run, as the first commit did its run. The issue sets off
-    // the hook alone, as the act of someone who can't push.
-    expect(out.pushers).toEqual([
-      [OWNER, "writer"],
-      [OWNER, "stranger"],
-    ]);
+    expect(out.log).toEqual(["octo", "octo"]);
+    // The notes set off the `push` hook and a run, as the first commit did its run.
+    expect(out.pushers).toEqual([[OWNER, "writer"]]);
     expect(out.runs).toBe(2);
-    expect(out.marks).toEqual([
-      ["octo", null, null, "admin"],
-      ["octo", "issue", null, "triage"],
-    ]);
-    // Who pushed the commit, as a decision's page reads it.
+    // Who pushed the commit, as its page reads it.
     expect(out.push).toEqual({ agentId: OWNER, login: "octo" });
   });
 
@@ -1106,6 +1258,54 @@ describe("POST /commits", () => {
     expect(out.garbage).toContain("branch moved");
   });
 
+  it("stops when its receive expired between two tries, whose reservation went with it", async () => {
+    const out = await withCollab(async (base) => {
+      let w: World | undefined;
+      let racing = false;
+      w = world(base, () => {
+        if (!racing || w === undefined) return;
+        racing = false;
+        // The branch moves, so this try is lost, and before the next one its receive expires.
+        const tip = tipOf(w.access) ?? "";
+        const other = "9".repeat(40);
+        w.roots.set(other, w.roots.get(tip) ?? []);
+        const { sql } = w.access.context;
+        sql.exec(
+          "UPDATE refs SET oid = ? WHERE name = 'refs/heads/main'",
+          other,
+        );
+        sql.exec("DELETE FROM receives");
+      });
+      const one = await first(w);
+      const count = () =>
+        w.access.context.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM packs")
+          .one().n;
+      const packs = count();
+      racing = true;
+      const lost = await refused(
+        CommitsOps.commitFiles(w.access, owner(), {
+          branch: "main",
+          message: "Edit\n",
+          edits: [edit("README.md", "# web 2\n", one.blobs["README.md"])],
+        }),
+      );
+      return {
+        lost,
+        stored: count() === packs,
+        puts: w.calls.filter((c) => c.startsWith("put")).length,
+      };
+    });
+    expect(out.lost).toEqual({
+      status: 409,
+      type: "conflict",
+      message: "this took too long; try it again",
+    });
+    // Nothing of it was stored, so nothing went uncounted: the first commit's put, and the lost try's.
+    expect(out.stored).toBe(true);
+    expect(out.puts).toBe(2);
+  });
+
   it.each([
     { hooks: false, puts: 3 },
     { hooks: true, puts: 2 },
@@ -1134,6 +1334,7 @@ describe("POST /commits", () => {
               registration: {
                 tree: "d".repeat(40),
                 bundle: "e".repeat(40),
+                permissions: null,
                 hooks: [
                   {
                     module: "register.ts",
@@ -1237,7 +1438,7 @@ describe("POST /commits", () => {
         status: 409,
         type: "conflict",
         message:
-          "other pushes to main kept landing first, so nothing was committed; try again",
+          "other pushes to main kept arriving first, so nothing was committed; try again",
       });
       expect(out.puts).toBe(puts);
       expect(out.judged).toEqual(

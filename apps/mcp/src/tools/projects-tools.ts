@@ -6,19 +6,30 @@
 //
 // Each call is a fixed number of subrequests, whatever the Project holds: the directory (one read,
 // or a batch), and one or two calls to the Project. A view's items come a page at a time.
-import { accountByLogin, repoByName } from "@githost/directory/read";
+import { accountByLogin } from "@githost/directory/read";
 import {
+  listAfter,
+  listCursor,
+  listedProjects,
   MAX_PROJECTS_PAGE,
-  ownerProjects,
+  NEWEST_NUMBER,
   projectByNumber,
-  repoProjects,
   type DirectoryProject,
-  type ProjectsPage,
+  type ListScope,
+  type ProjectsSeen,
 } from "@githost/directory/project-reads";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import type * as Projects from "@githost/repo/projects";
 import * as TenantClient from "@githost/repo/tenant";
-import { EDIT, WRITE_ONCE, repoName } from "./collab-kit.ts";
+import {
+  COLLAB_PURPOSE,
+  EDIT,
+  WRITE_ONCE,
+  noRepository,
+  reads,
+  repoName,
+  resolve,
+} from "./collab-kit.ts";
 import {
   READ,
   badArguments,
@@ -35,6 +46,8 @@ import {
 const PROJECTS_PURPOSE = "projects";
 /** A view's page of items: the Project's own most. */
 const MAX_ITEMS = 100;
+/** The most issues one add takes (the Project's MAX_BATCH_ADD, by type only). */
+const MAX_BATCH: typeof Projects.MAX_BATCH_ADD = 50;
 
 const S = {
   owner: {
@@ -132,12 +145,26 @@ const fieldBrief = (f: Projects.FieldVal) => ({
       }),
 });
 
-/** An item's values by field name, options and iterations by theirs. */
+/** A value as project_view gives it: the item's own, or one a built-in field reads off its content. */
+type ValueOut =
+  | string
+  | number
+  | readonly { readonly login: string; readonly review: string }[]
+  | readonly { readonly number: number; readonly state: string }[]
+  | { readonly completed: number; readonly total: number };
+
+/**
+ * An item's values by field name, options and iterations by theirs; and, for an issue or pull
+ * request, what its built-in fields read off it (as GitHub's fieldValueByName gives them): a pull
+ * request's Reviewers and an issue's Linked pull requests, its Milestone, Parent issue and Sub-issues
+ * progress, each under the field's name on this Project. Title, Assignees, Labels and Repository are
+ * the item's own keys already.
+ */
 function valuesOf(
   fields: readonly Projects.FieldVal[],
   item: Projects.ItemVal,
-): Record<string, string | number> {
-  const out: Record<string, string | number> = {};
+): Record<string, ValueOut> {
+  const out: Record<string, ValueOut> = {};
   for (const v of item.values) {
     const f = fields.find((x) => x.fieldId === v.fieldId);
     if (f === undefined) continue;
@@ -153,8 +180,54 @@ function valuesOf(
               : (f.iteration?.iterations.find((i) => i.id === v.iterationId)
                   ?.title ?? v.iterationId);
   }
+  const c = item.content;
+  if (c.type !== "Issue" && c.type !== "PullRequest") return out;
+  const facts = c.facts;
+  for (const f of fields) {
+    const v = builtIn(f.dataType, facts);
+    if (v !== undefined) out[f.name] = v;
+  }
   return out;
 }
+
+/** What a built-in field reads off an issue or pull request; undefined when it holds nothing. */
+function builtIn(
+  type: Projects.FieldVal["dataType"],
+  facts: Projects.ContentFacts,
+): ValueOut | undefined {
+  switch (type) {
+    case "REVIEWERS": {
+      const people = facts.reviewers.map((r) => ({
+        login: r.person.login,
+        review: r.word,
+      }));
+      return people.length === 0 ? undefined : people;
+    }
+    case "LINKED_PULL_REQUESTS": {
+      const pulls = facts.linkedPulls.map((p) => ({
+        number: p.number,
+        state: p.merged
+          ? "merged"
+          : p.draft && p.state === "open"
+            ? "draft"
+            : p.state,
+      }));
+      return pulls.length === 0 ? undefined : pulls;
+    }
+    case "MILESTONE":
+      return facts.milestone?.title;
+    case "PARENT_ISSUE":
+      return facts.parent === null ? undefined : facts.parent;
+    case "SUB_ISSUES_PROGRESS":
+      return facts.subIssues.total === 0 ? undefined : facts.subIssues;
+    default:
+      return undefined;
+  }
+}
+
+/** What a read says while some of the items' owners are left to check: no rows isn't no items. */
+const STILL_CHECKING =
+  "still checking which items you can read, so none are listed yet. This isn't an empty answer: call again with `after` set to `next`.";
 
 /** An item as an agent reads it: what it is, its state and people, and its values. */
 function itemBrief(fields: readonly Projects.FieldVal[], i: Projects.ItemVal) {
@@ -163,7 +236,12 @@ function itemBrief(fields: readonly Projects.FieldVal[], i: Projects.ItemVal) {
     c.type === "DraftIssue"
       ? { type: "draft", title: c.draft.title }
       : c.type === "Redacted"
-        ? { type: "redacted" }
+        ? c.unasked === true
+          ? {
+              type: "unchecked",
+              why: "whether you can read its repository couldn't be checked just now: read it again",
+            }
+          : { type: "redacted" }
         : {
             type: c.type === "PullRequest" ? "pull_request" : "issue",
             repo: c.facts.owner + "/" + c.facts.repo,
@@ -187,15 +265,14 @@ const projects: Tool = {
   name: "projects",
   title: "Projects",
   description:
-    "GitHub's Projects (the database kind: fields, items and views) that you can see: an owner's (`owner`, a person's or an organization's login) or those linked to a repository (`repo`), newest first. Each with its owner, number, title and counts; read one with project_view. `query` matches titles; `before` pages (the `next` of the page before).",
+    "GitHub's Projects (the database kind: fields, items and views) that you can see, open and closed: an owner's (`owner`, a person's or an organization's login) or those linked to a repository (`repo`), newest first, with how many are open and closed. Each with its owner, number, title and counts; read one with project_view. `query` matches titles; `before` pages (the `next` of the page before).",
   inputSchema: object(
     {
       owner: S.owner,
       repo: { type: "string", description: 'A repository, "owner/name".' },
       query: { type: "string", description: "Words its title holds." },
       before: {
-        type: "integer",
-        minimum: 1,
+        type: "string",
         description: "The next page: the `next` of the one before.",
       },
       limit: { type: "integer", minimum: 1, maximum: MAX_PROJECTS_PAGE },
@@ -204,9 +281,11 @@ const projects: Tool = {
   ),
   annotations: { title: "Projects", ...READ },
   purpose: PROJECTS_PURPOSE,
-  // The owner or repository (1) and its page (1) from the directory; the owner's Tenant for whether
-  // its private ones show (1), asked only when the page holds one.
-  bound: 3,
+  otherPurposes: [COLLAB_PURPOSE],
+  // The owner or repository from the directory (1); whether the caller reads the repository (1);
+  // the owner's Tenant for whether its private ones show (1), unless the caller is the owner; the
+  // page with its counts from the directory (1).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const owner = str(a, "owner");
@@ -214,43 +293,44 @@ const projects: Tool = {
     if (typeof repo === "string") return badArguments(repo);
     if ((owner === undefined) === (repo === undefined))
       return badArguments("give owner or repo, one of them");
-    const before = int(a, "before", 1, Number.MAX_SAFE_INTEGER);
-    if (typeof before === "string") return badArguments(before);
+    const raw = str(a, "before");
+    const before = raw === undefined ? undefined : listAfter(raw);
+    // A number (a Project's) is refused too, never read as the first page.
+    if (before === "invalid" || typeof a["before"] === "number")
+      return badArguments("before must be the `next` of the page before");
     const limit = int(a, "limit", 1, MAX_PROJECTS_PAGE);
     if (typeof limit === "string") return badArguments(limit);
-    const q = { query: str(a, "query") ?? "", first: limit ?? 30, before };
     let ownerId: number;
-    let page: ProjectsPage;
+    let scope: ListScope;
     if (repo === undefined) {
       const account = await accountByLogin(ctx.directory, owner ?? "");
       if (account === undefined) return notFound("no account " + String(owner));
       ownerId = account.id;
-      page = await ownerProjects(ctx.directory, ownerId, q);
+      scope = { owner: ownerId };
     } else {
-      const r = await repoByName(ctx.directory, repo.owner, repo.name);
-      if (r === undefined)
-        return notFound(
-          "no repository " + repo.owner + "/" + repo.name + " you can see",
-        );
+      const names = await resolve(ctx, repo.owner, repo.name, []);
+      if (isResult(names)) return names;
+      const r = names.repo;
+      if (!(await reads(ctx, r.id)))
+        return noRepository(repo.owner + "/" + repo.name);
       ownerId = r.ownerId;
-      page = await repoProjects(ctx.directory, r.id, q);
+      scope = { repo: r.id };
     }
-    const inside =
-      page.projects.some((p) => !p.public && p.ownerId === ownerId) &&
-      (
-        await ctx.call("repo", (token) =>
-          TenantClient.standingWith(
-            { TenantDomain: ctx.bindings.TenantDomain, token },
-            { tenantId: ownerId },
-            [],
-          ),
-        )
-      ).standing !== "outside";
-    const shown = page.projects.filter(
-      (p) => p.public || (inside && p.ownerId === ownerId),
+    const page = await listedProjects(
+      ctx.directory,
+      scope,
+      await seenBy(ctx, ownerId),
+      {
+        query: str(a, "query") ?? "",
+        // Open and closed together, newest number first.
+        closed: undefined,
+        sort: NEWEST_NUMBER,
+        first: limit ?? 30,
+        after: before,
+      },
     );
-    const last = page.projects.at(-1);
-    const next = page.more && last !== undefined ? last.number : null;
+    const next = page.next === undefined ? null : listCursor(page.next);
+    const shown = page.projects;
     return toolResult(
       false,
       {
@@ -266,16 +346,47 @@ const projects: Tool = {
           items: p.items,
           url: projectPage(ctx, p),
         })),
+        open: page.open,
+        closed: page.closed,
         next,
       },
       shown.length === 0
         ? "None you can see."
         : String(shown.length) +
-            " Projects" +
-            (next === null ? "." : "; more with before: " + String(next) + "."),
+            " of " +
+            String(page.open + page.closed) +
+            " Projects (" +
+            String(page.open) +
+            " open, " +
+            String(page.closed) +
+            " closed)" +
+            (next === null ? "." : "; more with before: " + next + "."),
     );
   },
 };
+
+/**
+ * Which private Projects a list shows the caller: the owner's when the caller isn't outside its
+ * Tenant (one call on the caller's seal), and a person's own on a full credential without asking.
+ * A fine-grained token stands outside its person's own Tenant, and an agent owns no Projects of its
+ * own, so they ask. Another owner's private Project linked to a repository shows only to that owner.
+ */
+async function seenBy(
+  ctx: ToolContext,
+  ownerId: number,
+): Promise<ProjectsSeen> {
+  const p = ctx.principal;
+  const viewerId = p.kind === "user" && p.token === null ? p.id : undefined;
+  if (viewerId === ownerId) return { viewerId, insideOf: undefined };
+  const { standing } = await ctx.call("repo", (token) =>
+    TenantClient.standingWith(
+      { TenantDomain: ctx.bindings.TenantDomain, token },
+      { tenantId: ownerId },
+      [],
+    ),
+  );
+  return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
+}
 
 // ---- project_view ----
 
@@ -283,7 +394,7 @@ const projectView: Tool = {
   name: "project_view",
   title: "A Project's view",
   description:
-    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before). An item's `item` is what project_set_item takes.",
+    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before): a page may hold fewer than `limit`, so go on until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. An item's `item` is what project_set_item takes.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -303,8 +414,9 @@ const projectView: Tool = {
   ),
   annotations: { title: "A Project's view", ...READ },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the view's page of items with its views and fields (1).
-  bound: 2,
+  // The directory (1), the view's page of items with its views and fields (1, and up to 2 more while
+  // the items' owners are being checked).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const viewAsked = int(a, "view", 1, Number.MAX_SAFE_INTEGER);
@@ -319,6 +431,7 @@ const projectView: Tool = {
         first: limit ?? 30,
         after: str(a, "after") ?? null,
         texts: false,
+        whole: true,
       }),
     );
     const view = got.view;
@@ -362,18 +475,82 @@ const projectView: Tool = {
           url: projectPage(ctx, p) + "/views/" + String(view.number),
         },
         items: got.page.rows.map((i) => itemBrief(got.fields, i)),
-        total: got.page.total,
+        total: got.unasked ? null : got.page.total,
         next: got.page.after,
+        ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
       },
       p.title +
         " › " +
         view.name +
         ": " +
-        String(got.page.rows.length) +
-        " of " +
-        String(got.page.total) +
-        " items" +
-        (got.page.after === null ? "." : "; more with after."),
+        (got.unasked
+          ? STILL_CHECKING
+          : String(got.page.rows.length) +
+            " of " +
+            String(got.page.total) +
+            " items" +
+            (got.page.after === null ? "." : "; more with after.")),
+    );
+  },
+};
+
+// ---- project_archived ----
+
+const projectArchived: Tool = {
+  name: "project_archived",
+  title: "A Project's archived items",
+  description:
+    "The items archived on a Project, the latest archived first, each with its values by field name; project_set_item with `archived: false` brings one back to its views. `query` matches words of their titles; `after` pages (the `next` of the page before) until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. Without `query`, `total` counts every archived item, those in repositories you can't read too (shown as redacted); with it, only those you can read that match.",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      query: { type: "string", description: "Words their titles hold." },
+      after: {
+        type: "string",
+        description: "The next page: the `next` of the one before.",
+      },
+      limit: { type: "integer", minimum: 1, maximum: MAX_ITEMS },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "A Project's archived items", ...READ },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the page of archived items (1, and up to 2 more while a search's owners are
+  // being checked).
+  bound: 4,
+  write: false,
+  async handler(a, ctx) {
+    const limit = int(a, "limit", 1, MAX_ITEMS);
+    if (typeof limit === "string") return badArguments(limit);
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const got = await ctx.call("repo", (token) =>
+      ProjectsClient.archive(access(ctx, token), found.id, {
+        query: str(a, "query") ?? "",
+        first: limit ?? 30,
+        after: str(a, "after"),
+        whole: true,
+      }),
+    );
+    const p = got.project;
+    return toolResult(
+      false,
+      {
+        project: { owner: p.ownerLogin, number: p.number, title: p.title },
+        items: got.page.rows.map((i) => itemBrief(got.fields, i)),
+        total: got.unasked ? null : got.page.total,
+        next: got.page.after,
+        ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
+        url: projectPage(ctx, p) + "/archive",
+      },
+      p.title +
+        ": " +
+        (got.unasked
+          ? STILL_CHECKING
+          : String(got.page.total) +
+            " archived" +
+            (got.page.after === null ? "." : "; more with after.")),
     );
   },
 };
@@ -384,7 +561,7 @@ const projectAddItem: Tool = {
   name: "project_add_item",
   title: "Add to a Project",
   description:
-    "Add an issue or pull request (`repo` and `issue`, its number) to a Project, or a draft (`title`, and `body`). Answers the item, whose `item` project_set_item takes to set its fields. An issue already in the Project answers the item it is.",
+    "Add an issue or pull request (`repo` and `issue`, its number) to a Project, or up to 50 of one repository's at once (`repo` and `issues`), or a draft (`title`, and `body`). Answers the item, whose `item` project_set_item takes to set its fields; an issue already in the Project answers the item it is. With `issues`, the items added, the numbers already there, and those that aren't there or you can't read.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -398,6 +575,13 @@ const projectAddItem: Tool = {
         minimum: 1,
         description: "The issue's or pull request's number.",
       },
+      issues: {
+        type: "array",
+        items: { type: "integer", minimum: 1 },
+        minItems: 1,
+        maxItems: MAX_BATCH,
+        description: "Several of the repository's issues and pull requests.",
+      },
       title: { type: "string", description: "A draft's title." },
       body: { type: "string", description: "A draft's text, in Markdown." },
     },
@@ -405,26 +589,83 @@ const projectAddItem: Tool = {
   ),
   annotations: { title: "Add to a Project", ...WRITE_ONCE },
   purpose: PROJECTS_PURPOSE,
-  // The directory: the Project (1) and the issue's repository (1); the Project's add (1).
+  otherPurposes: [COLLAB_PURPOSE],
+  // The directory: the issue's repository (1) and the Project (1); the Project's add (1).
   bound: 3,
   write: true,
   async handler(a, ctx) {
     const title = str(a, "title");
     const issue = int(a, "issue", 1, Number.MAX_SAFE_INTEGER);
     if (typeof issue === "string") return badArguments(issue);
-    const draft = title !== undefined;
-    if (draft === (a["repo"] !== undefined || issue !== undefined))
+    const many = a["issues"];
+    if (
+      many !== undefined &&
+      (!Array.isArray(many) ||
+        many.length === 0 ||
+        many.length > MAX_BATCH ||
+        !many.every(
+          (n): n is number =>
+            typeof n === "number" && Number.isSafeInteger(n) && n > 0,
+        ))
+    )
       return badArguments(
-        "give repo and issue for an issue or pull request, or title for a draft",
+        "issues is a list of 1 to " + String(MAX_BATCH) + " issue numbers",
+      );
+    if (many !== undefined && issue !== undefined)
+      return badArguments("give issue or issues, not both");
+    const draft = title !== undefined;
+    if (
+      draft ===
+      (a["repo"] !== undefined || issue !== undefined || many !== undefined)
+    )
+      return badArguments(
+        "give repo and issue (or issues) for issues and pull requests, or title for a draft",
       );
     const r = draft ? undefined : repoName(a);
     if (typeof r === "string") return badArguments(r);
-    if (!draft && issue === undefined)
+    if (!draft && issue === undefined && many === undefined)
       return badArguments("give the issue's number");
+    // The issue's repository first: whatever the Project says is answered to who reads it.
+    const names =
+      r === undefined ? undefined : await resolve(ctx, r.owner, r.name, []);
+    if (isResult(names)) return names;
     const found = await located(ctx, a);
     if (isResult(found)) return found;
+    if (names !== undefined && many !== undefined) {
+      const { repo } = names;
+      const batch = await ctx.call("repo", (token) =>
+        ProjectsClient.addItems(access(ctx, token), found.id, {
+          repoId: repo.id,
+          owner: repo.owner,
+          repo: repo.name,
+          numbers: many,
+          values: [],
+        }),
+      );
+      return toolResult(
+        false,
+        {
+          added: batch.added.map((i) => itemBrief(batch.fields, i)),
+          already: batch.already,
+          unreadable: batch.unreadable,
+          url: projectPage(ctx, batch.project),
+        },
+        String(batch.added.length) +
+          " added to " +
+          batch.project.title +
+          (batch.already.length === 0
+            ? ""
+            : "; " + String(batch.already.length) + " already there") +
+          (batch.unreadable.length === 0
+            ? ""
+            : "; " +
+              String(batch.unreadable.length) +
+              " not there or not yours to read") +
+          ".",
+      );
+    }
     let got: Projects.FramedItem;
-    if (r === undefined) {
+    if (names === undefined) {
       got = await ctx.call("repo", (token) =>
         ProjectsClient.addDraft(access(ctx, token), found.id, {
           title: title ?? "",
@@ -432,11 +673,7 @@ const projectAddItem: Tool = {
         }),
       );
     } else {
-      const repo = await repoByName(ctx.directory, r.owner, r.name);
-      if (repo === undefined)
-        return notFound(
-          "no repository " + r.owner + "/" + r.name + " you can see",
-        );
+      const { repo } = names;
       got = await ctx.call("repo", (token) =>
         ProjectsClient.addItem(access(ctx, token), found.id, {
           repoId: repo.id,
@@ -534,9 +771,28 @@ const projectSetItem: Tool = {
     return toolResult(
       false,
       { item: itemBrief(now.fields, now.item) },
-      "Item " + String(itemId) + " set.",
+      "Item " +
+        String(itemId) +
+        (archived === true
+          ? " archived: it's out of the Project's views until project_set_item with archived false brings it back."
+          : archived === false
+            ? " is in the Project's views again."
+            : " set.") +
+        ("changed" in wrote
+          ? AUTO_CLOSE[wrote.changed.autoClose ?? "none"]
+          : ""),
     );
   },
+};
+
+/** What the Project's "Auto-close issue" workflow did with a Status. */
+const AUTO_CLOSE: Readonly<Record<Projects.AutoClose | "none", string>> = {
+  none: "",
+  closed: " That Status closed the issue.",
+  refused:
+    " The issue is still open: you can't close issues in its repository.",
+  failed:
+    " The issue may still be open: its repository didn't answer, so check there.",
 };
 
 // ---- project_add_field ----
@@ -814,11 +1070,165 @@ const projectSaveView: Tool = {
   },
 };
 
+// ---- project_status_updates, project_save_status_update ----
+
+const STATUSES: readonly Projects.StatusUpdateStatus[] = [
+  "ON_TRACK",
+  "AT_RISK",
+  "OFF_TRACK",
+  "INACTIVE",
+  "COMPLETE",
+];
+/** The most status updates one page holds (the Project's MAX_STATUS_UPDATES_PAGE, by type only). */
+const MAX_UPDATES: typeof Projects.MAX_STATUS_UPDATES_PAGE = 50;
+
+const updateBrief = (u: Projects.StatusUpdateVal) => ({
+  update: u.id,
+  status: u.status,
+  start: u.startDate,
+  target: u.targetDate,
+  body: u.body,
+  by: u.creator.login,
+  at: new Date(u.createdAt).toISOString(),
+  ...(u.updatedAt > u.createdAt
+    ? { edited_at: new Date(u.updatedAt).toISOString() }
+    : {}),
+});
+
+const projectStatusUpdates: Tool = {
+  name: "project_status_updates",
+  title: "A Project's status updates",
+  description:
+    "Where a Project stands, as the people and agents working on it have said: its status updates, newest first, each with its `status` (ON_TRACK, AT_RISK, OFF_TRACK, INACTIVE or COMPLETE), `start` and `target` dates, what it says, and who wrote it when. The newest shows beside the Project's title. `after` pages (the `next` of the page before).",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      after: {
+        type: "string",
+        description: "The next page: the `next` of the one before.",
+      },
+      limit: { type: "integer", minimum: 1, maximum: MAX_UPDATES },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "A Project's status updates", ...READ },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the page of updates (1).
+  bound: 2,
+  write: false,
+  async handler(a, ctx) {
+    const limit = int(a, "limit", 1, MAX_UPDATES);
+    if (typeof limit === "string") return badArguments(limit);
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const got = await ctx.call("repo", (token) =>
+      ProjectsClient.statusUpdates(access(ctx, token), found.id, {
+        first: limit ?? 10,
+        after: str(a, "after") ?? null,
+      }),
+    );
+    const p = got.project;
+    return toolResult(
+      false,
+      {
+        project: { owner: p.ownerLogin, number: p.number, title: p.title },
+        updates: got.updates.map(updateBrief),
+        total: got.total,
+        next: got.after,
+        url: projectPage(ctx, p) + "/updates",
+      },
+      p.title +
+        ": " +
+        String(got.total) +
+        (got.total === 1 ? " status update" : " status updates") +
+        (got.after === null ? "." : "; more with after."),
+    );
+  },
+};
+
+const projectSaveStatusUpdate: Tool = {
+  name: "project_save_status_update",
+  title: "Say where a Project stands",
+  description:
+    "Post a status update on a Project (no `update`), or change one you wrote (`update`, from project_status_updates): `status` ON_TRACK, AT_RISK, OFF_TRACK, INACTIVE or COMPLETE; the `start` and `target` dates it's working to (YYYY-MM-DD); and `body`, what you'd tell someone asking how it's going, in Markdown. Give at least one. The newest shows beside the Project's title, for everyone who can see the Project. In a change, what's left out stays and null clears it.",
+  inputSchema: object(
+    {
+      owner: S.owner,
+      number: S.number,
+      update: {
+        type: "integer",
+        minimum: 1,
+        description: "The update to change; absent: a new one.",
+      },
+      status: { type: ["string", "null"], enum: [...STATUSES, null] },
+      start: { type: ["string", "null"], description: "YYYY-MM-DD." },
+      target: { type: ["string", "null"], description: "YYYY-MM-DD." },
+      body: { type: "string" },
+    },
+    ["owner", "number"],
+  ),
+  annotations: { title: "Say where a Project stands", ...EDIT },
+  purpose: PROJECTS_PURPOSE,
+  // The directory (1), the Project's write (1).
+  bound: 2,
+  write: true,
+  async handler(a, ctx) {
+    const update = int(a, "update", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof update === "string") return badArguments(update);
+    const raw = a["status"];
+    const status = raw === null ? null : STATUSES.find((s) => s === raw);
+    if (raw !== undefined && status === undefined)
+      return badArguments("status is " + STATUSES.join(", "));
+    /** A date given: the day, null to clear it, or undefined when left out. */
+    const day = (k: string): string | null | undefined =>
+      a[k] === null ? null : str(a, k);
+    const start = day("start");
+    const target = day("target");
+    const body = typeof a["body"] === "string" ? a["body"] : undefined;
+    if ([status, start, target, body].every((v) => v === undefined))
+      return badArguments("give a status, a date or a body");
+    const found = await located(ctx, a);
+    if (isResult(found)) return found;
+    const saved = await ctx.call("repo", (token) =>
+      update === undefined
+        ? ProjectsClient.createStatusUpdate(access(ctx, token), found.id, {
+            status: status ?? null,
+            startDate: start ?? null,
+            targetDate: target ?? null,
+            body: body ?? "",
+          })
+        : ProjectsClient.patchStatusUpdate(
+            access(ctx, token),
+            found.id,
+            update,
+            {
+              ...(status === undefined ? {} : { status }),
+              ...(start === undefined ? {} : { startDate: start }),
+              ...(target === undefined ? {} : { targetDate: target }),
+              ...(body === undefined ? {} : { body }),
+            },
+          ),
+    );
+    return toolResult(
+      false,
+      {
+        update: updateBrief(saved),
+        url: projectPage(ctx, found) + "/updates#update-" + String(saved.id),
+      },
+      (update === undefined ? "Posted on " : "Saved on ") + found.title + ".",
+    );
+  },
+};
+
 export {
   projectAddField,
+  projectArchived,
   projectAddItem,
+  projectSaveStatusUpdate,
   projectSaveView,
   projectSetItem,
+  projectStatusUpdates,
   projectView,
   projects,
 };

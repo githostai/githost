@@ -13,6 +13,7 @@ import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
+import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { AgentsOwner } from "../../lib/account/agents";
 import { myOrgs } from "../../lib/account/orgs";
@@ -44,7 +45,7 @@ if (Astro.request.method === "POST") {
   if (String(form.get("action") ?? "") !== "restart" || !/^[^/\s]+\/[^/\s]+$/.test(agent)) return Astro.redirect(here, 303);
   const short = agent.slice(agent.indexOf("/") + 1);
   try {
-    await agentAct(services, agent, { kind: "start", runner: null, goal: null, message: null });
+    await agentAct(services, agent, { kind: "start", runner: null, goal: null, message: null, model: undefined, effort: undefined });
     return Astro.redirect(back({ done: `Restarted ${short}. It starts when its runner takes the work.` }), 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -54,11 +55,18 @@ if (Astro.request.method === "POST") {
 
 // The tree's cursor is a path of names; a list's trail separates keys with commas.
 const at = keyAt(Astro.url, (k) => k.length > 0 && k.length <= 2000 && !k.includes(","));
-const page = await stoppedPage(services, owner, at.after);
+// An agent's are those below it, as on /agents/tree.
+const agent = services.viewerId !== null && isAgentId(services.viewerId) ? services.viewerId : null;
+const page = await stoppedPage(services, owner, org === null ? agent : null, at.after);
+// As /agents: a person whose agents all belong to an organization they own meets those, not an empty
+// "Yours", which its tab still opens (?mine=1). An agent's own list stays its own.
+const none = page !== null && page.scanned === 0 && page.next === null && at.after === null;
+const owned = asked === null && Astro.url.searchParams.get("mine") !== "1" && none ? orgs.find((o) => o.role === "owner") : undefined;
+if (owned !== undefined && agent === null) return Astro.redirect(`/agents/stopped?${new URLSearchParams({ org: owned.org })}`, 303);
 const links = keyLinks(Astro.url, at, page?.next ?? null);
 const note = flash(Astro.url);
 const allHref = org !== null ? `/agents?org=${encodeURIComponent(org.org)}` : "/agents";
-const stoppedHref = (o: string | null) => (o !== null ? `/agents/stopped?org=${encodeURIComponent(o)}` : "/agents/stopped");
+const stoppedHref = (o: string | null) => (o !== null ? `/agents/stopped?org=${encodeURIComponent(o)}` : "/agents/stopped?mine=1");
 const whose = org !== null ? `${org.org}'s agents` : "your agents";
 /** The first line of the runner's words, and whether there's more. */
 const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { line: t, more: false } : { line: t.slice(0, i), more: true }; };
@@ -79,6 +87,10 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {page === null ? (
       <p class="st-note">Only those who answer for {owner.login}'s agents see which of them are running.</p>
+    ) : none ? (
+      <Blankslate icon="cpu" title={org === null && agent !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
+        {org !== null ? `${org.org} has no agents. ` : agent !== null ? "" : "You have no agents of your own. "}One that stops, fails or runs out of budget is listed here.
+      </Blankslate>
     ) : page.rows.length === 0 && at.after === null && page.next === null ? (
       <Blankslate icon="check-circle" title="Every agent is running" level={2}>
         None of {whose} has stopped, failed or run out of budget. <a href={allHref}>All agents</a> lists them all.
@@ -136,11 +148,11 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
   .st {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--gap-rows);
   }
   .st-note {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);
     background: var(--bg-canvas);
@@ -160,18 +172,18 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
   .st-row {
     display: grid;
     grid-template-columns: 2rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-4);
+    gap: var(--space-pair) var(--gap-rows);
     align-items: start;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
   }
   .st-row + .st-row { border-top: 1px solid var(--border-muted); }
-  .st-main { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+  .st-main { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
   .st-who {
     margin: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-2);
+    gap: var(--space-pair) var(--space-inline);
     font-size: var(--text-sm);
     color: var(--fg-muted);
   }
@@ -182,8 +194,8 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
   .st-line { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
   .st-words summary { cursor: pointer; }
   .st-words pre {
-    margin: var(--space-2) 0 0;
-    padding: var(--space-2) var(--space-3);
+    margin: var(--space-inline) 0 0;
+    padding: var(--space-inline) var(--space-parts);
     max-height: 16rem;
     overflow: auto;
     background: var(--bg-inset);

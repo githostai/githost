@@ -113,7 +113,13 @@ async function page(
   );
   const repoIds = [
     ...new Set(
-      answer.events.flatMap((e) => (e.kind === "push" ? [e.repoId] : [])),
+      answer.events.flatMap((e) =>
+        e.kind === "push"
+          ? [e.repoId]
+          : e.kind === "status" && e.status.issue !== null
+            ? [e.status.issue.repoId]
+            : [],
+      ),
     ),
   ];
   const repos = new Map<number, string>();
@@ -124,6 +130,7 @@ async function page(
     });
     for (const f of found) repos.set(f.repo.repoId, f.asked);
   }
+  const read: ReadonlySet<number> = new Set(repos.keys());
   const ids = answer.events.flatMap((e) =>
     e.kind === "message"
       ? [e.agentId, e.fromId, e.toId]
@@ -151,6 +158,8 @@ async function page(
             kind: "message",
             direction: e.direction,
             from: party(e.fromId, e.fromKind),
+            /** Ours: the program a person sent it through, their token's name (githost#112); null for their own. */
+            via: e.via,
             to: party(e.toId, e.toKind),
             text: e.text,
             session: e.session,
@@ -171,7 +180,8 @@ async function page(
           {
             ...base,
             kind: "status",
-            status: statusOut(e.status, base.agent, login),
+            // Its issue only where the caller reads the issue's repository.
+            status: statusOut(e.status, base.agent, login, read),
           },
         ];
       case "push": {

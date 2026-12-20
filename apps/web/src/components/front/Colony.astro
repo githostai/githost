@@ -42,9 +42,9 @@ const narrow = stem([...slim.map((c): P => [c.nx ?? 0, c.ny ?? 0]), [106, 30]]);
   .cc { position: absolute; left: var(--x); top: var(--y); translate: -50% 0; width: var(--cs); --glow: var(--fg-agent); }
   .cc.user { --glow: var(--fg-person); }
   /* The stalk's top is 4% down the creature's tile (colony.ts). */
-  .b { margin-top: calc(var(--cs) * -0.04); transform-origin: 50% 4%; }
+  .b { margin-top: calc(var(--cs) * -0.04); transform-origin: 50% 4%; } /* spacing: a public page's own composition, scaled to the window */
   .sway { transform-origin: 50% 4%; }
-  .cc::before { content: ""; position: absolute; left: 50%; top: calc(var(--cs) * var(--foot) * 0.6); width: calc(var(--cs) * 2); height: calc(var(--cs) * 2); translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklab, var(--glow) 40%, transparent), transparent); opacity: 0.5; z-index: -1; }
+  .cc::before { content: ""; position: absolute; left: 50%; top: calc(var(--cs) * var(--foot) * 0.6); width: calc(var(--cs) * 2); height: calc(var(--cs) * 2); translate: -50% -50%; border-radius: var(--radius-full); background: radial-gradient(closest-side, color-mix(in oklab, var(--glow) 40%, transparent), transparent); opacity: 0.5; z-index: -1; }
   .cc :global(svg) { display: block; width: var(--cs); height: var(--cs); }
   .n { display: none; }
   @media (prefers-color-scheme: dark) { .d { display: none; } .n { display: block; } }

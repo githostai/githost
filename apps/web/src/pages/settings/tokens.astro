@@ -37,6 +37,9 @@ const mayFull = agent === null && Astro.locals.me?.kind === "user";
 const mayBackup = mayFull && Astro.locals.me?.admin === true;
 // Their own tokens are made only by a person signed in themselves (auth refuses any token, 403).
 const mayMake = !mayFull || Astro.locals.me?.signedIn === true;
+// An agent's browser was opened by a token, and a session a token opened makes no token (auth's
+// refuseOpenedMaking, 403): it makes its own with the token itself, from the API, so the page offers none.
+const agentBrowser = agent === null && Astro.locals.me?.kind === "agent" && Astro.locals.me.signedIn !== true;
 const DAYS = [7, 30, 90, 365] as const;
 const NEVER = "never";
 /** What no expiration means for whoever keeps the token, beside the choice and where it's checked. */
@@ -134,7 +137,7 @@ try {
   tokens = [];
   Astro.response.status = 403;
 }
-const showForm = !ownersOnly && !reviewing && (Astro.url.searchParams.get("new") === "1" || formError !== null || editing) && created === null;
+const showForm = !ownersOnly && !reviewing && ((Astro.url.searchParams.get("new") === "1" && !agentBrowser) || formError !== null || editing) && created === null;
 if (showForm && mayMake && orgs.length === 0) orgs = await ownedOrgs();
 const confirmId = Astro.url.searchParams.get("confirm") === "revoke" ? Astro.url.searchParams.get("id") : null;
 const confirming = confirmId ? tokens.find((t) => t.id === confirmId && !t.revokedAt) : undefined;
@@ -162,13 +165,15 @@ const endAfter = (days: number) => now + days * 86_400_000;
     <Fragment slot="description">
       {agent !== null ? (
         <>Fine-grained tokens for git and the API: each reaches only the repositories and permissions you give it, never more than <a href={agentPath(agent)}>{agent}</a> may do.</>
+      ) : agentBrowser ? (
+        <>Your tokens for git and the API. A browser a token signed in makes no token, so a leaked one leads to nothing more: make one with your token itself, from the API (<a href="/docs/using/access#personal-access-tokens-pats">how</a>).</>
       ) : mayFull ? (
         "Tokens for git and the API. A fine-grained token reaches only the repositories and permissions you give it; a full-access token can do everything you can."
       ) : (
         "Fine-grained tokens for git and the API: each reaches only the repositories and permissions you give it, never more than your account may do."
       )}
     </Fragment>
-    {!showForm && !created && !reviewing && <Button slot="actions" variant="primary" href={withQ({ new: "1" })}>Generate new token</Button>}
+    {!showForm && !created && !reviewing && !agentBrowser && <Button slot="actions" variant="primary" href={withQ({ new: "1" })}>Generate new token</Button>}
   </PageHeader>
 
   <div class="stack-lg">
@@ -176,7 +181,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
 
     {created && (
       <Flash variant="success" title={`Token “${created.name}” created.`} focus>
-        <span class="token-once">Copy it now: it's shown only this once. {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account and repository, so keep it as carefully as the backups themselves."}</span>
+        <span class="token-once">Copy it now: it's shown only this once. {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account, repository and Project, private ones included, so keep it as carefully as the backups themselves."}</span>
         <CloneUrl id="new-token" url={created.secret} label="New token" labelHidden copyLabel="Copy token" class="token-secret" />
       </Flash>
     )}
@@ -220,7 +225,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
           <div class="set-body">
             <dl class="token-check">
               <dt>Organization</dt>
-              <dd><strong>{typed.org}</strong>: make its agents, give them roles up to maintain, replace their tokens and revoke them. Never more than this token may do itself.</dd>
+              <dd><strong>{typed.org}</strong>: make its agents, give them roles up to what their grants allow and never admin, replace their tokens and revoke them. Never more than this token may do itself.</dd>
               <dt>Repositories</dt>
               <dd>{typed.scope === "selected" ? <ul>{typed.repos.split("\n").map((r) => <li>{r}</li>)}</ul> : "All repositories you can reach, now and later"}</dd>
               <dt>Permissions</dt>
@@ -265,7 +270,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
               <div class="field">
                 <label for="token-name">Name</label>
                 <input id="token-name" name="name" type="text" required maxlength="100" autocomplete="off" value={typed.name} placeholder="ci-deploy, laptop, review-bot" aria-describedby="token-name-hint" />
-                <span class="hint" id="token-name-hint">What it's for, so you know what breaks if you revoke it.</span>
+                <span class="hint" id="token-name-hint">The program it's for. Whoever can see what it does sees this name after yours, as in “via ci-deploy”. It also tells you what breaks if you revoke it.</span>
               </div>
               <div class="field">
                 <label for="token-expires">Expiration</label>
@@ -294,7 +299,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
                   </label>
                 )}
                 <p class="token-full-note" id="token-full-note"><Icon name="alert" /> <span>Anyone who holds this token can act as you everywhere: every repository, your organizations and your agents. Use it only where a fine-grained token can't do the job, and revoke it when you're done. It always expires.</span></p>
-                {mayBackup && <p class="token-full-note token-backup-note" id="token-backup-note"><Icon name="alert" /> <span>It reads every account and repository on this githost, as you, for <code>pnpm backup backup</code>, and is refused everywhere else: no other API, git or MCP. It stops working if you stop being a site administrator. It always expires, so make its replacement before it does.</span></p>}
+                {mayBackup && <p class="token-full-note token-backup-note" id="token-backup-note"><Icon name="alert" /> <span>It reads every account, repository and Project on this githost, private ones and drafts included, as you, for <code>pnpm backup backup</code>, and is refused everywhere else: no other API, git or MCP. It stops working if you stop being a site administrator. It always expires, so make its replacement before it does.</span></p>}
                 <div class="token-ends token-ends-full" role="status">{DAYS.map((d) => <p data-days={String(d)}>The agents it makes stay. Tokens it gives them end on <Time at={endAfter(d)} format="long" />, when it does.</p>)}</div>
               </fieldset>
             )}
@@ -335,7 +340,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
           </fieldset>
           {orgs.length > 0 && <div class="token-ends token-ends-org token-fine" role="status">{DAYS.map((d) => <p data-days={String(d)}>The agents it makes stay. Tokens it gives them end on <Time at={endAfter(d)} format="long" />, when it does.</p>)}</div>}
           <div class="set-foot">
-            <p class="set-foot-note">Never more than {whose === "your account" ? "you" : whose} may do.</p>
+            <p class="set-foot-note">It can’t do more than {whose === "your account" ? "you" : whose} can.</p>
             <Button href={here}>Cancel</Button>
             <Button type="submit" variant="primary" name="action" value="create">Generate token</Button>
           </div>
@@ -413,11 +418,11 @@ const endAfter = (days: number) => now + days * 86_400_000;
 </SettingsLayout>
 )}
 <style>
-  .token-once { display: block; margin-bottom: var(--space-2); }
+  .token-once { display: block; margin-bottom: var(--space-inline); }
   .token-two {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 12rem;
-    gap: var(--space-4);
+    gap: var(--gap-rows);
     align-items: start;
   }
   .token-two .field, .token-repos { margin: 0; }
@@ -432,7 +437,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
   /* Once it can make agents (full access, or Agents chosen), what its end means for them, by the end
      chosen. With no expiration there's none to say. */
   .token-ends p { display: none; margin: 0; font-size: var(--text-sm); }
-  .token-ends-org p { padding: var(--space-3) var(--card-pad); border-top: 1px solid var(--border-muted); }
+  .token-ends-org p { padding: var(--pad-row); border-top: 1px solid var(--border-muted); }
   form:not(:has(input[name="access"][value="full"]:checked)) .token-ends-full,
   form:not(:has(#token-org option:not([value=""]):checked)) .token-ends-org { display: none; }
   form:has(#token-expires option[value="7"]:checked) .token-ends [data-days="7"],
@@ -441,10 +446,10 @@ const endAfter = (days: number) => now + days * 86_400_000;
   form:has(#token-expires option[value="365"]:checked) .token-ends [data-days="365"] { display: block; }
   .token-full-note {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     margin: 0;
-    padding: var(--space-3);
-    border-radius: var(--radius);
+    padding: var(--space-parts);
+    border-radius: var(--radius-control);
     background: var(--bg-attention-subtle);
     font-size: var(--text-sm);
   }
@@ -452,14 +457,14 @@ const endAfter = (days: number) => now + days * 86_400_000;
   .token-check {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--space-3) var(--space-4);
+    gap: var(--space-parts) var(--gap-rows);
     margin: 0;
     font-size: var(--text-sm);
   }
   .token-check dt { color: var(--fg-muted); }
   .token-check dd { margin: 0; overflow-wrap: anywhere; }
   .token-check ul { list-style: none; margin: 0; padding: 0; }
-  .token-made { margin-bottom: var(--space-3); }
+  .token-made { margin-bottom: var(--space-parts); }
   .token-made-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .token-set {
     border: 0;
@@ -467,30 +472,30 @@ const endAfter = (days: number) => now + days * 86_400_000;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     min-width: 0;
   }
   .token-set legend {
     padding: 0;
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-inline);
     font-size: var(--text-sm);
     font-weight: var(--fw-medium);
   }
   .token-choice {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     font-size: var(--text-sm);
   }
   .token-kind { align-items: flex-start; }
-  .token-repos { padding-left: calc(var(--space-2) + 16px); }
+  .token-repos { padding-left: calc(var(--space-inline) + 16px); } /* spacing: in line with the words after the mark above */
   /* The rule above Permissions is the legend's own: a fieldset's border runs behind its legend in
      Safari even when the legend floats, so a border on the fieldset vanished there. */
   .token-perms-set > legend.token-perms-h {
     float: left;
     width: 100%;
     margin: 0;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     background: var(--bg-subtle);
     border-top: 1px solid var(--border-default);
     border-bottom: 1px solid var(--border-muted);
@@ -499,9 +504,9 @@ const endAfter = (days: number) => now + days * 86_400_000;
   .token-perms li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 11rem;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     align-items: center;
-    padding: var(--space-2) var(--card-pad);
+    padding: var(--space-inline) var(--pad-inline);
   }
   .token-perms li + li { border-top: 1px solid var(--border-muted); }
   .token-perms label { font-size: var(--text-sm); }
@@ -511,12 +516,12 @@ const endAfter = (days: number) => now + days * 86_400_000;
   .dead .set-facts dd, .dead .token-can { color: var(--fg-muted); }
   .token-can { font-size: var(--text-sm); }
   /* 44px to touch, with the words in the middle and no gap around them: the margins take the padding back. */
-  @media (pointer: coarse) { .token-can > summary { padding-block: 0.75rem; margin-block: -0.625rem; } }
+  @media (pointer: coarse) { .token-can > summary { padding-block: 0.75rem; margin-block: -0.625rem; } } /* spacing: a control's own anatomy */
   .dead .token-name { color: var(--fg-muted); }
   @media (max-width: 33.99rem) {
     .token-two { grid-template-columns: minmax(0, 1fr); }
-    .token-perms li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding-inline: var(--space-4); }
-    .token-perms-set > legend.token-perms-h { padding-inline: var(--space-4); }
+    .token-perms li { grid-template-columns: minmax(0, 1fr); gap: var(--space-pair); padding-inline: var(--gap-rows); }
+    .token-perms-set > legend.token-perms-h { padding-inline: var(--gap-rows); }
     .set-foot { flex-wrap: wrap; }
     .set-foot-note { flex-basis: 100%; }
   }

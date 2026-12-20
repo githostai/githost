@@ -129,7 +129,8 @@ async function roleOfLogin(
       : agent !== undefined
         ? { id: agent.id, login: agent.login, type: "Bot" as const }
         : undefined;
-  // An agent's role is capped by its chain's (the gateway's roleOfLogin).
+  // An agent has its own role, at most its person's: the agents between cap nothing (the Tenant's
+  // ReachSql.lowestRank). Their branches and paths still keep its writes.
   const reach =
     agent === undefined
       ? undefined
@@ -201,6 +202,7 @@ async function roleOfLogin(
   const self = account.id === viewer;
   const own = roleOf(account.id);
   const capped = chain
+    .filter((id) => !isAgentId(id))
     .filter((id) => !self || roles.some((r) => r.accountId === id))
     .map((id) => ({ id, rank: roleOf(id) }))
     .reduce<{ id: number; rank: number } | undefined>(
@@ -239,7 +241,7 @@ async function roleOfLogin(
 
 /**
  * @route GET /api/v3/repos/:owner/:repo/assignees/:assignee
- * 204 when the login may be assigned (a role of triage or more, an agent's capped by its chain's),
+ * 204 when the login may be assigned (a role of triage or more, an agent's at most its person's),
  * 404 otherwise; any reader may ask, as on GitHub.
  */
 async function getAssignee(
@@ -268,7 +270,7 @@ async function getCollaborator(
 /**
  * @route GET /api/v3/repos/:owner/:repo/collaborators/:username/permission
  * GitHub's, and ours beside it: `limits`, the branches and paths their writes are kept to, and for
- * an agent `limited_by`, whose role caps it. A role alone reads as more than they can do.
+ * an agent `limited_by`, the person whose role caps it. A role alone reads as more than they can do.
  */
 async function getCollaboratorPermission(
   call: RestCall,
@@ -449,7 +451,7 @@ async function teamRepo(
     throw notFound();
   }
   // The caller's own seal: the Tenant's team-slug routes take a principal, and decide (an org
-  // owner writes; anyone inside reads), as PUT /api/repos/:repo/teams/:slug asks them.
+  // owner writes; anyone inside reads).
   const access = { TenantDomain: call.env.TenantDomain, token: seal };
   const ref = { tenantId: repo.ownerId };
   if (method === "GET")

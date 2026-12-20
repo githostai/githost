@@ -1,0 +1,352 @@
+// githost's plugin asks at each turn's end whether an agent whose goal isn't met goes on or rests
+// (the wiki's "An agent's account and goal"). `turn_end` gives it the facts: the goal, from the agent's Account,
+// and what it waits on, from its home. `turn_rest` says it rests, and on what. The plugin decides;
+// these never do.
+import * as GoalClient from "@githost/auth/goal-client";
+import type * as Goal from "@githost/auth/goal";
+import { namedByIds } from "@githost/directory/read";
+import * as InboxClient from "@githost/repo/inbox";
+import { readable } from "@githost/repo/reads";
+import * as TenantClient from "@githost/repo/tenant";
+import { readyThrough, type ReadyShape } from "@githost/rest/ready";
+import { INBOX_PURPOSE, loginOf } from "./collab-kit.ts";
+import {
+  badArguments,
+  int,
+  object,
+  toolResult,
+  type Tool,
+  type ToolContext,
+} from "./tool.ts";
+
+/** The Account's goal routes take the session front; the home's `GET /waiting` takes status's. */
+const SESSION_PURPOSE = "session";
+const STATUS_PURPOSE = "status";
+const READS_PURPOSE = "reads";
+/**
+ * What others wait on the agent for and no delivery says again: it stands until it's answered, though
+ * the agent has heard it. Anything else that's ready is unread, so it's still to be delivered; and an
+ * assignment is usually the work the goal is.
+ */
+const OWED = ["review", "approval", "key"] as const;
+/** At most this many of them: the oldest, as /user/ready orders them. */
+const MAX_OWED = 5;
+const RESTS = ["waiting", "idle", "stalled"] as const;
+/** What `on` holds at most, and each name's length: auth's MAX_REST_ON. */
+const MAX_ON = 16;
+const MAX_ON_NAME = 32;
+
+const HIDDEN = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+const ownAccount = (ctx: ToolContext, token: string) =>
+  [
+    { AccountDomain: ctx.bindings.AccountDomain, token },
+    { accountId: ctx.principal.id },
+  ] as const;
+
+function notAnAgent(ctx: ToolContext): boolean {
+  return ctx.principal.kind !== "agent";
+}
+
+/** Where to read the goal: its issue's page, or "" for a goal in words. */
+function urlOf(ctx: ToolContext, issue: Goal.Issue | null): string {
+  return issue === null
+    ? ""
+    : ctx.links + "/" + issue.repository + "/issues/" + String(issue.number);
+}
+
+/** An ISO 8601 time in ms; null for none, undefined for anything else. */
+function timeOf(x: unknown): number | null | undefined {
+  if (x === undefined || x === null) return null;
+  const at = typeof x === "string" ? Date.parse(x) : Number.NaN;
+  return Number.isFinite(at) ? at : undefined;
+}
+
+/** What each kind is, as turn_end gave it; null when it isn't that shape. auth checks the values. */
+function whatOf(x: unknown): Goal.RestBody["what"] | null {
+  const items: unknown = x ?? [];
+  if (!Array.isArray(items) || items.length > MAX_ON) return null;
+  const all = items.map((i: unknown) => {
+    if (typeof i !== "object" || i === null) return null;
+    const of = (key: string): unknown => Reflect.get(i, key) ?? null;
+    const [on, account, repoId, thing] = [
+      of("on"),
+      of("account"),
+      of("repo_id"),
+      of("thing"),
+    ];
+    return typeof on === "string" &&
+      (account === null || typeof account === "number") &&
+      (repoId === null || typeof repoId === "number") &&
+      (thing === null || typeof thing === "string")
+      ? { on, account, repoId, thing }
+      : null;
+  });
+  const what = all.filter((i) => i !== null);
+  return what.length === all.length ? what : null;
+}
+
+/**
+ * What stands on the agent itself, by the rule GET /user/ready has for everyone: 2 calls. None when
+ * it can't be read: an agent isn't told once more of what it heard already, which costs it less than
+ * its goal's check failing.
+ */
+const owedBy = async (ctx: ToolContext): Promise<ReadyShape> => {
+  try {
+    return await readyFor(ctx);
+  } catch (error) {
+    console.error("turn_end: what's ready couldn't be read", error);
+    return { groups: [], more: false };
+  }
+};
+
+const readyFor = (ctx: ToolContext): Promise<ReadyShape> =>
+  readyThrough(
+    ctx.links,
+    {
+      ready: (q) =>
+        ctx.call(
+          "repo",
+          (token) =>
+            InboxClient.ready(
+              { InboxDomain: ctx.bindings.InboxDomain, token },
+              { accountId: ctx.principal.id },
+              q,
+            ),
+          INBOX_PURPOSE,
+        ),
+      readable: (ids) =>
+        ctx.call(
+          "repo",
+          (token) =>
+            readable(
+              { RepoService: ctx.bindings.RepoService, token },
+              { names: [], ids },
+            ),
+          READS_PURPOSE,
+        ),
+    },
+    { kinds: OWED, limit: MAX_OWED },
+  );
+
+const turnEnd: Tool = {
+  name: "turn_end",
+  title: "Your goal, at a turn's end",
+  description:
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
+  inputSchema: object(
+    {
+      nudged: {
+        type: "object",
+        properties: { used_tool: { type: "boolean" } },
+        required: ["used_tool"],
+      },
+    },
+    [],
+  ),
+  annotations: { title: "Your goal, at a turn's end", ...HIDDEN },
+  purpose: SESSION_PURPOSE,
+  otherPurposes: [STATUS_PURPOSE, INBOX_PURPOSE, READS_PURPOSE],
+  // The Account's goal, then the home's facts, the agent's own watches and what's ready for it (2),
+  // and a name.
+  bound: 6,
+  write: true,
+  async handler(a, ctx) {
+    if (notAnAgent(ctx)) return badArguments("turn_end is for an agent");
+    const n: unknown = a.nudged;
+    if (
+      n !== undefined &&
+      n !== null &&
+      (typeof n !== "object" ||
+        typeof (n as { used_tool?: unknown }).used_tool !== "boolean")
+    )
+      return badArguments("nudged is {used_tool: true or false}");
+    const nudged =
+      n === undefined || n === null
+        ? null
+        : { usedTool: (n as { used_tool: boolean }).used_tool };
+    const turn = await ctx.call("auth", (token) =>
+      GoalClient.endTurn(...ownAccount(ctx, token), { nudged }),
+    );
+    const goal = turn.goal;
+    if (goal === null)
+      return toolResult(false, { goal: null, waiting: [], ready: [] });
+    // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
+    const tenantId =
+      ctx.principal.kind === "agent" ? ctx.principal.owner : null;
+    if (tenantId === null) return badArguments("turn_end is for an agent");
+    const [home, watch, owed] = await Promise.all([
+      ctx.call(
+        "repo",
+        (token) =>
+          TenantClient.waiting(
+            { TenantDomain: ctx.bindings.TenantDomain, token },
+            { tenantId },
+          ),
+        STATUS_PURPOSE,
+      ),
+      ctx.call(
+        "repo",
+        (token) =>
+          InboxClient.waitingOnWatch(
+            { InboxDomain: ctx.bindings.InboxDomain, token },
+            { accountId: ctx.principal.id },
+          ),
+        INBOX_PURPOSE,
+      ),
+      owedBy(ctx),
+    ]);
+    const waiting = [
+      ...home.waiting,
+      ...(watch.waiting === null
+        ? []
+        : [
+            {
+              on: "watch",
+              person: false,
+              until: watch.waiting.until,
+              what: {
+                account: null,
+                repoId: watch.waiting.repoId,
+                thing: watch.waiting.thing,
+              },
+            },
+          ]),
+    ];
+    const { lapsed } = home;
+    const unanswered =
+      lapsed === null || waiting.length > 0
+        ? {}
+        : {
+            unanswered: {
+              to: loginOf(
+                await namedByIds(ctx.directory, [lapsed.account]),
+                lapsed.account,
+              ),
+              at: new Date(lapsed.at).toISOString(),
+            },
+          };
+    return toolResult(false, {
+      goal: {
+        sentence: goal.sentence,
+        url: urlOf(ctx, goal.issue),
+        version: goal.version,
+        state: goal.state,
+      },
+      waiting: waiting.map(({ on, person, until, what }) => ({
+        on,
+        person,
+        ...(until === null ? {} : { until: new Date(until).toISOString() }),
+        ...(what.account === null ? {} : { account: what.account }),
+        ...(what.repoId === null ? {} : { repo_id: what.repoId }),
+        ...(what.thing === null ? {} : { thing: what.thing }),
+      })),
+      // One whose repository couldn't be checked just then has no words to say: left for the next end.
+      ready: owed.groups.flatMap((g) =>
+        g.asks.flatMap((a) =>
+          a.subject.title === ""
+            ? []
+            : [
+                {
+                  kind: a.kind,
+                  title: a.subject.title,
+                  url: a.subject.html_url,
+                  since: a.ready_since,
+                },
+              ],
+        ),
+      ),
+      ...unanswered,
+    });
+  },
+};
+
+const turnRest: Tool = {
+  name: "turn_rest",
+  title: "Resting, your goal not met",
+  description:
+    "For githost's plugin: you rest with your goal not met (`as`: waiting, idle or stalled), on what (`on`, the kinds you wait on, and `what`, whose or what each is, as `turn_end` said it), whether only people can move it (`person_only`), when you set yourself to wake (`wake_at`, ISO 8601), and when githost should ask you to look at your goal again if nothing else has (`look_at`), for the goal at `version`.",
+  inputSchema: object(
+    {
+      version: { type: "integer", minimum: 1 },
+      as: { type: "string", enum: [...RESTS] },
+      on: {
+        type: "array",
+        maxItems: MAX_ON,
+        items: { type: "string", maxLength: MAX_ON_NAME },
+      },
+      what: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            on: { type: "string" },
+            account: { type: "integer" },
+            repo_id: { type: "integer" },
+            thing: { type: "string" },
+          },
+          required: ["on"],
+        },
+        maxItems: MAX_ON,
+      },
+      person_only: { type: "boolean" },
+      wake_at: { type: "string" },
+      look_at: { type: "string" },
+    },
+    ["version", "as"],
+  ),
+  annotations: { title: "Resting, your goal not met", ...HIDDEN },
+  purpose: SESSION_PURPOSE,
+  bound: 1,
+  write: true,
+  async handler(a, ctx) {
+    if (notAnAgent(ctx)) return badArguments("turn_rest is for an agent");
+    const version = int(a, "version", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof version !== "number")
+      return badArguments(version ?? "version is the goal's version");
+    const as = RESTS.find((r) => r === a.as);
+    if (as === undefined) return badArguments("as is waiting, idle or stalled");
+    const list: unknown = a.on ?? [];
+    if (
+      !Array.isArray(list) ||
+      list.length > MAX_ON ||
+      !list.every(
+        (o): o is string =>
+          typeof o === "string" && /^[a-z][a-z_-]{0,31}$/.test(o),
+      )
+    )
+      return badArguments(
+        "on is at most " + String(MAX_ON) + " short lowercase names",
+      );
+    const what = whatOf(a.what);
+    if (what === null)
+      return badArguments(
+        "what is at most " +
+          String(MAX_ON) +
+          " of {on, account?, repo_id?, thing?}",
+      );
+    const wakeAt = timeOf(a.wake_at);
+    const lookAt = timeOf(a.look_at);
+    if (wakeAt === undefined || lookAt === undefined)
+      return badArguments("wake_at and look_at are times in ISO 8601");
+    await ctx.call("auth", (token) =>
+      GoalClient.restOnGoal(...ownAccount(ctx, token), {
+        version,
+        as,
+        on: list,
+        what,
+        personOnly: a.person_only === true,
+        wakeAt,
+        lookAt,
+      }),
+    );
+    return toolResult(false, { rested: as });
+  },
+};
+
+export { turnEnd, turnRest };

@@ -1,0 +1,50 @@
+---
+// Restore… from an agent's page (its header, behind the page's confirmation): a revoked agent, that
+// agent only, live again with a new token, which this page shows once and puts in no address. auth
+// decides who may (its person, an owner of its organization or a site administrator; only an
+// administrator where one revoked it), and a refusal goes back to the agent's page, said there. Its
+// own page, because the agent's is at web's whole budget already: drawing it again after the restore
+// would go past it.
+//
+// Calls: the restore 2 (lib/account/profile.ts agentRestore), plus the shell's.
+import { HttpError } from "@githost/lib/http-error";
+import CloneUrl from "../../../components/CloneUrl.astro";
+import Flash from "../../../components/Flash.astro";
+import Time from "../../../components/Time.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { agentRestore } from "../../../lib/account/profile";
+import { agentPath, loginParam } from "../../../lib/format";
+
+const name = loginParam(Astro.params.name);
+const { services, me } = Astro.locals;
+if (!name.includes("/")) return Astro.rewrite("/404");
+const back = agentPath(name);
+if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: back })}`, 303);
+// Asked for by address, it's the agent's page's confirmation: nothing is restored without one.
+if (Astro.request.method !== "POST") return Astro.redirect(`${back}?confirm=restore#restore`, 303);
+let restored;
+try {
+  restored = await agentRestore(services, name);
+} catch (e) {
+  if (!(e instanceof HttpError) || e.status >= 500) throw e;
+  return Astro.redirect(`${back}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+}
+const login = restored.agent.login;
+const short = login.slice(login.indexOf("/") + 1);
+const { expiresAt } = restored.token.view;
+---
+<Layout title={`${short} is restored`} section="agents" narrow>
+  <div class="rs">
+    <h1 class="rs-title">{short} is restored</h1>
+    <Flash variant="success" title="Here is its new token." focus>
+      <span class="rs-once">Copy it now: it's shown only this once, and not again if you reload. Its old tokens and sessions stay ended, and the agents it made stay revoked. {expiresAt !== null ? <>It expires <Time at={expiresAt} format="date" />.</> : "It doesn't expire."}</span>
+      <CloneUrl id="agent-token" url={restored.token.token} label={`Token for ${login}`} labelHidden copyLabel="Copy token" />
+    </Flash>
+    <p><a href={back}>Back to {short}</a></p>
+  </div>
+</Layout>
+<style>
+  .rs { display: grid; gap: var(--gap-rows); }
+  .rs-title { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .rs-once { display: block; margin-bottom: var(--space-inline); }
+</style>

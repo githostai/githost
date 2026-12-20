@@ -79,6 +79,7 @@ async function repo(failures = 0): Promise<{
         }),
       teamIds: async () => [],
       expandTeams: async () => ({ members: [], next: null }),
+      approvers: () => Promise.resolve([]),
       owns: async () => false,
       issueTypes: async () => [],
       deliver: async (_t, b) => ({
@@ -107,7 +108,6 @@ async function repo(failures = 0): Promise<{
       codeOwners: async () => ({ owner: null, ids: new Map() }),
       logins: async () => new Map(),
       move: async () => "moved" as const,
-      ended: async () => new Set<number>(),
       siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
       askHearers: () =>
         Promise.resolve({ owner: null, saver: null, people: [] }),

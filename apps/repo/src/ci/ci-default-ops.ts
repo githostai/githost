@@ -14,12 +14,10 @@
 // never runs (GitHub refuses that push): someone could have a job push one and so run as someone
 // else. A public repository nobody
 // touches for 60 days has its scheduled workflows disabled, and so does a new fork.
-//
-// Missing: an issue kept as a file starts nothing here, and no webhook hears of it either. Only the
-// record pass sees what changed in one, and it records an event only when there's someone to tell.
-import { JOB_ID } from "@githost/directory/read";
+import { isBuiltinBot } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { codeGrant } from "../code/code-ops.ts";
@@ -28,6 +26,7 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
+import type * as CiAsks from "./ci-asks.ts";
 import { nextRun, runAfter, type Schedule } from "./ci-cron.ts";
 import * as CiDefaultSql from "./ci-default-sql.ts";
 import * as CiDispatchOps from "./ci-dispatch-ops.ts";
@@ -128,13 +127,14 @@ function recorded(
 ): void {
   const { sql } = context;
   const person =
-    event.actor === null || event.actor.accountId === JOB_ID
+    event.actor === null || isBuiltinBot(event.actor.accountId)
       ? null
       : event.actor;
   if (person !== null && !CI_KINDS.has(event.subject.kind))
     CiDefaultSql.markActive(sql, now);
   if (event.type === "refs.pushed") {
     if (event.payload["ref"] !== refOf(repo)) return;
+    if (readAlready(sql, refOf(repo), event.payload)) return;
     enqueue(sql, { type: "ci/learn" }, now);
     return;
   }
@@ -258,6 +258,33 @@ function nextRead(context: Repo.Context): CiDefaultSql.Unread | undefined {
 }
 
 /**
+ * Whether a push of `ref`, the default branch, needs no ci/learn, as it's recorded: its tip has no
+ * workflow file and nothing had a schedule, or it left the files as they were at the commit read
+ * last. It's marked read here, so the next push is judged from it. One write, where a message is five
+ * and an engine call.
+ */
+function readAlready(
+  sql: Repo.Context["sql"],
+  ref: string,
+  push: Events.Def["payload"],
+): boolean {
+  const next = CiDefaultSql.unread(sql, ref);
+  if (next === undefined || next.commit !== push["new"]) return false;
+  const { learned, startTo } = CiDefaultSql.state(sql);
+  if (startTo !== null) return false;
+  if (push["workflowsKept"] === true && learned === push["old"]) {
+    CiDefaultSql.setRead(sql, next);
+    return true;
+  }
+  if (push["workflows"] !== false || CiDefaultSql.schedules(sql).length > 0)
+    return false;
+  CiDefaultSql.putListeners(sql, []);
+  CiRunsSql.putAsks(sql, new Map());
+  CiDefaultSql.setRead(sql, next);
+  return true;
+}
+
+/**
  * Read what the default branch's workflows listen for after its next unread push, if there's one: the
  * engine's workflow files (1 subrequest), then one transaction. A schedule that hasn't changed keeps
  * its actor and its next run; a new one is that push's author's. More to read queues another
@@ -295,8 +322,9 @@ async function learn(
     const gone = new Map(
       CiDefaultSql.schedules(sql).map((s) => [s.path + "\n" + keyOf(s), s]),
     );
-    CiDefaultSql.clearListeners(sql);
-    CiRunsSql.clearAsks(sql);
+    const asks = new Map<string, readonly CiAsks.Ask[]>();
+    const listeners: CiDefaultSql.Listener[] = [];
+    countItems(files.length);
     for (const { path, content } of files) {
       const on = listeningOf(content);
       // A file that doesn't parse listens for nothing: its push's run says what's wrong with it.
@@ -308,9 +336,9 @@ async function learn(
         { path, name },
         now,
       );
-      CiRunsSql.setAsks(sql, path, on.asks);
+      asks.set(path, on.asks);
       for (const e of on.events)
-        CiDefaultSql.insertListener(sql, e.event, path, e.types);
+        listeners.push({ event: e.event, path, types: e.types });
       const wanted = new Map(on.schedules.map((s) => [keyOf(s), s]));
       const added = [...wanted].flatMap(([key, s]) =>
         gone.delete(path + "\n" + key) ? [] : [s],
@@ -336,6 +364,8 @@ async function learn(
       if (problem !== null && commit !== null)
         refuse(context, path, name, commit, next, problem);
     }
+    CiRunsSql.putAsks(sql, asks);
+    CiDefaultSql.putListeners(sql, listeners);
     for (const s of gone.values()) CiDefaultSql.deleteSchedule(sql, s);
     CiDefaultSql.setRead(sql, next);
     if (runsSchedules(entity)) arm(sql);

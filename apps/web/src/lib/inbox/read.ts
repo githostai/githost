@@ -6,11 +6,14 @@
 // Bounds, in subrequests: threads 2 (the Inbox's threads, the directory batch of their names), or 4
 // for one repository's (the directory's name lookup and the Repo object's view first); thread 2;
 // read, done and mark 1; mute 2; read all 1, or 3 for one repository's; reply 2 (the directory's
-// name lookup, the Inbox's message).
+// name lookup, the Inbox's message); your replies to an agent 2 (the directory's name lookup, the
+// agent's timeline at its home).
 
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
+import * as ReadsClient from "@githost/repo/reads";
+import * as Tenant from "@githost/repo/tenant";
 import * as Notifications from "@githost/rest/notifications";
 import {
   commitPath,
@@ -20,11 +23,12 @@ import {
   repoPath,
   runPath,
 } from "../format";
-import { FEED_MARK } from "../page";
-import { filePathOf } from "./subject";
-import { plain } from "../record";
+import { localOf } from "./subject.ts";
+import { people } from "../repo/collab";
+import { readyFor, readyTier, isYours } from "../ready-list";
+import { readReviews, repoNames } from "../reviews/read";
+import { onTenant } from "../account/on-tenant";
 
-export { filePathOf };
 import type { Services } from "../services/request";
 
 export type Thread = Notifications.NotificationThread;
@@ -35,7 +39,7 @@ export const numberOf = (t: Thread): string | null =>
     ? null
     : (/\/(?:pulls|issues)\/(\d+)$/.exec(t.subject.url)?.[1] ?? null);
 
-/** The UI names acceptance repositories by their bare name (lib/format.ts); goes when web drops them (plat-fetch's acceptance-urls). */
+/** The UI names acceptance repositories by their bare name (lib/format.ts). */
 const handleOf = (full: string): string =>
   full.startsWith("acceptance/") ? full.slice("acceptance/".length) : full;
 
@@ -63,12 +67,6 @@ function hookPage(repo: string, url: string): string | null {
   }
 }
 
-/** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
-export const localOf = (url: string): string =>
-  url.startsWith("http")
-    ? new URL(url).pathname + new URL(url).search + new URL(url).hash
-    : url;
-
 /** The page a thread with a repository opens: its pull, its issue, or else its repository's. */
 export function pageOf(
   t: Thread & { repository: NonNullable<Thread["repository"]> },
@@ -76,16 +74,15 @@ export function pageOf(
   const r = handleOf(t.repository.full_name);
   const n = numberOf(t);
   if (n !== null && t.subject.type === "PullRequest") return pullPath(r, n);
-  // An issue file with its number opens as the issue it is (its subject URL is the issue's).
-  if (n !== null && (t.subject.type === "Issue" || t.subject.type === "File"))
-    return issuePath(r, n);
+  if (n !== null && t.subject.type === "Issue") return issuePath(r, n);
   if (t.subject.type === "Hook" && t.subject.url !== null)
     return hookPage(r, t.subject.url) ?? repoPath(r);
   // A build's thread has no API url, as GitHub sends a CheckSuite's: its run's page, ours.
   if (t.subject.type === "CheckSuite") return localOf(t.subject.html_url);
+  if (t.subject.type === "Release") return localOf(t.subject.html_url);
   // An agent's ask for a key opens on its own page, where it's given or declined.
   if (t.subject.type === "KeyAsk") return localOf(t.subject.html_url);
-  // GitHub's URL for accepting or declining (design-pages builds the page).
+  // GitHub's URL for accepting or declining (lib/format.ts has the page's address).
   if (t.subject.type === "RepositoryInvitation")
     return `${repoPath(r)}/invitations`;
   return repoPath(r);
@@ -109,6 +106,17 @@ export function actOf(t: Thread): string {
     if (named !== undefined) return localOf(named.url);
   }
   return page;
+}
+
+/** A Markdown line as plain words: list markers, emphasis and code ticks dropped. */
+function plain(line: string): string {
+  return line
+    .replace(/^\s*(?:[-*+]|\d+\.|>)\s+/, "")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?=$|[^\w*])/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
 }
 
 /** Markdown as words for one line: plain()'s pass, then what a cut line leaves unpaired. */
@@ -174,6 +182,8 @@ export interface ThreadsQuery {
   readonly participating: boolean;
   /** One repository's threads (`owner/name`), or every thread. */
   readonly repo: string | null;
+  /** Only what's ready for the viewer and their account's notices, messages aside. */
+  readonly ready?: boolean | undefined;
   readonly cursor: string | undefined;
   readonly limit: number;
 }
@@ -182,10 +192,16 @@ export interface ThreadsQuery {
 export async function threads(
   s: Services,
   q: ThreadsQuery,
-): Promise<{ items: readonly Thread[]; next: string | null }> {
+): Promise<{
+  items: readonly Thread[];
+  next: string | null;
+  /** What the viewer's token or grant holds back from the list; absent when nothing is. */
+  withheld?: readonly string[] | undefined;
+}> {
   const query: Notifications.NotificationsQuery = {
     all: q.all,
     participating: q.participating,
+    ready: q.ready,
     cursor: q.cursor,
     limit: q.limit,
   };
@@ -205,6 +221,26 @@ export async function threads(
     s.budget.spend("directory names");
     return Notifications.repoNotifications(deps, owner, name, query);
   });
+}
+
+/**
+ * Which of `ids` (the first MAX_READABLE) are archived: 1 call, none for none. One that couldn't be read isn't
+ * in it, so what waits there still shows.
+ */
+export async function archivedAmong(
+  s: Services,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  const asked = [...new Set(ids)].slice(0, ReadsClient.MAX_READABLE);
+  if (asked.length === 0) return new Set();
+  const { found } = await s.withSeal(async (on) => {
+    const { reads } = await s.rest(on);
+    s.budget.spend("repo reads readable");
+    return ReadsClient.readable(reads, { names: [], ids: asked });
+  });
+  return new Set(
+    found.flatMap((f) => (f.repo.archived ? [f.repo.repoId] : [])),
+  );
 }
 
 /** One thread; 404 when the Inbox hasn't it. */
@@ -294,43 +330,161 @@ export async function message(
   );
 }
 
+/** A pull request your agent has waiting on you, which no notification says: Notifications' line for it. */
+export interface Waiting {
+  readonly kind: "review" | "merge";
+  readonly tier: number;
+  readonly since: number;
+  readonly title: string;
+  readonly repo: string;
+  readonly number: number;
+  readonly author: string;
+  readonly href: string;
+}
+
+/** What waitingOnYou read: its lines, and whether the read stopped at its size (so there may be more). */
+export interface WaitingRead {
+  readonly items: readonly Waiting[];
+  readonly full: boolean;
+}
+
+/** The open pull requests read for those your agents have waiting on you, longest waiting first. */
+const WAITING_READ = 30;
+
 /**
- * Move the viewer's feed marker (FEED_MARK) to `at`, the newest event they were shown; it never
- * moves back. 401 for a stranger, before any call.
+ * The pull requests ready for the viewer to review or merge by lib/ready-list.ts's rule, from the
+ * review index (1), with their authors' and repositories' names (2): Notifications lists them beside
+ * its threads, so its Ready for you and Home's agree. `owners`: the viewer's login and their
+ * organizations', lowercase, whose agents are theirs (isYours). Null where the index couldn't be read.
  */
-export async function markFeedSeen(s: Services, at: number): Promise<void> {
-  const accountId = s.viewerId;
-  if (accountId === null)
-    throw new HttpError({
-      status: 401,
-      type: "unauthenticated",
-      message: "Requires authentication",
-    });
-  await onInbox(s, "inbox feed mark", (a) =>
-    InboxClient.mark(a, { accountId }, FEED_MARK, { at }),
+export async function waitingOnYou(
+  s: Services,
+  owners: ReadonlySet<string>,
+): Promise<WaitingRead | null> {
+  const viewer = s.viewerId;
+  if (viewer === null) return { items: [], full: false };
+  const open = await readReviews(s, {
+    filter: "all",
+    state: "open",
+    kind: "pull",
+    repoId: null,
+    q: null,
+    cursor: null,
+    limit: WAITING_READ,
+    sort: "waiting",
+  }).catch(() => null);
+  if (open === null) return null;
+  const entries = open.reviews.filter((e) => e.queue === null);
+  const [who, repo] = await Promise.all([
+    people(s, [...new Set(entries.map((e) => e.authorId))]),
+    repoNames(
+      s,
+      entries.map((e) => e.repoId),
+    ),
+  ]);
+  const answersFor = new Set(
+    entries
+      .map((e) => e.authorId)
+      .filter((id) => isYours(who(id).agent_owner?.login, owners)),
   );
+  const items = entries.flatMap((e): Waiting[] => {
+    const kind = readyFor(e, viewer, answersFor);
+    const name = repo(e.repoId);
+    if (kind === null || name === undefined) return [];
+    return [
+      {
+        kind,
+        tier: readyTier(
+          kind,
+          e.pull?.waitingOn.accounts.includes(viewer) === true,
+        ),
+        since: e.waitingSince ?? e.updatedAt,
+        title: e.title,
+        repo: name,
+        number: e.number,
+        author: who(e.authorId).login,
+        href:
+          kind === "review"
+            ? `${pullPath(name, e.number)}/files`
+            : pullPath(name, e.number),
+      },
+    ];
+  });
+  return {
+    items,
+    full: open.reviews.length >= WAITING_READ || open.cursor !== null,
+  };
+}
+
+/** One reply of the viewer's to an agent: what they wrote, and when. */
+export interface Reply {
+  readonly id: string;
+  readonly text: string;
+  readonly at: number;
+}
+
+/** The most of the viewer's conversation with an agent one read takes, newest first. */
+const REPLIES_READ = 30;
+
+/**
+ * What the viewer sent `agent` since `since` (ms), oldest first: the agent's own timeline keeps every
+ * message to and from it, and its home lets the other end read their conversation (`with`). Null where
+ * it couldn't be read; empty where there's none. A reply sent a moment ago may not be there yet: the
+ * Inbox carries it to the timeline after it's taken.
+ */
+export async function repliesTo(
+  s: Services,
+  agent: string,
+  since: number,
+): Promise<readonly Reply[] | null> {
+  const viewer = s.viewerId;
+  if (viewer === null) return [];
+  s.budget.spend("directory agents by login");
+  const found = (
+    await agentsByLogins(await s.directory(), [agent], "retired-too")
+  ).get(agent.toLowerCase());
+  if (found === undefined) return [];
+  const page = await onTenant(s, "tenant agent conversation", (a) =>
+    Tenant.agentTimeline(
+      a,
+      { tenantId: found.ownerId },
+      {
+        accountId: found.id,
+        with: viewer,
+        kinds: ["message"],
+        steering: false,
+        before: null,
+        limit: REPLIES_READ,
+      },
+    ),
+  );
+  if (page === null) return null;
+  return page.events
+    .flatMap((e) =>
+      e.kind === "message" && e.fromId === viewer && e.at >= since
+        ? [{ id: e.id, text: e.text, at: e.at }]
+        : [],
+    )
+    .toReversed();
 }
 
 /**
- * Where the viewer's feed marker stands (ms), or undefined when it was never set: a mark at 0,
- * which never moves it back. One call; none for a stranger.
+ * A look at Home: where "since" counts from, the start of the visit before this one (the Inbox's
+ * POST /visit, githost#157), so it holds still while they look around, on every device, with nothing
+ * to press. Undefined on a first visit, and for a stranger, with no call.
  */
-export async function feedSeen(s: Services): Promise<number | undefined> {
+export async function visitSince(s: Services): Promise<number | undefined> {
   const accountId = s.viewerId;
   if (accountId === null) return undefined;
   const e = await s.env();
   const answer = await s.withSeal((on) => {
-    s.budget.spend("inbox feed mark");
-    return InboxClient.mark(
+    s.budget.spend("inbox visit");
+    return InboxClient.visit(
       { InboxDomain: e.InboxDomain, token: on ?? undefined },
       { accountId },
-      FEED_MARK,
-      { at: 0 },
     );
   });
-  return answer.previous !== null && answer.previous > 0
-    ? answer.previous
-    : undefined;
+  return answer.since ?? undefined;
 }
 
 /**
@@ -349,104 +503,4 @@ export async function markSeen(
     InboxClient.mark(a, { accountId }, thing, { at }),
   );
   return answer.previous;
-}
-
-/** The decisions asked of the viewer that Home lists, oldest asked first. */
-export const DECISIONS_LISTED = 10;
-
-/** An open decision as the Inbox holds it: where it is, and its card (the record's, opaque here). */
-export type DecisionEntry = InboxClient.DecisionsAnswer["decisions"][number];
-
-/**
- * The decisions asked of the viewer, oldest asked first, and how many are open: one call; none for
- * a stranger.
- */
-export async function decisionsAsked(
-  s: Services,
-): Promise<InboxClient.DecisionsAnswer> {
-  const accountId = s.viewerId;
-  if (accountId === null) return { decisions: [], total: 0 };
-  const e = await s.env();
-  return s.withSeal((on) => {
-    s.budget.spend("inbox decisions");
-    return InboxClient.decisions(
-      { InboxDomain: e.InboxDomain, token: on ?? undefined },
-      { accountId },
-      { repoIds: [], cursor: null, limit: DECISIONS_LISTED },
-    );
-  });
-}
-
-/**
- * A decision's card: one the Decisions aspect holds for the viewer (a review, a merge or a run
- * approval), which names its subject and its asker by id (collab-watches-port's
- * decisions-feed). The Inbox may still hold a decision file's (kind "file"): it isn't shown.
- */
-export interface DecisionCard {
-  readonly kind: "review" | "merge" | "run";
-  readonly title: string;
-  /** What's asked, beside the title (a held decision's question); null when it says none. */
-  readonly question: string | null;
-  /** Who asked: an account (by id; its login from the directory) or a name. */
-  readonly askedBy: {
-    readonly accountId: number | null;
-    readonly login: string | null;
-    readonly name: string | null;
-  } | null;
-  /** Where it's decided. */
-  readonly subject: {
-    readonly kind: "pull" | "issue" | "run";
-    readonly number: number;
-  };
-  readonly updatedAt: number | null;
-}
-
-const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const KINDS: ReadonlySet<unknown> = new Set(["review", "merge", "run"]);
-const isKind = (v: unknown): v is DecisionCard["kind"] => KINDS.has(v);
-
-function subjectOf(v: unknown): DecisionCard["subject"] | null {
-  if (typeof v !== "object" || v === null) return null;
-  const kind: unknown = Reflect.get(v, "kind");
-  const number: unknown = Reflect.get(v, "number");
-  if (kind !== "pull" && kind !== "issue" && kind !== "run") return null;
-  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1)
-    return null;
-  return { kind, number };
-}
-
-function askedByOf(v: unknown): DecisionCard["askedBy"] {
-  if (typeof v !== "object" || v === null) return null;
-  const raw: unknown = Reflect.get(v, "accountId");
-  const accountId = typeof raw === "number" ? raw : null;
-  const name = text(Reflect.get(v, "name"));
-  if (accountId === null && (name === null || name === "")) return null;
-  return {
-    accountId,
-    // A held decision names its asker by id; a name given with the id is their login.
-    login: accountId !== null && name !== null && name !== "" ? name : null,
-    name: name === "" ? null : name,
-  };
-}
-
-/** The card an entry carries, read defensively: null when it isn't one Home can show. */
-export function cardOf(entry: DecisionEntry): DecisionCard | null {
-  const c = entry.card;
-  const kind: unknown = c.kind;
-  if (!isKind(kind)) return null;
-  const title = text(c.title);
-  if (title === null || title === "") return null;
-  const subject = subjectOf(c.subject);
-  // A held decision is decided where its subject is: without one, there's nowhere to send you. A
-  // decision file's card (kind "file") isn't one Home shows.
-  if (subject === null) return null;
-  const question = text(c.question);
-  return {
-    kind,
-    title,
-    question: question === "" ? null : question,
-    askedBy: askedByOf(c.askedBy),
-    subject,
-    updatedAt: typeof c.updatedAt === "number" ? c.updatedAt : null,
-  };
 }

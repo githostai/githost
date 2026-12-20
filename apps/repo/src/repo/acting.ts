@@ -3,13 +3,13 @@
 // says why they don't call can() themselves), so their trust in Acting is trust in can(): the type
 // itself can be made here alone, from an answer (actingOf), or for an act githost records that was
 // judged when it was made (recorded).
-import { JOB_ID } from "@githost/directory/read";
+import { JOB_ID, MODS_ID } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Acts from "../acts/acts.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Refs from "../refs/refs.ts";
-import type { Answer as CanAnswer } from "./can.ts";
+import { type Answer as CanAnswer, decidingClaims } from "./can.ts";
 import { judged } from "./judged.ts";
 import type * as Repo from "./repo.ts";
 
@@ -45,6 +45,21 @@ function relationOf(
   return "none";
 }
 
+/** An account as a row's author, with the program a person acted through (githost#112). */
+function actorWithVia(
+  accountId: Repo.AccountId,
+  subject: CanAnswer["subject"],
+): Repo.Actor {
+  return subject.via === null || subject.viaApp === null
+    ? { accountId, ownerId: subject.ownerId }
+    : {
+        accountId,
+        ownerId: subject.ownerId,
+        via: subject.via,
+        viaApp: subject.viaApp,
+      };
+}
+
 /** The Acting for a caller can() answered; refuses no one (can() already did). */
 function actingOf(
   access: Repo.ContextAccess,
@@ -74,22 +89,37 @@ function actingOf(
     });
   return {
     [judged]: true,
-    actor: { accountId: id, ownerId: answer.subject.ownerId },
+    actor: actorWithVia(id, answer.subject),
     act: answer.act,
     role: answer.role,
     relation: relationOf(access, answer),
-    paths: answer.paths,
+    ...(fullCredential(access) ? { full: true as const } : {}),
   };
 }
 
 /**
- * Who a row says did something: the account can() answered, or, for a CI job's token, the author that
- * is no account (JOB_ID). 401 for no one.
+ * Whether the caller presented a credential that could start an agent by hand, as auth judges one
+ * (requireFullCredential): a person or an agent with no token limits, never a connector. A
+ * fine-grained token is never full, however wide its limits.
+ */
+function fullCredential(access: Pick<Repo.ContextAccess, "claims">): boolean {
+  const c = decidingClaims(access.claims);
+  return (
+    (c?.kind === "user" || c?.kind === "agent") &&
+    c.token === null &&
+    c.credential.kind !== "connector"
+  );
+}
+
+/**
+ * Who a row says did something: the account can() answered, or, for a CI job's token or the
+ * repository's mods, the bot that is no account (JOB_ID, MODS_ID). 401 for no one.
  */
 function authorOf(answer: CanAnswer): Repo.Actor {
-  const { accountId, ownerId, kind } = answer.subject;
-  if (accountId !== null) return { accountId, ownerId };
+  const { accountId, kind } = answer.subject;
+  if (accountId !== null) return actorWithVia(accountId, answer.subject);
   if (kind === "job") return { accountId: JOB_ID, ownerId: null };
+  if (kind === "mods") return { accountId: MODS_ID, ownerId: null };
   throw new HttpError({
     status: 401,
     type: "unauthenticated",

@@ -18,17 +18,16 @@ const MAX_PREFIXES = 49;
 const LAST = String.fromCodePoint(0x10ffff);
 
 /**
- * Every ref a client sees, by name: review refs (`refs/reviews/*`) are the server's and stay out, as
+ * Every ref a client that fetches sees, by name: review refs (`refs/reviews/*`) are the server's and stay out, as
  * on today's gateway, and each pull request whose head is here shows as refs/pull/<n>/head (main's,
  * and GitHub's), which a proposal's head (refs/for) is fetched by, except one whose commits were
  * removed for good (let go of, packs/removal-ops.ts): its head is gone, and a client told it is here
  * would think it has it, so wouldn't send it, or would ask for it. `repoId`: this repository's.
  * A fork pull's head is here once it's stored (fork_pull_heads, forks-copy.ts), or kept as its fork
  * was deleted (`head_kept_at`, migrations/pulls 0014): GitHub keeps the ref too. `forks`: before
- * that too, while its head repository lends it (forks.md, fork reads), for upload-pack, whose fetch
- * of one borrows the head's packs (git-fetch.ts). Never for receive-pack or the clones' cover: a
- * push could send a pack thin against a commit this repository lacks, and the cover is of this
- * repository's own packs. With `prefixes`, only refs under one of them (ls-refs' ref-prefix), each a
+ * that too, while its head repository lends it, for upload-pack, whose fetch
+ * of one borrows the head's packs (git-fetch.ts). Never for the clones' cover, which is of this
+ * repository's own packs. A push is told of the refs alone (RefsSql.selectForPush). With `prefixes`, only refs under one of them (ls-refs' ref-prefix), each a
  * range of the names' index, so a narrow fetch reads only the refs it names. ref-prefix only ever
  * narrows what a client must be told, so past MAX_PREFIXES the advertisement is whole. `peel`: an
  * annotated tag's target too.

@@ -196,7 +196,7 @@ impl Walls {
             None => PathBuf::from(p),
         };
         let Some(at) = resolve(cwd, &p) else {
-            return Some("githostd can't tell where this leads");
+            return Some("githost-runner can't tell where this leads");
         };
         let within = |v: &[PathBuf]| v.iter().any(|b| under(&at, b));
         if writes {
@@ -216,10 +216,12 @@ impl Walls {
             return None;
         }
         if within(&self.hidden) {
-            return Some("githostd's own files, and other agents', aren't this session's to read");
+            return Some(
+                "githost-runner's own files, and other agents', aren't this session's to read",
+            );
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
-            return Some("this folder holds githostd's own files: name one inside it");
+            return Some("this folder holds githost-runner's own files: name one inside it");
         }
         None
     }
@@ -317,6 +319,35 @@ pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
         })
 }
 
+/// This program, by a path that goes on leading to it when it's upgraded (`util::run_as`), unless an
+/// agent could point that path elsewhere: what's there guards the agents.
+pub fn this_program(home: &Path, root: &Path) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("githost-runner"));
+    let named = crate::util::run_as(
+        exe.clone(),
+        &std::env::args_os().next().unwrap_or_default(),
+        &std::env::current_dir().unwrap_or_default(),
+        &std::env::var_os("PATH").unwrap_or_default(),
+    );
+    if agents_can_write(&named, home, root) {
+        exe
+    } else {
+        named
+    }
+}
+
+/// Claude Code's shared scratch folders, kept out of every session's shell. On Linux its sandbox
+/// mounts them into each session the same, whatever `denyRead`/`allowRead` and `CLAUDE_CODE_TMPDIR`
+/// say, and its shell doesn't need them: each session has its own temporary folder. On a Mac its
+/// shell keeps its own working files there (2.1.348), so they stay.
+pub fn shared_tmp() -> Vec<String> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let uid = unsafe { libc::getuid() };
+    vec!["/tmp/claude".to_string(), format!("/tmp/claude-{uid}")]
+}
+
 /// In a session's environment: a file named with `@` isn't read into the message.
 pub const NO_MENTIONS: (&str, &str) = ("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1");
 
@@ -338,8 +369,40 @@ pub fn hooks(exe: &str, rules: &str) -> Value {
 /// they rest on passes over it without a word, and there'd be no wall.
 const OLDEST: [u32; 3] = [2, 1, 348];
 
+/// Whether agents can start on a person's computer: `claude` is there, new enough, and its sandbox runs
+/// in `env`. If not, why, and what to do about it. Asked before every start, and as a computer joins.
+pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
+    let version = std::process::Command::new(claude)
+        .arg("--version")
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| {
+            format!(
+                "no agent starts on this computer, as Claude Code isn't here (`{claude}`: {e}): install it \
+                 and sign in, as https://code.claude.com/docs/en/setup says"
+            )
+        })?;
+    new_enough(&String::from_utf8_lossy(&version.stdout))?;
+    sandbox_works(env)
+}
+
+/// Whether Claude Code says nobody is signed in to it, in the environment a session would have (`claude
+/// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
+/// over ssh), so this is told to the person and never stops an agent.
+pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
+    let args = ["auth", "status"].map(str::to_string);
+    let wait = std::time::Duration::from_secs(20);
+    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
+        return false;
+    };
+    let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+    code == 1 && said["loggedIn"] == false
+}
+
 /// Whether this Claude Code (`claude --version`) is one the walls are known to hold in.
-pub fn new_enough(version: &str) -> Result<(), String> {
+fn new_enough(version: &str) -> Result<(), String> {
     let said = version.split_whitespace().next().unwrap_or("");
     let have: Vec<u32> = said.split('.').map_while(|n| n.parse().ok()).collect();
     if have.len() == 3 && have[..] >= OLDEST[..] {
@@ -362,7 +425,7 @@ pub fn new_enough(version: &str) -> Result<(), String> {
 /// (Ubuntu's AppArmor rules on user namespaces, WSL 1, a container without the privileges). So it's
 /// tried, the way Claude Code starts it, in the session's own environment.
 #[cfg(target_os = "linux")]
-pub fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
+fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and \
                       nothing else would keep agents to their own files";
     let run = |program: &str, args: &[&str]| {
@@ -406,14 +469,46 @@ pub fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     let said = String::from_utf8_lossy(&tried.stderr);
     Err(format!(
         "{NO}: bubblewrap is installed but can't start ({}). \
-         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change",
-        said.lines().last().unwrap_or("it gave no reason").trim()
+         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}",
+        said.lines().last().unwrap_or("it gave no reason").trim(),
+        path_of("bwrap", env)
+            .and_then(|at| elsewhere(&at))
+            .unwrap_or_default()
+    ))
+}
+
+/// Where `program` is on `env`'s PATH, its links followed.
+#[cfg(target_os = "linux")]
+fn path_of(program: &str, env: &[(String, String)]) -> Option<PathBuf> {
+    let (_, path) = env.iter().find(|(k, _)| k == "PATH")?;
+    std::env::split_paths(path)
+        .map(|d| d.join(program))
+        .find(|p| p.is_file())?
+        .canonicalize()
+        .ok()
+}
+
+/// What to add for a bubblewrap that isn't the system's. Ubuntu lets one start by its path, and that
+/// page's AppArmor profile names only the system's. Homebrew's path has its version in it, which an
+/// upgrade changes.
+#[cfg(target_os = "linux")]
+fn elsewhere(bwrap: &Path) -> Option<String> {
+    if bwrap == Path::new("/usr/bin/bwrap") {
+        return None;
+    }
+    let at = bwrap.to_str()?;
+    let at = match at.split_once("/Cellar/bubblewrap/") {
+        Some((brew, _)) => format!("{brew}/Cellar/bubblewrap/*/bin/bwrap"),
+        None => at.to_string(),
+    };
+    Some(format!(
+        ". Where its AppArmor profile says /usr/bin/bwrap, write {at}, which is the one here"
     ))
 }
 
 /// On a Mac the sandbox is the system's own, always there.
 #[cfg(not(target_os = "linux"))]
-pub fn sandbox_works(_env: &[(String, String)]) -> Result<(), String> {
+fn sandbox_works(_env: &[(String, String)]) -> Result<(), String> {
     Ok(())
 }
 
@@ -505,6 +600,20 @@ pub fn project(workdir: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn homebrews_bubblewrap_is_named_for_the_profile_whatever_its_version() {
+        assert_eq!(elsewhere(Path::new("/usr/bin/bwrap")), None);
+        let says = elsewhere(Path::new(
+            "/home/linuxbrew/.linuxbrew/Cellar/bubblewrap/0.11.0/bin/bwrap", // paths-ok: Homebrew's own
+        ))
+        .unwrap();
+        assert!(
+            says.contains("/home/linuxbrew/.linuxbrew/Cellar/bubblewrap/*/bin/bwrap,"), // paths-ok
+            "{says}"
+        );
+    }
 
     #[test]
     fn an_agent_can_write_its_folders_and_claude_codes_temporary_one() {

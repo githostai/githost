@@ -4,13 +4,15 @@
 // repository are named from the directory; an agent's push says whom it acts for, from its owner.
 //
 // A comment's or review's opening words come as its payload's excerpt, a merge's method and base
-// as its own fields. Why a ref moved isn't carried (feed-payloads): a push reads as a push, a pull
+// as its own fields. Why a ref moved isn't carried: a push reads as a push, a pull
 // request's own ref as its bookkeeping, and a merge's move of its base as the merge's (eventRows).
 //
 // Bounds, in subrequests: eventsPage 3 (the merged reads' root, the people it names, the
 // repositories), 1 when the page is empty.
 
 import * as ReadsClient from "@githost/repo/reads";
+import { bypassParts } from "@githost/repo/merge-bypass";
+import type * as Issues from "@githost/repo/issues";
 import type { GitEvent, LogEntry } from "../api";
 import { people, type People } from "../repo/collab";
 import { namedOf, repoNames, type RepoNames } from "../reviews/read";
@@ -252,6 +254,7 @@ export function gitEvent(
       const oid = str(p.commitOid);
       const method = str(p.method);
       const baseRef = str(p.baseRef);
+      const bypass = p.bypass as Issues.Bypass | undefined;
       return {
         ...base,
         ...about,
@@ -260,6 +263,11 @@ export function gitEvent(
         merged: true,
         ...(oid === null ? {} : { merge_commit_sha: oid }),
         ...(method === null ? {} : { merge_method: method }),
+        ...(bypass === undefined
+          ? {}
+          : {
+              bypassed: bypassParts(bypass).map((x) => x.replaceAll("`", "")),
+            }),
         ...(baseRef === null
           ? {}
           : { pull_request: { base: { ref: baseRef } } }),

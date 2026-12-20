@@ -1,18 +1,28 @@
 ---
 /**
- * A status's words as written, with the issues, pull requests and people it names linked, as a
- * comment's are (lib/status-refs.ts). One inline run, so it sits in whatever holds it.
+ * A status's words as a comment reads: its Markdown drawn, with the issues, pull requests and people it
+ * names linked (lib/status-html.ts), in the size of whatever holds it. What the links point to goes
+ * beside or under the words: components/statuses/StatusLinks.astro. `run` draws the same words as
+ * one run, for a row in a dense list: a list's items follow one another with a dot between, and code
+ * stays in its line. It's a block either way, so it goes in a div, never a p.
  *
- * @example <p class="said-words"><StatusText text={status.text} home={issue?.repo} /></p>
+ * @example <div class="said-words"><StatusText text={status.text} home={issue?.repo} links={links} /></div>
  */
-import { statusParts } from "../lib/status-refs.ts";
+import { statusHtml } from "../lib/status-html.ts";
+import type { AgentHref, RefsNow } from "../lib/status-refs.ts";
 
 interface Props {
   text: string;
-  /** The repository a `#12` alone is in: the indexed issue's, when the viewer reads it. */
+  /** The repository of the issue it's indexed by, when the viewer reads it. */
   home?: string | null | undefined;
+  /** What the page's references point to (lib/status-links.ts): one with nothing to see stays words. */
+  links?: RefsNow | undefined;
+  /** Where an agent it names leads; its page, unless said. */
+  agentHref?: AgentHref | undefined;
+  /** The repository the page belongs to, `owner/name`: its own references are `#12` alone. */
+  within?: string | undefined;
+  run?: boolean;
 }
-const { text, home = null } = Astro.props;
-const parts = statusParts(text, home);
+const { text, run = false, ...o } = Astro.props;
 ---
-{parts.map((p) => (p.href === undefined ? p.text : <a href={p.href}>{p.text}</a>))}
+<div class:list={["markdown status-md", { "status-run": run }]} set:html={statusHtml(text, o)} />

@@ -36,6 +36,7 @@ export interface ProtectionFacts {
     readonly linearHistory: boolean;
     readonly forcePushes: boolean;
     readonly deletions: boolean;
+    readonly blockCreations: boolean;
     readonly lock: boolean;
     readonly conversationResolution: boolean;
     readonly bypass: readonly number[];
@@ -115,7 +116,7 @@ export function protectionShape(
     required_linear_history: enabled(r.linearHistory),
     allow_force_pushes: enabled(r.forcePushes),
     allow_deletions: enabled(r.deletions),
-    block_creations: enabled(false),
+    block_creations: enabled(r.blockCreations),
     required_conversation_resolution: enabled(r.conversationResolution),
     lock_branch: enabled(r.lock),
     allow_fork_syncing: enabled(false),
@@ -134,5 +135,79 @@ export function protectionShape(
           },
     // Ours: the pattern as stored.
     pattern: p.pattern,
+  };
+}
+
+/** A rule as its event keeps it: its settings, without who may bypass them, which no webhook is told. */
+export type ProtectionEventRule = Omit<
+  ProtectionFacts["rule"],
+  "bypass" | "bypassTeams" | "mergeQueue"
+> & { readonly mergeQueue: boolean };
+
+/** What a `branch_protection_rule` webhook is about. */
+export interface ProtectionEventFacts {
+  readonly id: number;
+  readonly repoId: number;
+  readonly pattern: string;
+  readonly rule: ProtectionEventRule;
+  /** An edit's rule before it. */
+  readonly was: ProtectionEventRule | null;
+  readonly at: number;
+}
+
+/** GitHub's `rule` in a `branch_protection_rule` webhook: the settings as levels, not REST's objects. */
+function ruleFields(r: ProtectionEventRule) {
+  // Who a setting binds: everyone, or all but administrators when the rule lets them past.
+  const level = (on: boolean): "everyone" | "non_admins" | "off" =>
+    on ? (r.enforceAdmins ? "everyone" : "non_admins") : "off";
+  return {
+    pull_request_reviews_enforcement_level: level(r.reviews !== null),
+    required_approving_review_count: r.reviews?.count ?? 0,
+    dismiss_stale_reviews_on_push: r.reviews?.dismissStale ?? false,
+    require_code_owner_review: r.reviews?.codeOwners ?? false,
+    require_last_push_approval: r.reviews?.lastPush ?? false,
+    authorized_dismissal_actors_only: false,
+    ignore_approvals_from_contributors: false,
+    required_status_checks: r.checks?.contexts ?? [],
+    required_status_checks_enforcement_level: level(r.checks !== null),
+    strict_required_status_checks_policy: r.checks?.strict ?? false,
+    signature_requirement_enforcement_level: level(false),
+    linear_history_requirement_enforcement_level: level(r.linearHistory),
+    admin_enforced: r.enforceAdmins,
+    // These two say who is let, not who is bound.
+    allow_force_pushes_enforcement_level: r.forcePushes ? "everyone" : "off",
+    allow_deletions_enforcement_level: r.deletions ? "everyone" : "off",
+    merge_queue_enforcement_level: level(r.mergeQueue),
+    required_deployments_enforcement_level: level(false),
+    required_conversation_resolution_level: level(r.conversationResolution),
+    lock_branch_enforcement_level: level(r.lock),
+    create_protected: r.blockCreations,
+    authorized_actors_only: false,
+    authorized_actor_names: [],
+  };
+}
+
+/** `branch_protection_rule`: `{action, changes?, rule}`, an edit's `changes` each field's old value. */
+export function protectionPayload(action: string, p: ProtectionEventFacts) {
+  const now = ruleFields(p.rule);
+  const was = p.was === null ? null : ruleFields(p.was);
+  const changes =
+    was === null
+      ? {}
+      : Object.fromEntries(
+          (Object.keys(now) as (keyof typeof now)[])
+            .filter((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))
+            .map((k) => [k, { from: was[k] }]),
+        );
+  return {
+    action,
+    ...(action === "edited" ? { changes } : {}),
+    rule: {
+      id: p.id,
+      repository_id: p.repoId,
+      name: branchOf(p.pattern),
+      updated_at: new Date(p.at).toISOString(),
+      ...now,
+    },
   };
 }

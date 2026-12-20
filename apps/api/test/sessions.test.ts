@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { agentAccount } from "./agent-fakes.ts";
 import { fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
-import { SESSION, sessionAccount } from "./session-fakes.ts";
+import { causeOut } from "../src/rest/sessions-ops.ts";
+import { NO_SUCH_RUNNER, SESSION, sessionAccount } from "./session-fakes.ts";
 
 const AGENT = "/api/v3/users/mona/scout/sessions";
 const world = () => fakeWorld({ account: sessionAccount });
@@ -59,6 +60,9 @@ describe("REST v3 agent sessions", () => {
       agent: "mona/scout",
       started_by: "mona",
       reported_usage: { activity: "idle" },
+      event: null,
+      triggering_actor: null,
+      rule: null,
     });
     expect(toAccount(w)).toEqual([["GET", "/session/" + SESSION]]);
     const other = SESSION.slice(0, -1) + (SESSION.endsWith("0") ? "1" : "0");
@@ -122,6 +126,45 @@ describe("REST v3 agent sessions", () => {
     expect(again.body).toMatchObject({ state: "starting", pending: [] });
   });
 
+  it("starts on githost's own container or a computer by name, and passes on auth's refusal of one it doesn't know", async () => {
+    const w = world();
+    const r = await call(w, "POST", AGENT, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { runner: "githost" },
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    expect(w.sent.find((s) => s.path === "/session")?.body).toMatchObject({
+      runner: "githost",
+    });
+    const named = await call(w, "POST", AGENT, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { runner: "Studio laptop" },
+    });
+    expect(named.status, JSON.stringify(named.body)).toBe(202);
+    expect(
+      w.sent.filter((s) => s.path === "/session").at(-1)?.body,
+    ).toMatchObject({ runner: "Studio laptop" });
+    // Only auth knows the owner's computers: its answer is the caller's, words and all.
+    const unknown = await call(w, "POST", AGENT, {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { runner: NO_SUCH_RUNNER },
+    });
+    expect(unknown.status).toBe(422);
+    expect(JSON.stringify(unknown.body)).toContain(
+      "There's no runner of this agent's owner by that id or name",
+    );
+    // What can't be a name is refused before any call.
+    const asked = toAccount(w).length;
+    for (const runner of [" ", "a\nb", "x".repeat(101)]) {
+      const bad = await call(w, "POST", AGENT, {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { runner },
+      });
+      expect(bad.status, JSON.stringify(runner)).toBe(422);
+    }
+    expect(toAccount(w)).toHaveLength(asked);
+  });
+
   it("passes a size and an image on to the start", async () => {
     const w = world();
     const r = await call(w, "POST", AGENT, {
@@ -133,6 +176,21 @@ describe("REST v3 agent sessions", () => {
       size: "standard-4",
       image: "web",
     });
+  });
+
+  it("passes a model and an effort on to a start and a renew, null with them, and refuses what isn't a name", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const bad = await call(w, "POST", AGENT, { auth, body: { effort: 3 } });
+    expect(bad.status).toBe(422);
+    const body = { model: null, effort: "high" };
+    for (const path of [AGENT, `${AGENT}/${SESSION}/renew`]) {
+      const r = await call(w, "POST", path, { auth, body });
+      expect(r.status, JSON.stringify(r.body)).toBe(202);
+    }
+    expect(
+      w.sent.filter((s) => s.path === "/session" && s.method === "POST"),
+    ).toMatchObject([{ body }, { body }]);
   });
 
   it("passes remote_control on to the start, and refuses one that isn't true or false", async () => {
@@ -413,5 +471,28 @@ describe("REST v3 agent sessions", () => {
       auth: "Bearer " + w.accounts.person.token,
     });
     expect(r.status).toBe(404);
+  });
+});
+
+describe("what started a session, in a workflow run's names", () => {
+  const by = { accountId: 101, login: "mona" };
+  const repo = { repoId: 978, name: "mona/site" };
+  it("an assignment is GitHub's issues (or pull_request) event, by the assigner, with no rule", () => {
+    expect(causeOut({ kind: "assignment", repo, issue: 7, by })).toEqual({
+      event: "issues",
+      triggering_actor: "mona",
+      rule: null,
+    });
+    expect(
+      causeOut({ kind: "assignment", repo, issue: 7, pull: true, by }).event,
+    ).toBe("pull_request");
+  });
+
+  it("a start by hand has all three null", () => {
+    expect(causeOut(null)).toEqual({
+      event: null,
+      triggering_actor: null,
+      rule: null,
+    });
   });
 });

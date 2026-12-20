@@ -21,7 +21,7 @@ type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 /// A pack with more commits is no cut: the proof would cost the push too much.
 pub(crate) const MAX_COMMITS: usize = 10_000;
 /// ... or with more of its trees to walk to prove what it takes from outside (about 0.5 ms a tree
-/// with its parents' trees, so at most a few seconds of a push; notebooks/fetch.md).
+/// with its parents' trees, so at most a few seconds of a push).
 pub(crate) const MAX_TREES: usize = 10_000;
 /// ... or one that builds on more commits than this (each is a `have` a fetch must send).
 pub(crate) const MAX_BOTTOM: usize = 32;

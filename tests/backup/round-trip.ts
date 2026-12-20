@@ -6,25 +6,39 @@
 import { STRAY, STRAY_ROWS } from "./stray.ts";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { cpSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import {
   backupAll,
   client,
+  type Client,
   exportAccounts,
   exportRepo,
   localPath,
   regrant,
-  parseOnly,
-  publishRestored,
   repoPages,
-  restoreAll,
   restoreRepo,
   verifyExport,
 } from "../../scripts/backup.ts";
 import type { Manifest, SeedPrincipal } from "./seed.ts";
+import {
+  backupStatuses,
+  statusesDir,
+  statusOwners,
+} from "../../scripts/backup-statuses.ts";
+import { makeProject, projectFacts } from "./project.ts";
 import { compare, snapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
+import { restoreLocally, restoreSession } from "./restore-local.ts";
 
 /** An account as GET /api/v3/users/:login answers (the fields read here). */
 interface Tree {
@@ -34,6 +48,8 @@ interface Tree {
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
+  /** An owner's agents holding all of its repositories: {login, role, giverRoot}. */
+  agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
   identities?: unknown[] | undefined;
@@ -43,8 +59,8 @@ interface AccountLine {
 }
 
 /**
- * What legitimately differs in a restored copy, beside its name: its own repository id, its
- * webhooks (switched off by a restore; their secrets stay behind), and when it was last written.
+ * What legitimately differs in a restored copy, beside its name: its own repository id,
+ * and its webhooks (switched off by a restore; their secrets stay behind).
  * Not here on purpose: CI runs in flight. A restore starts no run (the export leaves out
  * ci_dispatches), so one that was queued or in progress comes back completed and `cancelled`,
  * saying so (CiStore.restored; apps/gateway/test/ci-restored.test.ts), and its waiting_for_runner
@@ -60,7 +76,6 @@ const DIFFERS = [
   /^repos\.upa\.(hooks|hook)\b/,
   // A saved key comes back still sealed, and says so (program#364): restoredKeys checks it.
   /^repos\.upa\.keys\.[^.]+\.restored$/,
-  /\.(pushed_at|updated_at)$/,
 ];
 
 /** `manifest` with upa pointing at `name`, and only upa. */
@@ -68,15 +83,16 @@ function aimed(
   manifest: Manifest,
   name: string,
   principals: Record<string, SeedPrincipal> = manifest.principals,
+  owner = "acceptance",
 ): Manifest {
   const repos = {
     upa: {
       ...manifest.repos.upa,
       name,
-      full: `acceptance/${name}`,
-      api: name,
-      v3: `/api/v3/repos/acceptance/${name}`,
-      git: `acceptance/${name}`,
+      full: `${owner}/${name}`,
+      api: owner === "acceptance" ? name : `${owner}/${name}`,
+      v3: `/api/v3/repos/${owner}/${name}`,
+      git: `${owner}/${name}`,
     },
   };
   return { ...manifest, principals, repos };
@@ -159,36 +175,14 @@ function differences(
 async function wikiCopied(
   base: string,
   admin: ReturnType<typeof client>,
+  restorer: Client,
   hal: string,
   work: string,
 ): Promise<string[]> {
   const text = "A page kept in a backup.\n";
   const halC = client(base, hal);
   await halC.json("POST", "/api/v3/user/repos", { body: { name: "kept" } });
-  const r = await fetch(base + "/mcp", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${hal}`,
-      accept: "application/json, text/event-stream",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: "save_wiki_page",
-        arguments: {
-          repo: "hal/kept",
-          page: "Home",
-          content: text,
-          base: null,
-        },
-      },
-    }),
-  });
-  const said = await r.text();
-  if (!r.ok) return [`the wiki's first page: ${String(r.status)} ${said}`];
+  await saveHome(base, hal, "kept", text);
   const dir = join(work, "export-wiki");
   const contents = await exportRepo(admin, "hal/kept.wiki", dir);
   const problems = (await verifyExport(dir)).map(
@@ -202,7 +196,7 @@ async function wikiCopied(
   };
   if (grants.collaborators.length + grants.teams.length > 0)
     problems.push(`the wiki's export has grants: ${JSON.stringify(grants)}`);
-  await restoreRepo(admin, dir, "hal/kept-copy");
+  await restoreRepo(restorer, dir, "hal/kept-copy");
   const page = await halC.json<{ content: string }>(
     "GET",
     "/api/v3/repos/hal/kept-copy/contents/Home.md",
@@ -213,6 +207,178 @@ async function wikiCopied(
   return problems;
 }
 
+/** hal's repository for the cases a real backup has and the rest of the round trip doesn't. */
+const CASES = "restore-cases";
+/** Over scripts/backup.ts's 64 MiB a single PUT takes: the restore sends it in parts. */
+const BIG = (64 << 20) + 1;
+
+/**
+ * What a real backup has that the restore must bring back through its own routes, on hal's
+ * (the acceptance interface's are left out of a restore, so its revoked agent and saved key never
+ * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
+ * saved key on a repository of hal's; a release asset too big for one request; and what an agent said
+ * there, naming a repository that's public and one that's private.
+ */
+async function seedRestoreCases(
+  admin: ReturnType<typeof client>,
+  hal: ReturnType<typeof client>,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const agent = await hal.json<{ login?: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    { body: { name: "bot-revoked" } },
+  );
+  const login = agent.login ?? "hal/bot-revoked";
+  const revoked = await admin.req(
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(login)}/revoke`,
+    { ok: [200] },
+  );
+  await revoked.arrayBuffer();
+  await admin.json("PATCH", "/api/v3/admin/users/hal/rate_limit", {
+    body: { rate_limit: { core: 4321, writes_per_minute: 77 } },
+  });
+  await admin.json("PUT", "/api/v3/admin/accounts/hal/plan", {
+    body: { plan: "team", reason: "the round trip's" },
+  });
+  await hal.json("POST", "/api/v3/user/repos", {
+    body: { name: CASES, private: true },
+  });
+  await hal.json("PUT", `/api/v3/repos/hal/${CASES}/contents/README.md`, {
+    body: {
+      message: "A first commit, for a release",
+      content: Buffer.from("restore cases\n").toString("base64"),
+    },
+  });
+  const key = await hal.req(
+    "PUT",
+    `/api/repos/hal/${CASES}/keys/ROUND_TRIP_KEY`,
+    {
+      body: {
+        value: "made-up-round-trip-" + "k".repeat(24),
+        about: "The round trip's key",
+        where: {
+          hosts: ["api.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ name: "me", method: "GET", path: "/v1/me" }],
+        },
+      },
+      ok: [201],
+    },
+  );
+  await key.arrayBuffer();
+  const rel = await hal.json<{ id: number }>(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/releases`,
+    { body: { tag_name: "v1", name: "One" } },
+  );
+  const asset = await hal.req(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/releases/${String(rel.id)}/assets?name=big.bin`,
+    {
+      raw: Buffer.alloc(BIG, 7),
+      headers: { "content-type": "application/octet-stream" },
+      ok: [201],
+    },
+  );
+  await asset.arrayBuffer();
+  const issue = await hal.json<{ number: number }>(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/issues`,
+    { body: { title: "What an agent said" } },
+  );
+  const says = await hal.json<{ login: string; token: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    {
+      body: {
+        name: "bot-says",
+        grant: {
+          permissions: { issues: "write", metadata: "read" },
+          repositories: [`hal/${CASES}`],
+        },
+      },
+    },
+  );
+  // Its owner's repositories are its own only where it's given a role (reach-ops.ts made): its token's
+  // grant limits what it does there, and gives it nothing.
+  const added = await hal.req(
+    "PUT",
+    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(says.login)}`,
+    { body: { permission: "push" }, ok: [201, 204] },
+  );
+  await added.arrayBuffer();
+  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
+  const t0 = Date.now();
+  for (;;) {
+    const its = await callTool(admin.base, says.token, "repos", {});
+    if (its.includes(`hal/${CASES}`)) break;
+    if (Date.now() - t0 > 15_000)
+      throw new Error(`bot-says can't read its repository after 15 s: ${its}`);
+    await new Promise((d) => setTimeout(d, 250));
+  }
+  for (const beside of Object.values(SAYS)) {
+    const said = await callTool(admin.base, says.token, "status", {
+      text: `On hal/${CASES}#${String(issue.number)}, beside ${beside}`,
+    });
+    // Kept on the repository: unless its words name the private one, it's shown there too.
+    if (beside !== SAYS.private && !said.includes("People with access to"))
+      problems.push(`the status beside ${beside} was answered ${said}`);
+  }
+  problems.push(...(await saysShown(hal, "before the backup", true)));
+  return problems;
+}
+
+/** What bot-says's statuses on restore-cases name besides it: a repository of each kind, and none at all. */
+const SAYS = {
+  public: "hal/wiki-public",
+  private: "hal/wiki-private",
+  none: "a fix/branch",
+} as const;
+
+/**
+ * Which of bot-says's statuses hal, who owns all three, is shown on restore-cases: one naming another
+ * repository only while that one is public (said-names-ops.ts), so never the one naming the private one.
+ */
+async function saysShown(
+  hal: ReturnType<typeof client>,
+  when: string,
+  published: boolean,
+): Promise<string[]> {
+  const statuses = await hal.json<{ text: string }[]>(
+    "GET",
+    `/api/v3/repos/hal/${CASES}/agent-statuses`,
+  );
+  const want = { public: published, private: false, none: true };
+  return (["public", "private", "none"] as const).flatMap((kind) => {
+    const shown = statuses.some((s) => s.text.endsWith(`beside ${SAYS[kind]}`));
+    return shown === want[kind]
+      ? []
+      : [
+          `${when}: the status naming ${SAYS[kind]} is ${shown ? "" : "not "}shown on hal/${CASES}`,
+        ];
+  });
+}
+
+/** The release asset over 64 MiB, back whole on the other instance, as its owner reads it. */
+async function bigAssetBack(o: ReturnType<typeof client>): Promise<string[]> {
+  const res = await o.req("GET", `/api/v3/repos/hal/${CASES}/releases`, {
+    ok: [200, 404],
+  });
+  if (res.status !== 200) {
+    await res.arrayBuffer();
+    return [`restore: ${CASES} isn't there to read its release from`];
+  }
+  const rels = (await res.json()) as {
+    assets: { name: string; size: number }[];
+  }[];
+  const big = rels.flatMap((r) => r.assets).find((a) => a.name === "big.bin");
+  return big?.size === BIG
+    ? []
+    : [`restore: ${CASES}'s big.bin came back as ${JSON.stringify(big)}`];
+}
+
 /** hal's repositories with a wiki each (program#395), and what's set on each once its page is in. */
 const WIKIS: Readonly<Record<string, Record<string, unknown>>> = {
   "wiki-public": { private: false },
@@ -221,8 +387,87 @@ const WIKIS: Readonly<Record<string, Record<string, unknown>>> = {
   "wiki-archived": { archived: true },
 };
 const pageOf = (repo: string): string => `The page of ${repo}\n`;
-const wikiPage = (repo: string): string =>
-  `/api/v3/repos/hal/${repo}.wiki/contents/Home.md`;
+
+/** A wiki's address for git, the way to read and write one as files: REST answers for no wiki, as GitHub's. */
+const wikiGit = (base: string, repo: string): string =>
+  `${base}/hal/${repo}.wiki.git`;
+
+/** The header `token` signs git in with; none signed out. */
+const gitAuth = (token: string | undefined): Record<string, string> =>
+  token === undefined
+    ? {}
+    : {
+        authorization:
+          "Basic " + Buffer.from(`x-access-token:${token}`).toString("base64"),
+      };
+
+/** What git is answered when it first asks to read a wiki, or to write it. */
+async function gitStatus(
+  base: string,
+  repo: string,
+  service: "git-upload-pack" | "git-receive-pack",
+  token?: string,
+): Promise<number> {
+  const r = await fetch(`${wikiGit(base, repo)}/info/refs?service=${service}`, {
+    headers: gitAuth(token),
+  });
+  await r.arrayBuffer();
+  return r.status;
+}
+
+/** What one of an agent's tools answers. */
+async function callTool(
+  base: string,
+  token: string,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const r = await fetch(base + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const said = await r.text();
+  if (!r.ok || said.includes('"isError":true'))
+    throw new Error(`${name}: ${String(r.status)} ${said}`);
+  return said;
+}
+
+/** Home saved as the first page of `hal/<repo>`'s wiki, as an agent's tools save one. */
+async function saveHome(
+  base: string,
+  token: string,
+  repo: string,
+  content: string,
+): Promise<void> {
+  const said = await callTool(base, token, "save_wiki_page", {
+    repo: `hal/${repo}`,
+    page: "Home",
+    content,
+    base: null,
+  });
+  if (!said.includes('"saved":true'))
+    throw new Error(`the first page of ${repo}'s wiki: ${said}`);
+}
+
+/** Every status the backup in `dir` holds, by owner, without the ids each instance gives its repositories. */
+function statusesIn(dir: string): string {
+  return statusOwners(dir)
+    .map((owner) => {
+      const file = join(statusesDir(dir), "tables", `${owner}.jsonl`);
+      return `${owner}\n${readFileSync(file, "utf8").replaceAll(/"repoId":\d+,/g, "")}`;
+    })
+    .join("\n");
+}
 
 /** hal's repository deleted with its wiki before the backup, and brought back after it (deletedWiki). */
 const DELETED = "wiki-deleted";
@@ -232,6 +477,7 @@ async function makeWikis(
   base: string,
   admin: ReturnType<typeof client>,
   hal: ReturnType<typeof client>,
+  halToken: string,
 ): Promise<void> {
   for (const [name, then] of Object.entries({ ...WIKIS, [DELETED]: {} })) {
     await hal.json("POST", "/api/v3/user/repos", {
@@ -240,12 +486,7 @@ async function makeWikis(
     await admin.json("POST", "/api/admin/repos", {
       body: { owner: "hal", name: `${name}.wiki`, wiki: true },
     });
-    await hal.json("PUT", wikiPage(name), {
-      body: {
-        message: "The first page",
-        content: Buffer.from(pageOf(name)).toString("base64"),
-      },
-    });
+    await saveHome(base, halToken, name, pageOf(name));
     if (Object.keys(then).length > 0)
       await hal.json("PATCH", `/api/v3/repos/hal/${name}`, { body: then });
   }
@@ -288,6 +529,7 @@ async function untilListed(
  */
 async function deletedWiki(
   admin: ReturnType<typeof client>,
+  restorer: Client,
   hal: ReturnType<typeof client>,
   first: Awaited<ReturnType<typeof backupAll>>,
   work: string,
@@ -320,7 +562,7 @@ async function deletedWiki(
   }
   if (!next.done.includes(`hal/${DELETED}.wiki`)) return problems;
   await restoreRepo(
-    admin,
+    restorer,
     join(dir, "hal", `${DELETED}.wiki`),
     "hal/wiki-brought-back",
   );
@@ -367,23 +609,37 @@ function addNamedBefore(dir: string): void {
   writeFileSync(index, JSON.stringify(b));
 }
 
-/** A wiki's page as `token` reads it (signed out without one): the status, and its text. */
+/** A wiki's page as `token` reads it with git (signed out without one): the status, and its text. */
 async function readPage(
   base: string,
   repo: string,
   token?: string,
 ): Promise<{ status: number; text: string | undefined }> {
-  const r = await fetch(base + wikiPage(repo), {
-    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
-  });
-  const v = (await r.json()) as { content?: string };
-  return {
-    status: r.status,
-    text:
-      v.content === undefined
-        ? undefined
-        : Buffer.from(v.content, "base64").toString("utf8"),
-  };
+  const status = await gitStatus(base, repo, "git-upload-pack", token);
+  if (status !== 200) return { status, text: undefined };
+  const dir = mkdtempSync(join(tmpdir(), "wiki-"));
+  const git = (...args: string[]): string =>
+    execFileSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+  try {
+    const { authorization } = gitAuth(token);
+    git(
+      ...(authorization === undefined
+        ? []
+        : ["-c", `http.extraHeader=Authorization: ${authorization}`]),
+      "clone",
+      "--quiet",
+      "--bare",
+      wikiGit(base, repo),
+      "wiki",
+    );
+    return { status, text: git("-C", "wiki", "show", "HEAD:Home.md") };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** readPage, asked again for up to 15 s until it answers `status`: what a wiki follows reaches it within seconds (wiki/sync). */
@@ -436,11 +692,11 @@ async function wikisBack(
     await expectPage("to someone else", repo, stranger, false);
     await expectPage("signed out", repo, undefined, false);
   }
-  const put = await halC.req("PUT", wikiPage("wiki-archived"), {
-    body: { message: "no", content: "", sha: "0".repeat(40) },
-    ok: [403],
-  });
-  await put.arrayBuffer();
+  const push = await gitStatus(base, "wiki-archived", "git-receive-pack", hal);
+  if (push !== 403)
+    problems.push(
+      `wiki-archived's wiki answers a push ${String(push)}, not 403`,
+    );
   // Each follows the repository it's named for, and no other.
   await halC.json("PATCH", "/api/v3/repos/hal/wiki-off", {
     body: { has_wiki: true },
@@ -459,22 +715,102 @@ async function wikisBack(
   return problems;
 }
 
+/**
+ * What an owner's lists and search across repositories hold of `repo`, which a repository tells its
+ * owner's Tenant as it changes: each question's issues and pulls, by number. A restore brings rows
+ * that never changed there, so it has to tell them itself (replication-ops.ts retell).
+ */
+async function ownersLists(
+  c: ReturnType<typeof client>,
+  repo: string,
+  bot: string,
+): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const q of [
+    "is:issue",
+    "is:pr",
+    "is:closed",
+    "label:bug",
+    "crashes",
+    `assignee:${bot}`,
+    `mentions:${bot}`,
+    `commenter:${bot}`,
+    "commenter:hal",
+  ]) {
+    const { items } = await c.json<{
+      items: {
+        number: number;
+        title: string;
+        state: string;
+        comments: number;
+        labels: { name: string }[];
+        user: { login: string } | null;
+      }[];
+    }>(
+      "GET",
+      `/api/v3/search/issues?q=${encodeURIComponent(`repo:${repo} ${q}`)}`,
+    );
+    out[q] = items
+      .map((i) => ({
+        number: i.number,
+        title: i.title,
+        state: i.state,
+        comments: i.comments,
+        labels: i.labels.map((l) => l.name).sort(),
+        by: i.user?.login,
+      }))
+      .sort((a, b) => a.number - b.number);
+  }
+  return out;
+}
+
+/** `there`'s lists as `was` had them, within 30 s: a restore says it's done before the last are told. */
+async function listsBack(
+  there: ReturnType<typeof client>,
+  repo: string,
+  bot: string,
+  was: Record<string, unknown>,
+): Promise<string[]> {
+  const t0 = Date.now();
+  let is = await ownersLists(there, repo, bot);
+  while (JSON.stringify(is) !== JSON.stringify(was)) {
+    if (Date.now() - t0 > 30_000)
+      return Object.keys(was)
+        .filter((q) => JSON.stringify(was[q]) !== JSON.stringify(is[q]))
+        .map(
+          (q) =>
+            `${repo} in its owner's search, ${q}:\n    was   ${JSON.stringify(was[q])}\n    is    ${JSON.stringify(is[q])}`,
+        );
+    await new Promise((d) => setTimeout(d, 500));
+    is = await ownersLists(there, repo, bot);
+  }
+  process.stderr.write(
+    `[restore] ${repo}: its owner's lists whole ${((Date.now() - t0) / 1000).toFixed(1)}s after the first look\n`,
+  );
+  return [];
+}
+
 export async function exportRestoreCheck({
   base,
   admin,
   manifest,
   work,
+  engineKeys,
   serveEmpty,
 }: {
   base: string;
   admin: string;
   manifest: Manifest;
   work: string;
+  /** This instance's engine SERVICE_KEYS: a restore here goes through the restore's own door. */
+  engineKeys: string;
   /** A second, empty instance, claimed: its administrator's token is `admin` there, and their session. */
   serveEmpty: () => Promise<{
     base: string;
     admin: string;
     adminSession: string;
+    /** Its engine's SERVICE_KEYS, which sign the restore's claim as RestoreEgress does. */
+    engineKeys: string;
     /** Its ACCEPTANCE_TOKEN, for /acceptance/*. */
     acceptance: string;
     stop: () => Promise<void>;
@@ -482,6 +818,9 @@ export async function exportRestoreCheck({
 }): Promise<string[]> {
   const problems: string[] = [];
   const c = client(base, admin);
+  // Restores into names of the test's own go through the restore's door, as the Container's do: an
+  // administrator's own token is refused there. The whole-instance restore below is another instance's.
+  const restorer = (await restoreSession({ base, admin, engineKeys })).client;
   const one = aimed(manifest, "upa");
   const want = (
     await snapshot({
@@ -509,16 +848,37 @@ export async function exportRestoreCheck({
     problems.push(
       `${String(packs.length)} packs came, damaged: ${(contents.damaged ?? []).join(", ")}`,
     );
-  const repeat = join(work, "export-upa-again");
-  const second = await exportRepo(c, "acceptance/upa", repeat, dir);
-  const links = second.objects.filter(
-    (o) =>
-      o.path.startsWith("packs/") &&
-      statSync(join(repeat, localPath(o.path))).nlink > 1,
+  // The repository's own upkeep (a repack, a cover, a check's swap) may replace its packs between
+  // two exports, and a pack that's new can't be linked. So export again until two exports in a row
+  // hold the same packs, and judge the links on that pair.
+  const packKeys = (export_: { objects: { path: string }[] }): string =>
+    export_.objects
+      .map((o) => o.path)
+      .filter((p) => p.startsWith("packs/"))
+      .sort()
+      .join("\n");
+  let held = dir;
+  let heldKeys = packKeys(contents);
+  let repeat = join(work, "export-upa-again-0");
+  let second = await exportRepo(c, "acceptance/upa", repeat, held);
+  for (let i = 1; packKeys(second) !== heldKeys && i < 4; i++) {
+    process.stderr.write(
+      `[export] upa: its packs changed between exports; again\n`,
+    );
+    held = repeat;
+    heldKeys = packKeys(second);
+    repeat = join(work, `export-upa-again-${String(i)}`);
+    second = await exportRepo(c, "acceptance/upa", repeat, held);
+  }
+  const repeated = second.objects.filter((o) => o.path.startsWith("packs/"));
+  const links = repeated.filter(
+    (o) => statSync(join(repeat, localPath(o.path))).nlink > 1,
   ).length;
-  if (links !== packs.length)
+  if (packKeys(second) !== heldKeys)
+    problems.push("upa's packs kept changing across four exports");
+  else if (links !== repeated.length)
     problems.push(
-      `a repeat export linked ${String(links)} of ${String(packs.length)} packs`,
+      `a repeat export linked ${String(links)} of ${String(repeated.length)} packs`,
     );
   for (const b of await verifyExport(repeat))
     problems.push(`the repeat export isn't whole: ${b}`);
@@ -526,9 +886,9 @@ export async function exportRestoreCheck({
   if (bad.length > 0) return [`the export isn't whole: ${bad.join("; ")}`];
 
   // The same instance, a new name.
-  // As restore-all does: an administrator's restore makes the repository with no role for them, and
+  // As restoreAll does: an administrator's restore makes the repository with no role for them, and
   // grants its export's collaborators and teams again through the admin route (scripts/backup.ts).
-  await restoreRepo(c, dir, "upa-copy");
+  await restoreRepo(restorer, dir, "upa-copy");
   for (const f of await regrant(c, dir, "acceptance/upa-copy"))
     problems.push(`regranting upa-copy: ${JSON.stringify(f)}`);
   const same = await snapshot({
@@ -548,11 +908,17 @@ export async function exportRestoreCheck({
     ),
   );
 
+  // The copy the whole-instance restore is judged on: an ordinary organization's, since the
+  // acceptance interface's own repositories are its fixtures, which a restore leaves out.
+  await restoreRepo(restorer, dir, "uporg/upa-whole");
+  for (const f of await regrant(c, dir, "uporg/upa-whole"))
+    problems.push(`regranting upa-whole: ${JSON.stringify(f)}`);
+
   // Sign-in as a backup carries it: a person with a linked identity (no secret), the instance's
   // name and join policy, and invites, one used up by that person's identity.
-  // A person, made as the seed makes them (an administrator's POST /api/principals), with no token.
-  await c.json("POST", "/api/principals", {
-    body: { name: "upid", kind: "user", admin: false, token: false },
+  // A person, made as the seed makes them (an administrator's PUT /api/admin/accounts/:name), with no token.
+  await c.json("PUT", "/api/admin/accounts/upid", {
+    body: { admin: false, token: false },
   });
   await c.json("PUT", "/api/admin/instance", {
     body: { name: "Upgrade test" },
@@ -586,7 +952,7 @@ export async function exportRestoreCheck({
   });
 
   // V2's agent tree, which a restore must rebuild no wider (accounts format 2): hal's own agent
-  // tr-lead, its agent tr-kid with a grant on upa alone, and uporg's agent tr-org that hal made.
+  // tr-lead, its agent tr-kid with a grant on upa-whole alone, and uporg's agent tr-org that hal made.
   // bot-b (hal's, from the baseline) got hal as creator from its alarm; wait for that, so the
   // backup says so.
   const hal = manifest.principals.hal;
@@ -607,7 +973,7 @@ export async function exportRestoreCheck({
   // upa only once it has a role there; the backup's grants carry it, and regrant gives it back.
   await c.json(
     "PUT",
-    `/api/admin/repos/${encodeURIComponent("acceptance/upa")}/grants/${encodeURIComponent(trLead)}`,
+    `/api/admin/repos/${encodeURIComponent("uporg/upa-whole")}/grants/${encodeURIComponent(trLead)}`,
     { body: { role: "read" } },
   );
   const leadC = client(base, lead.token);
@@ -617,7 +983,7 @@ export async function exportRestoreCheck({
         name: "tr-kid",
         grant: {
           permissions: { contents: "read", metadata: "read" },
-          repositories: ["acceptance/upa"],
+          repositories: ["uporg/upa-whole"],
         },
       },
     }),
@@ -633,7 +999,7 @@ export async function exportRestoreCheck({
       version,
       grant: {
         permissions: { contents: "read", metadata: "read" },
-        repositories: ["acceptance/upa"],
+        repositories: ["uporg/upa-whole"],
       },
     },
   });
@@ -644,6 +1010,21 @@ export async function exportRestoreCheck({
     "uporg",
     "tr-org",
   );
+  // hal chooses tr-org's too: an organization's agent, whose chooser is in its chain and not its
+  // owner, so the restore asks its tree whether hal still has standing (proof.githost.ai, Dec 19:
+  // the admin grant route asked with a seal GET /tree refuses, and every restore with one stopped).
+  const orgGrant = `/api/v3/agents/${trOrg}/grant`;
+  const orgVersion = (await halC.json<{ version: number }>("GET", orgGrant))
+    .version;
+  await halC.json("PUT", orgGrant, {
+    body: {
+      version: orgVersion,
+      grant: {
+        permissions: { contents: "read", metadata: "read" },
+        repositories: ["uporg/upa-whole"],
+      },
+    },
+  });
   for (
     const t0 = Date.now();
     (
@@ -662,14 +1043,65 @@ export async function exportRestoreCheck({
     await new Promise((d) => setTimeout(d, 200));
   }
 
-  await makeWikis(base, c, halC);
+  // tr-lead holds all of hal's repositories, given by its own tree (itself, the first agent of it): the
+  // backup carries the row on hal's line with its giver, and the restore gives both back (the accounts
+  // compare below holds it whole).
+  await c.json(
+    "PUT",
+    `/api/admin/accounts/hal/agents/${encodeURIComponent(trLead)}/all`,
+    { body: { role: "read", giverRoot: trLead } },
+  );
 
-  // The instance backup: every repository, one bounded request at a time, each export whole.
+  await makeWikis(base, c, halC, hal.token);
+
+  // A Project of uporg's, private, with issues of three repositories and a draft (project.ts). One is
+  // hal/wiki-public's, which is published after the restore: that's refused once anyone has acted in a
+  // repository, so bringing its item back must record nothing there (restore-sql.ts publishable).
+  const crash = manifest.issues?.upa?.crash;
+  const port = manifest.issues?.svc?.port;
+  if (crash === undefined || port === undefined)
+    throw new Error("the manifest lacks the issues a Project is made of");
+  const shown = await halC.json<{ number: number }>(
+    "POST",
+    "/api/v3/repos/hal/wiki-public/issues",
+    { body: { title: "On a board", body: "In a public repository." } },
+  );
+  const project = await makeProject(halC, [
+    // The whole copy's, since the acceptance interface's own repositories don't come back.
+    { owner: "uporg", repo: "upa-whole", number: crash },
+    { owner: "uporg", repo: "svc", number: port },
+    { owner: "hal", repo: "wiki-public", number: shown.number },
+  ]);
+  const projectWas = await projectFacts(halC, project);
+
+  // What agents said: about nothing here, about an issue, and one whose words its agent took back.
+  await callTool(base, lead.token, "status", { text: "Reading the runbook" });
+  await callTool(base, lead.token, "status", {
+    text: `Finding the crash in acceptance/upa#${String(crash)}`,
+  });
+  const taken = await callTool(base, lead.token, "status", {
+    text: "Said by mistake",
+  });
+  // The status's own id, not the request's ("id":1) that the answer starts with.
+  const takenId = /"structuredContent":\{"id":(\d+)/.exec(taken)?.[1];
+  if (takenId === undefined) throw new Error(`status: no id in ${taken}`);
+  await callTool(base, lead.token, "remove_status", { id: Number(takenId) });
+
+  problems.push(...(await seedRestoreCases(c, halC)));
+
+  // The instance backup: every repository and Project, one bounded request at a time, each export whole.
   const all = join(work, "backup");
   const b = await backupAll(c, all);
   for (const f of b.failed)
-    problems.push(`backup: ${f.repo} failed: ${f.error}`);
-  for (const name of ["acceptance/upa", "uporg/svc", "acceptance/upa-copy"]) {
+    problems.push(`backup: ${f.repo ?? f.project} failed: ${f.error}`);
+  if (b.projects?.includes(project) !== true)
+    problems.push(`backup: Project ${project} not backed up`);
+  for (const name of [
+    "acceptance/upa",
+    "uporg/svc",
+    "acceptance/upa-copy",
+    "uporg/upa-whole",
+  ]) {
     if (!b.done.includes(name))
       problems.push(
         `backup: ${name} not backed up (done: ${b.done.join(", ")})`,
@@ -679,13 +1111,51 @@ export async function exportRestoreCheck({
         problems.push(`backup of ${name}: ${p}`);
   }
 
+  const saidHere = statusesIn(all);
+  for (const want of ["Reading the runbook", "Finding the crash"])
+    if (!saidHere.includes(want))
+      problems.push(`backup: the status "${want}" isn't in it`);
+  if (saidHere.includes("Said by mistake"))
+    problems.push("backup: a removed status kept its words");
+
   if ((b.accounts ?? 0) === 0) problems.push("backup: no accounts exported");
   // After the instance's backup, whose own wikis are makeWikis'.
-  problems.push(...(await wikiCopied(base, c, hal.token, work)));
+  problems.push(...(await wikiCopied(base, c, restorer, hal.token, work)));
 
-  problems.push(...(await deletedWiki(c, halC, b, work)));
+  problems.push(...(await deletedWiki(c, restorer, halC, b, work)));
 
   addNamedBefore(all);
+
+  const wantWhole = await snapshot({
+    base,
+    admin,
+    manifest: aimed(manifest, "upa-whole", manifest.principals, "uporg"),
+    work: join(work, "snap-whole"),
+  });
+
+  // What the original's owner's lists say of it, and the copy's here, restored with nothing else done
+  // to it: as hal, who reads both.
+  const [halHere, bot] = [
+    manifest.principals.hal,
+    manifest.principals["bot-a"],
+  ];
+  if (halHere === undefined || bot === undefined)
+    throw new Error("the seed has no hal or bot-a");
+  const listsWas = await ownersLists(
+    client(base, halHere.token),
+    "acceptance/upa",
+    bot.name,
+  );
+  for (const [q, found] of Object.entries(listsWas))
+    if (Array.isArray(found) && found.length === 0)
+      problems.push(`the original's search finds nothing for ${q}`);
+  for (const p of await listsBack(
+    client(base, halHere.token),
+    "uporg/upa-whole",
+    bot.name,
+    listsWas,
+  ))
+    problems.push(`restored on the same instance: ${p}`);
 
   // A second, empty instance: the whole backup restored onto it, accounts first. Nobody there has
   // a credential until an administrator gives one, so each principal gets a new token (rotation).
@@ -709,39 +1179,81 @@ export async function exportRestoreCheck({
       return token;
     };
     await byInterface("acceptance-agents/bot-a");
-    const r = await restoreAll(o, all);
-    const leftOut = new Set(r.accounts?.leftOut ?? []);
+    // As its Container runs it, stopped once partway and started again, as a deploy would.
+    const r = await restoreLocally({
+      base: other.base,
+      admin: other.admin,
+      engineKeys: other.engineKeys,
+      dir: all,
+      scratch: join(work, "restore-scratch"),
+      stopAfter: 2,
+    });
+    const leftOut = new Set(r.leftOut);
+    for (const x of r.refused) problems.push(`restore: api refused ${x}`);
+    // Every route a restore may call, called: a route this backup never reaches is one whose refusal
+    // nothing here would see (seedRestoreCases has what reaches the rarer ones).
+    for (const x of r.unreached)
+      problems.push(`restore: no request reached ${x}`);
+    if (!r.stopped) problems.push("restore: it was never stopped partway");
+    if (r.run.ended === undefined)
+      problems.push(`restore: it never ended (exit ${String(r.exit)})`);
     const named = `hal/${PLAIN}.wiki`;
-    if (!r.failed.some((f) => f.repo === named) || r.done.includes(named))
-      problems.push(`restore-all: ${named}, no wiki, wasn't reported`);
-    for (const f of r.failed.filter((x) => x.repo !== named))
-      problems.push(`restore-all: ${JSON.stringify(f)}`);
-    // Private until the administrator asks: it names what was public, and what isn't whole apart.
-    if (!r.wasPublic.includes("hal/wiki-public") || r.incomplete.length > 0)
-      problems.push(
-        `restore-all: was public ${JSON.stringify(r.wasPublic)}, incomplete ${JSON.stringify(r.incomplete)}`,
-      );
+    if (
+      !r.failed.some((f) => f.what === named) ||
+      r.repos[named]?.state === "done"
+    )
+      problems.push(`restore: ${named}, no wiki, wasn't reported`);
+    for (const f of r.failed.filter((x) => x.what !== named))
+      problems.push(`restore: ${JSON.stringify(f)}`);
+    // Private until the administrator asks: it names what was public and came back whole.
+    if (!r.wasPublic.includes("hal/wiki-public"))
+      problems.push(`restore: was public ${JSON.stringify(r.wasPublic)}`);
     /** The one that was public, published by the administrator, who has no role there; a private one refused. */
     const publish = async (): Promise<string[]> => {
-      const p = await publishRestored(o, all, parseOnly("hal/wiki-public"));
-      const refused = await o.req(
-        "POST",
-        `/api/repos/${encodeURIComponent("hal/wiki-private")}/restore/publish`,
-        { ok: [200, 409] },
-      );
-      await refused.arrayBuffer();
+      const tried = async (name: string): Promise<number> => {
+        const res = await o.req("POST", `/api/repos/${name}/restore/publish`, {
+          ok: [200, 409],
+        });
+        await res.arrayBuffer();
+        return res.status;
+      };
+      const pub = await tried("hal/wiki-public");
+      const refused = await tried("hal/wiki-private");
       return [
-        ...(p.published.join() === "hal/wiki-public" && p.failed.length === 0
+        ...(pub === 200
           ? []
-          : [`publish: ${JSON.stringify(p)}`]),
-        ...(refused.status === 409
+          : [`publish: hal/wiki-public answered ${String(pub)}`]),
+        ...(refused === 409
           ? []
           : ["publish: one the backup had private was made public"]),
       ];
     };
+    // Every repository back, but the acceptance interface's own, which are left out and counted.
+    const own = b.done.filter((n) => n.toLowerCase().startsWith("acceptance/"));
     for (const name of b.done)
-      if (!r.done.includes(name))
-        problems.push(`restore-all: ${name} not restored`);
+      if (
+        !own.includes(name) &&
+        name !== named &&
+        r.repos[name]?.state !== "done"
+      )
+        problems.push(`restore: ${name} not restored`);
+    for (const name of own)
+      if (r.repos[name] !== undefined)
+        problems.push(`restore: ${name}, the interface's own, was restored`);
+    if (r.run.counts.repositories.leftOut !== own.length)
+      problems.push(
+        `restore: ${String(r.run.counts.repositories.leftOut)} repositories counted as left out, not ${String(own.length)}`,
+      );
+    const me = await o.json<{ login: string }>("GET", "/api/v3/user");
+
+    // Every status, as backed up again from there.
+    const again = join(work, "backup-other");
+    await backupStatuses(o, again);
+    const saidThere = statusesIn(again);
+    if (saidThere !== saidHere)
+      problems.push(
+        `statuses differ:\n    was   ${saidHere}\n    is    ${saidThere}`,
+      );
 
     // The accounts, as exported again from there: the same, but for ids and creation times.
     const lines = (f: string): AccountLine[] =>
@@ -756,14 +1268,20 @@ export async function exportRestoreCheck({
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
+    const halLine = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "hal",
+    );
+    if (
+      JSON.stringify(halLine?.agentsAll) !==
+      JSON.stringify([{ login: trLead, role: "read", giverRoot: trLead }])
+    )
+      problems.push(
+        `the backup's hal line holds all-of as ${JSON.stringify(halLine?.agentsAll)}, not tr-lead's at read, given by its own tree`,
+      );
     for (const a of lines(join(all, "accounts.jsonl")))
       // Left out (the interface's own), or there already (root, who claimed each instance): neither
       // is the backup's to set.
-      if (
-        leftOut.has(a.login) ||
-        r.accounts?.existing.includes(a.login) === true
-      )
-        continue;
+      if (leftOut.has(a.login) || a.login === me.login) continue;
       else if (!theirs.has(a.login))
         problems.push(`accounts: ${a.login} not restored`);
       else if (strip(a) !== strip(theirs.get(a.login)!))
@@ -782,6 +1300,15 @@ export async function exportRestoreCheck({
       problems.push(
         `restored on another instance: tr-lead's choice is ${JSON.stringify(chosen)}, not hal's`,
       );
+    const orgChosen = theirs.get(trOrg)?.chosen;
+    if (
+      typeof orgChosen !== "object" ||
+      orgChosen === null ||
+      Reflect.get(orgChosen, "by") !== "hal"
+    )
+      problems.push(
+        `restored on another instance: tr-org's choice is ${JSON.stringify(orgChosen)}, not hal's`,
+      );
     const tree = (l: string) =>
       o.json<Tree>("GET", `/api/v3/users/${encodeURIComponent(l)}`);
     const kid = await tree(trKid);
@@ -794,7 +1321,7 @@ export async function exportRestoreCheck({
       );
     if (
       JSON.stringify(kid.grant?.repositories) !==
-      JSON.stringify(["acceptance/upa"])
+      JSON.stringify(["uporg/upa-whole"])
     )
       problems.push(
         `restored on another instance: tr-kid's grant is ${JSON.stringify(kid.grant)}`,
@@ -825,7 +1352,10 @@ export async function exportRestoreCheck({
       problems.push(
         `sign-in: the export's invites lack the used one (${JSON.stringify(was)})`,
       );
-    if (JSON.stringify(was) !== JSON.stringify(is))
+    // Joining stays by invitation, and the restore says what it was.
+    if (r.joinWas !== "domains")
+      problems.push(`sign-in: joining was ${String(r.joinWas)}, not by domain`);
+    if (JSON.stringify({ ...was, join: "invite" }) !== JSON.stringify(is))
       problems.push(
         `sign-in settings differ:\n    was   ${JSON.stringify(was)}\n    is    ${JSON.stringify(is)}`,
       );
@@ -878,21 +1408,49 @@ export async function exportRestoreCheck({
     const there = await snapshot({
       base: other.base,
       admin: other.admin,
-      manifest: aimed(manifest, "upa", principals),
+      manifest: aimed(manifest, "upa-whole", principals, "uporg"),
       work: join(work, "snap-other"),
     });
-    const thereUpa = there.repos.upa;
-    if (thereUpa === undefined)
-      throw new Error("the other instance's snapshot has no upa");
-    for (const d of differences(want, thereUpa))
+    const thereUpa = asOriginal(there, "upa-whole");
+    const wasUpa = asOriginal(wantWhole, "upa-whole");
+    for (const d of differences(wasUpa, thereUpa))
       problems.push(`restored on another instance: ${d}`);
-    problems.push(
-      ...restoredKeys("restored on another instance", want, thereUpa),
-    );
+    // Saved keys aren't judged here: they open only under the owner they were saved under, and this
+    // copy is uporg's of an export of acceptance's, so it never had them. The same-instance copy
+    // (upa-copy) judges them.
+    const projectBack = r.repos[`_projects/${project}`]?.state === "done";
+    if (!projectBack) problems.push(`restore: Project ${project} not restored`);
+
     // An org repository's team grant came back by slug (regrant).
     // Read as hal, uporg's owner: an administrator who isn't a member sees no org's teams.
     const halThere = principals.hal;
     if (halThere === undefined) throw new Error("no restored principal hal");
+    for (const p of await listsBack(
+      client(other.base, halThere.token),
+      "uporg/upa-whole",
+      bot.name,
+      listsWas,
+    ))
+      problems.push(`restored on another instance: ${p}`);
+    // restore-cases' big asset, read as hal: the restore gave the administrator no role there.
+    problems.push(...(await bigAssetBack(client(other.base, halThere.token))));
+    // The Project, read by its owner, is as it was: fields, views, items, values and draft.
+    if (projectBack) {
+      const is = await projectFacts(
+        client(other.base, halThere.token),
+        project,
+      );
+      for (const [k, was] of Object.entries(projectWas))
+        if (JSON.stringify(was) !== JSON.stringify(is[k]))
+          problems.push(
+            `Project ${project}: ${k} differs:\n    was   ${JSON.stringify(was)}\n    is    ${JSON.stringify(is[k])}`,
+          );
+    }
+    // What an agent said, judged there by what it names: all private until publish.
+    const halReads = client(other.base, halThere.token);
+    problems.push(
+      ...(await saysShown(halReads, "restored, all private", false)),
+    );
     const adaThere = principals.ada;
     if (adaThere === undefined) throw new Error("no restored principal ada");
     for (const p of await wikisBack(
@@ -902,6 +1460,7 @@ export async function exportRestoreCheck({
       publish,
     ))
       problems.push(`restored on another instance: ${p}`);
+    problems.push(...(await saysShown(halReads, "restored, published", true)));
     const svc = await client(other.base, halThere.token).json<
       { full_name: string }[]
     >("GET", "/api/v3/orgs/uporg/teams/core/repos");

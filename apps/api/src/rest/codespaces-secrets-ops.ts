@@ -8,7 +8,7 @@
 // - `held_back` (MECHANISMS.md §9): null, or `{hosts, headers?, calls?}` (lib's KeyPlace, snake_case). A held-back
 //   secret never enters a machine: the machine sees a stand-in, and the egress puts the value in only toward
 //   those hosts. `headers` absent: the model login's own header, else `authorization` as a bearer token; `calls`
-//   absent: any call there. `where` is its older name, still read and answered.
+//   absent: any call there.
 // - at a person's own account, `agents` (`all` or `selected`) and `selected_agent_ids`, beside GitHub's
 //   repositories, and `…/:name/agents` as `…/:name/repositories` (access.md §5, "which of my agents").
 //
@@ -19,7 +19,6 @@ import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import {
   isAgentId,
   namedByIds,
-  namedByIdsWithRepos,
   reads,
   repoByName,
   reposByIds,
@@ -27,11 +26,15 @@ import {
 import { iso } from "@githost/github-shapes/time";
 import { paging, linkHeader, PagingError } from "@githost/github-shapes/paging";
 import { HttpError } from "@githost/lib/http-error";
-import { heldBackHeaders } from "@githost/lib/secret-names";
 import type * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
 import { signedIn } from "@githost/rest/names";
+import {
+  checkSelections,
+  heldBackPlace,
+  type SecretOwner,
+} from "@githost/rest/secrets";
 import { json } from "./rest-http.ts";
 import { WRITE_METER, bodyOf, depsOf, type RestCall } from "./rest-ops.ts";
 import { resolve, type Owner } from "./runners-ops.ts";
@@ -71,6 +74,27 @@ function paged(
   return json(body, 200, link === undefined ? {} : { Link: link });
 }
 
+/** A page of the repositories selected, as GitHub answers them: the directory's rows (1). */
+async function repositoriesPage(
+  call: RestCall,
+  p: { page: number; perPage: number },
+  r: Codespaces.Selected,
+): Promise<Response> {
+  const repos = await reposByIds(reads(call.env.directory), r.repoIds);
+  const origin = new URL(call.url).origin;
+  return paged(call, p, r.totalCount, {
+    total_count: r.totalCount,
+    repositories: [...repos.values()].map((x) => ({
+      id: x.id,
+      name: x.name,
+      full_name: x.owner + "/" + x.name,
+      owner: { login: x.owner, id: x.ownerId, type: x.ownerType },
+      html_url: origin + "/" + x.owner + "/" + x.name,
+      url: origin + "/api/v3/repos/" + x.owner + "/" + x.name,
+    })),
+  });
+}
+
 /** GitHub's shape of a secret at an account's level, and githost's `held_back` (and, a person's, `agents`). */
 function accountShape(
   call: RestCall,
@@ -92,7 +116,6 @@ function accountShape(
         }
       : {}),
     held_back: s.place,
-    where: s.place,
   };
 }
 
@@ -102,30 +125,28 @@ const repoShape = (s: Codespaces.SecretVal) => ({
   created_at: iso(s.createdAt),
   updated_at: iso(s.updatedAt),
   held_back: s.place,
-  where: s.place,
 });
 
 /**
- * A PUT's `held_back` (or its older name `where`) as the store takes a place: absent, kept; null, cleared;
+ * A PUT's `held_back` as the store takes a place: absent, kept; null, cleared;
  * `{hosts}` filled out with the name's default headers and any call. The store checks the whole (lib's readPlace).
  */
 function placeIn(
   body: Record<string, unknown>,
   name: string,
 ): { place?: unknown } {
-  const raw =
-    body["held_back"] !== undefined ? body["held_back"] : body["where"];
+  const raw = body["held_back"];
   if (raw === undefined) return {};
   if (raw === null) return { place: null };
   if (typeof raw !== "object" || Array.isArray(raw))
     return invalid("held_back is null, or {hosts, headers?, calls?}");
   const r = raw as Record<string, unknown>;
   return {
-    place: {
+    place: heldBackPlace(name, {
       hosts: r["hosts"],
-      headers: r["headers"] ?? heldBackHeaders(name),
-      calls: r["calls"] ?? null,
-    },
+      headers: r["headers"],
+      calls: r["calls"],
+    }),
   };
 }
 
@@ -139,55 +160,6 @@ function agentIdsOf(raw: unknown): number[] {
   if (!ids.every((v) => isId(v) && isAgentId(v)))
     return invalid("selected_agent_ids must be agents' ids");
   return ids as number[];
-}
-
-/** checkRepos and checkAgents in one directory batch. */
-async function checkSelections(
-  call: RestCall,
-  owner: { readonly type: "User" | "Organization"; readonly accountId: number },
-  repoIds: readonly number[],
-  agentIds: readonly number[],
-): Promise<void> {
-  const named = await namedByIdsWithRepos(
-    reads(call.env.directory),
-    agentIds,
-    repoIds,
-  );
-  for (const id of repoIds) {
-    const r = named.repos.get(id);
-    if (
-      r === undefined ||
-      (owner.type === "Organization" && r.ownerId !== owner.accountId)
-    )
-      invalid(
-        "selected_repository_ids: " +
-          String(id) +
-          " isn't a repository this secret can be selected for",
-      );
-  }
-  for (const id of agentIds)
-    if (!named.agents.has(id))
-      invalid(
-        "selected_agent_ids: " +
-          String(id) +
-          " isn't an agent this secret can be selected for",
-      );
-}
-
-/** Every id an agent here: one directory batch. One answer for every refused id, as checkRepos gives. */
-async function checkAgents(
-  call: RestCall,
-  ids: readonly number[],
-): Promise<void> {
-  if (ids.length === 0) return;
-  const named = await namedByIds(reads(call.env.directory), ids);
-  for (const id of ids)
-    if (!named.agents.has(id))
-      invalid(
-        "selected_agent_ids: " +
-          String(id) +
-          " isn't an agent this secret can be selected for",
-      );
 }
 
 const isId = (v: unknown): v is number =>
@@ -205,29 +177,6 @@ function idsOf(raw: unknown): number[] {
   return ids;
 }
 
-/** Every id a repository that's here, and at an organization, the organization's own. 422 otherwise. */
-async function checkRepos(
-  call: RestCall,
-  owner: { readonly type: "User" | "Organization"; readonly accountId: number },
-  ids: readonly number[],
-): Promise<void> {
-  if (ids.length === 0) return;
-  const byId = await reposByIds(reads(call.env.directory), ids);
-  for (const id of ids) {
-    const r = byId.get(id);
-    if (
-      r === undefined ||
-      (owner.type === "Organization" && r.ownerId !== owner.accountId)
-    )
-      // One answer for every refused id, so it never tells a repository that exists from one that doesn't.
-      invalid(
-        "selected_repository_ids: " +
-          String(id) +
-          " isn't a repository this secret can be selected for",
-      );
-  }
-}
-
 /** A PUT's value as GitHub sends it; absent when it changes only the rest. */
 function valueIn(
   body: Record<string, unknown>,
@@ -239,10 +188,12 @@ function valueIn(
       return invalid("encrypted_value and key_id must be strings");
     return { encrypted, keyId };
   }
-  const value = body["value"];
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") return invalid("value must be a string");
-  return { value };
+  // GitHub's PUT only: a value in clear is refused (MECHANISMS.md §9).
+  if (body["value"] !== undefined)
+    return invalid(
+      "send encrypted_value and key_id: the value sealed to codespaces/secrets/public-key, as gh secret set does",
+    );
+  return undefined;
 }
 
 const VISIBILITIES = ["all", "private", "selected"] as const;
@@ -254,12 +205,17 @@ const VISIBILITIES = ["all", "private", "selected"] as const;
  * @route GET|PUT /api/v3/user/codespaces/secrets/:secret_name/repositories
  * @route PUT|DELETE /api/v3/user/codespaces/secrets/:secret_name/repositories/:repository_id
  * @route (the same under /api/v3/orgs/:org/codespaces/secrets)
+ * @route (the same under /api/v3/orgs/:org/actions/secrets: an organization's Actions secrets, which its
+ *   repositories' jobs get, kept by the same rules in the organization's own object for them)
  */
 async function accountRoute(
   call: RestCall,
   owner: Owner,
   rest: readonly string[],
+  kind: "codespaces" | "actions" = "codespaces",
 ): Promise<Response> {
+  // GitHub has no Actions secrets at a person's level.
+  if (kind === "actions" && owner.kind === "user") return notFound();
   const { method } = call.request;
   const [name, sub, repoIdText, ...more] = rest;
   if (
@@ -283,16 +239,19 @@ async function accountRoute(
     {
       write,
       // Every write that names a secret names it to auth, its selection's included: which machines get a
-      // subscriber's credential is as much the site administrator's call as its value (rev-auth).
+      // subscriber's credential is as much the site administrator's call as its value.
       ...(write && secretName !== undefined ? { name: secretName } : {}),
     },
   );
   const keys = { KeysDomain: call.env.KeysDomain, token: claimed.token };
-  const scope: Codespaces.Scope = { kind: "account", accountId: o.accountId };
+  const scope: Codespaces.Scope =
+    kind === "actions"
+      ? { kind: "account", accountId: o.accountId, actions: true }
+      : { kind: "account", accountId: o.accountId };
   const base =
     owner.kind === "user"
       ? "/api/v3/user/codespaces/secrets"
-      : "/api/v3/orgs/" + o.login + "/codespaces/secrets";
+      : "/api/v3/orgs/" + o.login + "/" + kind + "/secrets";
   if (name === undefined) {
     if (method !== "GET") return notAllowed();
     const p = pageOf(call);
@@ -358,9 +317,12 @@ async function accountRoute(
         ? undefined
         : agentIdsOf(body["selected_agent_ids"]);
     // One directory batch for both selections, so a PUT stays at its three calls.
-    if (selectedAgents !== undefined)
-      await checkSelections(call, o, selected ?? [], selectedAgents);
-    else if (selected !== undefined) await checkRepos(call, o, selected);
+    await checkSelections(
+      reads(call.env.directory),
+      o,
+      selected ?? [],
+      selectedAgents ?? [],
+    );
     const held = placeIn(body, n);
     const done = await CodespacesClient.put(keys, scope, n, {
       by: claimed.by,
@@ -381,7 +343,7 @@ async function accountRoute(
     return done.created ? json({}, 201) : noContent();
   }
   if (sub === "agents")
-    return await agentsRoute(call, keys, scope, n, repoIdText);
+    return await agentsRoute(call, o, keys, scope, n, repoIdText);
   if (repoIdText === undefined) {
     if (method === "GET") {
       const p = pageOf(call);
@@ -392,31 +354,19 @@ async function accountRoute(
         p.perPage,
         (p.page - 1) * p.perPage,
       );
-      const repos = await reposByIds(reads(call.env.directory), r.repoIds);
-      const origin = new URL(call.url).origin;
-      return paged(call, p, r.totalCount, {
-        total_count: r.totalCount,
-        repositories: [...repos.values()].map((x) => ({
-          id: x.id,
-          name: x.name,
-          full_name: x.owner + "/" + x.name,
-          owner: { login: x.owner, id: x.ownerId, type: x.ownerType },
-          html_url: origin + "/" + x.owner + "/" + x.name,
-          url: origin + "/api/v3/repos/" + x.owner + "/" + x.name,
-        })),
-      });
+      return await repositoriesPage(call, p, r);
     }
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
     const ids = idsOf(body["selected_repository_ids"]);
-    await checkRepos(call, o, ids);
+    await checkSelections(reads(call.env.directory), o, ids, []);
     await CodespacesClient.setSelected(keys, scope, n, ids);
     return noContent();
   }
   const repoId = Number(repoIdText);
   if (!isId(repoId)) return notFound();
   if (method === "PUT") {
-    await checkRepos(call, o, [repoId]);
+    await checkSelections(reads(call.env.directory), o, [repoId], []);
     await CodespacesClient.addSelected(keys, scope, n, repoId);
     return noContent();
   }
@@ -437,6 +387,7 @@ async function accountRoute(
  */
 async function agentsRoute(
   call: RestCall,
+  o: SecretOwner,
   keys: CodespacesClient.Access,
   scope: Codespaces.Scope,
   n: string,
@@ -465,14 +416,14 @@ async function agentsRoute(
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
     const ids = agentIdsOf(body["selected_agent_ids"]);
-    await checkAgents(call, ids);
+    await checkSelections(reads(call.env.directory), o, [], ids);
     await CodespacesClient.setSelectedAgents(keys, scope, n, ids);
     return noContent();
   }
   const agentId = Number(agentIdText);
   if (!isId(agentId) || !isAgentId(agentId)) return notFound();
   if (method === "PUT") {
-    await checkAgents(call, [agentId]);
+    await checkSelections(reads(call.env.directory), o, [], [agentId]);
     await CodespacesClient.addSelectedAgent(keys, scope, n, agentId);
     return noContent();
   }
@@ -532,6 +483,7 @@ async function repoRoute(
       ? { encrypted_value: body["encrypted_value"] }
       : {}),
     ...(typeof body["key_id"] === "string" ? { key_id: body["key_id"] } : {}),
+    // Passed on so the Repo front refuses it in GitHub's words (codespaces-repo-http.ts valueOf).
     ...(typeof body["value"] === "string" ? { value: body["value"] } : {}),
     // `where` is what Repo's front reads: the same place, filled out as an account's (placeIn).
     ...(() => {
@@ -542,4 +494,13 @@ async function repoRoute(
   return done.created ? json({}, 201) : noContent();
 }
 
-export { accountRoute, repoRoute };
+export {
+  VISIBILITIES,
+  accountRoute,
+  idsOf,
+  isId,
+  pageOf,
+  paged,
+  repoRoute,
+  repositoriesPage,
+};

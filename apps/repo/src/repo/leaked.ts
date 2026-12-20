@@ -1,9 +1,10 @@
-// Secret scanning on every write path (program projects/platform/issues/secret-scanning.md, rev-auth's
-// condition 4): githost's own tokens found in what a write would store refuse it whole, by their form alone,
-// and each holder's Account ends them through auth's queue (githost-credential-leaked; repo never calls auth).
-// A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a suggestion or an object
-// made over the git database API by the engine's store (422 with `tokens`); a commit made here from files by
-// the Repo itself, over the request's own bytes, before anything is reserved.
+// Secret scanning on every write path (githost's wiki, How-a-leaked-githost-token-is-stopped):
+// githost's own tokens found in what a write would store refuse it whole, by their form alone, and
+// each holder's Account ends them through auth's queue (githost-credential-leaked; repo never calls
+// auth). A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a
+// suggestion or an object made over the git database API by the engine's store (422 with `tokens`);
+// a commit made here from files by the Repo itself, over the request's own bytes, before anything
+// is reserved.
 
 import type { TokensFound } from "@githost/engine/contract";
 import { credentialHash } from "@githost/lib/claims-cache";
@@ -98,7 +99,7 @@ async function inFiles(
  * The tokens a refused write held, put on githost-credential-leaked for each holder's Account to end: one
  * message per holder with its hashes (≤ MAX_LEAKS in all), in one sendBatch, and the owner's login read for
  * the words (1 D1 query). A holder hears the repository's name only when it's public or the holder wrote;
- * anyone else, that it was a repository on githost (rev-auth). `what`: "a push", "a commit", "a merge".
+ * anyone else, that it was a repository on githost. `what`: "a push", "a commit", "a merge".
  * Whether they were sent.
  */
 async function send(
@@ -157,8 +158,18 @@ function places(tokens: readonly TokensFound[]): string[] {
 }
 
 /**
+ * What becomes of a token found, by its kind's letters: the write is told no more than its form, and this
+ * object holds only its hash. The kinds auth's revokeLeaked ends, and the one a person ends themselves: a
+ * computer's key goes on working until that computer leaves.
+ */
+const WHAT_ENDS: readonly string[] = [
+  "If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
+  "If it's a computer's key (ghn_), it still works: end it by running `githost-runner leave` on that computer.",
+];
+
+/**
  * The refusal a write throws once its tokens are sent (or couldn't be): 422 credential-found, saying where
- * each is and never whose it is or whether it's live (rev-auth: refused by form alone, so a write is no
+ * each is and never whose it is or whether it's live (refused by form alone, so a write is no
  * oracle for a live token).
  */
 function refusedFor(found: Found, sent: boolean, what: string): HttpError {
@@ -171,7 +182,7 @@ function refusedFor(found: Found, sent: boolean, what: string): HttpError {
       (found.more ? "; and more beyond these" : "") +
       "). " +
       (sent
-        ? "If it's live, it's being revoked. Remove it, then try again."
+        ? `${WHAT_ENDS.join(" ")} Remove it, then try again.`
         : "It couldn't be sent to be revoked just now: try again so it is, then remove it."),
   });
 }
@@ -185,5 +196,5 @@ async function refusal(
   return refusedFor(found, await send(access, found.tokens, what), what);
 }
 
-export { foundIn, inFiles, places, refusal, refusedFor, send };
+export { foundIn, inFiles, places, refusal, refusedFor, send, WHAT_ENDS };
 export type { Found };

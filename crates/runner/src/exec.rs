@@ -1,7 +1,7 @@
 //! Running a step's process: its own process group (so a timeout or cancel kills everything it
 //! started), resource limits, a clean environment, and an OS sandbox where one is available.
 //!
-//! What holds where is recorded in the program repository (projects/ci/notebooks/runner.md):
+//! What holds where (the wiki's When-a-CI-job-stops, "A job run without isolation"):
 //! - macOS: `sandbox-exec` with a profile that denies writes outside the job's directory, reads
 //!   of home directories and the runner's data, and network beyond loopback. Refused when the
 //!   runner itself runs inside a sandbox (as agents' sessions do): then there's no OS sandbox.
@@ -236,7 +236,7 @@ impl Sandbox {
         match &self.kind {
             Kind::None(_) | Kind::Own => argv,
             // Never runs a job (it's refused first); if anything asked, it fails.
-            Kind::Refused(_) => vec!["/bin/sh".into(), "-c".into(), "echo 'githost-runner: no sandbox; jobs are refused' >&2; exit 1".into()],
+            Kind::Refused(_) => vec!["/bin/sh".into(), "-c".into(), "echo 'githost-job-runner: no sandbox; jobs are refused' >&2; exit 1".into()],
             Kind::SandboxExec => {
                 let q = |p: &Path| {
                     let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());

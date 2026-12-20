@@ -9,6 +9,7 @@ import * as CiPumpOps from "../src/ci/ci-pump-ops.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiStepOps from "../src/ci/ci-step-ops.ts";
+import { sealValue } from "../src/ci/secret-seal.ts";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import { mintRepoSeal } from "../src/repo/mint.ts";
 import { openClaims, importIssuerKeys } from "@githost/lib/claims";
@@ -33,6 +34,9 @@ import {
 } from "./fixtures/ci-world.ts";
 import { type FakeWorkflow, workflow } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
+import { testSeal } from "./seal.ts";
+import type * as Codespaces from "../src/codespaces/codespaces.ts";
 
 const MINUTE = 60_000;
 
@@ -77,8 +81,25 @@ const conclusions = async (w: World) =>
 const keeps = (w: World, secrets: { readonly [name: string]: string }) =>
   withAccess(w, async ({ context }) => {
     for (const [name, value] of Object.entries(secrets))
-      await CiSecretsOps.putSecret(context, name, { value }, 1);
+      await CiSecretsOps.putSecret(
+        context,
+        name,
+        await CiSecretsOps.sealedFor(context, value),
+        1,
+      );
   });
+/** How many of the repository's jobs still hold keys in its keys object. */
+const keyedJobs = (w: World): Promise<number> =>
+  runInDurableObject(
+    env.KeysDomain.getByName("r" + String(w.repoId)),
+    (_held, state: DurableObjectState) =>
+      state.storage.sql
+        .exec<{ n: number }>(
+          "SELECT COUNT(DISTINCT job_id) AS n FROM keys_jobs",
+        )
+        .one().n,
+  );
+
 /** The repository's owner saves a key, as Repo's key route would for them (keys-http.ts). */
 const savesKey = (w: World, name: string, workflows = true) =>
   withAccess(w, async ({ context }) => {
@@ -248,6 +269,171 @@ describe("a run's jobs, one after another", () => {
 });
 
 describe("what a job is handed", () => {
+  it("has its organization's Actions secrets, and its repository's own of the same name instead", async () => {
+    const w = await world();
+    const ownerId = await withAccess(
+      w,
+      ({ context }) => context.entity.ownerId,
+    );
+    // The owner's Actions secrets, as api's REST keeps them on auth's claim: one for every repository, one
+    // selected for another repository only.
+    const token = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "codespaces", for: ownerId },
+    });
+    const org = env.KeysDomain.getByName("o" + String(ownerId));
+    // Sealed to the organization's public key, as gh seals it: the keys object takes nothing else.
+    const k = await (
+      await org.fetch("https://keys.local/codespaces/public-key", {
+        headers: { Authorization: "Bearer " + token },
+      })
+    ).json<{ keyId: string; key: string }>();
+    const sealed = (value: string) => {
+      const encrypted = sealValue(value, k.key);
+      if (encrypted === undefined) throw new Error("no public key");
+      return { encrypted, keyId: k.keyId };
+    };
+    for (const [name, body] of [
+      [
+        "ORG_ONLY",
+        { by: ownerId, value: sealed("from the org"), visibility: "all" },
+      ],
+      [
+        "SHARED",
+        { by: ownerId, value: sealed("the org's"), visibility: "all" },
+      ],
+      [
+        "HERE",
+        { by: ownerId, value: sealed("selected"), selected: [w.repoId] },
+      ],
+      [
+        "ELSEWHERE",
+        {
+          by: ownerId,
+          value: sealed("not here"),
+          selected: [w.repoId + 999],
+        },
+      ],
+      // Held back by default as a Codespaces secret, where an agent uses it; a job reads the value itself. Not
+      // "made-up-": later tests share this organization, and one checks no such value reaches its job.
+      [
+        "ANTHROPIC_API_KEY",
+        { by: ownerId, value: sealed("the org's key"), visibility: "all" },
+      ],
+    ] as const) {
+      const res = await org.fetch(
+        "https://keys.local/codespaces/secrets/" + name,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      const text = await res.text();
+      expect(res.status, name + ": " + text).toBe(201);
+      expect(
+        (JSON.parse(text) as Codespaces.PutAnswer).secret.place,
+        name,
+      ).toBeNull();
+    }
+    await keeps(w, { SHARED: "the repository's" });
+    w.files = [workflow({ jobs: { every: { allSecrets: true } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const every = w.started.find((j) => j.job === "every");
+    expect(every?.secrets).toEqual({
+      ORG_ONLY: "from the org",
+      ANTHROPIC_API_KEY: "the org's key",
+      HERE: "selected",
+      SHARED: "the repository's",
+    });
+  });
+
+  it("keeps an organization's Actions secrets from a machine's start, and its Codespaces secrets from a job", async () => {
+    const id = 987_001;
+    const ask = async (
+      object: string,
+      iss: "api" | "repo",
+      purpose: string,
+    ) => {
+      const res = await env.KeysDomain.getByName(object).fetch(
+        "https://keys.local/codespaces/start",
+        {
+          method: "POST",
+          headers: {
+            Authorization:
+              "Bearer " +
+              (await testSeal({
+                iss,
+                key:
+                  iss === "api" ? TEST_KEYS.apiPrivate : TEST_KEYS.repoPrivate,
+                sub: { kind: "service", purpose, anonymous: true },
+              })),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ repoId: 1, private: true }),
+        },
+      );
+      await res.text();
+      return res.status;
+    };
+    expect(await ask("o" + String(id), "repo", "actions-job")).toBe(200);
+    expect(await ask("a" + String(id), "api", "codespaces-start")).toBe(200);
+    expect(await ask("o" + String(id), "api", "codespaces-start")).toBe(403);
+    expect(await ask("a" + String(id), "repo", "actions-job")).toBe(403);
+    expect(await ask("r" + String(id), "repo", "actions-job")).toBe(403);
+  });
+
+  it("takes GitHub's names for an organization's Actions secret, and refuses to hold one back", async () => {
+    const id = 987_002;
+    const token = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "codespaces", for: id },
+    });
+    const put = async (object: string, name: string, more: object) => {
+      const stub = env.KeysDomain.getByName(object);
+      // Sealed to that object's key, as gh seals it.
+      const k = await (
+        await stub.fetch("https://keys.local/codespaces/public-key", {
+          headers: { Authorization: "Bearer " + token },
+        })
+      ).json<{ keyId: string; key: string }>();
+      const encrypted = sealValue("made-up", k.key);
+      if (encrypted === undefined) throw new Error("no public key");
+      const res = await stub.fetch(
+        "https://keys.local/codespaces/secrets/" + name,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            by: id,
+            value: { encrypted, keyId: k.keyId },
+            ...more,
+          }),
+        },
+      );
+      await res.text();
+      return res.status;
+    };
+    expect(await put("o" + String(id), "GITHOST_TOKEN", {})).toBe(201);
+    expect(await put("a" + String(id), "GITHOST_TOKEN", {})).toBe(422);
+    const place = {
+      hosts: ["api.example.com"],
+      headers: [{ header: "authorization", how: "bearer" }],
+      calls: null,
+    };
+    expect(await put("o" + String(id), "HELD", { place })).toBe(422);
+    expect(await put("a" + String(id), "HELD", { place })).toBe(201);
+  });
+
   it("has the secrets it names and no others, and a token for itself alone", async () => {
     const w = await world();
     await keeps(w, { ONE: "first", TWO: "second" });
@@ -370,6 +556,33 @@ describe("what a job is handed", () => {
     await drive(w);
     expect(w.stopped.length).toBe(2);
     expect(await jobRows()).toBe(0);
+  });
+
+  it("ends its keys when its last report answers, before the pump comes to stop it", async () => {
+    const w = await world();
+    await savesKey(w, "DEPLOY_TOKEN");
+    w.files = [workflow({ jobs: { one: { secrets: ["DEPLOY_TOKEN"] } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const [job] = w.started;
+    expect(await keyedJobs(w)).toBe(1);
+    await ends(w, job?.jobId ?? 0);
+    // The pump hasn't run: nothing is stopped yet, and the keys are already ended.
+    expect(w.stopped).toEqual([]);
+    expect(await keyedJobs(w)).toBe(0);
+  });
+
+  it("ends a silent job's keys as the pump ends the job, before anything else", async () => {
+    const w = await world();
+    await savesKey(w, "DEPLOY_TOKEN");
+    w.files = [workflow({ jobs: { one: { secrets: ["DEPLOY_TOKEN"] } } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const [job] = w.started;
+    await says(w, job?.jobId ?? 0, { status: "in_progress" });
+    expect(await keyedJobs(w)).toBe(1);
+    await drive(w, Date.now() + CiPumpOps.SILENT_MS + 6 * MINUTE);
+    expect(await keyedJobs(w)).toBe(0);
   });
 
   it("is stopped though its keys can't be ended, which their end time bounds", async () => {
@@ -817,5 +1030,27 @@ describe("concurrency", () => {
     });
     expect(await conclusions(own)).toEqual({ deploy: "cancelled" });
     expect(own.started).toEqual([]);
+  });
+});
+
+describe("the pump", () => {
+  it("reads the jobs in flight, and none of those that are over, however many there have been", async () => {
+    const w = await running({ jobs: { build: {} } });
+    const looks = () =>
+      rowsOf(w.stub, () =>
+        withAccess(w, async ({ context }) => {
+          context.sql.exec("UPDATE ci_pump SET due = NULL");
+          await CiPumpOps.pump(context, Date.now());
+        }),
+      );
+    const before = await looks();
+    await withAccess(w, ({ context }) => {
+      context.sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) " +
+          "INSERT INTO ci_job_plans (job_id, run_id, file_id, matrix, strategy, phase) " +
+          "SELECT 1000000 + i, 1000000, 'old', '{}', '{}', 'over' FROM n",
+      );
+    });
+    expect(await looks()).toEqual(before);
   });
 });

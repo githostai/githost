@@ -21,18 +21,29 @@ import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import { builtWorker } from "./built-worker.ts";
+import { rootsMixed } from "./roots-mixed.ts";
 import {
   engineInbound,
-  engineProxyKey,
   type EngineSecrets,
   mintEgress,
 } from "../src/egress-auth.ts";
-import type { Command, GrantScope, Purpose } from "../src/engine.ts";
+import {
+  type Command,
+  type GrantScope,
+  type Purpose,
+  rootsDigest,
+} from "../src/engine.ts";
 import { scopeDigest } from "../src/grants.ts";
 
 const DIR = resolve(import.meta.dirname, "..");
 const ROOT = resolve(DIR, "../..");
 const REPO = "r1";
+/** What a Repo sends with every scan: the visible roots, the hidden packs, and where to store the reachable set. */
+const SPLIT = {
+  visible: 1,
+  hidden: [],
+  reach: `${REPO}/1700000000003-scan.reach`,
+};
 
 const keys = makeKeys();
 let mf: Miniflare;
@@ -154,6 +165,16 @@ async function client(
     status: res.status,
     headers: Object.fromEntries(res.headers.entries()),
   });
+}
+
+/**
+ * The engine refused the call's grant: its client says that's the engine's failure (granted.ts), and
+ * says so for nothing else.
+ */
+async function assertGrantRefused(res: Response): Promise<void> {
+  const text = await res.text();
+  assert.equal(res.status, 502, text);
+  assert.equal(record(JSON.parse(text)).type, "engine-grant", text);
 }
 
 /** git's own check of a pack: index-pack reads it whole and verifies its trailer (`strict`: and that no object is in it twice). */
@@ -280,7 +301,6 @@ before(async () => {
       env: {
         ...process.env,
         GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-        GITHOST_PROXY_KEY: await engineProxyKey(secrets),
       },
       stdio: "ignore",
     },
@@ -423,7 +443,7 @@ void describe("EngineDomain", () => {
     const fetchGrant = await grant("fetch", scope);
     const tree = { action: "tree", params: { commit: tip }, lazy: [] };
     const wrongPurpose = await domain(
-      "/warm",
+      "/search/query",
       JSON.stringify({ grant: await grant("job", scope), scope }),
     );
     assert.equal(wrongPurpose.status, 403);
@@ -454,12 +474,13 @@ void describe("EngineDomain", () => {
   void it("refuses a grant for another repository", async () => {
     const scope: GrantScope = { read: ["r2"], keys: [], forget: [] };
     const res = await domain(
-      "/warm",
+      "/code/tree",
       JSON.stringify({
         grant: await grant("fetch", scope, null, "r2"),
         scope,
-        objects: 0,
-        bytes: 0,
+        action: "tree",
+        params: {},
+        lazy: [],
       }),
     );
     assert.equal(res.status, 403);
@@ -665,17 +686,13 @@ void describe("engine clients", () => {
       head(await grant("fetch", scope, REPO)),
       request,
     );
-    assert.equal(writes.status, 403);
-    assert.equal(
-      ((await writes.json()) as { type?: string }).type,
-      "grant-write",
-    );
+    await assertGrantRefused(writes);
     const push = await client(
       "readerUploadPack",
       head(await grant("push", scope, REPO)),
       request,
     );
-    assert.equal(push.status, 403);
+    await assertGrantRefused(push);
     const ns = await mf.getDurableObjectNamespace(
       "EngineReader",
       "githost-engine",
@@ -713,7 +730,7 @@ void describe("engine clients", () => {
       packs: [`${REPO}/other.pack`],
       objects: 1,
     });
-    assert.equal(refused.status, 403);
+    await assertGrantRefused(refused);
   });
 
   void it("runs a scan and a repack as jobs, each reported on githost-pack-jobs", async () => {
@@ -751,7 +768,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-1",
-      job: { kind: "scan", rootsKey },
+      job: { kind: "scan", ...SPLIT, rootsKey },
     });
     assert.equal(scan.status, 200, await scan.clone().text());
     assert.deepEqual(record(await scan.json()), {
@@ -764,6 +781,62 @@ void describe("engine clients", () => {
     const sr = record(scanned.result);
     assert.equal(sr.ok, true, JSON.stringify(sr));
     assert.equal(record(sr.value).missing, 0);
+    // It says what it was given: a Repo from before the roots log sends the whole list, uncounted.
+    assert.deepEqual(scanned.roots, {
+      key: rootsKey,
+      count: null,
+      digest: await rootsDigest({ key: rootsKey }),
+    });
+    // From a Repo that sends the roots log: the object, its count and its delta, said back.
+    const sent = {
+      key: rootsKey,
+      count: 1,
+      delta: { base: 1, visible: [], kept: [], removed: [] },
+    };
+    const counted = await client("startJob", {
+      grant: job,
+      scope,
+      objects: 0,
+      bytes: 0,
+      job_id: "scan-2",
+      job: { kind: "scan", ...SPLIT, roots: sent },
+    });
+    assert.equal(counted.status, 200, await counted.clone().text());
+    const scanned2 = await report("scan-2");
+    assert.equal(record(scanned2.result).ok, true, JSON.stringify(scanned2));
+    assert.deepEqual(scanned2.roots, {
+      key: rootsKey,
+      count: 1,
+      digest: await rootsDigest(sent),
+    });
+    // Roots that don't come to the count sent fail the job rather than run it on others.
+    const miscounted = await client("startJob", {
+      grant: job,
+      scope,
+      objects: 0,
+      bytes: 0,
+      job_id: "scan-3",
+      job: { kind: "scan", ...SPLIT, roots: { key: rootsKey, count: 2 } },
+    });
+    assert.equal(miscounted.status, 200, await miscounted.clone().text());
+    const short = record((await report("scan-3")).result);
+    assert.equal(short.ok, false);
+    assert.match(String(short.error), /gives 1 roots, not the 2/);
+    // Named twice, the job is refused.
+    const twice = await client("startJob", {
+      grant: job,
+      scope,
+      objects: 0,
+      bytes: 0,
+      job_id: "scan-4",
+      job: {
+        kind: "scan",
+        ...SPLIT,
+        rootsKey,
+        roots: { key: rootsKey, count: 1 },
+      },
+    });
+    assert.equal(twice.status, 400);
 
     // What holds a commit, for removing it: the same roots, and the commit in the job.
     const reaches = (id: string, commit: string): Promise<Response> =>
@@ -1047,22 +1120,26 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "nope",
-      job: { kind: "scan", rootsKey },
+      job: { kind: "scan", ...SPLIT, rootsKey },
     });
-    assert.equal(refused.status, 403);
+    await assertGrantRefused(refused);
     const elsewhere = await client("startJob", {
       grant: job,
       scope,
       objects: 0,
       bytes: 0,
       job_id: "elsewhere",
-      job: { kind: "scan", rootsKey: "r999/1700000000003-scan.roots" },
+      job: {
+        kind: "scan",
+        ...SPLIT,
+        rootsKey: "r999/1700000000003-scan.roots",
+      },
     });
     assert.ok(
       elsewhere.status >= 400 && elsewhere.status < 500,
       String(elsewhere.status),
     );
-    await bucket.delete(`packs/${rootsKey}`);
+    await bucket.delete([`packs/${rootsKey}`, `packs/${SPLIT.reach}`]);
 
     // A job the engine fails is collected by a poll like any (jobs.rs), and reported as failed.
     const badRoots = `${REPO}/1700000000005-bad.roots`;
@@ -1073,7 +1150,7 @@ void describe("engine clients", () => {
       objects: 0,
       bytes: 0,
       job_id: "scan-bad",
-      job: { kind: "scan", rootsKey: badRoots },
+      job: { kind: "scan", ...SPLIT, rootsKey: badRoots },
     });
     assert.equal(bad.status, 200, await bad.clone().text());
     const failed = record((await report("scan-bad")).result);
@@ -1210,6 +1287,10 @@ void describe("engine clients", () => {
     const elsewhere = await query("more", ["search/r999/1-x.seg"]);
     assert.ok(elsewhere.status >= 400 && elsewhere.status < 500);
 
+    // One that's gone from storage is the index broken, told apart from a search that failed.
+    const lost = await query("more", [`search/${REPO}/1700000000004-lost.seg`]);
+    assert.equal(lost.status, 410, await lost.clone().text());
+
     // Collection: listed whole under the job grant, and deleted.
     const listed = await client("list", {
       grant: job,
@@ -1235,7 +1316,7 @@ void describe("engine clients", () => {
       scope,
       keys: ["search/r999/1-x.seg"],
     });
-    assert.equal(outside.status, 403);
+    await assertGrantRefused(outside);
   });
 
   void it("lists its flights' parts whole and deletes them under a job grant, never another repository's", async () => {
@@ -1269,7 +1350,7 @@ void describe("engine clients", () => {
       scope,
       keys: [other],
     });
-    assert.equal(outside.status, 403);
+    await assertGrantRefused(outside);
     const deleted = await client("deleteKeys", {
       grant: job,
       scope,
@@ -1305,7 +1386,7 @@ void describe("engine clients", () => {
       scope,
       keys: [second],
     });
-    assert.equal(refused.status, 403);
+    await assertGrantRefused(refused);
     const res = await client("deleteKeys", {
       grant: job,
       scope,
@@ -1344,11 +1425,10 @@ void describe("engine clients", () => {
     assert.ok(stored !== null);
     assert.deepEqual(new Uint8Array(await stored.arrayBuffer()), pack);
     assert.equal((await put(push, key)).status, 409);
-    assert.equal(
-      (await put(await grant("fetch", scope), `${REPO}/other.pack`)).status,
-      403,
+    await assertGrantRefused(
+      await put(await grant("fetch", scope), `${REPO}/other.pack`),
     );
-    assert.equal((await put(push, "r999999/other.pack")).status, 403);
+    await assertGrantRefused(await put(push, "r999999/other.pack"));
     // A body shorter or longer than its head says fails the put, and stores nothing.
     for (const bytes of [pack.byteLength + 1, pack.byteLength - 1]) {
       const wrong = `${REPO}/1700000000999-wrong-${String(bytes)}.pack`;
@@ -1449,6 +1529,77 @@ void describe("engine clients", () => {
       assert.equal(res.status, 400, why);
       assert.equal(await r2.head(`packs/${k}`), null, why);
     }
+    // With its index after it, as a pack made while it streams knows its index only at its end
+    // (repo's blob-pack.ts): stored the same. An index after that isn't whole, is another pack's,
+    // or has bytes past it is refused and not stored, and an index can't follow roots or nothing.
+    const after = (bad: Uint8Array, extra = 0): Uint8Array => {
+      const b = new Uint8Array(pack.byteLength + bad.byteLength + extra);
+      b.set(pack, 0);
+      b.set(bad, pack.byteLength);
+      return b;
+    };
+    const trailed = `${REPO}/1700000000999-trailed.pack`;
+    const trailedRes = await client(
+      "putFramed",
+      {
+        grant: push,
+        scope,
+        key: trailed,
+        bytes: pack.byteLength,
+        index: index.byteLength,
+        indexAfter: true,
+      },
+      after(index),
+    );
+    assert.equal(trailedRes.status, 200, await trailedRes.clone().text());
+    assert.deepEqual(
+      new Uint8Array(await (await r2.get(`packs/${trailed}`))!.arrayBuffer()),
+      pack,
+    );
+    assert.deepEqual(
+      new Uint8Array(
+        await (await r2.get(`packs/${indexOf(trailed)}`))!.arrayBuffer(),
+      ),
+      index,
+    );
+    for (const [why, body, n] of [
+      ["not whole", after(flipped), flipped.byteLength],
+      ["another pack's", after(otherIndex), otherIndex.byteLength],
+      ["bytes past it", after(index, 1), index.byteLength],
+      [
+        "short of it",
+        after(index).subarray(0, pack.byteLength + index.byteLength - 1),
+        index.byteLength,
+      ],
+    ] as const) {
+      const k = `${REPO}/1700000000999-trailed-${why.replace(/\W/g, "")}.pack`;
+      const res = await client(
+        "putFramed",
+        {
+          grant: push,
+          scope,
+          key: k,
+          bytes: pack.byteLength,
+          index: n,
+          indexAfter: true,
+        },
+        body,
+      );
+      assert.equal(res.status, 400, why);
+      assert.equal(await r2.head(`packs/${indexOf(k)}`), null, why);
+    }
+    const noIndex = await client(
+      "putFramed",
+      {
+        grant: push,
+        scope,
+        key: `${REPO}/1700000000999-trailed-none.pack`,
+        bytes: pack.byteLength,
+        indexAfter: true,
+      },
+      pack,
+    );
+    assert.equal(noIndex.status, 400, "only an index can follow its pack");
     // A job's roots go in under the job's grant only, and only whole lines of an oid each.
     const job = await grant("job", scope, REPO);
     const rootsKey = `${REPO}/1700000000999-job.roots`;
@@ -1565,8 +1716,7 @@ void describe("engine clients", () => {
       { ref: "refs/heads/main", forced: false, merges: false },
     ]);
     const other = await call("r999999/00000000-0000-4000-8000-000000000001");
-    assert.equal(other.status, 403);
-    await other.body?.cancel();
+    await assertGrantRefused(other);
     await r2.delete(`tmp/imports/${object}`);
   });
 
@@ -1709,10 +1859,21 @@ void describe("engine clients", () => {
     assert.ok((await bucket.head(`packs/${again}`)) !== null, "stored again");
     // A source pack the grant doesn't name, and a grant that writes nothing, are refused.
     const outside = await adopt(none, [], [`${REPO}/1-unnamed.pack`]);
-    assert.equal(outside.status, 403);
-    await outside.body?.cancel();
+    await assertGrantRefused(outside);
     const reading = await adopt(none, [], [source], "code");
-    assert.equal(reading.status, 403);
-    await reading.body?.cancel();
+    await assertGrantRefused(reading);
   });
 });
+
+// The roots log's mixed versions (roots-mixed.ts), on this engine; scripts/roots-mixed.ts runs the
+// same cases on the engine live before the roots log.
+rootsMixed(
+  {
+    client: (c, head, body) => client(c, head, body ?? null),
+    grant,
+    git,
+    mf: () => mf,
+    tmp,
+  },
+  "this",
+);

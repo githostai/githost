@@ -1,7 +1,7 @@
 // The merged reads' routes, in repo's service scope (no Domain entered). The fronts call them with
 // their service claims `on` the reader's seal (or anonymous); the merge carries that seal to every
-// Tenant it reads, and each Tenant ranks for the principal it verified. Bounds are
-// org-views-design.md's, with Cache API calls counted.
+// Tenant it reads, and each Tenant ranks for the principal it verified. Bounds count
+// Cache API calls.
 
 import { FRONTS, service, type Route } from "@githost/lib/route-table";
 
@@ -70,6 +70,16 @@ const READS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The readable read's child: per Tenant, its by-name read on the reader's seal (≤4), or ≤4 parts past that.",
+  },
+  {
+    aspect: "reads",
+    method: "POST",
+    path: "/reads/named",
+    whileStopped: true,
+    accepts: [service(FRONTS, "reads")],
+    subrequests: 14,
+    summary:
+      "{refs: ≤100 of {owner, name, number}}: the title and state of each issue or pull request, for the reader, or of public repositories for a stranger; one they can't see is absent like a missing one. The readable read (≤6), then each of the first 8 repositories on the reader's seal (1 each); those past them, or that didn't answer, are `unread`.",
   },
   {
     aspect: "reads",

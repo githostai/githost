@@ -55,6 +55,8 @@ interface ProtectionRule {
   readonly linearHistory: boolean;
   readonly forcePushes: boolean;
   readonly deletions: boolean;
+  /** Nobody held to the rule creates a ref it matches (block_creations, a ruleset's `creation`). */
+  readonly blockCreations: boolean;
   readonly lock: boolean;
   readonly conversationResolution: boolean;
   /** Accounts that may skip the pull request requirement (bypass_pull_request_allowances.users). */
@@ -76,6 +78,8 @@ interface ProtectionRules {
 }
 
 interface ProtectionVal extends ProtectionRef {
+  /** Its number in this repository, 1, 2, … never used again: its ruleset id with the repository's. */
+  readonly number: number;
   readonly rule: ProtectionRule;
   /** True for a protected pattern no one has configured: the migrated rule. */
   readonly migrated: boolean;
@@ -95,11 +99,18 @@ interface ProtectionRuleWrite {
   readonly linearHistory: boolean;
   readonly forcePushes: boolean;
   readonly deletions: boolean;
+  /** Absent: as the pattern's rule has it, off for a new one. */
+  readonly blockCreations?: boolean | undefined;
   readonly lock: boolean;
   readonly conversationResolution: boolean;
   readonly bypass: readonly Repo.AccountId[];
   readonly bypassTeams: readonly string[];
   readonly mergeQueue: ProtectionQueueConfig | null;
+  /**
+   * The protected pattern this rule was until now, when the write moves it to another (GitHub's
+   * ruleset update of its conditions): it keeps its number, so its ruleset id stays.
+   */
+  readonly from?: string | undefined;
 }
 
 /** What can() and the push path need of a rule. */
@@ -113,6 +124,8 @@ interface ProtectionSummary extends ProtectionRef {
   /** Nothing changes the ref. */
   readonly lock: boolean;
   readonly deletions: boolean;
+  /** Creating the ref is refused, except for a bypass. */
+  readonly blockCreations: boolean;
   /** can()'s `force`: off, only a bypass may replace a tip with one that doesn't contain it. */
   readonly forcePushes: boolean;
   readonly linearHistory: boolean;
@@ -133,6 +146,7 @@ const MIGRATED: ProtectionRule = {
   linearHistory: false,
   forcePushes: false,
   deletions: false,
+  blockCreations: true,
   lock: false,
   conversationResolution: false,
   bypass: [],
@@ -150,6 +164,7 @@ function protectionSummary(v: ProtectionVal): ProtectionSummary {
     enforceAdmins: r.enforceAdmins,
     lock: r.lock,
     deletions: r.deletions,
+    blockCreations: r.blockCreations,
     forcePushes: r.forcePushes,
     linearHistory: r.linearHistory,
     queue: r.mergeQueue !== null,

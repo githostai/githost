@@ -42,15 +42,22 @@ interface HandBackBody {
     readonly ownerId: number | null;
     readonly chain: readonly number[];
   };
+  /**
+   * The person at the head of an agent creator's chain, who takes it where `to` may not be assigned
+   * (its grant doesn't cover the repository). Absent where the creator is that person.
+   */
+  readonly above?: number | undefined;
 }
 
 interface HandBackAnswer {
   /** Assignments, review requests and its own pull requests handed back in this visit. */
   readonly handed: number;
+  /** Of those, the ones `above` took, since `to` couldn't. */
+  readonly above: number;
   /**
-   * Of those, the ones whose new hands it couldn't be put in: `to` may not be assigned here (it
-   * holds no role here, or no longer does), so the agent was only taken off. Not counted: the
-   * agent's own open pull requests here, which are left as they are where `to` may not be assigned.
+   * Of those, the ones whose new hands it couldn't be put in: neither may be assigned here (they
+   * hold no role here, or no longer do), so the agent was only taken off. Not counted: the
+   * agent's own open pull requests here, which are left as they are where neither may be assigned.
    * Nothing changes them, so every visit would find them again, and a repository is visited again
    * whenever another on the saga's page has more, so a count here would grow with the visits. Where
    * its pulls were left is for a read of the repository's open pulls by the agent, not this tally.

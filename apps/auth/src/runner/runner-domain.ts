@@ -1,27 +1,16 @@
 // The runner aspect's routes (backend-routing), at an owner's object: its runners, a runner's
 // credential to its seal, and the pick for an agent's session.
 import { HttpError } from "@githost/lib/http-error";
+import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import * as StartSecretsOps from "./start-secrets-ops.ts";
 import * as RunnerOps from "./runner-ops.ts";
 
-/** POST /runners: register a runner; its credential is answered once. */
-async function postRunners(
-  access: Account.ContextAccess,
-  request: Request,
-): Promise<Response> {
-  const body = RunnerOps.parseCreateBody(await AccountOps.readJson(request));
-  return AccountOps.json(
-    await RunnerOps.registerRunner(access, body, Date.now()),
-    201,
-  );
-}
-
 /** GET /runners: the account's runners. */
 async function getRunners(access: Account.ContextAccess): Promise<Response> {
-  return AccountOps.json(await RunnerOps.listRunners(access));
+  return AccountOps.json(await RunnerOps.listRunners(access, Date.now()));
 }
 
 /** GET /runners/:id: one runner. */
@@ -87,6 +76,33 @@ async function postVerify(access: Account.ContextAccess): Promise<Response> {
   );
 }
 
+/** POST /runner/leave: the bearer, a runner's credential, removes its own runner. */
+async function postLeave(access: Account.ContextAccess): Promise<Response> {
+  if (access.caller.kind !== "raw")
+    throw new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
+  await RunnerOps.leaveRunner(access, access.caller.credential, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /runner/link: a runner/link message, as the githost-session-moved consumer passes it on. */
+async function postLink(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (
+    !Inbound.isRunnerLinkMessage(body) ||
+    body.ownerId !== access.context.entity.accountId
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/link message for this account",
+    });
+  RunnerOps.linkRunner(access, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /runner/container: the engine's claim for an agent's container, to its runner's seal. */
 async function postContainer(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await RunnerOps.verifyContainer(access, Date.now()));
@@ -105,7 +121,7 @@ async function postPick(
   request: Request,
 ): Promise<Response> {
   const body = RunnerOps.parsePickBody(await AccountOps.readJson(request));
-  return AccountOps.json(RunnerOps.pickRunner(access, body, Date.now()));
+  return AccountOps.json(await RunnerOps.pickRunner(access, body, Date.now()));
 }
 
 export {
@@ -115,9 +131,10 @@ export {
   getRunner,
   getRunners,
   postContainer,
+  postLeave,
+  postLink,
   postStartSecrets,
   postPick,
-  postRunners,
   postVerify,
   putCapacity,
 };

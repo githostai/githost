@@ -1,10 +1,10 @@
-// A Worker's exported route table, as one shape for every Worker (system-design.md, "Each route
-// declares what it accepts"): each route says what claims it accepts beside how many subrequests it
-// makes at most, a fixed number and never one that grows with anything (the charter). The root
-// check reads every Worker's table and the DAG, and fails when a route accepts an issuer that can't
-// reach it, or a client calls a route that doesn't accept its Worker. auth's and repo's tables
-// (apps/auth/src/routes.ts, apps/repo/src/route-types.ts) have this shape already; this is its one
-// copy. A route's handler passes the same `service(...)` value's Accept to requireService.
+// A Worker's exported route table, as one shape for every Worker: each route says what claims it
+// accepts beside how many subrequests it makes at most, a fixed number and never one that grows
+// with anything (the charter). The root check reads every Worker's table and the DAG, and fails
+// when a route accepts an issuer that can't reach it, or a client calls a route that doesn't accept
+// its Worker. auth's and repo's tables (apps/auth/src/routes.ts, apps/repo/src/route-types.ts) have
+// this shape already; this is its one copy. A route's handler passes the same `service(...)`
+// value's Accept to requireService.
 import type { Accept, IssuerName } from "./claims.ts";
 
 /** What a route accepts. A route lists every caller it serves; anything else is refused. */
@@ -28,6 +28,48 @@ type RouteAccepts =
 
 type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/**
+ * Rows a use may read and write in its object's storage, at most (MECHANISMS.md rule 1): what Durable
+ * Objects bill, counted as the runtime counts it (lib/row-meter.ts; an index entry is a row, and so
+ * is each setAlarm). A constant: a use that touches a list is budgeted per page of fixed size, never
+ * per item in history. tests/system/rows.test.ts holds each use to it.
+ */
+interface RowCeiling {
+  readonly read: number;
+  readonly written: number;
+  /**
+   * What each item of a batch may take besides, for `most` items at most (MECHANISMS.md rule 1, "A
+   * batch is held per item"): one figure for the largest batch would let a small one cost as much.
+   * The handler counts the items with row-meter-part's `countItems`: what its caller sent, its message
+   * carried, or the page of fixed size it takes, never the rows it found.
+   */
+  readonly each?: {
+    readonly read: number;
+    readonly written: number;
+    readonly most: number;
+  };
+}
+
+/**
+ * A Domain class's own rows, apart from any route's or message's: what every request pays before
+ * its route's work (the schema's version row once a wake, and the queue's look at what's due; MECHANISMS.md
+ * rule 2 takes it to at most 2 read and none written), what an alarm reads and writes outside the messages
+ * it runs, and, where the class has them, its WebSocket handlers and RPC methods. A route's `rows`
+ * is its own work on top of `request`.
+ */
+interface ObjectRows {
+  /**
+   * What an object's first invocation after it wakes may read and write besides: the schema check and
+   * its entity row (MECHANISMS.md §0: 5 read, none written; what a class without one may), and what its
+   * aspects fill to keep in memory. Objects sleep and wake all day, so work moved into a wake is still
+   * paid, and held here. Migrations, run once per object, are held to nothing.
+   */
+  readonly wake?: RowCeiling | undefined;
+  readonly request: RowCeiling;
+  readonly alarm: RowCeiling;
+  readonly other?: RowCeiling | undefined;
+}
+
 /** One route of a Worker's table. */
 interface Route {
   /** The aspect that serves it. */
@@ -38,6 +80,11 @@ interface Route {
   readonly accepts: readonly RouteAccepts[];
   /** Subrequests the route makes at most: outgoing fetches, DO calls, D1, R2, KV, Cache API and Queue sends. */
   readonly subrequests: number;
+  /**
+   * A Domain route's own rows at most, past its class's `request` rows (ObjectRows). Required of
+   * every use tests/system/rows.test.ts reaches; the rest are declared as their mechanisms are rebuilt.
+   */
+  readonly rows?: RowCeiling | undefined;
   readonly summary: string;
   /**
    * A stopped agent may still call it, though it isn't a GET: it only reads, saves the agent's work
@@ -131,7 +178,9 @@ function hiddenRoutes(
 }
 
 export type {
+  ObjectRows,
   Route,
+  RowCeiling,
   RouteAccepts as Accepts,
   RouteConsumer as Consumer,
   RouteMethod as Method,

@@ -1,0 +1,284 @@
+/* ---- Settings sheets: a section's h2 above a sheet of rows, each row what it is and does on the
+   left and its control on the right; a form's actions in the sheet's foot. The Danger zone is the
+   same sheet with a danger edge. Used by the settings pages (user, repository, organization). */
+.set-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-parts);
+}
+.set-sec > h2,
+.set-sec > h3,
+.set-sec > .set-head > h2,
+.set-sec > .set-head > h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.set-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-parts);
+  flex-wrap: wrap;
+}
+.set-sub {
+  margin: calc(-1 * var(--space-inline)) 0 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.set-sheet {
+  border: 1px solid var(--border-surface);
+  border-radius: var(--radius-container);
+  overflow: clip;
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+/* A verdict sheet keeps its stroke: the Danger zone's red edge says what's at stake. */
+.set-sheet.danger {
+  border-color: var(--border-danger);
+}
+.set-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-rows);
+  padding: var(--pad-inline);
+}
+.set-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-inline) var(--gap-columns);
+  padding: var(--pad-sheet);
+}
+.set-row + .set-row,
+.set-rows > li + li {
+  border-top: 1px solid var(--border-muted);
+}
+.set-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-line);
+  min-width: 0;
+}
+.set-row-main > p {
+  margin: 0;
+}
+.set-row-h {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+  color: var(--fg-default);
+}
+.set-row-d {
+  font-size: var(--text-meta);
+  color: var(--fg-muted);
+}
+/* What's true of this one (when a token expires, when an app was last used, who invited someone, a
+   runner's state): each fact has its name beside it, in ink. .set-row-d is for explaining, in words
+   that would read the same on every row. Facts set as its gray sentences were taken for an
+   explanation of tokens in general, and skipped. The names share one column, as wide as the longest
+   (a subgrid), so the values line up whatever the names are. */
+.set-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--gap-rows);
+  margin: var(--space-pair) 0;
+  font-size: var(--text-sm);
+}
+.set-who:has(.set-facts) {
+  align-items: flex-start;
+}
+.set-facts > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding-block: 1px; /* spacing: a target or a chip around one line, without a taller line */
+}
+.set-facts dt {
+  color: var(--fg-muted);
+}
+.set-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* One fact alone needs no column of names: it reads as a phrase, all in ink ("Invited 2 days ago by
+   ines", "Created Dec 16"). Names and values earn their columns when there are two or more to tell
+   apart. A phrase written as one (.set-fact: "1 member", "Owner") is the same. */
+.set-facts:has(> div:only-child) {
+  display: block;
+}
+.set-facts > div:only-child {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.3em; /* spacing: scales with its text */
+}
+.set-facts > div:only-child > dt {
+  color: var(--fg-default);
+}
+.set-fact {
+  font-size: var(--text-sm);
+  color: var(--fg-default);
+}
+.set-row-side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  flex: none;
+}
+.set-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-inline);
+  padding: var(--pad-row);
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+}
+/* The note takes the room beside the buttons; with less than 16rem there (a phone), it has a line of
+   its own above them rather than a narrow column. */
+.set-foot .set-foot-note {
+  flex: 1 1 16rem;
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--fg-muted);
+}
+/* A row's identity: a 32px mark (IdentityMark, or .set-icon for a team, token or rule) beside its
+   name (.set-name, ink, underlined on hover) and kind (.set-kind); the head's count (.set-count);
+   a sheet with nothing in it yet (.set-empty). */
+.set-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-parts);
+  min-width: 0;
+}
+/* A choice's box starts at the sheet's inset, as text does (no UA start margin). */
+:is(.set-sheet, .review-form, .sheet, .box)
+  input:is([type="radio"], [type="checkbox"]) {
+  margin-inline-start: 0;
+}
+.set-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--fg-muted);
+}
+.set-name {
+  color: var(--fg-default);
+  font-size: var(--text-body);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+}
+a.set-name:hover {
+  text-decoration: underline;
+}
+.set-kind {
+  font-weight: var(--fw-normal);
+  color: var(--fg-subtle);
+}
+/* A link in a row's meta line or a fact: ink, with a hairline underline (it shares its line with words). */
+:is(.set-row-d, .set-facts dd) a {
+  color: var(--fg-default);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--border-default);
+}
+:is(.set-row-d, .set-facts dd) a:hover {
+  color: var(--fg-accent);
+  text-decoration-color: currentColor;
+}
+.set-count {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.set-empty {
+  margin: 0;
+  padding: var(--pad-sheet);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+/* The icon leads the sentence and the sentence wraps clear of it, by a hanging indent: one run of
+   text, so a link or an expression inside it stays part of the sentence (a flex row would make
+   each a column of its own). */
+.set-empty:has(> .octicon:first-child) {
+  padding-inline-start: calc(var(--pad-inline) + 16px + var(--space-inline)); /* spacing: in line with the words after the mark above */
+  text-indent: calc(-16px - var(--space-2));
+}
+.set-empty > .octicon:first-child {
+  /* The space between the icon and the words is part of the gap, or the first line starts past the rest. */
+  margin-inline-end: calc(var(--space-inline) - 0.22em); /* spacing: scales with its text */
+  vertical-align: -3px;
+}
+/* An inline add form at the foot of a sheet of rows (a login and a role, then Add). */
+.set-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-parts);
+  padding: var(--pad-sheet);
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+}
+.set-add .field {
+  margin: 0;
+}
+/* A hint for the whole form has the line under its controls, so they share one baseline. */
+.set-add > .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+/* The form is the sheet: no rows above it to be set off from. */
+.set-sheet.set-add {
+  border-top-color: var(--border-surface);
+  background: var(--bg-canvas);
+}
+.set-add + .set-add {
+  border-top-color: var(--border-muted);
+}
+.set-sheet > .confirm,
+.set-rows > li > .confirm {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Flush in its list, a row among rows: its head is square too (Sheet corners round a sheet's
+   first part, which here would curve away from the rows above it). */
+.set-sheet > .confirm > .confirm-head,
+.set-rows > li > .confirm > .confirm-head {
+  border-radius: 0;
+}
+@media (max-width: 33.99rem) {
+  .set-row {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--pad-row);
+  }
+  .set-body {
+    padding: var(--gap-rows);
+  }
+  .set-foot,
+  .set-add {
+    padding-inline: var(--gap-rows);
+  }
+  .set-empty {
+    padding-inline: var(--gap-rows);
+  }
+  .set-empty:has(> .octicon:first-child) {
+    padding-inline-start: calc(var(--gap-rows) + 16px + var(--space-inline)); /* spacing: in line with the words after the mark above */
+  }
+  /* Controls line up under the name, not under the mark. */
+  .set-row:has(> .set-who) > .set-row-side {
+    margin-left: calc(32px + var(--space-parts)); /* spacing: in line with the words after the mark above */
+    flex-wrap: wrap;
+  }
+}

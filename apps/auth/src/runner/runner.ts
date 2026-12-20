@@ -1,10 +1,11 @@
 // The runner aspect's wire types: the machines a person or an org registers to run its agents'
 // sessions. The owner's object keeps the list and each runner's credential (its hash); the runner's
 // job queue is its RunnerQueue, in repo. A `container` runner is githost's own, one for each agent
-// that runs in one (program projects/runner/notebooks/hosted.md): nobody registers it, and it speaks
-// the same protocol, signed for by the engine Worker.
+// that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
+// and it speaks the same protocol, signed for by the engine Worker.
 
 import * as Caps from "../caps/caps.ts";
+import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
 const RUNNER_KINDS = ["local", "container"] as const;
@@ -17,6 +18,11 @@ const MAX_RUNNER_NAME = 100;
  * is CapsOps.capOf "runners"): what the lists hold.
  */
 const MAX_RUNNERS = Caps.CEILINGS.runners;
+/**
+ * How long a removed computer is still listed to its owner, with who removed it, so a computer that
+ * removed itself (githostd's `leave`) isn't simply gone from their page. Older ones aren't listed.
+ */
+const REMOVED_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
 /** Accounts on one computer's list, besides whoever registered it. */
 const MAX_ALLOWED = 100;
 /** Most sessions a runner runs at once. */
@@ -27,13 +33,35 @@ const DEFAULT_CAPACITY = 4;
 const CONTAINER_NAME = "githost container";
 /** What a start names to run in githost's own container rather than on a computer. */
 const CONTAINER_RUNNER = "githost";
-/** A runner is online when it called within this long. */
+/** A runner with no socket is online when it called within this long. */
 const ONLINE_MS = 3 * 60_000;
 /**
- * A runner's lastUsedAt is written at most this often: unlike a token's (Credential.TOUCH_MS), it's
- * how a runner is seen online, so it moves well within ONLINE_MS.
+ * The lastUsedAt of a runner with no socket is written at most this often: it's how that one is seen
+ * online, so it moves well within ONLINE_MS. With its socket open, the socket says so, and its use is
+ * written as a token's is (Credential.TOUCH_MS): an idle computer's reports write nothing between.
  */
 const SEEN_MS = 60_000;
+/**
+ * A removed runner's RunnerQueue revoke (runner/removed) that failed is tried again after this, doubling
+ * up to REMOVED_RETRY_CAP_MS, for as long as it takes: the queue hears of every removal.
+ */
+const REMOVED_RETRY_BASE_MS = 2_000;
+const REMOVED_RETRY_CAP_MS = 10 * 60_000;
+
+/** The wait before runner/removed's next try, after `attempt` failures before this one. */
+function removedRetryMs(attempt: number): number {
+  return Math.min(
+    REMOVED_RETRY_BASE_MS * 2 ** Math.min(attempt, 20),
+    REMOVED_RETRY_CAP_MS,
+  );
+}
+
+/**
+ * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner), or the computer
+ * itself, on its own credential (POST /runner/leave, githostd's `leave`).
+ */
+const REVOKED_BY = ["owner", "self"] as const;
+type RunnerRevokedBy = (typeof REVOKED_BY)[number];
 
 /** A runner as its owner sees it. */
 interface RunnerView {
@@ -44,7 +72,11 @@ interface RunnerView {
   readonly createdAt: number;
   readonly createdBy: number;
   readonly lastUsedAt: number | null;
+  /** Whether githost can reach it now (`isOnline`). */
+  readonly online: boolean;
   readonly revokedAt: number | null;
+  /** Who removed it, its owner or itself; null while it isn't removed. */
+  readonly revokedBy: RunnerRevokedBy | null;
 }
 
 /** A runner's address: its owner's account and its id (its RunnerQueue is `r<id>`). */
@@ -70,6 +102,10 @@ interface RunnerVal extends RunnerDef {
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   readonly revokedAt: number | null;
+  /** Who removed it; null while it isn't removed. */
+  readonly revokedBy: RunnerRevokedBy | null;
+  /** Whether its socket is open, as its queue last said, and since when; null: it never had one. */
+  readonly link: { readonly open: boolean; readonly at: number } | null;
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -85,15 +121,24 @@ type RunnerRow = {
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   readonly revokedAt: number | null;
+  readonly revokedBy: string | null;
+  readonly linked: number | null;
+  readonly linkedAt: number | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
   return RUNNER_KINDS.some((kind) => kind === value);
 }
 
+function isRevokedBy(value: unknown): value is RunnerRevokedBy {
+  return REVOKED_BY.some((by) => by === value);
+}
+
 /** A row as a runner; a row that doesn't decode throws rather than pass for one. */
 function fromRunnerRow(row: RunnerRow): RunnerVal {
   if (!isRunnerKind(row.kind)) throw new Error("runner row: malformed kind");
+  if (row.revokedBy !== null && !isRevokedBy(row.revokedBy))
+    throw new Error("runner row: malformed revokedBy");
   return {
     accountId: row.accountId,
     id: row.id,
@@ -106,11 +151,35 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
     createdAt: row.createdAt,
     lastUsedAt: row.lastUsedAt,
     revokedAt: row.revokedAt,
+    revokedBy: row.revokedBy,
+    link:
+      row.linked === null || row.linkedAt === null
+        ? null
+        : { open: row.linked === 1, at: row.linkedAt },
   };
 }
 
-/** A runner as its owner sees it: never its hash. */
-function viewOfRunner(runner: RunnerVal): RunnerView {
+/**
+ * Whether a runner is online at `now`: its socket is open; or, for a githostd that polls instead, it
+ * called within ONLINE_MS, and since its socket closed if it ever had one.
+ */
+function isOnline(
+  runner: Pick<RunnerVal, "lastUsedAt" | "link" | "revokedAt">,
+  now: number,
+): boolean {
+  const { lastUsedAt, link, revokedAt } = runner;
+  // Removed, its credential is refused, though its socket may take a moment to close.
+  if (revokedAt !== null) return false;
+  if (link?.open === true) return true;
+  return (
+    lastUsedAt !== null &&
+    now - lastUsedAt < ONLINE_MS &&
+    lastUsedAt > (link?.at ?? -1)
+  );
+}
+
+/** A runner as its owner sees it at `now`: never its hash. */
+function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
   return {
     id: runner.id,
     name: runner.name,
@@ -119,7 +188,9 @@ function viewOfRunner(runner: RunnerVal): RunnerView {
     createdAt: runner.createdAt,
     createdBy: runner.createdBy,
     lastUsedAt: runner.lastUsedAt,
+    online: isOnline(runner, now),
     revokedAt: runner.revokedAt,
+    revokedBy: runner.revokedBy,
   };
 }
 
@@ -143,22 +214,10 @@ interface RunnerLoad {
 
 /** GET /runners. */
 interface RunnerList {
+  /** Not removed, by name. */
   readonly runners: readonly RunnerView[];
-}
-
-/** POST /runners. */
-interface RunnerCreateBody {
-  readonly name: string;
-  /** Only a computer is registered: githost makes its containers' runners itself. */
-  readonly kind: "local";
-  /** Null: DEFAULT_CAPACITY. */
-  readonly capacity: number | null;
-}
-
-/** POST /runners' answer: the credential is shown once. */
-interface RunnerCreated {
-  readonly runner: RunnerView;
-  readonly token: string;
+  /** Removed in the last REMOVED_SHOWN_MS, newest first. */
+  readonly removed: readonly RunnerView[];
 }
 
 /** PUT /runners/:id/capacity. */
@@ -233,10 +292,22 @@ interface RunnerPickBody {
   /** Who's starting it, a person or an agent: a computer takes only those its list allows. */
   readonly by: number;
   /**
-   * The runner asked for, or the one a resumed or renewed session ran on; null: a container when the
-   * owner has a Claude key, else the least loaded computer online that `by` may start agents on.
+   * The runner asked for, or a renewed session's; null: where the agent's next start goes (Place.nextOf), and of
+   * several computers the least loaded one online that `by` may start agents on.
    */
   readonly runner: string | null;
+  /** The runner is a renewed session's: it stays there, whatever's chosen for its agent since. */
+  readonly renews?: boolean;
+  /** None named: the runner its last conversation is on, kept where that's still where the agent runs. */
+  readonly resumes?: string | null;
+  /** Where the agent last ran, as its own record says; null: never, or only in somebody's own Claude Code. */
+  readonly ran?: LastRan | null;
+}
+
+/** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */
+interface LastRan {
+  readonly runner: string;
+  readonly place: "computer" | "codespace" | null;
 }
 
 /** A container's runner, as its RunnerQueue's row needs it beside the job's agent and owner. */
@@ -259,16 +330,57 @@ type RunnerPick =
       readonly online: boolean;
       /** For a container: what its RunnerQueue is constructed with. Null for a computer. */
       readonly container: RunnerContainer | null;
+      /** A computer, for an agent that goes to githost when it's offline or full, and can. */
+      readonly overflows?: boolean;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | {
-      /** `githost` asked for, and its container can't be had: containers off, or no Claude key. */
+      /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */
+      readonly picked: false;
+      readonly why: "no-computer";
+      readonly chosen: boolean;
+    }
+  | {
+      /** The runner named is none of the owner's, by id or by name. */
+      readonly picked: false;
+      readonly why: "unknown";
+      /** The owner's computers the starter may start on, by name, to choose from. */
+      readonly runners: readonly {
+        readonly id: string;
+        readonly name: string;
+      }[];
+    }
+  | {
+      /** Two or more of the owner's computers that `by` may start on have the name asked for. */
+      readonly picked: false;
+      readonly why: "ambiguous";
+      readonly name: string;
+      readonly ids: readonly string[];
+    }
+  | ({
+      /** `githost`'s container can't be had: containers off, no Claude credential, or one not for this agent. */
       readonly picked: false;
       readonly why: "no-container";
-      readonly because: "off" | "no-key";
-      /** The owner's login, who can add a key. */
+      /** The owner's login, who can set one. */
       readonly owner: string;
       readonly ownerType: "User" | "Organization";
+    } & (
+      | { readonly because: "off" | "no-key" }
+      /** The owner's secret that isn't for this agent. */
+      | { readonly because: "not-chosen"; readonly secret: string }
+    ))
+  | {
+      readonly picked: false;
+      /**
+       * An agent named a runner the agent it starts may not go to: a person chose elsewhere, or nobody
+       * chose (`chosen` false) and it named githost, which spends the owner's money.
+       */
+      readonly why: "not-there";
+      readonly chosen: boolean;
+      /** Where it starts with no runner named; null: nowhere, until a person chooses. */
+      readonly place: Place.Place | null;
+      /** The computer it runs on, when one is chosen. */
+      readonly name: string | null;
     }
   | {
       readonly picked: false;
@@ -292,7 +404,7 @@ function pickedOf(
     capacity: load.runner.capacity,
     live: load.live,
     seenAt,
-    online: seenAt !== null && now - seenAt < ONLINE_MS,
+    online: isOnline(load.runner, now),
     container,
   };
 }
@@ -304,8 +416,7 @@ function pickedOf(
  * owner with no runner gets none.
  */
 function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
-  const online = (l: RunnerLoad): boolean =>
-    l.runner.lastUsedAt !== null && now - l.runner.lastUsedAt < ONLINE_MS;
+  const online = (l: RunnerLoad): boolean => isOnline(l.runner, now);
   const roomy = (l: RunnerLoad): boolean =>
     online(l) && l.live < l.runner.capacity;
   const room = (l: RunnerLoad): number => l.runner.capacity - l.live;
@@ -326,24 +437,25 @@ export type {
   RunnerDef as Def,
   RunnerVal as Val,
   RunnerRow as Row,
+  RunnerRevokedBy as RevokedBy,
   RunnerPlacement as Placement,
   RunnerLoad as Load,
   RunnerKind as Kind,
   RunnerView as View,
   RunnerList as List,
-  RunnerCreateBody as CreateBody,
-  RunnerCreated as Created,
   RunnerCapacity as Capacity,
   RunnerStartSecrets as StartSecrets,
   RunnerVerified as Verified,
   RunnerContainer as Container,
   RunnerPickBody as PickBody,
+  LastRan,
   RunnerPick as Pick,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
   RunnerAllowedChange as AllowedChange,
 };
 export {
+  REMOVED_SHOWN_MS,
   MAX_ALLOWED,
   mayStartOn,
   CONTAINER_NAME,
@@ -353,11 +465,14 @@ export {
   MAX_RUNNER_NAME,
   MAX_RUNNERS,
   ONLINE_MS,
+  REMOVED_RETRY_CAP_MS,
   SEEN_MS,
+  removedRetryMs,
   RUNNER_KINDS,
   chooseRunner as choose,
   fromRunnerRow as fromRow,
   pickedOf,
   isRunnerKind as isKind,
+  isOnline,
   viewOfRunner as viewOf,
 };

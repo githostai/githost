@@ -1,4 +1,4 @@
-// Scoped agents (program project/platform issues/scoped-agents.md; ARCHITECTURE.md "Agents"): an
+// Scoped agents (ARCHITECTURE.md "Agents"): an
 // agent a user or organization owns is `owner/name`. What its owner and the agent rely on:
 // - POST /user/agents {name: "rev"} makes `owner/rev`, a Bot with agent_owner; a name that is one
 //   of GitHub's /users/{u}/… endpoints is refused;
@@ -248,7 +248,7 @@ export async function run(t: Helpers): Promise<void> {
     "scoped agents: an organization's teams and agents share one set of names",
     async () => {
       const org = `sco-org-${t.R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(owner),
         body: { login: org },
       });
@@ -300,8 +300,6 @@ export async function run(t: Helpers): Promise<void> {
       } finally {
         await c.close();
       }
-      // An issue file: the record pass numbers it after the commit (docs/api/issues.md), as the
-      // pusher's, which is the agent that opened it.
       const issues = await until(
         () =>
           ok<{ number: number; title: string; user: { login: string } }[]>(
@@ -318,7 +316,6 @@ export async function run(t: Helpers): Promise<void> {
         issue !== undefined,
         `opened as ${rev}: ${JSON.stringify(issues)}`,
       );
-      // The issue file's thread: its subject is the file (type File), not a number.
       const on = (l: Thread[]) =>
         l.find(
           (x) =>
@@ -370,8 +367,6 @@ export async function run(t: Helpers): Promise<void> {
         "mention",
         "as a mention",
       );
-      // The old check that the issue's HTML links the agents' pages read /api/repos/R/issues/N/page,
-      // which the system doesn't serve (G-464's shapes); agents' pages aren't API.
     },
   );
 }

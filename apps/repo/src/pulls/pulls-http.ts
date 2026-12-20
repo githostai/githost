@@ -7,6 +7,7 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import type { Routing } from "@githost/lib/routing";
+import { countItems } from "@githost/lib/row-meter-part";
 import { listVersions } from "@githost/lib/versions";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -34,8 +35,8 @@ import {
 } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
+import * as MergeReviewers from "../merge/merge-reviewers.ts";
 import * as NotifyTeams from "../notify/notify-teams.ts";
 import * as MergeArranged from "../merge-queue/merge-arranged.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
@@ -58,21 +59,6 @@ const COMMIT_PULLS = 100;
 
 function notFound(message: string): never {
   throw new HttpError({ status: 404, type: "not-found", message });
-}
-
-/**
- * A review submitted directly answers its reviewer's open review decisions (decisions-ops), in the
- * review's transaction.
- */
-function settled(
-  access: Repo.ContextAccess,
-  acting: Issues.Acting,
-  review: Pulls.ReviewVal,
-  now: number,
-): void {
-  const s = review.state;
-  if (s === "APPROVED" || s === "CHANGES_REQUESTED")
-    DecisionsOps.settleBy(access, acting, review.pull, s, now);
 }
 
 /** `?order=`: asc, the default, or desc (newest first); 400 for another. */
@@ -99,10 +85,9 @@ function teamsOfReview(review: Pulls.ReviewCreate): readonly string[] {
 }
 
 /**
- * Who may give a review: a verdict (approve or request changes) needs `pulls:review` on the pull's
- * base branch, so a ref-scoped caller decides nothing outside its refs (main's gate,
- * pulls/routes.ts). A review that only comments, or one still pending, is open to whoever may
- * comment on the pull (`pulls:write`, a reader), as GitHub's is: it decides nothing.
+ * Who may give a review: whoever may comment on the pull, a reader included, as on GitHub. A verdict
+ * (approve or request changes) asks `pulls:judge` on the pull's base branch, so a ref-scoped caller says
+ * nothing of branches outside its refs; only a writer's counts toward a merge (PullsSql COUNTS).
  */
 async function reviewer(
   access: Repo.ContextAccess,
@@ -123,7 +108,7 @@ async function reviewer(
   if (event !== "APPROVE" && event !== "REQUEST_CHANGES")
     return { acting: await writer(access, "pulls:write"), teams: [] };
   const ref = "refs/heads/" + PullsOps.mustPull(access, number).base.ref;
-  const answer = await can(access, "pulls:review", { ref });
+  const answer = await can(access, "pulls:judge", { ref });
   return { acting: actingOf(access, answer), teams: answer.teams };
 }
 
@@ -185,6 +170,7 @@ async function pullView(
   const { sql, entity } = access.context;
   const repoId = entity.repoId;
   const number = stored.number;
+  const reviewers = await MergeReviewers.reviewersToShow(access, [number]);
   return {
     pull: MergeQueueOps.pullVal(access, stored),
     reviews: PullsSql.selectReviews(sql, repoId, number, 0, Pulls.VIEW_PAGE),
@@ -205,7 +191,7 @@ async function pullView(
         )
       : null,
     required: PullsChecks.requiredContexts(sql, stored.base.ref),
-    standing: MergeOps.standing(access, number),
+    standing: MergeOps.standing(access, number, reviewers),
   };
 }
 
@@ -257,7 +243,15 @@ async function routePulls(
         : null;
       const status =
         query.status === true
-          ? MergeOps.listedStatus(access, page.items, checks !== null)
+          ? MergeOps.listedStatus(
+              access,
+              page.items,
+              checks !== null,
+              await MergeReviewers.reviewersToShow(
+                access,
+                page.items.map((p) => p.number),
+              ),
+            )
           : null;
       const listed: Issues.List<Pulls.Listed> = {
         ...page,
@@ -413,9 +407,6 @@ async function routePulls(
         );
         if (patch.state === "open")
           ForksCopy.askCopy(access.context, e.number, now);
-        // Closed: its open decisions are withdrawn (decisions-ops).
-        if (patch.state === "closed")
-          DecisionsOps.withdraw(access, acting, e.number, null, now);
         return e;
       });
       return json(edited);
@@ -430,20 +421,14 @@ async function routePulls(
       if (mode === "add")
         await mustReach(access, "reviewers", accounts, "reviewers");
       return json(
-        tx(() => {
-          const p = PullsOps.requestReviewers(
+        tx(() =>
+          PullsOps.requestReviewers(
             access,
             acting,
             { number: number(), accounts, teams, mode },
             now,
-          );
-          // Each account asked is asked a review decision; each removed has theirs taken back.
-          for (const a of accounts)
-            if (mode === "add")
-              DecisionsOps.askReview(access, acting, number(), a, now);
-            else DecisionsOps.withdraw(access, acting, number(), a, now);
-          return p;
-        }),
+          ),
+        ),
       );
     }
     case "GET /pulls/:number(\\d+)/reviews": {
@@ -463,6 +448,7 @@ async function routePulls(
     }
     case "POST /pulls/:number(\\d+)/reviews": {
       const asked = PullsParse.parseReview(await readBody(request));
+      countItems(asked.comments?.length ?? 0);
       const { acting, teams } = await reviewer(access, number(), asked.event);
       // A pending review tells nobody yet: its mentions are asked when it's submitted. Before
       // the hunks, after which nothing may wait (withHunks).
@@ -493,10 +479,8 @@ async function routePulls(
             number(),
             review,
             now,
-            [],
             teamMentions,
           );
-          settled(access, acting, r, now);
           MergeOps.reconsider(access, number(), now);
           return r;
         }),
@@ -615,7 +599,6 @@ async function routePulls(
             { mentions, teamMentions },
             reviewerTeams,
           );
-          settled(access, acting, r, now);
           MergeOps.reconsider(access, number(), now);
           return r;
         }),
@@ -662,11 +645,19 @@ async function routePulls(
       );
     }
     case "PUT /pulls/:number(\\d+)/reviews/:reviewId(\\d+)": {
-      const { body } = Parse.parseText(await readBody(request));
+      const { body, bodyWas } = Parse.parseText(await readBody(request));
       // A pending review decides nothing until it's submitted (reviewer).
       const acting = await writer(access, "pulls:write");
       return json(
-        PullsOps.editReview(access, acting, number(), reviewId(), body, now),
+        PullsOps.editReview(
+          access,
+          acting,
+          number(),
+          reviewId(),
+          body,
+          now,
+          bodyWas,
+        ),
       );
     }
     case "PUT /pulls/:number(\\d+)/reviews/:reviewId(\\d+)/dismissals": {
@@ -773,10 +764,17 @@ async function routePulls(
       );
     }
     case "PATCH /pulls/comments/:commentId(\\d+)": {
-      const { body } = Parse.parseText(await readBody(request));
+      const { body, bodyWas } = Parse.parseText(await readBody(request));
       const acting = await writerOrJob(access, "pulls:write");
       return json(
-        PullsOps.editLineComment(access, acting, commentId(), body, now),
+        PullsOps.editLineComment(
+          access,
+          acting,
+          commentId(),
+          body,
+          now,
+          bodyWas,
+        ),
       );
     }
     case "DELETE /pulls/comments/:commentId(\\d+)": {

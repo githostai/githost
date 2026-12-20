@@ -1,7 +1,7 @@
 ---
 /**
  * A comment's text, as GitHub shows it: its Markdown rendered by the engine's one renderer (`html`,
- * the gateway's body_html: sanitized, references linked), with each ```suggestion block shown as the
+ * the answer's body_html: sanitized, references linked), with each ```suggestion block shown as the
  * change it proposes (the lines it replaces, from `original`, above it). Without `html` (a body
  * the page bundle didn't render), the text is shown as written: paragraphs, fenced code, `code`,
  * #n and @name, and no HTML from the text interpreted.
@@ -15,7 +15,7 @@ import type { Tokens } from "../../lib/diff";
 import Hl from "../Hl.astro";
 interface Props {
   text: string | null;
-  /** The body's HTML from the gateway (body_html), its suggestion blocks marked. */
+  /** The body's HTML as repo answers it (body_html), its suggestion blocks marked. */
   html?: string | undefined;
   /** For a suggestion: the lines it would replace (from the comment's anchor), and the file. */
   original?: string[] | null | undefined;
@@ -65,17 +65,17 @@ const repo = Astro.params.repo;
   </div>
 )}
 <style>
-  .body-text { display: flex; flex-direction: column; gap: var(--space-2); }
+  .body-text { display: flex; flex-direction: column; gap: var(--space-inline); }
   .body-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .body-empty { margin: 0; }
-  .code-block { margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-inset); border-radius: var(--radius-container); overflow-x: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
+  .code-block { margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border-radius: var(--radius-container); overflow-x: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
   .suggestion { margin: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); overflow: hidden; }
-  .suggestion figcaption { padding: var(--space-1) var(--space-3); background: var(--bg-subtle); border-bottom: 1px solid var(--border-default); }
+  .suggestion figcaption { padding: var(--space-pair) var(--space-parts); background: var(--bg-subtle); border-bottom: 1px solid var(--border-default); }
   .suggestion table.code { width: 100%; font-family: var(--font-mono); font-size: var(--text-xs); }
   .body-text .suggestion table.code td { font-family: var(--font-mono); font-size: var(--text-xs); }
   .body-text .suggestion table.code td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* The diff's add/del tint, also inside a line note (whose cells content.css paints with the canvas). */
   .body-text .suggestion table.code tr.add td { background: var(--diff-add-bg); }
   .body-text .suggestion table.code tr.del td { background: var(--diff-del-bg); }
-  .body-text p code { font-family: var(--font-mono); font-size: 0.9em; padding: 0 var(--space-1); background: var(--bg-subtle); border-radius: var(--radius-control); }
+  .body-text p code { font-family: var(--font-mono); font-size: 0.9em; padding: 0 var(--space-pair); background: var(--bg-subtle); border-radius: var(--radius-control); }
 </style>

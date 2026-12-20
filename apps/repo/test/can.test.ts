@@ -262,6 +262,7 @@ async function decideCounted(
             }),
           teamIds: async () => [],
           expandTeams: async () => ({ members: [], next: null }),
+          approvers: () => Promise.resolve([]),
           owns: async () => false,
           issueTypes: async () => [],
           deliver: async (_t, b) => ({
@@ -290,7 +291,6 @@ async function decideCounted(
           codeOwners: async () => ({ owner: null, ids: new Map() }),
           logins: async () => new Map(),
           move: async () => "moved" as const,
-          ended: async () => new Set<number>(),
           siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
           askHearers: () =>
             Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -312,8 +312,11 @@ async function decideCounted(
           const ctx = { context, claims, iss: "auth" as const };
           if (by === "canStill") {
             // Queued work acting as the claims' account: no seal, only the act that armed it.
-            if (c.claims === undefined || c.claims.kind !== "agent")
-              throw new Error("canStill cases are an agent's");
+            if (
+              c.claims === undefined ||
+              (c.claims.kind !== "agent" && c.claims.kind !== "user")
+            )
+              throw new Error("canStill cases are an agent's or a person's");
             const act = actOf(c.claims.id, c.claims.owner, {
               chain: c.claims.chain,
             });
@@ -323,6 +326,7 @@ async function decideCounted(
               c.action,
               c.params,
             );
+            c.tell?.(a);
             return { ok: true, role: a.role, bypass: a.bypass };
           }
           if (by === "guide") {
@@ -828,9 +832,11 @@ describe("can: a stopped agent", () => {
   const reach = { ...writer, grantVersion: 1 };
   const ask = (action: Action, params: Params = {}) =>
     decide({ claims: stopped, action, params, reach });
-  it("reads, and saves its work to its own new ended/ branch", async () => {
-    expect(await ask("contents:read")).toMatchObject({ ok: true });
-    expect(await ask("issues:read")).toMatchObject({ ok: true });
+  it("reads nothing, and saves its work to its own new ended/ branch", async () => {
+    expect(await ask("contents:read")).toEqual(refused(403, "agent-stopped"));
+    expect(await ask("issues:read")).toEqual(refused(403, "agent-stopped"));
+    // Asked with no ref, as receive-pack's advertisement is: the push names each ref next.
+    expect(await ask("contents:write")).toMatchObject({ ok: true });
     expect(
       await ask(
         "contents:write",
@@ -880,6 +886,7 @@ describe("can: a job an agent's run started", () => {
     action: Action,
     home: Partial<Reach.GrantAnswer> | undefined,
     how: "can" | "push" = "can",
+    event = "push",
   ): Promise<Counted> => {
     return await decideCounted(
       {
@@ -901,7 +908,7 @@ describe("can: a job an agent's run started", () => {
             {
               workflowId,
               title: null,
-              event: "push",
+              event,
               headOid,
               headBranch: "main",
               actor: by,
@@ -1000,6 +1007,25 @@ describe("can: a job an agent's run started", () => {
     expect((await agentsRun({ ...cut, ...again })).outcome).toEqual(no);
   });
 
+  it("goes on when a schedule started it after the agent retired, and stops when it was suspended first or revoked since", async () => {
+    const by = { accountId: AGENT_ID, ownerId: AGENT_OWNER };
+    const none = grant({ repos: [] });
+    const decided = async (
+      home: Partial<Reach.GrantAnswer>,
+      event: string,
+    ): Promise<unknown> =>
+      (await decideJob(by, "contents:write", home, "can", event)).outcome;
+    const no = refused(403, "agent-stopped");
+    const retired = { grant: none, retiredAt: STARTED - 1 };
+    expect(await decided(retired, "schedule")).toEqual(allowed);
+    // Anything else it seems to set going after it retired writes nothing.
+    for (const event of ["push", "workflow_dispatch", "issues"])
+      expect(await decided(retired, event), event).toEqual(no);
+    // Its home keeps no `retiredAt` for one suspended before it retired, and drops it on a revocation.
+    expect(await decided({ grant: none, stopped }, "schedule")).toEqual(no);
+    expect(await decided({ grant: none }, "schedule")).toEqual(no);
+  });
+
   it("is left alone when a person started it, and refused when the agent's home isn't known", async () => {
     const write = "contents:write";
     const persons = await decideJob(
@@ -1078,7 +1104,7 @@ describe("can: branch protection", () => {
       }),
     ).toEqual({ ok: true, role: "write", bypass: "refs/heads/main" });
     // A force push past the rule is the admin's alone, as on GitHub: the named bypass covers pull
-    // requests only (rev-git's G-git-41).
+    // requests only.
     const force = { ...push("main"), force: true };
     expect(
       await decide({
@@ -1101,8 +1127,7 @@ describe("can: branch protection", () => {
         tell,
       }),
     ).toEqual({ ok: true, role: "admin", bypass: "refs/heads/main" });
-    // A rule without a pull request requirement: an admin's force push past it is named too
-    // (rev-authority).
+    // A rule without a pull request requirement: an admin's force push past it is named too.
     expect(
       await decide({
         claims: person(PERSON),
@@ -1121,6 +1146,52 @@ describe("can: branch protection", () => {
       ["pull_request", "non_fast_forward"],
       ["non_fast_forward"],
     ]);
+  });
+
+  it("lets a writer create a branch a rule covers, unless the rule refuses creating one; a change to it is held", async () => {
+    const open: Protection.Rule = { ...MIGRATED, blockCreations: false };
+    const ask = (rule: Protection.Rule, more: Params, who = PERSON) =>
+      decide({
+        claims: person(who),
+        action: "contents:write",
+        params: push("release/1", more),
+        reach: who === PERSON ? writer : admin,
+        patterns: ["release/*"],
+        rules: [rule],
+      });
+    const no = refused(403, "forbidden");
+    const create = { create: true };
+    expect(await ask(open, create)).toEqual({
+      ok: true,
+      role: "write",
+      bypass: null,
+    });
+    expect(await ask(open, {})).toEqual(no);
+    expect(await ask(MIGRATED, create)).toEqual(no);
+    // On its own, with nothing else asked of a change.
+    const alone: Protection.Rule = { ...MIGRATED, reviews: null };
+    expect(await ask(alone, create)).toEqual(no);
+    expect(await ask(alone, {})).toMatchObject({ ok: true });
+    // A locked branch isn't created either.
+    expect(await ask({ ...open, lock: true }, create)).toEqual(no);
+  });
+
+  it("lets a bypass create a branch the rule refuses, named as that in the audit log", async () => {
+    const skipped: (readonly string[])[] = [];
+    expect(
+      await decide({
+        claims: person(PERSON),
+        action: "contents:write",
+        params: push("release/1", { create: true }),
+        reach: writer,
+        patterns: ["release/*"],
+        rules: [{ ...MIGRATED, bypass: [PERSON] }],
+        tell: (a) => {
+          skipped.push(a.skipped);
+        },
+      }),
+    ).toEqual({ ok: true, role: "write", bypass: "refs/heads/release/*" });
+    expect(skipped).toEqual([["creation"]]);
   });
 
   it("lets a member of an allowed team through, and no other team", async () => {
@@ -1220,6 +1291,39 @@ describe("can: an agent's grant", () => {
     ).toMatchObject({ ok: true });
   });
 
+  it("shows queued work (canStill) as done through the program it was armed through, and only then", async () => {
+    const shown = async (armed: Partial<Acts.Credential>): Promise<unknown> => {
+      const answers: Answer[] = [];
+      const counted = await decideCounted(
+        {
+          claims: person(PERSON),
+          action: "contents:read",
+          reach: { role: "write" },
+          armed,
+          tell: (answer) => answers.push(answer),
+        },
+        "canStill",
+      );
+      const answer = answers[0];
+      if (answer === undefined)
+        throw new Error("it was refused: " + JSON.stringify(counted));
+      const actor = Acts.actorOf(answer.act);
+      return [
+        answer.subject.via,
+        answer.subject.viaApp,
+        actor?.via ?? null,
+        actor?.viaApp ?? null,
+      ];
+    };
+    expect(await shown({ via: "deploys", viaApp: 4242 })).toEqual([
+      "deploys",
+      4242,
+      "deploys",
+      4242,
+    ]);
+    expect(await shown({})).toEqual([null, null, null, null]);
+  });
+
   it("acts as an agent for queued work (canStill) as its grant stands now, within the credential it armed the work with", async () => {
     // A merge queue landing as the agent that enqueued: no seal now, only what its act recorded.
     const queued = (
@@ -1267,7 +1371,7 @@ describe("can: an agent's grant", () => {
     ).toMatchObject({ ok: false });
   });
 
-  it("acts for an agent without a seal as its home has it now: stopped there, it writes nothing and still reads", async () => {
+  it("acts for an agent without a seal as its home has it now: stopped there, it writes and reads nothing", async () => {
     // No seal carries a stop here, so the home's is the one that counts, on both of canStill's
     // paths: the owner's Tenant's answer, and the home asked alone where the floor is enough.
     const stop = { at: 1, by: "mona" };
@@ -1306,7 +1410,10 @@ describe("can: an agent's grant", () => {
       expect(await acting("contents:write", visibility, stop)).toEqual(
         refused(403, "agent-stopped"),
       );
-      expect(await acting("contents:read", visibility, stop)).toMatchObject({
+      expect(await acting("contents:read", visibility, stop)).toEqual(
+        refused(403, "agent-stopped"),
+      );
+      expect(await acting("contents:read", visibility, null)).toMatchObject({
         ok: true,
       });
     }
@@ -1478,16 +1585,19 @@ describe("can: an agent its chain caps", () => {
 
 describe("can: who may act at all", () => {
   // An agent a person made counts as itself in a required review (Reach.RoleAnswer.countsAs), role
-  // or none: so one nobody gave a role must never give a review, or a person's own agent could
-  // approve for them.
-  it("refuses a review by an agent that only reads a public repository", async () => {
+  // or none: so one nobody gave a role reviews as a reader, whose approval counts for nothing
+  // (reader-verdicts.test.ts), or a person's own agent could approve for them.
+  it("takes a review by an agent that only reads a public repository as a reader's", async () => {
+    expect(
+      await decide({ claims: agent(), action: "pulls:judge" }),
+    ).toMatchObject({ ok: true, role: "read" });
     expect(
       await decide({ claims: agent(), action: "pulls:review" }),
     ).toMatchObject({ ok: false, status: 403 });
     expect(
       await decide({
         claims: agent(),
-        action: "pulls:review",
+        action: "pulls:judge",
         reach: { role: "write", inside: true, grantVersion: 1 },
       }),
     ).toMatchObject({ ok: true, role: "write" });
@@ -1580,6 +1690,7 @@ describe("can: path grants", () => {
               }),
             teamIds: async () => [],
             expandTeams: async () => ({ members: [], next: null }),
+            approvers: () => Promise.resolve([]),
             owns: async () => false,
             issueTypes: async () => [],
             deliver: async (_t, b) => ({
@@ -1608,7 +1719,6 @@ describe("can: path grants", () => {
             codeOwners: async () => ({ owner: null, ids: new Map() }),
             logins: async () => new Map(),
             move: async () => "moved" as const,
-            ended: async () => new Set<number>(),
             siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
             askHearers: () =>
               Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -1995,6 +2105,7 @@ describe("an archived repository", () => {
       "issues:write",
       "issues:triage",
       "pulls:write",
+      "pulls:judge",
       "pulls:review",
       "pulls:merge",
       "actions:write",

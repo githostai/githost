@@ -1,8 +1,8 @@
-// A repository's export (docs/selfhost/backup.md; design/export-restore.md), at main's paths so
+// A repository's export (docs/selfhost/backup.md), at main's paths so
 // scripts/backup.ts calls the system as it called main. Each route is the caller (CALLER_CALLS)
 // and one RepoService call on S(api, export) acting on the caller's seal
 // (@githost/repo/export-client); RepoService and the Repo object do the rest, and an object's
-// bytes stream through without api holding them. The repository's admins only (B-1).
+// bytes stream through without api holding them. The repository's admins only.
 //
 //   POST   /api/repos/:r/export                              → 201 manifest
 //   GET    /api/repos/:r/export/:id                          → manifest
@@ -36,15 +36,23 @@
 //   POST   /api/repos/:r/restore/:id/commit                          → {rows}
 //   DELETE /api/repos/:r/restore/:id                                 → 204
 //
-// `:r` is `owner%2Fname`, as backup.ts names it, or `:owner/:repo`. A site administrator goes on
+// `:r` is `:owner/:repo`. A site administrator goes on
 // S(api, admin) instead (access, below): the operator's whole-instance backup. So does the
 // instance's scheduled backup, acting for its administrator (admin/instance-export.ts), on the
 // export routes alone: never a restore.
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
-import { namedByIds, reads, repoByName } from "@githost/directory/read";
+import {
+  batch,
+  inOwnTreeQuery,
+  namedByIds,
+  reads,
+  repoByName,
+} from "@githost/directory/read";
+import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as ExportClient from "@githost/repo/export-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { recordBackupExport } from "../admin/export-token.ts";
+import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { isSiteAdmin } from "./org-people-ops.ts";
 import { json } from "./rest-http.ts";
@@ -204,19 +212,47 @@ async function grantsPage(
     after,
     limit: GRANTS_PAGE,
   });
-  const named = await namedByIds(
-    directory,
-    page.grants.map((g) => g.accountId),
+  // Who gave each agent's row, where an agent of its own tree did (access.giver_root): only those
+  // matter to a required review, and a restore takes no other.
+  const given = page.grants.flatMap((g): [number, number][] =>
+    g.giverRoot === null ? [] : [[g.accountId, g.giverRoot]],
+  );
+  const [named, [ownTree]] = await Promise.all([
+    namedByIds(directory, [
+      ...page.grants.map((g) => g.accountId),
+      ...given.map(([, root]) => root),
+    ]),
+    given.length === 0
+      ? Promise.resolve([[]] as const)
+      : batch(directory, [inOwnTreeQuery(given)] as const),
+  ]);
+  const own = new Set(
+    ownTree.map((t) => `${String(t.agent)}:${String(t.root)}`),
   );
   const collaborators: (TenantClient.Reach.GrantPut & {
     readonly login: string;
+    readonly giverRoot: string | null;
   })[] = [];
   const unnamed: number[] = [];
-  for (const { accountId, role, refs, paths } of page.grants) {
+  for (const { accountId, role, refs, paths, giverRoot } of page.grants) {
     const who = named.accounts.get(accountId) ?? named.agents.get(accountId);
-    if (who === undefined) unnamed.push(accountId);
+    const fromOwnTree =
+      giverRoot !== null &&
+      own.has(`${String(accountId)}:${String(giverRoot)}`);
+    const root = fromOwnTree ? named.agents.get(giverRoot) : undefined;
+    // One whose giver has no name can't be given back as it was, and given as a person's it would
+    // count as itself: left out, and said, as one with no name of its own is. A retired giver keeps its
+    // name, and the restore refuses that grant (none is restored), so it's listed there, not widened.
+    if (who === undefined || (fromOwnTree && root === undefined))
+      unnamed.push(accountId);
     else if (who.retiredAt === undefined)
-      collaborators.push({ login: who.login, role, refs, paths });
+      collaborators.push({
+        login: who.login,
+        role,
+        refs,
+        paths,
+        giverRoot: root?.login ?? null,
+      });
   }
   return json({ collaborators, unnamed, next: page.next });
 }
@@ -273,7 +309,7 @@ async function answerExport(
       await recordBackupExport(
         call.env,
         { adminId: backup.adminId, token: backup.token },
-        manifest.repo.id,
+        { repository: manifest.repo.id },
         caller,
       );
     return json(manifest, 201);
@@ -345,6 +381,39 @@ async function answerExport(
 }
 
 /**
+ * A restore's access to RepoService: only the instance's restore (admin/instance-restore.ts), on
+ * S(api, instance-restore), which repo's restore routes take and nothing else does. A person's own
+ * token, a site administrator's included, is refused: a restore never runs from outside the instance.
+ * Making a restored repository public again (`publish`) is the administrator's, on access().
+ */
+async function restoreAccess(
+  call: RestCall,
+): Promise<ExportClient.ExportAccess> {
+  const caller = await callerOf(call, WRITE_METER);
+  const p = caller.principal;
+  if (p === undefined || !isRestoreCaller(caller))
+    throw new HttpError({
+      status: 403,
+      type: "restore-only",
+      message:
+        "Only the instance's own restore writes a backup into a repository: POST /api/admin/restore",
+    });
+  return {
+    RepoService: call.env.RepoService,
+    token: await serviceClaim(
+      call.env.SERVICE_KEYS,
+      {
+        callee: "repo",
+        purpose: INSTANCE_RESTORE,
+        acting: { kind: "for", id: p.id },
+        rid: caller.rid,
+      },
+      caller.now,
+    ),
+  };
+}
+
+/**
  * `rest`: the segments after `restore`. Carried to RepoService as it came, the body streamed with
  * its length (an object's bytes don't stop here); RepoService checks each route's shape and bound.
  */
@@ -355,7 +424,7 @@ async function restoreRoute(
   rest: readonly string[],
 ): Promise<Response> {
   const res = await ExportClient.restore(
-    await access(call),
+    rest[0] === "publish" ? await access(call) : await restoreAccess(call),
     owner,
     name,
     rest,
@@ -371,4 +440,4 @@ async function restoreRoute(
   return json(await res.json(), res.status);
 }
 
-export { exportRoute, restoreRoute };
+export { digested, exportRoute, restoreRoute };

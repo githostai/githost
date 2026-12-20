@@ -1,11 +1,12 @@
 // The audit log's types: who changed who may do what, through what, and the whole of it before and
-// after (program projects/platform/notebooks/audit-log.md; product-head's who-gave-access.md).
+// after (githost's wiki, How-the-audit-log-works; product-head's who-gave-access.md).
 //
 // Each object that holds access keeps a log of its own (audit-sql.ts), because an entry is written
 // in the transaction of the change or the change doesn't happen, and no transaction spans two
 // objects. An entry is JSON text and is never changed. It holds ids, and what the access is, with
 // its limits as they were given (branches, folders, a key's hosts). A name goes in audit_names, and
 // free text (what something is for) and secrets go nowhere.
+import type { AuditedCause } from "./causes.ts";
 import type { Claims, OpenedClaims } from "./claims.ts";
 
 /** Who acted, as their seal has it. `account`: known by id alone (a service acting for someone). */
@@ -19,22 +20,47 @@ interface AuditBy {
 
 /** The credential: a token by its id, never its value, and an agent's session. */
 interface AuditThrough {
-  readonly kind: "signed-in" | "token" | "session" | "browser" | "connector";
+  readonly kind:
+    | "signed-in"
+    | "token"
+    | "session"
+    | "browser"
+    | "connector"
+    | "instance-restore";
+  /** A token's id; a restore's (instance-restore), so what a restore wrote can be found by its run. */
   readonly id: string | null;
   readonly session: string | null;
 }
 
+/**
+ * Why an authority change happened when nobody made it directly: the audited rows of the causes table
+ * (causes.ts), by the same names, and the audit log's own.
+ */
 type AuditWhy =
+  | AuditedCause
   /** It stood when recording began. */
   | "already-there"
   /** A site administrator's restore from a backup. */
   | "restored"
+  /** Nobody who could act owned the organization, so a site administrator named an owner. */
+  | "no-owner"
   /** An organization's first owner, with the organization. */
   | "organization-made"
   /** A repository's makers, with the repository. */
   | "repository-made"
   /** What a repository's making gave the agents above its maker, taken back (reach 0019). */
   | "chain-roles-removed"
+  /** Roles an agent held through its grant or its maker, written as its own rows (reach 0022). */
+  | "access-set"
+  /**
+   * A repository withdrawn from an agent above (MECHANISMS.md §2's cascade), or lowered there; `act`
+   * is the withdrawal's.
+   */
+  | "withdrawn-above"
+  /** What an agent another agent made was given of its maker's roles, at its making (MECHANISMS.md §2). */
+  | "made-by-agent"
+  /** The rows an organization's agent's grant names, as it was made or its grant replaced. */
+  | "granted"
   | "repository-purged"
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
@@ -44,15 +70,18 @@ type AuditWhy =
   | "key-deleted"
   /** An agent whose maker was shut out, and is gone. */
   | "maker-shut-out"
-  /** A token whose maker left the organization that owns the agent it was made for. */
+  /**
+   * A token whose maker left the organization that owns the agent it was made for, or the stop of an
+   * agent they headed there.
+   */
   | "maker-left"
+  /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
+  | "adopted-above"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */
   | "agent-ended"
   | "revoked-above"
-  /** An agent stopped because the budget it draws on ran out; `act` is whatever spent the last of it. */
-  | "budget-spent"
   /** An agent's reports passed up to its creator, because it was stopped; `act` is the stop's. */
   | "supervisor-stopped"
   /** An agent handed by its creator to another of that one's agents; `act` is the reassign's. */
@@ -105,6 +134,7 @@ const THROUGH_KINDS: readonly AuditThrough["kind"][] = [
   "session",
   "browser",
   "connector",
+  "instance-restore",
 ];
 const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
@@ -207,13 +237,23 @@ type AuditWhat =
    */
   | "machine"
   /**
-   * An issue made from an issue file, or walked one more commit of it (issues-import.ts), `on` the
+   * A push protection bypass taken (GitHub's push-protection-bypasses), `on` the repository, by the pusher whose
+   * push was refused: its placeholder, reason, the commit the token was found in, and until when. Never the token.
+   */
+  | "push-protection-bypass"
+  /**
+   * An issue brought in from elsewhere, or one more commit of its history, `on` the
    * repository: the issue's number, the commit taken, the identity mapping relied on (its commit, and
    * the account that committed it), and how many parts were credited each way. A write of history, not
    * of access, written so whoever reads an imported issue can tell who brought it in and on whose word
    * its authors are named.
    */
   | "import"
+  /**
+   * A workflow run deleted, `on` the repository: its id, workflow, number, commit and conclusion. A
+   * write of history, not of access, written since the run and its logs are gone with it.
+   */
+  | "run"
   /**
    * A web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
@@ -339,7 +379,12 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
     by: { kind: c.kind, id: c.id, owner: c.owner, chain: c.chain },
     through: {
       kind: c.credential.kind,
-      id: c.credential.kind === "token" ? c.credential.id : null,
+      id:
+        c.credential.kind === "token"
+          ? c.credential.id
+          : c.credential.kind === "instance-restore"
+            ? c.credential.restore
+            : null,
       session: c.session,
     },
     login: c.login,

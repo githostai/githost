@@ -3,6 +3,9 @@
 // changes a runner finds `r1` registered at the account it calls (fixtures.test.ts SETUP); a raw
 // `runner` credential is `r1`'s, registered at its `as`.
 
+import type * as Inbound from "@githost/lib/inbound";
+import type * as Join from "../../src/join/join.ts";
+import type * as Place from "../../src/place/place.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
@@ -14,50 +17,89 @@ const runnerView: Runner.View = {
   createdAt: 0,
   createdBy: ACCOUNTS.person,
   lastUsedAt: null,
+  online: false,
   revokedAt: null,
+  revokedBy: null,
 };
 
-const register = {
-  name: "a person registers a runner",
+const made: Join.Made = {
+  id: String(ACCOUNTS.person) + "-" + "0".repeat(32),
+  code: "7QK2-M4XD-9TWH",
+  expiresAt: 0,
+};
+
+const join = {
+  name: "a person makes a code to add a computer",
   method: "POST",
-  route: "/runners",
-  path: "/runners",
+  route: "/joins",
+  path: "/joins",
   account: "person",
   caller: { kind: "seal", as: "person", token: "session" },
-  body: { name: "laptop", kind: "local", capacity: null },
+  body: null,
   status: 201,
-  answer: { runner: runnerView, token: "ghn_" },
+  answer: made,
   match: [],
-} satisfies Fixture<Runner.CreateBody, Runner.Created>;
+} satisfies Fixture<null, Join.Made>;
 
-const registerOrg = {
-  name: "an organization's owner registers the organization a runner",
+const joinOrg = {
+  name: "an organization's owner makes a code to add the organization a computer",
   method: "POST",
-  route: "/runners",
-  path: "/runners",
+  route: "/joins",
+  path: "/joins",
   account: "org",
   caller: { kind: "seal", as: "person", token: "session" },
-  body: { name: "rack", kind: "local", capacity: 16 },
+  body: null,
   status: 201,
-  answer: {
-    runner: { ...runnerView, name: "rack", capacity: 16 },
-    token: "ghn_",
-  },
+  answer: { ...made, id: String(ACCOUNTS.org) + "-" + "0".repeat(32) },
   match: [],
-} satisfies Fixture<Runner.CreateBody, Runner.Created>;
+} satisfies Fixture<null, Join.Made>;
 
-const registerElsewhere = {
-  name: "someone else can't register a runner of mine",
+const joinElsewhere = {
+  name: "someone else can't make a code to add a computer of mine",
   method: "POST",
-  route: "/runners",
-  path: "/runners",
+  route: "/joins",
+  path: "/joins",
   account: "person",
   caller: { kind: "seal", as: "stranger", token: "session" },
-  body: { name: "spy", kind: "local", capacity: null },
+  body: null,
   status: 403,
   answer: { type: "forbidden", message: "Not allowed" },
   match: ["type"],
-} satisfies Fixture<Runner.CreateBody, Runner.Created>;
+} satisfies Fixture<null, Join.Made>;
+
+const joinGone = {
+  name: "a code that has run out, or was never made, is not found",
+  method: "GET",
+  route: "/joins/:id",
+  path: "/joins/" + String(ACCOUNTS.person) + "-" + "0".repeat(32),
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 404,
+  answer: { type: "not-found", message: "Not Found" },
+  match: ["type"],
+} satisfies Fixture<null, Join.View>;
+
+const joinNoCode = {
+  name: "a computer's code that doesn't work is one 404",
+  method: "POST",
+  route: "/service/join",
+  path: "/service/join",
+  account: null,
+  caller: { kind: "service", iss: "api", purpose: "join", for: null },
+  body: {
+    code: "7QK2M4XD9TWH",
+    secret: "5e".repeat(32),
+    name: "laptop",
+    system: "macOS",
+    capacity: null,
+    ip: "192.0.2.1",
+    place: "",
+  },
+  status: 404,
+  answer: { type: "not-found", message: "Not Found" },
+  match: ["type"],
+} satisfies Fixture<Join.AnswerBody, Join.Answered>;
 
 const list = {
   name: "a person lists their runners",
@@ -68,8 +110,8 @@ const list = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: { runners: [runnerView] },
-  match: ["runners"],
+  answer: { runners: [runnerView], removed: [] },
+  match: ["runners", "removed"],
 } satisfies Fixture<null, Runner.List>;
 
 const get = {
@@ -233,6 +275,32 @@ const verifyPersonal = {
   match: ["type", "message"],
 } satisfies Fixture<null, Runner.Verified>;
 
+const leave = {
+  name: "a runner removes itself with its own credential",
+  method: "POST",
+  route: "/runner/leave",
+  path: "/runner/leave",
+  account: "person",
+  caller: { kind: "raw", as: "person", token: "runner" },
+  body: null,
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<null, null>;
+
+const leaveRemoved = {
+  name: "a removed runner's credential removes nothing",
+  method: "POST",
+  route: "/runner/leave",
+  path: "/runner/leave",
+  account: "person",
+  caller: { kind: "raw", as: "person", token: "runner-removed" },
+  body: null,
+  status: 401,
+  answer: { type: "bad_credentials", message: "Bad credentials" },
+  match: ["type", "message"],
+} satisfies Fixture<null, null>;
+
 const verifyNoContainer = {
   name: "the engine's claim for an agent with no container mints nothing",
   method: "POST",
@@ -308,10 +376,66 @@ const pickNotOwned = {
   match: ["type"],
 } satisfies Fixture<Runner.PickBody, Runner.Pick>;
 
+const link = {
+  name: "the session-moved consumer says a computer connected",
+  method: "POST",
+  route: "/runner/link",
+  path: "/runner/link",
+  account: "person",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "person",
+  },
+  body: {
+    kind: "runner/link",
+    ownerId: ACCOUNTS.person,
+    runner: "r1",
+    online: true,
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerLinkMessage, null>;
+
+const placeSet = {
+  name: "a person chooses the computer their agent runs on",
+  method: "PUT",
+  route: "/places/:agentId",
+  path: "/places/" + String(ACCOUNTS.agent),
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { place: "computer", runner: "r1" },
+  status: 200,
+  answer: {
+    chosen: { place: "computer", runner: "r1" },
+    holds: { place: "computer", runner: "r1" },
+    next: { place: "computer", runner: "r1" },
+  },
+  match: ["chosen", "holds", "next"],
+} satisfies Fixture<Place.Choice, Place.View>;
+
+const placeNotOwned = {
+  name: "where somebody else's agent runs isn't there to read",
+  method: "GET",
+  route: "/places/:agentId",
+  path: "/places/" + String(ACCOUNTS.stranger),
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 404,
+  answer: { type: "not-found", message: "Not an agent of this owner" },
+  match: ["type"],
+} satisfies Fixture<null, Place.View>;
+
 const RUNNER_FIXTURES = {
-  register,
-  registerOrg,
-  registerElsewhere,
+  join,
+  joinOrg,
+  joinElsewhere,
+  joinGone,
+  joinNoCode,
   list,
   get,
   getMissing,
@@ -321,14 +445,19 @@ const RUNNER_FIXTURES = {
   allowedList,
   disallow,
   remove,
+  link,
   verifyRunner,
   verifyOrgRunner,
   verifyRemoved,
   verifyPersonal,
+  leave,
+  leaveRemoved,
   verifyNoContainer,
   pick,
   picked,
   pickNotOwned,
+  placeSet,
+  placeNotOwned,
 };
 
 export { RUNNER_FIXTURES };

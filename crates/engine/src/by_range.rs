@@ -58,12 +58,14 @@ pub(crate) fn read(cfg: &Cfg, repo: &str, action: &str, o: &Value, keys: &[Strin
         }
     };
     let judge = match Readable::of(o)? {
-        Some(r) => Some((Judge::of_packs(cfg, repo, &packs, &r)?, r.ids)),
+        Some(r) => Some((Judge::of_packs(cfg, repo, &packs, &r)?, r)),
         None => None,
     };
-    if let Some((j, ids)) = &judge
-        && let Some(id) = j.refused(ids)
+    if let Some((j, r)) = &judge
+        && let Some(id) = j.refused(&r.ids)
     {
+        let stored = ObjectId::from_hex(id.as_bytes()).is_ok_and(|id| packs.iter().any(|p| p.idx.lookup(id).is_some()));
+        eprintln!("code {action} {repo}: {id} refused, {}", r.says(stored));
         return Ok(Some(Out::Json(404, json!({"error": readable::absent(id)}))));
     }
     let opened = started.elapsed();
@@ -228,8 +230,8 @@ fn paired(old: &Entries, new: &Entries) -> Vec<(Side, Side)> {
     by.into_values().collect()
 }
 
-/// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index,
-/// the first PREFIX_HEADERS of each, and their kinds read by range, a few gets. A cold engine
+/// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index, all
+/// of them, and the kinds of at most PREFIX_HEADERS read by range, a few gets. A cold engine
 /// answered a short id's page only after filling every pack: on llvm, a download of gigabytes.
 fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
     crate::code::prefix_answer(
@@ -239,7 +241,7 @@ fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
             for p in &store.packs {
                 let mut found = 0..0;
                 p.idx.lookup_prefix(prefix, Some(&mut found));
-                ids.extend(found.take(crate::code::PREFIX_HEADERS).map(|i| p.idx.oid_at_index(i).to_owned()));
+                ids.extend(found.map(|i| p.idx.oid_at_index(i).to_owned()));
             }
             Ok(ids)
         },

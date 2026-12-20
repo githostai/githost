@@ -5,6 +5,7 @@
 // types). Ported from the gateway's hooks/store.ts, hooks/api.ts, hooks/conversation.ts,
 // hooks/deliver.ts and the ping in repo.ts prepareDelivery.
 import { orgListShape } from "./orgs.ts";
+import type { Role } from "./permissions.ts";
 import { isBranchOrTag, isZeroOid } from "./push.ts";
 import { repoUnscopedShape, type RepoFacts } from "./repos.ts";
 import { iso } from "./time.ts";
@@ -76,6 +77,10 @@ export type SubjectKind =
   | "check"
   | "status"
   | "webhook"
+  | "label"
+  | "milestone"
+  | "protection"
+  | "member"
   /** A commit: provenance's session attached by API. */
   | "commit"
   /** The budget an agent here spends from. */
@@ -216,7 +221,7 @@ export const WEBHOOK_EVENTS = {
   delete: [],
   fork: [],
   status: [],
-  issues: [...CONVERSATION, "deleted", "typed", "untyped"],
+  issues: [...CONVERSATION, "typed", "untyped"],
   // GitHub's: told on both ends, the parent's (sub_issue_*) and the sub-issue's (parent_issue_*).
   sub_issues: [
     "sub_issue_added",
@@ -269,6 +274,10 @@ export const WEBHOOK_EVENTS = {
   workflow_job: ["queued", "waiting", "in_progress", "completed"],
   check_suite: ["requested", "completed"],
   check_run: ["created", "completed", "rerequested"],
+  label: COMMENT_ACTIONS,
+  milestone: ["created", "edited", "closed", "opened", "deleted"],
+  branch_protection_rule: COMMENT_ACTIONS,
+  member: ["added", "edited", "removed"],
   // Ours (provenance.md): a session attached to commits by API.
   provenance: ["session_attached"],
   // Ours (v3.md): the budget an agent worked on an issue here from is used up.
@@ -494,6 +503,29 @@ const BY_KIND: Readonly<Record<SubjectKind, Mapping>> = {
   status: () => [{ event: "status", action: null }],
   // A hook's own changes are no delivery.
   webhook: () => [],
+  // Repo's are issues.label_created and issues.milestone_closed; a restore is ours alone.
+  label: stripped(
+    "label_",
+    named<"label">(
+      (action) => ({ event: "label", action }),
+      WEBHOOK_EVENTS.label,
+    ),
+  ),
+  milestone: stripped(
+    "milestone_",
+    named<"milestone">(
+      (action) => ({ event: "milestone", action }),
+      WEBHOOK_EVENTS.milestone,
+    ),
+  ),
+  protection: named<"branch_protection_rule">(
+    (action) => ({ event: "branch_protection_rule", action }),
+    WEBHOOK_EVENTS.branch_protection_rule,
+  ),
+  member: named<"member">(
+    (action) => ({ event: "member", action }),
+    WEBHOOK_EVENTS.member,
+  ),
   // provenance.session_attached: ours, as provenance.md names it.
   commit: named<"provenance">(
     (action) => ({ event: "provenance", action }),
@@ -632,6 +664,40 @@ export function reviewCommentPayload<C, P>(
 /** `issues`: `{action, changes?, issue}`. */
 export function issuesPayload<I>(action: string, issue: I, changes?: unknown) {
   return { ...head(action, changes), issue };
+}
+
+/** `label`: `{action, changes?, label}`. */
+export function labelPayload<L>(action: string, label: L, changes?: unknown) {
+  return { ...head(action, changes), label };
+}
+
+/** `milestone`: `{action, changes?, milestone}`. */
+export function milestonePayload<M>(
+  action: string,
+  milestone: M,
+  changes?: unknown,
+) {
+  return { ...head(action, changes), milestone };
+}
+
+/** GitHub's older `permission`, which has three levels: maintain is `write`, triage `read`. */
+const permissionOf = (role: Role | null): string | null =>
+  role === "maintain" ? "write" : role === "triage" ? "read" : role;
+
+/** `member`: `{action, changes?, member}`; `changes` the role given, or what it replaced. */
+export function memberPayload<M>(
+  action: string,
+  member: M,
+  role: { readonly from: Role | null; readonly to: Role | null },
+) {
+  const [from, to] = [permissionOf(role.from), permissionOf(role.to)];
+  const changes =
+    action === "added"
+      ? { permission: { to }, role_name: { to: role.to } }
+      : action === "edited"
+        ? { old_permission: { from }, permission: { from, to } }
+        : undefined;
+  return { ...head(action, changes), member };
 }
 
 /** `pull_request`: `{action, number, changes?, pull_request}`. */

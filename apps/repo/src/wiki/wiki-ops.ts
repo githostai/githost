@@ -9,11 +9,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import type {
-  CodeActions,
-  CodeGranted,
-  CodeTreeEntry,
-} from "@githost/engine/contract";
+import type { CodeActions, CodeGranted } from "@githost/engine/contract";
 import { readableFor } from "../packs/readable-ops.ts";
 import * as CommitsOps from "../commits/commits-ops.ts";
 import { codeGrant } from "../code/code-ops.ts";
@@ -26,9 +22,13 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RepoOps from "../repo/repo-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import { wikiPort, type Port as WikiPort } from "./wiki-port.ts";
 import * as WikiTell from "./wiki-tell.ts";
+import * as WikiIndexSql from "./wiki-index-sql.ts";
+import { noteShare } from "./wiki-index-note.ts";
 import * as Wiki from "./wiki.ts";
+import { files, headOf } from "./wiki-files.ts";
 import { nameOfTitle, WikiIndex } from "./wiki-links.ts";
 
 /** wiki/sync: tell the wiki what changed in its parent's row, after the change commits. */
@@ -151,7 +151,7 @@ async function syncStep(context: Repo.Context): Promise<void> {
 /**
  * `POST /wiki/sync` in a wiki: its parent's row applied, unless older than the last. `asked`: the wiki
  * asked for it (follow), when the last applied was `asked.since`; then it's applied whatever its
- * version, a repository recovered to an earlier one included, unless another landed meanwhile.
+ * version, a repository recovered to an earlier one included, unless one as new landed meanwhile.
  */
 function sync(
   context: Repo.Context,
@@ -161,8 +161,9 @@ function sync(
 ): void {
   if (context.entity.wikiOf !== s.parentId)
     return refuse(422, "validation", "this isn't that repository's wiki");
+  const tenantBefore = context.entity.tenantId;
   // Whose it is, who sees it and whether it's there are audited, so a change of them needs an act in
-  // force (repo/0002-audit.sql): nobody's here, since the repository's own log says who made it.
+  // force: nobody's here, since the repository's own log says who made it.
   AuditActs.byNobody(
     context,
     {
@@ -176,6 +177,12 @@ function sync(
   );
   const after = RepoSql.select(context.sql);
   if (after !== undefined) context.entity = after;
+  // A new payer's Tenant has none of its pages: hand them all over again.
+  if (after !== undefined && after.tenantId !== tenantBefore)
+    context.storage.transactionSync(() => {
+      WikiIndexSql.markAllShared(context.sql);
+      noteShare(context.sql, now);
+    });
 }
 
 /**
@@ -250,6 +257,8 @@ async function follow(context: Repo.Context): Promise<void> {
   }
   if (s === null) return refuse(404, "not-found", "Not Found");
   if (!follows(context.entity, s)) sync(context, s, Date.now(), { since });
+  else if (s.version !== since)
+    RepoSql.noteWikiSynced(context.sql, s.version, since);
 }
 
 /**
@@ -271,48 +280,6 @@ function checkPath(path: string): void {
       "validation",
       "path: a page is a `.md` file, as `product/Status.md`",
     );
-}
-
-/** The wiki's files at `tip`, at most MAX_WIKI_FILES: one call (the engine's tree, recursive). */
-async function files(
-  context: Repo.Context,
-  grant: CodeGranted,
-  tip: string,
-): Promise<{
-  readonly entries: readonly CodeTreeEntry[];
-  readonly truncated: boolean;
-}> {
-  const r = await context.ports.engine.code<{
-    readonly entries: readonly CodeTreeEntry[];
-    readonly truncated: boolean;
-  }>(grant, "tree", {
-    // The engine's own params (code-ops.ts tree): a commit, where the surface takes a ref.
-    commit: tip,
-    path: "",
-    recursive: true,
-    limit: Wiki.MAX_WIKI_FILES,
-  });
-  if (!r.ok) return refuse(503, "unavailable", "engine: " + r.message);
-  return {
-    entries: r.value.entries.filter((e) => e.type === "blob"),
-    truncated: r.value.truncated,
-  };
-}
-
-/** The wiki's default branch: its name, and its tip if it has one. */
-function headOf(context: Repo.Context): {
-  readonly branch: string;
-  readonly tip: string | undefined;
-} {
-  const wiki = context.entity;
-  const branch =
-    RefsSql.selectHead(context.sql, wiki.defaultBranch)?.slice(
-      "refs/heads/".length,
-    ) ?? wiki.defaultBranch;
-  return {
-    branch,
-    tip: RefsSql.select(context.sql, "refs/heads/" + branch)?.oid,
-  };
 }
 
 /** `GET /wiki/pages` in a wiki: its pages by name at the default branch's tip. can() ≤2, tree 1. */
@@ -587,4 +554,18 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export type { WikiSyncMessage as SyncMessage };
-export { follow, make, pages, purge, savePage, sync, syncStep };
+/**
+ * `POST /wiki/shared` in a repository, from its wiki: the pages it changed, into the repository's stream
+ * to its Tenant, in this request's transaction. The stream is the order: a page shared after the
+ * repository was made private, transferred or removed lands after that, where the Tenant applies it
+ * against the repository as it is by then.
+ */
+function shared(context: Repo.Context, s: Wiki.Shared): void {
+  if (context.entity.wikiId !== s.wikiId)
+    return refuse(422, "validation", "this isn't that wiki's repository");
+  context.storage.transactionSync(() => {
+    ReplicationOps.recordWikiPages(context, s.pages, Date.now());
+  });
+}
+
+export { follow, make, pages, purge, savePage, shared, sync, syncStep };

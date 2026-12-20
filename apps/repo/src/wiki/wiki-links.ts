@@ -40,9 +40,12 @@ class WikiIndex {
   readonly files: ReadonlyMap<string, string>;
   /** `_Sidebar.md` and `_Footer.md`, wherever they are (the root's first). */
   readonly own: ReadonlyMap<string, string>;
+  /** Every file in the wiki, pages or not: where an image a page shows is. */
+  readonly paths: ReadonlySet<string>;
   private readonly folded: ReadonlyMap<string, string>;
 
   constructor(paths: readonly string[]) {
+    this.paths = new Set(paths);
     const files = new Map<string, string>();
     const own = new Map<string, string>();
     const depth = (p: string): number => p.split("/").length;
@@ -97,10 +100,6 @@ function resolveLink(target: string, index: WikiIndex): Resolved {
   return found !== undefined ? { name: found } : { missing: want };
 }
 
-/** A code search's query, kept to a wiki's pages: its Markdown files, less the wiki's own. */
-const pagesOnly = (q: string): string =>
-  `(${q}) extension:md -path:_Sidebar.md -path:_Footer.md -path:_Renamed.md`;
-
 export type { Resolved };
 export {
   FOOTER,
@@ -109,7 +108,6 @@ export {
   WikiIndex,
   nameOfFile,
   nameOfTitle,
-  pagesOnly,
   resolveLink,
   titleOf,
 };

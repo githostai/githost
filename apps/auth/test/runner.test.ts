@@ -28,6 +28,8 @@ function load(
       createdAt: 0,
       lastUsedAt: seenAgo === null ? null : NOW - seenAgo,
       revokedAt: null,
+      revokedBy: null,
+      link: null,
     },
     live,
   };
@@ -120,13 +122,17 @@ const row: Runner.Row = {
   createdAt: 5,
   lastUsedAt: null,
   revokedAt: null,
+  revokedBy: null,
+  linked: null,
+  linkedAt: null,
 };
 
 void describe("fromRow and viewOf", () => {
   void it("decodes a row, and shows it without its hash", () => {
     const runner = Runner.fromRow(row);
-    assert.deepEqual(runner, { ...row, kind: "local" });
-    assert.deepEqual(Runner.viewOf(runner), {
+    const { linked: _linked, linkedAt: _linkedAt, ...rest } = row;
+    assert.deepEqual(runner, { ...rest, kind: "local", link: null });
+    assert.deepEqual(Runner.viewOf(runner, NOW), {
       id: "0123456789abcdef",
       name: "laptop",
       kind: "local",
@@ -134,12 +140,48 @@ void describe("fromRow and viewOf", () => {
       createdAt: 5,
       createdBy: 101,
       lastUsedAt: null,
+      online: false,
       revokedAt: null,
+      revokedBy: null,
     });
+  });
+
+  void it("is online while its socket is open, and for a while after a call when it has none", () => {
+    const at = (
+      lastUsedAt: number | null,
+      link: { open: boolean; at: number } | null,
+    ): boolean => Runner.isOnline({ lastUsedAt, link, revokedAt: null }, NOW);
+    const long = NOW - 24 * 60 * 60_000;
+    // Connected, and quiet for a day.
+    assert.equal(at(long, { open: true, at: long }), true);
+    // Its last call was moments before its socket closed: it's gone.
+    assert.equal(at(NOW - 2_000, { open: false, at: NOW - 1_000 }), false);
+    // It polls again since, with no socket.
+    assert.equal(at(NOW - 1_000, { open: false, at: NOW - 2_000 }), true);
+    assert.equal(at(NOW - 1_000, null), true);
+    assert.equal(at(long, null), false);
+    assert.equal(at(null, null), false);
+    // Removed, whatever its socket does.
+    const link = { open: true, at: long };
+    assert.equal(
+      Runner.isOnline({ lastUsedAt: NOW, link, revokedAt: NOW }, NOW),
+      false,
+    );
   });
 
   void it("throws on a kind it doesn't know rather than pass it for one", () => {
     assert.throws(() => Runner.fromRow({ ...row, kind: "cloud" }));
+  });
+
+  void it("decodes who removed it, and throws on a remover it doesn't know", () => {
+    for (const revokedBy of ["owner", "self"] as const)
+      assert.equal(
+        Runner.fromRow({ ...row, revokedAt: 6, revokedBy }).revokedBy,
+        revokedBy,
+      );
+    assert.throws(() =>
+      Runner.fromRow({ ...row, revokedAt: 6, revokedBy: "admin" }),
+    );
   });
 });
 

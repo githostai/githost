@@ -38,6 +38,7 @@ const NEW_RULE: Protection.Rule = {
   linearHistory: false,
   forcePushes: false,
   deletions: false,
+  blockCreations: false,
   lock: false,
   conversationResolution: false,
   bypass: [],
@@ -83,6 +84,18 @@ export async function ruleView(
     const own = rules.find((x) => x.pattern === full(pattern));
     const found = own ?? mostSpecific(full(pattern), rules);
     return { found, own: own !== undefined, jobs };
+  });
+}
+
+/** Every rule here, as any reader sees them. 1 subrequest. */
+export async function rulesOf(
+  s: Services,
+  repoId: number,
+): Promise<readonly Protection.Val[]> {
+  return s.withSeal(async (on) => {
+    const a = await access(s, on);
+    s.budget.spend("repo protection rules");
+    return (await ProtectionClient.readRules(a, repoId, false)).rules;
   });
 }
 
@@ -139,18 +152,20 @@ function reviewsWith(
   return { ...now, count: lands };
 }
 
-/** Writes how a change lands under `pattern`'s rule, its required checks as they are. */
+/** Writes how a change lands under `pattern`'s rule, and whether it refuses new branches; its required checks as they are. */
 export async function saveLands(
   s: Services,
   r: FoundRepo,
   pattern: string,
   found: Protection.Val | null,
   lands: Lands,
+  blockCreations: boolean,
 ): Promise<void> {
   const rule = found?.rule ?? NEW_RULE;
   await putRule(s, r, pattern, {
     ...rule,
     reviews: reviewsWith(rule, lands),
+    blockCreations,
     bypassTeams: rule.bypassTeams.map((t) => t.slug),
   });
 }

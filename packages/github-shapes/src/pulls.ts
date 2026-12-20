@@ -1,9 +1,10 @@
 // GitHub's pull request, review, review comment and review thread JSON (docs/api/v3.md), from
 // Repo's own values (apps/repo's Pulls.Val, ReviewVal, ReviewCommentVal, ReviewThreadVal). Our
 // additions are extra fields only. The Facts interfaces name exactly the fields read here.
-import { nodeId } from "./ids.ts";
+import { issueId, nodeId } from "./ids.ts";
 import { teamShape, type Team } from "./orgs.ts";
 import {
+  ASSOCIATION,
   labelShape,
   milestoneShape,
   reactionsShape,
@@ -16,6 +17,7 @@ import {
   reachShape,
   repoApiUrl,
   repoPageUrl,
+  performedVia,
   type ActorFacts,
   type ReachFacts,
   type RepoNaming,
@@ -183,6 +185,8 @@ export interface ReviewFacts {
   readonly reviewId: number;
   readonly pull: number;
   readonly author: ActorFacts;
+  /** How its author stood to the repository when they wrote it. */
+  readonly authorRelation: keyof typeof ASSOCIATION;
   readonly state:
     | "PENDING"
     | "COMMENTED"
@@ -236,15 +240,6 @@ export interface ReviewThreadFacts {
 }
 
 const short = (ref: string) => ref.replace(/^refs\/heads\//, "");
-
-const ASSOCIATION = {
-  owner: "OWNER",
-  member: "MEMBER",
-  collaborator: "COLLABORATOR",
-  contributor: "CONTRIBUTOR",
-  "first-time": "FIRST_TIME_CONTRIBUTOR",
-  none: "NONE",
-} as const;
 
 /** GitHub's short repository object on a pull's head and base. */
 function branchRepo(
@@ -462,7 +457,7 @@ export function pullShape(
   const open = !merged && i.state === "open" ? gate : null;
   return {
     url,
-    id: p.number,
+    id: issueId(s.repo.id, p.number),
     node_id: nodeId("PullRequest", s.repo, p.number),
     html_url: `${page}/pull/${p.number}`,
     diff_url: `${page}/pull/${p.number}.diff`,
@@ -478,10 +473,11 @@ export function pullShape(
     locked: i.locked,
     title: i.title,
     user: actor(s, i.author),
+    performed_via_github_app: performedVia(s, i.author),
     body: textOrNull(i.body),
     labels: i.labels.map((l) => labelShape(s, l)),
     milestone: i.milestone === null ? null : milestoneShape(s, i.milestone),
-    active_lock_reason: null,
+    active_lock_reason: i.locked ? (i.lockReason ?? null) : null,
     created_at: iso(i.createdAt),
     updated_at: iso(i.updatedAt),
     closed_at: iso(i.closedAt),
@@ -619,12 +615,13 @@ export function reviewShape(s: Shaping, v: ReviewFacts) {
     id: v.reviewId,
     node_id: nodeId("PullRequestReview", s.repo, v.reviewId),
     user: actor(s, v.author),
+    performed_via_github_app: performedVia(s, v.author),
     body: v.body,
     state: v.state,
     html_url: html,
     pull_request_url: `${api}/pulls/${v.pull}`,
     _links: links({ html, pull_request: `${api}/pulls/${v.pull}` }),
-    author_association: "COLLABORATOR",
+    author_association: ASSOCIATION[v.authorRelation],
     // A pending review hasn't been submitted (GitHub leaves submitted_at out).
     ...(v.state === "PENDING" ? {} : { submitted_at: iso(v.submittedAt) }),
     commit_id: v.commitOid,
@@ -654,6 +651,7 @@ export function reviewCommentShape(
     commit_id: m.commitOid,
     original_commit_id: m.originalCommitOid,
     user: actor(s, m.author),
+    performed_via_github_app: performedVia(s, m.author),
     body: m.body,
     created_at: iso(m.createdAt),
     updated_at: iso(m.updatedAt ?? m.createdAt),

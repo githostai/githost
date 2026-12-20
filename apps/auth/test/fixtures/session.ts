@@ -5,6 +5,7 @@ import type * as Ledger from "../../src/budget/ledger.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Session from "../../src/session/session.ts";
+import type * as Stop from "../../src/stop/stop.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
 const start = {
@@ -28,6 +29,7 @@ const start = {
     runner: "r1",
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
+    place: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -47,10 +49,12 @@ const start = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
     effortFrom: null,
+    ran: null,
     failed: null,
     goalSetAt: 0,
     goalSetBy: ACCOUNTS.person,
@@ -59,6 +63,8 @@ const start = {
     cause: null,
     wokenBy: null,
     wokenAt: null,
+    wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
   },
@@ -121,6 +127,7 @@ const sessionById = {
     runner: "r1",
     runnerOwnerId: ACCOUNTS.person,
     harness: "claude-code",
+    place: null,
     state: "starting",
     since: 0,
     startedAt: 0,
@@ -140,10 +147,12 @@ const sessionById = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
     effortFrom: null,
+    ran: null,
     failed: null,
     goalSetAt: 0,
     goalSetBy: ACCOUNTS.person,
@@ -152,13 +161,16 @@ const sessionById = {
     cause: null,
     wokenBy: null,
     wokenAt: null,
+    wokenFrom: null,
+    overflowed: null,
     kept: null,
     guide: null,
     usage: null,
     renewedBy: null,
+    transcriptDeleted: null,
   },
-  match: ["id", "startedBy", "usage", "renewedBy"],
-} satisfies Fixture<null, Session.Detail>;
+  match: ["id", "startedBy", "usage", "renewedBy", "transcriptDeleted"],
+} satisfies Fixture<null, Session.ById>;
 
 const startStranger = {
   name: "a stranger can't start someone's agent",
@@ -233,6 +245,31 @@ const disk = {
   answer: null,
   match: [],
 } satisfies Fixture<Inbound.RunnerDiskMessage, null>;
+
+const machine = {
+  name: "the session-moved consumer tells an agent's machine's state",
+  method: "POST",
+  route: "/session/codespace",
+  path: "/session/codespace",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "runner/machine",
+    agentId: ACCOUNTS.agent,
+    runner: "r1",
+    state: "Available",
+    idleMinutes: 10,
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerMachineMessage, null>;
 
 const removed = {
   name: "the session-moved consumer tells a remove's answer",
@@ -341,6 +378,38 @@ const retell = {
   answer: null,
   match: [],
 } satisfies Fixture<null, null>;
+/** Someone who couldn't start the agent by hand assigns it an issue: nothing starts, and they hear why. */
+const assign = {
+  name: "an assignment by someone who couldn't start the agent by hand starts nothing, saying why",
+  method: "POST",
+  route: "/session/assign",
+  path: "/session/assign",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "assign-start",
+    for: "agent",
+  },
+  body: {
+    kind: "assign-start",
+    key: "a977.12",
+    agentId: ACCOUNTS.agent,
+    repo: { repoId: 977, tenantId: ACCOUNTS.person, name: "mona/site" },
+    issue: 7,
+    pull: false,
+    by: { id: ACCOUNTS.stranger, kind: "user", login: "octo" },
+    byOwner: null,
+    at: 0,
+  },
+  status: 200,
+  answer: {
+    key: "a977.12",
+    session: null,
+    why: "octo can't start mona/scout: only its owner, an owner of its organization, or someone in its chain can",
+  },
+  match: ["key", "session", "why"],
+} satisfies Fixture<Inbound.AssignStartMessage, Session.ModStart>;
 
 /** The agent tells its person owner it's asleep on r1 (fixtures.test.ts places r1 first). */
 const listed = {
@@ -401,6 +470,32 @@ const ends = {
     "remoteControlBy",
   ],
 } satisfies Fixture<null, Session.Ends>;
+
+const keyStanding = {
+  name: "the engine asks whether the agent may use its saved keys now",
+  method: "GET",
+  route: "/stop/standing",
+  path: "/stop/standing",
+  account: "agent",
+  caller: { kind: "service", iss: "engine", purpose: "key", for: "agent" },
+  body: null,
+  status: 200,
+  answer: { may: true },
+  match: ["may"],
+} satisfies Fixture<null, Stop.KeyStanding>;
+
+const limited = {
+  name: "its owner's runner says when the month's limit stops its container",
+  method: "POST",
+  route: "/session/limited",
+  path: "/session/limited",
+  account: "agent",
+  caller: { kind: "runner", runner: "r1", owner: "person" },
+  body: { endsAt: 600_000 },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<{ readonly endsAt: number }, null>;
 
 const usage = {
   name: "an agent reports a turn's usage",
@@ -666,7 +761,7 @@ const land = {
   match: ["state", "resumed"],
 } satisfies Fixture<Budget.LandBody, Budget.Landed>;
 
-/** The engine's question before a call to Claude; the world's agent has no limit. */
+/** The engine's question before a call to Claude, naming what it asks for; the world's agent has no limit. */
 const ask = {
   name: "a call to Claude goes while anything is left of the budget",
   method: "POST",
@@ -674,11 +769,11 @@ const ask = {
   path: "/budget/ask",
   account: "agent",
   caller: { kind: "service", iss: "auth", purpose: "budget", for: "person" },
-  body: null,
+  body: { model: "claude-opus-5-5", effort: "high" },
   status: 200,
   answer: { kind: "go", budgetId: ACCOUNTS.agent },
   match: ["kind", "budgetId"],
-} satisfies Fixture<null, Budget.Asked>;
+} satisfies Fixture<Budget.AskBody, Budget.Asked>;
 
 const standing: Budget.Standing = {
   budgetId: ACCOUNTS.agent,
@@ -718,12 +813,20 @@ const belowSpend = {
     agentId: ACCOUNTS.agent,
     chain: [ACCOUNTS.person],
     letGo: true,
-    entries: [
+    runs: [
       {
-        ...entryOf({ id: "call:1", kind: "spend", microUsd: -440 }),
-        agentId: ACCOUNTS.agent,
+        id: "5d0f2a3e-7f0b-4c58-9d0f-1c8c1d6a2b11",
+        budgetId: ACCOUNTS.agent,
+        letGo: true,
+        at: 1,
+        lastAt: 2,
+        session: null,
+        goal: null,
+        rule: null,
         model: "claude-opus-5-5",
+        microUsd: 440,
         uncached: 10,
+        cached: 0,
         output: 20,
       },
     ],
@@ -735,7 +838,7 @@ const belowSpend = {
     used: { microUsd: 440, uncached: 10, cached: 0, output: 20 },
   },
   match: ["budgetId", "state", "spentAt", "used", "lowered"],
-} satisfies Fixture<Budget.BelowSpendBody, Budget.BelowAnswer>;
+} satisfies Fixture<Budget.BelowSpendBody, Budget.BelowSpendAnswer>;
 
 const usedFrom = {
   name: "an agent's pages read what it used from a budget",
@@ -960,14 +1063,18 @@ const SESSION_FIXTURES = {
   liftStop,
   moved,
   disk,
+  machine,
   removed,
   removeStranger,
   wakeCheck,
   mod,
+  assign,
   listed,
   retell,
   sessionToken,
   ends,
+  keyStanding,
+  limited,
   usage,
   claudeUsed,
   usageGoals,

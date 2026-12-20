@@ -10,15 +10,15 @@
 // (ci-cancel-ops.ts).
 //
 // An approval lets a run that waits for one (a fork's pull whose author can't write here, held
-// at registration) start: it's recorded on the run and in its run_approval decisions, under the
-// decisions' author rule, and the run's next attempt is dispatched as a re-run of all its jobs.
+// at registration) start: it's recorded on the run, under the author
+// rule (CiDispatchOps.isAuthorSide), and the run's next attempt is dispatched as a re-run of all its jobs.
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import type * as Issues from "../issues/issues.ts";
 import { authorOf } from "../repo/acting.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -304,7 +304,7 @@ function refOf(
 
 /**
  * POST /ci/runs/:id/approve: a run waiting for approval starts. The pull's author's side can't
- * approve (DecisionsOps.approveRun, which settles the run's open approval decisions); the approval
+ * approve (CiDispatchOps.isAuthorSide); the approval
  * is kept on the run; its next attempt is dispatched (queueRerun, all jobs). 403 for a run with no
  * pending approval or an approver the author rule refuses. One transaction, no subrequest.
  */
@@ -333,16 +333,28 @@ function approve(
     const first =
       CiDispatchSql.firstDispatchOf(sql, runId) ??
       fail(422, "validation", "this run wasn't started by a dispatch");
-    const refused = DecisionsOps.approveRun(
-      access,
-      acting,
-      runId,
-      CiDispatchOps.changeOf(sql, first.body, run).author?.accountId ?? null,
-      now,
-    );
-    if (refused !== null) fail(403, "forbidden", refused);
+    if (
+      CiDispatchOps.isAuthorSide(
+        acting,
+        CiDispatchOps.authorOf(sql, first.body, run.actor).accountId,
+      )
+    )
+      fail(
+        403,
+        "forbidden",
+        "whoever made the change (or their own agent) can't approve its run",
+      );
     CiRunsSql.setApproved(sql, runId, acting.actor, now);
-    CiJobsOps.recordRun(context, "runs.approved", run, acting.actor, now);
+    // It waits for nobody now: whoever was told hears so, unless the pull request has moved on to a
+    // newer head, whose runs wait in its place.
+    const on = CiDispatchOps.askedOn(sql, first.body, run);
+    const moved =
+      on.pull !== null &&
+      PullsSql.selectRow(sql, on.pull)?.headOid !== run.headOid;
+    CiJobsOps.recordRun(context, "runs.approved", run, acting.actor, now, {
+      approvers: moved ? [] : CiRunsSql.selectApprovers(sql, runId),
+      ...on,
+    });
     const dispatchId = queueRerun(
       sql,
       run,
@@ -394,4 +406,12 @@ function cancel(
 }
 
 export type { RerunAsk };
-export { approve, FAILED, rerun, cancel, workflowDispatch, enableWorkflow };
+export {
+  approve,
+  FAILED,
+  rerun,
+  cancel,
+  workflowDispatch,
+  enableWorkflow,
+  workflowNamed,
+};

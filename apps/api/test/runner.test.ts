@@ -2,9 +2,10 @@
 // owner's Account and refused or shed before anything else, each call on to the runner's queue or
 // the agent's Account on the runner's seal, main's wire on the way back, and the input checked and
 // bounded before it crosses.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Credential from "@githost/auth/credential";
 import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { contentDigest } from "@githost/lib/content-digest";
 import { call } from "./http.ts";
 
 const OWNER = 9;
@@ -168,6 +169,82 @@ describe("the runner protocol's calls", () => {
       notes: ["a", "b", "c"],
     });
     expect(kept).not.toContainEqual(expect.objectContaining({ repo: "o/r50" }));
+  });
+
+  it("passes on a save that failed and what a renewal ended, and logs a report's warnings", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === `/jobs/${JOB}/ack`
+          ? {
+              status: 200,
+              body: { job: { id: JOB, kind: "stop", state: "done" } },
+            }
+          : s.path === "/report"
+            ? { status: 200, body: { stop: [], unknown: [] } }
+            : undefined,
+    });
+    const acked = async (body: unknown): Promise<unknown> => {
+      const r = await call(w, "POST", `/api/runner/jobs/${JOB}/ack`, {
+        auth: AUTH,
+        body,
+      });
+      expect(r.status).toBe(200);
+      return w.sent.findLast((s) => s.path === `/jobs/${JOB}/ack`)?.body;
+    };
+    expect(
+      await acked({ ok: true, saved: false, save_failed: "f".repeat(600) }),
+    ).toMatchObject({ saved: false, save_failed: "f".repeat(500) });
+    expect(
+      await acked({ ok: false, ended: { ok: true, kept: [{ repo: "r" }] } }),
+    ).toMatchObject({ ended: { kind: "ended", kept: [{ repo: "r" }] } });
+    expect(await acked({ ok: false, ended: null })).toMatchObject({
+      ended: { kind: "not-here" },
+    });
+    expect(await acked({ ok: false, ended: { ok: false } })).not.toHaveProperty(
+      "ended",
+    );
+    const warned = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const r = await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: { sessions: [], folders: [], warnings: ["a save failed", 7] },
+    });
+    expect(r.status).toBe(200);
+    expect(warned.mock.calls.map((c): unknown => c[1])).toEqual([
+      ["a save failed"],
+    ]);
+    warned.mockRestore();
+  });
+
+  it("passes on whether a session's Remote Control link is live", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === "/report"
+          ? { status: 200, body: { stop: [], unknown: [] } }
+          : undefined,
+    });
+    const link = { live: false, since: 1_000, cause: "disconnected" };
+    const r = await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: {
+        sessions: [
+          {
+            session: "s-1",
+            agent: "ann",
+            state: "running",
+            remote_control_link: link,
+          },
+        ],
+        folders: [],
+      },
+    });
+    expect(r.status).toBe(200);
+    expect(w.sent.find((s) => s.path === "/report")?.body).toMatchObject({
+      sessions: [{ remote_control_link: link }],
+    });
   });
 
   it("names the repository a kept branch went to, from the URL its runner pushed to", async () => {
@@ -373,6 +450,43 @@ describe("the runner protocol's calls", () => {
     expect(w.sent.at(-1)?.path).toBe("/transcripts/s-1?start=7&final=true");
   });
 
+  it("keeps an append only when it's the one its sender hashed, and takes one that states no hash", async () => {
+    const w = fakeWorld({
+      account: account((s) =>
+        s.method === "POST" && s.path.startsWith("/transcripts/s-1?")
+          ? { status: 200, body: { bytes: 3, final: false } }
+          : undefined,
+      ),
+      runnerQueue: (s) =>
+        s.path === "/sessions/s-1/agent"
+          ? { status: 200, body: { agentId: 2 ** 40 + 5 } }
+          : undefined,
+    });
+    const append = (raw: string, digest?: string) =>
+      call(w, "PUT", "/api/runner/sessions/s-1/transcript?offset=0", {
+        auth: AUTH,
+        raw,
+        ...(digest === undefined
+          ? {}
+          : { headers: { "Content-Digest": digest } }),
+      });
+    const kept = () =>
+      w.sent.filter((s) => s.path.startsWith("/transcripts/")).length;
+    // printf 'abc' | shasum -a 256
+    const ABC =
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    expect((await append("abc", contentDigest(ABC))).status).toBe(200);
+    expect((await append("abc")).status).toBe(200);
+    expect(kept()).toBe(2);
+    const changed = await append("acb", contentDigest(ABC));
+    expect(changed.status).toBe(422);
+    // githostd sends a piece again by these words (runner.rs).
+    expect(JSON.stringify(changed.body)).toContain("the body arrived changed");
+    expect(JSON.stringify(changed.body)).toContain(ABC);
+    expect((await append("abc", "sha-256=:nothing:")).status).toBe(400);
+    expect(kept()).toBe(2);
+  });
+
   it("says where its sessions find MCP, a host apart from the API's", async () => {
     const w = fakeWorld({
       account: account(),
@@ -464,10 +578,109 @@ describe("the runner protocol's calls", () => {
   it("answers 404 for a path or method the protocol doesn't serve", async () => {
     const w = fakeWorld({ account: account() });
     for (const [m, p] of [
-      ["DELETE", "/api/runner"],
+      ["PUT", "/api/runner"],
       ["GET", "/api/runner/jobs/take"],
       ["POST", "/api/runner/nope"],
     ] as const)
       expect((await call(w, m, p, { auth: AUTH })).status).toBe(404);
+  });
+});
+
+describe("a computer removing itself", () => {
+  /** An Account that verifies CREDENTIAL and lets it leave once, as auth's revoke does. */
+  function leaving() {
+    let left = false;
+    const refused = {
+      status: 401,
+      body: { type: "bad_credentials", message: "Bad credentials" },
+    };
+    return (s: Sent): Answer | undefined => {
+      if (s.path !== "/runner/verify" && s.path !== "/runner/leave")
+        return undefined;
+      if (s.authorization !== AUTH || left) return refused;
+      if (s.path === "/runner/verify")
+        return {
+          status: 200,
+          body: { seal: SEAL, runner: RUNNER, ownerId: OWNER },
+        };
+      left = true;
+      return { status: 204, body: null };
+    };
+  }
+
+  it("answers 204 after auth's leave on its credential and its queue's revoke on its seal, then 401", async () => {
+    const w = fakeWorld({
+      account: leaving(),
+      runnerQueue: (s) =>
+        s.path === "/revoke" ? { status: 204, body: null } : undefined,
+    });
+    const r = await call(w, "DELETE", "/api/runner", { auth: AUTH });
+    expect(r.status).toBe(204);
+    expect(
+      w.sent.map((s) => [s.to, s.method, s.path, s.name, s.authorization]),
+    ).toEqual([
+      ["account", "POST", "/runner/verify", "a" + String(OWNER), AUTH],
+      ["account", "POST", "/runner/leave", "a" + String(OWNER), AUTH],
+      ["runner-queue", "POST", "/revoke", "r" + RUNNER, "Bearer " + SEAL],
+    ]);
+    expect(w.verify.keys).toEqual([]);
+    const again = await call(w, "DELETE", "/api/runner", { auth: AUTH });
+    expect(again.status).toBe(401);
+    expect(again.body).toEqual({ error: "bad runner credential" });
+    expect(w.verify.keys.length).toBe(1);
+    expect(w.sent.filter((s) => s.path === "/revoke")).toHaveLength(1);
+  });
+
+  it("reads no runner id from the request: the queue revoked is the one verify named", async () => {
+    const w = fakeWorld({
+      account: leaving(),
+      runnerQueue: (s) =>
+        s.path === "/revoke" ? { status: 204, body: null } : undefined,
+    });
+    const r = await call(w, "DELETE", "/api/runner", {
+      auth: AUTH,
+      body: { id: "rn-2", runner: "rn-2" },
+    });
+    expect(r.status).toBe(204);
+    expect(
+      w.sent.filter((s) => s.to === "runner-queue").map((s) => s.name),
+    ).toEqual(["r" + RUNNER]);
+    expect(w.sent.find((s) => s.path === "/runner/leave")?.body).toBeNull();
+  });
+
+  it("refuses a credential auth refuses, charging the address and revoking nothing", async () => {
+    const w = fakeWorld({ account: leaving() });
+    const off = Credential.mint("n", OWNER);
+    const r = await call(w, "DELETE", "/api/runner", { auth: "Bearer " + off });
+    expect(r.status).toBe(401);
+    expect(w.verify.keys.length).toBe(1);
+    expect(w.sent.filter((s) => s.path === "/runner/leave")).toEqual([]);
+    expect(w.sent.filter((s) => s.to === "runner-queue")).toEqual([]);
+  });
+
+  it("charges the address and revokes no queue when auth refuses the leave itself", async () => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/runner/leave"
+          ? {
+              status: 401,
+              body: { type: "bad_credentials", message: "Bad credentials" },
+            }
+          : account()(s),
+    });
+    const r = await call(w, "DELETE", "/api/runner", { auth: AUTH });
+    expect(r.status).toBe(401);
+    expect(w.verify.keys.length).toBe(1);
+    expect(w.sent.filter((s) => s.to === "runner-queue")).toEqual([]);
+  });
+
+  it("answers 404 for an engine's claim: a container is its agent's", async () => {
+    const w = fakeWorld({ account: leaving() });
+    const r = await call(w, "DELETE", "/api/runner", {
+      auth: "Bearer v1.claim",
+      headers: { "x-githost-owner": String(OWNER) },
+    });
+    expect(r.status).toBe(404);
+    expect(w.sent).toEqual([]);
   });
 });

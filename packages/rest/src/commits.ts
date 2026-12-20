@@ -62,13 +62,11 @@ export const MAX_WALK = 500;
 
 /** A code read's answer as REST answers it: the value, or the failure or refusal as its HttpError. */
 function answered<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
+  // `auth` is the code service's to a signed-out caller of a private or missing repository: 404, as on GitHub.
   if ("refused" in r)
-    throw new HttpError({
-      status:
-        r.refused === "auth" ? 401 : r.refused === "forbidden" ? 403 : 404,
-      type: r.refused === "not-found" ? "not-found" : r.refused,
-      message: r.refused === "not-found" ? "Not Found" : r.message,
-    });
+    throw r.refused === "forbidden"
+      ? new HttpError({ status: 403, type: "forbidden", message: r.message })
+      : new HttpError({ status: 404, type: "not-found", message: "Not Found" });
   if (!r.ok) {
     const v = r.value;
     const message = "error" in v ? v.error : v.message;
@@ -365,7 +363,11 @@ export async function listPullCommits(
   name: string,
   number: number,
   q: NumberedPage,
-): Promise<PullPage<ReturnType<typeof commitShape>>> {
+  /** Whether each commit's provenance names its accounts (1 call); without it, they're left unnamed. */
+  chains = true,
+): Promise<
+  PullPage<ReturnType<typeof commitShape>> & { readonly total: number }
+> {
   const c = answered<CodeActions["compare"]["answer"]>(
     await codeClient.read(await deps.code(), {
       repo: { owner, name },
@@ -382,10 +384,12 @@ export async function listPullCommits(
     ),
     namedByIds(
       deps.directory,
-      [...new Set(c.commits.flatMap((m) => chainIds(m.provenance)))].slice(
-        0,
-        MAX_LOOKUP,
-      ),
+      chains
+        ? [...new Set(c.commits.flatMap((m) => chainIds(m.provenance)))].slice(
+            0,
+            MAX_LOOKUP,
+          )
+        : [],
     ),
   ]);
   const links = linksOf(deps.origin, owner, name);
@@ -393,6 +397,8 @@ export async function listPullCommits(
   return {
     items: c.commits.map((m) => commitShape(links, m, people, named)),
     more: q.page * q.perPage < listed,
+    // How many commits the pull request has, though its pages list PULL_COMMITS_MAX at most.
+    total: c.totalCommits,
   };
 }
 
@@ -482,7 +488,7 @@ async function walk(
   const code = await deps.code();
   if (q.path === undefined) {
     if (q.cursor !== undefined && !/^[0-9a-f]{40}$/.test(q.cursor))
-      throw invalid("cursor must be the Link header's");
+      throw invalid("after must be the Link header's");
     const all = listed<CodeActions["log"]["answer"]>(
       await codeClient.read(code, {
         repo,
@@ -573,8 +579,30 @@ export async function compareBranches(
 }
 
 /**
+ * A comparison's side as GitHub names it, read in repository `at`: a ref there, `owner:branch` in that
+ * owner's repository of the same name, or `owner:repo:branch`. A ref name never holds a colon (git
+ * check-ref-format), so the split is exact. `repo` null: `at` itself, however it was written.
+ */
+export function headIn(
+  side: string,
+  at: { readonly owner: string; readonly name: string },
+): {
+  readonly ref: string;
+  readonly repo: { readonly owner: string; readonly name: string } | null;
+} {
+  const [first = "", second, third] = side.split(":", 3);
+  if (second === undefined) return { ref: side, repo: null };
+  const repo = { owner: first, name: third === undefined ? at.name : second };
+  const here =
+    repo.owner.toLowerCase() === at.owner.toLowerCase() &&
+    repo.name.toLowerCase() === at.name.toLowerCase();
+  return { ref: third ?? second, repo: here ? null : repo };
+}
+
+/**
  * `GET /api/v3/repos/:owner/:repo/compare/:basehead?page=&per_page=`: `base...head` (or
- * `base..head`), each a branch, tag or sha, an `owner:` prefix dropped (one repository here): the
+ * `base..head`), each a branch, tag or sha here; head may be a branch of another repository in the
+ * fork network, `owner:branch` or `owner:repo:branch` (headIn), whose links its commits take. The
  * commits from the merge base to head, a page of at most COMPARE_PER_PAGE, and the files changed.
  * The engine's caps are said: counts stop at 100,000 commits (`counts_capped`), the file list at its
  * 300 (`files_truncated`, `total_files`). 404 for a basehead that doesn't parse, an unknown ref, or
@@ -598,19 +626,26 @@ export async function compareCommits(
       type: "not-found",
       message: "Not Found",
     });
-  // `owner:branch` names a fork's branch on GitHub; a compare here is within the repository.
-  const strip = (x: string): string => x.replace(/^[^:]+:/, "");
+  const base = headIn(baseName, { owner, name });
+  if (base.repo !== null)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: `the base must be in ${owner}/${name}: compare from ${base.repo.owner}/${base.repo.name} to name a branch there as the base`,
+    });
+  const head = headIn(headName, { owner, name });
   const perPage = Math.min(q.perPage, COMPARE_PER_PAGE);
   const c = listed<CodeActions["compare"]["answer"]>(
     await codeClient.read(await deps.code(), {
       repo: { owner, name },
       action: "compare",
       params: {
-        base: strip(baseName),
-        head: strip(headName),
+        base: base.ref,
+        head: head.ref,
         page: q.page,
         perPage,
       },
+      ...(head.repo === null ? {} : { headRepo: head.repo }),
     }),
   );
   if (c.mergeBase === null && c.base !== c.head)
@@ -635,6 +670,11 @@ export async function compareCommits(
     ),
   ]);
   const links = linksOf(deps.origin, owner, name);
+  // Another repository's commits and files open there, not here.
+  const there =
+    head.repo === null
+      ? links
+      : linksOf(deps.origin, head.repo.owner, head.repo.name);
   const commitUrl = (sha: string) => ({
     sha,
     url: links.api + "/commits/" + sha,
@@ -652,9 +692,9 @@ export async function compareCommits(
       ahead_by: c.aheadBy,
       behind_by: c.behindBy,
       total_commits: c.totalCommits,
-      commits: c.commits.map((x) => commitShape(links, x, people, named)),
+      commits: c.commits.map((x) => commitShape(there, x, people, named)),
       ...(c.files !== null
-        ? { files: c.files.map((f) => fileShape(links, c.head, f)) }
+        ? { files: c.files.map((f) => fileShape(there, c.head, f)) }
         : {}),
       // Ours: where the engine's caps stopped the counts and the file list.
       counts_capped: c.countsCapped,

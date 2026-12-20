@@ -336,6 +336,10 @@ const DELIVERED_KINDS: ReadonlySet<string> = new Set<SubjectKind>([
   "suite",
   "check",
   "status",
+  "label",
+  "milestone",
+  "protection",
+  "member",
   "commit",
   "budget",
 ]);

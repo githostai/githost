@@ -1,5 +1,5 @@
-// Agents people and organizations own, and the profile (docs/api/accounts.md "Agents you own";
-// MODEL.md §1): create, list (paged by login; at most 10,000), mint the agent a token, revoke
+// Agents people and organizations own, and the profile (docs/api/accounts.md "Agents you own"):
+// create, list (paged by login; at most 10,000), mint the agent a token, revoke
 // (sticky: git and the API answer 401, minting answers 409), restore. Run from run.ts.
 import { join } from "node:path";
 import { must, type Helpers } from "./types.ts";
@@ -217,7 +217,7 @@ export async function agentsChecks(h: Helpers) {
         w,
       );
       await git(w, "push", "-q", url(agent), "HEAD:refs/heads/main");
-      // repos_count and pushed_at come from the index: one call per page (MODEL.md §5; lag is reported).
+      // repos_count and pushed_at come from the index: one call per page (lag is reported).
       const reach = must(
         (
           await until(
@@ -399,7 +399,7 @@ export async function agentsChecks(h: Helpers) {
       )?.[1];
       // The system's next link carries an opaque cursor, where the old gateway's carried the last login.
       expect(
-        next !== undefined && new URL(next).searchParams.has("cursor"),
+        next !== undefined && new URL(next).searchParams.has("after"),
         `next: ${p1.headers.get("link")}`,
       );
       const p2 = await call<Agent[]>(
@@ -440,7 +440,7 @@ export async function agentsChecks(h: Helpers) {
       const mem = await h.mk("om", "user");
       const out = await h.mk("ox", "user");
       const org = `aorg-${R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(own),
         body: { login: org },
       });
@@ -523,9 +523,9 @@ export async function agentsChecks(h: Helpers) {
         },
       );
       eq(minted.status, 201, "org owner mints");
-      // The org's agent lives in the org's tenant: as a member it reads the org's repositories by
-      // the base role, and once removed its very next read lacks them (the removal reaches that
-      // tenant in the removing request, not when the queue gets there).
+      // The org's agent, made with no grant, was given every repository there at the base role: being a
+      // member gives it nothing more. Once removed, its very next read lacks them (the removal reaches
+      // the org's tenant in the removing request, not when the queue gets there).
       const asBot = { auth: `Bearer ${minted.json.token}` };
       await ok("POST", v3(`/orgs/${org}/repos`), {
         auth: bearer(own),
@@ -556,15 +556,9 @@ export async function agentsChecks(h: Helpers) {
           auth: bearer(own),
         },
       );
-      // Retired: that removal takes its access away at once. An organization's own agent reads
-      // the org by the base role as the org's, member or not (it read before the PUT too), so the
-      // membership carries nothing to remove; the same removal for a person is v3.ts's ("not a
-      // member: 404").
-      eq(
-        await listed(),
-        [`${org}/inner`],
-        "an org's agent still reads by the base role",
-      );
+      // Everything it was given in the organization goes with it, in the same request. The same
+      // removal for a person is v3.ts's ("not a member: 404").
+      eq(await listed(), [], "taken off the organization, it reads nothing");
       // An organization's agent is revoked and restored by its owners, on /agents/:owner/:name.
       const bare = name;
       eq(
@@ -602,7 +596,7 @@ export async function agentsChecks(h: Helpers) {
     async () => {
       const ivy = await h.mk("ivy", "user");
       const iorg = `iorg-${R}`;
-      await ok("POST", "/api/orgs", {
+      await ok("POST", "/api/v3/admin/organizations", {
         auth: bearer(ivy),
         body: { login: iorg },
       });

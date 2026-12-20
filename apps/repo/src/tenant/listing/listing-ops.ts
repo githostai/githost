@@ -4,13 +4,17 @@
 // made), for whoever reads the Tenant's people (an org's members too, as /feed/agents). Each row's
 // status is answered only to a reader of that agent's statuses (the agent, its chain, the Tenant's
 // owners), and what it's on only to a reader of its repository; for anyone else each is withheld and
-// says so. No calls.
+// says so. Asked `with_me`, each row also has the reader's own conversation with the agent: their
+// newest message, when it was heard, the first it sent them after, and who's above it. No calls.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { isAgentId } from "@githost/directory/read";
+import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
+import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Listing from "./listing.ts";
@@ -32,9 +36,10 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort !== "tree" &&
     sort !== "changed" &&
     sort !== "status" &&
-    sort !== "incident"
+    sort !== "incident" &&
+    sort !== "machine"
   )
-    throw invalid("sort: tree, changed, status or incident");
+    throw invalid("sort: tree, changed, status, incident or machine");
   const cause = params.get("cause");
   const about = params.get("about");
   if ((sort === "incident") !== (cause !== null && about !== null))
@@ -50,6 +55,14 @@ function queryOf(params: URLSearchParams): Listing.Query {
     throw invalid("ready: in changed order only");
   if (creator !== null && sort !== "status")
     throw invalid("creator: in status order only");
+  const repoText = params.get("repo");
+  const repo = repoText === null ? null : Number(repoText);
+  if (repo !== null && !(Number.isSafeInteger(repo) && repo > 0))
+    throw invalid("repo: a repository's id");
+  if (repo !== null && sort !== "machine")
+    throw invalid("repo: in machine order only");
+  const withMe = params.get("with_me");
+  if (withMe !== null && withMe !== "1") throw invalid("with_me: 1");
   const limitText = params.get("limit");
   const limit = limitText === null ? 30 : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > Listing.MAX_PAGE)
@@ -60,6 +73,8 @@ function queryOf(params: URLSearchParams): Listing.Query {
     below,
     ready,
     creator,
+    repo,
+    withMe: withMe === "1",
     after: params.get("after"),
     limit,
   };
@@ -91,9 +106,9 @@ function readsStatus(access: Tenant.ContextAccess, agentId: number): boolean {
   }
 }
 
-/** The repository a goal names (`owner/name#12`, `owner/name:path`), its owner in lower case; null for one in words. */
+/** The repository a goal names (`owner/name#12`), its owner in lower case; null for one in words. */
 function repoOf(goal: string): { owner: string; name: string } | null {
-  const named = /^([^/"\s]+)\/([^#:\s]+)[#:]/.exec(goal);
+  const named = /^([^/"\s]+)\/([^#:\s]+)#/.exec(goal);
   return named?.[1] === undefined || named[2] === undefined
     ? null
     : { owner: named[1].toLowerCase(), name: named[2] };
@@ -136,13 +151,102 @@ function goalReader(
 }
 
 /**
- * A page's rows as their reader sees them: what each is on (goalReader), each status withheld unless they read the agent's
- * statuses, and for an organization, whether the person each chain starts from left it (one members
+ * A machine as `reader` sees it: its repository only where they read the agent's statuses, as what it's
+ * on is, and whose Claude login it runs on only as whether they may open it (none, or theirs).
+ */
+function machineListed(
+  machine: Listing.Machine | null,
+  reads: boolean,
+  reader: number | null,
+): Listing.MachineListed | null {
+  if (machine === null) return null;
+  const { loginOf, repoId, ...rest } = machine;
+  return {
+    ...rest,
+    repoId: reads ? repoId : null,
+    mayOpen: loginOf === null || loginOf === reader,
+  };
+}
+
+/**
+ * Whether `reader` may call the goal the row holds, as auth's GoalOps.mayCall judges it (standsOver),
+ * from the row's own path, whose agents run root first: a person stands over anyone; an agent stands
+ * over another below it on the path, or one that has left it, and never over a person. A call stands
+ * while no claim has come since and the goal hasn't been set again (`at` past `setAt`, as auth's
+ * version says). Never the agent itself, and never a cleared goal.
+ */
+function mayCallOf(row: Listing.Row, reader: number | null): boolean {
+  const { held } = row;
+  if (
+    held === null ||
+    reader === null ||
+    reader === row.accountId ||
+    held.state === "cleared"
+  )
+    return false;
+  const path = CreatorPath.idsOf(row.path);
+  const over = (other: number): boolean => {
+    if (reader === other || !isAgentId(reader)) return true;
+    const mine = path.indexOf(reader);
+    if (mine < 0 || !isAgentId(other)) return false;
+    const theirs = path.indexOf(other);
+    return theirs < 0 || mine < theirs;
+  };
+  const standing =
+    held.lastCall !== null &&
+    held.claim === null &&
+    held.lastCall.at >= held.setAt
+      ? held.lastCall
+      : null;
+  return over(held.setBy) && (standing === null || over(standing.by));
+}
+
+const messageOf = (m: {
+  readonly at: number;
+  readonly text: string;
+  readonly cut: number;
+}): Listing.Message => ({ at: m.at, text: m.text, cut: m.cut === 1 });
+
+/**
+ * The reader's own conversation with `accountId`: the caller's id, never one a request names, so
+ * whoever lists the team reads nobody else's words. A fine-grained token has no message of anyone's,
+ * as on the timeline (ViewsOps.wordsSince). Two index seeks, and the chain its home keeps.
+ */
+function withMeOf(
+  access: Tenant.ContextAccess,
+  accountId: number,
+): Listing.WithMe {
+  const { sql } = access.context;
+  const chain = DirectorySql.selectChain(sql, accountId);
+  const p = TenantAuth.principalOf(access);
+  const last =
+    p.token !== null
+      ? undefined
+      : TimelineSql.selectLastFrom(sql, accountId, p.id, Listing.MAX_SAID);
+  if (last === undefined) return { chain, last: null, next: null };
+  const next = TimelineSql.selectFirstTo(
+    sql,
+    accountId,
+    p.id,
+    [last.at, last.seq],
+    Listing.MAX_SAID,
+  );
+  return {
+    chain,
+    last: { ...messageOf(last), heardAt: last.heardAt },
+    next: next === undefined ? null : messageOf(next),
+  };
+}
+
+/**
+ * A page's rows as their reader sees them: what each is on (goalReader), each status and the goal it was
+ * given withheld unless they read the agent's, and for an organization, whether the person each chain starts from left it (one members
  * read per distinct person on the page, never per row).
  */
 function listedOf(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
+  withMe: boolean,
 ): Listing.Listed[] {
   const { sql, entity } = access.context;
   const heads =
@@ -153,12 +257,22 @@ function listedOf(
     ReachSql.whichMembers(sql, heads).map((m) => m.accountId),
   );
   const readsGoal = goalReader(access, rows);
+  const reader = TenantAuth.isPrincipal(access)
+    ? TenantAuth.principalOf(access).id
+    : null;
   return rows.map((row) => {
     const reads = readsStatus(access, row.accountId);
     const knows = row.goal === null || readsGoal(row.goal, reads);
     return {
       ...row,
+      machine: machineListed(row.machine, reads, reader),
       status: reads ? row.status : null,
+      // What it spends goes with its words: auth's lists (a service) judge their own readers.
+      spend: reads || reader === null ? row.spend : null,
+      // That it ran out is why it stopped, as its stop says to the same readers; no figure.
+      budgetSpentAt: row.spend?.exhaustedAt ?? null,
+      held: reads ? row.held : null,
+      mayCall: reads && mayCallOf(row, reader),
       statusWithheld: !reads,
       goal: knows ? row.goal : null,
       goalWithheld: !knows,
@@ -167,8 +281,34 @@ function listedOf(
         row.headId !== null &&
         heads.length > 0 &&
         !members.has(row.headId),
+      ...(withMe && reader !== null
+        ? { withMe: withMeOf(access, row.accountId) }
+        : {}),
     };
   });
+}
+
+/**
+ * Whether an agent of this Tenant asks only for those it made: below itself, or by itself as their
+ * creator. It answers for them whatever repositories its grant names, so a grant narrowed to some
+ * (which isn't inside for the Tenant's people) still lists its own; each row's `reads` judges the rest.
+ */
+function ownOnly(
+  access: Tenant.ContextAccess,
+  root: { readonly accountId: number } | null | undefined,
+  creator: { readonly accountId: number } | null | undefined,
+): boolean {
+  if (!TenantAuth.isPrincipal(access)) return false;
+  const p = TenantAuth.principalOf(access);
+  if (p.kind !== "agent" || p.owner !== access.context.entity.tenantId)
+    return false;
+  const self = root ?? creator;
+  return (
+    self !== undefined &&
+    self !== null &&
+    self.accountId === p.id &&
+    (root === null || creator === null)
+  );
 }
 
 /**
@@ -176,7 +316,6 @@ function listedOf(
  * each last spoke is two, the live and the retired, each in that order already.
  */
 function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
-  TenantAuth.requireInside(access);
   const { sql, entity } = access.context;
   const named = (agent: number | string | null) =>
     agent === null
@@ -186,6 +325,7 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
         : ListingSql.selectByLogin(sql, agent);
   const root = named(q.below);
   const creator = named(q.creator);
+  if (!ownOnly(access, root, creator)) TenantAuth.requireInside(access);
   if (root === undefined || creator === undefined)
     return { agents: [], next: null, total: q.creator === null ? null : 0 };
   const live = ListingSql.page(sql, {
@@ -194,6 +334,7 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
     below: root === null ? null : root.path,
     ready: q.ready,
     creator: creator?.accountId ?? null,
+    repo: q.repo,
     after: q.after,
     limit: q.limit,
   });
@@ -216,12 +357,12 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
   const shown = rows.slice(0, q.limit);
   const last = shown.at(-1);
   return {
-    agents: listedOf(access, shown),
+    agents: listedOf(access, shown, q.withMe),
     next:
       rows.length > q.limit && last !== undefined
         ? q.sort === "tree"
           ? last.path
-          : q.sort === "incident"
+          : q.sort === "incident" || q.sort === "machine"
             ? String(last.accountId)
             : String(q.sort === "status" ? last.saidAt : last.changedAt) +
               "." +
@@ -275,6 +416,7 @@ function rows(
         const row = ListingSql.select(sql, id);
         return row === undefined ? [] : [row];
       }),
+      false,
     ),
   };
 }

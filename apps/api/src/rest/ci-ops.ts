@@ -27,6 +27,7 @@ import * as Ci from "@githost/rest/ci";
 import type { Deps } from "@githost/rest/deps";
 import * as Branches from "@githost/rest/branches";
 import * as Protection from "@githost/rest/protection";
+import * as SecretScanning from "@githost/rest/secret-scanning";
 import {
   json,
   linkedResponse,
@@ -635,6 +636,18 @@ async function getProtection(
   );
 }
 
+/** @route POST /api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses */
+async function createPushProtectionBypass(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const { deps, body } = await writing(call);
+  return json(
+    await SecretScanning.createPushProtectionBypass(deps, owner, name, body),
+  );
+}
+
 /** @route DELETE /api/v3/repos/:owner/:repo/branches/:branch/protection */
 async function deleteProtection(
   call: RestCall,
@@ -796,6 +809,18 @@ async function getRun(
 ): Promise<Response> {
   const deps = await depsOf(call, READ_METER);
   return json(await Actions.getRun(deps, owner, name, runId));
+}
+
+/** @route DELETE /api/v3/repos/:owner/:repo/actions/runs/:run_id */
+async function deleteRun(
+  call: RestCall,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<Response> {
+  const { deps } = await writing(call);
+  await Actions.deleteRun(deps, owner, name, runId);
+  return new Response(null, { status: 204 });
 }
 
 /**
@@ -1027,6 +1052,7 @@ export {
   listBranches,
   listRulesets,
   deleteArtifact,
+  deleteRun,
   getArtifact,
   getArtifactZip,
   listArtifacts,
@@ -1040,6 +1066,7 @@ export {
   getJobLogsLive,
   getJobSummary,
   deleteProtection,
+  createPushProtectionBypass,
   getCheckRuns,
   getProtection,
   getCheckRunAnnotations,

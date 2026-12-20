@@ -1,5 +1,6 @@
 ---
 import Count from "../../components/Count.astro";
+import BoxWas from "../../components/BoxWas.astro";
 import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
 import Flash from "../../components/Flash.astro";
@@ -12,6 +13,7 @@ import { ApiError } from "../../lib/api-error";
 import { notificationSettings, push, unmute, type MyMute } from "../../lib/account/notifications";
 import type { PushDevice } from "../../lib/inbox/push";
 import { repoPath, settingsPath } from "../../lib/format";
+import { box } from "../../lib/form-fields";
 import { flash } from "../../lib/page";
 import { HttpError } from "@githost/lib/http-error";
 
@@ -44,7 +46,9 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(withQ({ done: `Notifications are on for ${d.name}.` }), 303);
     }
     if (action === "save" && id !== "") {
-      const quiet = form.get("quiet") === "on";
+      const said = box(form, "quiet");
+      if (said === null) return Astro.redirect(withQ({ failed: "That form had no quiet hours box, so nothing changed." }), 303);
+      const quiet = said.on;
       const zone = str(form, "zone");
       const d = await push(services, "inbox patch device", (p) =>
         p.updatePushDevice(id, {
@@ -91,7 +95,8 @@ const note = flash(Astro.url);
 const editing = devices.find((d) => d.id === Astro.url.searchParams.get("edit"));
 const confirming =
   Astro.url.searchParams.get("confirm") === "remove" ? devices.find((d) => d.id === Astro.url.searchParams.get("id")) : undefined;
-// Subjects first: muting one is what the notifications page offers; a repository is GitHub parity.
+// Subjects first: muting one is what the notifications page offers; muting a repository is as on
+// GitHub.
 const mutedSubjects = muted.filter((m) => m.kind !== "repo");
 const mutedRepos = muted.filter((m) => m.kind === "repo");
 /** A thread's or subject's subject key, `7|Issue|12`, as people say it: "Issue #12". */
@@ -174,6 +179,7 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
                     </div>
                     <fieldset class="dev-quiet">
                       <legend>Quiet hours</legend>
+                      <BoxWas name="quiet" on={d.quiet_hours !== null} />
                       <label class="dev-check"><input type="checkbox" name="quiet" checked={d.quiet_hours !== null} /> No notifications on this device between</label>
                       <div class="dev-times">
                         <label for="dev-start" class="sr-only">From</label>
@@ -252,9 +258,9 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
       <div class="set-sheet">
         <div class="set-row">
           <div class="set-who">
-            <span class="set-icon" aria-hidden="true"><Icon name="bell" /></span>
+            <span class="set-icon" aria-hidden="true"><Icon name="eye" /></span>
             <div class="set-row-main">
-              <p class="set-row-h">{watches.n === 0 ? "You aren't watching any paths" : <Count n={watches} one="watch" many="watches" />}</p>
+              <p class="set-row-h">{watches.n === 0 ? "You aren't watching anything" : <Count n={watches} one="watch" many="watches" />}</p>
               <p class="set-row-d">Paths you hear about when someone else changes them.</p>
             </div>
           </div>
@@ -270,13 +276,13 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
   for (const el of document.querySelectorAll<HTMLInputElement>("input[data-browser-zone]")) if (el.value === "") el.value = zone;
 </script>
 <style>
-  .dev-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
-  .dev-edit { display: grid; gap: var(--space-4); padding: var(--space-4); border-top: 1px solid var(--border-muted); }
-  .dev-quiet { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-  .dev-quiet legend { font-weight: var(--fw-semibold); padding: 0; margin-bottom: var(--space-2); }
-  .dev-check { display: flex; gap: var(--space-2); align-items: center; }
-  .dev-times { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-  .dev-foot { display: flex; gap: var(--space-2); justify-content: flex-end; }
-  :global(.device-on) { display: grid; gap: var(--space-3); justify-items: start; }
-  :global(.device-on .field) { width: min(100%, 20rem); }
+  .dev-actions { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; }
+  .dev-edit { display: grid; gap: var(--gap-rows); padding: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .dev-quiet { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
+  .dev-quiet legend { font-weight: var(--fw-semibold); padding: 0; margin-bottom: var(--space-inline); }
+  .dev-check { display: flex; gap: var(--space-inline); align-items: center; }
+  .dev-times { display: flex; gap: var(--space-inline); align-items: center; flex-wrap: wrap; }
+  .dev-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; }
+  :global(.device-on) { display: grid; gap: var(--space-parts); justify-items: start; } /* global: an island's markup, which carries no scope (ThisDevice's form) */
+  :global(.device-on .field) { width: min(100%, 20rem); } /* global: an island's markup, which carries no scope (ThisDevice's form) */
 </style>

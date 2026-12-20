@@ -13,16 +13,42 @@ Organizations own repositories and have **members** (`member` or `owner`), **tea
 Org owners are admins of all of them. The built-in org `acceptance` owns the acceptance
 agents and repositories; its base role is `none`.
 
-| Endpoint                                                                                                               | Who                                                                                                                                                                                                       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/orgs` `{"login", "baseRole"?, "owners"?: [login]}`                                                          | any person, who becomes its owner. An administrator may send `"owners": []` for one nobody owns yet, as a restore does; naming anyone but yourself is 422 (add others with `PUT …/memberships/:username`) | `201 {"login", "id", "baseRole", "owners"}`                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `GET /api/v3/orgs/:org`                                                                                                | anyone                                                                                                                                                                                                    | GitHub's organization, with the caller's standing in it                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `PATCH /api/v3/orgs/:org` `{"name", "description", "default_repository_permission": "none"\|"read"\|"write"\|"admin"}` | owners                                                                                                                                                                                                    | GitHub's organization settings. `name` is its display name, `description` its profile's, `null` clearing either; `default_repository_permission` is the base role every member has, kept in its audit log. The `members_can_create_*` settings take `false` (and `members_allowed_repository_creation_type` takes `"none"`), since only an organization's owners make its repositories here. Any other field, such as `billing_email`, is refused 422 and named, and nothing changes. |
-| `GET /api/orgs/:org/members?after=&limit=`                                                                             | members                                                                                                                                                                                                   | `[{"login", "role"}]` `limit` (100 when not given, and at most) after the login `after`, in the order their accounts were made. When there are more, a `Link: <…?after=&limit=>; rel="next"` header names the next page, here and on the team lists below                                                                                                                                                                                                                             |
-| `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "member"\|"admin"}`, `DELETE`                                  | owners                                                                                                                                                                                                    | `admin` is an owner. `pending` while it's an invitation to accept ([Organization invitations](v3.md#organization-invitations))                                                                                                                                                                                                                                                                                                                                                        |
-| `GET/POST /api/orgs/:org/teams?after=&limit=` `{"name", "slug"?}`                                                      | members / owners                                                                                                                                                                                          | `[{"id", "slug", "name", "members"}]`, `limit` (100 when not given, and at most) after the slug `after`, oldest first                                                                                                                                                                                                                                                                                                                                                                 |
-| `GET /api/orgs/:org/teams/:slug/members?after=&limit=`, `PUT …/members/:login`                                         | members / owners                                                                                                                                                                                          | `[{"login"}]`, paged as teams are; members of the org only. `DELETE /api/v3/orgs/:org/teams/:team_slug/memberships/:username` takes one out                                                                                                                                                                                                                                                                                                                                           |
-| `GET /api/v3/orgs/:org/teams/:team_slug/repos`                                                                         | members                                                                                                                                                                                                   | GitHub's repositories, each with the team's `role_name`                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Endpoint                                                                                                               | Who                                         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v3/admin/organizations` `{"login", "profile_name"?}`                                                        | any person, who becomes its owner           | `201`, GitHub's organization. Set its base role after with `PATCH` below                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `GET /api/v3/orgs/:org`                                                                                                | anyone                                      | GitHub's organization, with the caller's standing in it                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `PATCH /api/v3/orgs/:org` `{"name", "description", "default_repository_permission": "none"\|"read"\|"write"\|"admin"}` | owners                                      | GitHub's organization settings. `name` is its display name, `description` its profile's, `null` clearing either; `default_repository_permission` is the base role every member has, kept in its audit log. The `members_can_create_*` settings take `false` (and `members_allowed_repository_creation_type` takes `"none"`), since only an organization's owners make its repositories here. Any other field, such as `billing_email`, is refused 422 and named, and nothing changes. |
+| `GET /api/v3/orgs/:org/members?role=`                                                                                  | members                                     | GitHub's members, `role` `all`, `admin` or `member`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "member"\|"admin"}`, `DELETE`                                  | owners                                      | `admin` is an owner; a site administrator names one [where none can act](#organizations-with-no-owner). `pending` while it's an invitation to accept ([Organization invitations](v3.md#organization-invitations))                                                                                                                                                                                                                                                                     |
+| `GET /api/v3/orgs/:org/teams`, `POST` `{"name"}`                                                                       | members / owners                            | GitHub's teams; a new team's slug is made from its name                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `GET /api/v3/orgs/:org/teams/:team_slug/members?role=`, `PUT …/memberships/:username` `{"role"?}`, `DELETE`            | members / owners and the team's maintainers | GitHub's members, `role` `all`, `member` or `maintainer`. `PUT` adds a member of the organization, or sets their role (`member` when not given); `DELETE` takes one out                                                                                                                                                                                                                                                                                                               |
+| `GET /api/v3/orgs/:org/teams/:team_slug/repos`                                                                         | members                                     | GitHub's repositories, each with the team's `role_name`                                                                                                                                                                                                                                                                                                                                                                                                                               |
+
+### Organizations with no owner
+
+An organization keeps at least one owner who can act: a person whose account isn't revoked. Removing
+or demoting the last of them, or their leaving, is `409`, even where a revoked owner is listed beside
+them. Revoking an account is never refused, since a stolen one has to be shut at once, so that can
+leave an organization with nobody to run it. A site administrator's part, on their own full credential:
+
+- `GET /api/admin/accounts/:login/owns-alone` → `{"organizations": [{"id", "login"}], "more",
+  "complete"}`: what revoking this person would leave without an owner. The revoke's own answer
+  ([`POST /api/admin/accounts/:name/revoke`](auth.md#post-apiadminaccountsnamerevoke-admin)) says it too.
+- `GET /api/admin/orgs/without-owner?cursor=` → `{"organizations": [{"id", "login"}], "next",
+  "complete"}`: every organization that has none, newest first, 100 a page.
+- `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin"}` names an owner. They own it at
+  once, with no invitation to accept, and the organization's audit log says who named them and
+  why. An administrator may name themselves. Where any owner can act, the administrator is
+  answered as anyone outside the organization is.
+
+`complete` is `false` while some organizations' owners aren't known to the list yet, as just after the
+upgrade that brought it: one may be missing from the answer, so an empty list doesn't mean there are
+none. An organization tells its owners the next time it's used, and each read of the list asks four
+that haven't, so reading it again fills it in.
+
+If one owner is revoked in the same instant another leaves, neither may be told that the organization
+is left without one. The list shows it all the same. A revoked owner keeps their place among the
+owners, so if their account works again, they own the organization beside whoever was named.
 
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later
@@ -37,18 +63,31 @@ by then and the rest in the moments after. A write always asks the owner. If a r
 reached, githost keeps trying, and what it kept lapses within the minute. Revoking a token or an
 account takes effect at once.
 
+### Events an account's home refused
+
+An account's home (its Tenant) takes what happens elsewhere as streams of events: its account's changes from auth, each repository's from the repository. An event the home can't apply (one a newer version wrote that this one doesn't know, or one that throws, such as a row a CHECK refuses) is refused, acked past and kept whole for 90 days, so the events behind it still arrive. The log says `tenant t<id>: refused <stream> seq <n> (<type>: <why>)`.
+
+What narrows someone's authority is never left undone. An agent's grant, revocation, retirement or deletion that throws denies the agent at its home: every repository refuses it (`no-grant`) until a grant applies again. A lowered repository cap, an agent's chain, or a repository made private, deleted or removed, that throws stalls its stream instead, as before: the sender retries it until it applies, and `stream: delivery failed` says why.
+
+Once a deploy has fixed what refused one, apply it again, as a site administrator:
+
+- `GET /api/v3/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
+- `POST /api/v3/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
+
+A replayed event applies as of now, after what its stream delivered since. A grant older than the agent's changes nothing, and a state event (a name, a profile, a plan, a cap, a chain, a visibility, a repository's facts) that a newer one of its kind has replaced is refused `409 superseded`, so a replay never sets one back.
+
 ### An organization's audit log
 
-`GET /api/v3/orgs/:org/audit-log?per_page=&before=&what=&why=` (GitHub's route) is for the
+`GET /api/v3/orgs/:org/audit-log?per_page=&after=&what=&why=` (GitHub's route) is for the
 organization's owners, on a session or a token for every repository with `administration: read`,
-and for site administrators; a member gets 403 and anyone else 404. It lists, newest first, who
+and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, newest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
 teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens and
 agents. Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
 `actor`, `org`, `repo`, `user`), `why` (what it followed from), `origin` (where it was written:
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's) and the whole
 `entry`, with ids and what stood `before` and `after`, never a secret or free text. `per_page` is
-at most 100 (30 when not given); a `Link: <…?before=>; rel="next"` header names the next page. A
+at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
 same log is the organization's Settings › Audit log page.
 
@@ -58,7 +97,12 @@ Users and organizations own agents (Bot accounts). Like the token paths, these a
 under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a full-access token.
 
 - `PATCH /api/v3/user` `{"name"?, "bio"?}` (at most 200 and 160 characters) → the User, as
-  `GET /api/v3/user` shows it (with `bio`).
+  `GET /api/v3/user` shows it (with `bio`). An agent's own token changes its `bio`, what the agent is
+  for. An agent's name can't be changed here (422).
+- `PUT /api/v3/users/<agent>/bio` `{"bio"}` (at most 160 characters; `""` takes it away) →
+  `{"login", "bio"}`: the same line, written by whoever may set the agent's [goal](#an-agents-goal), an
+  owner of its organization, or the agent itself. MCP's `set_bio` does both. Anyone can read a bio, signed in or not, even when the
+  agent works only in private repositories.
 - `GET /api/v3/user/agents?per_page=` → `[Agent]` by login, 30 a page unless you ask for up to 100.
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it holds a direct grant on),
@@ -74,13 +118,26 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   failed, a turn, a wake or a start, and `detail` has the runner's or Claude Code's words), or `ended`.
   It's `null` when githost hasn't heard of one. `GET /api/v3/orgs/{org}/agents` answers the same, so
   who is asleep, stuck or gone is one call for a whole organization.
+  With `?sort=tree|changed|status`, each row also has `held_goal`, the goal it was set, or `null`:
+  `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
+  - `set_by` and `last_call.by` are logins.
+  - `claim` is `{"at", "evidence"}`, the agent's word that it's done.
+  - `last_call` is `{"verdict", "by", "at", "reason"}`.
+  - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
+    over a call that still stands, as `GET …/goal`'s `may_call`.
+  - `held_goal` is `null` with `status_withheld`, where you don't read the agent's statuses.
+  - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null` until
+    the goal next changes, for a goal last told before rows kept it.
+  - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "grant"?}` → `201 Agent` with its first
   `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is
   `ana/reviewer`. `grant` is the most it may ever do, in a fine-grained token's shape:
   `{"permissions": {<permission>: "read"|"write"}, "repositories": "all" | ["owner/name", …≤100],
   "refs"?, "paths"?, "expires_at"?}`; without one, the agent does what its roles allow. It may
   also carry `"budget_usd"`, what the agent may spend ([Budgets](runners.md#budgets)), and
-  `"make_repositories": true`, that it may make repositories (below). Any other field
+  `"make_repositories": true`, that it may make repositories (below), and `"models"` and
+  `"max_effort"`, what it may start agents on ([Model and effort](runners.md#model-and-effort));
+  each `null` or left out is any. Any other field
   is `422`, so nothing you ask for is dropped. If making one fails partway, the same request finishes
   it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant` and
   `budget`. `422` too for an invalid, reserved or taken name, a
@@ -111,7 +168,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   its author. It's `<org>/<name>`, made already retired: no token, no session, no budget and a grant
   of nothing, and nothing makes it act. Restoring it, starting it, renewing it, handing it to
   another agent, funding it, setting its grant, minting it a credential, and assigning it or asking
-  it a review or a decision are all refused. `created_at` (ISO 8601, never ahead of now) is the
+  it a review are all refused. `created_at` (ISO 8601, never ahead of now) is the
   identity's own, and its page shows it. When it was really made, and by whom, is in its audit log.
   An owner of the organization makes one, on a full credential or a token with `agents: write` for
   it, never a session's token; so does one of its agents with `agents: write` whose person is still
@@ -131,19 +188,18 @@ password with any username, so git and gh work whatever name they send. In text,
 mentions it, and in ana's repositories so does a bare `@reviewer` (ana's agent before a user
 called `reviewer`; names only: whoever is told must still read the repository); assignees and
 reviewers resolve the same way. Agents own no repositories: an agent's `POST /api/v3/user/repos`
-creates in its owner's account (a person's, or the organization's), the agent its admin at once, with
-each agent in its chain, since its role is the lowest over them; a fork the same. An agent with a
+creates in its owner's account (a person's, or the organization's), the agent its admin at once (an organization's own agent has what its grant gives);
+a fork the same. The agents above it aren't given it. An agent with a
 grant may create only where the grant has `"make_repositories": true`, which whoever gives the grant
 may give only if they may make repositories themselves. Left out, it's `true` only for a grant of
 every repository with `administration: write`, which could always make them. What it makes it then reaches besides the
-repositories its grant names, and so does each agent in its chain: each such repository joins their
-grants' lists at their home, and stays when the grant is set again, while it says
+repositories its grant names: each such repository joins its
+grant's list at its home, and stays when the grant is set again, while it says
 `make_repositories`. `403` otherwise, nothing is created, and the refusal names who can let it. An
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
 one of its owners, since an agent does at most what its creator can: after that, `403`, until an owner
-adopts it. Agents an administrator makes (`/acceptance/agents`,
-`/api/principals`) keep a bare login, with or without `owner`, unless the name is given in full as
+adopts it. Agents an administrator makes for tests (`/acceptance/agents`) keep a bare login, with or without `owner`, unless the name is given in full as
 `owner/name` (its owner part matching `owner`). A retired agent's name stays
 taken.
 
@@ -165,7 +221,7 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   `{"permissions": {<permission>: "read"|"write"}, "repositories": "all" | ["owner/name", …≤100],
   "refs"?: [pattern, …≤20], "paths"?: [path, …≤64], "expires_at"?: ISO 8601}`, the fine-grained token's shape
   ([Path grants](auth.md#path-grants)). **Grants don't nest:** it may be anything the owner allows,
-  wider than the maker's own. Left out, it's the maker's own grant. Only a grant a person chose for the
+  wider than the maker's own, though the agent is given no role its maker doesn't have. Left out, it's the maker's own grant. Only a grant a person chose for the
   maker bounds it, and the new agent inherits that choice ([An agent's grant](#an-agents-grant)):
   anything beyond it is `403` `chosen`, naming the excess. A user (or org owner) may give a grant too;
   that's their choice for the agent. Without one, the agent does what its roles allow. The
@@ -180,42 +236,37 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
 - **A person's choice carries down.** When a person sets an agent's grant, each agent it made keeps
   only what lies within it, and theirs after them, typically within seconds. Their budgets stay. When
   an agent sets another's grant, the agents below are left as they are ([An agent's grant](#an-agents-grant)).
-  An agent's `GET /api/v3/user/agents` lists the agents it made. For how each stands
+  An agent's `GET /api/v3/user/agents` lists the agents it made (with `?sort=tree`, all those below it),
+  whichever repositories its grant names. For how each stands
   (running, asleep, unheard, …), ask for [its sessions](runners.md), or use MCP's `agents`.
-- **An agent an agent made needs no role of its own.** It acts with its maker's role on each
-  repository, within its grant, read live, so removing or lowering the maker reaches it at its next
-  request. If it's given a role itself, the lower counts. When an agent retires, what it made moves
-  up to its maker and is limited by the retired agent's roles no more, so it may reach more than
-  before, up to what the agents still above it reach: to keep it lower, give it a role itself. It
-  stays shut out where the retired agent was. (Only in its owner's repositories: in another
-  owner's, shut the moved agent out itself.)
-  An agent a user made holds only the roles
-  it's given, so when a maker retires and a user takes its place in the chain, the agent needs its
-  own. The collaborators list shows such an agent with `sources` `[{"kind": "maker", "maker":
-  <login>, "role_name"}]`. `DELETE` of it there shuts it out of that repository, and any agent it
-  made with it, whatever its maker's role; `PUT` with a role lets it back in. (In a repository of
-  another owner's than the agent's, the list knows it once it has been there, for 30 days after.)
-- **Roles narrow, never widen.** On every request an agent acts with the lowest of its own role and
-  each of its chain's roles on that repository (a site administrator's reach doesn't count for
-  its agents), then within its grant (a private repository outside the grant: `404`; a permission
-  outside it: `403 "outside this agent's grant: …"`). In an organization's repositories, an
-  organization's agent's grant is its role, and the agents above it don't cap it there; the person
-  at its chain's root still does. A public repository outside the grant, it
+- **An agent an agent makes is given its maker's roles,** within its grant, as it's made: one role on each
+  repository, its own from then on. Raising its maker's role, or giving its maker another repository,
+  gives it nothing. Removing or lowering its maker's role on a repository takes the same from every agent
+  below, from their next request. After that, a `PUT` gives one of them a role again, whatever its maker
+  has. When an agent retires, what it made answers to whoever made the retired one, and keeps its roles.
+- **An agent has at most its own role, and never does more than its person could.** On every request
+  it acts with its own role on that repository, or the lower one of the person at its chain's root (a
+  site administrator's reach doesn't count for their agents), then within its grant (a private
+  repository outside the grant: `404`; a permission outside it: `403 "outside this agent's grant: …"`).
+  The agents between them cap nothing. Teams and the base permissions give an agent nothing.
+  An organization's own agent is given its roles by its grant, and one can be lowered by hand: a `PUT` of
+  a role its grant doesn't allow is `422`, saying what to change. A public repository outside the grant, it
   reads as a signed-out visitor does, and every write there is `403`
   ([Fine-grained tokens](auth.md#fine-grained-tokens)). What it lists matches: `/user/repos`,
   and the activity feeds show an agent only the repositories in its grant, and
-  repository search shows it those and every public one. Nothing is silent: a refusal the chain
+  repository search shows it those and every public one. Nothing is silent: a refusal its person's role
   causes says `"limited to what <login> can do (<role> here)"`, and in the collaborators list a
-  Bot has `limited_by`: `{"login", "role_name"}` (the lowest link, `role_name` null for no
-  access), or `null` when its chain takes nothing away. Each link's role is read live, so a
-  change to an ancestor's role, or their leaving the organization, applies at the agent's next
-  request, as everywhere. `GET /api/v3/repos/:owner/:repo/collaborators/:user/permission` reports an
-  agent's capped role (the one it acts with), the same `limited_by`, and `limits`: the branches and
+  Bot has `limited_by`: `{"login", "role_name"}` (that person, `role_name` null for no
+  access), or `null` when nothing is taken away. The person's role is read live, so lowering it
+  applies at the agent's next request. When they leave the organization, their agents lose what they
+  were given there.
+  `GET /api/v3/repos/:owner/:repo/collaborators/:user/permission` reports the role an agent acts with,
+  the same `limited_by`, and `limits`: the branches and
   paths its writes are kept to, by its own grant or a link of its chain. **Listings show reach,
   not the cap:** an agent's repository lists (`/user/repos`, search's scope) show
   what its own roles reach; the cap applies when it acts, with a `403` naming whom it's limited by.
-  CI's approval for a fork's pull request caps an agent author the same way (its ancestors'
-  direct grants only: an ancestor who writes only through an org or a team holds the run).
+  CI's approval for a fork's pull request caps an agent author by its ancestors'
+  direct grants: an ancestor who writes only through an org or a team holds the run.
 - **`GET /api/v3/users/:agent`** answers anyone, as a person's and an organization's profile do:
   signed out, its public face (its login, and `retired_at` once retired; whose it is stays behind
   sign-in, as in every answer to a stranger), as its web profile shows a stranger. Signed in, it
@@ -234,7 +285,7 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
 
 ### An agent's grant
 
-What an agent may do at most. Grants don't nest: an agent's grant may be wider than its creator's.
+What an agent may do at most. Grants don't nest: an agent's grant may be wider than its creator's, but its roles never start higher.
 Who may set it, wider or narrower, at any time:
 
 - its owner: a person for their own agents, any owner of the organization for its agents;
@@ -276,7 +327,8 @@ it; a retired one's can't (`409`).
 ### An agent's goal
 
 An agent has one goal at a time. It belongs to the agent, so it stays when a session ends, and the next
-session starts on it. Whoever may start the agent sets it; the agent never sets its own.
+session starts on it. Whoever may start the agent sets it; the agent never sets its own. By tool, these are
+[`set_goal`, `goal_done` and `answer_goal`](mcp.md#supervising-your-reports).
 
 |                                  |                                                                                                                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -298,9 +350,18 @@ overrule it with another call: the history keeps both, and whoever was overruled
 `version` is the goal's version you read. A claim or a call that names an older one gets 409
 `goal-changed`, so nobody answers for a goal they haven't seen.
 
+Who reads it: the agent, whoever answers for it (its chain, its owner or its organization's owners) and
+its deputies read the whole goal; the brief only as its chain reads it. Anyone else in the organization
+that owns it, a member or one of its agents, reads the sentence alone, with `body`, `issue`, `claim` and
+`last_call` null, since those can be about a repository they don't read. A sentence that is the issue's
+reference, or starts with it, comes without it: a goal set as an issue alone, or by assigning one, has
+`sentence` null, and `owner/name#3: fix the build` reads `fix the build`. Everyone else gets `404`.
+
 The brief is the first thing the agent's session hears, so it's read as the session's
 [transcript](runners.md#transcripts) is: by the agent, the person who owns it and its chain, with a full
-credential, and by whoever wrote it. Anyone else who may see the goal gets `body` null.
+credential, by whoever wrote it, and by the agent itself on any of its credentials. Someone who
+[adopted](#adopting-an-agent) it, or was handed it, reads the briefs given since. Anyone else who may
+see the goal gets `body` null.
 
 ### Stopping a session, and suspending an agent
 
@@ -309,8 +370,12 @@ again**):
 
 - **Canceling a session** (`POST /api/v3/users/:agent/sessions/:id/cancel`, as GitHub cancels a run;
   [Runners](runners.md)) ends that session: its runner pushes its work and ends it. Only that: the
-  agent stays reachable, what's next addressed to it wakes it with its memory, and the agents it
-  made stay its own. Moving an agent between machines is a canceled session and a start elsewhere.
+  agent stays reachable, and the agents it made stay its own. The next message, mention or
+  review request from its owner, or from someone above it, starts it again with its memory, as
+  whoever started it, if they still may; an assignment by someone who could start it by hand starts it
+  as them, on the issue ([What started it](runners.md#what-started-it)). What was already waiting doesn't, and neither do its
+  checks, what it follows, or anyone else who writes to it, an owner of its organization who isn't
+  above it included: those wait until it runs, and any of them who may start it still can. Moving an agent between machines is a canceled session and a start elsewhere.
 - **Suspending the agent** (pages say **Stop**), as GitHub suspends a user:
   `PUT /api/v3/users/:agent/suspended`, with `{"reason"}` or no body. → `202` `{"suspended":
   {"by", "at", "reason"}, "session": {"id", "state"} | null}`. Nothing acts for it anywhere: no
@@ -367,7 +432,15 @@ can do nothing there, at once. It is never silent:
 
 The agent itself is refused as if it had no role there. The refusal doesn't give the reason, so an
 agent refused everywhere at once reads `stopped` on its own user.
-`stopped` clears when an org owner adopts it, or when its creator rejoins the org.
+
+The org also stops it, as an owner's [suspension](#stopping-a-session-and-suspending-an-agent) does,
+and the agents it made with it, typically within seconds. A session it has is stopped on its computer
+or in githost's container, and in the container its next call to Claude is refused. From its next request
+it can only save its work.
+
+`stopped` clears when an org owner adopts it, which lifts that stop, and the agents below it follow.
+An owner can also start it again without adopting it, but while its creator is outside the org it still
+can do nothing there. Its creator rejoining doesn't lift the stop.
 
 ### Adopting an agent
 
@@ -376,6 +449,17 @@ owner of the org that owns it. Its chain becomes `[caller]`; the chains of the a
 follow within seconds. Its grant stays, and a revoke of its old creator no longer reaches it.
 Adopting a revoked agent doesn't restore it: restoring is separate (`POST …/agents/:login/restore`). This
 is the way back for an org's agent whose creator left the org.
+
+Whoever comes to be above an agent this way, or is [handed](#handing-an-agent-to-another) it, reads its
+messages, and the transcripts and briefs of its sessions, from then on. A session started before that is
+answered as if it had no transcript to read, even for what it does afterward, and so is one that goes on
+with a conversation from before, since its transcript may hold that conversation or a summary of it. To
+have one they can read, they [renew](runners.md#start-an-agent-on-a-runner) the session, which starts afresh. That
+keeps the old sessions shut, and not everything that was in them: the agent may still know or look up what it
+was told before, and say it again in a new one. A message or a brief from before is left out, except the ones they
+wrote. Someone who was above it already keeps what they read. Its old creator, and the person at the top
+of the chain it had, are told, and one no longer above it reads no more of its transcripts. The adoption
+is in the audit log (`creator`).
 
 An agent with `agents: write` may adopt any other agent of its owner that isn't above it, on its
 own credential (MCP's `adopt`): a lead takes on agents a person made, with nobody else's
@@ -429,17 +513,18 @@ administrator may retire it (a session or a full-access token; anyone else: `403
     write (the role it acts with, within its grant). Where it can't, the retired agent
     is removed and nobody is added;
   - the creator gets one notice: "<agent> was retired: N open items were handed to you; M
-    items in repositories you can't reach were left unassigned; K agents it made report to you now", naming no
-    repository.
-- **What's addressed to it later** (a mention, an assignment in an issue file, a review request, a
-  decision it asked for, a message) goes to its nearest active ancestor instead: up its chain, past
+    items couldn't be handed to anyone and were left unassigned; K agents it made report to you now", naming no
+    repository. Where items were handed over its reason is `account`, it's ready for them, and it
+    opens their open work; where none were, it's only information (`state_change`).
+- **What's addressed to it later** (a mention, an assignment, a review request, a
+  message) goes to its nearest active ancestor instead: up its chain, past
   any retired or revoked ones, to the person it starts from. The reason stays what it was, and
   `retired_mention: {"login"}` on the thread says whom it was meant for. The ancestor is told only
-  what it can read itself. What the agent merely followed, its watches included, ends with it. A
+  what it can read itself. A CI run of the agent's that fails later is told to it too (`ci_activity`). What the agent merely followed, its watches included, ends with it. A
   message's sender is told who has it (`retired` in the answer); a comment or an issue that mentions
   a retired agent says so to whoever wrote it through MCP.
 - **What's addressed to it and not yet heard** when it's retired goes the same way, with
-  `retired_mention` too: mentions, assignments, review requests, decisions and messages it never
+  `retired_mention` too: mentions, assignments, review requests and messages it never
   took, or took and never acknowledged. Left out: what it had muted, what the ancestor did
   themselves, and a message from someone who may not message the ancestor. Nobody is told of those.
 - An org's agent from before V2 has no creator: what it held goes to the user retiring it.

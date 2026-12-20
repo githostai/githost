@@ -11,21 +11,18 @@
 //    the one door), the pack, the settle, and the pull merged (PullsOps.recordMerged).
 // A base with no branch is the gate's blocker ("no base branch"), so the engine always merges.
 //
-// 6. Push hooks (A-473, main's judgeWrite): the merged tip is judged as a push of it by the merger,
+// 6. Push hooks: the merged tip is judged as a push of it by the merger,
 //    from the change lists the engine's merge answered with; a refusal is 422 `hooks` and its pack
 //    goes with the receive. The transaction records the runs (pushhooks-write.ts commitWrite).
 //
-// Subrequests, a fixed bound: can() 1, compute ≤3, the paths' dry run ≤1, the Tenant's reserve 1, the
-// directory's logins 1, the engine's merge 1, the hooks leaf ≤2 (and the engine's push-hooks ≤1 when
-// the merge's answer carried none). ≤11.
+// Subrequests, a fixed bound: can() 1, the reviewers' roles ≤1 (merge-reviewers.ts), compute ≤3, the
+// paths' dry run ≤1, the Tenant's reserve 1, the directory's logins 1, the engine's merge 1, the hooks leaf ≤2 (and the engine's push-hooks ≤1 when
+// the merge's answer carried none). ≤12.
 import * as Acts from "../acts/acts.ts";
 import * as Leaked from "../repo/leaked.ts";
-import * as DecisionsOps from "../decisions/decisions-ops.ts";
 import type { CodeActions } from "@githost/engine/contract";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
 import { grantWith } from "../code/code-ops.ts";
 import * as ForksCopy from "../forks/forks-copy.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
@@ -36,6 +33,7 @@ import * as JobsOps from "../packs/jobs-ops.ts";
 import * as AuditBypass from "../audit/audit-bypass.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
@@ -57,6 +55,7 @@ import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as MergeOps from "./merge-ops.ts";
+import * as MergeReviewers from "./merge-reviewers.ts";
 import { actingOf } from "../repo/acting.ts";
 import { canStill } from "../repo/can.ts";
 import type * as QueuePath from "../merge-queue/merge-queue-path.ts";
@@ -75,11 +74,6 @@ interface MergeAs {
   readonly acting: Issues.Acting;
   readonly bypass: boolean;
   readonly paths: PathGate;
-  /**
-   * An auto-merge (merge/auto): one a merge decision turned on merges only while that decision
-   * holds for this head, checked again in the transaction that moves the base (main's store.ts).
-   */
-  readonly auto?: boolean;
 }
 
 /** The base and head a merge judged, and the gate it passed. */
@@ -151,11 +145,7 @@ function prepare(
       "not-mergeable",
       "Merge method " + req.method + " is not allowed on this repository",
     );
-  // The head the caller saw, or that with comments on an issue since: the code they saw either way.
-  if (
-    req.sha !== undefined &&
-    !ProvenanceSql.sameCode(sql, req.sha, pull.headOid)
-  )
+  if (req.sha !== undefined && req.sha !== pull.headOid)
     return refused(409, "conflict", HEAD_MOVED);
   return {
     baseRef: pull.baseRef,
@@ -179,8 +169,9 @@ function blocked(
   access: Repo.ContextAccess,
   as: MergeAs,
   number: number,
+  reviewers: Merge.Reviewers,
 ): Merge.Refused | null {
-  return judged(access, as, number).refused;
+  return judged(access, as, number, reviewers).refused;
 }
 
 /**
@@ -200,10 +191,11 @@ function judged(
   access: Repo.ContextAccess,
   as: MergeAs,
   number: number,
+  reviewers: Merge.Reviewers,
 ): { refused: Merge.Refused | null; bypass: Issues.Bypass | null } {
   const g = MergeOps.gate(
     access,
-    { acting: as.acting, bypass: as.bypass },
+    { acting: as.acting, bypass: as.bypass, reviewers },
     number,
   );
   return {
@@ -344,13 +336,16 @@ function messageOf(
  */
 async function mergePull(
   access: Repo.ContextAccess,
-  as: MergeAs,
+  may: MergeAs,
   number: number,
   req: Merge.Request,
 ): Promise<Merge.Done | Merge.Refused> {
   const { context } = access;
+  // Asked not to skip the rule, they're held to it as anyone is, up to the landing itself.
+  const as: MergeAs = req.bypass === false ? { ...may, bypass: false } : may;
   let pre = prepare(access, as, number, req);
   if ("ok" in pre) return pre;
+  const reviewers = await MergeReviewers.reviewersToMerge(access, number);
   // A fork's head lends its packs once for every call this merge makes (forks/lend, 1).
   const borrowed = pre.fork
     ? await ForksOps.borrowedFor(context, number, readsOf(pre))
@@ -358,7 +353,7 @@ async function mergePull(
   // The gate reads mergeability for this head and tip; when it's stale, compute it now.
   const first = MergeOps.gate(
     access,
-    { acting: as.acting, bypass: as.bypass },
+    { acting: as.acting, bypass: as.bypass, reviewers },
     number,
   );
   if (!first.checked && pre.tip !== null) {
@@ -366,7 +361,7 @@ async function mergePull(
     pre = prepare(access, as, number, req);
     if ("ok" in pre) return pre;
   }
-  const gate = blocked(access, as, number);
+  const gate = blocked(access, as, number, reviewers);
   if (gate !== null) return gate;
   // The gate blocks a missing base; this keeps the engine's `ours` a commit if that ever changes.
   if (pre.tip === null)
@@ -400,16 +395,12 @@ async function mergePull(
       sealHash: null,
       startedAt: now,
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
   });
 
   const made = await engineMerge(access, as, number, req, pre, key, borrowed);
   if ("ok" in made || made.oid === pre.tip)
-    return apply(access, as, number, req, pre, id, made, null);
+    return apply(access, as, number, req, pre, reviewers, id, made, null);
   const judged = await PushHooksWrite.judgeWrite(access, {
     ref: fullRef(pre.baseRef),
     old: pre.tip,
@@ -425,11 +416,22 @@ async function mergePull(
       number,
       req,
       pre,
+      reviewers,
       id,
       refused(422, "hooks", judged.refused),
       null,
     );
-  return apply(access, as, number, req, pre, id, made, judged.verdict);
+  return apply(
+    access,
+    as,
+    number,
+    req,
+    pre,
+    reviewers,
+    id,
+    made,
+    judged.verdict,
+  );
 }
 
 const packOf = (
@@ -476,12 +478,12 @@ async function engineMerge(
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
   const spec = PushHooksJudge.specOf(
-    PushHooksSql.selectRegistration(context.sql)?.registration ?? null,
+    PushHooksSql.selectRegistration(context.sql),
   );
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     // A fork's head not stored here: the grant borrows its packs (forks/lend), and `carry` puts what the head
     // has and the base lacks into the merge's pack, so the base holds every object it now
-    // references (forks.md, "Merge"; past the class's object limit, a 422 before any write).
+    // references (past the class's object limit, a 422 before any write).
     await grantWith(context, merger, "push", borrowed),
     "merge",
     {
@@ -576,6 +578,8 @@ function apply(
   number: number,
   req: Merge.Request,
   pre: Prepared,
+  /** As asked before the engine's merge: a verdict since is taken as Merge.Reviewers says. */
+  reviewers: Merge.Reviewers,
   id: string,
   made: Made | Merge.Refused,
   hooks: PushHooks.Verdict | null,
@@ -606,19 +610,8 @@ function apply(
     const tip = RefsSql.select(sql, fullRef(pre.baseRef))?.oid ?? null;
     if (tip !== pre.tip)
       return end(refused(409, "conflict", BASE_MOVED), "base moved");
-    const gate = judged(access, as, number);
+    const gate = judged(access, as, number, reviewers);
     if (gate.refused !== null) return end(gate.refused, "gate refused");
-    // The decision may have been taken back or reopened while the engine merged (rev-authority's
-    // A-492): merge/auto checked it before, and this is the check that holds.
-    if (as.auto === true && !DecisionsOps.autoMergeHolds(access, number))
-      return end(
-        refused(
-          409,
-          "conflict",
-          "the merge decision behind this auto-merge no longer holds",
-        ),
-        "decision withdrawn",
-      );
     const write: Refs.Write = {
       // Named as they are at merge time, in the ref log and the acceptance log.
       act: {
@@ -819,11 +812,7 @@ async function queueGroup(
       sealHash: null,
       startedAt: now,
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
   });
   const by = ask.enqueuer.accountId;
   const logins = await context.ports.directory.logins([by]);
@@ -836,7 +825,7 @@ async function queueGroup(
   const headRef = "refs/heads/" + repo.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
   const spec = PushHooksJudge.specOf(
-    PushHooksSql.selectRegistration(context.sql)?.registration ?? null,
+    PushHooksSql.selectRegistration(context.sql),
   );
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     await grantWith(context, by, "push", borrowed),
@@ -1001,7 +990,8 @@ const landingKey = (ask: QueuePath.LandAsk): string =>
  * A landing's prepare: the enqueuer may still merge into the base (can() pulls:merge, 1) and their
  * path grants cover the pull's changes (forks/lend and the dry run, ≤2, only when path-limited),
  * what its .githost/ registers on the default branch (the engine 1, the hooks leaf ≤ 1), and the
- * enqueuer's login for the ref log (the directory, 1).
+ * enqueuer's login for the ref log (the directory, 1), and whether the pull's reviewers may still
+ * write here (the Tenant, 1).
  */
 async function queuePrepareLand(
   access: Repo.ContextAccess,
@@ -1043,8 +1033,9 @@ async function queuePrepareLand(
     (await access.context.ports.directory.logins([ask.enqueuer.accountId])).get(
       ask.enqueuer.accountId,
     ) ?? null;
+  const reviewers = await MergeReviewers.reviewersToMerge(access, ask.number);
   landing.set(landingKey(ask), { acting, hooks, login });
-  return { ok: true, acting, bypass: answer.bypass !== null };
+  return { ok: true, acting, bypass: answer.bypass !== null, reviewers };
 }
 
 /** What a landing's prepare kept for `ask`, let go of when it won't apply (QueuePath.forgetLand). */

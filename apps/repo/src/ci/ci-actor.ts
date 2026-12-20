@@ -7,6 +7,7 @@
 // (ci-retention-ops.ts). One is queued at a time (ci_prune_armed), at most daily unless a step found
 // a full batch or the retention was shortened.
 // ci/drop-parts: a job's live log parts deleted, a while after its whole log replaced them (ci-logs-ops.ts).
+// ci/drop-run: what a deleted run stored, a batch a step (ci-delete-ops.ts).
 // ci/expire-artifacts: artifacts past their expiry retired, their bytes queued for deletion
 // (ci-artifacts-ops.ts), queued for each artifact's expiry as it's reserved.
 // ci/abandon-artifact, ci/abandon-cache: an upload still open once nothing can finish it is failed
@@ -14,12 +15,13 @@
 // ci/learn: what the default branch's workflows listen for, read when it moves; ci/trigger: an issue's
 // or a comment's event starting them; ci/schedule: the schedules due (ci-default-ops.ts). Each
 // repository's are in its own object, so no object holds everyone's schedules.
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiCachesOps from "./ci-caches-ops.ts";
 import * as CiChargeOps from "./ci-charge-ops.ts";
 import * as CiDefaultOps from "./ci-default-ops.ts";
+import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchOps from "./ci-dispatch-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import type * as CiPlansSql from "./ci-plans-sql.ts";
@@ -43,6 +45,7 @@ type CiMessage =
   | CiDefaultOps.Message
   | CiChargeOps.ChargeMessage
   | CiLogsOps.DropPartsMessage
+  | CiDeleteOps.DropRunMessage
   | CiArtifactsOps.ExpireArtifactsMessage
   | CiArtifactsOps.AbandonArtifactMessage
   | CiCachesOps.AbandonCacheMessage;
@@ -71,12 +74,17 @@ function receiveCiMessage(
       return CiRetentionOps.prune(access.context, Date.now());
     case "ci/drop-parts":
       return CiLogsOps.dropParts(access.context, message);
+    case "ci/drop-run":
+      CiDeleteOps.dropRun(access.context, message, Date.now());
+      return Promise.resolve();
     case "ci/expire-artifacts":
       return CiArtifactsOps.receiveExpiry(access.context, Date.now());
     case "ci/abandon-artifact":
       return CiArtifactsOps.receiveAbandon(access.context, message, Date.now());
     case "ci/abandon-cache":
       return CiCachesOps.receiveAbandon(access.context, message, Date.now());
+    default:
+      return Queue.unknownMessage(message);
   }
 }
 
@@ -85,6 +93,17 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     kind: "must-not-be-lost",
     why: "It is the only planner of pending dispatches: lost, the armed mark stays set, nothing arms another, and every run asked for from then on waits forever.",
     cost: CiDispatchOps.DISPATCH_COST,
+    // The step's own, which is all that one starting nothing takes (about 42 read), then each job it
+    // registers: its check and that one's indexes, its plan, its
+    // place among its commit's checks, and two events. A run counts as three jobs more
+    // (CiDispatchOps.RUN_ITEMS). The runs its own replace in their concurrency group end in it too, and
+    // count the same way. Ending a job is what reads the most, about 77: its two events, and why it
+    // ended, on its check.
+    rows: {
+      read: 50,
+      written: 10,
+      each: { read: 80, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
+    },
   },
   "ci/step": {
     kind: "must-not-be-lost",
@@ -101,6 +120,13 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "It is what puts a new schedule on the clock and takes a deleted one off: lost, a schedule waits for the next push to the default branch. Its receiver never throws: a failed read queues its own retry, for 6 hours.",
     // The engine's read of the workflow files.
     cost: 1,
+    // What it reads of each workflow file's row, asks, listeners and schedules; and it writes what
+    // changed in them, a new file's being the most.
+    rows: {
+      read: 25,
+      written: 5,
+      each: { read: 15, written: 6, most: 100 },
+    },
   },
   "ci/trigger": {
     kind: "must-not-be-lost",
@@ -130,6 +156,19 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "The parts are a copy of the whole log, read only while the job ran: lost, they stay in R2 until the bucket's lifecycle rule on ci/ takes them, and no reader sees a difference. Its receiver never throws.",
     // One EngineService /logs/delete of at most MAX_LOG_PARTS keys.
     cost: 1,
+  },
+  "ci/drop-run": {
+    kind: "must-not-be-lost",
+    why: "It is the only deleter of what a deleted run stored: lost, its artifacts stay listed and billed, and its logs stay in R2. It's queued because a run of many attempts stores more than one step takes. SQL only, so it has nothing to fail on.",
+    // The deletes and settles are queued.
+    cost: 0,
+    // Its items are the artifacts and the jobs it takes, a page of each: measured at 4 read and 5
+    // written an artifact, and at most 15 and 4 a job.
+    rows: {
+      read: 12,
+      written: 6,
+      each: { read: 15, written: 5, most: 2 * CiDeleteOps.DROP_BATCH },
+    },
   },
   "ci/expire-artifacts": {
     kind: "must-not-be-lost",

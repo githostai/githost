@@ -1,8 +1,7 @@
-// The notify aspect's contract (program notebooks/notify-at-ingest.md, event-path.md piece D):
-// when an issue or pull request event is appended to Repo's log, its recipients are computed in
-// that transaction, and each one's notification is put on Repo's outbox for that principal's
-// Inbox. The outbox (piece A) numbers each destination's events and sends them; the recorder only
-// puts, and makes no call.
+// The notify aspect's contract: when an issue or pull request event is appended to Repo's log,
+// its recipients are computed in that transaction, and each one's notification is put on Repo's
+// outbox for that principal's Inbox. The outbox numbers each destination's events and sends them;
+// the recorder only puts, and makes no call.
 import type * as Inbox from "../inbox/inbox.ts";
 
 /** A notification on its way to one Inbox, before the outbox gives it its seq. */
@@ -25,21 +24,27 @@ interface NotifyWatchDelete {
   readonly watch: Inbox.WatchCopyRef;
 }
 
-type NotifyItem = NotifyDelivery | NotifyWatchPut | NotifyWatchDelete;
-
-/** A decision held by one principal, or no longer (decisions-feed.ts), on its way to their Inbox. */
-interface DecisionItem {
-  readonly type: "inbox/decision";
+/** The account watches this repository, or stopped (subscriptions-ops.ts): its Inbox's copy follows. */
+interface NotifySubscription {
+  readonly type: "inbox/subscription-put" | "inbox/subscription-delete";
   readonly at: number;
-  readonly decision: Inbox.DecisionEntry;
+  readonly repoId: number;
+  /** When the watch began; for a delete, the newest one it ends. `at` is when this was sent. */
+  readonly since: number;
 }
 
+type NotifyItem =
+  | NotifyDelivery
+  | NotifyWatchPut
+  | NotifyWatchDelete
+  | NotifySubscription;
+
 /** What an Inbox's stream carries. */
-type OutboxItem = NotifyItem | DecisionItem;
+type OutboxItem = NotifyItem;
 
 /**
- * The outbox as the recorder writes it: `dest` is `inbox:<accountId>`. Piece A's writer appends
- * to `replication_out` in the caller's transaction; tests give a fake.
+ * The outbox as the recorder writes it: `dest` is `inbox:<accountId>`. The items go with their
+ * event's log row, in the caller's transaction (replication-ops.ts); tests give a fake.
  */
 interface NotifyOutbox {
   put(dest: string, item: OutboxItem): void;
@@ -65,7 +70,6 @@ interface TeamMentions {
 
 export type {
   TeamMentions,
-  DecisionItem,
   NotifyItem as Item,
   NotifyDelivery as DeliveryItem,
   NotifyOutbox as Outbox,
@@ -78,4 +82,7 @@ export type {
  */
 const PARTICIPANT_PAGE = 25;
 
-export { PARTICIPANT_PAGE, inboxDest };
+/** How many of a repository's watchers one notify/watcher-page tells: its turn's work is fixed, however many watch. */
+const WATCHER_PAGE = 100;
+
+export { PARTICIPANT_PAGE, WATCHER_PAGE, inboxDest };

@@ -1,8 +1,7 @@
 ---
 /**
  * Who started whom: each agent under the one that started it, as a list inside a list, so the nesting
- * reads as it looks and a screen reader hears it (projects/design/mock/agent-tree.html on the
- * program's design branch; the reasons are in its notebooks/agents-pages.md, "The tree").
+ * reads as it looks and a screen reader hears it.
  *
  * A guide line drops from each agent's own mark, unbroken across rows of any height, and turns into
  * each agent it started with a rounded elbow; it ends at the last. Each row: the mark, whose shape
@@ -15,14 +14,15 @@
  * `full` (the /agents/tree page) shows the words whole, when they were said and the issue they
  * name. Where the page doesn't hold those an agent started, "started N" under it leads to them.
  *
- * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" landed={landedBy} top />
+ * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" top />
  */
+import StatusText from "./StatusText.astro";
+import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
 import type { TeamAgent, TeamNode } from "../lib/account/team";
 import { UNHEARD } from "../lib/account/agent-state";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
 import { usdDown } from "../lib/money";
-import { issueFilePath } from "../lib/record";
 
 interface Props {
   nodes: readonly TeamNode[];
@@ -41,7 +41,7 @@ const { nodes, owner, landed = new Map<number, number>(), full = false, teams = 
 
 type Mark = "working" | "idle" | "unheard" | "stopped" | "chosen" | "revoked";
 /** The mark's shape and the state in words, where it isn't simply working. */
-/** `alarm`: the word in danger color (stopped by itself, out of budget; not where someone chose it); `attention`: in attention color (hasn't heard you). */
+/** `alarm`: the word in danger color (stopped by itself, out of budget; not where someone chose it); `attention`: in attention color (not getting messages). */
 function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean | "attention" } {
   if (a.revoked) return { mark: "revoked", word: "revoked", alarm: false };
   const s = a.condition;
@@ -65,14 +65,16 @@ const live = (a: TeamAgent) => a.condition.state === "running" || a.condition.st
 const hot = (a: TeamAgent) => a.condition.state === "exhausted" || (a.spent !== null && a.budget !== null && a.budget > 0 && a.spent >= a.budget * 0.9);
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const underHref = (login: string) => `/agents/tree?${new URLSearchParams({ under: login }).toString()}`;
-/** One agent's team on /agents: what's ready, going wrong and landed below it. */
-const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: login }).toString()}`;
+/** The part of the tree below one agent. */
+const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under: login }).toString()}`;
 ---
 <ul class:list={["at", { "at-top": top, "at-full": full }]}>
   {nodes.map(({ agent: a, below }) => {
     const l = look(a);
     const n = landed.get(a.id) ?? 0;
-    const issue = full && a.said !== null ? a.said.issue : null;
+    // Its issue, where its words don't name it already (linked in them).
+    const on = a.said?.issue ?? null;
+    const issue = full && a.said !== null && on !== null && !new RegExp(`#${String(on.number)}(?!\\d)`).test(a.said.text) ? on : null;
     return (
       <li class:list={["at-item", { "at-parent": below.length > 0 || a.started > 0 }]}>
         <div class="at-row">
@@ -82,29 +84,28 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
             {l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
           </p>
           <p class="at-fig">
-            {n > 0 && <span class="at-landed">{n} landed</span>}
-            {a.spent !== null && <span class:list={{ "at-hot": hot(a) }}><span class="sr-only">spent </span>{usdDown(a.spent)}</span>}
+            {n > 0 && <span class="at-landed">{n} merged</span>}
+            {a.spent !== null && a.spent > 0 && <span class:list={{ "at-hot": hot(a) }}><span class="sr-only">spent </span>{usdDown(a.spent)}</span>}
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
-          <p class="at-on">
+          <div class="at-on">
             {why(a) !== null ? (
               <>
                 <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}</span>
-                {a.said !== null && <> · last said <Time at={a.said.at} format="words" />: {a.said.text}</>}
+                {a.said !== null && <> · last said <Time at={a.said.at} format="words" />: {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</>}
               </>
             ) : a.said !== null && live(a) ? (
-              <span>{a.said.text}</span>
+              <span>{full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : a.said !== null ? (
               // Not working: its words are its last, said with their age, so they don't read as now.
-              <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {a.said.text}</span>
+              <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : (
-              <span class="at-old">{a.withheld ? "You can't see this agent's statuses" : "No status yet"}</span>
+              <span class="at-old">{a.withheld ? "You can't read its statuses or what it spends" : full ? "It hasn't said anything yet." : "No status yet"}</span>
+            )}{/* Its dot is held to the word before it, with no space between, so a line never begins with one. */
+            full && a.said !== null && live(a) && why(a) === null && <span class="at-old">&nbsp;· <Time at={a.said.at} /></span>}{issue !== null && (
+              <span class="at-old">&nbsp;· on <a href={issuePath(issue.repo, issue.number)}>{`${issue.repo}#${String(issue.number)}`}</a></span>
             )}
-            {full && a.said !== null && live(a) && why(a) === null && <span class="at-old"> · <Time at={a.said.at} /></span>}
-            {issue !== null && (
-              <span class="at-old"> · on <a href={"number" in issue ? issuePath(issue.repo, issue.number) : issueFilePath(issue.repo, issue.path)}>{"number" in issue ? `${issue.repo}#${String(issue.number)}` : (issue.path.split("/").at(-1) ?? issue.path)}</a></span>
-            )}
-          </p>
+          </div>
         </div>
         {below.length > 0 ? (
           <Astro.self nodes={below} owner={owner} landed={landed} full={full} teams={teams} />
@@ -134,11 +135,11 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
     font-size: var(--text-sm);
   }
   .at-top {
-    padding: var(--space-1) var(--pad-inline);
+    padding: var(--space-pair) var(--pad-inline);
     /* The figures go under the row by the list's own width, not the window's: the same tree is a page and a sidebar. */
     container-type: inline-size;
   }
-  .at .at { padding-left: var(--step); }
+  .at .at { padding-left: var(--step); } /* spacing: computed from what it's drawn beside */
   .at .at > .at-item { position: relative; }
   /* The guide, from the starter's mark past every agent it started but the last... */
   .at .at > .at-item::before {
@@ -160,15 +161,15 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
     height: var(--elbow);
     border-left: 1px solid var(--guide);
     border-bottom: 1px solid var(--guide);
-    border-bottom-left-radius: 0.625rem;
+    border-bottom-left-radius: 0.625rem; /* spacing: the drawn branch's own bend */
   }
   .at-row {
     position: relative;
     display: grid;
     grid-template-columns: var(--mark) minmax(0, 1fr) auto;
     grid-template-areas: "mark who fig" ". on on";
-    column-gap: var(--space-2);
-    padding: var(--row-top) 0 var(--space-2);
+    column-gap: var(--space-inline);
+    padding: var(--row-top) 0 var(--space-inline); /* spacing: computed from what it's drawn beside */
   }
   .at-row p { margin: 0; }
   /* A starter's own line, from its mark down to where its agents' guide begins, so the join is unbroken. */
@@ -184,26 +185,26 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
   .at-mark {
     grid-area: mark;
     align-self: start;
-    margin: calc((var(--line1) - var(--mark)) / 2) 0 0; /* .dot's own margin out: the grid's gap spaces it */
+    margin: calc((var(--line1) - var(--mark)) / 2) 0 0; /* .dot's own margin out: the grid's gap spaces it */ /* spacing: computed from what it's drawn beside */
     width: var(--mark);
     height: var(--mark);
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     box-shadow: 0 0 0 3px var(--bg-canvas);
     position: relative;
     z-index: 1;
   }
   .at-working { background: var(--fg-success); }
   .at-idle { background: var(--bg-canvas); border: 1.5px solid var(--fg-subtle); }
-  .at-stopped { background: var(--fg-danger); border-radius: 2px; }
+  .at-stopped { background: var(--fg-danger); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
   .at-unheard { background: var(--bg-canvas); border: 2.5px solid var(--fg-attention); }
-  .at-chosen.at-mark { background: var(--fg-subtle); border-radius: 2px; }
-  .at-revoked { background: var(--bg-canvas); border: 1.5px solid var(--fg-subtle); border-radius: 2px; }
+  .at-chosen.at-mark { background: var(--fg-subtle); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
+  .at-revoked { background: var(--bg-canvas); border: 1.5px solid var(--fg-subtle); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
   .at-who {
     grid-area: who;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    column-gap: var(--space-2);
+    column-gap: var(--space-inline);
     min-width: 0;
     line-height: var(--line1);
   }
@@ -212,7 +213,7 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
     color: var(--fg-agent);
     text-decoration: none;
     overflow-wrap: anywhere;
-    border-radius: 2px;
+    border-radius: 2px; /* spacing: a corner on one line of text or a mark, too small for a control's */
   }
   .at-name:hover { text-decoration: underline; }
   .at-gone { color: var(--fg-muted); }
@@ -226,7 +227,7 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
     grid-area: fig;
     align-self: start;
     display: flex;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     justify-content: end;
     font-size: var(--text-meta);
     line-height: var(--line1);
@@ -254,7 +255,7 @@ const teamHref = (login: string) => `/agents?${new URLSearchParams({ under: logi
   .at-why.at-chosen { color: inherit; }
   .at-full .at-on { display: block; overflow: visible; font-size: var(--text-sm); }
   /* "started N": where the page doesn't hold the agents one started, a last branch leads to them. */
-  .at-more { padding: var(--row-top) 0 var(--space-2); line-height: var(--line1); font-size: var(--text-meta); }
+  .at-more { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); } /* spacing: computed from what it's drawn beside */
   .at-more a { color: var(--fg-accent); }
   @container (max-width: 18rem) {
     .at-row {

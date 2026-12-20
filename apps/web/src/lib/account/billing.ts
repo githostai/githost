@@ -1,33 +1,67 @@
 // Plans and billing on auth's plan client, with the viewer's seal: an account's plan and this
-// month's usage, its subscription, and the Stripe Checkout or portal to send the browser to (the
-// gateway's /user/plan, /orgs/:org/plan and billing routes). Whether the host has plans or
+// month's usage, its subscription, and the Stripe Checkout or portal to send the browser to.
+// Whether the host has plans or
 // billing at all is the sign-in info's (plans null: none; billing false: none), which the
 // request reads once. auth decides who may read what: an account's own person, an agent's
 // person owner (an agent reads its owner's plan), an organization's owners; others get a 404.
 //
 // Bounds, in subrequests: switches 1, shared with the header (signInInfo); planOf 1 (auth's plan
-// usage), or 2 for an agent (then the directory's name for its owner); billingOf 1;
+// usage), or 2 for an agent (then the directory's name for its owner); machineTimeOf 1; billingOf 1;
 // billingRedirect 1.
 
 import * as PlanClient from "@githost/auth/plan-client";
 import type * as Plan from "@githost/auth/plan";
 import { accountsByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as Tenant from "@githost/repo/tenant";
 import type { BillingView } from "../api";
 import type { BILLING_ACTIONS, PlanJson } from "../billing";
 import { formText } from "../form";
 import type { Services } from "../services/request";
 
-/** Whether this host has plans, and billing; off when auth can't say. */
+/**
+ * Whether this host has plans, billing, and machines of its own that agents run on; off when auth
+ * can't say. Either plans or machines gives an account its Billing page (Usage, where there are no plans).
+ */
 export async function switches(
   s: Services,
-): Promise<{ plans: boolean; billing: boolean }> {
+): Promise<{ plans: boolean; billing: boolean; machines: boolean }> {
   try {
     const info = await s.signInInfo();
-    return { plans: info.plans !== null, billing: info.billing };
+    return {
+      plans: info.plans !== null,
+      billing: info.billing,
+      machines: info.machines,
+    };
   } catch (e) {
     if (e instanceof HttpError && e.status < 500)
-      return { plans: false, billing: false };
+      return { plans: false, billing: false, machines: false };
+    throw e;
+  }
+}
+
+/**
+ * What `accountId`'s cloud machines took this month, and the most they may (repo's machine-time,
+ * 1 call); null to anyone but the account's person or the organization's owners.
+ */
+export async function machineTimeOf(
+  s: Services,
+  accountId: number,
+): Promise<Tenant.MachineTime.State | null> {
+  try {
+    return await s.withSeal(async (on) => {
+      s.budget.spend("tenant machine time");
+      return Tenant.machines(
+        {
+          TenantDomain: (await s.env()).TenantDomain,
+          token: on ?? undefined,
+        },
+        { tenantId: accountId },
+      );
+    });
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return null;
     throw e;
   }
 }
@@ -147,7 +181,7 @@ export async function billingRedirect(
       );
     });
   if (action === "billing-portal") return (await portal()).url;
-  // A 409 (already subscribed) or 422 (no price) comes back to the page as main said it.
+  // A 409 (already subscribed) or 422 (no price) comes back to the page in auth's words.
   return (
     await s.withSeal(async (on) => {
       s.budget.spend("auth billing checkout");

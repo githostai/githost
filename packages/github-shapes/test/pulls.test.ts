@@ -45,6 +45,7 @@ const pullIssue = (
   title: "Wrap the header",
   body: "Steps: open on a phone.",
   author,
+  authorRelation: "first-time",
   isPull: true,
   state,
   stateReason: null,
@@ -121,6 +122,7 @@ const review: ReviewFacts = {
   reviewId: 1,
   pull: 4,
   author: OWNER,
+  authorRelation: "owner",
   state: "CHANGES_REQUESTED",
   body: "Please add a test.",
   commitOid: OID_B,
@@ -174,7 +176,7 @@ const PAGE = "https://githost.test/acme/web";
 void describe("pull requests", () => {
   void it("shapes the draft pull: URLs, node id, head and base in this repository", () => {
     const j = pullShape(s, draftPull);
-    assert.equal(j.id, 2);
+    assert.equal(j.id, 1001 * 2 ** 22 + 2, "its repository and its number");
     assert.equal(j.url, `${API}/pulls/2`);
     assert.equal(j.html_url, `${PAGE}/pull/2`);
     assert.equal(j.diff_url, `${PAGE}/pull/2.diff`);
@@ -428,6 +430,7 @@ void describe("pull requests", () => {
 void describe("reviews", () => {
   void it("shapes the fixture review", () => {
     const j = reviewShape(s, review);
+    assert.equal(j.author_association, "OWNER");
     assert.equal(j.id, 1);
     assert.deepEqual(parseNodeId(j.node_id), {
       type: "PullRequestReview",

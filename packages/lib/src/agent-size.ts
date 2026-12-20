@@ -3,7 +3,7 @@
 // named instance type (apps/engine agent-start.ts). The smallest is what Claude Code needs at least, and
 // what an agent gets unless someone asks for more: a person's agent that reads and writes code needn't
 // pay for a build machine. An agent that builds a large project, as githost's own agents do, needs the
-// disk of the larger ones (program projects/runner/notebooks/box.md).
+// disk of the larger ones (the wiki's What-we-learned-about-Cloudflare-Containers).
 //
 // Cloudflare's names, as their limits page gives them; `lite` and `basic` are too small for Claude Code.
 
@@ -35,6 +35,22 @@ const AGENT_SIZE_DISK: Readonly<Record<AgentSize, number>> = {
   "standard-4": 20e9,
 };
 
+/** Each size's vCPUs, as Cloudflare gives them: what a devcontainer's `hostRequirements.cpus` is met by. */
+const AGENT_SIZE_VCPU: Readonly<Record<AgentSize, number>> = {
+  "standard-1": 0.5,
+  "standard-2": 1,
+  "standard-3": 2,
+  "standard-4": 4,
+};
+
+/** Each size's memory, bytes, as Cloudflare gives it (GiB). */
+const AGENT_SIZE_MEMORY: Readonly<Record<AgentSize, number>> = {
+  "standard-1": 4 * 2 ** 30,
+  "standard-2": 6 * 2 ** 30,
+  "standard-3": 8 * 2 ** 30,
+  "standard-4": 12 * 2 ** 30,
+};
+
 const isAgentSize = (v: unknown): v is AgentSize =>
   typeof v === "string" && (AGENT_SIZES as readonly string[]).includes(v);
 
@@ -46,6 +62,8 @@ export type { AgentSize };
 export {
   AGENT_SIZES,
   AGENT_SIZE_DISK,
+  AGENT_SIZE_MEMORY,
+  AGENT_SIZE_VCPU,
   AGENT_SIZE_WORDS,
   DEFAULT_AGENT_SIZE,
   agentSizesSaid,

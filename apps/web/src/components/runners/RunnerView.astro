@@ -1,7 +1,7 @@
 ---
 /**
  * One runner in settings: whether it's online and when it last reported, its capacity (changeable),
- * free disk, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
+ * free disk, what githostd says stands on it, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} />
@@ -14,7 +14,8 @@ import Time from "../Time.astro";
 import Who from "../Who.astro";
 import { sessionPath } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
-import { bytesWords, online } from "../../lib/sessions";
+import { names, onIt } from "../../lib/account/removal";
+import { bytesWords } from "../../lib/sessions";
 
 interface Props {
   r: RunnerPage;
@@ -24,11 +25,20 @@ interface Props {
   confirm: string | null;
 }
 const { r, here, confirm } = Astro.props;
-const on = online(r, Date.now());
+const on = r.online;
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
+/** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */
+const JOBS_SHOWN = 20;
 const registrant = r.createdBy ?? "Whoever registered it";
-const live = r.sessions.filter((s) => s.state !== "ended");
+/** Newest first, as the jobs are. */
+const live = r.sessions.filter((s) => s.state !== "ended").toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
+/** Biggest first: what to clear when the disk fills. */
+const folders = r.folders.toSorted((a, b) => b.bytes - a.bytes);
+const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
+const affected = onIt(live.length, working);
+const one = live.length === 1;
+const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
@@ -39,6 +49,12 @@ const live = r.sessions.filter((s) => s.state !== "ended");
     <div><dt>Kind</dt><dd>{r.kind}</dd></div>
     {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy && <> by {r.createdBy}</>}</dd></div>}
   </dl>
+  {r.conditions.length > 0 && (
+    <div class="flash flash-attention small" role="status">
+      <p><strong>githost-runner on this computer says:</strong></p>
+      <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
+    </div>
+  )}
 
   <section class="set-sec" aria-labelledby="rv-cap-h">
     <h2 id="rv-cap-h">Capacity</h2>
@@ -57,7 +73,7 @@ const live = r.sessions.filter((s) => s.state !== "ended");
 
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
-    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself.</p>
+    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents’ conversations, whatever those agents read here.</p>
     <div class="set-sheet">
       {r.allowed.length === 0 ? (
         <p class="set-empty">Nobody else has been added.</p>
@@ -123,7 +139,7 @@ const live = r.sessions.filter((s) => s.state !== "ended");
       <div class="set-head"><h2 id="rv-fold-h">Folders</h2><p class="set-count">{bytesWords(r.folders.reduce((n, f) => n + f.bytes, 0))} in all</p></div>
       <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="rv-fold-h">
-          {r.folders.map((f) => (
+          {folders.map((f) => (
             <li><div class="rv-row">
               <Who name={f.agent} kind="agent" link />
               <span class="rv-size">{bytesWords(f.bytes)}</span>
@@ -136,7 +152,7 @@ const live = r.sessions.filter((s) => s.state !== "ended");
   )}
 
   <section class="set-sec" aria-labelledby="rv-jobs-h">
-    <div class="set-head"><h2 id="rv-jobs-h">Recent jobs</h2></div>
+    <div class="set-head"><h2 id="rv-jobs-h">Recent jobs</h2>{r.jobs.length >= JOBS_SHOWN && <p class="set-count">the newest {r.jobs.length}</p>}</div>
     <div class="set-sheet">
       {r.jobs.length === 0 ? (
         <p class="set-empty"><Icon name="inbox" /> No jobs yet.</p>
@@ -163,14 +179,28 @@ const live = r.sessions.filter((s) => s.state !== "ended");
           <div class="set-row">
             <div class="set-row-main">
               <p class="set-row-h">Remove this runner</p>
-              <p class="set-row-d">Its credential stops at once, so it takes no more jobs. Its sessions and their history stay recorded.</p>
+              <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
             </div>
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove runner…</Button></div>}
           </div>
           {confirm === "remove" && (
             <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm="Yes, remove it" cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
-              Its credential stops working at once, so it takes no more jobs.{live.length > 0 ? ` ${live.length === 1 ? "The session" : `The ${live.length} sessions`} on it can't be stopped or woken through githost after that.` : ""} Register it again to bring it back.
+              {affected !== null && (
+                <>
+                  <strong>{affected}</strong>{" "}
+                  {on ? (
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn’t" : "they haven’t"} pushed stays only on its disk. To save it first, <a href="#rv-sess-h">stop the {one ? "session" : "sessions"}</a> here. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                  ) : (
+                    <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can’t save {one ? "its" : "their"} work from here: what {one ? "it hasn’t" : "they haven’t"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
+                  )}
+                  <span class="rv-left">githost-runner stops {one ? "it" : "them"} on the computer as soon as it hears{on ? "" : ", once the computer is on again"}, and leaves the agents’ folders there.</span>
+                  <span class="rv-left">{one ? "The agent keeps its goal and budget, and can be started on another computer, where it begins" : "The agents keep their goals and budgets, and can be started on another computer, where each begins"} a new conversation.</span>
+                </>
+              )}
+              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents’ folders stay on its disk, and work they haven’t pushed is only there."}</span>
+              {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn’t be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
+              <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
         </li>
@@ -179,11 +209,12 @@ const live = r.sessions.filter((s) => s.state !== "ended");
   </section>
 </div>
 <style>
-  .rv-sum { padding: var(--space-4) var(--card-pad); }
-  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-2) var(--space-3); }
+  .rv-sum { padding: var(--pad-sheet); }
+  .rv-left { display: block; margin-top: var(--space-inline); }
+  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-parts); }
   .rv-cap-hint { grid-column: 1 / -1; margin: 0; }
   /* A row of words on one baseline (not .set-row, which stacks its parts on a phone). */
-  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--card-pad); }
+  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding: var(--pad-row); }
   .rv-cap :global(.btn) { justify-self: start; }
   .rv-allowed { align-items: center; }
   .rv-off { margin-left: auto; }
@@ -192,7 +223,7 @@ const live = r.sessions.filter((s) => s.state !== "ended");
   .rv-open, .rv-when { margin-left: auto; }
   .rv-reported { min-width: 9rem; text-align: right; }
   @media (max-width: 33.99rem) {
-    .rv-row { padding: var(--space-3) var(--space-4); }
+    .rv-row { padding: var(--pad-row); }
     .rv-reported { min-width: 0; }
   }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }

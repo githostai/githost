@@ -54,14 +54,36 @@ const short = repo.slice(repo.indexOf("/") + 1);
 <style>
   /* One line: picker, path, actions. Every control is a 28px small button, so the row centers them
      and the path's text on one middle. At 390 the actions wrap under, still at the right. */
-  .refbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+  .refbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); min-width: 0; }
   .refbar-path { min-width: 0; flex: 0 1 auto; }
   .refbar-path ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; font-size: var(--text-md); }
   .refbar-path li { min-width: 0; overflow-wrap: anywhere; }
-  .refbar-path li + li::before { content: "/"; padding-inline: var(--space-1); color: var(--fg-muted); }
+  .refbar-path li + li::before { content: "/"; padding-inline: var(--space-pair); color: var(--fg-muted); }
   .refbar-path a { color: var(--fg-accent); text-decoration: none; }
   .refbar-path li:first-child a { font-weight: var(--fw-semibold); }
   .refbar-path a:hover { text-decoration: underline; }
   .refbar-path .refbar-here { display: inline; margin: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .refbar-act { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+  .refbar-act { display: flex; align-items: center; gap: var(--space-inline); margin-left: auto; }
+  /* On a phone the path is one line under the picker, scrolled to its end: the file's or folder's
+     own name always whole, the folders above it cut at the left edge and a swipe away. */
+  @media (max-width: 40rem) {
+    .refbar-path { flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .refbar-path::-webkit-scrollbar { display: none; }
+    .refbar-path ol { flex-wrap: nowrap; inline-size: max-content; min-inline-size: 100%; }
+    .refbar-path li { flex: none; white-space: nowrap; overflow-wrap: normal; }
+    /* Cut at the left, its edge fades, so "ings / availability" doesn't read as a word "ings". */
+    .refbar-path[data-cut] { mask-image: linear-gradient(to right, transparent, #000 2rem); }
+  }
 </style>
+<script>
+  // Scrolled to the end, so the name shown is the one the page is about; while its start is out of
+  // view, it says so (data-cut, a faded edge).
+  for (const p of document.querySelectorAll<HTMLElement>(".refbar-path")) {
+    const cut = (): void => {
+      p.toggleAttribute("data-cut", p.scrollLeft > 1);
+    };
+    p.scrollLeft = p.scrollWidth;
+    cut();
+    p.addEventListener("scroll", cut, { passive: true });
+  }
+</script>

@@ -1,7 +1,7 @@
 // Every invocation's subrequests on a counting serve (`GITHOST_COUNT_SUBREQUESTS=1 pnpm serve:system`),
-// held to its route's declared bound (program system-design.md, "Depth and subrequests, by
-// construction"). Local workerd enforces no limit, so this is where a route that makes more calls
-// than its table says, or a number that grows with data, shows before production.
+// held to its route's declared bound. Local workerd enforces no limit, so this is where a route
+// that makes more calls than its table says, or a number that grows with data, shows before
+// production.
 //
 // The count is workerd's own: with Miniflare's observability on, the runtime opens a span for each
 // call an invocation makes (a fetch, a service binding, a Durable Object, D1, R2, KV, a queue send,
@@ -24,9 +24,12 @@
 // are shared: the request is held to its bound on its own calls alone, and the request and the
 // alarms beside it together to the sum of their bounds. Neither can then hide a call over its
 // bound, since whichever of them really made it, the pair's total exceeds theirs (#74).
-import { RESOURCES } from "../../config/all-resources.ts";
-import { type Role, WORKERS } from "../../config/workers.ts";
-import { COUNT_QUERY } from "../../scripts/workers.ts";
+//
+// It does the same between two requests one object serves at once: every span of both, storage reads
+// included, can be parented under one of them, and the other has none: two people's pushes, say, each
+// in a trace of its own. So a request over its bound is held with the requests of its Worker, in any
+// trace, that ran beside it and have no span at all, together to the sum of their bounds.
+
 import * as Api from "../../apps/api/src/routes.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
@@ -34,6 +37,9 @@ import * as Git from "../../apps/git/src/routes.ts";
 import * as Mcp from "../../apps/mcp/src/routes.ts";
 import * as Repo from "../../apps/repo/src/routes.ts";
 import * as Web from "../../apps/web/src/routes.ts";
+import { RESOURCES } from "../../config/all-resources.ts";
+import { type Role, WORKERS } from "../../config/workers.ts";
+import { COUNT_QUERY } from "../../scripts/workers.ts";
 
 /** What the count needs of a route: lib's Route, and auth's public routes, have it. */
 interface Route {
@@ -97,6 +103,10 @@ export interface Invocation {
   readonly name: string;
   /** Its request's URL, for a fetch. */
   readonly url: string | null;
+  /** The trace it's in: one request's from outside, and every call made for it. */
+  readonly trace: string;
+  /** Its child spans of every kind, storage's and the row meter's included. */
+  readonly spans: number;
   readonly subrequests: number;
   /**
    * The subrequests' span names, in order, for a report; a Durable Object call's with `@` and the
@@ -120,23 +130,25 @@ export interface Excess {
   readonly counted?: number | undefined;
 }
 
-/** A request held with the alarms beside it, since some of its calls started during one. */
+/** A request held with the alarms or requests beside it, since some of its calls may be theirs. */
 export interface Shared {
   readonly invocation: Invocation;
   /** Its calls no alarm was running for, and its own bound. */
   readonly own: number;
   readonly bound: number;
-  /** Its calls and the alarms', and the sum of their bounds. */
+  /** Its calls and those of what ran beside it, and the sum of their bounds. */
   readonly counted: number;
   readonly together: number;
   readonly alarms: number;
+  /** The requests beside it with no span of their own, counted only when it's over its own bound. */
+  readonly requests: number;
 }
 
 /** What a count found. */
 export interface Count {
   readonly invocations: readonly Invocation[];
   readonly over: readonly Excess[];
-  /** Requests some of whose calls started during an alarm of their Worker, over or not. */
+  /** Requests some of whose calls may be those of an alarm or request beside them, over or not. */
   readonly shared: readonly Shared[];
   /** Fetches no route of their Worker's table matched (the table is missing a route). */
   readonly unrouted: readonly Invocation[];
@@ -148,6 +160,8 @@ const SQL = `
 SELECT i.span_id AS id, i.service AS worker, i.name AS name,
        json_extract(i.attributes, '$."url.full"') AS url,
        i.start_ms AS start, i.duration_ms AS duration,
+       i.trace_id AS trace,
+       (SELECT count(*) FROM spans s WHERE s.trace_id = i.trace_id AND s.parent_id = i.span_id) AS spans,
        (SELECT group_concat(c.name || coalesce('@' ||
                  substr(json_extract(c.attributes, '$.objectId'), 1, 12), '') || '~' || c.start_ms, ' ') FROM spans c
          WHERE c.trace_id = i.trace_id AND c.parent_id = i.span_id
@@ -213,6 +227,8 @@ export async function countSubrequests(base: string): Promise<Count> {
       worker: r.worker,
       name: r.name,
       url: r.url,
+      trace: r.trace,
+      spans: r.spans,
       subrequests: calls.length,
       calls,
       callsAt,
@@ -221,6 +237,26 @@ export async function countSubrequests(base: string): Promise<Count> {
     };
   });
   return holdCount(invocations);
+}
+
+/**
+ * What else of `inv`'s Worker ran while it did, in any trace, with the calls the trace gives each: for
+ * whoever reads an invocation over its bound, since one short of its own calls may say whose they were.
+ */
+function ranBeside(inv: Invocation, all: Iterable<Invocation>): string {
+  return [...all]
+    .filter(
+      (o) =>
+        o !== inv &&
+        o.worker === inv.worker &&
+        o.start <= (inv.end ?? Infinity) &&
+        inv.start <= (o.end ?? Infinity),
+    )
+    .map(
+      (o) =>
+        `${o.name} ${o.url === null ? "" : new URL(o.url).pathname}: ${String(o.subrequests)} in ${String(o.spans)} spans${o.trace === inv.trace ? ", same trace" : ""}`,
+    )
+    .join("; ");
 }
 
 /** Hold each invocation to its bound: the count's judgment, apart from reading the trace. */
@@ -258,9 +294,8 @@ export function holdCount(invocations: readonly Invocation[]): Count {
   for (const [inv, { bound, by }] of held) {
     // An alarm's calls are its own: the trace never parents a request's under it. Beside means an
     // alarm of the same Worker, not of the same object: workerd mis-parents only within one
-    // Durable Object, but nothing in the trace names an invocation's object (attributes empty, a
-    // Durable Object's URL is its route's), so a request shares with every alarm of its Worker
-    // running then, and its slack is the sum of their budgets. `shared` reports each such request,
+    // Durable Object, but nothing in the trace names an alarm's object (no call reached it), so a
+    // request shares with every alarm of its Worker running then, and its slack is the sum of their budgets. `shared` reports each such request,
     // so one that keeps living on that slack shows.
     const beside =
       inv.name === "alarm"
@@ -274,16 +309,30 @@ export function holdCount(invocations: readonly Invocation[]): Count {
     const during = (t: number): boolean =>
       beside.some((a) => a.start <= t && t <= (a.end ?? Infinity));
     const own = inv.callsAt.filter((t) => !during(t)).length;
-    if (own > bound) {
+    // Over its own bound, some of its calls may be those of a request beside it left with no span.
+    const requests =
+      own > bound && inv.name !== "alarm"
+        ? [...held.keys()].filter(
+            (o) =>
+              o !== inv &&
+              o.worker === inv.worker &&
+              o.name !== "alarm" &&
+              o.spans === 0 &&
+              o.start <= (inv.end ?? Infinity) &&
+              inv.start <= (o.end ?? Infinity),
+          )
+        : [];
+    if (own > bound && requests.length === 0) {
       over.push({ invocation: inv, bound, by });
       continue;
     }
-    if (own === inv.subrequests) continue;
-    // Some of its calls may be an alarm's: together, the request and the alarms beside it.
+    if (own === inv.subrequests && requests.length === 0) continue;
+    // Some of its calls may be another's: together, the request and what ran beside it.
+    const others = [...beside, ...requests];
     const counted =
-      inv.subrequests + beside.reduce((n, a) => n + a.subrequests, 0);
+      inv.subrequests + others.reduce((n, o) => n + o.subrequests, 0);
     const together =
-      bound + beside.reduce((n, a) => n + (held.get(a)?.bound ?? 0), 0);
+      bound + others.reduce((n, o) => n + (held.get(o)?.bound ?? 0), 0);
     shared.push({
       invocation: inv,
       own,
@@ -291,12 +340,13 @@ export function holdCount(invocations: readonly Invocation[]): Count {
       counted,
       together,
       alarms: beside.length,
+      requests: requests.length,
     });
     if (counted > together)
       over.push({
         invocation: inv,
         bound: together,
-        by: `${by}, with ${String(beside.length)} alarm(s) of ${inv.worker} running beside it`,
+        by: `${by}, with ${String(beside.length)} alarm(s) and ${String(requests.length)} request(s) of ${inv.worker} beside it (${ranBeside(inv, held.keys())})`,
         counted,
       });
   }
@@ -311,20 +361,28 @@ export function holdCount(invocations: readonly Invocation[]): Count {
  * Wait until no alarm has run for half a second on the counting serve at `base`, or ten seconds. A
  * test that writes just after a push (whose CI dispatch an alarm sends) waits first, so its
  * request's calls are all its own and are held to its bound alone, not shared with the alarm.
+ * → whether it went quiet: false when `withinMs` ran out first.
  */
-export async function alarmsQuiet(base: string): Promise<void> {
-  const end = Date.now() + 10_000;
+export async function alarmsQuiet(
+  base: string,
+  /** How long no alarm may have run for the serve to count as quiet. */
+  gapMs = 500,
+  /** How long to wait for that, past the gap. */
+  withinMs = 10_000,
+): Promise<boolean> {
+  const end = Date.now() + withinMs + gapMs;
   while (Date.now() < end) {
     const { invocations } = await countSubrequests(base);
-    const since = Date.now() - 500;
+    const since = Date.now() - gapMs;
     if (
       !invocations.some(
         (i) => i.name === "alarm" && (i.end === null || i.end > since),
       )
     )
-      return;
+      return true;
     await new Promise((r) => setTimeout(r, 200));
   }
+  return false;
 }
 
 /** Rows of the collector's answer: `{result: {columns, rows}}`. */
@@ -333,6 +391,8 @@ function rowsOf(body: unknown):
       worker: string;
       name: string;
       url: string | null;
+      trace: string;
+      spans: number;
       start: number;
       duration: number | null;
       calls: string | null;
@@ -364,6 +424,8 @@ function rowsOf(body: unknown):
         worker,
         name,
         url: str(row[at("url")]),
+        trace: str(row[at("trace")]) ?? "",
+        spans: num(row[at("spans")]) ?? 0,
         start: num(row[at("start")]) ?? 0,
         duration: num(row[at("duration")]),
         calls: str(row[at("calls")]),
@@ -379,7 +441,7 @@ export function describeCount(c: Count): string {
   return [
     ...c.over.map(
       (e) =>
-        `over: ${line(e.invocation)}${e.counted === undefined ? "" : `, ${String(e.counted)} with the alarms'`}, bound ${String(e.bound)} (${e.by})`,
+        `over: ${line(e.invocation)}${e.counted === undefined ? "" : `, ${String(e.counted)} with those beside it`}, bound ${String(e.bound)} (${e.by})`,
     ),
     ...c.unrouted.map((i) => `in no route table: ${line(i)}`),
   ].join("\n");
@@ -396,7 +458,7 @@ export function summarizeCount(c: Count): string[] {
     ...[...most].map(([k, n]) => `${k}: ${String(n)}`),
     ...c.shared.map(
       (h) =>
-        `shared with ${String(h.alarms)} alarm(s): ${h.invocation.worker} ${h.invocation.name} ${h.invocation.url ?? ""}: ${String(h.own)} of ${String(h.invocation.subrequests)} its own (bound ${String(h.bound)}), ${String(h.counted)} together (bound ${String(h.together)})`,
+        `shared with ${String(h.alarms)} alarm(s) and ${String(h.requests)} request(s): ${h.invocation.worker} ${h.invocation.name} ${h.invocation.url ?? ""}: ${String(h.own)} of ${String(h.invocation.subrequests)} its own (bound ${String(h.bound)}), ${String(h.counted)} together (bound ${String(h.together)})`,
     ),
     `${String(c.unreached.length)} routes not reached`,
   ];

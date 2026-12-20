@@ -1,0 +1,66 @@
+---
+/**
+ * The form that comments on one line of a changed file, opened by its line number (FileDiff). On a new
+ * line it starts as a suggestion of that line, which the author can apply; on an old one, it's a comment.
+ *
+ * @example <LineForm at={{ side: "RIGHT", num: 12, text: "let x = 1;" }} path="src/a.ts" index={0} here={url} head={sha} pending={null} />
+ */
+import type { ReachHere } from "../../lib/reach";
+import Reach from "./Reach.astro";
+
+interface Props {
+  /** The line: its side, its number on that side, and its text. */
+  at: { side: "LEFT" | "RIGHT"; num: number; text: string };
+  path: string;
+  /** The file's place on the page, for the box's id. */
+  index: number;
+  /** Where the form posts: the page it's on. */
+  here: string;
+  head: string;
+  /** The viewer's pending review, which the comment can join. */
+  pending: number | null;
+  /** The pull request, for the reach line; absent, none. */
+  reach?: ReachHere | undefined;
+}
+
+const { at, path, index, here, head, pending, reach } = Astro.props;
+---
+<form method="post" class="stack-sm line-form" action={here}>
+  <input type="hidden" name="action" value="line-comment" />
+  <input type="hidden" name="path" value={path} />
+  <input type="hidden" name="line" value={String(at.num)} />
+  <input type="hidden" name="side" value={at.side} />
+  <input type="hidden" name="head" value={head} />
+  {pending !== null && <input type="hidden" name="pending" value={String(pending)} />}
+  <label for={`lc-${index}`}>Comment on {at.side === "LEFT" ? "old" : "new"} line {at.num}</label>
+  <textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at.side}${at.num}`} rows={at.side === "RIGHT" ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ suggest: at.side === "RIGHT" }]} required aria-describedby={`lc-${index}-hint`} data-focus-on-load>{at.side === "RIGHT" ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea>
+  <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={at.side === "RIGHT"}>{at.side === "RIGHT" ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>
+  {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
+  <div class="btn-group">
+    {/* Into your pending review (seen by you alone until you finish it), or posted now on its own. */}
+    <button type="submit" name="mode" value="review" class="btn btn-sm btn-primary">{pending !== null ? "Add review comment" : "Start a review"}</button>
+    <button type="submit" name="mode" value="single" class="btn btn-sm">Add single comment</button>
+    <a class="btn btn-sm btn-invisible" href={`${here}#f${index}`} data-keep-cancel>Cancel</a>
+  </div>
+</form>
+<script>
+  // How a suggestion works is said while the box holds one: not over a comment written in its place.
+  for (const hint of document.querySelectorAll<HTMLElement>("[data-suggest-hint]")) {
+    const box = hint.closest("form")?.querySelector("textarea");
+    if (!box) continue;
+    const says = (): void => {
+      const on = /^ {0,3}```suggestion/m.test(box.value);
+      hint.hidden = !on;
+      if (on) box.setAttribute("aria-describedby", hint.id);
+      else box.removeAttribute("aria-describedby");
+    };
+    box.addEventListener("input", says);
+    says();
+  }
+</script>
+<style>
+  .line-form { padding: var(--space-inline); white-space: normal; font-family: var(--font-sans); }
+  /* A suggestion is code: set as the diff sets it, and the box grows to hold it (its closing fence
+     never scrolls out of sight on a phone); rows is the fallback where field-sizing isn't. */
+  .line-form textarea.suggest { font-family: var(--font-mono); font-size: var(--text-xs); field-sizing: content; }
+</style>

@@ -12,15 +12,15 @@ export const shortRef = (ref: string) =>
 export function refName(ref: string): string {
   if (ref.startsWith("refs/heads/")) return ref.slice(11);
   if (ref.startsWith("refs/tags/")) return `tag ${ref.slice(10)}`;
-  // A pull request's head: refs/pull/<n>/head as clients see it, refs/reviews/<n> in older rows.
-  const pr = /^refs\/(?:pull\/(\d+)\/head|reviews\/(\d+))$/.exec(ref);
-  if (pr !== null) return `pull request #${pr[1] ?? pr[2]}`;
+  // A pull request's head.
+  const pr = /^refs\/pull\/(\d+)\/head$/.exec(ref);
+  if (pr !== null) return `pull request #${pr[1]}`;
   return ref;
 }
 
-/** A ref log reason as a label says it ("by pull request"): `review` is the old name for `pull_request`. */
+/** A ref log reason as a label says it ("by pull request"). */
 export const reasonLabel = (reason: string) =>
-  reason === "review" || reason === "pull_request" ? "pull request" : reason;
+  reason === "pull_request" ? "pull request" : reason;
 
 export const subject = (message: string) => message.split("\n", 1)[0] ?? "";
 export const bodyOf = (message: string) =>
@@ -30,7 +30,7 @@ export function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-// ---- Time zones. A moment a person reads is in their own zone (design-head, 2026-12-17: never in
+// ---- Time zones. A moment a person reads is in their own zone (never in
 // UTC). In the browser that's the browser's zone. On the server it's the zone the request carries
 // (lib/zone.ts: the `tz` cookie each page sets, else Cloudflare's guess from the address), read
 // per request through zoneSource; undefined is a render that mustn't depend on who asked (a cached
@@ -123,6 +123,53 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
+export const dateValue = (ms: number): string =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: currentZone() ?? "UTC",
+  }).format(ms);
+
+/**
+ * The moment `time` ("12:00:00.000") comes on `day` ("2026-12-20") in the reader's zone; undefined
+ * when that's no day. A time the clocks skip reads as the one an hour on.
+ */
+export function momentOn(day: string, time: string): number | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  const wall = Date.parse(`${day}T${time}Z`);
+  if (Number.isNaN(wall) || new Date(wall).toISOString().slice(0, 10) !== day)
+    return undefined;
+  const zone = currentZone() ?? "UTC";
+  /** What the zone's clocks are ahead of UTC at `ms`. */
+  const ahead = (ms: number): number => {
+    const p = new Map(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      })
+        .formatToParts(ms)
+        .map((x) => [x.type, Number(x.value)]),
+    );
+    const at = (k: Intl.DateTimeFormatPartTypes): number => p.get(k) ?? 0;
+    const shown = Date.UTC(
+      at("year"),
+      at("month") - 1,
+      at("day"),
+      at("hour"),
+      at("minute"),
+      at("second"),
+    );
+    return shown - Math.floor(ms / 1000) * 1000;
+  };
+  // The offset is asked at the guess, then at where that lands: right on either side of a change.
+  return wall - ahead(wall - ahead(wall));
+}
+
 /** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
  * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
 export function longDay(ms: number): string {
@@ -164,8 +211,18 @@ export function relative(ms: number, now = Date.now()): string {
   const d = Math.round(h / 24);
   if (d < 30) return say(d, "d");
   // Past a month, the day in the site's form ("Nov 10", the year when it isn't this one), as day
-  // groups and dates write it (design-head, 2026-12-15), never the raw ISO day: the reader's day.
+  // groups and dates write it, never the raw ISO day: the reader's day.
   return momentDay(ms, now);
+}
+
+/** How long something has gone on since `ms`: "for 14 h", and past a month "since Nov 10". */
+export function lasting(ms: number, now = Date.now()): string {
+  const r = relative(ms, now);
+  return r.endsWith(" ago")
+    ? `for ${r.slice(0, -" ago".length)}`
+    : r === "just now"
+      ? r
+      : `since ${r}`;
 }
 
 /** relative(), in words ("10 days ago", "3 hours ago"): beside a written-out date, where "10 d ago" looks clipped. */
@@ -190,7 +247,8 @@ export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
 export function hue(name: string): number {
@@ -243,7 +301,7 @@ export function cloneUrl(url: string, origin: string): string {
 // ---- URLs. Every link in the UI is built here, so moving to GitHub's scheme is one change.
 // Routes, GitHub's scheme (docs/contributing/ui.md, "URLs"). `repo` is the repository's handle as the API
 // gives it: `name` for acceptance's repositories, `owner/name` for everyone else's. Its pages
-// live at `/<owner>/<repo>` (pages/[owner]/[repo]); `/r/<name>` redirects there.
+// live at `/<owner>/<repo>` (pages/[owner]/[repo]).
 
 const seg = (s: string) => encodeURIComponent(s);
 /** Encode each path segment of an `owner/name`, keeping the slash between them. */
@@ -256,6 +314,8 @@ export const ACCEPTANCE = "acceptance";
 /** `/<owner>/<repo>`. A bare name is acceptance's. */
 export const repoPath = (repo: string) =>
   `/${repoSeg(repo.includes("/") ? repo : `${ACCEPTANCE}/${repo}`)}`;
+/** A repository's Projects tab. */
+export const projectsPath = (repo: string) => `${repoPath(repo)}/projects`;
 /** The repository handle a `/<owner>/<repo>/…` page is for: the API's name for it. */
 export const repoParam = (p: Record<string, string | undefined>) =>
   p.owner === ACCEPTANCE ? p.repo! : `${p.owner}/${p.repo}`;
@@ -281,6 +341,8 @@ export const agentPath = (login: string) => `/agents/${repoSeg(login)}`;
 /** An agent's machine: its files and a shell, for a person who may steer it (program#394). */
 export const codespacePath = (login: string) => `${agentPath(login)}/codespace`;
 /** An agent's Sessions tab, with an optional form or confirmation (`start`, `goal`, `confirm=renew`). Target: `/agents/<name>?tab=sessions…`. */
+/** Everything the reader and it have written to each other. */
+export const messagesPath = (login: string) => `${agentPath(login)}/messages`;
 export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
   `${agentPath(login)}?${new URLSearchParams({ tab: "sessions", ...q })}`;
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
@@ -314,6 +376,12 @@ export const orgAgentsPath = (org: string, q?: Record<string, string>) =>
   `/orgs/${seg(org)}/agents${q !== undefined ? `?${new URLSearchParams(q)}` : ""}`;
 export const orgSettingsPath = (org: string, q?: Record<string, string>) =>
   `/orgs/${seg(org)}/settings${q !== undefined ? `?${new URLSearchParams(q)}` : ""}`;
+/** An organization's agents to manage, its owners' (Settings › Agents). */
+export const orgAgentsSettingsPath = (
+  org: string,
+  q?: Record<string, string>,
+) =>
+  `/orgs/${seg(org)}/settings/agents${q !== undefined ? `?${new URLSearchParams(q)}` : ""}`;
 export const orgPeoplePath = (org: string) => `/orgs/${seg(org)}/people`;
 /** The signed-in person's settings: `/settings[/profile|repositories|watching|notifications|sign-in|tokens|connections|agents|runners|plan]`. */
 export const settingsPath = (
@@ -400,13 +468,11 @@ export function commitsPath(
   const s = p.toString();
   return `${repoPath(repo)}/commits${s !== "" ? `?${s}` : ""}`;
 }
-/** Today's ref log, an addition of ours (target: `/<owner>/<repo>/activity`). */
-export const repoLogPath = (repo: string, before?: number) =>
-  `${repoPath(repo)}/log${before !== undefined && before !== 0 ? `?before=${before}` : ""}`;
-/** The ref log filtered to one ref (a branch's history of tips), with any of the page's own query
+/** A repository's Activity, GitHub's address for its pushes, merges, branch creations and
+ *  deletions, or one ref's (a branch's history of tips), with any of the page's own query
  *  (`before`, `confirm=restore&archive=`). Unfiltered it shows branches and tags; `all` adds every
  *  other ref (queue places, locks, pull requests' refs). */
-export const refLogPath = (
+export const repoActivityPath = (
   repo: string,
   ref: string | null | undefined,
   q: {
@@ -428,7 +494,7 @@ export const refLogPath = (
     if (v !== undefined && v !== "") p.set(k, v);
   }
   const s = p.toString();
-  return `${repoPath(repo)}/log${s !== "" ? `?${s}` : ""}`;
+  return `${repoPath(repo)}/activity${s !== "" ? `?${s}` : ""}`;
 };
 /** A list's filters as a query string (empty values left out). */
 function query(q: object): string {
@@ -444,12 +510,14 @@ export interface ListFilter {
   assignee?: string | undefined;
   milestone?: string | undefined;
   author?: string | undefined;
+  /** The order, as `created-desc` (left out, the default), `updated-asc` and so on. */
+  sort?: string | undefined;
   page?: number | undefined;
 }
 /** Target: `/<owner>/<repo>/pulls`. */
 export const repoPullsPath = (repo: string, state?: string | ListFilter) =>
   `${repoPath(repo)}/pulls${query(typeof state === "string" ? { state } : (state ?? {}))}`;
-/** Target: `/<owner>/<repo>/pull/<n>` (also the old review pages' successor). */
+/** `/<owner>/<repo>/pull/<n>`. */
 export const pullPath = (repo: string, id: string | number) =>
   `${repoPath(repo)}/pull/${seg(String(id))}`;
 /** Target: `/<owner>/<repo>/pull/<n>/commits`. */
@@ -458,8 +526,6 @@ export const pullCommitsPath = (repo: string, id: string | number) =>
 /** Target: `/<owner>/<repo>/pull/<n>/files`. */
 export const pullFilesPath = (repo: string, id: string | number) =>
   `${pullPath(repo, id)}/files`;
-/** Today's name for a pull request page. */
-export const reviewPath = pullPath;
 /** Target: `/<owner>/<repo>/issues`, with filters. */
 export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;
@@ -496,6 +562,36 @@ export const artifactPath = (
 /** A job and its log. Target: `/<owner>/<repo>/actions/runs/<run>/job/<id>`. */
 export const jobPath = (repo: string, id: string | number) =>
   `${repoActionsPath(repo)}/jobs/${seg(String(id))}`;
+/** A check run reported through the API, and what it wrote (GitHub's html_url). Target: `/<owner>/<repo>/runs/<id>`. */
+export const checkPath = (repo: string, id: string | number) =>
+  `${repoPath(repo)}/runs/${seg(String(id))}`;
+
+/** What a check's name links to: what it needs of the check. */
+export interface CheckLinked {
+  readonly id: number;
+  readonly details_url: string | null;
+  readonly workflow_run_id: number | null;
+  readonly output: {
+    readonly summary: string | null;
+    readonly text: string | null;
+    readonly annotations_count: number;
+  };
+}
+
+/**
+ * Where a check's name leads: a workflow job's page; a reported check's own page, when it wrote
+ * more than its title; else the tool's own page, an http(s) address only; else nowhere.
+ */
+export function checkHref(repo: string, c: CheckLinked): string | null {
+  if (c.workflow_run_id !== null) return jobPath(repo, c.id);
+  const o = c.output;
+  const wrote = (t: string | null) => t !== null && t !== "";
+  if (wrote(o.summary) || wrote(o.text) || o.annotations_count > 0)
+    return checkPath(repo, c.id);
+  return c.details_url !== null && /^https?:\/\//.test(c.details_url)
+    ? c.details_url
+    : null;
+}
 
 /**
  * A run's, job's, step's or check's state as one StateLabel key: the conclusion once
@@ -623,14 +719,38 @@ export const ms = (at: string | null | undefined): number | null =>
 /** Target: `/<owner>/<repo>/settings[/access|branches|actions|keys]`. */
 export const repoSettingsPath = (
   repo: string,
-  section?: "access" | "branches" | "actions" | "keys" | "mirror",
+  section?:
+    | "access"
+    | "branches"
+    | "actions"
+    | "keys"
+    | "mirror"
+    | "security_analysis",
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
 /** A repository's People: everyone with a role on it, and from where (`/<owner>/<repo>/people`). */
-export function peoplePath(repo: string, after?: string | null): string {
-  return `${repoPath(repo)}/people${after !== undefined && after !== null && after !== "" ? `?${new URLSearchParams({ after })}` : ""}`;
+export function peoplePath(
+  repo: string,
+  after?: string | null,
+  role?: string,
+): string {
+  const q = new URLSearchParams();
+  if (role !== undefined) q.set("role", role);
+  if (after !== undefined && after !== null && after !== "")
+    q.set("after", after);
+  const qs = q.toString();
+  return `${repoPath(repo)}/people${qs === "" ? "" : `?${qs}`}`;
 }
+/** A repository's rules as anyone who reads it sees them, or one by its ruleset id: GitHub's addresses. */
+export const rulesPath = (repo: string, id?: number): string =>
+  `${repoPath(repo)}/rules${id === undefined ? "" : `/${String(id)}`}`;
+/** A repository's forks, as GitHub's address for them. */
+export const forksPath = (repo: string): string => `${repoPath(repo)}/forks`;
+/** GitHub's "Create a new fork" page, and where it posts. */
+export const forkPath = (repo: string): string => `${repoPath(repo)}/fork`;
+/** Where Sync fork posts. */
+export const syncForkPath = (repo: string): string => `${repoPath(repo)}/sync`;
 export function branchesPath(repo: string): string {
   return `${repoPath(repo)}/branches`;
 }
@@ -643,6 +763,21 @@ export function newBranchPath(repo: string, from: string): string {
 export const tagsPath = (repo: string) => `${repoPath(repo)}/tags`;
 /** The Releases list (newest first). */
 export const releasesPath = (repo: string) => `${repoPath(repo)}/releases`;
+/** The Deployments page: each environment with its newest deployment. */
+export const deploymentsPath = (repo: string) =>
+  `${repoPath(repo)}/deployments`;
+/**
+ * An environment's deployments, newest first, as GitHub's environment html_url names the page:
+ * `/<owner>/<repo>/deployments/activity_log?environments_filter=<name>`.
+ */
+export const environmentPath = (repo: string, name: string) =>
+  `${deploymentsPath(repo)}/activity_log?${new URLSearchParams({ environments_filter: name })}`;
+/** "Draft a new release", its tag filled in when it's given. */
+export const newReleasePath = (repo: string, tag?: string) =>
+  `${releasesPath(repo)}/new${tag === undefined ? "" : `?${new URLSearchParams({ tag })}`}`;
+/** A release's editor, as GitHub's address for it: `/<owner>/<repo>/releases/edit/<tag>`. */
+export const editReleasePath = (repo: string, tag: string) =>
+  `${releasesPath(repo)}/edit/${tag.split("/").map(encodeURIComponent).join("/")}`;
 /** A release's page, as its html_url names it: `/<owner>/<repo>/releases/tag/<tag>` (slashes kept). */
 export const releasePath = (repo: string, tag: string) =>
   `${releasesPath(repo)}/tag/${tag.split("/").map(encodeURIComponent).join("/")}`;
@@ -662,9 +797,16 @@ export function editPath(repo: string, branch: string, path: string): string {
   return `${repoPath(repo)}/edit?${new URLSearchParams({ ref: branch, path })}`;
 }
 /** "Add file" › "Create new file": the editor on a new file in the folder `dir` at `branch`. */
-export function addFilePath(repo: string, branch: string, dir = ""): string {
+export function addFilePath(
+  repo: string,
+  branch: string,
+  dir = "",
+  /** The name the editor opens with. */
+  filename = "",
+): string {
   const q = new URLSearchParams({ ref: branch, new: "1" });
   if (dir !== "") q.set("path", dir);
+  if (filename !== "") q.set("filename", filename);
   return `${repoPath(repo)}/edit?${q}`;
 }
 /** "Add file" › "Upload files" into the folder `dir` at `branch`. */
@@ -716,12 +858,6 @@ export function archivePath(
 ): string {
   return `${repoPath(repo)}/archive/${ref.split("/").map(encodeURIComponent).join("/")}.${format}`;
 }
-/** The /api listing of a directory at `ref` (JSON; up to 10,000 entries, docs/API.md). */
-export function treeApiPath(repo: string, ref: string, path = ""): string {
-  const q = new URLSearchParams({ ref });
-  if (path !== "") q.set("path", path);
-  return `/api/repos/${seg(repo)}/tree?${q}`;
-}
 /** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
 export function rawPath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/raw?${new URLSearchParams({ ref, path })}`;
@@ -735,7 +871,7 @@ export const queuePath = (repo: string, branch: string) =>
     .join("/")}`;
 
 /**
- * An agent's name as it reads beside its owner (design-head): "builder-1" where "for ada" follows
+ * An agent's name as it reads beside its owner: "builder-1" where "for ada" follows
  * or is said, the full "ada/builder-1" anywhere else. `owner` undefined: the full name.
  */
 export const agentShown = (login: string, owner: string | undefined): string =>
@@ -744,7 +880,7 @@ export const agentShown = (login: string, owner: string | undefined): string =>
     : login;
 
 /**
- * Whether whom an agent acts for goes without saying (#392 item 4: "plat-record for githost" on
+ * Whether whom an agent acts for goes without saying ("builder-1 for githost" on
  * every row): it's the owner of the repository the agent acted in (`where`, "owner/name" or an
  * owner), the viewer, or the account that owns the viewer (an agent's own owner). Anywhere else, an
  * agent from another owner in your repository, the owner is said. Pure.
@@ -760,3 +896,11 @@ export function ownerObvious(
   if (me.name === owner) return true;
   return me.kind === "agent" && me.name.startsWith(`${owner}/`);
 }
+
+/** A Project's page: GitHub's, under its owner's kind. */
+export const projectHref = (p: {
+  readonly ownerType: "User" | "Organization";
+  readonly ownerLogin: string;
+  readonly number: number;
+}): string =>
+  `/${p.ownerType === "Organization" ? "orgs" : "users"}/${encodeURIComponent(p.ownerLogin)}/projects/${p.number}`;

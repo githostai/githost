@@ -37,6 +37,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -95,14 +96,12 @@ describe("watch globs", () => {
 function outbox(
   access: Repo.ContextAccess,
 ): Map<number, Record<string, unknown>[]> {
-  const rows = access.context.sql
-    .exec<{ dest: string; event: string }>(
-      "SELECT dest, event FROM replication_out WHERE dest LIKE 'inbox:%' ORDER BY dest, seq",
-    )
-    .toArray();
+  const rows = ReplicationOps.pending(access.context)
+    .filter((r) => r.dest.startsWith("inbox:"))
+    .sort((a, b) => (a.dest < b.dest ? -1 : a.dest > b.dest ? 1 : 0));
   const out = new Map<number, Record<string, unknown>[]>();
   for (const r of rows) {
-    const id = Number(r.dest.slice("inbox:".length, r.dest.indexOf("@")));
+    const id = Number(r.dest.slice("inbox:".length));
     const list = out.get(id) ?? [];
     const v: unknown = JSON.parse(r.event);
     if (typeof v === "object" && v !== null)
@@ -739,77 +738,6 @@ describe("watches: ringing", () => {
       expect(rings(access, PERSON)[0]?.subject.title).toBe(
         "plans/q1.md and 1 more changed on main",
       );
-    });
-  });
-});
-
-describe("watches: reordering is quiet (the gateway's changed_keys)", () => {
-  it("an issue file only reordered rings no one; the ring waits for the record to read the push, up to 30 s", async () => {
-    await withCollab(async (access) => {
-      const { sql } = access.context;
-      const D = "d".repeat(40);
-      WatchesOps.put(
-        access,
-        reader(PERSON),
-        "issues",
-        { ref: null, paths: ["issues/"] },
-        T0,
-      );
-      // The record's rows as its pass leaves them: x's last change was its rank, y's its title.
-      const file = (path: string, keys: string) =>
-        sql.exec(
-          "INSERT INTO record_files (path, project, kind, title, front, body, body_truncated, built_from, changed_keys) VALUES (?, '', 'issue', 'T', '{}', '', 0, ?, ?)",
-          path,
-          B,
-          keys,
-        );
-      file("issues/x.md", '["rank"]');
-      file("issues/y.md", '["#title"]');
-      const readTo = (oid: string) =>
-        sql.exec(
-          "INSERT INTO record_meta (k, v) VALUES ('issues_from', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
-          oid,
-        );
-      readTo(B);
-      push(access, OTHER, MAIN, A, B, paths("issues/x.md"));
-      await ringAll(access);
-      expect(rings(access, PERSON)).toEqual([]);
-      expect(sql.exec("SELECT seq FROM watch_pending").toArray()).toEqual([]);
-
-      // Not read yet: the step waits, and looks again in 2 s.
-      push(access, OTHER, MAIN, B, C, paths("issues/x.md", "issues/y.md"));
-      // Run by hand at this test's T0: the push's own message, due by the real clock, would cover
-      // the look asked for at T0 + 2 s (one message waits per kind).
-      sql.exec("DELETE FROM actor_queue WHERE type = 'watches/ring'");
-      expect(await WatchesOps.ringStep(access, T0 + 1)).toBe(false);
-      expect(rings(access, PERSON)).toEqual([]);
-      expect(sql.exec("SELECT seq FROM watch_pending").toArray()).toHaveLength(
-        1,
-      );
-      expect(
-        sql
-          .exec<{ scheduled: number }>(
-            "SELECT scheduled FROM actor_queue WHERE type = 'watches/ring'",
-          )
-          .toArray()
-          .map((r) => r.scheduled),
-      ).toContain(T0 + 1 + 2_000);
-      readTo(C);
-      await WatchesOps.ringStep(access, T0 + 2);
-      expect(
-        rings(access, PERSON).map((d) => [d.watch?.after, d.watch?.paths]),
-      ).toEqual([[C, ["issues/y.md"]]]);
-
-      // Never read: past 30 s it rings as it would without the record.
-      push(access, OTHER, MAIN, C, D, paths("issues/x.md"));
-      expect(await WatchesOps.ringStep(access, T0 + 29_000)).toBe(false);
-      await WatchesOps.ringStep(access, T0 + 30_001);
-      expect(
-        rings(access, PERSON).map((d) => [d.watch?.after, d.watch?.paths]),
-      ).toEqual([
-        [C, ["issues/y.md"]],
-        [D, ["issues/x.md"]],
-      ]);
     });
   });
 });

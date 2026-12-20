@@ -29,7 +29,11 @@ import * as CodespacesSql from "../codespaces/codespaces-sql.ts";
 import * as CodespacesClaudeHttp from "../codespaces/codespaces-claude-http.ts";
 import { CODESPACES_CLAUDE_ROUTES } from "../codespaces/codespaces-claude-routes.ts";
 import * as CodespacesClaudeSql from "../codespaces/codespaces-claude-sql.ts";
+import * as OrgVariablesHttp from "../org-variables/org-variables-http.ts";
+import { ORG_VARIABLES_ROUTES } from "../org-variables/org-variables-routes.ts";
+import * as OrgVariablesSql from "../org-variables/org-variables-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
+import { noteUnnamed } from "@githost/lib/object-name";
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -38,6 +42,9 @@ const json = (body: unknown, status = 200): Response =>
   });
 
 const noContent = (): Response => new Response(null, { status: 204 });
+
+/** Where a keys object keeps its own name: no row of its tables says it. */
+const NAME = "name";
 
 class KeysDomain extends DurableObject<Env> {
   private readonly standings = new Shared<Reach.KeyStanding>();
@@ -49,9 +56,12 @@ class KeysDomain extends DurableObject<Env> {
    */
   private readonly keysSchema: Schema;
   private readonly codespacesSchema: Schema;
+  /** Whether this start has checked that its name is kept. */
+  private kept = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    noteUnnamed("Keys", ctx.id);
     this.keysSchema = new Schema(
       ctx.storage,
       [...AuditSql.migrations, ...KeysSql.migrations],
@@ -59,7 +69,11 @@ class KeysDomain extends DurableObject<Env> {
     );
     this.codespacesSchema = new Schema(
       ctx.storage,
-      [...CodespacesSql.migrations, ...CodespacesClaudeSql.migrations],
+      [
+        ...CodespacesSql.migrations,
+        ...CodespacesClaudeSql.migrations,
+        ...OrgVariablesSql.migrations,
+      ],
       { name: "codespaces" },
     );
   }
@@ -76,9 +90,23 @@ class KeysDomain extends DurableObject<Env> {
     }
   }
 
+  /** This object's name, or the one kept from an earlier start where the runtime gave none. */
+  private name(): string {
+    return this.ctx.id.name ?? this.ctx.storage.kv.get<string>(NAME) ?? "";
+  }
+
+  /** Keep the name for a start without one: written once, and only in an object already built. */
+  private keepName(): void {
+    const { name } = this.ctx.id;
+    if (this.kept || name === undefined) return;
+    const { kv } = this.ctx.storage;
+    if (kv.get<string>(NAME) !== name) kv.put(NAME, name);
+    this.kept = true;
+  }
+
   /** The repository this object's name says it's for. */
   private home(): Keys.Home {
-    const repoId = Number(/^r([1-9]\d*)$/.exec(this.ctx.id.name ?? "")?.[1]);
+    const repoId = Number(/^r([1-9]\d*)$/.exec(this.name())?.[1]);
     if (!Number.isSafeInteger(repoId))
       throw new HttpError({
         status: 404,
@@ -95,11 +123,15 @@ class KeysDomain extends DurableObject<Env> {
       this.env.SERVICE_PUBLIC_KEYS,
     );
     const opened = await getAuthClaims(request, { keys, self: "repo" });
-    if (url.pathname.startsWith("/codespaces/"))
+    if (
+      url.pathname.startsWith("/codespaces/") ||
+      url.pathname.startsWith("/org-variables/")
+    )
       return await this.codespaces(request, url, opened);
     const matched = matchRoute(KEYS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     this.keysSchema.build();
+    this.keepName();
     const access: Keys.ContextAccess = {
       context: {
         env: this.env,
@@ -121,7 +153,8 @@ class KeysDomain extends DurableObject<Env> {
   }
 
   /**
-   * A level's codespace secrets (codespaces-http.ts): a repository's on Repo's claim, an account's on auth's
+   * A level's codespace secrets (codespaces-http.ts), and an organization's Actions variables
+   * (org-variables-http.ts): a repository's on Repo's claim, an account's on auth's
    * for that account; a start's read on api's. Any other pairing is refused before anything is read.
    */
   private async codespaces(
@@ -129,7 +162,7 @@ class KeysDomain extends DurableObject<Env> {
     url: URL,
     opened: Awaited<ReturnType<typeof getAuthClaims>>,
   ): Promise<Response> {
-    const scope = Codespaces.scopeOf(this.ctx.id.name ?? "");
+    const scope = Codespaces.scopeOf(this.name());
     if (scope === undefined)
       throw new HttpError({
         status: 404,
@@ -137,20 +170,40 @@ class KeysDomain extends DurableObject<Env> {
         message: "Not Found",
       });
     const claude = url.pathname.startsWith("/codespaces/claude/");
+    const variables = url.pathname.startsWith("/org-variables/");
+    // Only an organization's object for Actions has variables.
+    if (variables && !(scope.kind === "account" && scope.actions === true))
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Not Found",
+      });
     const matched = matchRoute(
-      claude ? CODESPACES_CLAUDE_ROUTES : CODESPACES_ROUTES,
+      claude
+        ? CODESPACES_CLAUDE_ROUTES
+        : variables
+          ? ORG_VARIABLES_ROUTES
+          : CODESPACES_ROUTES,
       request.method,
       url.pathname,
     );
     requireAccepted(matched.route, opened);
     CodespacesHttp.requireScope(scope, opened);
     this.codespacesSchema.build();
+    this.keepName();
     if (claude)
       return await CodespacesClaudeHttp.answer(
         { storage: this.ctx.storage, sql: this.ctx.storage.sql },
         request,
         matched,
         opened,
+      );
+    if (variables)
+      return await OrgVariablesHttp.answer(
+        { storage: this.ctx.storage, sql: this.ctx.storage.sql },
+        request,
+        url,
+        matched,
       );
     return await CodespacesHttp.answer(
       {
@@ -184,6 +237,7 @@ class KeysDomain extends DurableObject<Env> {
     await storage.deleteAll();
     this.keysSchema.forget();
     this.codespacesSchema.forget();
+    this.kept = false;
     return noContent();
   }
 

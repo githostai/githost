@@ -35,29 +35,29 @@ const asleep = (f: Partial<EndingFacts>): EndingFacts => ({
 
 /** [endedWhy as githost or githostd writes it today, cause, sentence, next]. */
 const ENDS: readonly (readonly [string, string, string, string])[] = [
-  ["stopped", "stopped", "stopped by lead", "none"],
+  ["stopped", "stopped", "ended by lead", "none"],
   [
     "stopped, not confirmed: its runner didn't answer within 25 minutes",
     "stop-unconfirmed",
-    "stopped by lead; its machine didn't confirm it",
+    "ended by lead; its machine didn't confirm it",
     "none",
   ],
   [
     "stopped; its runner didn't finish stopping within the hour",
     "stop-unconfirmed",
-    "stopped by lead; its machine didn't confirm it",
+    "ended by lead; its machine didn't confirm it",
     "none",
   ],
   [
     "stopped; the runner had nothing to stop (ended)",
     "stopped",
-    "stopped by lead",
+    "ended by lead",
     "none",
   ],
   [
     "stopped, not confirmed: session 1 of 2 is still running: claude stop failed",
     "stop-unconfirmed",
-    "stopped by lead; its machine didn't confirm it",
+    "ended by lead; its machine didn't confirm it",
     "none",
   ],
   ["renewed", "renewed", "ended for a fresh session by lead", "none"],
@@ -105,15 +105,39 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: its account's cloud machines reached their limit for the month",
+    "machine-limit",
+    "its account's cloud machines reached their limit for the month",
+    "restart",
+  ],
+  [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
-    "no machine picked it up",
+    "couldn't start: its computer was off",
     "restart",
   ],
   [
     "failed: claude: not logged in on this machine",
     "credential",
     "its machine isn't signed in to Claude",
+    "restart",
+  ],
+  [
+    "its computer was removed",
+    "computer-removed",
+    "its computer was removed",
+    "restart",
+  ],
+  [
+    "failed: Its computer was removed: start it on another one",
+    "computer-removed",
+    "its computer was removed",
+    "restart",
+  ],
+  [
+    "failed: githost couldn't run it: Anthropic refused this agent's Claude key: invalid x-api-key",
+    "key-refused",
+    "Claude refused its key: save a new one, then start it again",
     "restart",
   ],
   [
@@ -147,6 +171,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "couldn't start",
     "restart",
   ],
+  ["ended on its machine", "closed", "closed on its computer", "none"],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -178,7 +203,7 @@ void describe("ending: a session that ended", () => {
   });
 
   void it("says no one when nobody asked", () => {
-    assert.equal(endingOf(ended("stopped"))?.why, "stopped");
+    assert.equal(endingOf(ended("stopped"))?.why, "ended");
   });
 });
 
@@ -255,7 +280,7 @@ void describe("ending: from a session moment", () => {
   void it("reads the fixed word, and the runner's text for what it can't say", () => {
     const m = (moment: string, why: string | null, detail: string | null) =>
       momentEnding({ moment, why, until: null, detail, by: "lead" });
-    assert.equal(m("ended", "stopped", null)?.why, "stopped by lead");
+    assert.equal(m("ended", "stopped", null)?.why, "ended by lead");
     assert.equal(m("ended", "budget", null)?.next, "fund");
     assert.equal(
       m(
@@ -272,26 +297,76 @@ void describe("ending: from a session moment", () => {
     );
     assert.equal(m("started", null, null), null);
   });
+
+  void it("tells a close on its computer from a lost one, where it knows the place", () => {
+    const m = (detail: string, place: "computer" | "codespace" | null) =>
+      momentEnding({
+        moment: "ended",
+        why: "runner-lost",
+        until: null,
+        detail,
+        by: null,
+        place,
+      });
+    assert.deepEqual(
+      [
+        m("ended on its machine", "computer")?.cause,
+        m("ended on its machine", "computer")?.why,
+      ],
+      ["closed", "closed on its computer"],
+    );
+    assert.equal(
+      m("githostd stopped reporting, and its container was ended", "codespace")
+        ?.why,
+      "lost contact with its codespace",
+    );
+    // Only a person's own computer is closed by hand, so that's where, said or not.
+    assert.equal(
+      m("ended on its machine", null)?.why,
+      "closed on its computer",
+    );
+  });
 });
 
 void describe("ending: one cause over many agents", () => {
   void it("folds only what nobody asked for", () => {
     assert.deepEqual(
       CAUSES.filter((c) => !folds(c)),
-      ["stopped", "stop-unconfirmed", "retired", "revoked", "renewed"],
+      [
+        "stopped",
+        "stop-unconfirmed",
+        "retired",
+        "revoked",
+        "closed",
+        "renewed",
+      ],
+    );
+  });
+});
+
+void describe("ending: where it ran", () => {
+  void it("is its codespace, its computer, or its machine where that isn't known", () => {
+    const lost = (place: "codespace" | "computer" | null) =>
+      endingOf({ ...ended("lost: its runner stopped reporting"), place })?.why;
+    assert.equal(lost("codespace"), "lost contact with its codespace");
+    assert.equal(lost("computer"), "lost contact with its computer");
+    assert.equal(lost(null), "lost contact with its machine");
+    assert.equal(
+      endedOf("ended on its machine", null, null, "computer")?.why,
+      "closed on its computer",
     );
   });
 });
 
 void describe("ending: who ended it", () => {
   void it("a stop names who stopped it, never the next session's starter; a renewal names its starter", () => {
-    assert.equal(endedOf("stopped", "ada", "ines")?.why, "stopped by ada");
+    assert.equal(endedOf("stopped", "ada", "ines", null)?.why, "ended by ada");
     assert.equal(
-      endedOf("renewed", "ada", "ines")?.why,
+      endedOf("renewed", "ada", "ines", null)?.why,
       "ended for a fresh session by ines",
     );
     assert.equal(
-      endedOf("renewed", "ada", null)?.why,
+      endedOf("renewed", "ada", null, null)?.why,
       "ended for a fresh session by ada",
     );
   });
@@ -302,7 +377,6 @@ void describe("ending: a failure in a notice, in plain words", () => {
     toldOf({ moment: "failed", why: "start", until: null, detail, by: null });
   void it("says the person's causes with their act, and githost's own in its words", () => {
     assert.deepEqual(failed("claude: not logged in on this machine"), {
-      asked: false,
       words: "can't use your Claude login",
       act: "login",
     });
@@ -311,8 +385,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
       "is out of Claude usage",
     );
     assert.deepEqual(failed("never started: no runner took it"), {
-      asked: false,
-      words: null,
+      words: "couldn't start: its computer was off",
       act: "start",
     });
     assert.equal(failed("The queue is down").words, null);
@@ -326,6 +399,115 @@ void describe("ending: a failure in a notice, in plain words", () => {
       }).act,
       "fund",
     );
+  });
+  void it("says it never answered, not that Claude refused it, whether or not its runner names the cause", () => {
+    const sentence =
+      "It hasn't answered since it was last started, though it was tried again.";
+    for (const cause of [null, "unanswered"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "unanswered");
+      assert.equal(e.why, "didn't answer after its last start");
+      assert.equal(
+        e.detail,
+        cause === null ? sentence : "its last turn failed: " + sentence,
+      );
+      assert.equal(e.next, "restart");
+    }
+    assert.deepEqual(
+      toldOf({
+        moment: "failed",
+        why: "turn",
+        until: null,
+        detail: sentence,
+        by: null,
+      }),
+      {
+        words:
+          "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
+        act: "start",
+      },
+    );
+  });
+  void it("names the model there isn't, on the session and in the notice", () => {
+    const sentence = "There's no model named claude-opus-55 that it can use.";
+    for (const cause of [null, "no-model"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "failed: its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "no-model");
+      assert.equal(
+        e.why,
+        "there's no model named claude-opus-55 that it can use",
+      );
+      assert.equal(e.next, "restart");
+    }
+    const told = (detail: string) =>
+      toldOf({ moment: "failed", why: "turn", until: null, detail, by: null });
+    assert.deepEqual(told(sentence), {
+      words:
+        "stopped: there's no model named claude-opus-55 that it can use. Start it again on another",
+      act: "start",
+    });
+    assert.equal(
+      told("Its model wasn't found.").words,
+      "stopped: its model wasn't found. Start it again on another",
+    );
+  });
+  void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
+    for (const why of [
+      "its last turn failed: There's no secret for its model that it can use.",
+      "githost couldn't run it: There's no Claude credential for this agent to run on: mona can set ANTHROPIC_API_KEY as a Codespaces secret of mona",
+      "githost couldn't run it: ANTHROPIC_API_KEY isn't for this agent. Its person can choose it under “Which of your agents”, on that secret in Settings › Codespaces",
+    ]) {
+      const e = endingOf(
+        asleep({ wakeRefused: "failed: " + why, cause: null }),
+      );
+      assert.equal(e?.cause, "no-key", why);
+      assert.equal(e.why, "there's no Claude secret for it to use");
+    }
+    assert.deepEqual(
+      toldOf({
+        moment: "failed",
+        why: "wake-refused",
+        until: null,
+        detail:
+          "its last turn failed: There's no secret for its model that it can use.",
+        by: null,
+      }),
+      {
+        words:
+          "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
+        act: "start",
+      },
+    );
+  });
+  void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
+    const stopped = (detail: string | null) =>
+      toldOf({
+        moment: "ended",
+        why: "stopped",
+        until: null,
+        detail,
+        by: null,
+      });
+    for (const detail of [
+      "stopped, not confirmed: its runner didn't answer within 25 minutes",
+      "stopped; its runner didn't finish stopping within the hour",
+    ])
+      assert.deepEqual(stopped(detail), {
+        words:
+          "was stopped, but may still be running: nothing confirmed it ended",
+        act: "look",
+      });
+    assert.equal(stopped(null).words, null);
   });
   void it("never says lease, container or machine", () => {
     for (const text of [

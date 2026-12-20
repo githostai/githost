@@ -60,6 +60,7 @@ const fullToken: Credential.View = {
   createdAt: 0,
   madeBy: ACCOUNTS.person,
   madeWith: "signed-in",
+  ownHands: false,
 };
 
 const CREDENTIAL_FIXTURES = {
@@ -469,6 +470,18 @@ const CREDENTIAL_FIXTURES = {
     answer: { revoked: [], unknown: 1 },
     match: ["revoked", "unknown"],
   } satisfies Fixture<Credential.LeakedBody, Credential.LeakedResult>,
+  noSuchApp: {
+    name: "api asks for an app id no token has (githost#112)",
+    method: "GET",
+    route: "/apps/:appId",
+    path: "/apps/4242",
+    account: "person",
+    caller: { kind: "service", iss: "api", purpose: "apps", for: null },
+    body: null,
+    status: 404,
+    answer: { type: "not-found", message: "Not Found" },
+    match: ["type", "message"],
+  } satisfies Fixture<null, unknown>,
   noSuchDeviceCode: {
     name: "a person looks up a device code that isn't one",
     method: "POST",
@@ -600,30 +613,6 @@ const CREDENTIAL_FIXTURES = {
     answer: null,
     match: [],
   } satisfies Fixture<Credential.TokenAgentBody, null>,
-  theRunnersATokenRegistered: {
-    name: "the account lists the runners its token registered",
-    method: "GET",
-    route: "/tokens/:tokenId/runners",
-    path: "/tokens/t1/runners?limit=30",
-    account: "person",
-    caller: { kind: "seal", as: "person", token: "session" },
-    body: null,
-    status: 200,
-    answer: { runners: [], next: null },
-    match: ["runners", "next"],
-  } satisfies Fixture<null, Credential.TokenRunners>,
-  authRecordsARunnerUnderAToken: {
-    name: "auth records an organization's runner under the token about to register it",
-    method: "POST",
-    route: "/tokens/:tokenId/runners",
-    path: "/tokens/t1/runners",
-    account: "person",
-    caller: { kind: "service", iss: "auth", purpose: "runner", for: "person" },
-    body: { ownerId: ACCOUNTS.org, runnerId: "0123456789abcdef", name: "ci" },
-    status: 204,
-    answer: null,
-    match: [],
-  } satisfies Fixture<Credential.TokenRunnerBody, null>,
   anAgentSPersonOwnerRevokesTheAgentSToken: {
     name: "an agent's person owner revokes the agent's token",
     method: "DELETE",

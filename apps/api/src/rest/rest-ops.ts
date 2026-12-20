@@ -19,7 +19,8 @@ import * as Orgs from "@githost/rest/orgs";
 import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as Pulls from "@githost/rest/pulls";
-import type { MemberRoleFilter } from "@githost/rest/orgs";
+import type { MemberRoleFilter, TeamRoleFilter } from "@githost/rest/orgs";
+import type { RepoOrder } from "@githost/rest/listing";
 import * as Repos from "@githost/rest/repos";
 import * as Users from "@githost/rest/users";
 import { authenticate, chargeAfter } from "../caller/caller-ops.ts";
@@ -32,6 +33,7 @@ import {
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
 import { exportReader } from "../admin/instance-export.ts";
+import { restoreWriter } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { exportTokenReader } from "../admin/export-token.ts";
 import type { Bindings } from "../cloudflare.ts";
@@ -114,8 +116,8 @@ interface RestCaller {
   readonly job?: JobClaims | undefined;
   /**
    * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
-   * no principal, acting for site administrator `adminId`. Only its reads get here, and the two
-   * that serve them (export-ops.ts claimFor, org-people-ops.ts standingOf) look for it first.
+   * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
+   * that serves them (export-ops.ts claimFor) looks for it first.
    */
   readonly instanceExport?:
     | {
@@ -188,6 +190,15 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
         },
         rid: reader.req.rid,
         now: reader.req.now,
+      };
+    // A restore's request, as the administrator who started it (admin/instance-restore.ts).
+    const writer = await restoreWriter(call);
+    if (writer !== undefined)
+      return {
+        seal: writer.caller.seal,
+        principal: writer.caller.principal,
+        rid: writer.req.rid,
+        now: writer.req.now,
       };
     return await jobCaller(call, credential, meter, { ip, rid, now });
   }
@@ -306,6 +317,15 @@ function refuseFineGrainedWrite(
   if (request.method === "POST" && /^\/api\/v3\/user\/statuses\/?$/.test(path))
     return;
   if (path === "/api/graphql") return;
+  // An agent's own browser link: a fine-grained token's opens pages narrowed as the token is. Only an
+  // agent's: a person's is refused here, and again by auth (notPersonsToken), so neither refusal
+  // stands alone on the path that turns a token into a browser.
+  if (
+    principal.kind === "agent" &&
+    request.method === "POST" &&
+    /^\/api\/v3\/user\/web-session\/?$/.test(path)
+  )
+    return;
   if (
     token.agentsOrg !== null &&
     (request.method === "POST"
@@ -326,7 +346,7 @@ function refuseFineGrainedWrite(
     status: 403,
     type: "forbidden",
     message:
-      "fine-grained tokens can't change accounts or organizations; use a session or a full-access token",
+      "this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens",
   });
 }
 
@@ -398,6 +418,7 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
             ownerId: caller.principal.owner,
           },
     job: caller.job !== undefined,
+    searchPages: env.searchPages,
   };
 }
 
@@ -415,6 +436,50 @@ function roleOf(url: URL): MemberRoleFilter | undefined {
     status: 422,
     type: "validation",
     message: "role must be all, admin or member",
+  });
+}
+
+/**
+ * `?sort=` and `?direction=` of an account's repositories, as GitHub names them: `full_name`,
+ * `created`, `updated` or `pushed` (absent: the list's own default, `full_name` for a user's and
+ * the caller's own, `created` for an org's, as GitHub's), and `asc` or `desc` (absent: the sort's own default). The
+ * Link header's next keeps them, and the cursor it carries is good only for them.
+ */
+function repoOrderOf(url: URL, fallback: RepoOrder["sort"]): RepoOrder {
+  const s = url.searchParams.get("sort");
+  const d = url.searchParams.get("direction");
+  const sort =
+    s === null
+      ? fallback
+      : s === "full_name"
+        ? "name"
+        : s === "created" || s === "updated" || s === "pushed"
+          ? s
+          : undefined;
+  if (sort === undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "sort must be full_name, created, updated or pushed",
+    });
+  if (d !== null && d !== "asc" && d !== "desc")
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "direction must be asc or desc",
+    });
+  return { sort, direction: d };
+}
+
+/** `?role=` of a team's members: all, member or maintainer. */
+function teamRoleOf(url: URL): TeamRoleFilter | undefined {
+  const r = url.searchParams.get("role");
+  if (r === null) return undefined;
+  if (r === "all" || r === "member" || r === "maintainer") return r;
+  throw new HttpError({
+    status: 422,
+    type: "validation",
+    message: "role must be all, member or maintainer",
   });
 }
 
@@ -441,14 +506,23 @@ async function getViewerPlan(call: RestCall): Promise<Response> {
 /** @route GET /api/v3/users/:username/repos */
 async function getUserRepos(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Users.userRepos(deps, login, pageQueryOf(call.url));
+  const page = await Users.userRepos(
+    deps,
+    login,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "name"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
 /** @route GET /api/v3/user/repos */
 async function getViewerRepos(call: RestCall): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Users.accountRepos(deps, pageQueryOf(call.url));
+  const page = await Users.accountRepos(
+    deps,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "name"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
@@ -467,7 +541,12 @@ async function getOrg(call: RestCall, login: string): Promise<Response> {
 /** @route GET /api/v3/orgs/:org/repos */
 async function getOrgRepos(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Orgs.orgRepos(deps, login, pageQueryOf(call.url));
+  const page = await Orgs.orgRepos(
+    deps,
+    login,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "created"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 
@@ -523,13 +602,12 @@ async function getOrgTeamMembers(
   login: string,
   slug: string,
 ): Promise<Response> {
+  const role = teamRoleOf(call.url);
   const deps = await depsOf(call);
-  const page = await Orgs.orgTeamMembers(
-    deps,
-    login,
-    slug,
-    pageQueryOf(call.url),
-  );
+  const page = await Orgs.orgTeamMembers(deps, login, slug, {
+    ...pageQueryOf(call.url),
+    role,
+  });
   return pageResponse(deps.origin, call.url, page);
 }
 
@@ -635,12 +713,18 @@ async function getRoot(call: RestCall): Promise<Response> {
 }
 
 /**
+ * The GHES release `gh` takes githost for: it refuses `gh issue list --search` and `gh workflow run`
+ * on a host that names none. From 3.18 it searches issues with the advanced syntax, which is
+ * served. 3.21 would promise a dispatched run's details (`return_run_details`), which aren't.
+ */
+const GHES_VERSION = "3.20.0";
+
+/**
  * @route GET /api/v3/meta
  * The instance's meta, in GitHub's shape: `verifiable_password_authentication` false, since githost
- * takes no password over git or the API, and githost's own `githost_version`, the commit this
- * instance was deployed from (its version's tag; null where no deploy tagged it). Not GHES's
- * `installed_version`: clients read that as a GHES release to decide what the server supports, and
- * a commit, or any version made up for it, would turn their features off (rev-wire). GitHub.com's
+ * takes no password over git or the API; `installed_version`, the GitHub Enterprise Server release
+ * whose API clients may expect here (GHES_VERSION); and githost's own `githost_version`, the commit
+ * this instance was deployed from (its version's tag; null where no deploy tagged it). GitHub.com's
  * lists of its own address ranges and SSH keys have no githost counterpart and aren't answered. It
  * authenticates and charges as any read does; the version needs no call.
  */
@@ -648,6 +732,7 @@ async function getMeta(call: RestCall): Promise<Response> {
   await callerOf(call, READ_METER);
   return json({
     verifiable_password_authentication: false,
+    installed_version: GHES_VERSION,
     githost_version: codeVersionOf(call.env.VERSION, call.env.GITHOST_COMMIT)
       .tag,
   });

@@ -1,5 +1,37 @@
 //! Small things: randomness, time, records.
 
+/// What githostd tells githost it is, on every request: so a copy too old for what githost has
+/// become can be told so, with the command that updates it. It never updates itself.
+///
+/// Only a release says a plain version: the release workflow builds it with `GITHOSTD_RELEASE` set
+/// to the version it's releasing, which has to be Cargo.toml's or it doesn't compile. Any other
+/// build says `-dev` after it, so a copy built from source is never taken for a release.
+pub const USER_AGENT: &str = match option_env!("GITHOSTD_RELEASE") {
+    Some(v) => {
+        assert!(
+            same(v, env!("CARGO_PKG_VERSION")),
+            "GITHOSTD_RELEASE isn't the version in crates/githostd/Cargo.toml"
+        );
+        concat!("githost-runner/", env!("CARGO_PKG_VERSION"))
+    }
+    None => concat!("githost-runner/", env!("CARGO_PKG_VERSION"), "-dev"),
+};
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -112,7 +144,7 @@ pub fn record(home: &Path, v: serde_json::Value) {
     {
         let _ = writeln!(f, "{v}");
     }
-    eprintln!("githostd: {}", echo(&v));
+    eprintln!("githost-runner: {}", echo(&v));
 }
 
 /// Fields whose values are ids, counts or githostd's own words, and so may be echoed.
@@ -133,6 +165,15 @@ const ECHOED: &[&str] = &[
     "stopped",
     "launching",
     "remote_control",
+    "restored",
+    "ms",
+    "packs",
+    "files",
+    "packs_ms",
+    "clones_later",
+    "clone_bytes_later",
+    "clone_back",
+    "clones_back",
     "at",
 ];
 
@@ -184,7 +225,7 @@ impl Write for Bounded {
         if self.written + b.len() as u64 > self.limit {
             self.file.set_len(0)?;
             self.file.seek(std::io::SeekFrom::Start(0))?;
-            let said = b"(githostd: earlier output dropped at the size limit)\n";
+            let said = b"(githost-runner: earlier output dropped at the size limit)\n";
             self.file.write_all(said)?;
             self.written = said.len() as u64;
         }
@@ -220,6 +261,30 @@ pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
     found
         .filter(|p| p.canonicalize().is_ok_and(|r| r == real))
         .unwrap_or(exe)
+}
+
+/// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
+/// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
+pub struct HomeLock(#[allow(dead_code)] std::fs::File);
+
+/// Take the home's lock, or `Ok(None)` when another process holds it (a `githostd run` there).
+pub fn lock_home(home: &Path) -> std::io::Result<Option<HomeLock>> {
+    use std::os::fd::AsRawFd;
+    std::fs::create_dir_all(home)?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(home.join("githostd.lock"))?;
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(HomeLock(f)));
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+        Ok(None)
+    } else {
+        Err(e)
+    }
 }
 
 /// Write a file readable only by this user, atomically.
