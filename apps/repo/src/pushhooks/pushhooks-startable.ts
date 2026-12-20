@@ -80,17 +80,18 @@ async function startsOf(
     return named.map((n) => ({ ...n, checked: false, problem: null }));
   const you = reader !== null && reader.id === landing.accountId;
   const agents = [...new Set(named.map((n) => n.agent.toLowerCase()))];
-  const owners = [...new Set(agents.map((a) => a.slice(0, a.indexOf("/"))))];
-  const ids = await context.ports.directory.ids([...owners, ...agents]);
-  // Each owner's agents, the first MAX_HOMES owners only.
+  const ownerOf = (a: string): string => a.slice(0, a.indexOf("/"));
+  // The first MAX_HOMES owners as named, chosen before anything is resolved: an agent of any other
+  // reads the same whether it exists or not, so the cap can't be used to probe for one.
+  const owners = [...new Set(agents.map(ownerOf))].slice(0, MAX_HOMES);
+  const asked = agents.filter((a) => owners.includes(ownerOf(a)));
+  const ids = await context.ports.directory.ids([...owners, ...asked]);
   const homes = new Map<number, number[]>();
-  for (const a of agents) {
-    const home = ids.get(a.slice(0, a.indexOf("/")));
+  for (const a of asked) {
+    const home = ids.get(ownerOf(a));
     const id = ids.get(a);
     if (home === undefined || id === undefined) continue;
-    const held = homes.get(home);
-    if (held !== undefined) held.push(id);
-    else if (homes.size < MAX_HOMES) homes.set(home, [id]);
+    homes.set(home, [...(homes.get(home) ?? []), id]);
   }
   const states = new Map<number, Listing.StartableState>();
   const body = {
@@ -108,9 +109,15 @@ async function startsOf(
     });
   }
   return named.map((n) => {
-    const id = ids.get(n.agent.toLowerCase());
-    // No such agent: what a reader who can't start one hears, so its existence isn't told.
-    const state = id === undefined ? "unseen" : (states.get(id) ?? "unchecked");
+    const agent = n.agent.toLowerCase();
+    const id = ids.get(agent);
+    // Past the owners asked about: the same whether there's such an agent or not. Else no such
+    // agent reads as one the reader can't start, so its existence isn't told.
+    const state: Listing.StartableState | "unchecked" = !asked.includes(agent)
+      ? "unchecked"
+      : id === undefined
+        ? "unseen"
+        : (states.get(id) ?? "unchecked");
     const problem = clauseOf(state, n.agent, lander, you);
     return {
       ...n,

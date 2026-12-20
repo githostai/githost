@@ -2766,6 +2766,67 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
     );
   });
 
+  it("reads the same past the owners it asks about whether there's such an agent or not", async () => {
+    const many: Register = (on) => {
+      on("issues.opened", { start: "ann/a" }, function one() {});
+      on("issues.opened", { start: "bea/b" }, function two() {});
+      on("issues.opened", { start: "cy/c" }, function three() {});
+      on("issues.opened", { start: "dot/real" }, function real() {});
+      on("issues.opened", { start: "dot/madeup" }, function madeup() {});
+    };
+    await inWorld(many, async (w) => {
+      await land(w, many);
+      const known = new Map<string, number>([
+        ["ann", 901],
+        ["bea", 902],
+        ["cy", 903],
+        ["dot", 904],
+        ["ann/a", AGENT_IDS + 11],
+        ["bea/b", AGENT_IDS + 12],
+        ["cy/c", AGENT_IDS + 13],
+        ["dot/real", AGENT_IDS + 14],
+      ]);
+      const looked: string[][] = [];
+      const base = answering(w, new Map(), []);
+      const access: Repo.ContextAccess = {
+        ...base,
+        context: {
+          ...base.context,
+          ports: {
+            ...base.context.ports,
+            directory: {
+              ...base.context.ports.directory,
+              ids: async (logins) => {
+                looked.push([...logins]);
+                return new Map(
+                  logins.flatMap((l) => {
+                    const id = known.get(l);
+                    return id === undefined ? [] : [[l, id] as const];
+                  }),
+                );
+              },
+            },
+          },
+        },
+      };
+      const got = await PushHooksStartable.startsOf(
+        access.context,
+        PushHooksSql.selectRegistration(w.access.context.sql),
+        LANDED.act,
+        { id: ADMIN, kind: "user" },
+      );
+      const real = got.find((s) => s.hook === "real");
+      const madeup = got.find((s) => s.hook === "madeup");
+      expect(real).toEqual({ ...madeup, hook: "real", agent: "dot/real" });
+      expect(madeup).toMatchObject({ checked: false, problem: null });
+      // Neither is even looked up.
+      expect(looked.flat()).not.toContain("dot/real");
+      expect(PushHooksStartable.linesOf(got).at(-1)).toContain(
+        "more than 3 owners",
+      );
+    });
+  });
+
   it("tells a reader who could start them how they stand now, and who put it in place", async () => {
     await inWorld(names, async (w) => {
       await land(w, names, landedBy(WRITER));

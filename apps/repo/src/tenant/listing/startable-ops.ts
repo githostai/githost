@@ -101,7 +101,9 @@ function startable(
     const chain = DirectorySql.selectChain(sql, id) ?? [];
     if (!over(reader, chain)) return "unseen";
     if (!over(lander, chain)) return "lander";
-    if (lander.kind === "agent") {
+    // A lander's grant is told only to the lander: an agent between them in the chain couldn't read
+    // it otherwise. auth refuses such a start anyway, when a hook asks.
+    if (lander.kind === "agent" && reader.id === lander.id) {
       landerStarts ??= grantStarts(sql, lander.id, now);
       if (!landerStarts) return "lander";
     }

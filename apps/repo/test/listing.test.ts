@@ -2744,7 +2744,7 @@ describe("POST /agents/startable", () => {
     expect(await ask({ lander: mona, reader: null, agents })).toEqual(none);
   });
 
-  it("says whoever put it in place couldn't start one by hand, or by its grant", async () => {
+  it("says whoever put it in place couldn't start one by hand, and its grant only to itself", async () => {
     await team();
     // READY is above BELOW, and nobody's grant narrows it; it isn't above STOPPED.
     expect(
@@ -2776,6 +2776,14 @@ describe("POST /agents/startable", () => {
       await ask({
         lander: { id: READY, kind: "agent" },
         reader: mona,
+        agents: [BELOW],
+      }),
+    ).toEqual({ states: ["could"] });
+    // Its grant is told only to itself: mona can't read it otherwise.
+    expect(
+      await ask({
+        lander: { id: READY, kind: "agent" },
+        reader: { id: READY, kind: "agent" },
         agents: [BELOW],
       }),
     ).toEqual({ states: ["lander"] });
