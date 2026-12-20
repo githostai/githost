@@ -278,6 +278,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "web's /login/device: the pending grant a typed code names (signin D1, 1), with where and when it was asked for, on the person's own web session's text; charged to the person (CredentialLimiter, 1). 404 \"No such code\" for anything else.",
+    // The grant is signin D1's; measured over auth's tests (rows-from-units).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "device",
@@ -287,6 +289,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "web's /login/device approves a code {code, repositories}: on a session the person signed in to themselves (never a token, nor a session a token opened: 403), gh's token is made here (DEVICE_PERMISSIONS, 90 days) and held sealed in the grant (signin D1: the read and the approval, 2) for the poll to take once; charged to the person (1). A grant gone meanwhile revokes the token and is 404.",
+    // The token gh's grant holds, made here as POST /tokens makes one; measured over auth's tests
+    // (rows-from-units).
+    rows: { read: 30, written: 32 },
   },
   {
     aspect: "device",
@@ -296,6 +301,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "web's /login/device denies a code {code}: the client's next poll is access_denied (signin D1, 2); charged to the person (1).",
+    // The grant is signin D1's; measured over auth's tests (rows-from-units).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "credential",
@@ -827,6 +834,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The account's runners: the person itself, or an org member (whichMembers).",
+    // The live computers by RunnerLive, a row each, and those removed within the month by RunnerRemoved,
+    // 2 each, at most Runner.MAX_RUNNERS (the runners ceiling, 1,000) of each: 301 R beside 100 live
+    // and 100 removed (runner-rows.test.ts), priced at the ceiling.
+    rows: { read: 3760, written: 0 },
   },
   {
     aspect: "runner",
@@ -835,6 +846,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "One runner.",
+    // One runner by its key: 2 R beside one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -843,6 +856,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary: "Size a runner (1 to 64 sessions).",
+    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 3 },
   },
   {
     aspect: "runner",
@@ -852,6 +867,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Remove a runner; its credential stops working at once. Its RunnerQueue's revoke is queued with it (runner/removed), tried until the queue has it.",
+    // The runner moved between its indexes and its queued revoke (runner/removed): 7 R, 4 W beside
+    // one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 7 },
   },
   {
     aspect: "runner",
@@ -861,6 +879,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Who may start agents on a computer: whoever registered it (createdBy) and its list. The runners' readers (whichMembers, 1).",
+    // Its list by its key, about 2 R an account, at most MAX_ALLOWED (100): 201 R beside 99 (runner-rows.test.ts).
+    rows: { read: 270, written: 0 },
   },
   {
     aspect: "runner",
@@ -870,6 +890,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). Recorded with who, through what and when.",
+    // The list is counted against MAX_ALLOWED (100) and the change recorded, about 3 R an account:
+    // 306 R, 5 W adding the 100th (runner-rows.test.ts).
+    rows: { read: 400, written: 9 },
   },
   {
     aspect: "runner",
@@ -879,6 +902,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Take an account off a computer's list: whoever registered it, or an org owner (whichMembers, 1, and again for an owner, 1). What it started there goes on.",
+    // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100): 204 R,
+    // 4 W beside 99 (runner-rows.test.ts).
+    rows: { read: 270, written: 7 },
   },
   {
     aspect: "runner",
@@ -910,6 +936,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The engine's claim for one agent's container, signed for this call, to runner claims for its RunnerQueue.",
+    // Measured over auth's tests (rows-from-units).
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "codespaces",
@@ -1225,6 +1253,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "A person in the agent's machine (program#394): whoever may steer it (mayRun, an administrator's check 1), a person only, and only the login's person where it runs on a Claude login; its running session's runner's queue carries it to the container (1). A shell is a WebSocket passed through as it comes.",
+    // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
+    rows: { read: 20, written: 19 },
   },
   {
     aspect: "session",
@@ -1234,6 +1264,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Wake an asleep agent's machine for a visit, not the agent (program#394): by GET /machine's rule (an administrator's check never: chain membership 1), its runner's queue gets an `open` job (1), which boots its container and serves githostd's door without starting a session. 202.",
+    // mayRun's check and the session it wakes, fixed; measured over auth's tests (rows-from-units).
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "session",
@@ -1243,6 +1275,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "A file put into the agent's machine, by the same rule: its body streamed through its runner's queue (1).",
+    // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
+    rows: { read: 20, written: 16 },
   },
   {
     aspect: "session",
@@ -1568,6 +1602,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked, which makes it ready for them (1 W). An organization's object answers unasked: no one person to ask.",
+    // A new machine past MAX_MACHINES (100) finds the oldest to let go by reading them all, about 3 R
+    // a machine: 302 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests otherwise.
+    rows: { read: 400, written: 5 },
   },
   {
     aspect: "machine",
@@ -1577,6 +1614,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The person's machines that their agents connected from through githost's plugin, those waiting for their answer first: the person themselves only (404 to anyone else).",
+    // The person's machines, about 2 R each, at most MAX_MACHINES (100): 201 R beside 100 (runner-rows.test.ts).
+    rows: { read: 270, written: 0 },
   },
   {
     aspect: "machine",
@@ -1586,6 +1625,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed). The person themselves only (404 to anyone else).",
+    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts).
+    rows: { read: 10, written: 3 },
   },
   {
     aspect: "machine",
