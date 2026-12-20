@@ -1855,14 +1855,14 @@ describe("restore", () => {
         ),
       );
     // As a githost before pulls/14 (head_kept_at) and pulls/15 (an index) wrote it: those
-    // migrations and the roots log's, which came after, unknown to it, and its pulls without the
-    // column.
+    // migrations and the roots log's and its indexes', which came after, unknown to it, and its
+    // pulls without the column.
     const later = [
       "pulls/14",
       "pulls/15",
-      ...MIGRATIONS.filter((x) => x.name === "roots-log").map(
-        (x) => x.aspect + "/" + String(x.version),
-      ),
+      ...MIGRATIONS.filter(
+        (x) => x.name === "roots-log" || x.name === "roots-by-index",
+      ).map((x) => x.aspect + "/" + String(x.version)),
     ];
     expect(m.migrations).toEqual(expect.arrayContaining(later));
     const pulls = pages.get("pulls")!;

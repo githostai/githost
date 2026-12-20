@@ -222,7 +222,7 @@ function subjectKey(
   const id =
     subject.number !== undefined
       ? String(subject.number)
-      : (subject.path ?? subject.id ?? subject.url);
+      : (subject.id ?? subject.url);
   return repoPart + "|" + subject.type + "|" + id;
 }
 
