@@ -127,7 +127,7 @@ const replyId = `reply-${t.id}`;
           </div>
         )}
         {mayChange(c) && change !== undefined && change.deleting === String(c.id) && (
-          <Confirm id={`discussion_r${c.id}-delete`} title="Delete this comment?" action={change.here} value="line-delete" confirm="Yes, delete the comment" cancel={`${change.here}#discussion_r${c.id}`}>
+          <Confirm id={`discussion_r${c.id}-delete`} title="Delete this comment?" action={change.here} value="line-delete" confirm="Delete this comment" cancel={`${change.here}#discussion_r${c.id}`}>
             It's gone for everyone, with its reactions{c.id === t.root.id && t.comments.length > 1 ? "; the replies stay" : ""}.
             <input slot="fields" type="hidden" name="comment" value={String(c.id)} />
           </Confirm>

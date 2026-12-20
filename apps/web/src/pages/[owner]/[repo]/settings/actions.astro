@@ -187,7 +187,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
                   )}
                 </div>
                 {confirming("variable", x.name) && (
-                  <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm="Yes, delete the variable" cancel={back}>
+                  <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm={`Delete ${x.name}`} cancel={back}>
                     Workflows that read it get an empty value from their next run.
                     <Fragment slot="fields"><input type="hidden" name="kind" value="variable" /><input type="hidden" name="name" value={x.name} /></Fragment>
                   </Confirm>

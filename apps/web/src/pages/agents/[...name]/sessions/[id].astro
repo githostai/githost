@@ -11,7 +11,7 @@
 // two: 19. Words to it are 3 calls, then a redirect.
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import { modelLabel } from "@githost/lib/agent-model";
-import Button from "../../../../components/Button.astro";
+import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
 import Time from "../../../../components/Time.astro";
@@ -227,14 +227,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     </section>
 
     {confirmDelete ? (
-      <section id="delete" class="ss-delete" aria-labelledby="delete-h">
-        <h2 id="delete-h" class="ss-h">Delete this transcript for good?</h2>
-        <p>The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.</p>
-        <form method="post" action={here} class="ss-delete-row">
-          <Button type="submit" size="sm" variant="danger" name="action" value="delete-transcript">Delete for good</Button>
-          <Button size="sm" href={here}>Keep it</Button>
-        </form>
-      </section>
+      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete this transcript" cancel={here}>
+        The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.
+      </Confirm>
     ) : canDelete && (
       <p class="ss-delete-link"><a href={`${here}?confirm=delete#delete`}>Delete this transcript…</a></p>
     )}
@@ -276,9 +271,6 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-inline); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .ss-delete { border: 1px solid var(--border-danger); border-radius: var(--radius-container); padding: var(--pad-row); max-inline-size: var(--measure); }
-  .ss-delete p { margin: 0 0 var(--space-parts); font-size: var(--text-sm); }
-  .ss-delete-row { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }
 </style>

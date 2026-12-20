@@ -1,6 +1,7 @@
 ---
 // A computer joining an organization with a code, for its owners (components/runners/JoinComputer.astro).
 // Calls: the org (3), auth's join (1), and the press's (1).
+import PageHeader from "../../../../../../components/PageHeader.astro";
 import JoinComputer from "../../../../../../components/runners/JoinComputer.astro";
 import SettingsLayout from "../../../../../../layouts/SettingsLayout.astro";
 import { runnersPath } from "../../../../../../lib/format";
@@ -19,12 +20,12 @@ if ("response" in page) return page.response;
 Astro.response.status = page.status;
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Add a computer · Runners" current="runners">
+  <nav aria-label="Runners" class="small jo-back"><a href={list}>← Runners</a></nav>
+  <PageHeader title={`Add a computer to ${o.login}`} />
   <div class="stack-lg">
-    <nav aria-label="Runners" class="small"><a href={list}>← Runners</a></nav>
-    <h1 class="jo-h">Add a computer to {o.login}</h1>
     <JoinComputer view={page.view} said={page.said} here={here} list={list} whose={o.login} agents={`/orgs/${encodeURIComponent(o.login)}/agents`} />
   </div>
 </SettingsLayout>
 <style>
-  .jo-h { margin: 0; font-size: var(--text-lg); }
+  .jo-back { margin-bottom: var(--space-inline); }
 </style>

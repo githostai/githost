@@ -4,6 +4,7 @@
 // (Settings › Agents, AgentsPanel). What they're doing is the org's Agents tab (../agents.astro). On
 // the org's Account's agents (auth, through lib/account/agents.ts), after readOrg (who you are in
 // it); auth decides who may manage them.
+import PageHeader from "../../../../components/PageHeader.astro";
 import AgentsPanel from "../../../../components/AgentsPanel.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -37,14 +38,11 @@ const showForm = q.get("new") === "1" || formError !== null;
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Agents" current="agents">
+  <PageHeader title="Agents">
+    <Fragment slot="description">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here, and the repositories and teams you add it to. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</Fragment>
+    {!showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
+  </PageHeader>
   <div class="stack-lg">
-    <div class="org-agents-head">
-      <div>
-        <h1 class="org-agents-h">Agents</h1>
-        <p class="muted">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here, and the repositories and teams you add it to. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</p>
-      </div>
-      {!showForm && <Button variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
-    </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <AgentsPanel
       agents={agents.items}
@@ -65,8 +63,3 @@ const note = flash(Astro.url);
     />
   </div>
 </SettingsLayout>
-<style>
-  .org-agents-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
-  .org-agents-head p { margin: var(--space-pair) 0 0; max-width: 60ch; }
-  .org-agents-h { margin: 0; font-size: var(--text-xl); font-weight: var(--fw-semibold); }
-</style>

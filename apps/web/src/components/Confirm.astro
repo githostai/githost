@@ -3,10 +3,11 @@
  * The dialog-less confirmation: a destructive action is a link to the same page with
  * `?confirm=<action>`, which renders this box in place, focused, with the consequence in words,
  * a form that does it and a Cancel link back. No modal, no JavaScript, and the URL says what is
- * being confirmed.
+ * being confirmed. Every page that asks before it acts asks with this: the title names the act and
+ * the thing, the body says what ends and what carries on, and the button repeats the act.
  *
  * @example
- * <Confirm title="Revoke builder-7's access?" action={here} name="action" value="revoke" confirm="Yes, revoke access" cancel={here}>
+ * <Confirm title="Revoke builder-7's access?" action={here} name="action" value="revoke" confirm="Revoke builder-7's access" cancel={here}>
  *   Its token stops working at once, for git and the API. Its history stays.
  * </Confirm>
  *
@@ -21,7 +22,7 @@ interface Props {
   /** The submit button's name and value (`action=revoke`). */
   name?: string;
   value?: string;
-  /** The confirming button's words: say what happens ("Yes, revoke access"). */
+  /** The confirming button's words: the title's act again, and what it's done to ("Delete geo/orbit"), never a bare "Yes". */
   confirm: string;
   cancel: string;
   /** Not destructive: neutral colors and a primary button. */

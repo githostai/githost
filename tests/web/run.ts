@@ -1418,7 +1418,7 @@ jobs:
       "/-/ui",
       [
         "Component library",
-        "Yes, revoke access",
+        "Revoke builder-7's access",
         "migration-planner-for-legacy-billing-v2",
         "agents/…/billing-regions",
         "not planned",
@@ -9303,7 +9303,7 @@ jobs:
       )?.[1];
       expect(id !== undefined, "no Revoke for the token");
       const c = await b.get(`/settings/tokens?confirm=revoke&id=${id}`);
-      expect(c.html.includes("Yes, revoke it"), "no confirmation");
+      expect(c.html.includes("Revoke “e2e-reader”"), "no confirmation");
       const gone = await b.post("/settings/tokens", { action: "revoke", id });
       expect(
         gone.status === 303 && gone.location!.includes("done="),
@@ -10050,7 +10050,7 @@ jobs:
         );
       }
       const c = await b.get(`${page}?confirm=remove&login=ada%2Fada-bot`);
-      expect(c.html.includes("Yes, remove access"), "no confirmation");
+      expect(c.html.includes("Remove ada/ada-bot</button>"), "no confirmation");
       const rm = await b.post(page, { action: "remove", login: "ada/ada-bot" });
       expect(
         rm.status === 303 && rm.location!.includes("done="),
@@ -10709,7 +10709,7 @@ jobs:
       const asking = await b.get(
         `${peoplePage}?confirm=remove-member&login=hale`,
       );
-      expect(asking.html.includes("Yes, remove them"), "no confirmation");
+      expect(asking.html.includes("Remove hale</button>"), "no confirmation");
       v = await audit(peoplePage, asking.html);
       expect(v.length === 0, v.join("\n    "));
       ok(
@@ -10760,7 +10760,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Yes, remove them"),
+        ).html.includes("Remove ada</button>"),
         "no team-member confirmation",
       );
       ok(
@@ -10772,7 +10772,7 @@ jobs:
       );
       expect(
         (await b.get(`${tp}?confirm=delete-team`)).html.includes(
-          "Yes, delete the team",
+          "Delete the reviewers team</button>",
         ),
         "no team deletion confirmation",
       );
@@ -11038,7 +11038,7 @@ jobs:
       expect(
         (
           await b.get(`${manage}?confirm=revoke&login=guild%2Fguild-triage`)
-        ).html.includes("Yes, revoke it"),
+        ).html.includes("Revoke guild/guild-triage</button>"),
         "no revoke confirmation",
       );
       const rv = await b.post(manage, {

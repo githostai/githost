@@ -207,7 +207,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <Specimen title="Button" note="variant default, primary (the view's one), merge (the one green), danger, outline-danger, invisible, link; size sm, md, lg, and xl for a public page's one way in; icon; disabled; href" wide>
         {(["default", "primary", "danger", "outline-danger", "invisible", "link"] as const).map((v) => (
           <div class="row">
-            {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Yes, revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
+            {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
             <Button variant={v} icon="git-merge">With icon</Button>
             <Button variant={v} disabled>Disabled</Button>
             <code class="muted">variant="{v}"</code>
@@ -432,9 +432,9 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <p class="blankslate inline">inline: none right now.</p>
       </Specimen>
       <Specimen title="Confirm" note="the dialog-less confirmation at ?confirm=: danger, neutral, with fields" scope="c">
-        <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Yes, revoke access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
-        <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Yes, rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
-        <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete this repository" cancel="#feedback" focus={false}>
+        <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Revoke builder-7's access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
+        <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
+        <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete acme/atlas" cancel="#feedback" focus={false}>
           Nothing is deleted unless the name matches.
           <div class="field" slot="fields"><label for="ui-verify">To confirm, type <strong class="mono">acme/atlas</strong></label><input id="ui-verify" name="verify" type="text" class="mono" autocomplete="off" spellcheck="false" /></div>
         </Confirm>

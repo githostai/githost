@@ -74,6 +74,9 @@ A label or a ref names a value. It's never something to press.
 A view has one `primary` button, for what the view is for. Merge is the only green one. Anything destructive is
 `outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
 
+Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it".
+
 ### Menus and floating panels
 
 A floating panel is a `Popover`, which is the browser's own `popover="auto"`, and `Menu` is one that holds a list. The

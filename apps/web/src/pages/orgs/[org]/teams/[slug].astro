@@ -132,7 +132,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             )}
           </div>
           {removing === m && (
-            <Confirm id="remove-team-member" title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm="Yes, remove them" cancel={back({})}>
+            <Confirm id="remove-team-member" title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={`Remove ${m.login}`} cancel={back({})}>
               They lose what the team gave them at once.
               <input slot="fields" type="hidden" name="login" value={m.login} />
             </Confirm>
@@ -217,7 +217,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             {!deleting && <div class="set-row-side"><Button size="sm" variant="outline-danger" href={`${back({ confirm: "delete-team" })}#delete-team`}>Delete team…</Button></div>}
           </div>
           {deleting && (
-            <Confirm id="delete-team" title={`Delete the ${team.name} team?`} action={here} value="delete-team" confirm="Yes, delete the team" cancel={back({})}>
+            <Confirm id="delete-team" title={`Delete the ${team.name} team?`} action={here} value="delete-team" confirm={`Delete the ${team.name} team`} cancel={back({})}>
               Its members lose what the team gave them, on every repository, at once. Their other access stays.
             </Confirm>
           )}

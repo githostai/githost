@@ -90,7 +90,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm="Yes, remove" cancel={`${here}#allowed`}>
+                  <Confirm id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
                     {who} can’t start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
                   </Confirm>
@@ -184,7 +184,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove runner…</Button></div>}
           </div>
           {confirm === "remove" && (
-            <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm="Yes, remove it" cancel={`${here}#danger`}>
+            <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
               {affected !== null && (
                 <>

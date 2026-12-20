@@ -89,7 +89,7 @@ const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by ${
         )}
 
         {writer && saved && confirm === "delete" && (
-          <Confirm id="delete" title={`Delete ${chart.name}?`} action={here} value="delete" confirm="Delete this chart" cancel={chartHref(chart.number)}>
+          <Confirm id="delete" title={`Delete ${chart.name}?`} action={here} value="delete" confirm={`Delete ${chart.name}`} cancel={chartHref(chart.number)}>
             The chart goes for everyone. The items it counts stay as they are.
             <input slot="fields" type="hidden" name="chart" value={String(chart.number)} />
           </Confirm>
