@@ -634,6 +634,31 @@ void describe("search issues and repositories", () => {
     );
   });
 
+  void it("answers a page whose next one can't be kept, saying there's more, and a kept page that can't be read as 503", async () => {
+    const { deps: plain } = world(mona);
+    const down = () => Promise.reject(new Error("KV is down"));
+    const numbers = (b: Readonly<Record<string, unknown>>) =>
+      (b["items"] as { number: number }[]).map((i) => i.number);
+    for (const searchPages of [{ get: down, put: down }, undefined]) {
+      const deps = { ...plain, searchPages };
+      const first = await searchIssues(deps, meta("header", { perPage: "1" }));
+      assert.deepEqual(numbers(first), [REVIEWS[0]?.number]);
+      assert.equal(first[NEXT], null);
+      assert.equal(first["incomplete_results"], true);
+      // A page with everything on it needs no store, and is whole.
+      const all = await searchIssues(deps, meta("header"));
+      assert.equal(numbers(all).length, REVIEWS.length);
+      assert.equal(all["incomplete_results"], false);
+    }
+    await assert.rejects(
+      searchIssues(
+        { ...plain, searchPages: { get: down, put: down } },
+        meta("header", { page: "123456789012345" }),
+      ),
+      refused(503, "ask for it again"),
+    );
+  });
+
   void it("searches up to two repositories, each read once to the page's end and merged newest first", async () => {
     const { deps, counts } = world(mona);
     const asked = READS_ASKED.length;
