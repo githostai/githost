@@ -36,10 +36,16 @@ const signinMigrations = await readD1Migrations("migrations/d1-signin");
 
 await testsTurn();
 
+const METERED = process.env["GITHOST_ROW_METER"] === "1";
+
 export default defineConfig({
   test: {
     include: ["test/workerd/**/*.test.ts"],
-    setupFiles: ["../../packages/lib/test/workerd/queue-forget.ts"],
+    setupFiles: [
+      "../../packages/lib/test/workerd/queue-forget.ts",
+      // GITHOST_ROW_METER=1: each use's rows, printed for tests/system/rows-from-units.ts.
+      ...(METERED ? ["../../packages/lib/test/workerd/rows-collect.ts"] : []),
+    ],
     // As api's, repo's, git's and mcp's: under land.ts's pnpm -r load a Durable Object test that
     // takes 300 ms idle took 7 s, and vitest's 5 s default failed whichever ran slowest.
     testTimeout: 60_000,
@@ -93,6 +99,7 @@ export default defineConfig({
           },
         },
         bindings: {
+          ...(METERED ? { GITHOST_ROW_METER: "1" } : {}),
           PRINCIPAL_KEYS: keys.principal,
           SERVICE_KEYS: rings.auth,
           AUTH_SEAL_KEYS: keys.shared["AUTH_SEAL_KEYS"] ?? "",

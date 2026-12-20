@@ -86,14 +86,16 @@ if (Astro.request.method === "POST" && canDelete) {
     }
   }
   if (form.get("action") === "about" && canEdit) {
-    const gone = unsent(form, { description: "description", topics: "topics", default_branch: "default branch" });
+    const gone = unsent(form, { description: "description", default_branch: "default branch" });
     if (gone !== null) return Astro.redirect(`${here}?${new URLSearchParams({ failed: gone })}`, 303);
     const description = String(form.get("description") ?? "").trim();
     const branch = String(form.get("default_branch") ?? "").trim().replace(/^refs\/heads\//, "");
-    const topics = topicsOf(String(form.get("topics") ?? ""));
+    // A form that doesn't send topics leaves them as they are, rather than clearing them.
+    const sentTopics = form.get("topics");
+    const topics = typeof sentTopics === "string" ? topicsOf(sentTopics) : [];
     // Only what was changed is sent: a tab opened before someone else's save would put back the rest.
     const kept = (field: string, now: string) => form.get(`${field}_was`) === now;
-    const edit = { ...(kept("description", description) ? {} : { description: description === "" ? null : description }), ...(kept("topics", topics.join(" ")) ? {} : { topics }), ...(branch === "" || kept("default_branch", branch) ? {} : { defaultBranch: branch }) };
+    const edit = { ...(kept("description", description) ? {} : { description: description === "" ? null : description }), ...(typeof sentTopics !== "string" || kept("topics", topics.join(" ")) ? {} : { topics }), ...(branch === "" || kept("default_branch", branch) ? {} : { defaultBranch: branch }) };
     const notTopic = topics.find((t) => !isTopic(t));
     if (notTopic !== undefined || topics.length > MAX_TOPICS)
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: notTopic !== undefined ? `“${notTopic}” can't be a topic: a topic is lowercase letters, numbers and hyphens, starting with a letter or number, 50 at most. Nothing was changed.` : `A repository has ${MAX_TOPICS} topics at most, and that's ${topics.length}. Nothing was changed.` })}#about-h`, 303);

@@ -238,6 +238,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/export/keys",
     accepts: [EXPORT],
     subrequests: 0,
+    // Every key (at most MAX_KEYS) and its workflows' giving: 202 read with 100 keys. (keys-domain.test.ts, githost#220)
+    rows: { read: 250, written: 0 },
     summary:
       "A repository's export (program#364): every key by number, its box still sealed, with its giving to workflows: Keys.ExportedKeys, accounts by id.",
   },
@@ -247,6 +249,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/export/users",
     accepts: [EXPORT],
     subrequests: 0,
+    // A page of EXPORT_PAGE: 501 read with a full one. (keys-domain.test.ts, githost#220)
+    rows: { read: 600, written: 0 },
     summary:
       "A page of the givings to agents, of Keys.EXPORT_PAGE (?after= the last page's next): Keys.ExportedPage of Keys.ExportedUser, accounts by id.",
   },
@@ -256,6 +260,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/export/used",
     accepts: [EXPORT],
     subrequests: 0,
+    // A page of EXPORT_PAGE: 501 read with a full one. (keys-domain.test.ts, githost#220)
+    rows: { read: 600, written: 0 },
     summary:
       "A page of the record of use, of Keys.EXPORT_PAGE (?after= the last page's next): Keys.ExportedPage of Keys.ExportedUse.",
   },
@@ -265,6 +271,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/restore/keys",
     accepts: [RESTORE],
     subrequests: 0,
+    // At most MAX_KEYS keys, each with its audit entry: 1,512 read and 1,317 written with 100. (keys-domain.test.ts, githost#220)
+    rows: { read: 1_800, written: 1_600 },
     summary:
       "Keys.RestoreKeysBody: an export's keys, each sealed_as `r<source>.<number>`, audited as restored by the administrator. Keys.RestoredAnswer; 409 keys-here when this repository has keys saved of its own.",
   },
@@ -274,6 +282,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/restore/users",
     accepts: [RESTORE],
     subrequests: 0,
+    // A page of EXPORT_PAGE givings, each with its audit entry, each key's count read once: 4,108 read and 5,002 written with a full page, 100 to each of its keys. (keys-domain.test.ts, githost#220)
+    rows: { read: 4_900, written: 6_000 },
     summary:
       "Keys.RestoreUsersBody: givings of keys restored here; any other's skipped. Keys.RestoredAnswer.",
   },
@@ -283,6 +293,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/restore/used",
     accepts: [RESTORE],
     subrequests: 0,
+    // A page of EXPORT_PAGE rows of use, each with its three indexes: 1,101 read and 2,500 written with a full one. (keys-domain.test.ts, githost#220)
+    rows: { read: 1_320, written: 3_000 },
     summary:
       "Keys.RestoreUsedBody: the record of use of keys restored here; any other's skipped. Keys.RestoredAnswer.",
   },
