@@ -28,9 +28,6 @@ import { PLACEHOLDER_MS } from "../src/secret-scanning/secret-scanning.ts";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type {
-  CodeAction,
-  CodeActions,
-  CodeGranted,
   ImportRequest,
   ImportResult,
   PathsOutside,
@@ -280,24 +277,7 @@ async function repository(
         owns: async () => false,
         issueTypes: async () => [],
       },
-      // A push arms the record pass (record/compute), which runs in the same drain: it's told
-      // there's nothing to read, so the drain goes on to the push's own messages.
-      engine: {
-        ...noEngine,
-        code<T>(
-          granted: CodeGranted,
-          action: CodeAction,
-          params: Engine.Params,
-        ): Promise<Engine.Answer<T>> {
-          if (action !== "record")
-            return noEngine.code(granted, action, params);
-          const none: CodeActions["record"]["answer"] = {
-            built_from: null,
-            ref: null,
-          };
-          return Promise.resolve({ ok: true, value: none as T });
-        },
-      },
+      engine: noEngine,
       inbox: {
         deliver: async (_a, b) => ({
           acked: b.events.at(-1)?.seq ?? 0,

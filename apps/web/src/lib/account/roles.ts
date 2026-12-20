@@ -7,7 +7,7 @@
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
-import * as RecordClient from "@githost/repo/record-client";
+import * as StartsClient from "@githost/repo/starts-client";
 import { rolesUnread, type RolesHere } from "../roles";
 import type { Services } from "../services/request";
 
@@ -50,7 +50,7 @@ async function listed(
   try {
     const r = await s.withSeal(async (on) => {
       s.budget.spend("repo roles");
-      return RecordClient.listRoles(
+      return StartsClient.listRoles(
         { RepoDomain: (await s.env()).RepoDomain, token: on ?? undefined },
         repo.id,
       );

@@ -18,6 +18,8 @@
 // to a loopback address here, with a certificate made here that the image's trust-intercept.sh trusts.
 //
 // On Linux the container shares the machine's network (one at a time, since each door is port 7703).
+// On a Mac (Docker Desktop) it can't, so GITHOST_URL is rewritten to host.docker.internal, and a forwarder in the
+// container carries the instance's loopback port, where githost says it serves MCP, to this host.
 //
 // To kill one mid-turn, as a machine dies: `docker kill githost-ac-<ContainerDomain's name>`.
 //
@@ -310,7 +312,45 @@ async function start(name: string, body: unknown): Promise<void> {
   } finally {
     rmSync(file, { force: true });
   }
+  if (!HOST_NETWORK) await carryLoopback(name, env?.GITHOST_URL);
   log(`started ${dockerName(name)} (${image})`);
+}
+
+/**
+ * Docker Desktop: githost tells githostd where it serves MCP as the instance's loopback origin
+ * (`mcp_url` from MCP_ORIGIN, http://127.0.0.1:<port>), which githostd writes into the session as it is.
+ * In the container that's its own loopback, where nothing listens, so the session's githost server was
+ * refused at every connect (githost#470). A forwarder in the container carries that port to this host,
+ * as GITHOST_URL is rewritten to it. It runs as the container's root beside its entrypoint, and is up
+ * well before githostd takes its first job and starts Claude Code. Linux shares the machine's network,
+ * so there's nothing to carry.
+ */
+async function carryLoopback(
+  name: string,
+  url: string | undefined,
+): Promise<void> {
+  const m = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)(?:\/|$)/.exec(
+    url ?? "",
+  );
+  if (m === null) return;
+  const port = m[1] ?? "";
+  const forward =
+    `const net=require("node:net");` +
+    `net.createServer((c)=>{const u=net.connect(${port},${JSON.stringify(HOST_IN_CONTAINER)});` +
+    `c.pipe(u);u.pipe(c);c.on("error",()=>u.destroy());u.on("error",()=>c.destroy());})` +
+    `.listen(${port},"127.0.0.1");`;
+  await docker(
+    "exec",
+    "-d",
+    "-u",
+    "0",
+    dockerName(name),
+    "node",
+    "-e",
+    forward,
+  ).catch((e: unknown) => {
+    log(`carrying loopback port ${port} in ${dockerName(name)}: ${String(e)}`);
+  });
 }
 
 /** Answers when the container exits, with its code, and removes it and its volumes. */

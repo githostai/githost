@@ -91,6 +91,8 @@ const TENANT_TABLES: OwnerTables = {
     ...AUDIT.leftOut,
     actor_queue:
       "the actor queue: work in flight; a restore must not run the source's messages",
+    mark_clock:
+      "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
     tenant:
       "which account this object is: the target's is made with the account",
 

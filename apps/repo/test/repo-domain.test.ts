@@ -452,7 +452,6 @@ describe("Repo shell", () => {
     const owner = await view(await as(OWNER));
     expect(owner).toMatchObject({
       inside: true,
-      record: false,
     });
     expect(owner.usage?.warnings).toEqual([{ limit: "storage", level: 80 }]);
     // A reader by grant is inside; someone reading only because it's public isn't; neither sees usage.
