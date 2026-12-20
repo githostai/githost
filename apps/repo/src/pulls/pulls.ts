@@ -9,7 +9,7 @@ import type * as Issues from "../issues/issues.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as MergeQueue from "../merge-queue/merge-queue.ts";
 import type * as Repo from "../repo/repo.ts";
-import { MAX_REVIEW_COMMENTS } from "./pulls-routes.ts";
+import { MAX_REVIEW_COMMENTS, MAX_TRACKING } from "./pulls-routes.ts";
 
 type PullMergeMethod = "merge" | "squash" | "rebase";
 
@@ -17,8 +17,6 @@ type PullMergeMethod = "merge" | "squash" | "rebase";
 const MAX_REVIEWERS = 15;
 /** The most reviewers and teams one pull request has requested at a time, so every read of them is bounded. */
 const MAX_REQUESTED = 100;
-/** Open pulls one branch may head (one per base): a push to it moves each, all in that push. */
-const MAX_TRACKING = 100;
 
 /**
  * The most refs/for refs one push carries: each opens or updates a pull request in the push's one

@@ -14,6 +14,7 @@ import type { Principal } from "@githost/lib/claims";
 import * as KeyPlace from "@githost/lib/key-place";
 import { KNOWN_KEYS } from "@githost/lib/known-keys";
 import type { Route, RowCeiling } from "@githost/lib/route-table";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import { STANDARD_NAMES } from "@githost/lib/secret-names";
 import { openBox } from "@githost/lib/sealed-box";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
@@ -21,6 +22,7 @@ import { sealValue } from "../src/ci/secret-seal.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as Keys from "../src/keys/keys.ts";
 import type { KeysDomain } from "../src/keys/keys-domain.ts";
+import * as KeysSql from "../src/keys/keys-sql.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "../src/keys/keys-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -3927,6 +3929,18 @@ describe("rows at two sizes", () => {
     await settleRepo(repoId);
     await sendKeys(repoId);
 
+    // Each key's count of agents, kept by triggers (migrations/keys 0015), is what its givings say.
+    const miscounted = await runInDurableObject(
+      keysOf(repoId),
+      (_held: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT number FROM keys_saved k WHERE users <> " +
+              "(SELECT COUNT(*) FROM keys_users u WHERE u.number = k.number)",
+          )
+          .toArray().length,
+    );
+    expect(miscounted).toBe(0);
     return { repoId, agents, first, key, asks };
   }
 
@@ -4285,5 +4299,79 @@ describe("what a backup's export and restore of keys read and write, small and a
     console.log("keys backup rows: " + JSON.stringify({ few, most }));
     for (const [route, used] of Object.entries(few)) within(route, used);
     for (const [route, used] of Object.entries(most)) within(route, used);
+  });
+});
+
+describe("keys/15, on an object built before it", () => {
+  it("counts every key's givings: none, several, and one agent given a key twice", async () => {
+    const counts = await runInDurableObject(
+      env.KeysDomain.getByName("keys-15-migration") as never,
+      (_held: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const before = [
+          ...AuditSql.migrations,
+          ...KeysSql.migrations.filter((m) => m.version < 15),
+        ];
+        applyAspectMigrations(state.storage, before);
+        for (const [number, name] of [
+          [1, "NONE"],
+          [2, "TWO"],
+          [3, "TWICE"],
+        ] as const)
+          sql.exec(
+            "INSERT INTO keys_saved (number, name, about, box, place, version, saved_by, saved_at, " +
+              "changed_by, changed_at) VALUES (?, ?, '', 'box', '{}', 1, 1, 1, 1, 1)",
+            number,
+            name,
+          );
+        // Key 2 to two agents; key 3 to one agent by a person and again by another agent.
+        for (const [number, agent, from] of [
+          [2, 10, 0],
+          [2, 11, 0],
+          [3, 12, 0],
+          [3, 12, 13],
+        ] as const)
+          sql.exec(
+            "INSERT INTO keys_users (number, agent_id, from_id, owner_id, given_by, given_at, until, " +
+              "may_pass_on) VALUES (?, ?, ?, 1, 1, 1, NULL, 0)",
+            number,
+            agent,
+            from,
+          );
+        applyAspectMigrations(state.storage, [
+          ...AuditSql.migrations,
+          ...KeysSql.migrations,
+        ]);
+        const filled = sql
+          .exec<{ readonly number: number; readonly users: number }>(
+            "SELECT number, users FROM keys_saved ORDER BY number",
+          )
+          .toArray()
+          .map((r) => [r.number, r.users]);
+        // And kept from then on: a giving that goes, and one that comes.
+        sql.exec("DELETE FROM keys_users WHERE number = 2 AND agent_id = 10");
+        sql.exec(
+          "INSERT INTO keys_users (number, agent_id, from_id, owner_id, given_by, given_at, until, " +
+            "may_pass_on) VALUES (1, 14, 0, 1, 1, 2, NULL, 0)",
+        );
+        const kept = sql
+          .exec<{ readonly number: number; readonly users: number }>(
+            "SELECT number, users FROM keys_saved ORDER BY number",
+          )
+          .toArray()
+          .map((r) => [r.number, r.users]);
+        return { filled, kept };
+      },
+    );
+    expect(counts.filled).toEqual([
+      [1, 0],
+      [2, 2],
+      [3, 2],
+    ]);
+    expect(counts.kept).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 2],
+    ]);
   });
 });
