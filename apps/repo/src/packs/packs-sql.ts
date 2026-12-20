@@ -661,7 +661,11 @@ function takeReceive(sql: SqlStorage, id: string): ReceiveVal | undefined {
       };
 }
 
-/** Up to `limit` receives past their expiry at `now`, the earliest first (receives_exp). */
+/**
+ * Up to `limit` receives past their expiry at `now`, the earliest first: by the key, which begins with
+ * it (receiveId). An id from before that is a plain UUID, which sorts first whenever it expires, so
+ * `exp` is asked too.
+ */
 function selectExpiredReceives(
   sql: SqlStorage,
   now: number,
