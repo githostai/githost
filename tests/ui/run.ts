@@ -11,10 +11,12 @@
 //                                             shoot into DIR, or compare with it: scripts/ui-same.ts's
 //                                             proof that a refactor changes no pixel (nothing is committed)
 //   node tests/ui/run.ts --dry-run            the plan and its capture count, with no browser, serve or seed
-//   node tests/ui/run.ts --serve --rule baseline|overflow|all|margins [--paths /a,/b]
+//   node tests/ui/run.ts --serve --rule baseline|overflow|all|margins|touch [--paths /a,/b]
 //                                             the DOM checks alone (pnpm ui:rule): no captures, no self-test;
 //                                             --debug lists every component measured, passing or not;
-//                                             margins lists outer margins that add to a parent's gap
+//                                             margins lists outer margins that add to a parent's gap;
+//                                             touch lists, on a phone emulated as a touch screen, the
+//                                             controls only a hover shows
 //   [--only ui,home] [--plant shift|baseline|overflow|overlap] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
@@ -62,6 +64,7 @@ import {
   baselineRule,
   insetRule,
   marginsRule,
+  touchRule,
   overflowRule,
   squareRule,
   centerRule,
@@ -136,7 +139,10 @@ const PLANT = opt("--plant");
 // --rule: the DOM checks alone, on the gate's pages (--only) and/or any paths (--paths), taking no
 // captures, so any branch can check its CSS cheaply.
 const RULE = opt("--rule");
-if (given(RULE) && !["baseline", "overflow", "all", "margins"].includes(RULE)) {
+if (
+  given(RULE) &&
+  !["baseline", "overflow", "all", "margins", "touch"].includes(RULE)
+) {
   console.error("--rule: one of baseline, overflow, all, margins");
   process.exit(2);
 }
@@ -382,7 +388,12 @@ try {
 
   // The text-over-text check proves itself in each engine, before the pages: it catches each kind of
   // fault it's for and lets fair layouts be (tests/ui/overlap-proof.ts).
-  if (given(RULE) && RULE !== "overflow" && RULE !== "margins") {
+  if (
+    given(RULE) &&
+    RULE !== "overflow" &&
+    RULE !== "margins" &&
+    RULE !== "touch"
+  ) {
     for (const { engine, browser: eb } of ENGINES) {
       const page = await eb.newPage();
       const wrong = await overlapProof(page);
@@ -548,11 +559,17 @@ try {
         WIDTHS.map(async (width) => {
           // How a failure names its view: "light 390", and "light 390 webkit" in WebKit.
           const view = `${theme} ${width}${engine === "chromium" ? "" : ` ${engine}`}`;
+          // A phone is a touch screen: probing for what only a hover shows, it's emulated as one.
+          const touch =
+            RULE === "touch" && width < 600
+              ? { hasTouch: true, isMobile: engine === "chromium" }
+              : {};
           const ctx = await eb.newContext({
             viewport: { width, height: width < 600 ? 844 : 900 },
             deviceScaleFactor: 1,
             colorScheme: theme,
             reducedMotion: "reduce",
+            ...touch,
           });
           ctx.setDefaultTimeout(120_000); // a loaded machine (the gate runs beside its other suites)
           await ctx.addCookies([
@@ -605,6 +622,15 @@ try {
                 });
                 if (given(PLANT))
                   await page.addStyleTag({ content: PLANTS[PLANT] ?? "" });
+                if (RULE === "touch") {
+                  // A probe, not a check: listed, never failed. Only a phone's context is a touch screen.
+                  if (width < 600)
+                    for (const v of await page.evaluate(touchRule))
+                      console.log(
+                        `  unseen ${p.id} ${view}: ${v.selector} "${v.text}"`,
+                      );
+                  return;
+                }
                 if (RULE === "margins") {
                   // A probe, not a check: listed, never failed.
                   for (const v of await page.evaluate(marginsRule))

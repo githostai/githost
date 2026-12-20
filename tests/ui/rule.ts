@@ -548,6 +548,41 @@ export function baselineRule({
   return out;
 }
 
+/** A control a touch screen never shows (touchRule). */
+export interface Unseen {
+  selector: string;
+  text: string;
+}
+// Hidden until hovered (a probe, `--rule touch`, run as a phone): a control that takes up its place
+// but is drawn at opacity 0 or visibility hidden. A finger can't hover, so on a touch screen it's
+// never seen: show it under (hover: none) and keep the reveal inside (hover: hover) (docs/
+// contributing/ui.md). Checkboxes and radios drawn by a sibling, and file inputs under their label,
+// are hidden on purpose and left out.
+export function touchRule(): Unseen[] {
+  const out: Unseen[] = [];
+  const controls = document.querySelectorAll(
+    'main :is(a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"]))',
+  );
+  for (const e of controls) {
+    if (e.matches('input:is([type="checkbox"], [type="radio"], [type="file"])'))
+      continue;
+    if (!e.checkVisibility()) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    if (e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      continue;
+    const tag = e.tagName.toLowerCase();
+    const cls = [...e.classList].slice(0, 2).join(".");
+    out.push({
+      selector: `${e.parentElement?.className.toString().split(" ")[0] ?? ""} > ${tag}${cls === "" ? "" : `.${cls}`}`,
+      text: (e.textContent ?? e.getAttribute("aria-label") ?? "")
+        .trim()
+        .slice(0, 24),
+    });
+  }
+  return out;
+}
+
 // Doubled spacing (a probe, `--rule margins`, not a gate check): a child with its own outer margin
 // inside a flex or grid parent that spaces its children with a gap. Margins don't collapse with a
 // gap, so the two add (components own no outer margin: design-director, 2026-12-12). Returns
