@@ -267,6 +267,7 @@ describe("an account's codespace secrets over REST", () => {
       MINE,
       "/api/v3/orgs/octo-org/codespaces/secrets/MY_TOKEN",
       "/api/v3/orgs/octo-org/actions/secrets/MY_TOKEN",
+      "/api/v3/orgs/octo-org/actions/variables/MY_TOKEN",
     ]) {
       const w = fakeWorld({
         account,

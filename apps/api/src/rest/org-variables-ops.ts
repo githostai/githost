@@ -3,7 +3,7 @@
 // claim the organization's keys object takes (codespaces-secrets-ops.ts).
 //
 // Subrequests, past the caller's (CALLER_CALLS): the org's id (1), auth's decision (1), the keys object
-// (1), and to answer or check repositories by id, the directory (1).
+// (1), to answer or check repositories by id, the directory (1), and to name them, which the caller reads (1).
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import { reads } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
@@ -11,7 +11,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Codespaces from "@githost/repo/codespaces";
 import type * as OrgVariables from "@githost/repo/org-variables";
 import * as OrgVariablesClient from "@githost/repo/org-variables-client";
-import { checkSelections } from "@githost/rest/secrets";
+import { checkSelections, type ReadableIds } from "@githost/rest/secrets";
 import {
   VISIBILITIES,
   idsOf,
@@ -20,6 +20,7 @@ import {
   paged,
   repositoriesPage,
 } from "./codespaces-secrets-ops.ts";
+import { readableOf } from "./limits.ts";
 import { json } from "./rest-http.ts";
 import { bodyOf, type RestCall } from "./rest-ops.ts";
 import { resolve } from "./runners-ops.ts";
@@ -86,6 +87,8 @@ async function orgVariablesRoute(
   );
   const keys = { KeysDomain: call.env.KeysDomain, token: claimed.token };
   const directory = reads(call.env.directory);
+  const readable: ReadableIds = async (ids) =>
+    await readableOf(call, o.caller, { names: [], ids });
   const base =
     new URL(call.url).origin +
     "/api/v3/orgs/" +
@@ -104,7 +107,7 @@ async function orgVariablesRoute(
   if (name === undefined) {
     if (method === "POST") {
       const body = writeOf(await bodyOf(call.request));
-      await checkSelections(directory, o, body.selected ?? [], []);
+      await checkSelections(directory, readable, o, body.selected ?? [], []);
       await OrgVariablesClient.create(keys, o.accountId, body);
       return json({}, 201);
     }
@@ -130,7 +133,7 @@ async function orgVariablesRoute(
     }
     if (method !== "PATCH") return notAllowed();
     const body = writeOf(await bodyOf(call.request));
-    await checkSelections(directory, o, body.selected ?? [], []);
+    await checkSelections(directory, readable, o, body.selected ?? [], []);
     await OrgVariablesClient.update(keys, o.accountId, name, body);
     return noContent();
   }
@@ -139,6 +142,7 @@ async function orgVariablesRoute(
       const p = pageOf(call);
       return await repositoriesPage(
         call,
+        readable,
         p,
         await OrgVariablesClient.selected(
           keys,
@@ -151,14 +155,14 @@ async function orgVariablesRoute(
     }
     if (method !== "PUT") return notAllowed();
     const ids = idsOf((await bodyOf(call.request))["selected_repository_ids"]);
-    await checkSelections(directory, o, ids, []);
+    await checkSelections(directory, readable, o, ids, []);
     await OrgVariablesClient.setSelected(keys, o.accountId, name, ids);
     return noContent();
   }
   const repoId = Number(repoIdText);
   if (!isId(repoId)) return notFound();
   if (method === "PUT") {
-    await checkSelections(directory, o, [repoId], []);
+    await checkSelections(directory, readable, o, [repoId], []);
     await OrgVariablesClient.addSelected(keys, o.accountId, name, repoId);
     return noContent();
   }
