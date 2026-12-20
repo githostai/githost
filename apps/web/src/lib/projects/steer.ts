@@ -28,6 +28,8 @@ export interface Moves {
   readonly field: FieldVal | undefined;
   /** The field the lanes (a table's groups) set, when a write can set every lane's value. */
   readonly lane: FieldVal | undefined;
+  /** The field an item added in a lane takes the lane's value of. */
+  readonly adds: FieldVal | undefined;
   /** The shown columns a card can go to. */
   readonly columns: readonly Choice[];
   /** The lanes a card can go to (when `lane`). */
@@ -43,9 +45,11 @@ export function movesOf(grid: Grid, href: ViewHref): Moves {
   const ungrouped = grid.groups.length === 1 && grid.groups[0]?.key === "all";
   const laneField = ungrouped ? undefined : byId(grid.applied.groupBy[0]);
   // A person's lane takes a drop by assigning the issue; a lane by anything else from the issue
-  // itself (labels, repository…) takes none.
+  // itself (labels, repository…) takes none. Nor does a multi-select's: an item is in the lane of each
+  // option it holds, and a drop would put one in place of them all.
   const lane =
     laneField !== undefined &&
+    laneField.dataType !== "MULTI_SELECT" &&
     (laneField.dataType === "ASSIGNEES" ||
       grid.groups.every((g) => settable(g.key)))
       ? laneField
@@ -68,6 +72,7 @@ export function movesOf(grid: Grid, href: ViewHref): Moves {
     manual: grid.manualOrder,
     field,
     lane,
+    adds: laneField?.dataType === "MULTI_SELECT" ? laneField : lane,
     columns:
       field === undefined
         ? []
@@ -106,6 +111,8 @@ export interface Steer {
   /** Move to bottom, after this item: no sort, its cell fully drawn, and it isn't last already. */
   readonly bottom: number | undefined;
   readonly lane: FieldVal | undefined;
+  /** The field an item added in a lane takes the lane's value of. */
+  readonly adds: FieldVal | undefined;
   /** The lane it's drawn in, by its key. */
   readonly laneWas: string;
   /** The other lanes it can go to. */
@@ -138,6 +145,7 @@ export function steerOf(
         ? last.itemId
         : undefined,
     lane: m.lane,
+    adds: m.adds,
     laneWas: group.key,
     // Only an issue or a pull request is assigned: a draft keeps to its lane until it's one.
     lanes:

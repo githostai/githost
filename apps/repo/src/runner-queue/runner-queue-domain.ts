@@ -11,7 +11,7 @@
 //
 // A person's computer holds a Hibernatable WebSocket (`GET /socket`, link/link-ops.ts) and is handed
 // its jobs down it; whether that socket is open is whether it's online, and its closing or going silent
-// is how a silent death is seen (MECHANISMS.md §8). A container's githostd still takes over HTTP, and
+// is how a silent death is seen (docs/contributing/runners.md). A container's githostd still takes over HTTP, and
 // api's take waits on `GET /channel`, which says "ready". The fetch path makes no outside call but the owner check's one
 // Tenant read. Moves go to the outbox, and only the alarm's drain sends them.
 //

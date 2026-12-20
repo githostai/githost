@@ -89,7 +89,7 @@ const ATLAS = "/api/v3/repos/geo/atlas";
 // (docs/api/rate-limits.md). The seed's person is the site's administrator: they lift their own caps for this, and
 // put the defaults back at the end, whatever happened.
 const caps = (rate_limit: Readonly<Record<string, number>> | null) =>
-  api("PATCH", `/api/v3/admin/users/${seed.human}/rate_limit`, { rate_limit });
+  api("PATCH", `/api/admin/users/${seed.human}/rate_limit`, { rate_limit });
 
 async function makeLists(): Promise<void> {
   // ---- the org: members, teams, a big team

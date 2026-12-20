@@ -222,7 +222,7 @@ export type Apply = (
 ) => unknown;
 
 /**
- * A Durable Object's schema, checked once per wake (MECHANISMS.md rule 2, backend-domain's
+ * A Durable Object's schema, checked once per wake (the wiki's What-githost-may-cost, rule 2, backend-domain's
  * "migrations on every wake"). The first `built()` of a wake reads one row, `_schema`'s version,
  * and compares it with this build's (`schemaVersion` of the list); only when they differ does it
  * read `_migrations` and apply what's new. The answer is held in memory, so every later request

@@ -408,7 +408,7 @@ type ReviewRow = {
   readonly pull: string | null;
   /**
    * Its live labels, as a JSON array of {name, color} in no order: ordered by name in memory
-   * (reviews-ops labelsOf), since SQL would sort them in a temporary b-tree (MECHANISMS.md rule 4).
+   * (reviews-ops labelsOf), since SQL would sort them in a temporary b-tree (the wiki's What-githost-may-cost, rule 4).
    */
   readonly labels: string;
   readonly createdAt: number;
@@ -902,7 +902,7 @@ const newestFirst = (a: ReviewUpdated, b: ReviewUpdated): number =>
  * One person's open pull requests that match the filters, newest update first, past `after`; null
  * when the list isn't one person's open pull requests (personOf), which walks the Tenant's instead.
  * Read from the person's own rows by review_people_waiting with no ORDER BY and sorted here: a sort
- * in SQL is billed as its rows read again (MECHANISMS.md rule 4), and here it costs nothing. So the
+ * in SQL is billed as its rows read again (the wiki's What-githost-may-cost, rule 4), and here it costs nothing. So the
  * read is bounded by what the person is on, however many other pull requests are open, and stops at
  * `cap`: `capped` says more matched, as search's own cap does, and those read are the index's first
  * (the longest waiting).

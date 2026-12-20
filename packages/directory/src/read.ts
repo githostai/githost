@@ -837,7 +837,7 @@ export const JOB_ID = -1;
 /** Its name, as GitHub's: workflows and actions look for it. */
 export const JOB_LOGIN = "github-actions[bot]";
 /**
- * Who githost's own check runs are by (the `overlaps` check, MECHANISMS.md §5), as an App's are on
+ * Who githost's own check runs are by (the `overlaps` check, docs/contributing/pull-requests.md), as an App's are on
  * GitHub. Like JOB_ID it's no account's: it holds no role and is told nothing, and since only its
  * creator may update a check run, no person or agent can rewrite what githost reported.
  */

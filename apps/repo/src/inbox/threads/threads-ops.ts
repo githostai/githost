@@ -106,7 +106,17 @@ function deliverIn(
     return;
   }
   // An account notice is its own thread, keyed by its event; one that names its cause (`id`) folds
-  // with the others of that cause into one (foldNotice).
+  // with the others of that cause into one (foldNotice), and one that says its cause is over settles
+  // that line, if there is one (settleNotice).
+  if (d.subject.id !== undefined && d.settled === true) {
+    ThreadsSql.settleNotice(sql, {
+      key: "account|" + d.subject.type + "|" + d.subject.id,
+      title: d.subject.title,
+      url: d.subject.url,
+      at: d.at,
+    });
+    return;
+  }
   if (d.subject.id !== undefined) {
     ThreadsSql.foldNotice(sql, {
       key: "account|" + d.subject.type + "|" + d.subject.id,

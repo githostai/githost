@@ -53,11 +53,11 @@ type AuditWhy =
   /** Roles an agent held through its grant or its maker, written as its own rows (reach 0022). */
   | "access-set"
   /**
-   * A repository withdrawn from an agent above (MECHANISMS.md §2's cascade), or lowered there; `act`
+   * A repository withdrawn from an agent above (docs/contributing/access.md cascade), or lowered there; `act`
    * is the withdrawal's.
    */
   | "withdrawn-above"
-  /** What an agent another agent made was given of its maker's roles, at its making (MECHANISMS.md §2). */
+  /** What an agent another agent made was given of its maker's roles, at its making (docs/contributing/access.md). */
   | "made-by-agent"
   /** The rows an organization's agent's grant names, as it was made or its grant replaced. */
   | "granted"
