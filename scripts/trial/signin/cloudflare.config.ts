@@ -2,7 +2,11 @@
 import { bindings, defineConfig } from "cf/config";
 import * as entrypoint from "./index.ts" with { type: "cf-worker" };
 
-const { TRIAL_PREFIX = "", TRIAL_HOST = "" } = process.env;
+const { TRIAL_PREFIX = "", TRIAL_HOST = "", TRIAL_ALSO_AT } = process.env;
+const hosts = [
+  TRIAL_HOST,
+  ...(TRIAL_ALSO_AT === undefined ? [] : [TRIAL_ALSO_AT]),
+];
 export default defineConfig({
   worker: {
     name: `${TRIAL_PREFIX}-signin`,
@@ -14,7 +18,9 @@ export default defineConfig({
     env: {
       ISSUER: bindings.text(`https://signin.${TRIAL_HOST}`),
       CLIENT_ID: bindings.text("githost"),
-      REDIRECT: bindings.text(`https://${TRIAL_HOST}/signin/oidc/callback`),
+      REDIRECTS: bindings.text(
+        hosts.map((h) => `https://${h}/signin/oidc/callback`).join(" "),
+      ),
       CLIENT_SECRET: bindings.secret(),
       PASSPHRASE: bindings.secret(),
       SIGNING_JWK: bindings.secret(),
