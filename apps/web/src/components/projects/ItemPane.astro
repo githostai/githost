@@ -149,17 +149,17 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
         </section>
       )}
       {commenting && (
-        <form method="post" action={action} class="pj-pane-form stack" data-pj-comment data-unsaved={unposted !== "" ? "" : undefined}>
+        <form method="post" action={action} class="pj-pane-form pj-pane-reply stack" data-pj-comment data-unsaved={unposted !== "" ? "" : undefined}>
           <input type="hidden" name="back" value={back} />
           <div class="field">
             <label for="pj-pane-comment">Add a comment</label>
             <textarea id="pj-pane-comment" name="body" rows="4" required aria-describedby="pj-pane-comment-hint" set:text={"\n" + unposted} />
             <span class="hint" id="pj-pane-comment-hint">Markdown. It's posted on the {c.type === "PullRequest" ? "pull request" : "issue"}, as you.</span>
           </div>
-          <div><Button type="submit" name="op" value="comment">Comment</Button></div>
+          <div class="pj-pane-acts"><Button type="submit" name="op" value="comment">Comment</Button>{link !== undefined && <a href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</a>}</div>
         </form>
       )}
-      {link !== undefined && <p><Button href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</Button></p>}
+      {!commenting && link !== undefined && <p><Button href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</Button></p>}
     </>
   ) : (
     <p class="muted">You can't read the repository it's in.</p>
@@ -247,6 +247,8 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   @media (max-width: 767px) { .pj-pane { width: 100vw; border-inline-start: 0; padding-inline: var(--gap-rows); } }
   .pj-pane-dl { display: grid; gap: var(--space-inline); margin: 0; }
   .pj-pane-dl > div { display: grid; grid-template-columns: minmax(6rem, 40%) 1fr; gap: var(--space-inline); }
+  .pj-pane-form.pj-pane-reply textarea { min-height: 5rem; }
+  .pj-pane-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
   .pj-pane-edit > summary { color: var(--fg-accent); cursor: pointer; }
   .pj-pane-edit[open] > summary { margin-bottom: var(--space-parts); }
   .pj-pane-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-rows); }
