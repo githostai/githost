@@ -1734,12 +1734,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       runInDurableObject(stub, (_i, state: DurableObjectState) =>
         state.storage.sql.exec("UPDATE cost_days SET day = day - ?", days),
       );
-    // What was kept for an issue file that never had a number isn't a rule's.
-    await runInDurableObject(stub, (_i, state: DurableObjectState) =>
-      state.storage.sql.exec(
-        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES (':issues/old.md', 6, 5, 40, 9000, 8)",
-      ),
-    );
     expect(await spent()).toEqual([
       [STRANGER, 900, 900],
       [MINE, 300, 300],

@@ -4228,7 +4228,7 @@ const TEAM: readonly Listing.Listed[] = [
     status: {
       id: 39,
       text: "Reading.",
-      issue: { repo: "secret/vault", repoId: 99, path: "issues/hidden.md" },
+      issue: { repo: "secret/vault", repoId: 99, number: 3 },
       at: now - 50 * H,
     },
   }),
