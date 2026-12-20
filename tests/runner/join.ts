@@ -64,7 +64,7 @@ export async function joinComputer(base: string, as: JoinAs): Promise<Joined> {
   const made = await page(list, { action: "join" });
   const html = await made.text();
   const code =
-    /githost-runner join (?:--host \S+ )?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
+    /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
       html,
     )?.[1];
   const id = new RegExp(`href="${list}/join/([^"]+)"`).exec(html)?.[1];

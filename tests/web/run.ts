@@ -11951,7 +11951,7 @@ jobs:
       // its credential. No page ever shows a credential.
       const made = await b.post(list, { action: "join" });
       const code =
-        /githost-runner join (?:--host \S+ )?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
+        /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(
           made.html,
         )?.[1];
       const joinPage = new RegExp(`href="(${list}/join/[^"]+)"`).exec(
@@ -12338,7 +12338,7 @@ jobs:
       const om = await b.post(org, { action: "join" });
       expect(
         om.status === 200 &&
-          /githost-runner join (--host \S+ )?[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/.test(
+          /githost-runner join (?:--host \S+ )?(?:<[^>]+>)?[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/.test(
             om.html,
           ) &&
           om.html.includes(`href="${org}/join/`),
