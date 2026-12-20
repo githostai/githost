@@ -43,7 +43,7 @@ const RANGES: readonly [BurnupRange, string][] = [
 const rangeName = RANGES.find(([r]) => r === read.range)?.[1] ?? "";
 const today = dateValue(Date.now());
 const status = fields.find((f) => f.name === "Status" && f.dataType === "SINGLE_SELECT");
-const empty = !read.reading && points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
+const empty = points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
 // With nothing in it, a custom range is named by the day asked for: there's no first item to start at.
 const starts = (empty ? momentOn(page.from, "12:00:00.000") : undefined) ?? read.from;
 // Cut short (MAX_STATE_ROWS), it's named by its first point, whatever range was asked for.
@@ -51,7 +51,7 @@ const cutTo = read.cut === null ? undefined : points[0]?.at;
 const span = cutTo !== undefined ? (read.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : read.range === "max" ? "since the first was added" : read.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
 const subtitle = `Items by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
-const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
+const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
 ---
 <Layout title={`Insights · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: project.title, href: base }, { label: "Insights" }]}>
   <div class="pjb">
@@ -94,11 +94,7 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
         )}
 
         <div class="pjb-sheet">
-          {read.reading ? (
-            <Blankslate icon="pulse" title="Reading this Project's history" bare>
-              <span data-pjb-reading>The burn-up needs to know when each item was added and closed, and that's being read now. <span data-pjb-auto hidden>It appears here by itself when it's ready.</span><span data-pjb-manual>Reload the page in a minute to see it.</span></span>
-            </Blankslate>
-          ) : points.length === 0 ? (
+          {points.length === 0 ? (
             <Blankslate icon="pulse" title="These days are too far back" bare>This Project has had more changes since then than one chart reads. It can be drawn from {dayOf(read.from)} on.</Blankslate>
           ) : empty && read.range === "custom" && filter === "" && read.unread === 0 ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>This Project had no items yet on these days.</Blankslate>
@@ -107,15 +103,15 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
               {filter === "" ? (read.unread > 0 ? "None of this Project's items are in repositories you can read." : "This Project has no items yet. Add some and they're counted here from the day they're added.") : "No item matches the filter."}
             </Blankslate>
           ) : (
-            <BurnupChart points={points} labelledby="bu-title" since={seededInRange ? (read.historyFrom ?? undefined) : undefined} />
+            <BurnupChart points={points} labelledby="bu-title" since={beganInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
           {cutTo !== undefined && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(cutTo)}.</p>}
-          {!read.reading && seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
+          {beganInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
           <p class="small muted pjb-note">Archived and deleted items aren't counted, on any day.</p>
         </div>
 
-        {!empty && !read.reading && points.length > 0 && (
+        {!empty && points.length > 0 && (
           <details class="pjb-table">
             <summary>Show the data as a table</summary>
             <div class="table-wrap pjb-scroll">
@@ -158,16 +154,6 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
     e.formData.delete("from");
     e.formData.delete("to");
   });
-  // While the Project's past is being read, the page looks again every 10 seconds, unless it's hidden
-  // or someone is in its form; then the read answers with points and this isn't here.
-  const reading = document.querySelector("[data-pjb-reading]");
-  if (reading !== null) {
-    reading.querySelector("[data-pjb-auto]")?.removeAttribute("hidden");
-    reading.querySelector("[data-pjb-manual]")?.setAttribute("hidden", "");
-    setInterval(() => {
-      if (!document.hidden && document.activeElement?.closest("form") == null) location.reload();
-    }, 10_000);
-  }
 </script>
 <style>
   :global(.pjb-flash) { margin-bottom: var(--space-4); }

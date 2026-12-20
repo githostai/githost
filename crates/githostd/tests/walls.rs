@@ -1191,3 +1191,55 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     }
     assert_eq!(wrong, 0, "lines above that say READ, BROKEN or STUCK");
 }
+
+/// What `join` and `start` ask of it, of the real one: a sign-in is found in the session's environment and
+/// in Claude Code's own folder, and its absence is a plain no. Every one is made up.
+#[test]
+#[ignore = "needs Claude Code"]
+fn claude_code_says_whether_anyone_is_signed_in() {
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let d = std::env::temp_dir().join(format!(
+        "signed-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let with = |name: &str, extra: &[(&str, &str)], file: Option<&str>| {
+        let config = d.join(name);
+        std::fs::create_dir_all(&config).unwrap();
+        if let Some(text) = file {
+            write(&config.join(".credentials.json"), text);
+        }
+        let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "LANG", "TMPDIR"]
+            .iter()
+            .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+            .collect();
+        env.push(("HOME".into(), d.display().to_string()));
+        env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
+        env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let out = githostd::walls::signed_out(&claude, &env);
+        println!(
+            "{name}: {}",
+            if out {
+                "signed out"
+            } else {
+                "not said to be signed out"
+            }
+        );
+        out
+    };
+    assert!(with("nobody", &[], None));
+    assert!(!with(
+        "token",
+        &[("CLAUDE_CODE_OAUTH_TOKEN", "made-up")],
+        None
+    ));
+    assert!(!with("key", &[("ANTHROPIC_API_KEY", "made-up")], None));
+    // A subscription's, as Claude Code keeps it on Linux. On a Mac it's in the keychain.
+    if cfg!(target_os = "linux") {
+        let kept = json!({ "claudeAiOauth": {
+            "accessToken": "made-up", "refreshToken": "made-up", "expiresAt": 4_102_444_800_000i64,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"
+        } });
+        assert!(!with("subscription", &[], Some(&kept.to_string())));
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
