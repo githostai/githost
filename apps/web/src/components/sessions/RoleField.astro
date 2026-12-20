@@ -134,13 +134,13 @@ const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? un
 </script>
 
 <style>
-  .rf { display: grid; gap: var(--space-2); }
+  .rf { display: grid; gap: var(--space-inline); }
   .rf[hidden] { display: none; }
   .rf-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .rf-why:empty { display: none; }
   .rf-from > summary { cursor: pointer; list-style: none; font-size: var(--text-sm); }
   .rf-from > summary::-webkit-details-marker { display: none; }
-  .rf-from[open] > summary { margin-bottom: var(--space-2); }
-  .rf-c { margin-left: var(--space-2); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+  .rf-from[open] > summary { margin-bottom: var(--space-inline); }
+  .rf-c { margin-left: var(--space-inline); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
   .rf-from[open] .rf-c { display: none; }
 </style>

@@ -17,7 +17,7 @@ const file = role.files[0];
 ---
 <p class="role-line"><span class="role-label">Role</span> <span>{file === undefined ? role.role : <a href={blobPath(role.program, role.commit, file)}>{role.role}</a>}, from {role.program}</span></p>
 <style>
-  .role-line { display: flex; gap: var(--space-2); align-items: baseline; margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .role-line { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .role-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
   .role-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
 </style>
