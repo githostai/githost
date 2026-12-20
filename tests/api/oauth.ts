@@ -1,5 +1,5 @@
 // githost as its own OAuth authorization server for /mcp: the owner's connector (apps/auth/src/
-// oauth/, connector/; program projects/platform/notebooks/mcp.md). What an owner and a
+// oauth/, connector/). What an owner and a
 // client like claude.ai rely on:
 // - discovery: /mcp's 401 names the protected-resource metadata, which names githost as the
 //   authorization server, whose metadata says S256 PKCE, public clients, client ID metadata documents;

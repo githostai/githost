@@ -1,5 +1,5 @@
-// A Domain's actor queue: types (the owner's backend-actor; program
-// projects/platform/notebooks/do-convention.md §2, notes/review-domain-module-2026-12-14.md).
+// A Domain's actor queue: types (the owner's backend-actor; githost's wiki,
+// How-an-objects-queue-works).
 //
 // Only work that must be ordered or scheduled goes on the queue; requests stay off it. Producers
 // enqueue synchronously, in the transaction of the change that causes the work; the alarm is the

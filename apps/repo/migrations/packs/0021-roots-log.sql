@@ -1,5 +1,5 @@
 -- Reclaim's roots, kept from what changes rather than read whole for every job (reclaim-ops.ts
--- syncRoots; program projects/platform/notebooks/pack-upkeep.md, step 2b), folded from the roots
+-- syncRoots; githost's wiki, How-storage-clean-up-works), folded from the roots
 -- log (migrations/roots-log).
 --
 -- pack_roots: every root as of the last sync (`live`), whether a clone may reach it (`visible`),
