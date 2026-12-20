@@ -6201,12 +6201,13 @@ async function sessionMoved(
       );
     else if (session.wakeRefused === null)
       await tellWakeRefused(access, context.entity, body.why, now);
-    return;
   }
   // Each time a wait begins: at most once a reset, since it must have run since the last.
-  if (until !== null && session.waitsUntil === null && !backAsleep)
+  else if (until !== null && session.waitsUntil === null && !backAsleep)
     await tellWaiting(access, context.entity, until, now);
-  // Asleep: whatever take its plugin held is dead. Its Inbox ends it and judges a wake now.
+  // Asleep, whyever: whatever take its plugin held is dead. Its Inbox ends it and judges what waits,
+  // keeping the backoff of wakes already said, so a refused wake isn't asked again at once. One whose
+  // session never began has an Inbox nobody listened to, and only this makes it judge messages at all.
   try {
     const token = await signService({
       keys: context.env.SERVICE_KEYS,

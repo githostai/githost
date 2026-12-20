@@ -20,6 +20,7 @@ import link0001 from "../../migrations/session-link/0001-link.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
+import open0002 from "../../migrations/session-open/0002-by-ends.sql";
 import queued0001 from "../../migrations/session-queued/0001-state.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
@@ -40,6 +41,7 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },
   // The open sessions and the last end, by indexes of Session's: an aspect of its own.
   { aspect: "session-open", version: 1, name: "indexes", sql: open0001 },
+  { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
 ];
@@ -78,6 +80,13 @@ const STATE_COLUMNS =
   "stopped, heldAt";
 
 const LIVE = "('starting', 'running', 'asleep')";
+/**
+ * Live (starting, running or asleep) as Session's indexes say it (session-open/0002): neither
+ * stopping nor ended, by columns only a stop or an end sets, so a move between live states writes
+ * no index. `s.` for the reads that join the guide.
+ */
+const LIVE_BY_ENDS = "endedAt IS NULL AND stoppingAt IS NULL";
+const S_LIVE_BY_ENDS = "s.endedAt IS NULL AND s.stoppingAt IS NULL";
 
 function selectSession(
   sql: SqlStorage,
@@ -117,7 +126,7 @@ function selectLive(
 ): Session.Val | undefined {
   const row = sql
     .exec<Session.Row>(
-      SELECT + "WHERE s.accountId = ? AND s.state IN " + LIVE + " LIMIT 1",
+      SELECT + "WHERE s.accountId = ? AND " + S_LIVE_BY_ENDS + " LIMIT 1",
       accountId,
     )
     .toArray()[0];
@@ -132,7 +141,7 @@ function selectOpen(
   const row = sql
     .exec<Session.Row>(
       SELECT +
-        "WHERE s.accountId = ? AND s.state <> 'ended' ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
+        "WHERE s.accountId = ? AND s.endedAt IS NULL ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
       accountId,
     )
     .toArray()[0];
@@ -261,7 +270,7 @@ function setActivity(
 function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
   return sql
     .exec<{ endedAt: number | null }>(
-      "SELECT max(endedAt) AS endedAt FROM Session WHERE accountId = ? AND state = 'ended'",
+      "SELECT max(endedAt) AS endedAt FROM Session WHERE accountId = ? AND endedAt IS NOT NULL",
       accountId,
     )
     .one().endedAt;
@@ -381,8 +390,8 @@ function selectLiveLimit(
 ): Session.ModelLimit | undefined {
   const row = sql
     .exec<{ limitModels: string | null; limitEffort: string | null }>(
-      "SELECT limitModels, limitEffort FROM Session WHERE accountId = ? AND state IN " +
-        LIVE +
+      "SELECT limitModels, limitEffort FROM Session WHERE accountId = ? AND " +
+        LIVE_BY_ENDS +
         " LIMIT 1",
       accountId,
     )
@@ -526,10 +535,11 @@ function moveSession(
       "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
         "state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
-        "endedAt = CASE WHEN ? = 'ended' THEN ? ELSE endedAt END, " +
-        "endedWhy = CASE WHEN ? = 'ended' THEN ? ELSE endedWhy END, " +
+        // Only an end sets endedAt, and only a stop stoppingAt: Session's indexes are by them
+        // (session-open/0002), so a column named here, even to the same value, rewrites them.
+        (to === "ended" ? "endedAt = ?, endedWhy = ?, " : "") +
         "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
-        "stoppingAt = CASE WHEN ? = 'stopping' THEN coalesce(stoppingAt, ?) ELSE stoppingAt END, " +
+        (to === "stopping" ? "stoppingAt = coalesce(stoppingAt, ?), " : "") +
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
@@ -541,14 +551,10 @@ function moveSession(
       now,
       nativeId,
       workdir,
-      to,
-      now,
-      to,
-      move.why ?? null,
+      ...(to === "ended" ? [now, move.why ?? null] : []),
       move.by ?? null,
       kept,
-      to,
-      now,
+      ...(to === "stopping" ? [now] : []),
       said?.seq ?? null,
       said === undefined ? 0 : 1,
       asleep ? (said?.until ?? null) : null,
@@ -1234,7 +1240,7 @@ function pruneSessions(sql: SqlStorage, accountId: number): SessionPruned {
   const gone = sql
     .exec<{ id: string; startedAt: number }>(
       "DELETE FROM Session WHERE accountId = ? AND id IN (SELECT id FROM Session WHERE accountId = ? " +
-        "AND state = 'ended' ORDER BY startedAt DESC, id DESC LIMIT ? OFFSET ?) RETURNING id, startedAt",
+        "AND endedAt IS NOT NULL ORDER BY startedAt DESC, id DESC LIMIT ? OFFSET ?) RETURNING id, startedAt",
       accountId,
       accountId,
       Session.PRUNE_SESSIONS,

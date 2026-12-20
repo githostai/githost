@@ -41,12 +41,14 @@ interface Props {
   wait: Wait | null;
   requested?: readonly { login: string; kind: Kind }[] | undefined;
   comments: number;
+  /** Ticked for the list's bar (ListRow's `pick`). */
+  pick?: { form: string; value: string } | undefined;
 }
-const { repo, number, href, title, state, merged, draft = false, author, authorKind, forWhom, when, base, revision = 1, review, conflict, wait, requested = [], comments } = Astro.props;
+const { repo, number, href, title, state, merged, draft = false, author, authorKind, forWhom, when, base, revision = 1, review, conflict, wait, requested = [], comments, pick } = Astro.props;
 const open = state === "open" && !merged;
 const reviewers = requested.map((u) => u.login).join(", ");
 ---
-<ListRow kind="pull" class="pull-row" state={state} merged={merged} draft={draft} href={href} title={title} whyTone={wait?.tone} whyIcon={wait?.icon} whyMine={wait?.mine === true}>
+<ListRow kind="pull" class="pull-row" state={state} merged={merged} draft={draft} href={href} title={title} whyTone={wait?.tone} whyIcon={wait?.icon} whyMine={wait?.mine === true} pick={pick}>
   <Fragment slot="labels"><slot name="labels" />{open && review === "approved" && <StateLabel state="approved" size="sm" />}{open && review === "rejected" && <StateLabel state="rejected" label="changes requested" size="sm" />}{open && conflict && <StateLabel state="conflict" label="conflicts" size="sm" />}</Fragment>
   <Fragment slot="meta">
     {repo !== undefined && <a class="pr-repo" href={repoPath(repo)}>{repo}</a>}
