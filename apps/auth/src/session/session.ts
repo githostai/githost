@@ -49,8 +49,7 @@ const MAX_DAYS = 92;
 type SessionState = Inbound.SessionState;
 
 /**
- * A goal: an issue (a number in a repository), an issue file (a path in one), or words alone, and an
- * issue's or file's can carry words too. A person handing work on often has a sentence, not an issue,
+ * A goal: an issue (a number in a repository) or words alone, and an issue's can carry words too. A person handing work on often has a sentence, not an issue,
  * and filing one first is a step GitHub wouldn't ask; when there is an issue it's the better goal,
  * since its comments and subscribers carry corrections (product-head, 2026-12-16).
  */
@@ -58,11 +57,6 @@ type SessionGoal =
   | {
       readonly repo: string;
       readonly number: number;
-      readonly text?: string | undefined;
-    }
-  | {
-      readonly repo: string;
-      readonly path: string;
       readonly text?: string | undefined;
     }
   | { readonly text: string };
@@ -768,7 +762,7 @@ interface UsageRecorded {
 
 /** What an agent spent on one goal (goalKey), in micro-dollars: each turn credited when reported. */
 interface UsageGoalSpend {
-  /** `owner/name#12` or `owner/name:path`. */
+  /** `owner/name#12`. */
   readonly goal: string;
   readonly microUsd: number;
   readonly firstAt: number;
@@ -1020,8 +1014,9 @@ const OWNER_NAME = /^[^/\s]+\/[^/\s]+$/;
 
 /** A goal as a body or a row gives it, or undefined when it isn't one. */
 function readGoal(value: unknown): SessionGoal | undefined {
-  if (!isRecord(value)) return undefined;
-  const { repo, number, path, text } = value;
+  // A goal that says a path is a mistake, not a goal in words.
+  if (!isRecord(value) || value.path !== undefined) return undefined;
+  const { repo, number, text } = value;
   if (
     text !== undefined &&
     (typeof text !== "string" ||
@@ -1030,33 +1025,12 @@ function readGoal(value: unknown): SessionGoal | undefined {
   )
     return undefined;
   const words = text === undefined ? {} : { text };
-  if (repo === undefined && number === undefined && path === undefined)
+  if (repo === undefined && number === undefined)
     return text === undefined ? undefined : { text };
   if (typeof repo !== "string" || !OWNER_NAME.test(repo)) return undefined;
-  if (
-    typeof number === "number" &&
-    Number.isSafeInteger(number) &&
-    number >= 1 &&
-    path === undefined
-  )
+  if (typeof number === "number" && Number.isSafeInteger(number) && number >= 1)
     return { repo, number, ...words };
-  if (
-    typeof path === "string" &&
-    path !== "" &&
-    path.length <= 500 &&
-    number === undefined
-  )
-    return { repo, path, ...words };
   return undefined;
-}
-
-/**
- * A goal someone sets now, or undefined when it isn't one: an issue by its number, or words. One
- * stored earlier may still name an issue file's path, and readGoal reads it.
- */
-function readNewGoal(value: unknown): SessionGoal | undefined {
-  const goal = readGoal(value);
-  return goal !== undefined && "path" in goal ? undefined : goal;
 }
 
 /** The repository a goal names; undefined for words alone. */
@@ -1367,7 +1341,7 @@ function listedRetryMs(attempt: number): number {
 }
 
 /**
- * A goal as one comparable string: `owner/name#12`, `owner/name:path`, its words alone on one line in
+ * A goal as one comparable string: `owner/name#12`, its words alone on one line in
  * double quotes (at most GOAL_KEY_TEXT inside them; no login starts with a quote, so a reader tells
  * words from a repository's key by it), or "" for none (goalKey). An issue's words don't change what
  * it's on.
@@ -1377,11 +1351,9 @@ const goalKey = (goal: SessionGoal | null): string =>
     ? ""
     : "number" in goal
       ? goal.repo + "#" + String(goal.number)
-      : "path" in goal
-        ? goal.repo + ":" + goal.path
-        : '"' +
-          goal.text.replace(/\s+/g, " ").trim().slice(0, GOAL_KEY_TEXT) +
-          '"';
+      : '"' +
+        goal.text.replace(/\s+/g, " ").trim().slice(0, GOAL_KEY_TEXT) +
+        '"';
 
 /** Most of a goal's words its key keeps: what a list of agents says it's on. */
 const GOAL_KEY_TEXT = 200;
@@ -1491,7 +1463,6 @@ export {
   listedRetryMs,
   UNHEARD_TOLD_MS,
   readGoal,
-  readNewGoal,
   viewOfSession as viewOf,
   GOALS_TOP,
   HARNESS,

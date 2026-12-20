@@ -238,7 +238,7 @@ interface AgentsListed {
 
 /**
  * An agent in a tree (GET /agents?tree=1): how far below its root, how many it made, and what its
- * live session is on (`owner/name#12`, `owner/name:path`; null for nothing). The goal names a
+ * live session is on (`owner/name#12`; null for nothing). The goal names a
  * repository the viewer may not read: whoever shows it drops those first (mcp's agents does).
  */
 interface AgentsInTree extends AgentsListed {
