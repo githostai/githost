@@ -23,8 +23,10 @@
  *
  * Slot `first`, for an act that keeps the work and makes the confirmed one safer (stopping a computer's
  * sessions, their work pushed, before removing it): its own `<form>` with one `btn-primary` button,
- * shown first in the buttons' row as the one to press. The red button stays the act that can't be
- * undone, and what the first one does should bring the person back here, where it still is.
+ * shown first in the buttons' row as the one to press. The confirming button stays the act that can't be
+ * undone, drawn in the red outline beside it (one loud button), and what the first act does should bring
+ * the person back here, where it still is. Once there's nothing for it to do, leave the slot empty: the
+ * confirming button is filled red again.
  *
  * @example
  * <Confirm title="Remove cedar?" action={here} value="remove" confirm="Remove cedar" cancel={here}>
@@ -72,7 +74,7 @@ const formId = `${id ?? "confirm"}-form`;
         </form>
         <div class="confirm-acts">
           <slot name="first" />
-          <button class:list={["btn", !neutral && "btn-danger"]} type="submit" form={formId} name={name} value={value}>{confirm}</button>
+          <button class:list={["btn", !neutral && "btn-outline-danger"]} type="submit" form={formId} name={name} value={value}>{confirm}</button>
           <a class="btn" href={cancel}>Cancel</a>
         </div>
       </>
