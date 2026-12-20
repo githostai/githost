@@ -206,3 +206,17 @@ export function mentionOf(
   }
   return best;
 }
+
+/** The rows with each status's issue only where its repository is in `reads` (lower-cased names). */
+export function withIssuesRead(
+  rows: readonly Spoke[],
+  reads: ReadonlySet<string>,
+): readonly Spoke[] {
+  return rows.map((r) =>
+    r.said === null ||
+    r.said.issue === null ||
+    reads.has(r.said.issue.repo.toLowerCase())
+      ? r
+      : { ...r, said: { ...r.said, issue: null } },
+  );
+}
