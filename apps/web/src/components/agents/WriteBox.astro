@@ -61,7 +61,7 @@ const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
 const shown = canComment ? tab : "message";
-const commentTab = thread !== null ? `Comment on #${thread.number}` : `Open an issue for ${short}`;
+const commentTab = thread !== null ? `Comment on #${thread.number}` : "Open an issue";
 const named = thread === null ? "" : `#${thread.number}${title === null ? "" : ` ${title}`}`;
 const cut = named.length > 48 ? `${named.slice(0, 47).trimEnd()}…` : named;
 const where = thread?.repo ?? repos[0]?.name ?? "";
@@ -80,8 +80,8 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   <h2 id="write-h" class="sr-only">Write to {short}</h2>
   {canComment && (
     <div class="write-tabs" role="tablist" aria-label={`Write to ${short}`}>
-      <a role="tab" id="write-tab-message" href={tabHref("message")} aria-selected={isMessage ? "true" : "false"} aria-controls="write-form" data-write-tab="message" class="write-tab">Message <small>private</small></a>
-      <a role="tab" id="write-tab-comment" href={tabHref("comment")} aria-selected={isMessage ? "false" : "true"} aria-controls="write-form" data-write-tab="comment" class="write-tab">{commentTab} <small>{anyone ? "anyone can read it" : "not private"}</small></a>
+      <a role="tab" id="write-tab-message" href={tabHref("message")} aria-selected={isMessage ? "true" : "false"} aria-controls="write-form" data-write-tab="message" class="write-tab">Message <small>(private)</small></a>
+      <a role="tab" id="write-tab-comment" href={tabHref("comment")} aria-selected={isMessage ? "false" : "true"} aria-controls="write-form" data-write-tab="comment" class="write-tab">{commentTab} <small>{anyone ? "(anyone can read it)" : "(not private)"}</small></a>
     </div>
   )}
   <div id="write-form" role={canComment ? "tabpanel" : undefined} aria-labelledby={canComment ? (isMessage ? "write-tab-message" : "write-tab-comment") : undefined} data-write-panel>

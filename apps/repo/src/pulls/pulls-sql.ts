@@ -13,6 +13,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
+import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -25,6 +26,7 @@ import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
+  { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -540,18 +542,12 @@ function headGoneWhy(
 
 /** The reviews' outcome: the decisive verdict at the current head, else whether anyone reviewed. */
 function reviewStateOf(
-  sql: SqlStorage,
   row: PullRow,
+  reviews: number,
 ): Pulls.ReviewStateSummary {
   if (row.decision === "approved") return "approved";
   if (row.decision === "changes_requested") return "changes_requested";
-  const spoke = sql
-    .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM reviews WHERE number = ? AND state <> 'DISMISSED'",
-      row.number,
-    )
-    .one().n;
-  return spoke > 0 ? "commented" : "none";
+  return reviews > 0 ? "commented" : "none";
 }
 
 function fromPullRow(
@@ -563,6 +559,7 @@ function fromPullRow(
 ): Pulls.Stored {
   const current = row.factsHead === row.headOid;
   const reviewers = selectReviewers(sql, row.number);
+  const counts = selectReviewCounts(sql, row.number);
   return {
     repoId,
     number: row.number,
@@ -597,7 +594,7 @@ function fromPullRow(
     mergeable: current ? oneOf(MERGEABLE, row.mergeable, "unknown") : "unknown",
     rebaseable:
       current && row.rebaseable !== null ? row.rebaseable !== 0 : null,
-    reviewState: reviewStateOf(sql, row),
+    reviewState: reviewStateOf(row, counts.reviews),
     waitingOn: waitingOnOf(row.waitingOn),
     requestedReviewers: reviewers.accounts,
     requestedTeams: reviewers.teams,
@@ -607,7 +604,7 @@ function fromPullRow(
     deletions: row.deletions,
     changedFiles: row.changedFiles,
     revision: row.revision,
-    reviewComments: countReviewComments(sql, row.number),
+    reviewComments: counts.comments,
     sessions: withSessions ? selectSessions(sql, row.number) : null,
     sessionsTotal: withSessions
       ? ProvenanceSql.pullSessionsTotal(sql, row.number)
@@ -616,14 +613,19 @@ function fromPullRow(
   };
 }
 
-/** A pull request's live line comments. */
-function countReviewComments(sql: SqlStorage, number: number): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM review_comments WHERE number = ? AND deleted_at IS NULL",
-      number,
-    )
-    .one().n;
+/** A pull request's reviews (not the dismissed) and live line comments, as triggers keep them: one row. */
+function selectReviewCounts(
+  sql: SqlStorage,
+  number: number,
+): { readonly reviews: number; readonly comments: number } {
+  return (
+    sql
+      .exec<{ reviews: number; comments: number }>(
+        "SELECT reviews, comments FROM pull_review_counts WHERE number = ?",
+        number,
+      )
+      .toArray()[0] ?? { reviews: 0, comments: 0 }
+  );
 }
 
 /** The whole stored pull, with its issue part and sessions. */
@@ -1475,6 +1477,39 @@ function selectCommenters(
     )
     .toArray()
     .map((r) => r.authorId);
+}
+
+/** The reviews selectAnswerable looks through: the newest. */
+const ANSWERABLE_READ = 100;
+
+/**
+ * Whose review the author's answer hands back to them: each reviewer but `author` who hasn't given a
+ * verdict, or whose newest asks for changes. An approval, or a verdict dismissed, asks nothing more.
+ */
+function selectAnswerable(
+  sql: SqlStorage,
+  number: number,
+  author: number,
+): number[] {
+  const newest = new Map<number, string>();
+  for (const { authorId, state } of sql.exec<{
+    authorId: number;
+    state: string;
+  }>(
+    "SELECT author_id AS authorId, state FROM reviews WHERE number = ? ORDER BY review_id DESC LIMIT ?",
+    number,
+    ANSWERABLE_READ,
+  )) {
+    const held = newest.get(authorId);
+    if (held === undefined || held === "COMMENTED") newest.set(authorId, state);
+  }
+  return [...newest]
+    .filter(
+      ([id, state]) =>
+        id !== author &&
+        (state === "COMMENTED" || state === "CHANGES_REQUESTED"),
+    )
+    .map(([id]) => id);
 }
 
 /** A pull's current revision; 0 when there's no such pull. */
@@ -2859,7 +2894,7 @@ export {
   selectOpenRequestsOf,
   selectOpenRequestsOn,
   selectShows,
-  countReviewComments,
+  selectReviewCounts,
   ROOTS,
   OPEN_ROOTS,
   selectPullsAt,
@@ -2933,6 +2968,7 @@ export {
   updateReview,
   selectLastSpoke,
   selectSpeakers,
+  selectAnswerable,
   insertReviewComment,
   selectReviewCommentRow,
   selectReviewComment,

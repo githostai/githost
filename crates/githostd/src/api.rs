@@ -376,7 +376,9 @@ impl Client {
         Ok(serde_json::from_value(v).unwrap_or_default())
     }
 
-    /// Append transcript bytes at `offset`. On a 409 githost says how much it has, returned as `Err(Ok(have))`.
+    /// Append transcript bytes at `offset`, stating their sha256: githost keeps none of them when they
+    /// arrive changed (githost/githost#423), and its answer says so. On a 409 githost says how much it
+    /// has, returned as `Err(Ok(have))`.
     pub fn transcript(
         &self,
         session: &str,
@@ -394,6 +396,7 @@ impl Client {
             .put(&url)
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Content-Type", "application/x-ndjson")
+            .header("Content-Digest", crate::machine_door::content_digest(bytes))
             .send(bytes)
             .map_err(|e| Err(format!("transcript: {e}")))?;
         let status = r.status().as_u16();
@@ -483,6 +486,9 @@ pub struct Offer {
     pub join: String,
     /// Whose code it is: the account whose agents would run here.
     pub account: String,
+    /// `Organization` or `User`, as GitHub says it.
+    #[serde(default)]
+    pub account_type: String,
     /// The same three on the page, so the person can tell this computer from another.
     pub words: Vec<String>,
     /// Seconds until the code runs out: not a time, since this computer's clock may be wrong.

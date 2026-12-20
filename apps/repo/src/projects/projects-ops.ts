@@ -21,12 +21,14 @@ interface ProjectPorts {
   /**
    * The caller's standing with the owner, and which of `repos` (items' repositories) it reads, each
    * as its own owner's Tenant says (POST /projects/standing): the directory says whose each is (1),
-   * then the Project's owner's Tenant and those of up to two others (3).
+   * then the Project's owner's Tenant and those of up to two others (3), or three (4) for a whole
+   * read; `how` says which others (Projects.OwnersAsk).
    */
   readonly standing: (
     ownerId: number,
     repos: readonly number[],
-  ) => Promise<Projects.StandingAnswer>;
+    how: Projects.OwnersAsk,
+  ) => Promise<Projects.StandingAnswer & Partial<Projects.OwnersAsked>>;
   /**
    * Ask the next owners of `repos` (up to MAX_OWNERS_ASKED) that have no remembered answer for the
    * caller, and remember theirs: the directory (1) and the Tenants (1 + 3, the Project's owner fresh).
@@ -204,6 +206,8 @@ function projectOf(ctx: ProjectContext): Projects.ProjectVal {
 /** The repositories the caller reads, and those whose owners weren't asked (Projects.MAX_OWNERS_ASKED). */
 type Readable = ReadonlySet<number> & {
   readonly unasked?: ReadonlySet<number>;
+  readonly left?: number;
+  readonly owners?: number;
 };
 
 /**
@@ -216,19 +220,23 @@ async function roleOf(
   ctx: ProjectContext,
   p: Projects.ProjectVal,
   repos: readonly number[],
+  how: Projects.OwnersAsk,
 ): Promise<{
   readonly role: Projects.ProjectRole | "none";
   readonly readable: Readable;
 }> {
-  const answer: Projects.StandingAnswer =
+  const answer: Projects.StandingAnswer & Partial<Projects.OwnersAsked> =
     ctx.caller === undefined && repos.length === 0
       ? { standing: "outside", readable: [], unasked: [], cap: null }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
+          how,
         );
   const readable: Readable = Object.assign(new Set(answer.readable), {
     unasked: new Set(answer.unasked),
+    left: answer.left ?? 0,
+    owners: answer.owners ?? 0,
   });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
@@ -330,9 +338,10 @@ async function allowed(
   ctx: ProjectContext,
   need: Projects.ProjectRole,
   repos: readonly number[] = [],
+  how: Projects.OwnersAsk = "read",
 ): Promise<Access> {
   const project = projectOf(ctx);
-  const { role, readable } = await roleOf(ctx, project, repos);
+  const { role, readable } = await roleOf(ctx, project, repos, how);
   if (role === "none") return notFound();
   readers.add(ctx);
   if (Projects.ROLE_RANK[role] < Projects.ROLE_RANK[need])
@@ -344,6 +353,73 @@ async function allowed(
   if (need !== "read" && ctx.caller === undefined)
     return forbidden("Sign in to change a Project");
   return { project, role, readable };
+}
+
+/** An owner that couldn't be asked just now: a whole read says so, never that the item is hidden. */
+const notAnswered = (): never => {
+  throw new HttpError({
+    status: 503,
+    type: "unavailable",
+    message:
+      "Whether you can read some of this Project's items couldn't be checked just now: try again",
+  });
+};
+
+/** Whether this item is hidden only because its repository's owner wasn't asked. */
+function isUnasked(readable: Readable, item: Projects.ItemVal): boolean {
+  const c = item.content;
+  return (
+    (c.type === "Issue" || c.type === "PullRequest") &&
+    !readable.has(c.facts.repoId) &&
+    readable.unasked?.has(c.facts.repoId) === true
+  );
+}
+
+/**
+ * A whole page in the Project's order (ItemsQuery.whole): the items before the first whose owner
+ * wasn't asked. The owners are asked in the page's order, so the first item's always is, and a page
+ * that would start at one unasked is one whose owner didn't answer.
+ */
+function beforeUnasked(
+  readable: Readable,
+  items: readonly Projects.ItemVal[],
+): readonly Projects.ItemVal[] {
+  const at = items.findIndex((i) => isUnasked(readable, i));
+  return at === -1 ? items : at === 0 ? notAnswered() : items.slice(0, at);
+}
+
+/**
+ * Where a whole read that needs every owner's answer stands (ItemsQuery.whole): undefined once
+ * they've all answered, else the cursor that checks the next ones. It ends: past a call for each
+ * MAX_OWNERS_ASKED owners and SPARE_CHECKS more, or past the repositories one standing call takes,
+ * it says it can't be done here. What it says rests on the Project's repositories alone.
+ */
+function stillChecking(
+  readable: Readable,
+  repos: readonly number[],
+  { checks, after }: { readonly checks: number; readonly after: string | null },
+): string | undefined {
+  const inOrder =
+    " List its items without a filter, sort or search instead: that needs no such check";
+  if (repos.length > Projects.MAX_STANDING_REPOS)
+    return invalid(
+      "This Project has items from more than " +
+        Projects.MAX_STANDING_REPOS.toLocaleString("en-US") +
+        " repositories, too many to check which you can read before filtering them." +
+        inOrder,
+    );
+  if ((readable.unasked?.size ?? 0) === 0) return undefined;
+  if (readable.left === 0) return notAnswered();
+  const most =
+    Math.ceil((readable.owners ?? 0) / Projects.MAX_OWNERS_ASKED) +
+    Projects.SPARE_CHECKS;
+  if (checks + 1 >= most)
+    return invalid(
+      // Not how many owners: redacted items don't say, so neither does this.
+      "This Project has items from too many other owners to check in time which you can read." +
+        inOrder,
+    );
+  return Projects.checkCursor(checks + 1, after);
 }
 
 /** The directory's counts, as the Project holds them now (after an item or a field comes or goes). */
@@ -977,14 +1053,15 @@ function iterationOf(
   const iterations =
     given.iterations.length > 0
       ? given.iterations.map((it) => {
-          if (!Number.isSafeInteger(it.duration) || it.duration < 1)
-            invalid("an iteration's duration must be a number of days");
-          const kept = it.id !== null && had(it.id) ? it.id : undefined;
           // As the field's own: an iteration active today then started within the last 98 days,
           // which is how the kept window finds every active one (projects-sql.ts keptIterationsOf).
-          // One stored before the cap keeps its length, so a field holding one can still be saved.
-          if (it.duration > 98 && kept === undefined)
-            invalid("an iteration's duration must be at most 98 days");
+          if (
+            !Number.isSafeInteger(it.duration) ||
+            it.duration < 1 ||
+            it.duration > 98
+          )
+            invalid("an iteration's duration must be 1 to 98 days");
+          const kept = it.id !== null && had(it.id) ? it.id : undefined;
           return {
             id: kept ?? newId(),
             title: checkName(it.title),
@@ -1183,9 +1260,15 @@ async function items(
     first,
     after: q.after === undefined ? undefined : parseCursor(q.after),
   });
-  const kept = q.texts ? Projects.withinTextRepos(page.items) : page.items;
+  const asked = q.texts ? Projects.withinTextRepos(page.items) : page.items;
+  const { readable } = await allowed(
+    ctx,
+    "read",
+    reposOf(asked),
+    q.whole ? "inOrder" : "read",
+  );
+  const kept = q.whole ? beforeUnasked(readable, asked) : asked;
   const more = page.more || kept.length < page.items.length;
-  const { readable } = await allowed(ctx, "read", reposOf(kept));
   const last = kept.at(-1);
   const rows = kept.map((i) => seen(readable, i));
   return {
@@ -1195,6 +1278,7 @@ async function items(
       total: page.total,
       after: more && last !== undefined ? cursorOf(last) : null,
     },
+    unasked: kept.some((i) => isUnasked(readable, i)),
   };
 }
 
@@ -1262,39 +1346,57 @@ const archivedCursorOf = (i: Projects.ItemVal): string =>
 /**
  * GET /archive: the archived items, the latest archived first, for anyone who reads the Project. A
  * search asks which repositories the caller reads first, so it matches only what they can; without
- * one, only the page's own are asked about (≤ MAX_PAGE), however many the archive holds.
+ * one, only the page's own are asked about (≤ MAX_PAGE), however many the archive holds. A whole
+ * search answers once every owner has (stillChecking).
  */
 async function archive(
   ctx: ProjectContext,
   q: Projects.ArchiveQuery,
 ): Promise<Projects.FramedArchive> {
+  const place = Projects.parseCheckCursor(q.after ?? null);
   const read = (readable: readonly number[]) =>
     ProjectsSql.selectArchived(ctx.sql, {
       words: q.words,
       readable,
       first: Math.min(Math.max(q.first, 0), Projects.MAX_PAGE),
-      after: q.after === undefined ? undefined : parseCursor(q.after),
+      after: place.after === null ? undefined : parseCursor(place.after),
     });
-  const whole = q.words.length === 0 ? read([]) : undefined;
+  const unsearched = q.words.length === 0 ? read([]) : undefined;
+  const repos =
+    unsearched === undefined
+      ? ProjectsSql.selectArchivedRepos(ctx.sql)
+      : reposOf(unsearched.items);
   const { role, readable } = await allowed(
     ctx,
     "read",
-    whole === undefined
-      ? ProjectsSql.selectArchivedRepos(ctx.sql)
-      : reposOf(whole.items),
+    repos,
+    !q.whole ? "read" : unsearched === undefined ? "whole" : "inOrder",
   );
-  const page = whole ?? read([...readable]);
-  const last = page.items.at(-1);
-  const rows = page.items.map((i) => seen(readable, i));
+  if (q.whole && unsearched === undefined) {
+    const after = stillChecking(readable, repos, place);
+    if (after !== undefined)
+      return {
+        ...framed(ctx, []),
+        role,
+        page: { rows: [], total: 0, after },
+        unasked: true,
+      };
+  }
+  const page = unsearched ?? read([...readable]);
+  const kept = q.whole ? beforeUnasked(readable, page.items) : page.items;
+  const more = page.more || kept.length < page.items.length;
+  const last = kept.at(-1);
+  const rows = kept.map((i) => seen(readable, i));
   return {
     ...framed(ctx, rows),
     role,
-    unasked: (readable.unasked?.size ?? 0) > 0,
     page: {
       rows,
       total: page.total,
-      after: page.more && last !== undefined ? archivedCursorOf(last) : null,
+      after: more && last !== undefined ? archivedCursorOf(last) : null,
     },
+    // Judged by the repositories asked about, not by what matched.
+    unasked: (readable.unasked?.size ?? 0) > 0 && !q.whole,
   };
 }
 
@@ -2585,9 +2687,9 @@ async function assigned(
         was,
         issue,
         {
-          parentTitle: was.parentTitle ?? null,
-          draft: was.draft ?? false,
-          linkedPulls: was.linkedPulls ?? [],
+          parentTitle: was.parentTitle,
+          draft: was.draft,
+          linkedPulls: was.linkedPulls,
           reviewers: [],
         },
         named,
@@ -3714,7 +3816,8 @@ async function page(
  * GitHub's view items (GET …/views/{n}/items): the view's filter, in its order, a page. A view with
  * no filter and no sort is in the Project's own order: its page is read down items_position, a page's
  * rows and their values, with a cursor on (position, id). Any other is cut from the open items the
- * object keeps (selectLiveItems), read whole on the first such read of a wake.
+ * object keeps (selectLiveItems), read whole on the first such read of a wake; a whole one answers
+ * once every owner has (stillChecking).
  */
 async function viewItems(
   ctx: ProjectContext,
@@ -3731,9 +3834,15 @@ async function viewItems(
       first: q.first,
       after: q.after === null ? undefined : parseCursor(q.after),
     });
-    const kept = q.texts ? Projects.withinTextRepos(got.items) : got.items;
+    const asked = q.texts ? Projects.withinTextRepos(got.items) : got.items;
+    const { project, readable } = await allowed(
+      ctx,
+      "read",
+      reposOf(asked),
+      q.whole ? "inOrder" : "read",
+    );
+    const kept = q.whole ? beforeUnasked(readable, asked) : asked;
     const more = got.more || kept.length < got.items.length;
-    const { project, readable } = await allowed(ctx, "read", reposOf(kept));
     const rows = kept.map((i) => seen(readable, i));
     const last = kept.at(-1);
     return {
@@ -3744,12 +3853,32 @@ async function viewItems(
         total: got.total,
         after: more && last !== undefined ? cursorOf(last) : null,
       },
+      unasked: kept.some((i) => isUnasked(readable, i)),
       view,
       views,
     };
   }
+  const place = Projects.parseCheckCursor(q.after);
   const live = copied(ctx);
-  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const repos = reposOf(live);
+  const { project, role, readable } = await allowed(
+    ctx,
+    "read",
+    repos,
+    q.whole ? "whole" : "read",
+  );
+  if (q.whole) {
+    const after = stillChecking(readable, repos, place);
+    if (after !== undefined)
+      return {
+        project,
+        fields: fieldsWith(ctx.sql, [], [view.filter]),
+        page: { rows: [], total: 0, after },
+        unasked: true,
+        view,
+        views,
+      };
+  }
   // Redacted before filtering, so a filter can't find what the caller can't read.
   const items = live.map((i) => seen(readable, i));
   const fields = fieldsWith(ctx.sql, items, [view.filter]);
@@ -3764,12 +3893,14 @@ async function viewItems(
       role,
       views,
     },
-    q,
+    { ...q, after: place.after },
   );
   return {
     project,
     fields,
     page: { rows: got.items, total: got.total, after: got.after },
+    // Judged by the Project's repositories, not by what matched.
+    unasked: (readable.unasked?.size ?? 0) > 0,
     view,
     views,
   };
@@ -3919,25 +4050,23 @@ async function burnup(
     since,
     Projects.MAX_STATE_ROWS,
   );
+  const full = states.length >= Projects.MAX_STATE_ROWS;
   // Days before the first item have nothing to draw, so a range that reads every change starts there.
+  // With more changes than it reads, that day is known only if each item's add was among them.
   const begins =
-    since > 0
+    since > 0 || (full && !ProjectsBurnup.addsRead(items, states))
       ? asked
       : Math.min(
           Math.max(asked, ProjectsBurnup.firstAdd(items, states, ctx.now)),
           to,
         );
   // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
-  const oldest =
-    states.length >= Projects.MAX_STATE_ROWS
-      ? (states[states.length - 1]?.at ?? null)
-      : null;
+  const oldest = full ? (states[states.length - 1]?.at ?? null) : null;
   const cut = oldest !== null && oldest > begins ? oldest : null;
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
   const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
-  const reading = ProjectsSql.itemStatesPending(ctx.sql);
   return {
     project,
     fields,
@@ -3947,8 +4076,7 @@ async function burnup(
       resolveChart(named, c),
     ),
     step: drawn.step,
-    points: reading || unknown ? [] : drawn.points,
-    reading,
+    points: unknown ? [] : drawn.points,
     from,
     to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),

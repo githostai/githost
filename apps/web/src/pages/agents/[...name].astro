@@ -44,6 +44,7 @@ import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
 import GoalLine from "../../components/agents/GoalLine.astro";
+import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
@@ -62,7 +63,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, postedRunsOn } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, personCutOff, personRead, personRepoRows, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, personCutOff, personRead, personRepoRows, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -93,6 +94,8 @@ let startRefused: StartOutcome | null = null;
 // one that went comes back to the goal; one refused is the page again, its words in their fields.
 const goalBack = (q: Record<string, string>) => `${here}${Object.keys(q).length > 0 ? `?${new URLSearchParams(q)}` : ""}`;
 let goalActed: GoalActed | null = null;
+// What it's for, as somebody typed it past its length: the form again, with their words.
+let bioTyped: string | null = null;
 if (Astro.request.method !== "POST" && isAgent) {
   const answered = await goalAnswer(s, null, Astro.url, goalBack);
   if (answered !== null && !("redirect" in answered)) goalActed = answered;
@@ -140,6 +143,18 @@ if (Astro.request.method === "POST") {
     const back = new URLSearchParams("done" in written ? { done: written.done } : { failed: written.failed });
     if (String(form.get("action")) !== "message") back.set("write", "comment");
     return Astro.redirect(`${here}?${back}#write`, 303);
+  }
+  // What it's for (components/agents/WhatItsFor.astro), in one line; none takes it away.
+  if (action === "bio") {
+    const bio = field("bio").replace(/\s+/g, " ");
+    if (bio.length > BIO_MAX) bioTyped = bio;
+    else try {
+      await agentAct(s, name, { kind: "bio", bio });
+      return Astro.redirect(`${here}#for`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
   }
   if (action === "fund") {
     const raw = field("amount").replace(/^\$/, "");
@@ -259,7 +274,7 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
-  if (startRefused === null && goalActed === null) try {
+  if (startRefused === null && goalActed === null && bioTyped === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
     return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
@@ -307,7 +322,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -334,6 +349,8 @@ const sessionLabel = (id: string) => {
   return g !== null ? goalWords(g) : `session ${id.slice(0, 7)}`;
 };
 const fundForm = tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
+// An agent funds it out of the budget it spends from: the form says so, with what its own has left (1, only with the form open).
+const giverLeft = fundForm && head?.fundsFromOwn === true ? await budgetLeft(s) : undefined;
 // An amount a link asked for (/agents' "Fund $N"), filled in for the person to send or change.
 const fundAsked = /^\d{1,9}(\.\d{1,2})?$/.exec(Astro.url.searchParams.get("amount") ?? "")?.[0];
 const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released by", fund: "Funded", return: "Returned to", returned: "Returned by", removed: "Budget taken away" };
@@ -485,14 +502,14 @@ const haltRunner = live === undefined ? null : (() => {
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported}>
   <Fragment slot="facts">
-    <dt>Since</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} /></dd>
+    <dt>Since</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} format="long" /></dd>
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
-      {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
+      {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
   {imported && (
@@ -525,7 +542,7 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && halt === null && canAct && confirm === "stop" && (
     <div class="profile-flash">
-      <Confirm id="stop" level={2} title={`Stop ${short}`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
+      <Confirm id="stop" level={2} title={`Stop ${short}?`} action={here} value="suspend" confirm={`Stop ${short}`} cancel={here}>
         <Fragment slot="fields">
           <div class="field">
             <label for="stop-why">Why?</label>
@@ -539,7 +556,7 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {retired === null && canAct && !revoked && confirm === "release" && (a?.uses.claudeLogin?.holds === true || sess?.yourLogin === true) && (
     <div class="profile-flash">
-      <Confirm id="release" level={2} title={a?.uses.claudeLogin?.holds === true ? `Take your Claude login back from ${short}?` : `Turn Remote Control off for ${short}?`} action={here} value="release" confirm={a?.uses.claudeLogin?.holds === true ? "Take it back" : "Turn it off"} cancel={here}>
+      <Confirm id="release" level={2} title={a?.uses.claudeLogin?.holds === true ? `Take your Claude login back from ${short}?` : `Turn Remote Control off for ${short}?`} action={here} value="release" confirm={a?.uses.claudeLogin?.holds === true ? "Take your Claude login back" : "Turn Remote Control off"} cancel={here}>
         {a?.uses.claudeLogin?.holds === true ? "This ends its session, its work pushed first, and turns Remote Control off for it." : live !== undefined ? "It won't run on your Claude login when it next starts. This also ends the session it has, its work pushed first." : "It won't run on your Claude login when it next starts."}{" "}{halt !== null ? `${short} stays stopped. Started again, it runs on the Claude credential saved for it, without your login.` : `${short} isn't stopped: it can start again on the Claude credential saved for it, without your login.`}
       </Confirm>
     </div>
@@ -565,22 +582,23 @@ const haltRunner = live === undefined ? null : (() => {
 
   {tab === "overview" && a !== null && (
     <div class="pf">
-      <SinceLooked agent={login} />
-      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
-      {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
-        <div id="goal" class="pf-goal-acts">
-          <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
-        </div>
-      )}
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
+          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
         <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
           {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}It gets a new token, shown once. Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
         </Confirm>
+      )}
+      <SinceLooked agent={login} />
+      <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
+      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
+      {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
+        <div id="goal" class="pf-goal-acts">
+          <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
+        </div>
       )}
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
@@ -629,7 +647,7 @@ const haltRunner = live === undefined ? null : (() => {
               <li class="item-row work-row" data-at={w.at} data-new-kind="work">
                 <span class:list={["work-kind", { "is-done": w.tone === "done" }]}>{w.kind}</span>
                 <span class="work-what">{w.said !== undefined && (w.whole !== undefined ? (
-                  <details class="work-whole"><summary><span class="work-said">“{w.said}”</span> <span class="work-show">Show all</span><span class="work-less">Show less</span></summary><p class="work-all">{w.whole}</p></details>
+                  <details class="work-whole"><summary><span class="work-said">“{w.said}”</span> <span class="work-show">Show all</span><span class="work-less">Show less</span></summary><div class="work-all"><StatusText text={w.whole} home={w.repo} /></div></details>
                 ) : <span class="work-said">“{w.said}”</span>)}<span data-new-here><a href={w.href}>{w.title}</a> <span class="muted">{w.repo}<span class="nowrap">{w.number !== undefined && `#${w.number}`}{w.times > 1 && ` · ${w.times} times`} · <Time at={w.at} /></span></span></span></span>
               </li>
             ))}
@@ -695,7 +713,7 @@ const haltRunner = live === undefined ? null : (() => {
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
+              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
             <ul class="pf-creds">
@@ -748,7 +766,7 @@ const haltRunner = live === undefined ? null : (() => {
   {tab === "repositories" && (
     <section aria-labelledby="repos-h" class="stack-sm">
       <h2 id="repos-h" class="sr-only">Repositories</h2>
-      {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository. The ones listed are where they also hold a grant.</Flash>}
+      {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository.{listed !== null && listed.rows.length > 0 && " The ones listed are where they also hold a grant."}</Flash>}
       {listed === null ? a !== null && (sess !== null ? (
         /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
         <CouldntRead what={`${short}'s repositories`} />
@@ -793,7 +811,7 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
 
       {canAct && confirm === "renew" && live && (
-        <Confirm id="renew" level={3} neutral title={`Renew ${name}?`} action={sessionsPath(name)} value="renew" confirm="Renew" cancel={sessionsPath(name)}>
+        <Confirm id="renew" level={3} neutral title={`Renew ${name}?`} action={sessionsPath(name)} value="renew" confirm={`Renew ${name}`} cancel={sessionsPath(name)}>
           <Fragment slot="fields">
             <input type="hidden" name="session" value={live.id} />
             <div class="field">
@@ -887,7 +905,7 @@ const haltRunner = live === undefined ? null : (() => {
             <div class="field">
               <label for="fund-amount">Amount, in dollars</label>
               <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="fund-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="fund-hint" value={fundAsked} /></span>
-              <span class="hint" id="fund-hint">{budget.exhausted ? `${name} has spent its budget and waits. Funding it lets it go on in the same session, with its memory.` : `Its budget grows by this much: ${usd(budget.headroom ?? 0)} is left now.`}</span>
+              <span class="hint" id="fund-hint">{budget.exhausted ? `${name} has spent its budget and waits. Funding it lets it go on in the same session, with its memory.` : `Its budget grows by this much: ${usd(budget.headroom ?? 0)} is left now.`}{giverLeft !== undefined && (giverLeft === null ? " It comes out of the budget you spend from, if there is one above you." : ` It comes out of your own budget, which has ${usdDown(giverLeft)} left.`)}</span>
             </div>
           </div>
           <div class="set-foot">
@@ -1031,7 +1049,7 @@ const haltRunner = live === undefined ? null : (() => {
   .work-less { display: none; color: var(--fg-accent); font-size: var(--text-meta); }
   .work-whole[open] .work-show, .work-whole[open] summary .work-said { display: none; }
   .work-whole[open] .work-less { display: inline; }
-  .work-all { margin: var(--space-inline) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .work-all { margin: var(--space-inline) 0 0; overflow-wrap: anywhere; }
   .work-said { color: var(--fg-default); }
   .work-what a { font-size: var(--text-body); }
   .started-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: start; }

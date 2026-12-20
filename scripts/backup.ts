@@ -187,6 +187,17 @@ interface Account {
   rateLimit?: unknown;
   identities?: { provider: string }[];
   revoked?: boolean;
+  /**
+   * A person's or organization's agents holding "all of" its repositories, as each holds it now: giverRoot
+   * the first agent of the agent's own tree that gave it, or null. A backup from before it has none.
+   */
+  agentsAll?: AllOf[];
+}
+/** "All of <owner>'s repositories", as an owner's account line holds it. */
+interface AllOf {
+  login: string;
+  role: string;
+  giverRoot: string | null;
 }
 interface Signin {
   name: string;
@@ -231,6 +242,8 @@ export interface AccountsRestored {
   leftOut: string[];
   failed: AccountFailure[];
   grants: AgentGrant[];
+  /** Each made owner's agents' "all of" rows, given back once the agents' repositories are. */
+  agentsAll: (AllOf & { owner: string })[];
 }
 
 /**
@@ -1483,14 +1496,15 @@ export async function* pages<T>(
   }
 }
 
-// 2: an agent's creator (login) and grant (repositories by owner/name), so a restore rebuilds the
-// agent tree no wider than it was. 1 is still read, failing closed where it can't tell (restoreAccounts).
-// Since 2026-12-17 an agent's line also carries `chosen`, the ceiling a person chose for it, which a
-// restore gives back with its grant (PUT /api/admin/accounts/:login/grant's `chosen`, the chooser's
-// login read there, one gone since given to the agent's owner or the restoring administrator); a line
-// without it had none to keep. Since 2026-12-19 it also carries `stopped`, the stop that stood on it,
-// which a restore makes it with; a line without it is from before, and can't say (restoreAccounts).
-const ACCOUNTS_FORMAT = 2;
+// 3: an agent's creator (login), grant (repositories by owner/name) and `chosen`, the ceiling a person
+// chose for it, which a restore gives back with its grant (PUT /api/admin/accounts/:login/grant's
+// `chosen`); and, on an owner's line, `agentsAll`: its agents holding all of its repositories, given
+// back once the repositories are (PUT /api/admin/accounts/:owner/agents/:agent/all). Since 2026-12-19 an
+// agent's line also carries `stopped`, the stop that stood on it, which a restore makes it with; a line
+// without it is from before, and can't say (restoreAccounts). Only 3 is read:
+// an older backup has no `agentsAll`, and the roles it gave agents are kept another way, so it is
+// refused whole, before anything is made.
+const ACCOUNTS_FORMAT = 3;
 
 /**
  * Export the instance's accounts (an administrator's token) into `file`, one JSON line each:
@@ -1541,6 +1555,26 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
             ((await r.json()) as { assignment?: { plan: string } | null })
               .assignment ?? null;
         else await r.arrayBuffer();
+        // Its agents holding all of its repositories, a page at a time.
+        const held: AllOf[] = [];
+        for (let after = 0; ;) {
+          const page = await c.json<{
+            agents: AllOf[];
+            unnamed: number[];
+            next: number | null;
+          }>(
+            "GET",
+            `/api/admin/accounts/${encodeURIComponent(a.login)}/agents-all?after=${after}`,
+          );
+          held.push(...page.agents);
+          for (const id of page.unnamed)
+            log(
+              `backup: accounts: agent ${id}, holding all of an owner's repositories, has no name here (or its giver hasn't), so that isn't in the backup`,
+            );
+          if (page.next === null) break;
+          after = page.next;
+        }
+        if (held.length > 0) a.agentsAll = held;
       }
       if (a.type === "Organization") {
         const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
@@ -1673,9 +1707,9 @@ export async function restoreAccounts(
     format: number;
     signin?: Signin;
   };
-  if (head.format !== ACCOUNTS_FORMAT && head.format !== 1)
+  if (head.format !== ACCOUNTS_FORMAT)
     throw new Error(
-      `accounts format ${head.format}: this githost reads 1 and ${ACCOUNTS_FORMAT}`,
+      `accounts format ${head.format}: this githost reads only ${ACCOUNTS_FORMAT}, which backups from this version write`,
     );
   // The acceptance interface's agents and their holder aren't restored: `acceptance-agents` is a
   // reserved name no create takes, and the interface that makes them (POST /acceptance/agents) takes
@@ -1689,7 +1723,8 @@ export async function restoreAccounts(
   const made: string[] = [],
     existing: string[] = [],
     failed: AccountFailure[] = [],
-    grants: AgentGrant[] = [];
+    grants: AgentGrant[] = [],
+    agentsAll: (AllOf & { owner: string })[] = [];
   const step = async (
     a: { login: string },
     what: string,
@@ -1739,23 +1774,14 @@ export async function restoreAccounts(
     ...all.filter((a) => a.type === "Organization"),
     ...bots,
   ];
-  // What a restore tells the server about an agent (V2: it fails closed). Format 2 says who made it
-  // and whether it had a grant (set once its repositories are back: restoreAll). Format 1 can't: a
-  // person's agent is capped by its person anyway; an organization's comes back with no access.
-  const tree = (a: Account) => {
-    if (head.format >= 2)
-      return {
-        creator: a.creator ?? null,
-        grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
-        // Made stopped, as it was: never here unstopped (#197).
-        stopped: a.stopped ?? null,
-      };
-    const login = a.owner ?? "";
-    const owner = login !== "" ? byLogin.get(login.toLowerCase()) : undefined;
-    return owner?.type === "Organization"
-      ? { creator: null, grant: "empty" }
-      : undefined;
-  };
+  // What a restore tells the server about an agent: who made it, and whether it had a grant (set
+  // once its repositories are back: restoreAll).
+  const tree = (a: Account) => ({
+    creator: a.creator ?? null,
+    grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
+    // Made stopped, as it was: never here unstopped (#197).
+    stopped: a.stopped ?? null,
+  });
   for (const a of order)
     await step(a, "create", async () => {
       const ok =
@@ -1777,9 +1803,7 @@ export async function restoreAccounts(
                 fullName: a.name,
                 bio: a.bio,
                 token: false,
-                ...(a.type === "Bot" && tree(a) !== undefined
-                  ? { restore: tree(a) }
-                  : {}),
+                ...(a.type === "Bot" ? { restore: tree(a) } : {}),
               },
             );
       if (ok !== null) fresh.add(a.login);
@@ -1797,13 +1821,6 @@ export async function restoreAccounts(
           login: a.login,
           step: "creator",
           error: `its creator ${a.creator} isn't here, or can't have made it: restored with no access (an administrator grants it: PUT /api/admin/accounts/${a.login}/grant)`,
-        });
-      else if (r?.grant === "empty")
-        failed.push({
-          login: a.login,
-          step: "creator",
-          error:
-            "format 1 can't say who made it: restored with no access (an org owner adopts it, or an administrator grants it)",
         });
       else if (r?.grant === "pending")
         grants.push({
@@ -1887,7 +1904,12 @@ export async function restoreAccounts(
         ),
       );
   }
-  return { made, existing, leftOut, failed, grants };
+  // Only an owner made here: one that was here already keeps what it holds.
+  for (const a of all)
+    if (fresh.has(a.login))
+      for (const held of a.agentsAll ?? [])
+        agentsAll.push({ owner: a.login, ...held });
+  return { made, existing, leftOut, failed, grants, agentsAll };
 }
 
 /**
@@ -1920,6 +1942,47 @@ export async function regrantAgents(
         login: g.login,
         step: "grant",
         error: `${text.slice(0, 200)}: left with no access`,
+      });
+      break;
+    }
+  }
+  return failed;
+}
+
+/**
+ * Give restored agents "all of" their owners' repositories back, with the giver the backup names, after
+ * their own grants: the shut-out rows are back by then, so none gets into a repository it was kept out
+ * of. An agent whose makers the owner's Tenant doesn't know yet (503) is asked again for up to 30 s. One
+ * that isn't given back stays with what its own rows give, and is listed.
+ */
+export async function restoreAgentsAll(
+  c: Client,
+  held: readonly (AllOf & { owner: string })[],
+): Promise<AccountFailure[]> {
+  const failed: AccountFailure[] = [];
+  for (const h of held) {
+    for (const t0 = Date.now(); ;) {
+      const r = await c.req(
+        "PUT",
+        `/api/admin/accounts/${encodeURIComponent(h.owner)}/agents/${encodeURIComponent(h.login)}/all`,
+        {
+          body: {
+            role: h.role,
+            ...(h.giverRoot !== null ? { giverRoot: h.giverRoot } : {}),
+          },
+          ok: [200, 404, 422, 503],
+        },
+      );
+      const text = await r.text();
+      if (r.status === 200) break;
+      if (r.status === 503 && Date.now() - t0 < 30_000) {
+        await new Promise((d) => setTimeout(d, 500));
+        continue;
+      }
+      failed.push({
+        login: h.login,
+        step: "all-of",
+        error: `${text.slice(0, 200)}: not given all of ${h.owner}'s repositories`,
       });
       break;
     }
@@ -2483,6 +2546,7 @@ export async function restoreAll(
         chosen: g.chosen ?? null,
       })),
       leftOut: a.leftOut,
+      agentsAll: a.agentsAll,
     };
     later = kept;
     await say({
@@ -2667,7 +2731,9 @@ export async function restoreAll(
   await say({ step: "grants", counts });
   const grantFailures = (
     await regrantAgents(c, (later?.grants ?? []) as AgentGrant[])
-  ).map((f) => fail(`${f.login}: ${f.step}`, f.error));
+  )
+    .concat(await restoreAgentsAll(c, later?.agentsAll ?? []))
+    .map((f) => fail(`${f.login}: ${f.step}`, f.error));
   // Public in the backup and back whole, by each manifest. A wiki that didn't come back leaves its
   // repository incomplete: it stays private until someone has looked.
   const wasPublicWhole: string[] = [];

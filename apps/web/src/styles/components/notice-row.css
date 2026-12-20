@@ -1,0 +1,189 @@
+/* A line of Notifications: what NoticeRow draws, and the pull requests an agent has waiting on you,
+   which the page draws itself (.nt-waiting). */
+.nt-row {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  gap: var(--space-pair) var(--space-parts);
+  align-items: start;
+  padding: var(--pad-row);
+}
+/* Any line after another, a line Notifications draws itself (a pull request waiting) included. */
+.nt-row:not(:first-child) {
+  border-top: 1px solid var(--border-muted);
+}
+/* Unread: the title at full weight and a clay icon; read ones are quieter. */
+.nt-row .n-kind {
+  color: var(--fg-subtle);
+  padding-top: 3px; /* spacing: sets it on the line beside it by eye */
+}
+.nt-row:is(.unread, .nt-waiting) .n-kind {
+  color: var(--fg-accent);
+}
+.nt-row .n-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-line);
+}
+.nt-row .n-title {
+  font-size: var(--text-body);
+  font-weight: var(--fw-normal);
+  color: var(--fg-default);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.nt-row:is(.unread, .nt-waiting) .n-title {
+  font-weight: var(--fw-medium);
+}
+/* Ready for you from someone: their name, what they did, the item, as one sentence (/agents'). */
+.nt-row .n-said-by {
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--fg-muted);
+  /* Tall enough that the links' 24px targets (below) on two wrapped lines don't overlap (WCAG 2.5.8). */
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.nt-row .n-said-by .who {
+  color: var(--fg-default);
+}
+.nt-row .n-said-by .n-title,
+.nt-row .n-said-by .who a {
+  padding-block: 3px; /* spacing: a target or a chip around one line, without a taller line */
+  margin-block: -3px; /* spacing: gives back the room its target's padding takes */
+}
+/* A title inside the sentence is told from the words around it by more than color (WCAG 1.4.1): a quiet
+   underline, which hover turns to the accent. */
+.nt-row .n-said-by .n-title {
+  text-decoration: underline;
+  text-decoration-color: var(--border-default);
+  text-underline-offset: 0.2em;
+}
+/* At least a 24px target (WCAG 2.5.8) on a line shorter than that: the padding reaches into the
+   space around the line, and the margin takes it back, so nothing moves. */
+.nt-row .n-title,
+.nt-row .n-said-by .who a,
+.nt-row .n-said summary {
+  padding-block: 2px; /* spacing: a target or a chip around one line, without a taller line */
+  margin-block: -2px; /* spacing: gives back the room its target's padding takes */
+}
+.nt-row .n-title:is(:hover, :focus-visible) {
+  color: var(--fg-accent);
+  text-decoration: underline;
+  text-decoration-color: currentcolor;
+}
+/* What was said: one line of it, muted, cut where the row ends. */
+.nt-row .n-quote {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-row .n-whole-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A longer quote opens in place: its line is the toggle, and opened, the whole replaces it. */
+.nt-row .n-said summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-inline);
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+/* "Show all" says it opens: no marker of its own. */
+.nt-row .n-said summary::-webkit-details-marker {
+  display: none;
+}
+.nt-row .n-said summary::before {
+  content: none;
+}
+.nt-row .n-said summary:hover .n-quote {
+  color: var(--fg-default);
+}
+.nt-row .n-said .n-quote {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.nt-row .n-toggle {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--fg-accent);
+}
+.nt-row .n-said summary:is(:hover, :focus-visible) .n-toggle {
+  text-decoration: underline;
+}
+.nt-row .n-less,
+.nt-row .n-said[open] .n-quote,
+.nt-row .n-said[open] .n-all {
+  display: none;
+}
+.nt-row .n-said[open] .n-less {
+  display: inline;
+}
+.nt-row .n-whole {
+  margin: var(--space-pair) 0 0;
+  font-size: var(--text-sm);
+  color: var(--fg-default);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-width: 72ch;
+}
+.nt-row .n-meta {
+  min-height: 24px;
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--fg-muted);
+}
+.nt-row .n-what {
+  color: var(--fg-default);
+}
+.nt-row .n-meta .who a {
+  line-height: 24px;
+}
+.nt-row .n-where {
+  overflow-wrap: anywhere;
+}
+.nt-row .n-by {
+  display: inline-flex;
+  align-items: baseline;
+}
+.nt-row .n-actions {
+  display: flex;
+  gap: var(--space-pair);
+}
+.nt-row .n-actions .n-ask {
+  white-space: nowrap;
+}
+.nt-row .n-actions form {
+  margin: 0;
+}
+.nt-row .n-actions .btn-invisible {
+  color: var(--fg-muted);
+}
+.nt-row .n-actions .btn-invisible:is(:hover, :focus-visible) {
+  color: var(--fg-default);
+}
+/* Narrow: a line with something to do has its buttons, in words, on a line under it, and its text
+   the whole width. Any other keeps Done and Mute at its end as their icons alone (each named for a
+   screen reader by its label), so it isn't a line taller for them. */
+@media (max-width: 599.98px) {
+  .nt-row {
+    padding: var(--pad-row);
+    gap: var(--space-pair) var(--space-inline);
+  }
+  .nt-row:has(.n-ask) > :is(.n-body, .n-actions) {
+    grid-column: 2 / -1;
+  }
+  .nt-row:has(.n-ask) > .n-actions {
+    flex-wrap: wrap;
+  }
+  .nt-row:not(:has(.n-ask)) .n-act-words {
+    display: none;
+  }
+}

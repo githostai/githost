@@ -750,6 +750,10 @@ html:has(.drawer[open]) {
 /* Rows of text beside labels and counts sit on one baseline, so the row reads as one line
    (checked by tests/ui/rule.ts); controls center on the row. */
 .repo-title-row > .repo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline);
   align-self: center;
   margin-left: auto;
 }

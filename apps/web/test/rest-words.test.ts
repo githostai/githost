@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   restIds,
+  restRepos,
   restShown,
   restWords,
   type RestRead,
@@ -132,4 +133,12 @@ void test("on a page: whom it names join the page's names, links go to each, and
     "for a review | for an answer to a message",
   );
   assert.equal(restShown(null, names), null);
+  // Its repositories join the page's one read of them; only those its reader can read are named.
+  assert.deepEqual(restRepos(r), [1]);
+  assert.deepEqual(restRepos(null), []);
+  assert.equal(
+    said(restShown(r, names, repo)),
+    "for a review from harbor/hooks-lead on harbor/host#142 | for an answer from mara",
+  );
+  assert.equal(said(restShown(r, names, () => undefined)), said(shown));
 });

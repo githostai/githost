@@ -48,6 +48,8 @@ interface Tree {
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
+  /** An owner's agents holding all of its repositories: {login, role, giverRoot}. */
+  agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
   identities?: unknown[] | undefined;
@@ -713,6 +715,81 @@ async function wikisBack(
   return problems;
 }
 
+/**
+ * What an owner's lists and search across repositories hold of `repo`, which a repository tells its
+ * owner's Tenant as it changes: each question's issues and pulls, by number. A restore brings rows
+ * that never changed there, so it has to tell them itself (replication-ops.ts retell).
+ */
+async function ownersLists(
+  c: ReturnType<typeof client>,
+  repo: string,
+  bot: string,
+): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const q of [
+    "is:issue",
+    "is:pr",
+    "is:closed",
+    "label:bug",
+    "crashes",
+    `assignee:${bot}`,
+    `mentions:${bot}`,
+    `commenter:${bot}`,
+    "commenter:hal",
+  ]) {
+    const { items } = await c.json<{
+      items: {
+        number: number;
+        title: string;
+        state: string;
+        comments: number;
+        labels: { name: string }[];
+        user: { login: string } | null;
+      }[];
+    }>(
+      "GET",
+      `/api/v3/search/issues?q=${encodeURIComponent(`repo:${repo} ${q}`)}`,
+    );
+    out[q] = items
+      .map((i) => ({
+        number: i.number,
+        title: i.title,
+        state: i.state,
+        comments: i.comments,
+        labels: i.labels.map((l) => l.name).sort(),
+        by: i.user?.login,
+      }))
+      .sort((a, b) => a.number - b.number);
+  }
+  return out;
+}
+
+/** `there`'s lists as `was` had them, within 30 s: a restore says it's done before the last are told. */
+async function listsBack(
+  there: ReturnType<typeof client>,
+  repo: string,
+  bot: string,
+  was: Record<string, unknown>,
+): Promise<string[]> {
+  const t0 = Date.now();
+  let is = await ownersLists(there, repo, bot);
+  while (JSON.stringify(is) !== JSON.stringify(was)) {
+    if (Date.now() - t0 > 30_000)
+      return Object.keys(was)
+        .filter((q) => JSON.stringify(was[q]) !== JSON.stringify(is[q]))
+        .map(
+          (q) =>
+            `${repo} in its owner's search, ${q}:\n    was   ${JSON.stringify(was[q])}\n    is    ${JSON.stringify(is[q])}`,
+        );
+    await new Promise((d) => setTimeout(d, 500));
+    is = await ownersLists(there, repo, bot);
+  }
+  process.stderr.write(
+    `[restore] ${repo}: its owner's lists whole ${((Date.now() - t0) / 1000).toFixed(1)}s after the first look\n`,
+  );
+  return [];
+}
+
 export async function exportRestoreCheck({
   base,
   admin,
@@ -966,6 +1043,15 @@ export async function exportRestoreCheck({
     await new Promise((d) => setTimeout(d, 200));
   }
 
+  // tr-lead holds all of hal's repositories, given by its own tree (itself, the first agent of it): the
+  // backup carries the row on hal's line with its giver, and the restore gives both back (the accounts
+  // compare below holds it whole).
+  await c.json(
+    "PUT",
+    `/api/admin/accounts/hal/agents/${encodeURIComponent(trLead)}/all`,
+    { body: { role: "read", giverRoot: trLead } },
+  );
+
   await makeWikis(base, c, halC, hal.token);
 
   // A Project of uporg's, private, with issues of three repositories and a draft (project.ts). One is
@@ -1046,6 +1132,30 @@ export async function exportRestoreCheck({
     manifest: aimed(manifest, "upa-whole", manifest.principals, "uporg"),
     work: join(work, "snap-whole"),
   });
+
+  // What the original's owner's lists say of it, and the copy's here, restored with nothing else done
+  // to it: as hal, who reads both.
+  const [halHere, bot] = [
+    manifest.principals.hal,
+    manifest.principals["bot-a"],
+  ];
+  if (halHere === undefined || bot === undefined)
+    throw new Error("the seed has no hal or bot-a");
+  const listsWas = await ownersLists(
+    client(base, halHere.token),
+    "acceptance/upa",
+    bot.name,
+  );
+  for (const [q, found] of Object.entries(listsWas))
+    if (Array.isArray(found) && found.length === 0)
+      problems.push(`the original's search finds nothing for ${q}`);
+  for (const p of await listsBack(
+    client(base, halHere.token),
+    "uporg/upa-whole",
+    bot.name,
+    listsWas,
+  ))
+    problems.push(`restored on the same instance: ${p}`);
 
   // A second, empty instance: the whole backup restored onto it, accounts first. Nobody there has
   // a credential until an administrator gives one, so each principal gets a new token (rotation).
@@ -1158,6 +1268,16 @@ export async function exportRestoreCheck({
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
+    const halLine = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "hal",
+    );
+    if (
+      JSON.stringify(halLine?.agentsAll) !==
+      JSON.stringify([{ login: trLead, role: "read", giverRoot: trLead }])
+    )
+      problems.push(
+        `the backup's hal line holds all-of as ${JSON.stringify(halLine?.agentsAll)}, not tr-lead's at read, given by its own tree`,
+      );
     for (const a of lines(join(all, "accounts.jsonl")))
       // Left out (the interface's own), or there already (root, who claimed each instance): neither
       // is the backup's to set.
@@ -1305,6 +1425,13 @@ export async function exportRestoreCheck({
     // Read as hal, uporg's owner: an administrator who isn't a member sees no org's teams.
     const halThere = principals.hal;
     if (halThere === undefined) throw new Error("no restored principal hal");
+    for (const p of await listsBack(
+      client(other.base, halThere.token),
+      "uporg/upa-whole",
+      bot.name,
+      listsWas,
+    ))
+      problems.push(`restored on another instance: ${p}`);
     // restore-cases' big asset, read as hal: the restore gave the administrator no role there.
     problems.push(...(await bigAssetBack(client(other.base, halThere.token))));
     // The Project, read by its owner, is as it was: fields, views, items, values and draft.
