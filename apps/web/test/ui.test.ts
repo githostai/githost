@@ -3944,9 +3944,31 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(posted.status, 303);
+    // The issue it opened is the answer, with no line above it saying so (design-chief).
+    assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
+    // Add to a project, from the issue's sidebar: a post naming no project is refused on the page.
+    const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamed.status, 303);
     assert.match(
-      posted.headers.get("location")!,
-      /^\/acceptance\/atlas\/issues\/6\?done=Opened\+issue\+%236\./,
+      unnamed.headers.get("location")!,
+      /failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+    );
+    // The same from a pull request's sidebar, which comes back to the pull request.
+    const unnamedPull = await fetch(`${base}/acceptance/atlas/pull/3`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamedPull.status, 303);
+    assert.match(
+      unnamedPull.headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
     );
     const open = (fields: Record<string, string>) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {

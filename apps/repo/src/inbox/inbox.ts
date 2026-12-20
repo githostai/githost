@@ -414,7 +414,10 @@ interface Taken {
    */
   readonly deliveryId: string;
   readonly threads: readonly Thread[];
-  /** Ready threads past this delivery's: they come in the next one. */
+  /**
+   * Ready threads past this delivery's, counted up to one more delivery's worth: they come in the
+   * next one, and at the most, the next one is full.
+   */
   readonly more: number;
   /** Unacked past it, they're takeable again. */
   readonly leaseUntil: number;
