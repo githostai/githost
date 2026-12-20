@@ -3,7 +3,7 @@
 // for writers, the refs and folders their pushes are limited to (the agent scoping), the invitations waiting
 // on people, and the teams granted it. Repository admins (viewerCan "members:admin") add, change
 // and remove; removal goes through Confirm. On the owner's Tenant with the viewer's seal
-// (lib/repo/access.ts). The repository's teams are its admins' to read for now (gap repo-people):
+// (lib/repo/access.ts). The repository's teams are its admins' to read:
 // a maintainer sees the rest.
 import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";

@@ -2,7 +2,8 @@
 // with `?for=owner/name`, an agent's they own: auth's credential client at that Account, on the viewer's
 // seal (auth decides who may: the account itself, its person owner, an administrator). A token
 // reaches repositories by id; the directory names them for the list, and resolves the names the
-// form takes. It also lists the agents a token made, and revokes the ones picked. The rows are lib/tokens.ts's Token, so the page renders as it did on the gateway.
+// form takes. It also lists the agents a token made, and revokes the ones picked. The rows are
+// lib/tokens.ts's Token.
 //
 // Bounds, in subrequests: tokensOf 2 (the list, then the directory's names for its repositories)
 // plus 1 for an agent's (its id by login); createToken 1, plus 1 for named repositories (repo's

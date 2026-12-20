@@ -23,6 +23,17 @@ Read this before you land a change, write a test, or change what either runs.
 
 `node scripts/gate.ts --preflight` runs only the scans and the format, in seconds. Run it before any plain push: one cast in a test, pushed without it, once stopped everyone's landings for 40 minutes. It also refuses a path from your own machine.
 
+## Landing it
+
+`main` often moves while a check runs, and repeating the check for each move costs more than it catches. So:
+
+1. **Check your change once,** with whatever it could fail. If it reaches a page or a browser suite, run that suite now, because `main`'s own run of it may be two hours off.
+2. **Fetch, merge `main` and push, straight away.** If the push is refused, somebody landed first: fetch, merge and push again at once.
+3. **Check again before you push only if what came in touches the same files,** or something your change relies on.
+4. **For code, run the types on the commit that landed,** right after: `pnpm --filter ./apps/<worker> typecheck`, which covers the tests' types too. If they fail, fix it on `main`.
+
+That leaves a small chance that two good changes break each other, which is what the runs on `main` are for.
+
 ## What it can't see
 
 - **A test that serves githost, even one you just changed.** Anything in `tests/api`, `tests/web`, `tests/ui` or `tests/system` that does is checked for types and never run.
@@ -44,7 +55,7 @@ The workflows ask for this on a githost. GitHub, where the public mirror is, ski
 | A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
 | Each night                 | Every suite (`gate.ts --all`)                                                                 |
 
-Before githost.ai is deployed, the program runs every suite on the exact commit it deploys, and not on `main`'s tip.
+While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip.
 
 - **A test runs only if a suite in `scripts/gate.ts` takes it.** Two deploys went out on the word of a run that had left out 32 of the 34 files in `tests/system`. Give a suite a whole folder, not a list of files.
 - **A web page's checks are found by page.** `tests/web/pages.json` says which checks request each page, and `gate.ts --plan` picks those your change reaches by imports. A change to `apps/auth/src` runs all of them, because any rule there can refuse any signed-in page, and no import shows it. Two rules hold only in a whole run: that every page is requested, and that no page's calls grow with what's stored.

@@ -1,6 +1,7 @@
 // What a Project does (projects.ts): who may, then the change, over the object's own tables. Every
 // call reaches beyond the object only through its ports, each one subrequest: the owner's Tenant for
 // the caller's standing, an item's Repo for its facts, the directory for logins and the index.
+import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "./projects.ts";
@@ -153,6 +154,12 @@ interface ProjectPorts {
     id: number,
     counts: { readonly items: number; readonly fields: number },
   ) => Promise<void>;
+  /** The directory's word of where the Project stands: its newest status update, changed at `at`. */
+  readonly indexStatus: (
+    id: number,
+    newest: StatusFacts,
+    at: number,
+  ) => Promise<void>;
   /** The directory forgets the Project. */
   readonly indexRelease: (id: number) => Promise<void>;
   /** The directory links or unlinks a repository. */
@@ -302,6 +309,8 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
       readable.unasked?.has(c.facts.repoId) === true
         ? { type: "Redacted", unasked: true }
         : { type: "Redacted" },
+    // When its Status changed or its issue closed is the issue's news too.
+    movedAt: null,
     values: [],
   };
 }
@@ -2145,6 +2154,7 @@ async function offered(
         archivedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
+        movedAt: null,
         values: [],
       })
     );
@@ -4007,7 +4017,11 @@ async function statusUpdates(
     project,
     role,
     updates: got.updates,
-    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    // The count reads every update, so a first page that holds them all is its own count.
+    total:
+      q.after === null && !got.more
+        ? got.updates.length
+        : ProjectsSql.countStatusUpdates(ctx.sql),
     after: got.more && last !== undefined ? String(last.id) : null,
   };
 }
@@ -4033,6 +4047,16 @@ function checkStatusUpdate(
   return { ...s, body };
 }
 
+/** A status update written: the Project touched, and the directory told the newest as it is now (1). */
+async function statusWritten(ctx: ProjectContext): Promise<void> {
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await ctx.ports.indexStatus(
+    projectOf(ctx).id,
+    ProjectsSql.newestStatus(ctx.sql),
+    ctx.now,
+  );
+}
+
 /** POST /status-updates: a writer's, as the caller. */
 async function createStatusUpdate(
   ctx: ProjectContext,
@@ -4046,7 +4070,7 @@ async function createStatusUpdate(
     creator,
     ctx.now,
   );
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
   return made;
 }
 
@@ -4083,7 +4107,7 @@ async function patchStatusUpdate(
       }),
       ctx.now,
     ) ?? notFound();
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
   return saved;
 }
 
@@ -4094,7 +4118,7 @@ async function deleteStatusUpdate(
 ): Promise<void> {
   await ownStatusUpdate(ctx, id);
   ProjectsSql.deleteStatusUpdate(ctx.sql, id);
-  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await statusWritten(ctx);
 }
 
 export type {
