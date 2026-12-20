@@ -23,8 +23,8 @@ const threadsMigrations: readonly Migration[] = [
   { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
 ];
 
-/** The most the unread count counts (countUnread): past it, the header says "99+". */
-const UNREAD_MOST = 100;
+/** The most the unread count counts (countUnread): past it, the header's label says "9+". */
+const UNREAD_MOST = 10;
 
 /** How long an event is remembered as seen: far past any queue's retries. */
 const SEEN_MS = 7 * 86_400_000;
@@ -449,8 +449,9 @@ function getThreadByKey(
 }
 
 /**
- * The unread open threads, counted to at most UNREAD_MOST: the header's dot and its label ("99+")
- * need no more, and then every signed-in page's chrome costs the same however many there are.
+ * The unread open threads, counted to at most UNREAD_MOST: the header shows only a dot, and its
+ * label says "9+" past that, so every signed-in page's chrome reads at most 10 rows for it however
+ * many there are.
  */
 function countUnread(sql: SqlStorage, scope: Inbox.Scope | null): number {
   const scoped = scopeTerm(scope);
