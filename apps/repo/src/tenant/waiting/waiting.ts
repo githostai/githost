@@ -1,5 +1,5 @@
 // The waiting aspect's contract: whether an agent is waiting on something githost holds, for the goal
-// check its plugin makes at each turn's end (MECHANISMS.md, "The goal").
+// check its plugin makes at each turn's end (docs/contributing/agents.md#the-goal).
 
 /** What an agent waits on. */
 type WaitingOn = "review" | "check" | "merge" | "mention" | "message";

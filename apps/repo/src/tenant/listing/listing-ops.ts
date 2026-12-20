@@ -1,4 +1,4 @@
-// The listing aspect's ops (MECHANISMS.md §1, "Reading agents as a team"). GET /agents/listing:
+// The listing aspect's ops (docs/contributing/agents.md#the-row-every-list-reads). GET /agents/listing:
 // a page of the owner's agents' rows in tree order (or a subtree), newest change first (or only
 // those ready for their owner), or by when each last spoke (or only those one agent
 // made), for whoever reads the Tenant's people (an org's members too, as /feed/agents). Each row's

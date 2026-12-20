@@ -626,7 +626,7 @@ async function main(): Promise<void> {
     },
   );
 
-  // The runner's own view of itself, with its credential (MECHANISMS.md §8).
+  // The runner's own view of itself, with its credential (docs/contributing/runners.md).
   const runnerToken = readFileSync(join(home, "runner-token"), "utf8").trim();
   interface RunnerView {
     readonly asked_at: number | null;

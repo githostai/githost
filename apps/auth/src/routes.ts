@@ -657,8 +657,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // page of 30.
     rows: { read: 30, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
-  // Adding a computer with a code (src/join/; docs/contributing/runners.md, "Joining
-  // a computer").
+  // Adding a computer with a code (src/join/; docs/contributing/runners.md#joining-a-computer).
   {
     aspect: "join",
     method: "POST",
@@ -1347,7 +1346,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 0,
     summary:
-      "The agent's codespace changed state (githost-session-moved's runner/machine): kept, and told to its home (account/machine) where it changed. One read and one write, and its event (MECHANISMS.md §8).",
+      "The agent's codespace changed state (githost-session-moved's runner/machine): kept, and told to its home (account/machine) where it changed. One read and one write, and its event (docs/contributing/runners.md).",
     // Measured (codespace.test.ts): 4 R and 1 W of its own; its event's log row and stream message 10 R and 5 W
     // while none is pending. The same state again: 1 R.
     rows: { read: 14, written: 6 },

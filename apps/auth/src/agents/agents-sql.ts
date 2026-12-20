@@ -350,7 +350,7 @@ function selectCreators(
   return new Map(rows.map((r) => [r.accountId, r.creatorId]));
 }
 
-// ---- The owner's tree (MECHANISMS.md §1): its order and counts are here; each agent's state is
+// ---- The owner's tree (docs/contributing/agents.md#the-row-every-list-reads): its order and counts are here; each agent's state is
 // its home Tenant's listing row (account/run, account/spend, account/grant), read by id. 0010's
 // state columns are no longer written or read; a later landing drops them.
 

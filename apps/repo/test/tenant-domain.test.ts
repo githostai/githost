@@ -16230,7 +16230,7 @@ describe("a role change holds on the next read of every repository that held the
     expect(await reads(705, "orgAgent")).toBe(401);
   });
 
-  it("notes a repository that asks, a minute apart, without a row (MECHANISMS.md §0)", async () => {
+  it("notes a repository that asks, a minute apart, without a row (the wiki's What-githost-may-cost, rule 2)", async () => {
     // Rows of noting the asker alone, counted as Cloudflare bills them: a repository asks about once
     // a minute while it's active (repo/can.ts holds an answer ROLE_HELD_MS).
     const rows = await runInDurableObject(

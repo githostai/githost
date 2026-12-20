@@ -387,7 +387,7 @@ const SLIDE_MS = 24 * 3600 * 1000;
  */
 const SESSION_COOKIE_S = SESSION_MAX_MS / 1000;
 /**
- * A token's lastUsedAt is written at most this often (MECHANISMS.md §2): a credential's use writes
+ * A token's lastUsedAt is written at most this often (docs/contributing/access.md): a credential's use writes
  * nothing, and its last use to the hour is what anyone reads (a token's page, a warning that an
  * agent's tokens are ending).
  */
