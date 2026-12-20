@@ -339,7 +339,7 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
   },
   "an agent's person owner reads its spend by goal": async () => {
     await agentsSession();
-    // Its own 100 with no goal; 625 on mona/notes#7; 200 on an issue file.
+    // Its own 100 with no goal; 625 on mona/notes#7; 200 on mona/notes#8.
     const reported = async (
       goal: Session.Goal | null,
       t: Session.Turn,

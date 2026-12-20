@@ -222,22 +222,6 @@ const pullDiff = [
   },
 ];
 
-/** The board's cards as files: their front matter and blob. */
-const BOARD_CARDS = new Map(
-  (
-    [
-      ["issues/csv/quoting/escapes.md", "Backslash escapes", "todo", 0xb1],
-      ["issues/csv/quoting.md", "Quote-aware fields", "doing", 0xc1],
-      ["issues/csv/quoting/bom.md", "Skip a BOM", "done", 0xb3],
-    ] satisfies [string, string, string, number][]
-  ).map(([path, title, state, blob]) => [
-    path,
-    {
-      oid: oid(blob),
-      text: `---\ntitle: ${title}\nstate: ${state}\nrank: "1"\n---\n\n${title}.\n`,
-    },
-  ]),
-);
 
 /** One /code action, as RepoService answers it after the Repo DO and the engine. */
 function code(action: string, p: Record<string, unknown>): Response {
@@ -452,38 +436,20 @@ function code(action: string, p: Record<string, unknown>): Response {
             total: entries.length,
           });
     }
-    // An issue file rendered: its title, text and checklist, as the engine renders Markdown (each
-    // box in its item's label, as markdown.rs writes it and the sanitizer keeps it).
     case "readme":
-      if (path === "issues/csv/quoting.md")
+      // A project's status, as its own file.
+      if (path === "csv/status.md")
         return answered({
           ref,
           commit: oid(0xa0),
           path,
-          name: "quoting.md",
-          oid: oid(0xc1),
-          size: 120,
-          markup: "markdown",
-          html: '<h1>Quote-aware fields</h1>\n<p>Commas inside quotes stay in their field.</p>\n<ul class="contains-task-list">\n<li class="task-list-item"><label><input type="checkbox" disabled=""> Doubled quotes</label></li>\n</ul>\n',
-          truncated: false,
-        });
-      // A project's status, and its board's description, as their own files.
-      if (path === "csv/status.md" || path === "issues/csv/README.md") {
-        const status = path === "csv/status.md";
-        return answered({
-          ref,
-          commit: oid(0xa0),
-          path,
-          name: status ? "status.md" : "README.md",
-          oid: oid(status ? 0xc5 : 0xc6),
+          name: "status.md",
+          oid: oid(0xc5),
           size: 40,
           markup: "markdown",
-          html: status
-            ? "<h1>CSV</h1>\n<p>Quoting is next: quote-aware fields, then escapes.</p>\n"
-            : "<p>Work on the CSV parser.</p>\n",
+          html: "<h1>CSV</h1>\n<p>Quoting is next: quote-aware fields, then escapes.</p>\n",
           truncated: false,
         });
-      }
       return answered({
         ref,
         commit: oid(0xa0),
@@ -885,7 +851,6 @@ function legacyRepo(request: Request): Response {
             include: [],
             exclude: [],
             branch: null,
-            issues: "issues",
           },
           ref: "refs/heads/main",
           builtFrom: legacy[0]!.oid,
@@ -907,22 +872,19 @@ function legacyRepo(request: Request): Response {
           projectActivity: [],
           activityMore: false,
           workers: [],
-          issues: null,
         });
   return json({ items: [], next: null });
 }
 
 /** A streamed action's bytes: the blob, its oid and size in the headers. */
 function blob(p: Record<string, unknown>): Response {
-  // The board's cards, as files with front matter a move rewrites.
-  const card = BOARD_CARDS.get(String(p.path));
-  if (p.path !== "README.md" && p.path !== "src/parse.ts" && card === undefined)
+  if (p.path !== "README.md" && p.path !== "src/parse.ts")
     return failed(404, "file not found");
-  const bytes = new TextEncoder().encode(card?.text ?? README);
+  const bytes = new TextEncoder().encode(README);
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
-      "x-githost-oid": card?.oid ?? oid(0x12),
+      "x-githost-oid": oid(0x12),
       "x-githost-size": String(bytes.length),
       "x-githost-ref": "refs/heads/main",
     },
@@ -2604,7 +2566,7 @@ export class RepoDomain {
         protectedRefs: ["refs/heads/main"],
         openPulls: 2,
         inside: true,
-        // atlas keeps a record: its issue files join the Issues list.
+        // atlas keeps a record (its Record tab).
         record: true,
         usage: null,
       });
@@ -2812,27 +2774,6 @@ export class RepoDomain {
         workers: [],
         pending: false,
       });
-    // An issue file filed: its path from its title, under the project's issue folder. Each
-    // assignee once, as the form sends them.
-    if (request.method === "POST" && url.pathname === "/record/issues") {
-      const b: unknown = await request.json();
-      const field = (k: string): unknown =>
-        typeof b === "object" && b !== null ? Reflect.get(b, k) : undefined;
-      const title = String(field("title"));
-      const assignees = field("assignees");
-      if (
-        field("project") !== "csv" ||
-        !Array.isArray(assignees) ||
-        assignees.length !== 1 ||
-        JSON.stringify(field("labels")) !== JSON.stringify(["bug", "parser"])
-      )
-        return json({ type: "validation", message: "unexpected filing" }, 422);
-      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      return json(
-        { path: `issues/csv/${slug}.md`, commit: oid(0xe3), number: null },
-        201,
-      );
-    }
     if (request.method === "POST" && url.pathname === "/record/projects")
       return json(
         {
@@ -2843,19 +2784,19 @@ export class RepoDomain {
         },
         201,
       );
-    // Open issues like a title: here, the board's files sharing a word of it (repo's matcher is stricter).
+    // Open issues like a title: here, those sharing a word of it (repo's matcher is stricter).
     if (request.method === "GET" && url.pathname === "/issues/similar") {
       const words = (url.searchParams.get("title") ?? "")
         .toLowerCase()
         .split(/\W+/)
         .filter((w) => w.length >= 3);
-      const items = [...BOARD_CARDS].flatMap(([path, card], i) => {
-        const title = /title: (.*)/.exec(card.text)?.[1] ?? path;
-        return !card.text.includes("state: done") &&
-          words.some((w) => title.toLowerCase().includes(w))
-          ? [{ number: 101 + i, title, isPull: false }]
-          : [];
-      });
+      const items = issues
+        .filter(
+          (i) =>
+            i.state === "open" &&
+            words.some((w) => i.title.toLowerCase().includes(w)),
+        )
+        .map((i) => ({ number: i.number, title: i.title, isPull: false }));
       return json({ items });
     }
     if (request.method === "GET" && url.pathname === "/record") {
@@ -2873,7 +2814,6 @@ export class RepoDomain {
           include: [],
           exclude: [],
           branch: null,
-          issues: "issues",
         },
         ref: "refs/heads/main",
         builtFrom: oid(0xd4),
@@ -2919,56 +2859,9 @@ export class RepoDomain {
           : [],
         activityMore: false,
         workers: [],
-        issues: csv
-          ? {
-              assigned: [
-                {
-                  path: "issues/csv/quoting.md",
-                  project: "csv",
-                  kind: "issue",
-                  number: null,
-                  id: null,
-                  issue: null,
-                  title: "Quote-aware fields",
-                  front: { state: "doing", assignees: ["ada"] },
-                  state: "doing",
-                  branch: null,
-                  diverged: false,
-                  oid: oid(0xc1),
-                  added: null,
-                  changed: null,
-                  edited: false,
-                  column: "doing",
-                  due: "2026-12-20",
-                  pastDue: false,
-                },
-              ],
-              assignedMore: false,
-            }
-          : null,
       });
     }
-    // The record's writes: a comment, an issue's or comment's edit (409 when the blob it read has
-    // changed), a comment's removal and a checklist line promoted, each one commit.
-    const written = (path: string) =>
-      json({ path, commit: oid(0xe1), number: null }, 201);
-    // "Busy." is a comment that loses every race to the branch, as one can where push hooks judge it.
-    if (
-      request.method === "POST" &&
-      url.pathname === "/record/comments" &&
-      (await request.clone().text()).includes('"Busy."')
-    )
-      return json(
-        {
-          type: "conflict",
-          message:
-            "other pushes to main kept arriving first, so nothing was committed; try again",
-        },
-        409,
-      );
-    if (request.method === "POST" && url.pathname === "/record/comments")
-      return written("issues/csv/quoting/2.md");
-    // A commit of edits (CommitsClient.commitFiles): refused (409) unless each base is the card's blob.
+    // A commit of edits (CommitsClient.commitFiles): refused (409) unless each base is README.md's blob.
     if (request.method === "POST" && url.pathname === "/commits") {
       const b: unknown = await request.json();
       const edits =
@@ -2984,7 +2877,8 @@ export class RepoDomain {
           e === null ||
           !("path" in e) ||
           !("base" in e) ||
-          BOARD_CARDS.get(String(e.path))?.oid !== e.base,
+          e.path !== "README.md" ||
+          e.base !== oid(0x12),
       );
       return stale
         ? json(
@@ -2995,219 +2889,6 @@ export class RepoDomain {
             { commit: oid(0xe4), tree: oid(0xe5), old: oid(0xd4), blobs: {} },
             201,
           );
-    }
-    if (request.method === "POST" && url.pathname === "/record/promote")
-      return written("issues/csv/escapes.md");
-    if (
-      (request.method === "PATCH" || request.method === "DELETE") &&
-      url.pathname === "/record/file"
-    ) {
-      const b: unknown =
-        request.method === "PATCH" ? await request.json() : null;
-      const base =
-        request.method === "DELETE"
-          ? url.searchParams.get("base")
-          : typeof b === "object" && b !== null && "base" in b
-            ? b.base
-            : null;
-      return base === oid(0xc1) || base === oid(0xc2)
-        ? written(url.searchParams.get("path") ?? "issues/csv/quoting.md")
-        : json(
-            {
-              type: "conflict",
-              message: "issues/csv/quoting.md changed since it was read",
-            },
-            409,
-          );
-    }
-    // The record: an issue file, open in "doing", with a comment, a parent and two children; and one
-    // at the root of issues/, whose address is one segment (/issues/roadmap.md), like it.
-    const roadmap = url.searchParams.get("path") === "issues/roadmap.md";
-    if (
-      url.pathname === "/record/file" &&
-      (url.searchParams.get("path") === "issues/csv/quoting.md" || roadmap)
-    ) {
-      const by = (who: number, name: string, at: number) => ({
-        sha: oid(0xd2),
-        at,
-        author: { accountId: who, name },
-      });
-      const file = (
-        path: string,
-        kind: string,
-        title: string,
-        body: string,
-        added: Omit<ReturnType<typeof by>, "author"> & {
-          author: {
-            accountId: number;
-            name: string;
-            claimed?: { accountId: number | null; name: string };
-          };
-        },
-        blob: string,
-      ) => ({
-        path,
-        project: "csv",
-        kind,
-        number: kind === "issue" ? (roadmap ? 21 : 12) : null,
-        id: kind === "comment" ? 1 : null,
-        issue: kind === "comment" ? "issues/csv/quoting.md" : null,
-        title,
-        front:
-          kind === "issue"
-            ? {
-                state: "doing",
-                assignees: ["builder-1"],
-                labels: ["parser"],
-                due: "2026-12-20",
-                parent: "../csv.md",
-              }
-            : {},
-        state: kind === "issue" ? "doing" : null,
-        branch: null,
-        diverged: false,
-        oid: blob,
-        added,
-        changed: added,
-        edited: false,
-        body,
-        bodyTruncated: false,
-      });
-      return json({
-        file: file(
-          roadmap ? "issues/roadmap.md" : "issues/csv/quoting.md",
-          "issue",
-          roadmap ? "Plan the 0.3 roadmap" : "Quote-aware fields",
-          "Commas inside quotes stay in their field.\n\n- [ ] Doubled quotes\n",
-          roadmap
-            ? {
-                ...by(ADA, "Ada", now - 4 * H),
-                // Ada pushed it; its commit names someone else.
-                author: {
-                  accountId: ADA,
-                  name: "Ada",
-                  claimed: { accountId: null, name: "Lin Q." },
-                },
-              }
-            : {
-                ...by(ADA, "Ada", now - 4 * H),
-                // Ada's own login, which its page doesn't say again as a claim.
-                author: {
-                  accountId: ADA,
-                  name: "Ada",
-                  claimed: { accountId: null, name: "Ada" },
-                },
-              },
-          oid(0xc1),
-        ),
-        comments: [
-          file(
-            "issues/csv/quoting/1.md",
-            "comment",
-            "",
-            "Started on the field splitter.",
-            by(BUILDER, "Builder One", now - 2 * H),
-            oid(0xc2),
-          ),
-          // A CI job pushed this one.
-          ...(roadmap
-            ? [
-                file(
-                  "issues/roadmap/1.md",
-                  "comment",
-                  "",
-                  "The nightly build passed.",
-                  by(-1, "github-actions[bot]", now - H),
-                  oid(0xc3),
-                ),
-              ]
-            : []),
-        ],
-        commentsMore: false,
-        commentsTotal: roadmap ? 2 : 1,
-        // Oldest first, as repo's history is; two commits in one second, moved then labeled.
-        history: [
-          {
-            sha: oid(0xd2),
-            at: now - 4 * H,
-            author: { accountId: ADA, name: "Ada" },
-            changed: {},
-            body: true,
-            comments: [],
-            created: true,
-          },
-          {
-            sha: oid(0xd3),
-            at: now - 3 * H,
-            author: { accountId: BUILDER, name: "Builder One" },
-            changed: { state: { old: "todo", new: "doing" } },
-            body: false,
-            comments: [],
-            created: false,
-          },
-          {
-            sha: oid(0xd5),
-            at: now - 3 * H,
-            author: { accountId: BUILDER, name: "Builder One" },
-            changed: { labels: { old: [], new: ["parser"] } },
-            body: false,
-            comments: [],
-            created: false,
-          },
-        ],
-        parent: {
-          path: "issues/csv.md",
-          found: true,
-          title: "CSV 1.0",
-          state: "open",
-          movedTo: null,
-        },
-        children: {
-          total: 2,
-          incomplete: false,
-          counts: { done: 1, todo: 1 },
-          closed: 1,
-          items: [
-            {
-              path: "issues/csv/quoting/escapes.md",
-              number: 13,
-              title: "Backslash escapes",
-              state: "open",
-              column: "todo",
-              assignees: [],
-              due: null,
-            },
-            {
-              path: "issues/csv/quoting/bom.md",
-              number: 14,
-              title: "Skip a BOM",
-              state: "closed",
-              column: "done",
-              assignees: ["builder-1"],
-              due: null,
-            },
-          ],
-          more: false,
-          late: [],
-          lateMore: false,
-          stale: { count: 0, paths: [] },
-        },
-        schema: {
-          state: { key: "state", open: "todo", closed: "done" },
-          due: "due",
-          parent: "parent",
-          rank: "rank",
-        },
-        viewer: { admin: true, write: true, comment: true, triage: true },
-      });
-    }
-    // No record file here is read on its own.
-    if (url.pathname === "/record/file") {
-      const path = url.searchParams.get("path") ?? "";
-      return json(
-        { type: "not-found", message: `no record file at ${path}` },
-        404,
-      );
     }
     // A review submitted on a pull: review 62, the viewer's.
     if (
@@ -3446,15 +3127,6 @@ export class RepoDomain {
     }
     // An issue's page read: issue 5 with one comment and a label event; a pull's number says isPull.
     const paged = /^\/issues\/(\d+)\/page$/.exec(url.pathname)?.[1];
-    // An issue file's number (the record's above): the page read names its file, and the page shows it.
-    const filed =
-      paged === "12"
-        ? "issues/csv/quoting.md"
-        : paged === "21"
-          ? "issues/roadmap.md"
-          : null;
-    if (filed !== null)
-      return json({ issue: { number: Number(paged), file: { path: filed } } });
     if (paged !== undefined) {
       const it =
         issues.find((i) => i.number === Number(paged)) ??
@@ -3684,38 +3356,8 @@ export class RepoDomain {
             i.labels.some((l) => (l as { name: string }).name === lbl)) &&
           (who === null || i.assignees.includes(Number(who))),
       );
-      // With `files`, atlas's issue files join as the issues they are, under their numbers (31…),
-      // as repo's merged list has them: none carries a label or an assignee, and Ada opened them.
-      const files =
-        url.searchParams.get("files") === "true" &&
-        lbl === null &&
-        (who === null || who === "none")
-          ? [...BOARD_CARDS].map(([path, card], i) => ({
-              ...issue(
-                31 + i,
-                /title: (.*)/.exec(card.text)?.[1] ?? path,
-                ADA,
-                {
-                  state: /state: done/.test(card.text) ? "closed" : "open",
-                  at: now - (10 + i) * H,
-                },
-              ),
-              file: {
-                path,
-                branch: null,
-                author: null,
-                // One's commit names someone other than Ada, who pushed it.
-                ...(card.text.includes("title: Backslash escapes")
-                  ? { claimed: "Lin Q." }
-                  : {}),
-                assignees: [],
-                column: /state: (\S+)/.exec(card.text)?.[1] ?? null,
-                truncated: false,
-              },
-            }))
-          : [];
       return listed(
-        [...shown, ...files],
+        shown,
         (i) => i.state,
         url.searchParams.get("state"),
       );
