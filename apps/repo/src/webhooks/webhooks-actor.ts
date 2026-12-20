@@ -30,6 +30,9 @@ const webhooksPolicies: Queue.Policies<WebhooksMessage> = {
     kind: "may-be-dropped",
     why: "Queued so an event's write never waits on the Workers Queue, and so its one sendBatch is bounded (at most MAX_HOOKS hooks × 3 GitHub events). It reads the event and the hooks afresh, so a retry sends the same deliveries under the same guids (receivers dedupe by X-GitHub-Delivery). Dropped after its attempts, that event's deliveries are lost, as a Workers Queue outage would lose them; the hook's log shows none, and nothing else depends on it.",
     cost: 1,
+    // Measured at 20 read beside 18 hooks: the event and each hook, at most MAX_HOOKS, and the
+    // message's own row.
+    rows: { read: 30, written: 4 },
   },
 };
 

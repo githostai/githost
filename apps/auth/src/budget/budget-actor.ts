@@ -62,8 +62,11 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
   },
   "budget/close": {
     kind: "may-be-dropped",
-    why: "Days gone by are closed into an entry each, so a ledger stays small to read. Dropped, the next spend queues it again. Local SQL only.",
+    why: "Days gone by are closed into an entry each, and the oldest day no spend can still come into is carried, so a wake reads only the days still open. Dropped, the next spend queues it again. Local SQL only.",
     cost: 0,
+    // One day's entries of one budget, each read and added to four carried sums: 105 R / 29 W for a day
+    // of six (spend.test.ts), about 17 R / 5 W an entry. This holds a day of 100.
+    rows: { read: 1_800, written: 520 },
   },
 };
 

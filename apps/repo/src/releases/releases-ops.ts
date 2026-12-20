@@ -16,6 +16,7 @@
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { reachOf } from "../objects/objects-own.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
@@ -344,6 +345,8 @@ async function listReleases(
 ): Promise<Releases.List> {
   const drafts = await readerMayWrite(access);
   const items = ReleasesSql.list(access.context.sql, { ...q, drafts });
+  // Each passed over to reach a numbered page and each shown, besides the assets shown.
+  countItems(q.skip + items.length);
   const last = items.at(-1);
   return {
     items,
@@ -370,6 +373,7 @@ async function releasesOfTags(
       type: "validation",
       message: `at most ${String(MAX_TAGS_ASKED)} tags a request`,
     });
+  countItems(tags.length);
   return {
     items:
       tags.length === 0 ? [] : ReleasesSql.ofTags(access.context.sql, tags),
@@ -508,7 +512,9 @@ function removeAssets(
   assetIds: readonly number[],
   now: number,
 ): void {
-  const gone = [...new Set(assetIds)].flatMap((id) =>
+  const asked = [...new Set(assetIds)];
+  countItems(asked.length);
+  const gone = asked.flatMap((id) =>
     ReleasesSql.selectAsset(context.sql, id)?.releaseId === releaseId
       ? (ReleasesSql.deleteAsset(context.sql, id) ?? [])
       : [],
@@ -635,6 +641,8 @@ async function deleteRelease(
   context.storage.transactionSync(() => {
     const gone =
       ReleasesSql.remove(context.sql, releaseId) ?? notFound("Release");
+    // Its assets go with it, at most MAX_ASSETS.
+    countItems(gone.assetIds.length);
     ReleasesActor.enqueueDelete(
       context,
       gone.assetIds.map((id) => assetKey(gone.release.repoId, id)),
@@ -824,7 +832,10 @@ async function reserveAsset(
         now,
       );
     }
-    if (ReleasesSql.countAssets(context.sql, releaseId) >= MAX_ASSETS)
+    // Each of the release's assets is counted, at most MAX_ASSETS.
+    const assets = ReleasesSql.countAssets(context.sql, releaseId);
+    countItems(assets);
+    if (assets >= MAX_ASSETS)
       invalid("a release has at most " + String(MAX_ASSETS) + " assets");
     const asset = ReleasesSql.insertAsset(context.sql, {
       repoId: release.repoId,

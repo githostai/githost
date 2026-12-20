@@ -9,6 +9,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import migration0003 from "../../migrations/ledger/0003-tables.sql";
 import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
+import carry0001 from "../../migrations/ledger-carry/0001-carry.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
@@ -16,6 +17,8 @@ const ledgerMigrations: readonly Migration[] = [
   { aspect: "ledger", version: 3, name: "tables", sql: migration0003 },
   // How far each container's reports are counted: a column of SpendTold, an aspect of its own.
   { aspect: "ledger-marks", version: 1, name: "marks", sql: marks0001 },
+  // What closed days add up to, so a wake reads only the days since (githost/githost#357).
+  { aspect: "ledger-carry", version: 1, name: "carry", sql: carry0001 },
 ];
 
 const COLUMNS =
@@ -209,7 +212,45 @@ interface Kept {
  */
 const kept = new WeakMap<object, Kept>();
 
-/** This account's ledger, added up. A read of one row, or of the whole ledger once the object wakes. */
+/** The newest close, or the newest before `before`; null: none. */
+function selectClose(
+  sql: SqlStorage,
+  accountId: number,
+  before = Number.MAX_SAFE_INTEGER,
+): Ledger.Carry | null {
+  const row = sql
+    .exec<{ books: string }>(
+      "SELECT books FROM LedgerClose WHERE accountId = ? AND until < ? ORDER BY until DESC LIMIT 1",
+      accountId,
+      before,
+    )
+    .toArray()[0];
+  return row === undefined ? null : (JSON.parse(row.books) as Ledger.Carry);
+}
+
+/** The entries from `from` up to `until`, in the order they're added up: through Ledger_order. */
+function* entriesBetween(
+  sql: SqlStorage,
+  accountId: number,
+  from: number,
+  until = Number.MAX_SAFE_INTEGER,
+): Generator<Ledger.Entry> {
+  for (const row of sql.exec<EntryRow>(
+    "SELECT " +
+      COLUMNS +
+      " FROM Ledger WHERE accountId = ? AND at >= ? AND at < ? ORDER BY at, id",
+    accountId,
+    from,
+    until,
+  ))
+    yield fromRow(row);
+}
+
+/**
+ * This account's ledger, added up. A read of one row, or, once the object wakes, of its newest close and
+ * the entries since: the days no spend can still come into are closed (closeDay), so that's two or three
+ * days of them, however old the ledger is.
+ */
 function booksOf(context: Account.Context): Ledger.Books {
   const { sql, storage } = context;
   const { accountId } = context.entity;
@@ -222,12 +263,9 @@ function booksOf(context: Account.Context): Ledger.Books {
     .toArray()[0];
   const rev = row?.rev ?? 0;
   if (held?.rev === rev) return held.books;
-  const books = Ledger.newBooks(accountId);
-  for (const row of sql.exec<EntryRow>(
-    "SELECT " + COLUMNS + " FROM Ledger WHERE accountId = ? ORDER BY at, id",
-    accountId,
-  ))
-    Ledger.add(books, fromRow(row));
+  const books = Ledger.newBooks(accountId, selectClose(sql, accountId));
+  for (const e of entriesBetween(sql, accountId, books.until))
+    Ledger.add(books, e);
   const was = sql
     .exec<{ books: string | null }>(
       "SELECT books FROM SpendTold WHERE accountId = ?",
@@ -239,6 +277,267 @@ function booksOf(context: Account.Context): Ledger.Books {
     Ledger.restand(books, JSON.parse(was) as Ledger.Standing);
   kept.set(storage, { books, rev });
   return books;
+}
+
+/**
+ * The ledger as it was before `before`, for a page of its past: the close before it and the entries since,
+ * a day of them at most.
+ */
+function booksBefore(context: Account.Context, before: number): Ledger.Books {
+  const { sql } = context;
+  const { accountId } = context.entity;
+  const books = Ledger.newBooks(accountId, selectClose(sql, accountId, before));
+  for (const e of entriesBetween(sql, accountId, books.until, before))
+    Ledger.add(books, e);
+  return books;
+}
+
+/** What an agent spent from here on the days closed, by what (LedgerCarried). */
+type CarriedBy = "day" | "model" | "session" | "goal" | "rule";
+
+/** One carried sum. */
+type Carried = {
+  readonly key: string;
+  readonly model: string;
+  readonly microUsd: number;
+  readonly uncached: number;
+  readonly cached: number;
+  readonly output: number;
+  readonly firstAt: number;
+  readonly lastAt: number;
+};
+
+const CARRIED =
+  "key, model, microUsd, uncached, cached, output, firstAt, lastAt";
+
+/** An agent's carried sums by `by`: those of `key` alone, or every one of them where `key` is undefined. */
+function selectCarried(
+  sql: SqlStorage,
+  accountId: number,
+  agentId: number,
+  by: CarriedBy,
+  key?: string,
+): Carried[] {
+  return key === undefined
+    ? sql
+        .exec<Carried>(
+          "SELECT " +
+            CARRIED +
+            " FROM LedgerCarried WHERE accountId = ? AND agentId = ? AND by = ?",
+          accountId,
+          agentId,
+          by,
+        )
+        .toArray()
+    : sql
+        .exec<Carried>(
+          "SELECT " +
+            CARRIED +
+            " FROM LedgerCarried WHERE accountId = ? AND agentId = ? AND by = ? AND key = ?",
+          accountId,
+          agentId,
+          by,
+          key,
+        )
+        .toArray();
+}
+
+/** An agent's carried sums by `by` for each of `keys` (a page of them, as a question names). */
+function selectCarriedKeys(
+  sql: SqlStorage,
+  accountId: number,
+  agentId: number,
+  by: CarriedBy,
+  keys: readonly string[],
+): Carried[] {
+  return sql
+    .exec<Carried>(
+      "SELECT " +
+        CARRIED +
+        " FROM LedgerCarried WHERE accountId = ? AND agentId = ? AND by = ? AND key IN (SELECT value FROM json_each(?))",
+      accountId,
+      agentId,
+      by,
+      JSON.stringify(keys),
+    )
+    .toArray();
+}
+
+/** An agent's carried days from `since` on, newest first: `limit` at most. */
+function selectCarriedDays(
+  sql: SqlStorage,
+  accountId: number,
+  agentId: number,
+  since: string,
+  limit: number,
+): Carried[] {
+  return sql
+    .exec<Carried>(
+      "SELECT " +
+        CARRIED +
+        " FROM LedgerCarried WHERE accountId = ? AND agentId = ? AND by = 'day' AND key >= ? " +
+        "ORDER BY key DESC LIMIT ?",
+      accountId,
+      agentId,
+      since,
+      limit,
+    )
+    .toArray();
+}
+
+/** The `limit` goals or rules an agent spent most on, as carried: through LedgerCarried_most. */
+function selectCarriedMost(
+  sql: SqlStorage,
+  accountId: number,
+  agentId: number,
+  by: "goal" | "rule",
+  limit: number,
+): Carried[] {
+  return sql
+    .exec<Carried>(
+      "SELECT " +
+        CARRIED +
+        " FROM LedgerCarried WHERE accountId = ? AND agentId = ? AND by = ? ORDER BY microUsd DESC LIMIT ?",
+      accountId,
+      agentId,
+      by,
+      limit,
+    )
+    .toArray();
+}
+
+/** The agents with spends carried here past `after`, in id order: a row read for each. */
+function selectCarriedAgents(
+  sql: SqlStorage,
+  accountId: number,
+  after: number,
+  limit: number,
+): number[] {
+  const ids: number[] = [];
+  let last = after;
+  while (ids.length < limit) {
+    const next = sql
+      .exec<{ agentId: number }>(
+        "SELECT agentId FROM LedgerCarried WHERE accountId = ? AND agentId > ? ORDER BY agentId LIMIT 1",
+        accountId,
+        last,
+      )
+      .toArray()[0]?.agentId;
+    if (next === undefined) break;
+    ids.push(next);
+    last = next;
+  }
+  return ids;
+}
+
+/**
+ * Add the spends `src` names (a CTE of accountId, agentId, at, lastAt, microUsd, session, goal, rule, model,
+ * uncached, cached, output) to the carried sums: five statements, a row for each agent's day and model,
+ * model, session and model, goal and rule among them.
+ */
+function carry(sql: SqlStorage, src: string, ...params: unknown[]): void {
+  const sums =
+    "-sum(microUsd), sum(uncached), sum(cached), sum(output), min(at), max(lastAt) FROM src";
+  for (const [by, key, model, where] of [
+    ["day", "date(at / 1000, 'unixepoch')", "coalesce(model, '')", ""],
+    ["model", "''", "coalesce(model, '')", ""],
+    ["session", "session", "coalesce(model, '')", " WHERE session IS NOT NULL"],
+    ["goal", "coalesce(goal, '')", "''", ""],
+    ["rule", "rule", "''", " WHERE rule IS NOT NULL"],
+  ] as const)
+    sql
+      .exec(
+        src +
+          " INSERT INTO LedgerCarried (accountId, agentId, by, key, model, microUsd, uncached, cached, output, firstAt, lastAt) " +
+          "SELECT accountId, agentId, '" +
+          by +
+          "', " +
+          key +
+          ", " +
+          model +
+          ", " +
+          sums +
+          where +
+          " GROUP BY accountId, agentId, 4, 5 " +
+          "ON CONFLICT (accountId, agentId, by, key, model) DO UPDATE SET microUsd = microUsd + excluded.microUsd, " +
+          "uncached = uncached + excluded.uncached, cached = cached + excluded.cached, output = output + excluded.output, " +
+          "firstAt = min(firstAt, excluded.firstAt), lastAt = max(lastAt, excluded.lastAt) RETURNING agentId",
+        ...params,
+      )
+      .toArray();
+}
+
+/**
+ * Close the oldest day not closed yet, if it ended before `before`: what it adds up to is kept (LedgerClose,
+ * LedgerCarried), and a wake starts from there. Its entries stay, for the ledger page. A day's entries
+ * read, and a row written for each agent's day, goal and rule in it. True when there's another to close.
+ */
+function closeDay(context: Account.Context, before: number): boolean {
+  const { sql, storage } = context;
+  const { accountId } = context.entity;
+  const from = selectClose(sql, accountId)?.until ?? 0;
+  const first = sql
+    .exec<{ at: number }>(
+      "SELECT at FROM Ledger WHERE accountId = ? AND at >= ? ORDER BY at, id LIMIT 1",
+      accountId,
+      from,
+    )
+    .toArray()[0]?.at;
+  if (first === undefined) return false;
+  const until = (Math.floor(first / Ledger.DAY_MS) + 1) * Ledger.DAY_MS;
+  if (until > before) return false;
+  storage.transactionSync(() => {
+    const books = Ledger.newBooks(accountId, selectClose(sql, accountId));
+    for (const e of entriesBetween(sql, accountId, from, until))
+      Ledger.add(books, e);
+    sql.exec(
+      "INSERT INTO LedgerClose (accountId, until, books) VALUES (?, ?, ?)",
+      accountId,
+      until,
+      JSON.stringify(Ledger.carryOf(books, until)),
+    );
+    carry(
+      sql,
+      "WITH src AS (SELECT accountId, agentId, at, coalesce(lastAt, at) AS lastAt, microUsd, session, goal, rule, model, " +
+        "uncached, cached, output FROM Ledger WHERE accountId = ? AND at >= ? AND at < ? AND kind = 'spend')",
+      accountId,
+      from,
+      until,
+    );
+  });
+  kept.delete(storage);
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Ledger WHERE accountId = ? AND at >= ? AND at < ? LIMIT 1",
+        accountId,
+        until,
+        before,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
+ * What `agentId` spent from here on one goal or rule, the days closed and since; undefined: nothing.
+ * A row read, and the open days held.
+ */
+function usedOn(
+  context: Account.Context,
+  agentId: number,
+  by: "goal" | "rule",
+  key: string,
+): { readonly microUsd: number; readonly lastAt: number } | undefined {
+  const books = booksOf(context);
+  const all = [
+    ...selectCarried(context.sql, books.self, agentId, by, key),
+    ...Ledger.usedBy(books, agentId, (u) => u[by] === key),
+  ];
+  if (all.length === 0) return undefined;
+  return {
+    microUsd: all.reduce((sum, u) => sum + u.microUsd, 0),
+    lastAt: Math.max(...all.map((u) => u.lastAt)),
+  };
 }
 
 /** One entry, by what it names; undefined when it hasn't happened here. */
@@ -268,16 +567,17 @@ function merge(
   e: Ledger.Entry,
 ): void {
   kept.delete(context.storage);
-  context.sql
-    .exec(
+  const [{ at } = { at: since }] = context.sql
+    .exec<{ at: number }>(
       "INSERT INTO Ledger (accountId, id, kind, at, lastAt, microUsd, agentId, session, goal, rule, model, uncached, cached, output) " +
         "VALUES (?, ?, 'spend', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, id) DO UPDATE SET " +
         "lastAt = max(coalesce(lastAt, at), excluded.lastAt), microUsd = microUsd + excluded.microUsd, " +
         "uncached = uncached + excluded.uncached, cached = cached + excluded.cached, " +
-        "output = output + excluded.output RETURNING id",
+        "output = output + excluded.output RETURNING at",
       context.entity.accountId,
       id,
-      since,
+      // A total begun on a day closed since starts where the open days do; one there already stays.
+      Math.max(since, books.until),
       e.at,
       e.microUsd,
       e.agentId,
@@ -290,12 +590,62 @@ function merge(
       e.output,
     )
     .toArray();
-  Ledger.add(books, e, true);
+  if (at < books.until) carryLate(context, books, at, e);
+  Ledger.add(books, at < books.until ? { ...e, at } : e);
+}
+
+/**
+ * A running total told late, to a day closed already (one row, written then): what it adds goes into the
+ * newest close and the carried sums too, since a wake reads those and not the day. The closes before the
+ * newest aren't changed: only the ledger page reads them (booksBefore), for a closed day's lines, whose
+ * running "after" can then be short by what came late. Nothing that limits or tells spend reads them.
+ */
+function carryLate(
+  context: Account.Context,
+  books: Ledger.Books,
+  at: number,
+  e: Ledger.Entry,
+): void {
+  const { sql } = context;
+  const { accountId } = context.entity;
+  sql.exec(
+    "UPDATE LedgerClose SET books = json_set(books, '$.spent', json_extract(books, '$.spent') - ?2, " +
+      "'$.sum', json_extract(books, '$.sum') + ?2) WHERE accountId = ?1 AND until = ?3",
+    accountId,
+    e.microUsd,
+    books.until,
+  );
+  if (books.carry !== null)
+    books.carry = {
+      ...books.carry,
+      spent: books.carry.spent - e.microUsd,
+      sum: books.carry.sum + e.microUsd,
+    };
+  books.carried.delete(e.agentId);
+  carry(
+    sql,
+    "WITH src (accountId, agentId, at, lastAt, microUsd, session, goal, rule, model, uncached, cached, output) " +
+      "AS (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?))",
+    accountId,
+    e.agentId,
+    at,
+    e.at,
+    e.microUsd,
+    e.session,
+    e.goal,
+    e.rule,
+    e.model,
+    e.uncached,
+    e.cached,
+    e.output,
+  );
 }
 
 /** Write an entry; false when it's here already, whatever it says. In the caller's transaction. */
-function append(context: Account.Context, e: Ledger.Entry): boolean {
+function append(context: Account.Context, given: Ledger.Entry): boolean {
   const books = booksOf(context);
+  // Nothing comes into a closed day: what's told after it closed counts as of the days still open.
+  const e = given.at < books.until ? { ...given, at: books.until } : given;
   const written = context.sql
     .exec<{ id: string }>(
       "INSERT INTO Ledger (accountId, " +
@@ -325,44 +675,6 @@ function append(context: Account.Context, e: Ledger.Entry): boolean {
   Ledger.add(books, e);
   save(context, books);
   return true;
-}
-
-/** Spends from before `until` that aren't closed into their days yet. */
-const OPEN =
-  "accountId = ? AND kind = 'spend' AND at < ? AND id NOT LIKE '" +
-  Ledger.CLOSED +
-  "%'";
-
-/**
- * Close the spends from before `until`: one entry for each day, agent, session, goal, rule and model,
- * in place of one a call. Nothing a page shows changes. For entries from before spends were added
- * together as they come (merge): it goes once none is left.
- */
-function closeDays(context: Account.Context, until: number): void {
-  const { accountId } = context.entity;
-  context.storage.transactionSync(() => {
-    context.sql
-      .exec(
-        "INSERT INTO Ledger (accountId, id, kind, at, lastAt, microUsd, agentId, session, goal, rule, model, uncached, cached, output) " +
-          "SELECT accountId, '" +
-          Ledger.CLOSED +
-          "' || json_array(date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model), 'spend', " +
-          "min(at), max(at), sum(microUsd), agentId, session, goal, rule, model, sum(uncached), sum(cached), sum(output) " +
-          "FROM Ledger WHERE " +
-          OPEN +
-          " GROUP BY accountId, date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model " +
-          "ON CONFLICT (accountId, id) DO UPDATE SET at = min(at, excluded.at), lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
-          "microUsd = microUsd + excluded.microUsd, uncached = uncached + excluded.uncached, " +
-          "cached = cached + excluded.cached, output = output + excluded.output RETURNING id",
-        accountId,
-        until,
-      )
-      .toArray();
-    context.sql
-      .exec("DELETE FROM Ledger WHERE " + OPEN, accountId, until)
-      .toArray();
-  });
-  kept.delete(context.storage);
 }
 
 /** Whose budget this agent spends from; undefined: it isn't set up. */
@@ -426,8 +738,16 @@ function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
   );
 }
 
-export type { Change, Marks };
+export type { Carried, CarriedBy, Change, Marks };
 export {
+  usedOn,
+  booksBefore,
+  closeDay,
+  selectCarried,
+  selectCarriedAgents,
+  selectCarriedDays,
+  selectCarriedKeys,
+  selectCarriedMost,
   merge,
   save,
   selectCounting,
@@ -438,7 +758,6 @@ export {
   setToldDue,
   append,
   booksOf,
-  closeDays,
   from,
   isSetUp,
   ledgerMigrations as migrations,
