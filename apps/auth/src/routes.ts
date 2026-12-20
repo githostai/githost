@@ -1614,6 +1614,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The budget this agent spends from with none of its own, its maker's or the nearest above that has one, and what's left of it; null where nothing above limits it. Only for a person who may set its budget (requireFunder, 1), and asked of its maker (GET /budget/spare, 1): what taking its budget away would do, before they do it.",
+    // requireFunder's tree and chain lookups at the agent; what the maker reads to answer counts under its GET /budget/spare.
     rows: { read: 10, written: 0 },
   },
   {
