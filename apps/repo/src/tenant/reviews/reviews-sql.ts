@@ -895,6 +895,15 @@ function namedKeys(
   if (order === "waiting") return undefined;
   const named = namedBy(q);
   if (named === undefined) return undefined;
+  // Too many, learned from the index alone: its first FEW + 1 entries, none joined to its row.
+  const [counted] = sql
+    .exec<{ readonly n: number }>(
+      `SELECT COUNT(*) AS n FROM (${named.select} LIMIT ?)`,
+      ...named.args,
+      FEW + 1,
+    )
+    .toArray();
+  if (counted === undefined || counted.n > FEW) return undefined;
   const { where, args } = reviewsWhere({ ...q, match: null });
   if (q.repoId === null) {
     where.push(
@@ -908,7 +917,7 @@ function namedKeys(
       args.push(JSON.stringify(q.granted));
     }
   }
-  // Each entry the index names, at most FEW + 1, and whether it matches: more than FEW is too many.
+  // Each entry the index names, and whether it matches.
   const rows = sql
     .exec<ReviewUpdated & { readonly keep: number }>(
       "SELECT v.repo_id AS repoId, v.number, v.updated_at AS updatedAt, " +
@@ -919,10 +928,9 @@ function namedKeys(
         `FROM (${named.select} LIMIT ?) AS f CROSS JOIN reviews AS v ON v.rowid = f.id`,
       ...args,
       ...named.args,
-      FEW + 1,
+      FEW,
     )
     .toArray();
-  if (rows.length > FEW) return undefined;
   const before = ORDERED[order];
   const after = q.after;
   const from: ReviewUpdated | null =

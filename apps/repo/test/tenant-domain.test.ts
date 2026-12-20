@@ -11075,6 +11075,83 @@ describe("the feed and reviews, as a reader sees them", () => {
     await bad.text();
   });
 
+  // The statuses' reads, measured at a few and at more than a page (each page ≤ 100): what each
+  // reads is its page, not every status said (#220).
+  for (const said of [5, 150])
+    it(`reads ${String(said)} statuses a page at a time, within each route's rows`, async () => {
+      const home = tenantName("person");
+      const stub = env.TenantDomain.getByName(home);
+      await deliver(home, { kind: "account", id: A.agent }, [
+        {
+          type: "account/chain",
+          seq: 3,
+          at: 0,
+          accountId: A.agent,
+          chain: [A.person],
+        },
+      ]);
+      const ids: number[] = [];
+      for (let i = 0; i < said; i++) {
+        const posted = await ok(home, "POST", "/statuses", as("agent"), {
+          text: "Step " + String(i),
+          issue: null,
+        });
+        if (
+          typeof posted === "object" &&
+          posted !== null &&
+          "id" in posted &&
+          typeof posted.id === "number"
+        )
+          ids.push(posted.id);
+      }
+      const agent = String(A.agent);
+      // The plugin's caller, as the agent: what /statuses/beside and /since take.
+      const plugin: Caller = {
+        kind: "service",
+        iss: "mcp",
+        purpose: "status",
+        for: null,
+        on: "agent",
+      };
+      const out: Record<string, { read: number; written: number }> = {};
+      for (const [key, path, who] of [
+        ["GET /statuses", "/statuses?limit=100&accountId=" + agent, "person"],
+        [
+          "GET /statuses, a creator's",
+          "/statuses?limit=100&creatorId=" + String(A.person),
+          "person",
+        ],
+        ["GET /statuses/beside", "/statuses/beside?limit=100", "plugin"],
+        ["GET /statuses/since", "/statuses/since", "plugin"],
+        ["GET /timeline", "/timeline?limit=100&accountId=" + agent, "person"],
+        ["GET /statuses/:id", "/statuses/" + String(ids[0] ?? 0), "person"],
+      ] as const)
+        out[key] = await rowsOf(stub, () =>
+          ok(home, "GET", path, who === "plugin" ? plugin : as(who)),
+        );
+      out["DELETE /statuses/:id"] = await rowsOf(stub, () =>
+        call(
+          home,
+          "DELETE",
+          "/statuses/" + String(ids.at(-1) ?? 0),
+          as("agent"),
+        ),
+      );
+      expect(ids.length).toBe(said);
+      // Each within its route's declared rows (tenant-routes.ts), at either size.
+      const declared: Record<string, number> = {
+        "GET /statuses": 130,
+        "GET /statuses, a creator's": 130,
+        "GET /statuses/beside": 130,
+        "GET /statuses/since": 60,
+        "GET /timeline": 500,
+        "GET /statuses/:id": 20,
+        "DELETE /statuses/:id": 30,
+      };
+      for (const [key, used] of Object.entries(out))
+        expect(used.read, key).toBeLessThanOrEqual(declared[key] ?? 0);
+    });
+
   it("lists a creator's agents' statuses, and each agent's newest with those that said nothing", async () => {
     const home = tenantName("person");
     await deliver(home, { kind: "account", id: A.agent }, [

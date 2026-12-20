@@ -185,21 +185,14 @@ async function tryDelivery(
   return done(acked < StreamSql.selectCursor(sql).lastSeq ? "more" : "done");
 }
 
-/**
- * Queue the stream's delivery for `dueAt`, unless one is queued already for no later. The cursor's
- * dueAt is the mark: the receiver clears it first, so at most one delivery is queued at a time.
- */
+/** Queue the stream's delivery for `dueAt`. One waiting for no later covers it, and nothing is written. */
 function scheduleDelivery(
   context: Account.Context,
   dueAt: number,
   attempt: number,
 ): void {
-  const { sql } = context;
-  const { dueAt: queued } = StreamSql.selectCursor(sql);
-  if (queued !== null && queued <= dueAt) return;
-  StreamSql.setDue(sql, dueAt);
-  QueueSql.enqueue(
-    sql,
+  QueueSql.ensure(
+    context.sql,
     { type: "stream/deliver", attempt },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
   );
@@ -266,12 +259,11 @@ async function deliverNow(
   return tried.result;
 }
 
-/** The queued delivery: clear the mark, deliver, and queue the next if anything is left. */
+/** The queued delivery: deliver, and queue the next if anything is left. */
 async function deliverQueued(
   context: Account.Context,
   attempt: number,
 ): Promise<void> {
-  StreamSql.setDue(context.sql, null);
   const tried = await tryDelivery(context, crypto.randomUUID());
   const now = Date.now();
   if (tried.result === "more") scheduleDelivery(context, now, 0);

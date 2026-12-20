@@ -1,6 +1,6 @@
 // The stream aspect's queued work: delivering the Account stream when a request's own delivery
-// left something (a failed call, or more than one batch). One at a time per account, under the
-// cursor's dueAt mark (stream-ops.ts scheduleDelivery).
+// left something (a failed call, or more than one batch). One waiting covers every event recorded
+// before it runs (stream-ops.ts scheduleDelivery).
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as StartOverOps from "./start-over-ops.ts";
