@@ -3293,6 +3293,8 @@ async function fakeRepo(
           removed: null,
         } satisfies Said.Val,
       };
+    if (s.method === "POST" && s.path === "/statuses/names")
+      return { status: 200, body: { named: 1 } };
     if (s.method === "POST")
       return {
         status: 201,
