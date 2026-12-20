@@ -183,6 +183,7 @@ export async function searchIssues(
       involvesId: named.ids.involves,
       ownerId: named.ids.owner,
       labels: q.labels.length > 0 ? q.labels : undefined,
+      notLabels: q.notLabels.length > 0 ? q.notLabels : undefined,
       noLabel: q.noLabel ? true : undefined,
       parent: q.parent?.number,
       type: q.issueType ?? undefined,

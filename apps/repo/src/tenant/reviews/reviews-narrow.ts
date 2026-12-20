@@ -22,6 +22,7 @@ const NARROW_KEYS = [
   "involvesId",
   "ownerId",
   "labels",
+  "notLabels",
   "noLabel",
   "parent",
   "type",
@@ -59,6 +60,10 @@ function narrowParams(
       n.labels === undefined || n.labels.length === 0
         ? null
         : JSON.stringify(n.labels),
+    notLabels:
+      n.notLabels === undefined || n.notLabels.length === 0
+        ? null
+        : JSON.stringify(n.notLabels),
     noLabel: n.noLabel === true ? "true" : null,
     parent: n.parent ?? null,
     type: n.type ?? null,
@@ -98,7 +103,8 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   const commenterId = idOf(params, "commenterId");
   const involvesId = idOf(params, "involvesId");
   const ownerId = idOf(params, "ownerId");
-  const labels = labelsOf(params);
+  const labels = labelsOf(params, "labels");
+  const notLabels = labelsOf(params, "notLabels");
   const noLabel = boolOf(params, "noLabel");
   const parent = idOf(params, "parent");
   const type = params.get("type") ?? undefined;
@@ -145,6 +151,7 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(involvesId === undefined ? {} : { involvesId }),
     ...(ownerId === undefined ? {} : { ownerId }),
     ...(labels === undefined ? {} : { labels }),
+    ...(notLabels === undefined ? {} : { notLabels }),
     ...(noLabel === true ? { noLabel } : {}),
     ...(parent === undefined ? {} : { parent }),
     ...(type === undefined ? {} : { type }),
@@ -178,6 +185,7 @@ function narrows(n: Reviews.Narrow): boolean {
     n.involvesId !== undefined ||
     n.ownerId !== undefined ||
     (n.labels !== undefined && n.labels.length > 0) ||
+    (n.notLabels !== undefined && n.notLabels.length > 0) ||
     n.noLabel === true ||
     n.parent !== undefined ||
     n.type !== undefined ||
@@ -210,22 +218,25 @@ function idOf(params: URLSearchParams, key: string): number | undefined {
 }
 
 /**
- * `labels`: a JSON array of groups, each an array of names (label:a,b is one group of two), at most
+ * `labels` or `notLabels`: a JSON array of groups, each an array of names (label:a,b is one group of two), at most
  * MAX_NARROW_LABELS of each, every name between 1 and 256 characters.
  */
-function labelsOf(params: URLSearchParams): (readonly string[])[] | undefined {
-  const v = params.get("labels");
+function labelsOf(
+  params: URLSearchParams,
+  key: "labels" | "notLabels",
+): (readonly string[])[] | undefined {
+  const v = params.get(key);
   if (v === null) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(v);
   } catch {
-    return contract("labels must be JSON");
+    return contract(key + " must be JSON");
   }
   const out: (readonly string[])[] = [];
   if (!Array.isArray(parsed) || parsed.length > Reviews.MAX_NARROW_LABELS)
     return contract(
-      "labels must be at most " + String(Reviews.MAX_NARROW_LABELS) + " groups",
+      key + " must be at most " + String(Reviews.MAX_NARROW_LABELS) + " groups",
     );
   for (const group of parsed) {
     if (
@@ -234,7 +245,9 @@ function labelsOf(params: URLSearchParams): (readonly string[])[] | undefined {
       group.length > Reviews.MAX_NARROW_LABELS
     )
       return contract(
-        "each labels group must hold 1 to " +
+        "each " +
+          key +
+          " group must hold 1 to " +
           String(Reviews.MAX_NARROW_LABELS) +
           " names",
       );

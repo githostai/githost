@@ -24,6 +24,7 @@ void test("words go to the titles; nothing typed searches nothing", () => {
     commenter: null,
     involves: null,
     labels: [],
+    notLabels: [],
     noLabel: false,
     parent: null,
     issueType: null,
@@ -171,6 +172,9 @@ void test("label: is a name, quoted with spaces, or any of several; each one mor
   assert.deepEqual(q.labels, [["bug"], ["good first issue", "Docs"]]);
   assert.equal(q.noLabel, true);
   assert.equal(q.words, "fix");
+  const not = issueQuery('-label:bug -label:"on hold",Docs', involved);
+  assert.deepEqual(not.notLabels, [["bug"], ["on hold", "Docs"]]);
+  assert.deepEqual([not.labels, not.ignored], [[], []]);
   // A blank name doesn't read, and past ten the rest are searched without.
   assert.deepEqual(issueQuery("label:a,,b", involved).ignored, ["label:a,,b"]);
   const many = issueQuery(

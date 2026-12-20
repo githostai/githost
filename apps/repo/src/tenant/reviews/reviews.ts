@@ -199,6 +199,8 @@ interface ReviewNarrow {
    * one; it carries one of every group's. At most MAX_NARROW_LABELS groups of as many names.
    */
   readonly labels?: readonly (readonly string[])[] | undefined;
+  /** -label: groups as `labels`' are, of which the entry carries no name at all. */
+  readonly notLabels?: readonly (readonly string[])[] | undefined;
   /** no:label: it carries none. */
   readonly noLabel?: boolean | undefined;
   /** parent-issue: a sub-issue of this number, in the read's repository (the query's repo:). */

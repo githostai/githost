@@ -511,6 +511,14 @@ function reviewsWhere(q: ReviewFilters): {
     );
     args.push(JSON.stringify(group.map(labelKey)));
   }
+  for (const group of n.notLabels ?? []) {
+    where.push(
+      "NOT EXISTS (SELECT 1 FROM " +
+        LIVE_LABELS +
+        " AND l.name_lc IN (SELECT value FROM json_each(?)))",
+    );
+    args.push(JSON.stringify(group.map(labelKey)));
+  }
   if (n.noLabel === true)
     where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_LABELS + ")");
   if (n.parent !== undefined) {

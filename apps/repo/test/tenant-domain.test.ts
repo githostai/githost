@@ -11208,6 +11208,13 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
     expect(await numbers(labels([["bug"], ["good first issue"]]))).toEqual([1]);
     expect(await numbers("&noLabel=true")).toEqual([3]);
+    const without = (groups: string[][]): string =>
+      labels(groups).replace("labels", "notLabels");
+    expect(await numbers(without([["bug"]]))).toEqual([3, 2]);
+    expect(await numbers(without([["bug", "good first issue"]]))).toEqual([3]);
+    expect(
+      await numbers(labels([["good first issue"]]) + without([["bug"]])),
+    ).toEqual([2]);
     const listed = reviewsOf(
       await ok(t, "GET", "/reviews?state=all", as("person")),
     ).reviews.map((r) => [r.number, r.labels.map((l) => l.name)]);

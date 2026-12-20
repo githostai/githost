@@ -69,6 +69,8 @@ export interface IssueQuery {
    * carries one of every qualifier's. At most MAX_LABELS qualifiers of as many names.
    */
   readonly labels: readonly (readonly string[])[];
+  /** -label: each qualifier's names, none of which an entry carries; at most as label: takes. */
+  readonly notLabels: readonly (readonly string[])[];
   /** no:label: none carried. */
   readonly noLabel: boolean;
   /**
@@ -131,7 +133,7 @@ const tokensOf = (q: string): string[] =>
  * is:pr and is:draft, state:open and state:closed, type:issue and type:pr (gh's spellings), type:
  * with any other name (an issue type's), parent-issue:owner/name#n (its repository is repo:'s), has: and no: parent-issue, type and sub-issues, author:, assignee:, review-requested:, mentions:, commenter: and involves:
  * (a login or @me; author:@me is `filter`), no:assignee, label: (a name, quoted when it has
- * spaces, or names joined by commas for any of them) and no:label, repo:, user: and org: (an
+ * spaces, or names joined by commas for any of them), -label: and no:label, repo:, user: and org: (an
  * owner's login), draft:, archived:,
  * comments:, and updated:, created:, closed: and merged: (GitHub's ranges: >n, >=n, <n, <=n,
  * a..b with * for open, or n; a bare
@@ -153,6 +155,7 @@ export function issueQuery(
   let commenter: string | null = null;
   let involves: string | null = null;
   const labels: string[][] = [];
+  const notLabels: string[][] = [];
   let noLabel = false;
   let parent: IssueQuery["parent"] = null;
   let issueType: string | null = null;
@@ -234,6 +237,12 @@ export function issueQuery(
       labels.length < MAX_LABELS
     )
       labels.push(labelsOf(quoted) ?? []);
+    else if (
+      k === "-label" &&
+      labelsOf(quoted) !== undefined &&
+      notLabels.length < MAX_LABELS
+    )
+      notLabels.push(labelsOf(quoted) ?? []);
     else if (k === "repo" && /^[\w.-]+\/[\w.-]+$/.test(raw)) repo = raw;
     else if ((k === "user" || k === "org") && (v === "@me" || OWNER.test(raw)))
       owner = raw;
@@ -272,6 +281,7 @@ export function issueQuery(
     commenter,
     involves,
     labels,
+    notLabels,
     noLabel,
     parent,
     issueType,
@@ -322,6 +332,7 @@ function narrows(k: string, v: string): readonly (readonly [string, string])[] {
           ]
         : [];
     case "label":
+    case "-label":
     case "no":
     case "has":
     case "repo":
