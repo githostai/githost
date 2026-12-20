@@ -300,10 +300,25 @@ async function seedRestoreCases(
       },
     },
   );
-  for (const beside of Object.values(SAYS))
-    await callTool(admin.base, says.token, "status", {
+  // Which repositories an agent reads is its owner's list's to say, which hears of its grant in a moment.
+  const t0 = Date.now();
+  while (
+    !(await callTool(admin.base, says.token, "repos", {})).includes(
+      `hal/${CASES}`,
+    )
+  ) {
+    if (Date.now() - t0 > 15_000)
+      throw new Error("bot-says can't read its repository after 15 s");
+    await new Promise((d) => setTimeout(d, 250));
+  }
+  for (const beside of Object.values(SAYS)) {
+    const said = await callTool(admin.base, says.token, "status", {
       text: `On hal/${CASES}#${String(issue.number)}, beside ${beside}`,
     });
+    // Kept on the repository: unless its words name the private one, it's shown there too.
+    if (beside !== SAYS.private && !said.includes("People with access to"))
+      problems.push(`the status beside ${beside} was answered ${said}`);
+  }
   problems.push(...(await saysShown(hal, "before the backup", true)));
   return problems;
 }

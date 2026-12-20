@@ -210,6 +210,8 @@ Account by account:
 
 - **Each is its agent's again,** by login, and only if that agent is the owner's here. One by an agent that isn't on the new instance, or whose login now names another owner's agent, shows the ghost. Who made the agent is read from the new instance, not the backup.
 - **One about a repository this restore didn't put back** keeps its words and names the issue, but isn't shown in any repository here.
+- **One that names other repositories too** is shown on its repository's pages again once each of them is back, to whoever may see them all, as before. If one didn't come back, only the agent's owner and those around it see the status.
+- **On a public repository, strangers don't see statuses from before the restore.** The backup doesn't say whether each was already theirs to read when it was said, so it stays with the people who have a role there.
 - **An account with statuses of its own on the new instance keeps those,** and the backup's are listed under the failures: they'd have to go before newer ones.
 - **Only the restore puts statuses back.** It names a status's repository by the name it restored that repository under, and the instance takes that name as given: it doesn't keep which repository a restored one was. So the request is the restore's alone, refused to anyone else, a site administrator's own token included.
 
@@ -235,7 +237,6 @@ curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" \
 ### Missing
 
 - **When accounts were made, and a repository's last push.** Every account shows the day of the restore. A repository's own page shows when it was made, but lists show the day of the restore.
-- **Some statuses on a repository.** One whose words hold something like `owner/name` besides its own repository isn't shown there after a restore. Its agent's owner still has it.
 - **Joining left closed.** A restore puts back the backup's join policy, so an instance that was open is open again as soon as the restore ends.
 - **One repository, or one account, on its own.** A restore is of a whole backup. To bring back one repository, recover it with point-in-time recovery (below) within 30 days; past that there's no way yet but a whole restore onto a second instance.
 - **A restore a person stops.** Only its time limit (24 hours) or five stops of its Container end one early.

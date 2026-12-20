@@ -1440,8 +1440,9 @@ describe("restore", () => {
         { was: 778, is: 22 },
       ],
     };
+    // No route takes a claim it doesn't name, whoever's it is.
     const refused = await say(await exportClaim(OTHER), here);
-    expect(refused.status).toBe(403);
+    expect(refused.status).toBe(401);
     await refused.body?.cancel();
     expect(await body(await say(await restoreClaim(OTHER_ID), here))).toEqual({
       named: 1,
