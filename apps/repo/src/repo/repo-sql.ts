@@ -3,7 +3,8 @@
 // left unread to break the next transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
-import migration0004 from "../../migrations/repo/0004-archived-at.sql";
+import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
+import migration0005 from "../../migrations/repo/0005-archived-at.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -13,7 +14,8 @@ import type * as Repo from "./repo.ts";
 
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
-  { aspect: "repo", version: 4, name: "archived-at", sql: migration0004 },
+  { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
+  { aspect: "repo", version: 5, name: "archived-at", sql: migration0005 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -355,6 +357,8 @@ interface RepoDeletion {
   readonly released: boolean;
   readonly failures: number;
   readonly lastError: string | null;
+  /** When site administrators last heard that the purge is waiting. */
+  readonly toldAt: number | null;
   /** The act that deleted it, then the one that began its purge. */
   readonly cause: Audit.Cause | null;
 }
@@ -384,6 +388,7 @@ type RepoDeletionRow = {
   readonly released: number;
   readonly failures: number;
   readonly lastError: string | null;
+  readonly toldAt: number | null;
   readonly cause: string | null;
 };
 
@@ -425,7 +430,7 @@ function selectRepoDeletion(sql: SqlStorage): RepoDeletion | undefined {
     .exec<RepoDeletionRow>(
       "SELECT repo_id AS repoId, started_at AS startedAt, restorable_until AS restorableUntil, by_id AS byId, " +
         "last_seq AS lastSeq, marked, drained, uncounted, purged_at AS purgedAt, purged_by AS purgedBy, " +
-        "purge_drained AS purgeDrained, unlisted, released, failures, last_error AS lastError, cause " +
+        "purge_drained AS purgeDrained, unlisted, released, failures, last_error AS lastError, told_at AS toldAt, cause " +
         "FROM repo_deletion LIMIT 1",
     )
     .toArray()[0];
@@ -461,6 +466,11 @@ function startRepoPurge(
     byId,
     causeNow(sql),
   );
+}
+
+/** Site administrators heard at `at` that the purge is waiting; null once they hear it's done. */
+function setRepoDeletionTold(sql: SqlStorage, at: number | null): void {
+  sql.exec("UPDATE repo_deletion SET told_at = ?", at);
 }
 
 /** A restore ends the deletion: the job row goes, and the scheduled purge finds nothing. */
@@ -690,6 +700,7 @@ export {
   startRepoPurge as startPurge,
   deleteRepoDeletion as deleteDeletion,
   failRepoDeletion as failDeletion,
+  setRepoDeletionTold as setDeletionTold,
   insertRepoRestore as insertRestore,
   selectRepoRestore as selectRestore,
   markRepoRestorePart as markRestorePart,

@@ -1,6 +1,6 @@
 // The budget aspect's wire types: what an agent may spend, what it spent and what it handed to other
-// agents, in micro-dollars, with the ledger that explains them (the wiki's
-// How-budgets-and-spend-work). Notional USD at list prices: githost bills nobody for it. Money is
+// agents, in micro-dollars, with the ledger that explains them
+// (docs/contributing/agents.md). Notional USD at list prices: githost bills nobody for it. Money is
 // integer micro-dollars throughout (1 USD = 1_000_000), so sums never drift.
 //
 // A budget belongs to one agent and covers the agents under it, unless one is given its own share
