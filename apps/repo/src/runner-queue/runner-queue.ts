@@ -323,6 +323,9 @@ interface AckAnswer {
   readonly job: StoredJob;
 }
 
+/** What cut a session's turn off, as its runner says: githost wakes it to carry on (cut-ops.ts). */
+type CutCause = "machine-stopped" | "harness-failed";
+
 /** `PUT /sessions/:id/state`. */
 interface StateBody {
   readonly state: "running" | "asleep";
@@ -334,10 +337,11 @@ interface StateBody {
    */
   readonly until?: number | undefined;
   /**
-   * Asleep because its machine stopped in the middle of its turn (cause `machine-stopped`): the queue
-   * wakes it to carry on, as it does a container's cut off (cut-ops.ts).
+   * Asleep because its turn was cut off: its machine stopped in the middle of it (`machine-stopped`),
+   * or Claude Code crashed in the middle of it (`harness-failed`). The queue has its Account wake it to
+   * carry on, as it does a container's cut off, up to MAX_CUTS in a row (cut-ops.ts).
    */
-  readonly machineStopped?: true | undefined;
+  readonly cut?: CutCause | undefined;
 }
 
 /** `GET /sessions/:id/agent`: the agent whose session it is (ended ones too, while kept). */
@@ -517,6 +521,7 @@ export type {
   QueueSession,
   StoredJob,
   AckAnswer,
+  CutCause,
   StateBody,
   SessionAgentAnswer,
   EndedBody,

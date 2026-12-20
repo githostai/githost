@@ -13,6 +13,7 @@ import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
+import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -32,6 +33,12 @@ const packsMigrations: readonly Migration[] = [
     version: 24,
     name: "receives-one-row",
     sql: migration0024,
+  },
+  {
+    aspect: "packs",
+    version: 25,
+    name: "cover-heads-by-part",
+    sql: migration0025,
   },
 ];
 
@@ -549,6 +556,9 @@ function setCount(sql: SqlStorage, name: string, n: number): void {
  */
 const receiveId = (exp: number): string =>
   `r${String(exp)}-${crypto.randomUUID()}`;
+
+/** What receiveId makes, for a route or a body that names a receive (a staged file's id). */
+const RECEIVE_ID = /^r\d{13}-[0-9a-f-]{36}$/;
 
 function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   sql.exec(
@@ -2474,6 +2484,7 @@ export {
   receiveReserved,
   receiveSeal,
   takeReceive,
+  RECEIVE_ID,
   receiveId,
   selectExpiredReceives,
   setStagedBlob,

@@ -33,6 +33,8 @@ Math becomes MathML on the server, so no script runs to draw it. TeX that doesn'
 2. **Whatever serves the HTML signs its markers on the way out** (`apps/web/src/lib/image-proxy/sign.ts`). An address lasts about a week, and is the same all day so that caches keep it.
 3. **The proxy at `/-/img/` refuses one nobody signed.** Without that, anyone could use githost to fetch any address.
 
+**githost's own images skip the proxy,** because the proxy fetches as nobody and a private repository's image needs the reader. When the signer meets a marker for this instance's own image (`/<o>/<r>/images/<id>`) or raw file (`/<o>/<r>/raw?ref=&path=`), it writes the plain path instead (`ownImagePath`), and the reader's browser loads it with their own access. Only those two shapes go direct. Any other githost address in `![](…)` stays on the proxy, so a GET that changes something, such as signing out, never runs with the reader's cookie because someone wrote it into a comment.
+
 The proxy fetches public addresses only, checks each redirect, and sends nothing of the reader's. It serves images only, up to the size GitHub allows, and an SVG comes with a policy that lets it run nothing. A refused image is a small "Image unavailable", at a badge's height so that a row of badges stays a row, and its status says why. Each request makes a fixed number of calls: redirects are followed by hand, because Cloudflare counts each one.
 
 ## The page's policy

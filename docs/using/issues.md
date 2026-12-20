@@ -18,6 +18,10 @@ On the repository's **Issues** tab, choose **New issue**. Give it a title and sa
 what's wanted; mention someone with `@name` to notify them. Anyone who can read the repository may
 open an issue and comment.
 
+With the triage role or above you can also choose its labels, assignees, milestone and type as you
+open it, and add it to up to five of the Projects linked to the repository. Types are the
+organization's own, and can be changed later from the issue's sidebar.
+
 From the API, GitHub's request works:
 
 ```sh

@@ -1,4 +1,4 @@
-// The object floor's rows per authenticated request (MECHANISMS.md §0, rules 2 and 3): a rate-limit
+// The object floor's rows per authenticated request (the wiki's What-githost-may-cost, rules 2 and 3): a rate-limit
 // charge reads and writes no row, and a credential's use writes none until an hour has passed. Counted
 // as Cloudflare bills them (row-meter's way): every cursor an Account's SQL makes during the request,
 // its rowsRead and rowsWritten summed once the request has ended.

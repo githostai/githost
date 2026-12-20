@@ -708,6 +708,8 @@ interface InboundCredentialLeakedMessage {
   readonly accountId: number;
   readonly hashes: readonly string[];
   readonly where: string;
+  /** Whether the write that held them wasn't stopped, so they may be there to read; not said is yes. */
+  readonly kept?: boolean;
 }
 
 /** Is `v` a message auth's `githost-credential-leaked` consumer accepts? */
@@ -717,6 +719,7 @@ function isCredentialLeakedMessage(
   if (!isRecord(v)) return false;
   const hashes = v["hashes"];
   const where = v["where"];
+  const kept = v["kept"];
   return (
     v["kind"] === "credential-leaked" &&
     isId(v["accountId"]) &&
@@ -726,7 +729,8 @@ function isCredentialLeakedMessage(
     hashes.every((h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h)) &&
     typeof where === "string" &&
     where.length > 0 &&
-    where.length <= LEAKED_WHERE
+    where.length <= LEAKED_WHERE &&
+    (kept === undefined || typeof kept === "boolean")
   );
 }
 

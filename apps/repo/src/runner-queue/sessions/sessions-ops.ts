@@ -276,7 +276,7 @@ function moved(
 
 /**
  * A report heard: held in memory (`context.heard`), and written only when what's stored would
- * mislead once the object is gone (MECHANISMS.md rule 3). So the first report since the object
+ * mislead once the object is gone (the wiki's What-githost-may-cost, rule 3). So the first report since the object
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps

@@ -1,5 +1,5 @@
-// The link aspect's ops: a self-hosted runner's socket (MECHANISMS.md §8, "Taking a job is pushed down
-// that socket, not polled"; "Liveness without heartbeats").
+// The link aspect's ops: a self-hosted runner's socket (docs/contributing/runners.md,
+// "Jobs come down a socket": taken jobs are pushed down that socket, not polled, and liveness needs no heartbeat).
 //
 // A person's computer holds one Hibernatable WebSocket to its queue, tagged `push`. Jobs go down it as
 // they become its to run (`{"kind":"job","job":…}`): on connecting, and wherever the queue would have

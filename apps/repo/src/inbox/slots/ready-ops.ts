@@ -3,7 +3,7 @@
 // repository of it by a seek, at most 3 of one kind in one repository and whether more wait there: a
 // hundred trial pull requests take one group, and three choices in one repository can each be seen.
 // So a read costs what it shows, however many asks wait, and the order comes from the index or from
-// memory, never a sort in SQL (MECHANISMS.md rule 4).
+// memory, never a sort in SQL (the wiki's What-githost-may-cost, rule 4).
 import type * as Ctx from "../inbox-context.ts";
 import { parseText, subjectOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";

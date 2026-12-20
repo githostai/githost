@@ -252,6 +252,15 @@ interface CommitState {
   readonly pending: number;
 }
 
+/**
+ * Where a page of the artifacts list goes on: below artifact `before`, with the list's total as
+ * its first page counted it, so a later page gives the same total without counting again.
+ */
+interface ArtifactsAfter {
+  readonly before: number;
+  readonly total: number;
+}
+
 interface ArtifactVal extends Repo.Ref {
   readonly artifactId: number;
   readonly runId: number;
@@ -697,6 +706,7 @@ export type {
   CombinedStatus,
   CommitState,
   ArtifactVal,
+  ArtifactsAfter,
   ArtifactStart,
   ArtifactStarted,
   ArtifactUpload,
@@ -786,7 +796,16 @@ export interface CacheLookup {
     readonly scope: string;
     readonly size: number;
     readonly exact: boolean;
+    /** What each part of its archive hashes to, in order; none when it was saved without them. */
+    readonly parts: readonly CacheHash[];
   } | null;
+}
+
+/** A part of an entry's archive as its runner sent it. */
+export interface CacheHash {
+  readonly size: number;
+  /** Lowercase hex. */
+  readonly sha256: string;
 }
 
 /** An entry as RepoService reads or writes it: its R2 key and its size. */

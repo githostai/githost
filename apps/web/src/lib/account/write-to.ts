@@ -146,6 +146,7 @@ export async function writeToAgent(
       assignees: [login],
       labels: [],
       milestone: undefined,
+      type: undefined,
     });
     return { done: `Opened ${repo.full}#${String(n)}, assigned to ${short}.` };
   } catch (e) {

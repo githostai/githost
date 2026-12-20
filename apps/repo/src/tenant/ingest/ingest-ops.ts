@@ -330,7 +330,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isStr(v.login) &&
         isAccountKind(v.kind) &&
         isIntOrNull(v.ownerId) &&
-        isStr(v.name)
+        isStr(v.name) &&
+        (v.createdAt === undefined || isInt(v.createdAt))
         ? {
             ...base,
             type: v.type,
@@ -339,6 +340,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             kind: v.kind,
             ownerId: v.ownerId,
             name: v.name,
+            createdAt: v.createdAt,
           }
         : null;
     case "account/renamed":
@@ -875,7 +877,7 @@ function applyEvent(
           accountId: e.accountId,
           login: e.login,
           name: e.name,
-          at: e.at,
+          at: e.createdAt ?? e.at,
         });
       return true;
     case "account/renamed":
@@ -993,7 +995,7 @@ function applyEvent(
       ReachSql.deleteAgentKeys(sql, e.accountId);
       // A repository's collaborators stop listing it as its maker's.
       MadeOps.gone(context, e.accountId);
-      // Its own rows here go with it (MECHANISMS.md §2).
+      // Its own rows here go with it (docs/contributing/access.md).
       AccessSetOps.retired(context, e.accountId, e.at);
       ReachOps.retired(context, e.accountId, Date.now());
       // And every other organization's that counts it as a member.
@@ -1019,7 +1021,7 @@ function applyEvent(
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
       );
-      // As it's made, it's given its maker's rows, or its grant's (MECHANISMS.md §2).
+      // As it's made, it's given its maker's rows, or its grant's (docs/contributing/access.md).
       AccessSetOps.chained(
         context,
         e.accountId,

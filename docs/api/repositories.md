@@ -72,18 +72,21 @@ Each protected pattern has a branch protection rule (below), written with
 
 A whole repository, out and back in bounded pieces. `pnpm backup` drives these, and [Backups](../selfhost/backup.md) describes the format and what a restore keeps.
 
-- `POST …/export` → `201` manifest: `{format, id, repo, exported_at, migrations, r2_layout, tables: [{name, columns, rows}], packs: [{key, r2, bytes, objects}], prefixes, not_exported}`. The repository's tables are snapshotted in one transaction, and the snapshot is kept for 30 minutes after its last read (of the manifest, a page or the keys), so a client that dies mid-export frees the repository by itself.
+- `POST …/export` → `201` manifest: `{format, id, repo, deleted, exported_at, migrations, r2_layout, tables: [{name, columns, rows}], packs: [{key, r2, bytes, objects}], prefixes, not_exported}`. The repository's tables are snapshotted in one transaction, and the snapshot is kept for 30 minutes after its last read (of the manifest, a page or the keys), so a client that dies mid-export frees the repository by itself. `deleted` is `null`, except in a site administrator's backup of a repository that was deleted and can still be undeleted: `{at, by, left_ms}`, when and by whom, and how long it had left. To anyone else that repository answers `404`.
 - `GET …/export/:id/tables/:table?after=<n>` → `{columns, rows, next}`, at most 4 MiB of rows. Pass `next` as `after` until it's `null`.
 - `GET …/export/:id/objects?prefix=<i>&cursor=` → `{objects: [{path, size}], cursor}`, the R2 objects under `prefixes[i]`, 1,000 at a time.
 - `GET …/export/:id/object?path=<path>` → the bytes of a pack (`packs/{key}/…`) or an object.
 - `GET …/export/:id/collaborators?after=<n>` → `{collaborators: [{login, role, refs, paths}], unnamed, next}`, and `GET …/export/:id/teams?after=<n>` → `{teams: [{slug, role}], next}`: who has access, at most 100 at a time, as it stands now rather than at the snapshot. Retired accounts are left out. `unnamed` holds the ids of accounts with no name here, which a restore couldn't give access back to.
 - `GET …/export/:id/shut-out?after=<n>` → `{agents: [login], unnamed, next}`: the agents shut out of the repository, paged the same way.
+- `GET …/export/:id/invitations?after=<n>` → `{invitations: [{login, role, refs, paths, by, createdAt, expiresAt}], unnamed, next}`: the invitations to the repository that nobody has answered and that haven't lapsed, with who each is from, paged the same way. One is in `unnamed`, by whom it's to, when either side has no account here any more.
+- `GET …/export/:id/makers` → `{agents: [login], unnamed}`: the owner's agents that made the repository, which reach it besides what their grants name.
 - `DELETE …/export/:id` → `204`.
 - Every JSON answer of an export carries `Content-Digest: sha-256=:<base64>:` ([RFC 9530](https://www.rfc-editor.org/rfc/rfc9530)), the SHA-256 of its body as sent, with `Cache-Control: no-transform` so nothing on the way recodes it. Check it before you parse: `pnpm backup` does, and asks for a page once more when it doesn't match. An object's bytes carry none; a pack checks itself.
 - `POST …/restore` `{manifest}` → `201 {id}`. The repository must be empty. An export from a newer githost, or from one before v0.11.0, answers `422`.
 - `POST …/restore/:id/tables/:table` `{columns, rows}` → `{staged}`, at most 8 MiB per request.
 - `PUT …/restore/:id/object?path=` with the bytes (at most 64 MiB), or in parts: `POST …/restore/:id/uploads?path=` → `{upload, partSize}`, then `PUT …/uploads/:upload/parts/:n?path=` → `{partNumber, etag}`, then `POST …/uploads/:upload/complete?path=` `{parts}`.
 - `POST …/restore/:id/commit` → `{rows}`. Replaces the repository's tables with the export's in one transaction.
+- `POST …/restore/:id/deleted` → `204`. For a repository the backup has as deleted: deletes it again, with the time it had left. From its commit until then it answers `503` to everyone, and one that isn't marked within a day is emptied. Asking again changes nothing. 409 if the backup doesn't have it as deleted.
 - `POST …/restore/publish` → `{visibility}`. After the commit, makes the repository public if the export says it was. 409 if it wasn't, if its owner made the repository rather than the restore, or if anyone has acted in it since. 422 for a fork or a wiki.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)

@@ -105,7 +105,7 @@ function workflowAt(
   return row === undefined ? undefined : fromWorkflowRow(repoId, row);
 }
 
-/** The paths of the workflows that are off. */
+/** The paths of the workflows that are off (ci_workflows_off). */
 function disabledPaths(sql: SqlStorage): ReadonlySet<string> {
   return new Set(
     sql
@@ -117,20 +117,26 @@ function disabledPaths(sql: SqlStorage): ReadonlySet<string> {
   );
 }
 
-/** What each workflow asks to be started by, by path: nothing, for one not in `asks`. Writes what changed. */
+/**
+ * What each workflow asks to be started by, by path: nothing, for one not in `asks`. Writes what
+ * changed. Only those asking for something are read (ci_workflows_asking), and those in `asks` by
+ * path: a workflow whose file is gone asks nothing once read, and is never read again.
+ */
 function putAsks(
   sql: SqlStorage,
   asks: ReadonlyMap<string, readonly CiAsks.Ask[]>,
 ): void {
   const rows = sql
-    .exec<{ path: string; asks: string }>("SELECT path, asks FROM ci_workflows")
+    .exec<{ path: string; asks: string }>(
+      "SELECT path, asks FROM ci_workflows WHERE asks != '[]'",
+    )
     .toArray();
-  // Every workflow ever registered here: nothing removes a file's row once it's gone from the branch.
   countItems(rows.length);
-  for (const r of rows) {
-    const now = CiAsks.stored(asks.get(r.path) ?? []);
-    if (now !== r.asks)
-      sql.exec("UPDATE ci_workflows SET asks = ? WHERE path = ?", now, r.path);
+  const was = new Map(rows.map((r) => [r.path, r.asks]));
+  for (const path of new Set([...was.keys(), ...asks.keys()])) {
+    const now = CiAsks.stored(asks.get(path) ?? []);
+    if (now !== (was.get(path) ?? "[]"))
+      sql.exec("UPDATE ci_workflows SET asks = ? WHERE path = ?", now, path);
   }
 }
 

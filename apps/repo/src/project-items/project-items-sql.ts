@@ -192,7 +192,7 @@ function projectsOf(
 
 /**
  * The pull requests here that named issue `number` (its cross-references, as its page lists them),
- * the latest to name it first: a seek on issue_events_xref.
+ * the latest to name it first: a seek on issue_events_xref, and those few sorted in memory.
  */
 function linkedPulls(
   sql: SqlStorage,

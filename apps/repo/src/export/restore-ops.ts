@@ -15,11 +15,13 @@
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { R2UploadedPart } from "@cloudflare/workers-types";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CiSql from "../ci/ci-sql.ts";
+import * as EventsSql from "../events/events-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
@@ -32,7 +34,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { MIGRATIONS } from "../repo/repo-domain.ts";
-import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
+import { ACCEPTANCE_ORG_ID, enterWindow, liveRow } from "../repo/repo-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
@@ -409,7 +411,8 @@ async function commit(
   const { sql } = context;
   const m = open(context, id);
   const begun = RestoreSql.progress(sql, id) ?? noSuchRestore();
-  if (begun.phase === "done") return { done: true, rows: begun.rows };
+  if (begun.phase === "done" || begun.phase === "held")
+    return { done: true, rows: begun.rows };
   if (begun.phase === "undo")
     return invalid(
       409,
@@ -524,10 +527,23 @@ async function commit(
       PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
       // The other branches' overlap rows, a page per step.
       OverlapsOps.requestSweep(context, now);
-      if (p.reservation !== null)
-        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       const after = RepoSql.select(sql) ?? noSuchRestore();
       context.entity = after;
+      if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
+      // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
+      CollectOps.rearm(sql, now);
+      // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
+      // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
+      // scan is due at once.
+      ReclaimOps.markReclaim(sql, now);
+      // Deleted in the backup: it tells nobody of itself, which its undelete does, and stays shut until
+      // markDeleted.
+      if (m.deleted !== null) {
+        RestoreSql.hold(sql, id, now + KEEP_MS);
+        return open;
+      }
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
       RecordEvent.event(
         context,
         {
@@ -556,13 +572,6 @@ async function commit(
       // The log it brought was never its to send, and its owner's Tenant has nothing of its issues and
       // pulls, so those are told from the queue; a wiki's pages by its index, which shares them.
       ReplicationOps.retell(context);
-      if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
-      // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
-      CollectOps.rearm(sql, now);
-      // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,
-      // a read by id reads every pack it brought whole, what nothing reaches in them included. So a
-      // scan is due at once.
-      ReclaimOps.markReclaim(sql, now);
       RestoreSql.finish(sql, id);
       return open;
     });
@@ -570,6 +579,74 @@ async function commit(
     await abortOpen(context, uploads);
     return { done: true, rows: p.rows };
   }
+}
+
+/**
+ * `POST /export-restore/:id/deleted`: a repository the backup has as deleted, deleted here too, with the
+ * time it had left, once everything that names it is back: its collaborators, teams and who is shut
+ * out, its wiki, and the agents' grants. Until then its commit holds it, so nobody undeletes it before
+ * who may read it is settled. Asked again, it changes nothing. No calls.
+ */
+async function markDeleted(
+  access: Repo.ContextAccess,
+  id: string,
+): Promise<void> {
+  restorer(access);
+  const { context } = access;
+  const { sql } = context;
+  // Marked once already, it's deleted and still restorable, as only a mark leaves it: asked again,
+  // its first answer lost, it changes nothing, even once its restore has ended. One whose restore
+  // stopped first is deleted with no time left (endHeld), and isn't marked.
+  const marked = (): boolean => {
+    const d = RepoSql.selectDeletion(sql);
+    return (
+      RepoSql.select(sql)?.state === "deleted" &&
+      d !== undefined &&
+      d.restorableUntil > Date.now()
+    );
+  };
+  const begun = RestoreSql.select(sql, id);
+  if ((begun === undefined || begun.phase === "done") && marked()) return;
+  const { deleted } = open(context, id);
+  const { phase } = RestoreSql.progress(sql, id) ?? noSuchRestore();
+  if (deleted === null)
+    return invalid(409, "the backup doesn't have this repository deleted");
+  if (phase === "done")
+    return invalid(409, "this restore ended before it was marked deleted");
+  if (phase !== "held")
+    return invalid(409, "commit the restore first: nothing holds it yet");
+  // Who deleted it as this restore's own people map has them, as every other row of it names its
+  // people: never a login looked up again here, where it may be someone else's.
+  const target =
+    deleted.by_id === null
+      ? undefined
+      : RestoreSql.selectPeople(sql).get(deleted.by_id);
+  const byId = target === undefined || target === GHOST_ID ? null : target;
+  const now = Date.now();
+  AuditActs.byCaller(
+    access,
+    { now, from: { act: null, why: "restored" } },
+    () => {
+      // Asked twice at once, or ended meanwhile.
+      const p = RestoreSql.progress(sql, id);
+      if (p?.phase === "done" && marked()) return;
+      if (p?.phase !== "held")
+        return invalid(409, "this restore ended before it was marked deleted");
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
+      RestoreSql.finish(sql, id);
+      ReplicationOps.recordDeleted(context, now);
+      enterWindow(
+        context,
+        {
+          byId,
+          lastSeq: EventsSql.lastSeq(sql),
+          restorableUntil: now + Math.min(deleted.left_ms, RESTORE_WINDOW_MS),
+        },
+        now,
+      );
+    },
+  );
 }
 
 /**
@@ -669,11 +746,41 @@ async function end(
     }
     const uploads = RestoreSql.selectOpenUploads(context.sql, MAX_OPEN_UPLOADS);
     if (p.phase === "staged") RestoreSql.drop(context.sql);
-    else RestoreSql.setPhase(context.sql, id, "undo");
+    else if (p.phase !== "held") RestoreSql.setPhase(context.sql, id, "undo");
     return uploads;
   });
+  endHeld(context, id, asked);
   await abortOpen(context, open);
   await undo(context);
+}
+
+/**
+ * A deleted repository's restore that stopped before marking it (markDeleted): deleted here with no
+ * time left, so its purge takes it. Emptied and left up, it would be a live repository that whoever
+ * the restore had already given access reaches, where the backup had a deleted one; and who may read
+ * it isn't known to be settled, so it can't be offered for undelete either.
+ */
+function endHeld(context: Repo.Context, id: string, asked: boolean): void {
+  const { sql } = context;
+  const now = Date.now();
+  AuditActs.byNobody(
+    context,
+    { now, from: { act: null, why: "restored" } },
+    () => {
+      // Read again in the act's own transaction: marked or ended meanwhile, it's not this one's.
+      const p = RestoreSql.progress(sql, id);
+      if (p?.phase !== "held" || (!asked && p.until > now)) return;
+      if (p.reservation !== null)
+        PacksActor.enqueueSettleOf(sql, id, p.reservation, p.bytes);
+      RestoreSql.finish(sql, id);
+      ReplicationOps.recordDeleted(context, now);
+      enterWindow(
+        context,
+        { byId: null, lastSeq: EventsSql.lastSeq(sql), restorableUntil: now },
+        now,
+      );
+    },
+  );
 }
 
 /**
@@ -711,6 +818,7 @@ export {
   expire,
   undo,
   key,
+  markDeleted,
   part,
   publish,
   rows,
