@@ -5,6 +5,7 @@
 // whether R2 still has each open, after a served, a failed and an abandoned upload, and after the
 // sweep that aborts what's past its deadline.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -674,6 +675,202 @@ void describe("egress pack reads", () => {
     assert.equal((await call(t, "DELETE", key)).status, 204);
     assert.equal(await bucket.head(storedPackKey(key)), null);
     assert.equal(await bucket.head(storedPackKey(index)), null);
+  });
+});
+
+/** `bytes` as the engine sends them: followed by their SHA-256, or by that of `stated`. */
+function hashed(bytes: Buffer, stated: Buffer = bytes): Buffer {
+  return Buffer.concat([bytes, createHash("sha256").update(stated).digest()]);
+}
+
+/** `n` bytes whose 4 KiB blocks all differ. */
+const blocks = (n: number): Buffer => {
+  const b = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) b[i] = (i * 31 + (i >> 12) * 7) & 0xff;
+  return b;
+};
+
+/** `bytes` with its second 4 KiB block where its third was and the other way round. */
+function swapped(bytes: Buffer): Buffer {
+  const b = Buffer.from(bytes);
+  bytes.copy(b, 4096, 8192, 12288);
+  bytes.copy(b, 8192, 4096, 8192);
+  return b;
+}
+
+const md5 = (b: Buffer): Buffer => createHash("md5").update(b).digest();
+
+void describe("a body and its hash", () => {
+  const send = (
+    t: string,
+    method: string,
+    path: string,
+    bytes: Buffer,
+    more: Record<string, string> = {},
+  ): Promise<Response> =>
+    fetch(`${egressUrl}/internal/${path}`, {
+      method,
+      headers: {
+        "x-githost-egress": t,
+        "content-length": String(bytes.byteLength),
+        "x-githost-tail": "sha256",
+        ...more,
+      },
+      body: new Uint8Array(bytes),
+    });
+  const start = async (t: string, key: string): Promise<string> => {
+    const res = await send(t, "POST", `packs/${key}/uploads`, Buffer.alloc(0));
+    assert.equal(res.status, 201);
+    const id: unknown = Reflect.get(await body(res), "uploadId");
+    assert.ok(typeof id === "string");
+    return id;
+  };
+
+  void it("stores a body that is what its hash says, without it", async () => {
+    const t = await token();
+    const bucket = await mf.getR2Bucket("packs");
+    for (const n of [1, 4096, (1 << 20) - 1, 1 << 20, 3 * (1 << 20) + 5]) {
+      const key = newKey();
+      const bytes = blocks(n);
+      const res = await send(t, "POST", `packs/${key}`, hashed(bytes));
+      assert.equal(res.status, 201, `${String(n)} bytes: ${await res.text()}`);
+      const got = await bucket.get(storedPackKey(key));
+      assert.ok(got !== null);
+      assert.ok(
+        Buffer.from(await got.arrayBuffer()).equals(bytes),
+        `${String(n)} bytes as sent`,
+      );
+    }
+    // From an engine in a Container started before `x-githost-tail`: its MD5 after its SHA-256.
+    const key = newKey();
+    const bytes = blocks(9000);
+    const old = await fetch(`${egressUrl}/internal/packs/${key}`, {
+      method: "POST",
+      headers: { "x-githost-egress": t },
+      body: new Uint8Array(Buffer.concat([hashed(bytes), md5(bytes)])),
+    });
+    assert.equal(old.status, 201, await old.text());
+    const got = await bucket.get(storedPackKey(key));
+    assert.ok(
+      got !== null && Buffer.from(await got.arrayBuffer()).equals(bytes),
+    );
+  });
+
+  void it("stores nothing of one that arrived changed, at any of its routes, and says so", async () => {
+    const t = await token();
+    const bucket = await mf.getR2Bucket("packs");
+    const bytes = blocks(2 * (1 << 20) + 77);
+    const bad = hashed(swapped(bytes), bytes);
+    const flight = `flights/${REPO}/${"d".repeat(64)}/0`;
+    const pack = newKey();
+    for (const [path, at] of [
+      [`packs/${pack}`, storedPackKey(pack)],
+      [flight, flight],
+      [
+        `packs/${REPO}/cover-3-changed/0`,
+        storedPackKey(`${REPO}/cover-3-changed/0`),
+      ],
+    ] as const) {
+      const res = await send(t, "POST", path, bad);
+      assert.equal(res.status, 502, path);
+      const arrived = createHash("sha256").update(swapped(bytes));
+      assert.equal(
+        res.headers.get("x-githost-changed"),
+        `sha256 ${arrived.digest("hex")}`,
+      );
+      assert.equal(await bucket.head(at), null, `nothing at ${at}`);
+      // Sent again, it's stored.
+      assert.equal((await send(t, "POST", path, hashed(bytes))).status, 201);
+      assert.equal((await bucket.head(at))?.size, bytes.byteLength);
+    }
+  });
+
+  void it("leaves the object already there as it was", async () => {
+    const t = await token();
+    const bucket = await mf.getR2Bucket("packs");
+    const key = newKey();
+    const bytes = blocks(20_000);
+    await send(t, "POST", `packs/${key}`, hashed(bytes));
+    const res = await send(
+      t,
+      "POST",
+      `packs/${key}`,
+      hashed(swapped(bytes), bytes),
+    );
+    assert.equal(res.status, 502);
+    const got = await bucket.get(storedPackKey(key));
+    assert.ok(got !== null);
+    assert.ok(Buffer.from(await got.arrayBuffer()).equals(bytes));
+  });
+
+  void it("refuses a changed part, takes it again, and completes only what its parts make", async () => {
+    const t = await token();
+    const o = await owner();
+    const bucket = await mf.getR2Bucket("packs");
+    const parts = [blocks(5 * (1 << 20)), blocks(9000)] as const;
+    const upload = async (
+      etag: string,
+    ): Promise<{
+      key: string;
+      res: Response;
+      again: () => Promise<Response>;
+    }> => {
+      const key = newKey();
+      const id = await start(t, key);
+      const made: unknown[] = [];
+      for (const [i, p] of parts.entries()) {
+        const path = `packs/${key}/uploads/${id}/${String(i + 1)}`;
+        const bad = await send(t, "POST", path, hashed(swapped(p), p));
+        assert.equal(bad.status, 502);
+        assert.ok(bad.headers.has("x-githost-changed"));
+        const ok = await send(t, "POST", path, hashed(p));
+        assert.equal(ok.status, 200);
+        const answer: unknown = await ok.json();
+        assert.ok(typeof answer === "object" && answer !== null);
+        // The MD5 the engine makes the completion's ETag from: of what arrived.
+        assert.equal(Reflect.get(answer, "md5"), md5(p).toString("hex"));
+        made.push(answer);
+      }
+      const complete = (): Promise<Response> =>
+        send(
+          t,
+          "POST",
+          `packs/${key}/uploads/${id}/complete`,
+          Buffer.from(JSON.stringify(made)),
+          { "x-githost-etag": etag },
+        );
+      return { key, res: await complete(), again: complete };
+    };
+    const right = `${md5(Buffer.concat(parts.map(md5))).toString("hex")}-2`;
+    const good = await upload(right);
+    assert.equal(good.res.status, 201);
+    const got = await bucket.get(storedPackKey(good.key));
+    assert.ok(got !== null);
+    assert.ok(
+      Buffer.from(await got.arrayBuffer()).equals(Buffer.concat(parts)),
+    );
+    // Its answer lost, the completion is sent again: the object there is what its parts make.
+    assert.equal((await good.again()).status, 201);
+
+    const wrong = await upload(`${"0".repeat(32)}-2`);
+    assert.equal(wrong.res.status, 502);
+    assert.equal(wrong.res.headers.get("x-githost-changed"), `etag ${right}`);
+    assert.equal(await bucket.head(storedPackKey(wrong.key)), null);
+    assert.equal(await o.ownedUploads(), 0);
+  });
+
+  void it("refuses a body with no room for its hash, and one of another length", async () => {
+    const t = await token();
+    const bucket = await mf.getR2Bucket("packs");
+    const key = newKey();
+    assert.equal(
+      (await send(t, "POST", `packs/${key}`, Buffer.alloc(32))).status,
+      411,
+    );
+    // Its hash is missing, so its own end is read as it.
+    const res = await send(t, "POST", `packs/${key}`, blocks(5000));
+    assert.equal(res.status, 502);
+    assert.equal(await bucket.head(storedPackKey(key)), null);
   });
 });
 
