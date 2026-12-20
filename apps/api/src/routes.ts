@@ -347,6 +347,15 @@ const ADMIN_ROUTES: readonly Route[] = [
     summary:
       "{role, refs?, paths?, giverRoot?}: a direct grant restored from a backup, with no invitation; giverRoot (an agent, owner/name) the first agent of its own tree that gave it, so it still counts as its maker in a required review, 422 when it isn't the agent or one above it (the repository as `owner%2Fname`, an agent as `owner/name`). After the caller and auth's site-admin (1): the repository and grantee from the directory's primary (1), its Tenant (1), the Tenant's PUT /reach/restore (1). 200 {name, role, refs, paths, restore: true}. `{role: null}` shuts an agent out again as the backup had it: 200 {name, role: null, restore: true}. 400 for a malformed grant, or a person shut out; 404 for no such repository, user or agent.",
   },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/statuses/names",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{seqs, repositories: [{was, name}]}, at most 100 of each: which repository here each one that restored statuses name is, by its id and name in the backup. Only the instance's own restore (403 `restore-only` for anyone else). After the caller and auth's site-admin (1): the repositories from the directory's primary (1), the repository's POST /statuses/names on S(api, instance-restore) (1). 200 {named}; 400 a malformed body; 404 no such repository.",
+  },
   // An organization as a backup reads it and a restore puts it back (admin/admin-orgs.ts).
   {
     aspect: "admin",
@@ -859,7 +868,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "The agents the person answers for, live and retired (retired_at) ones that said something, over every owner, by when each last spoke, newest first (?per_page=≤100&cursor=): `agents`, each as /user/agents?sort=status answers it without what it reaches, `next` (a cursor, or null), and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/listing (≤4, at once), then the names of the owners and creators (1): rest homeStatuses (≤6). An agent is 403; none read is 503.",
+      "The agents the person answers for, live and retired (retired_at) ones that said something, over every owner, by when each last spoke, newest first (?per_page=≤100&after=): `agents`, each as /user/agents?sort=status answers it without what it reaches, `next` (a cursor, or null), and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/listing (≤4, at once), then the names of the owners and creators (1): rest homeStatuses (≤6). An agent is 403; none read is 503.",
   },
   {
     aspect: "rest",
@@ -1812,7 +1821,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: the caller's deleted repositories still restorable, newest deletion first, ?per_page=&cursor=: rest viewerDeletedRepos (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
+      "githost's own: the caller's deleted repositories still restorable, newest deletion first, ?per_page=&after=: rest viewerDeletedRepos (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
   },
   {
     aspect: "rest",
@@ -2495,7 +2504,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow or its workflows to find the file (actions:read) (1) (rest getWorkflow).",
+      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow (actions:read) (1) (rest getWorkflow).",
   },
   {
     aspect: "rest",
@@ -2523,6 +2532,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "One workflow run, its latest attempt: the repository (1), the Repo's GET /ci/runs/:id (actions:read) (1), the people's names (1) (rest getRun).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete a finished run, its logs and its artifacts (actions:write; 403 while it's still going): the repository (1), the Repo's (1) (rest deleteRun), what it stored deleted in the Repo's queue. 204.",
   },
   {
     aspect: "rest",
@@ -3150,7 +3168,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "?state=&head=&base=&sort=&direction=&cursor=&per_page=: a page of pull requests as the caller sees them, `head` a branch or a fork's `owner:branch`: rest listPulls (≤6: the base's and every fork head's visibility in one merged read; the requested teams' names in one Tenant read). Link rel=next.",
+      "?state=&head=&base=&sort=&direction=&after=&per_page=: a page of pull requests as the caller sees them, `head` a branch or a fork's `owner:branch`: rest listPulls (≤6: the base's and every fork head's visibility in one merged read; the requested teams' names in one Tenant read). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -3561,7 +3579,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?sha=&path=&per_page=&page=&cursor=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
+      "?sha=&path=&per_page=&page=&after=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
   },
   {
     aspect: "rest",

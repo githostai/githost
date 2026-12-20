@@ -27,6 +27,7 @@ import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
 import { routeAdminProjects } from "./admin/admin-projects.ts";
+import { postStatusNames } from "./admin/admin-restored-names.ts";
 import { postRestoredRepo } from "./admin/admin-restored-repo.ts";
 import * as AdminNotifyStats from "./admin/admin-notify-stats.ts";
 import * as AdminOps from "./admin/admin-ops.ts";
@@ -401,6 +402,16 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : notAllowed();
   // The repository as one segment (`owner%2Fname`, as backup.ts sends it).
   const [, full, grants, login] = s;
+  if (
+    s.length === 4 &&
+    area === "repos" &&
+    full !== undefined &&
+    grants === "statuses" &&
+    login === "names"
+  )
+    return routing.request.method === "POST"
+      ? await postStatusNames(call, full)
+      : notAllowed();
   if (
     s.length === 4 &&
     area === "repos" &&
@@ -1523,7 +1534,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       if (area === "runs" && tail.length === 2)
         return await get(() => CiOps.listRuns(call, b, c, undefined));
       if (area === "runs" && tail.length === 3 && id !== undefined)
-        return await get(() => CiOps.getRun(call, b, c, id));
+        return method === "DELETE"
+          ? await CiOps.deleteRun(call, b, c, id)
+          : await get(() => CiOps.getRun(call, b, c, id));
       if (
         area === "runs" &&
         tail.length === 4 &&

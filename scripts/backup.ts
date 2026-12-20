@@ -116,7 +116,7 @@ export interface Contents {
 interface Manifest {
   id: string;
   /** The repository as the export's githost had it. */
-  repo: { visibility: string };
+  repo: { id: number; visibility: string };
   /** Each pack's key and its length, which its download must come to. */
   packs: { key: string; bytes: number }[];
   /** `unknown`: githost didn't know the table; its rows are in the copy, and a restore leaves them there. */
@@ -2366,6 +2366,68 @@ async function nameRetired(
   return { named, unnamed };
 }
 
+/** What one request says of restored statuses at most: api's MAX_AT_ONCE. */
+const NAMES_AT_ONCE = 100;
+
+/**
+ * Say which repositories the statuses in `full` name, once every one is back: until then a status that
+ * names another isn't shown to anyone. By the id the backup has, which `byId` gives the name of for each
+ * repository this restore put back, and never by the words, whose name may be another's by now. One whose
+ * repository didn't come back stays hidden. Sent again, it changes nothing. Whether there were any.
+ */
+export async function nameStatuses(
+  c: Client,
+  from: Pick<BackupReader, "file">,
+  full: string,
+  byId: ReadonlyMap<number, string>,
+): Promise<boolean> {
+  const text = await from.file(full, "tables/said.jsonl");
+  if (text === null) return false;
+  const [h, ...rows] = text.split("\n").filter(Boolean);
+  if (h === undefined) return false;
+  const { columns } = JSON.parse(h) as { columns: string[] };
+  const [seqAt, namesAt] = [columns.indexOf("seq"), columns.indexOf("names")];
+  // A backup from before a status's names were kept.
+  if (seqAt < 0 || namesAt < 0) return false;
+  const path = `/api/admin/repos/${encodeURIComponent(full)}/statuses/names`;
+  let any = false;
+  let seqs: number[] = [];
+  let named = new Map<number, string>();
+  const send = async (): Promise<void> => {
+    if (seqs.length === 0) return;
+    await c.json("POST", path, {
+      body: {
+        seqs,
+        repositories: [...named].map(([was, name]) => ({ was, name })),
+      },
+      again: true,
+    });
+    seqs = [];
+    named = new Map();
+  };
+  for (const r of rows) {
+    const row = JSON.parse(r) as unknown[];
+    const names = row[namesAt];
+    if (typeof names !== "string" || names === "") continue;
+    const theirs = (JSON.parse(names) as number[]).flatMap((id) => {
+      const name = byId.get(id);
+      return name === undefined ? [] : [[id, name] as const];
+    });
+    if (theirs.length === 0) continue;
+    if (
+      seqs.length === NAMES_AT_ONCE ||
+      new Set([...named.keys(), ...theirs.map(([id]) => id)]).size >
+        NAMES_AT_ONCE
+    )
+      await send();
+    any = true;
+    seqs.push(row[seqAt] as number);
+    for (const [id, name] of theirs) named.set(id, name);
+  }
+  await send();
+  return any;
+}
+
 /** What a restore came to: its counts, and by name what failed and what the backup had public. */
 export interface RestoreOutcome {
   readonly counts: RestoreCounts;
@@ -2534,6 +2596,29 @@ export async function restoreAll(
         repos: { [name]: { state: "failed", error } },
         counts,
         failed: [fail(name, error)],
+      });
+    }
+  }
+  // Then what each one's statuses name, which may be any of those just put back. Each is kept as
+  // `_names/<owner>/<name>` among the run's states.
+  const ours = order.filter((n) => back.has(n) && parentOf(n) === undefined);
+  const byId = new Map<number, string>();
+  for (const name of ours) {
+    const m = await from.file(name, "manifest.json");
+    if (m !== null) byId.set((JSON.parse(m) as Manifest).repo.id, name);
+  }
+  for (const name of ours) {
+    const key = `_names/${name}`;
+    const was = states.get(key);
+    if (was?.state === "done" || was?.state === "failed") continue;
+    try {
+      if (await nameStatuses(c, from, name, byId))
+        await say({ repos: { [key]: { state: "done" } } });
+    } catch (e) {
+      const error = (e as Error).message;
+      await say({
+        repos: { [key]: { state: "failed", error } },
+        failed: [fail(`what the statuses in ${name} name`, error)],
       });
     }
   }

@@ -3292,6 +3292,8 @@ async function fakeRepo(
           removed: null,
         } satisfies Said.Val,
       };
+    if (s.method === "POST" && s.path === "/statuses/names")
+      return { status: 200, body: { named: 1 } };
     if (s.method === "POST")
       return {
         status: 201,
@@ -3799,8 +3801,22 @@ function fakeCi(s: Sent): Answer | undefined {
         status: 200,
         body: { items: [run], next: null, total: 1 } satisfies Ci.RunsPage,
       };
-    if (s.path.startsWith("/ci/workflows/3"))
+    if (s.path === "/ci/workflows/3" || s.path === "/ci/workflows/files/ci.yml")
       return { status: 200, body: workflow };
+    if (s.path === "/ci/workflows/files/none.yml")
+      return {
+        status: 404,
+        body: { type: "not-found", message: "workflow none.yml not found" },
+      };
+    // One past the list's first page: only asking for it finds it.
+    if (s.path === "/ci/workflows/files/past-the-page.yml")
+      return {
+        status: 200,
+        body: {
+          ...workflow,
+          path: ".github/workflows/past-the-page.yml",
+        } satisfies Ci.WorkflowVal,
+      };
     if (/^\/ci\/workflows(\?|$)/.test(s.path))
       return {
         status: 200,
@@ -3841,6 +3857,8 @@ function fakeCi(s: Sent): Answer | undefined {
       status: 200,
       body: { runId: 8, attempt: 2, dispatchId: "d-8" } satisfies Ci.Rerun,
     };
+  if (s.method === "DELETE" && s.path === "/ci/runs/8")
+    return { status: 204, body: null };
   if (s.method === "POST" && s.path === "/ci/runs/8/cancel")
     return { status: 202, body: run };
   // Job 7, running, its log live in three parts; any other id is a check run, not a job.
