@@ -36,6 +36,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { servePort } from "../port.ts";
+import { joinComputer, writeRunnerHome } from "./join.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -363,34 +364,27 @@ async function main(): Promise<void> {
   const dir = repo.full_name.split("/")[1] ?? "work";
   const sessionsPath = `/api/v3/users/${agent.login}/sessions`;
 
-  // Register this machine (the person's token, as the owner's run does), then point githostd at
-  // the fake claude. This sandbox refuses Unix sockets, so the helpers listen on loopback.
-  // A Claude Code login that has run once: register marks the agents' folder trusted in it
+  // Add this machine with a code, as the person and the computer do (tests/runner/join.ts), then point
+  // githostd at the fake claude. This sandbox refuses Unix sockets, so the helpers listen on loopback.
+  // A Claude Code login that has run once: trust marks the agents' folder trusted in it, as join does
   // (the fake, like `claude --bg`, refuses an untrusted folder).
   mkdirSync(join(home, "claude"), { recursive: true });
   writeFileSync(join(home, "claude", ".claude.json"), '{"numStartups": 1}');
-  execFileSync(
-    githostd,
-    [
-      "register",
-      "--home",
-      home,
-      "--host",
-      BASE,
-      "--name",
-      `test-${R}`,
-      "--capacity",
-      "2",
-    ],
-    {
-      env: {
-        ...process.env,
-        GITHOST_TOKEN: person.token,
-        CLAUDE_CONFIG_DIR: join(home, "claude"),
-      },
-      stdio: "inherit",
-    },
-  );
+  const joined = await joinComputer(BASE, {
+    session: webSession,
+    name: `test-${R}`,
+    capacity: 2,
+  });
+  writeRunnerHome(home, {
+    host: BASE,
+    token: joined.token,
+    account: joined.account,
+    capacity: 2,
+  });
+  execFileSync(githostd, ["trust", "--home", home], {
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
+    stdio: "inherit",
+  });
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),
   ) as Record<string, unknown>;

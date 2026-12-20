@@ -8,18 +8,6 @@ import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Runner from "./runner.ts";
 
-/** `POST /runners`: register a runner; its credential is shown once. */
-async function registerRunner(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  body: Runner.CreateBody,
-): Promise<Runner.Created> {
-  const response = await Client.callAccount(access, ref, "POST", "/runners", {
-    json: body,
-  });
-  return response.json<Runner.Created>();
-}
-
 /** `GET /runners`: the account's runners. */
 async function listRunners(
   access: Client.AccountAccess,
@@ -198,7 +186,6 @@ async function pickRunner(
 export {
   changeAllowed,
   listAllowed,
-  registerRunner,
   listRunners,
   getRunner,
   setRunnerCapacity,
