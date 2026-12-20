@@ -7143,13 +7143,28 @@ void describe("server rendering", () => {
       html,
       /<strong[^>]*>Another kind of secret, or your name in a file, can still get through\.<\/strong>/,
     );
-    // A yes reaches back, and that's said above the buttons, as a no's meaning is.
+    // A yes sends from then on, and that's said above the buttons, as a no's meaning is; earlier
+    // conversations are a choice of their own beside it, off at first (githost/githost#479).
     const facts = html.slice(0, html.indexOf('value="githost"'));
-    assert.match(facts, /including any from while your answer was no/);
+    assert.match(facts, /What.s said from your yes on/);
+    assert.match(facts, /its page says the rest stayed on the computer/);
     assert.match(
       facts,
       /Nothing more is sent\. What was sent already stays until it.s deleted/,
     );
+    assert.match(
+      facts,
+      /What.s said while your answer is no stays on the computer, even after a later yes/,
+    );
+    assert.match(
+      facts,
+      /<input type="checkbox" id="tr-earlier" name="earlier" value="1"(?! checked)[^>]*>/,
+    );
+    assert.match(
+      facts,
+      /<label for="tr-earlier"[^>]*>Also send earlier conversations still on this computer<\/label>/,
+    );
+    assert.match(facts, /That includes what was said before you answered/);
     assert.match(
       facts,
       /they read the conversations it starts afresh from then on/,
@@ -7179,7 +7194,24 @@ void describe("server rendering", () => {
         "+",
         " ",
       ),
-      /done=Transcripts from Ada.s laptop go to githost, including the earlier ones kept on it/,
+      /done=What your agents say on Ada.s laptop from now on goes to githost\. Earlier conversations stay on it\./,
+    );
+    const all = await fetch(page, {
+      method: "POST",
+      body: new URLSearchParams({ answer: "githost", earlier: "1" }),
+      headers: {
+        cookie,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.match(
+      decodeURIComponent(all.headers.get("location") ?? "").replaceAll(
+        "+",
+        " ",
+      ),
+      /done=Transcripts from Ada.s laptop go to githost, including the earlier ones still on it/,
     );
     const nobody = await fetch(
       `${base}/settings/runners/computers/someone-elses`,
@@ -7244,6 +7276,25 @@ void describe("server rendering", () => {
     assert.match(
       after,
       /Your other agents there follow what you chose for the computer\./,
+    );
+    // A yes for builder-1 alone, its earlier conversations too: said, and shown as chosen.
+    assert.match(
+      open,
+      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no<\/span>/,
+    );
+    const yes = await post({
+      action: "transcripts",
+      machine: "laptop-0001",
+      transcripts: "githost",
+      earlier: "1",
+    });
+    assert.match(
+      said(yes),
+      /done=What builder-1 says on Ada.s laptop from now on goes to githost, with its earlier conversations still there, whatever you choose for that computer\./,
+    );
+    assert.match(
+      await (await fetch(page, { headers: { cookie } })).text(),
+      /kept on githost, earlier ones included, for builder-1 alone\./,
     );
     // And back to the computer's answer.
     const back = await post({
