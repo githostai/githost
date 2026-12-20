@@ -1970,10 +1970,9 @@ interface CollectVal {
   readonly extras: readonly string[];
   /**
    * The packs listed before `pick` when the output was first planned: the rewrite left out what
-   * they held. The output is good only while every one is still listed (stillOlder); undefined on a
-   * row written before this was kept, which is never good.
+   * they held. The output is good only while every one is still listed (reclaim-ops staleOf).
    */
-  readonly older?: readonly string[] | undefined;
+  readonly older: readonly string[];
   /** The key the job keeps apart what only kept roots reach under (engine.ts Job `kept`). */
   readonly kept?: string | undefined;
 }
@@ -1995,15 +1994,14 @@ function selectCollect(sql: SqlStorage): CollectVal | undefined {
   return typeof pick === "string" &&
     typeof key === "string" &&
     Array.isArray(extras) &&
-    extras.every((x) => typeof x === "string")
+    extras.every((x) => typeof x === "string") &&
+    Array.isArray(older) &&
+    older.every((x) => typeof x === "string")
     ? {
         pick,
         key,
         extras,
-        older:
-          Array.isArray(older) && older.every((x) => typeof x === "string")
-            ? older
-            : undefined,
+        older,
         ...(typeof kept === "string" ? { kept } : {}),
       }
     : undefined;

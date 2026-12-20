@@ -1,6 +1,7 @@
-// A stand-in: what a program finds where it expects a key (program projects/product/secrets.md). It's
-// made here from a secret only the engine has, the caller and the key's id, so nothing stores one, the
-// same caller finds the same one each time it starts, and it means nothing from any other caller.
+// A stand-in: what a program finds where it expects a key (the wiki's
+// How-an-agent-uses-a-key-it-never-sees). It's made here from a secret only the engine has, the caller
+// and the key's id, so nothing stores one, the same caller finds the same one each time it starts, and
+// it means nothing from any other caller.
 //
 // It looks like the key it replaces, because some programs check a key before they use it: what's
 // public of its kind (`sk-ant-api03-`), its length and its characters. Where it fits it also says what it
