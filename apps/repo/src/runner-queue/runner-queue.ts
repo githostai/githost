@@ -437,6 +437,8 @@ interface ViewAnswer {
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */
   readonly openJobs: number;
+  /** A container's: when its owner's cloud machines reach the month's limit, ms, past or to come. */
+  readonly limitedAt: number | null;
   /** Done jobs at or before this (ms) may be gone. */
   readonly jobsPrunedBefore: number | null;
   /** When the runner last asked for work (ms); null if it never has. */
