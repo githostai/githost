@@ -625,6 +625,19 @@ try {
   });
 
   await section("touch", async () => {
+    // A tablet wide enough for the chart has no hover: an undated row's "Set dates" shows anyway.
+    const tablet = await context(session, { width: 1024, touch: true });
+    await tablet.page.goto(BASE + (road === "" ? main.path : road));
+    await tablet.page.waitForLoadState("load");
+    const hint = tablet.page.locator(".rm-set .rm-set-t").first();
+    check(
+      "without hover, an undated row still says Set dates",
+      (await hint.count()) > 0 &&
+        (await hint.evaluate((t) => getComputedStyle(t).opacity)) === "1",
+      await hint.textContent().catch(() => undefined),
+    );
+    await picture(tablet.page, "touch-undated.tablet-light");
+    await tablet.ctx.close();
     const { ctx, page: p } = await context(session, {
       width: 390,
       touch: true,
