@@ -440,6 +440,5 @@
   "TenantDomain PUT /reach/teams/:teamId/grants/:repoId",
   "TenantDomain PUT /views/sources/:sourceId",
   "TenantDomain message listing/fill",
-  "TenantDomain message retention/prune",
   "TenantDomain message usage/notice"
 ]

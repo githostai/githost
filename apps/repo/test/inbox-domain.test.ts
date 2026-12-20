@@ -2539,6 +2539,58 @@ describe("threads: settling, counts and reads", () => {
     expect(await slots()).toEqual(["d00001"]);
   });
 
+  it("forgets old slots by the page: a turn reads no more from an Inbox that holds twice as many", async () => {
+    const costOf = async (slots: number): Promise<number> => {
+      const name = await fresh("stranger");
+      const start = now();
+      await deliver(name, delivery(1, { event: "arms" }));
+      await settle(name);
+      fake.skew += RetentionOps.KEEP_MS + 3_600_000;
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) " +
+              "SELECT printf('a%05d', n), '{}', 'mention', '{}', '{}', 1, iif(n <= 10, ?, ?) FROM i RETURNING key",
+            slots,
+            start,
+            now(),
+          )
+          .toArray();
+        sql
+          .exec(
+            "INSERT INTO asks (key, pending) SELECT key, '[]' FROM slots WHERE key LIKE 'a%' RETURNING key",
+          )
+          .toArray();
+      });
+      const one = async (): Promise<void> => {
+        await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
+          const context = d.context;
+          if (context === undefined) throw new Error("the Inbox isn't open");
+          await RetentionOps.prune(
+            { context },
+            { type: "retention/prune", bit: 1 },
+          );
+        });
+      };
+      const { read } = await rowsOf(stubOf(name), one);
+      const asks = await runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM asks")
+            .one().n,
+      );
+      expect(asks).toBe(slots - 10);
+      return read;
+    };
+    const page = RetentionOps.PRUNE_PAGE;
+    const once = await costOf(page + 500);
+    expect(await costOf(2 * (page + 500))).toBe(once);
+    expect(once).toBeLessThanOrEqual(page + 150);
+  });
+
   it("marks read up to a time, in one repository only when it names one", async () => {
     const name = await fresh("stranger");
     const other: Inbox.RepoRef = { ...personRepo, repoId: 601 };
@@ -3869,6 +3921,50 @@ describe("push: devices, the allowlist, quiet hours", () => {
       "https://push.example.test/loud",
       "https://push.example.test/quiet",
     ]);
+  });
+
+  it("reads a push's own thread before it goes, and none of the others the Inbox keeps", async () => {
+    const costOf = async (threads: number): Promise<number> => {
+      const name = await fresh("stranger");
+      await (await put(name, "p", "https://push.example.test/p")).text();
+      const at = now();
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO threads (thread_id, key, subject, reason, unread, updated_at) " +
+              "SELECT n, 't' || n, '{}', 'mention', n = 1, n FROM i RETURNING key",
+            threads,
+          )
+          .toArray();
+        for (const threadId of [1, 2])
+          PushSql.queuePush(
+            sql,
+            "p",
+            null,
+            {
+              key: "t" + String(threadId),
+              title: "Issue " + String(threadId),
+              body: "",
+              url: "/",
+              threadId,
+              at,
+            },
+            at,
+            at + 3_600_000,
+          );
+        const message: PushOps.DrainMessage = { type: "push/drain", bit: 1 };
+        armMark(sql, PushSql.DRAIN_MARK, at, message.bit, message);
+      });
+      fake.pushes = [];
+      const { read } = await rowsOf(stubOf(name), () => runQueue(name));
+      // The second was read before it went.
+      expect(fake.pushes.map((p) => p.push.title)).toEqual(["Issue 1"]);
+      return read;
+    };
+    const few = await costOf(100);
+    expect(await costOf(2_000)).toBe(few);
   });
 
   it("sends what a drain cut off between two pushes had left, and not what it had sent", async () => {
