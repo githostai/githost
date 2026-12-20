@@ -107,7 +107,7 @@ void describe("restoreEgress", () => {
   void it("takes PATCH, as a restored account's rate limit is set", async () => {
     const h = harness();
     const res = await restoreEgress(
-      new Request("http://githost.internal/api/v3/admin/users/ada/rate_limit", {
+      new Request("http://githost.internal/api/admin/users/ada/rate_limit", {
         method: "PATCH",
         body: "{}",
       }),

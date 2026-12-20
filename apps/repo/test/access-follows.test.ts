@@ -56,6 +56,23 @@ const service = (iss: "auth" | "repo", purpose: string): Promise<string> =>
     key: iss === "auth" ? TEST_KEYS.authPrivate : TEST_KEYS.repoPrivate,
     sub: { kind: "service", purpose, anonymous: true },
   });
+/** The member themselves, signed in. */
+const member = (): Promise<string> =>
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      kind: "user",
+      id: 7102,
+      login: "hubot",
+      owner: null,
+      chain: [],
+      token: null,
+      credential: { kind: "signed-in" },
+      session: null,
+      grantVersion: null,
+    },
+  });
 const owner = (): Promise<string> => {
   const sub: Principal = {
     kind: "user",
@@ -720,15 +737,55 @@ describe("leaving the organization", () => {
       for (const repoId of [R1, R2])
         expect(await held(id, repoId)).toBe("write");
   });
-  const leaves = async (id: number): Promise<unknown> =>
-    ok(await owner(), "DELETE", `/reach/members/${String(id)}`);
+  const leaves = async (id: number, keep = false): Promise<unknown> =>
+    ok(
+      await owner(),
+      "DELETE",
+      `/reach/members/${String(id)}${keep ? "?keep=1" : ""}`,
+    );
+  const leaving = async (id: number): Promise<unknown> =>
+    ok(await owner(), "GET", `/reach/members/${String(id)}/leaving`);
+  const invited = (
+    id: number,
+    at: number,
+    repoId: number = R3,
+  ): Promise<void> =>
+    put(
+      `INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) VALUES (${String(id)}, 'repo', ${String(repoId)}, ${String(MEMBER)}, 'write', ${String(PERSON)}, ${String(at)}, ${String(Date.now() + 10 ** 9)})`,
+    );
 
-  it("takes everything their agents were given here, from the next request, and nothing of the organization's own", async () => {
+  it("leaves them off a repository's people while their rows are still going", async () => {
+    const listed = async (): Promise<readonly number[]> =>
+      (
+        (await ok(
+          await owner(),
+          "GET",
+          `/reach/people?repoId=${String(R2)}&affiliation=direct&limit=100`,
+        )) as { people: readonly Reach.Person[] }
+      ).people.map((p) => p.accountId);
+    expect(await listed()).toContain(MEMBER);
+    // Their leaving's mark, its rows not yet taken.
+    await put(
+      `INSERT INTO withdrawals (repo_id, path, at, role, excepts) VALUES (0, '${path(MEMBER)}', ${String(Date.now())}, NULL, 1)`,
+    );
+    expect(await listed()).not.toContain(MEMBER);
+  });
+
+  it("takes everything they and their agents were given here, from the next request, and nothing of the organization's own", async () => {
     await leaves(MEMBER);
     for (const when of ["at once", "after"]) {
-      for (const id of chains.keys())
+      for (const id of [MEMBER, ...chains.keys()])
         for (const repoId of [R1, R2])
           expect(await held(id, repoId), when).toBe(null);
+      const { people } = (await ok(
+        await owner(),
+        "GET",
+        `/reach/people?repoId=${String(R2)}&affiliation=direct&limit=100`,
+      )) as { people: readonly Reach.Person[] };
+      expect(
+        people.map((p) => p.accountId),
+        when,
+      ).not.toContain(MEMBER);
       if (when === "at once") await drain();
     }
     expect(await role(MAKER, R1)).toBe("write");
@@ -736,10 +793,13 @@ describe("leaving the organization", () => {
       await rows(
         "SELECT account_id AS id FROM access ORDER BY account_id, repo_id",
       ),
-    ).toEqual([{ id: MEMBER }, { id: MEMBER }, { id: MAKER }]);
+    ).toEqual([{ id: MAKER }]);
     expect(await rows("SELECT 1 FROM agent_all")).toEqual([]);
     expect(await rows("SELECT 1 FROM withdrawals")).toEqual([]);
-    // Given again, it's theirs again.
+    // Given again, it's theirs again, while the person above has their own back.
+    await put(
+      `INSERT INTO access (repo_id, account_id, role, given_at) VALUES (${String(R1)}, ${String(MEMBER)}, 'write', ${String(Date.now())})`,
+    );
     await put(
       `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (${String(R1)}, ${String(BELOW)}, 'write', '${pathOf(BELOW)}', ${String(Date.now())})`,
     );
@@ -786,20 +846,85 @@ describe("leaving the organization", () => {
     await put(
       `INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (${String(SECOND)}, 'write', '${String(line.get(SECOND))}', 1)`,
     );
-    const below = async (id: number): Promise<unknown> =>
-      ok(await owner(), "GET", `/reach/members/${String(id)}/below`);
-    expect(await below(OWN)).toEqual({ agents: 2, more: false });
-    expect(await below(MEMBER)).toEqual({ agents: 3, more: false });
+    const nothing = { count: 0, more: false, names: [] };
+    expect(await leaving(OWN)).toEqual({
+      agents: 2,
+      more: false,
+      repositories: nothing,
+    });
+    expect(await leaving(MEMBER)).toMatchObject({
+      agents: 3,
+      more: false,
+      repositories: { count: 2, more: false },
+    });
     await leaves(OWN);
     await drain();
     for (const id of line.keys())
       expect(
         await rows(`SELECT 1 FROM access WHERE account_id = ${String(id)}`),
       ).toEqual([]);
-    expect(await below(OWN)).toEqual({ agents: 0, more: false });
+    expect(await leaving(OWN)).toEqual({
+      agents: 0,
+      more: false,
+      repositories: nothing,
+    });
     // Nobody else's went.
     expect(await held(THEIRS, R1)).toBe("write");
     expect(await role(MAKER, R1)).toBe("write");
+  });
+
+  it("gives back what an owner gives them again, while what they had is still going", async () => {
+    await leaves(MEMBER);
+    // Before any page of the old rows has gone.
+    // An owner asks again, and they accept: a person comes back to a repository by invitation.
+    await invited(504, Date.now(), R1);
+    await ok(await member(), "POST", "/reach/invitations/504/accept");
+    for (const when of ["at once", "after"]) {
+      expect(await held(MEMBER, R1), when).toBe("write");
+      expect(await held(MEMBER, R2), when).toBe(null);
+      if (when === "at once") await drain();
+    }
+  });
+
+  it("goes a page at a time, all of it refused from the act on", async () => {
+    const many = Array.from({ length: 120 }, (_, i) => 8000 + i);
+    for (const repoId of many)
+      await put(
+        `INSERT INTO access (repo_id, account_id, role, given_at) VALUES (${String(repoId)}, ${String(MEMBER)}, 'write', 1)`,
+      );
+    await leaves(MEMBER);
+    expect(await held(MEMBER, R1)).toBe(null);
+    const left = `SELECT 1 FROM access WHERE account_id = ${String(MEMBER)}`;
+    expect((await rows(left)).length).toBe(122);
+    await drain();
+    expect(await rows(left)).toEqual([]);
+    expect(await rows("SELECT 1 FROM withdrawals")).toEqual([]);
+  });
+
+  it("takes their open invitations to repositories, and leaves one made since", async () => {
+    await invited(501, 1);
+    await leaves(MEMBER);
+    await drain();
+    expect(await rows("SELECT invite_id FROM invitations")).toEqual([]);
+    await invited(502, Date.now() + 1000);
+    await drain();
+    expect((await rows("SELECT 1 FROM invitations")).length).toBe(1);
+  });
+
+  it("kept as an outside collaborator, keeps their own and loses their agents'", async () => {
+    await invited(503, 1);
+    await leaves(MEMBER, true);
+    for (const when of ["at once", "after"]) {
+      for (const repoId of [R1, R2]) {
+        expect(await held(MEMBER, repoId), when).toBe("write");
+        expect(await held(THEIRS, repoId), when).toBe(null);
+      }
+      if (when === "at once") await drain();
+    }
+    expect((await rows("SELECT 1 FROM invitations")).length).toBe(1);
+    expect(
+      await rows(`SELECT 1 FROM members WHERE account_id = ${String(MEMBER)}`),
+    ).toEqual([]);
   });
 });
 

@@ -3,14 +3,16 @@
 // the writes are accounts-d1 (auth) and repos-d1 (repo), and a test keeps the fronts to this
 // module. Lookups are case-insensitive by login and name; ids are permanent.
 
-import { batch, primary, query, type Query, type Reads } from "./d1.ts";
+import { batch, found, primary, query, type Query, type Reads } from "./d1.ts";
 import { projectTitlesQuery } from "./project-reads.ts";
+
+/** A statement whose rows are `T`. */
+const statement = <T>(q: Query<T>): Query<T> => q;
 
 // What a front needs to call the reads, so it imports this module only (d1 is the writers').
 export {
-  BOOKMARK_HEADER,
   batch,
-  bookmark,
+  found,
   primary,
   reads,
   type D1Like,
@@ -124,7 +126,14 @@ export async function accountsByIds(
   ids: readonly number[],
 ): Promise<Map<number, DirectoryAccount>> {
   if (ids.length === 0) return new Map();
-  const rows = await query(r, accountsByIdsQuery([...new Set(ids)]));
+  const asked = [...new Set(ids)];
+  // Owned agents' ids are never accounts: only a person's or an organization's missing is a miss.
+  const people = asked.filter((id) => !isAgentId(id)).length;
+  const [rows] = await found(
+    r,
+    [accountsByIdsQuery(asked)],
+    ([got]) => got.length < people,
+  );
   return new Map(rows.map((x) => [x.id, account(x)]));
 }
 
@@ -156,7 +165,12 @@ export async function accountsByLogins(
   logins: readonly string[],
 ): Promise<Map<string, DirectoryAccount>> {
   if (logins.length === 0) return new Map();
-  const rows = await query(r, accountsByLoginsQuery(logins));
+  const asked = new Set(logins.map((l) => l.toLowerCase()));
+  const [rows] = await found(
+    r,
+    [accountsByLoginsQuery(logins)],
+    ([got]) => got.length < asked.size,
+  );
   return new Map(rows.map((x) => [x.asked, account(x)]));
 }
 
@@ -165,6 +179,18 @@ export async function accountByLogin(
   login: string,
 ): Promise<DirectoryAccount | undefined> {
   return (await accountsByLogins(r, [login])).get(login.toLowerCase());
+}
+
+/**
+ * accountByLogin read on the primary, for a decision taken on the account as it stands (whether it
+ * may make an agent): a replica may not have its retirement or revocation yet. One subrequest.
+ */
+export async function accountByLoginNow(
+  r: Reads,
+  login: string,
+): Promise<DirectoryAccount | undefined> {
+  const [[row]] = await primary(r, [accountsByLoginsQuery([login])]);
+  return row === undefined ? undefined : account(row);
 }
 
 /** A live repository as the directory names it. */
@@ -243,10 +269,16 @@ export async function isWikiNamed(
   name: string,
 ): Promise<boolean> {
   const named = repoByNameQuery(owner, name);
-  const rows = await query<{ wiki_of: number | null }>(r, {
-    sql: `SELECT w.wiki_of FROM repos w WHERE w.id = (SELECT id FROM (${named.sql}))`,
-    params: named.params,
-  });
+  const [rows] = await found(
+    r,
+    [
+      statement<{ wiki_of: number | null }[]>({
+        sql: `SELECT w.wiki_of FROM repos w WHERE w.id = (SELECT id FROM (${named.sql}))`,
+        params: named.params,
+      }),
+    ],
+    ([got]) => got.length === 0,
+  );
   return (rows[0]?.wiki_of ?? null) !== null;
 }
 
@@ -255,7 +287,11 @@ export async function repoByName(
   owner: string,
   name: string,
 ): Promise<DirectoryRepo | undefined> {
-  const [row] = await query(r, repoByNameQuery(owner, name));
+  const [[row]] = await found(
+    r,
+    [repoByNameQuery(owner, name)],
+    ([got]) => got.length === 0,
+  );
   return row === undefined ? undefined : repo(row);
 }
 
@@ -268,12 +304,13 @@ export async function reposByNames(
   names: readonly { readonly owner: string; readonly name: string }[],
 ): Promise<(DirectoryRepo | undefined)[]> {
   if (names.length > MAX_LOOKUP) throw new TooMany(names.length);
-  const rows = await batch(
+  const rows = await found(
     r,
     names.map((n) => repoByNameQuery(n.owner, n.name)),
+    (got) => got.some((x) => x.length === 0),
   );
-  return rows.map((found) => {
-    const [row] = found;
+  return rows.map((got) => {
+    const [row] = got;
     return row === undefined ? undefined : repo(row);
   });
 }
@@ -293,13 +330,19 @@ export async function reposByNamesAndIds(
   if (names.length + ids.length > MAX_LOOKUP)
     throw new TooMany(names.length + ids.length);
   const unique = [...new Set(ids)];
-  const rows = await batch(r, [
-    ...names.map((n) => repoByNameQuery(n.owner, n.name)),
-    ...(unique.length === 0 ? [] : [reposByIdsQuery(unique)]),
-  ]);
+  const rows = await found(
+    r,
+    [
+      ...names.map((n) => repoByNameQuery(n.owner, n.name)),
+      ...(unique.length === 0 ? [] : [reposByIdsQuery(unique)]),
+    ],
+    (got) =>
+      got.slice(0, names.length).some((x) => x.length === 0) ||
+      (got[names.length]?.length ?? 0) < unique.length,
+  );
   return {
-    byName: rows.slice(0, names.length).map((found) => {
-      const [row] = found;
+    byName: rows.slice(0, names.length).map((got) => {
+      const [row] = got;
       return row === undefined ? undefined : repo(row);
     }),
     byId: new Map((rows[names.length] ?? []).map((x) => [x.id, repo(x)])),
@@ -326,12 +369,22 @@ export async function reposNamesIdsAndLogins(
     return { ...(await reposByNamesAndIds(r, names, ids)), logins: new Map() };
   if (names.length + ids.length > MAX_LOOKUP)
     throw new TooMany(names.length + ids.length);
-  const [people, agents, byIds, ...byNames] = await batch(r, [
-    accountsByLoginsQuery(logins),
-    agentsByLoginsQuery(logins, which),
-    reposByIdsQuery([...new Set(ids)]),
-    ...names.map((n) => repoByNameQuery(n.owner, n.name)),
-  ] as const);
+  const unique = [...new Set(ids)];
+  const asked = new Set(logins.map((l) => l.toLowerCase()));
+  // A login is a person's, an organization's or an agent's: missing is when neither list has it.
+  const [people, agents, byIds, ...byNames] = await found(
+    r,
+    [
+      accountsByLoginsQuery(logins),
+      agentsByLoginsQuery(logins, which),
+      reposByIdsQuery(unique),
+      ...names.map((n) => repoByNameQuery(n.owner, n.name)),
+    ] as const,
+    ([p, a, i, ...n]) =>
+      p.length + a.length < asked.size ||
+      i.length < unique.length ||
+      n.some((x) => x.length === 0),
+  );
   return {
     byName: byNames.map(([row]) => (row === undefined ? undefined : repo(row))),
     byId: new Map(byIds.map((x) => [x.id, repo(x)])),
@@ -359,7 +412,12 @@ export async function reposByIds(
   ids: readonly number[],
 ): Promise<Map<number, DirectoryRepo>> {
   if (ids.length === 0) return new Map();
-  const rows = await query(r, reposByIdsQuery([...new Set(ids)]));
+  const asked = [...new Set(ids)];
+  const [rows] = await found(
+    r,
+    [reposByIdsQuery(asked)],
+    ([got]) => got.length < asked.length,
+  );
   return new Map(rows.map((x) => [x.id, repo(x)]));
 }
 
@@ -646,7 +704,9 @@ export async function agentNamed(
   ownerId: number,
   name: string,
 ): Promise<boolean> {
-  return (await query(r, agentNamedQuery(ownerId, name))).length > 0;
+  // What a name may be taken for is decided from it: read where every agent just made is.
+  const [rows] = await primary(r, [agentNamedQuery(ownerId, name)]);
+  return rows.length > 0;
 }
 
 /** Where a message's recipient stands in the directory (messageEnds). */
@@ -719,10 +779,16 @@ export async function ownersOfAgents(
   const agents = [...new Set(ids)].filter(isAgentId);
   if (agents.length === 0) return new Map();
   const blocks = [...new Set(agents.map(blockOf))];
-  const rows = await query<{ b: number; owner_id: number }>(r, {
-    sql: "SELECT b, owner_id FROM id_blocks WHERE b IN (SELECT value FROM json_each(?))",
-    params: [JSON.stringify(capped(blocks))],
-  });
+  const [rows] = await found(
+    r,
+    [
+      statement<{ b: number; owner_id: number }[]>({
+        sql: "SELECT b, owner_id FROM id_blocks WHERE b IN (SELECT value FROM json_each(?))",
+        params: [JSON.stringify(capped(blocks))],
+      }),
+    ],
+    ([got]) => got.length < blocks.length,
+  );
   const owner = new Map(rows.map((x) => [x.b, x.owner_id]));
   const out = new Map<number, number>();
   for (const id of agents) {
@@ -817,6 +883,20 @@ export function agentsByIdsQuery(ids: readonly number[]): Query<AgentRow[]> {
   return agentsIn(capped(ids));
 }
 
+/**
+ * Owned agents by id, read on the primary, for a decision taken on an agent as it stands (who owns
+ * it, whether it's retired): a replica may not have a retirement just made. One subrequest.
+ */
+export async function agentsByIdsNow(
+  r: Reads,
+  ids: readonly number[],
+): Promise<Map<number, DirectoryAgent>> {
+  const asked = [...new Set(ids)].filter(isAgentId);
+  if (asked.length === 0) return new Map();
+  const [rows] = await primary(r, [agentsByIdsQuery(asked)]);
+  return new Map(rows.map((x) => [x.id, agent(x)]));
+}
+
 /** agentsByIdsQuery for a list its caller bounds (namedByIds: MAX_NAMED). */
 function agentsIn(ids: readonly number[]): Query<AgentRow[]> {
   return {
@@ -837,7 +917,7 @@ export const JOB_ID = -1;
 /** Its name, as GitHub's: workflows and actions look for it. */
 export const JOB_LOGIN = "github-actions[bot]";
 /**
- * Who githost's own check runs are by (the `overlaps` check, MECHANISMS.md §5), as an App's are on
+ * Who githost's own check runs are by (the `overlaps` check, docs/contributing/pull-requests.md), as an App's are on
  * GitHub. Like JOB_ID it's no account's: it holds no role and is told nothing, and since only its
  * creator may update a check run, no person or agent can rewrite what githost reported.
  */
@@ -1070,23 +1150,26 @@ export async function standIns(
 ): Promise<Map<number, StandIn>> {
   const owned = [...new Set(ids)].filter(isAgentId);
   if (owned.length === 0) return new Map();
-  const rows = await query<{ id: number; heir: number; login: string }>(r, {
-    sql:
-      "WITH RECURSIVE up (id, at, depth) AS (" +
-      "SELECT g.id, " +
-      MAKER +
-      ", 1 FROM agents g WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NOT NULL " +
-      "UNION ALL SELECT up.id, " +
-      MAKER +
-      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at " +
-      "WHERE (g.retired_at IS NOT NULL OR g.revoked = 1) AND up.depth < ?2) " +
-      "SELECT up.id, up.at AS heir, COALESCE((SELECT a.login FROM accounts a WHERE a.id = up.at), " +
-      "(SELECT o.login || '/' || g.name FROM agents g JOIN accounts o ON o.id = g.owner_id WHERE g.id = up.at)) AS login " +
-      "FROM up WHERE " +
-      "EXISTS (SELECT 1 FROM agents g WHERE g.id = up.at AND g.retired_at IS NULL AND g.revoked = 0) OR " +
-      "EXISTS (SELECT 1 FROM accounts a WHERE a.id = up.at AND a.type = 'User' AND a.retired_at IS NULL AND a.revoked = 0)",
-    params: [JSON.stringify(capped(owned)), MAX_CLIMB],
-  });
+  // Who acts for a retired agent is decided from it: on the primary, so a retirement just made is seen.
+  const [rows] = await primary(r, [
+    statement<{ id: number; heir: number; login: string }[]>({
+      sql:
+        "WITH RECURSIVE up (id, at, depth) AS (" +
+        "SELECT g.id, " +
+        MAKER +
+        ", 1 FROM agents g WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NOT NULL " +
+        "UNION ALL SELECT up.id, " +
+        MAKER +
+        ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at " +
+        "WHERE (g.retired_at IS NOT NULL OR g.revoked = 1) AND up.depth < ?2) " +
+        "SELECT up.id, up.at AS heir, COALESCE((SELECT a.login FROM accounts a WHERE a.id = up.at), " +
+        "(SELECT o.login || '/' || g.name FROM agents g JOIN accounts o ON o.id = g.owner_id WHERE g.id = up.at)) AS login " +
+        "FROM up WHERE " +
+        "EXISTS (SELECT 1 FROM agents g WHERE g.id = up.at AND g.retired_at IS NULL AND g.revoked = 0) OR " +
+        "EXISTS (SELECT 1 FROM accounts a WHERE a.id = up.at AND a.type = 'User' AND a.retired_at IS NULL AND a.revoked = 0)",
+      params: [JSON.stringify(capped(owned)), MAX_CLIMB],
+    }),
+  ]);
   return new Map(rows.map((x) => [x.id, { id: x.heir, login: x.login }]));
 }
 
@@ -1108,31 +1191,32 @@ export async function messageSender(
   r: Reads,
   id: number,
 ): Promise<MessageSender | null> {
+  // Whom a sender may reach is decided from this: it reads the primary, so a move just made is seen.
   if (!isAgentId(id)) {
-    const [person] = await query<{ login: string }>(r, {
-      sql: "SELECT login FROM accounts WHERE id = ? AND type = 'User'",
-      params: [id],
-    });
+    const [[person]] = await primary(r, [
+      statement<{ login: string }[]>({
+        sql: "SELECT login FROM accounts WHERE id = ? AND type = 'User'",
+        params: [id],
+      }),
+    ]);
     return person === undefined
       ? null
       : { kind: "user", id, login: person.login, owner: null, chain: [] };
   }
-  const [row] = await query<{
-    login: string;
-    owner: number;
-    top: number | null;
-  }>(r, {
-    sql:
-      "WITH RECURSIVE up (at, depth) AS (SELECT " +
-      MAKER +
-      ", 1 FROM agents g WHERE g.id = ?1 UNION ALL SELECT " +
-      MAKER +
-      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?2) " +
-      "SELECT o.login || '/' || g.name AS login, g.owner_id AS owner, " +
-      "(SELECT up.at FROM up JOIN accounts a ON a.id = up.at AND a.type = 'User') AS top " +
-      "FROM agents g JOIN accounts o ON o.id = g.owner_id WHERE g.id = ?1",
-    params: [id, MAX_CLIMB],
-  });
+  const [[row]] = await primary(r, [
+    statement<{ login: string; owner: number; top: number | null }[]>({
+      sql:
+        "WITH RECURSIVE up (at, depth) AS (SELECT " +
+        MAKER +
+        ", 1 FROM agents g WHERE g.id = ?1 UNION ALL SELECT " +
+        MAKER +
+        ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?2) " +
+        "SELECT o.login || '/' || g.name AS login, g.owner_id AS owner, " +
+        "(SELECT up.at FROM up JOIN accounts a ON a.id = up.at AND a.type = 'User') AS top " +
+        "FROM agents g JOIN accounts o ON o.id = g.owner_id WHERE g.id = ?1",
+      params: [id, MAX_CLIMB],
+    }),
+  ]);
   return row === undefined
     ? null
     : {
@@ -1157,20 +1241,23 @@ export async function answersFor(
 ): Promise<boolean> {
   if (!isAgentId(agent)) return false;
   const live = "g.id = ?1 AND g.retired_at IS NULL AND g.revoked = 0";
-  const [row] = await query<{ above: number }>(r, {
-    sql:
-      "WITH RECURSIVE up (at, depth) AS (SELECT " +
-      MAKER +
-      ", 1 FROM agents g WHERE " +
-      live +
-      " UNION ALL SELECT " +
-      MAKER +
-      ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
-      "SELECT (EXISTS (SELECT 1 FROM agents g WHERE " +
-      live +
-      " AND g.owner_id = ?2) OR EXISTS (SELECT 1 FROM up WHERE up.at = ?2)) AS above",
-    params: [agent, recipient, MAX_CLIMB],
-  });
+  // Whether someone answers for an agent is decided from it: on the primary, so a move just made is seen.
+  const [[row]] = await primary(r, [
+    statement<{ above: number }[]>({
+      sql:
+        "WITH RECURSIVE up (at, depth) AS (SELECT " +
+        MAKER +
+        ", 1 FROM agents g WHERE " +
+        live +
+        " UNION ALL SELECT " +
+        MAKER +
+        ", up.depth + 1 FROM up JOIN agents g ON g.id = up.at WHERE up.depth < ?3) " +
+        "SELECT (EXISTS (SELECT 1 FROM agents g WHERE " +
+        live +
+        " AND g.owner_id = ?2) OR EXISTS (SELECT 1 FROM up WHERE up.at = ?2)) AS above",
+      params: [agent, recipient, MAX_CLIMB],
+    }),
+  ]);
   return row !== undefined && row.above !== 0;
 }
 
@@ -1292,7 +1379,12 @@ export async function agentsByLogins(
   which: "live" | "retired-too" = "live",
 ): Promise<Map<string, DirectoryAgent>> {
   if (logins.length === 0) return new Map();
-  const rows = await query(r, agentsByLoginsQuery([...new Set(logins)], which));
+  const asked = [...new Set(logins)];
+  const [rows] = await found(
+    r,
+    [agentsByLoginsQuery(asked, which)],
+    ([got]) => got.length < new Set(asked.map((l) => l.toLowerCase())).size,
+  );
   return new Map(rows.map((x) => [x.asked, agent(x)]));
 }
 

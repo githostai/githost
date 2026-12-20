@@ -1,8 +1,8 @@
 // The caps on what one account makes, whatever its plan (auth's caps aspect; docs/using/limits.md),
 // as a site administrator reads and raises them:
-// - `GET /api/v3/admin/accounts/:login/caps` → {account, caps, changes}: each cap's `limit` in force,
+// - `GET /api/admin/accounts/:login/caps` → {account, caps, changes}: each cap's `limit` in force,
 //   its `default`, and the change that set it; the latest changes, newest first.
-// - `PUT /api/v3/admin/accounts/:login/caps {organizations?, agents?, tokens?, runners?,
+// - `PUT /api/admin/accounts/:login/caps {organizations?, agents?, tokens?, runners?,
 //   repositories?, requests?, reason?}`: each a whole number up to its ceiling, or null for the default. Only
 //   in a web session the administrator signed in to (auth refuses a token, 403 sign-in-required);
 //   each change is kept with who made it. Answers as GET.
@@ -98,7 +98,7 @@ async function setOf(request: Request): Promise<Caps.Set> {
   return { caps, reason };
 }
 
-/** @route GET /api/v3/admin/accounts/:login/caps */
+/** @route GET /api/admin/accounts/:login/caps */
 async function getAdminCaps(call: AdminCall, login: string): Promise<Response> {
   const { caller } = await siteAdminOr404(call);
   const accountId = await idOf(call, login);
@@ -110,7 +110,7 @@ async function getAdminCaps(call: AdminCall, login: string): Promise<Response> {
   );
 }
 
-/** @route PUT /api/v3/admin/accounts/:login/caps */
+/** @route PUT /api/admin/accounts/:login/caps */
 async function putAdminCaps(call: AdminCall, login: string): Promise<Response> {
   const { caller } = await siteAdminOr404(call);
   const set = await setOf(call.request);

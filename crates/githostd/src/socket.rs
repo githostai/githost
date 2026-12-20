@@ -1,4 +1,4 @@
-//! A computer's socket to githost (MECHANISMS.md §8): `GET /api/runner/channel`, a WebSocket githost
+//! A computer's socket to githost (docs/contributing/runners.md): `GET /api/runner/channel`, a WebSocket githost
 //! pushes this runner's jobs down, `{"kind":"job","job":…}`, so githostd never polls for work. It pings
 //! each minute ("ping"; githost's runtime answers "pong" without waking anything), and githost sees it
 //! gone by the socket closing or its pings stopping: no heartbeat is written anywhere.
