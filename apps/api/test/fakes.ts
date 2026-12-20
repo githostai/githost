@@ -2114,6 +2114,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
           columns: ["name"],
           rows: [["main"]],
           next: null,
+          people: [],
         } satisfies Awaited<ReturnType<typeof ExportClient.page>>,
       };
     if (/\/objects(\?|$)/.test(s.path))

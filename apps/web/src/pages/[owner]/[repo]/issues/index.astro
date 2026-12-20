@@ -150,11 +150,14 @@ const bare = [...new Set([...someone(f.assignee), ...someone(f.author)])].filter
 const picks = Astro.locals.me !== null && viewerCan(repo, "issues:triage") && list.rows.length > 0;
 const pickOf = (n: number) => (picks ? { form: "pick", value: String(n) } : undefined);
 const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Closed"} issues${desc ? ` ${desc}` : ""}, ${order.caption}`;
+// New issue is offered once: in the empty list when nothing has been opened, else at the top.
+const canOpen = Astro.locals.me !== null && viewerCan(repo, "issues:write");
+const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !== "closed";
 ---
 <Layout title={`Issues · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
     <PageHeader title="Issues" named>
-      {Astro.locals.me !== null && viewerCan(repo, "issues:write") && <Button slot="actions" variant="primary" href={newIssuePath(name)} icon="issue-opened">New issue</Button>}
+      {canOpen && !startsHere && <Button slot="actions" variant="primary" href={newIssuePath(name)} icon="issue-opened">New issue</Button>}
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
@@ -203,7 +206,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
       </div>
       <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
         {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
-        {!filtered && Astro.locals.me !== null && viewerCan(repo, "issues:write") && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
+        {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
       </Blankslate>
       {list.rows.map((i) => (
         <ListRow kind="issue" class="issue-row" state={i.state} href={hrefOf(i)} title={i.title} pick={pickOf(i.number)}>

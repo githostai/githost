@@ -21,13 +21,13 @@ import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
 import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
 import SideProjects from "../../../../components/collab/SideProjects.astro";
-import { addOpened } from "../../../../lib/projects/repo-projects";
+import { addOpened, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
 import SideParticipants from "../../../../components/collab/SideParticipants.astro";
 import Layout from "../../../../layouts/Layout.astro";
-import { abilities, kindOf, ms, names, ownersOf, type IssueEvent, heardBy } from "../../../../lib/collab";
+import { abilities, heardBy, type IssueEvent, kindOf, ms, names, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { after, failure, issueAction, refusedRelationship, type RefusedRelationship } from "../../../../lib/collab-forms";
 import { assignable } from "../../../../lib/repo/assignable";
 import type { User } from "../../../../lib/collab";
@@ -37,13 +37,15 @@ import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import OnIt from "../../../../components/collab/OnIt.astro";
 import { onIt } from "../../../../lib/repo/on-it";
-import { issuePath, newIssuePath, plural, pullPath, repoParam } from "../../../../lib/format";
+import { issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import { uncheckedItems, withConvert } from "../../../../lib/checklist";
 import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../lib/already-found";
 import { flash, load } from "../../../../lib/page";
 import { linkedPulls } from "../../../../lib/linked";
+import { ICONS } from "../../../../components/icons";
+const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
@@ -65,9 +67,10 @@ if (Astro.request.method === "POST") {
   // Add to a project, from the sidebar's Projects (components/collab/SideProjects): the Project's own
   // write, which says why when it refuses.
   if (form.get("action") === "project-add") {
-    const id = Number(form.get("project"));
-    const refused = Number.isSafeInteger(id) && id > 0 ? await addOpened(s, [id], { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num }) : ["Choose a project."];
-    return Astro.redirect(after(here, refused.length === 0 ? { done: "Added to the project." } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
+    // Several at once, as the checkboxes allow, at most as many as New issue takes.
+    const ids = [...new Set(form.getAll("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, MAX_ADDED_TO);
+    const refused = ids.length > 0 ? await addOpened(s, ids, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num }) : ["Choose a project."];
+    return Astro.redirect(after(here, refused.length === 0 ? { done: ids.length === 1 ? "Added to the project." : `Added to ${String(ids.length)} projects.` } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
   }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");
@@ -161,11 +164,12 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
 );
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
 // Each unticked checklist line in the description offers to become an issue of its own, to whoever may
-// edit it (promote's rule). A sub-issue takes triage: its author without it gets an issue the line names.
+// edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
+// (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
 const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
 const bodyHtml =
   can.can_edit.ok && issue.body_html !== undefined
-    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}">${convert}</button></form>`)
+    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}" title="${convert}"><svg class="octicon convert-i" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS["issue-opened"]}</svg><span class="convert-t">${convert}</span></button></form>`)
     : issue.body_html;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
@@ -186,11 +190,6 @@ const alsoMoving = moving.length === 2 ? moving[1] : undefined;
 const meName = me?.name;
 const assigned = issue.assignees.map((a) => a.login);
 const isMine = !!meName && assigned.includes(meName);
-// Said in a sentence, an agent reads by its own name and whom it acts for: "builder-1 for ada".
-const said = (u: (typeof issue.assignees)[number]): string => {
-  const owner = u.agent_owner?.login;
-  return owner !== undefined && u.login.startsWith(`${owner}/`) ? `${u.login.slice(owner.length + 1)} for ${owner}` : u.login;
-};
 const open = issue.state === "open";
 ---
 <Layout title={`${issue.title} · Issue #${issue.number} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
@@ -202,11 +201,11 @@ const open = issue.state === "open";
       </Fragment>
       {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
           line here, with the rest (labels, what it cost, who's here) a tap away. */}
-      <p slot="facts" class="facts-line issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
+      <p slot="facts" class="facts-line issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => sentenceName(u, naming)))}</> : "No one assigned"}</span>{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
       <Fragment slot="next">
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
-            <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
+            <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map((u) => sentenceName(u, naming)))}.</> : null}
             <a slot="action" class="btn btn-sm" href="#new-comment">Comment</a>
           </NextBand>
         ) : moving[0] ? (
@@ -243,7 +242,7 @@ const open = issue.state === "open";
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
-        {s.viewerId !== null && <SideProjects slot="end" server:defer repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
+        {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
         <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />

@@ -1,0 +1,30 @@
+---
+/**
+ * Why an agent that waits for a place isn't working yet (auth's `queued`), in its reader's terms: how many of the
+ * owner's agents are running, linked to where one can be stopped, where its reader may know that (the owner, an
+ * organization's owners), and that it starts by itself. Said on its page's card and its session's page.
+ *
+ * @example <WaitingWhy places={{ running: 5, most: 5 }} owner="ines" yours list="/agents" />
+ */
+import type { Places } from "../../lib/account/profile";
+
+interface Props {
+  /** Running and the most at once; null where the reader isn't told. */
+  places: Places | null;
+  /** Whose agents they are, by login. */
+  owner: string;
+  /** The reader is that person. */
+  yours: boolean;
+  /** The owner's agents, where one can be stopped. */
+  list: string;
+}
+const { places, owner, yours, list } = Astro.props;
+const whose = yours ? "your agents" : `${owner}'s agents`;
+---
+{places === null ? (
+  <>As many of {whose} are running as may at once. It starts by itself when one finishes or is stopped.</>
+) : places.most === 0 ? (
+  <>None of {whose} may run at once just now. It starts by itself once one may.</>
+) : (
+  <><a href={list}>{places.running} of {whose}</a> {places.running === 1 ? "is" : "are"} running, the most at once. It starts by itself when one finishes or is stopped.</>
+)}

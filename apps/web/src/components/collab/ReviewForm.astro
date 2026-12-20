@@ -25,12 +25,13 @@
  */
 import MarkdownBox from "../MarkdownBox.astro";
 import type { Abilities, Pull } from "../../lib/collab";
-import { sentenceName } from "../../lib/collab";
-import { short } from "../../lib/format";
+import { sentenceName, type PageNaming } from "../../lib/collab";
+import { pageWhere, short } from "../../lib/format";
 import Time from "../Time.astro";
 import Icon from "../Icon.astro";
 import Reach from "./Reach.astro";
 import type { ReachHere } from "../../lib/reach";
+const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 interface Props {
   pull: Pull;
   can: Abilities;
@@ -77,7 +78,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     {folded && <summary class="rf-again-s">Review again</summary>}
     <header class="rf-head">
       <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
-      {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user)} still sees it.</p>}
+      {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user, naming)} still sees it.</p>}
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
       <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? (ask ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : "Approve or request changes. Each is recorded in the conversation.") : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
     </header>
@@ -118,7 +119,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
                 <input type="radio" name="event" value="REQUEST_CHANGES" aria-keyshortcuts="R" required />
                 <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
                 <span class="rf-name">Request changes<kbd class="rf-key" aria-hidden="true">R</kbd></span>
-                <span class="rf-what">Changes for {sentenceName(pull.user)} to make.{counts && " Merging waits for the next push."}</span>
+                <span class="rf-what">Changes for {sentenceName(pull.user, naming)} to make.{counts && " Merging waits for the next push."}</span>
               </label>
             )}
             {ask && !finishing && (
@@ -139,7 +140,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
           {here !== undefined && <Reach repo={here.repo} here={here} />}
         </div>
         <div class="rf-actions">
-          <p class="hint rf-after">{full ? `${sentenceName(pull.user)} is notified in the conversation and its event feed.` : "They're notified."}</p>
+          <p class="hint rf-after">{full ? `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.` : "They're notified."}</p>
           <button type="submit" class="btn btn-primary rf-send">{(full || finishing) && <span class="rf-l0">Send</span>}{finishing && <span class="rf-l rf-l-COMMENT">Send review</span>}{approve && <span class="rf-l rf-l-APPROVE">Approve</span>}{feedback && <span class="rf-l rf-l-REQUEST_CHANGES">Request changes</span>}{ask && !finishing && <span class="rf-l rf-l-ASK">Request review</span>}</button>
         </div>
       </form>

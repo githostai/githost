@@ -4850,6 +4850,42 @@ describe("a session's moments, for its supervisors", () => {
   });
 });
 
+describe("what a move writes (#373)", () => {
+  it("a move between running and asleep writes its row alone, as does stopping; ending writes the ended indexes too", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const ref = { accountId: AGENT, id };
+    const written = (state: Session.State): Promise<number> =>
+      inAccount(
+        AGENT,
+        async (c) =>
+          (
+            await spentBy(c, (inner) =>
+              SessionSql.move(inner.sql, ref, state, Date.now(), {}),
+            )
+          ).written,
+      );
+    // Before session-open/0002, each wrote 3: its row and two indexes' (#373).
+    expect(await written("asleep")).toBe(1);
+    expect(await written("running")).toBe(1);
+    const live = (): Promise<string | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT)?.id);
+    const open = (): Promise<string | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectOpen(c.sql, AGENT)?.id);
+    expect(await live()).toBe(id);
+    expect(await written("stopping")).toBe(1);
+    // Stopping: open, and no longer live.
+    expect(await live()).toBeUndefined();
+    expect(await open()).toBe(id);
+    expect(await written("ended")).toBe(3);
+    expect(await open()).toBeUndefined();
+    expect(
+      await inAccount(AGENT, (c) => SessionSql.selectLastEnded(c.sql, AGENT)),
+    ).not.toBeNull();
+  });
+});
+
 describe("the wake check", () => {
   it("wakes an asleep session whoever caused what waits, and says who", async () => {
     await world();

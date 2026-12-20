@@ -13,6 +13,7 @@ import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import OnCard from "../../components/agents/OnCard.astro";
+import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
@@ -21,6 +22,7 @@ import { fundedRecently, stateWords, type AgentState } from "../../lib/account/a
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import WaitingWhy from "../../components/agents/WaitingWhy.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
 import PullRows from "../../components/agents/PullRows.astro";
@@ -50,7 +52,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -68,7 +70,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
-import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
+import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
 const s = Astro.locals.services;
@@ -138,7 +140,8 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   const action = field("action");
-  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, () => "#goal");
+  // Its own goal comes back to its goal; one below it, to its row in "What needs you below it".
+  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, (agent) => (agent.toLowerCase() === name.toLowerCase() ? "#goal" : `#a-${agentShown(agent, agent.slice(0, agent.indexOf("/")))}`));
   if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
   goalActed = onGoal;
   // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): 3 calls, then a
@@ -542,6 +545,14 @@ const on = a === null || a.stream === null ? null : (() => {
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
 const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+// Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
+// stopped one reads what its stop put down instead, never both).
+const waitingFor = st.waiting === true && a !== null && halt === null ? {
+  places: await placesOf(s, a.agent.ownerId),
+  owner: a.agent.owner,
+  yours: a.agent.ownerType !== "Organization" && a.agent.owner.toLowerCase() === me.name.toLowerCase(),
+  list: a.agent.ownerType === "Organization" ? orgAgentsPath(a.agent.owner) : agentsPath(),
+} : null;
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
@@ -685,6 +696,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
+          {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox quiet={formOpen} all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} inCard />}
         </OnCard>
@@ -694,6 +706,19 @@ const haltRunner = live === undefined ? null : (() => {
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
       {on === null && mayWrite && <WriteBox quiet={formOpen} all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} />}
+      {(a.needsYou.length > 0 || a.belowMore) && (
+        <section aria-labelledby="below-h" class="pf-sec">
+          {/* /agents' own rows (AgentStatus, spoke.ts), so the two lists say the same. Pull requests
+              waiting for a review come from elsewhere, and are on Home. */}
+          <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
+          {a.needsYou.length > 0 && (
+            <ol class="said-list">
+              {a.needsYou.map((b) => <AgentStatus agent={b} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
+            </ol>
+          )}
+          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 of more than 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
+        </section>
+      )}
       {asks.length > 0 && (
         <section aria-labelledby="asks-h" class="pf-sec">
           <div class="pf-head"><h2 id="asks-h">Said to you</h2><span class="pf-sub">in comments, newest first</span></div>
@@ -760,7 +785,8 @@ const haltRunner = live === undefined ? null : (() => {
               </li>
             ))}
           </ul>
-          {made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {a.belowMore && <p class="pf-quiet">These are the ones among the first 100 agents below it, and there are more. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {!a.belowMore && made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
         </section>
       )}
     </div>
@@ -799,7 +825,7 @@ const haltRunner = live === undefined ? null : (() => {
               {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
-            <ul class="pf-creds">
+            <ul class="sheet pf-creds">
               <li>
                 <div>
                   <p class="pf-cred-h">Tokens</p>
@@ -1178,7 +1204,6 @@ const haltRunner = live === undefined ? null : (() => {
   .pf-where { margin: 0 0 var(--space-parts); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
-  .pf-creds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .pf-creds > li { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); padding: var(--pad-sheet); }
   .pf-creds > li + li { border-top: 1px solid var(--border-muted); }
   .pf-creds p { margin: 0; }

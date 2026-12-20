@@ -40,6 +40,11 @@ import {
 } from "../signin/claim.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
+/** A page with each login and path read as its text: Path's parts (components/Path.astro) joined again. */
+const pathsAsText = (html: string): string =>
+  html
+    .replaceAll("<wbr>", "")
+    .replace(/<span class="path-part">([^<]*)<\/span>/g, "$1");
 const envOr = (k: string, fallback: string): string => {
   const v = process.env[k] ?? "";
   return v !== "" ? v : fallback;
@@ -1070,8 +1075,9 @@ jobs:
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
       );
-      const soon = (r.html.match(/class="fl-soon[^"]*"[^>]*>Soon</g) ?? [])
-        .length;
+      const soon = (
+        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
+      ).length;
       expect(
         soon === lines.filter((l) => l.soon).length,
         `${soon} lines say Soon`,
@@ -4675,7 +4681,9 @@ jobs:
       // Its header's line of who started it says whose it is: ada, signed in, reads "started by
       // you", linked to her.
       const owned =
-        r.html.split('class="ah-line ah-from"')[1]?.split("</p>")[0] ?? "";
+        pathsAsText(r.html)
+          .split('class="ah-line facts-line"')[1]
+          ?.split("</p>")[0] ?? "";
       expect(
         owned.includes('href="/ada"') && owned.includes(">you<"),
         `no owner on the bot's profile: ${owned.slice(0, 200)}`,
@@ -7005,18 +7013,25 @@ jobs:
       // atlas is private: someone signed out gets what a missing image gets.
       const stranger = await browser().get(path);
       const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      // Both drawn as the outside image proxy's "Image unavailable" box, so a comment shows that
+      // in the image's place.
       expect(
         stranger.status === 404 &&
           missing.status === 404 &&
-          stranger.html === missing.html,
-        `signed out: ${stranger.status}, missing: ${missing.status}`,
+          stranger.html === missing.html &&
+          stranger.html.startsWith("<svg") &&
+          stranger.html.includes("Image unavailable"),
+        `signed out: ${stranger.status}, missing: ${missing.status} ${missing.html.slice(0, 80)}`,
       );
       const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
       expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
       const off = await b.send(path, undefined, "DELETE");
       expect(off.status === 204, `delete: ${off.status} ${off.html}`);
       const gone = await b.get(path);
-      expect(gone.status === 404, `deleted: ${gone.status}`);
+      expect(
+        gone.status === 404 && gone.html === missing.html,
+        `deleted: ${gone.status}`,
+      );
     },
   );
 
@@ -10119,7 +10134,7 @@ jobs:
       const list = await me.get(ended.location ?? "");
       const agentId = /name="agent" value="(\d+)"/.exec(list.html)?.[1] ?? "";
       expect(
-        list.html.includes(`${org}/paged`) && agentId !== "",
+        pathsAsText(list.html).includes(`${org}/paged`) && agentId !== "",
         `its agents aren't listed: ${ended.status} ${ended.location ?? ""}`,
       );
       v = await audit(ended.location ?? "", list.html);
@@ -11150,7 +11165,9 @@ jobs:
         `create: ${made.status} ${made.location}`,
       );
       const row = (html: string) =>
-        html.split("<li").find((l) => l.includes(">ada/ada-helper<")) ?? "";
+        pathsAsText(html)
+          .split("<li")
+          .find((l) => l.includes(">ada/ada-helper<")) ?? "";
       expect(
         row((await b.get(page)).html).includes("Helper"),
         "ada-helper isn't listed",
@@ -11360,7 +11377,9 @@ jobs:
         `guild-triage isn't guild's: ${JSON.stringify(listed?.agent_owner)}`,
       );
       const row = (html: string) =>
-        html.split("<li").find((l) => l.includes(">guild/guild-triage<")) ?? "";
+        pathsAsText(html)
+          .split("<li")
+          .find((l) => l.includes(">guild/guild-triage<")) ?? "";
       expect(
         row((await b.get(manage)).html).includes("Triage"),
         "guild-triage isn't listed",
@@ -14097,6 +14116,120 @@ jobs:
         })
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
+
+      // The issue's Status, set from its sidebar: the menu fetched in place, its page without
+      // JavaScript, and the write, which comes back to the issue saying what it did.
+      {
+        const projectId = (await api<{ id: number }>("GET", rest)).id;
+        const field = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/status`;
+        const menu = await b.get(`${field}/menu`);
+        expect(
+          menu.status === 200 &&
+            shows(menu.html, "Todo") &&
+            shows(menu.html, "No Status") &&
+            !/<html|<header/.test(menu.html),
+          `${field}/menu: ${menu.status} ${menu.html.slice(0, 200)}`,
+        );
+        inBudget(`${field}/menu`, menu);
+        const sheet = await b.get(field);
+        expect(
+          sheet.status === 200 && shows(sheet.html, "Status in Tools"),
+          `${field}: ${sheet.status}`,
+        );
+        inBudget(field, sheet);
+        const todo = must(
+          /name="option" value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Todo/.exec(
+            sheet.html,
+          )?.[1],
+          "Todo's option",
+        );
+        const set = await b.post(field, {
+          option: todo,
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").startsWith(
+              `/pt-tools/work/issues/${issue.number}?`,
+            ) &&
+            (set.location ?? "").endsWith("#side-projects"),
+          `${field} POST: ${set.status} ${set.location ?? ""}`,
+        );
+        inBudget(field, set);
+        const now = await api<{ fields: { name: string; value: unknown }[] }>(
+          "GET",
+          `${rest}/items/${issueItem}?fields=${
+            must(
+              (
+                await api<{ id: number; name: string }[]>(
+                  "GET",
+                  `${rest}/fields`,
+                )
+              ).find((f) => f.name === "Status"),
+              "the Status field",
+            ).id
+          }`,
+        );
+        expect(
+          JSON.stringify(now).includes("Todo"),
+          `the Status wasn't set: ${JSON.stringify(now).slice(0, 300)}`,
+        );
+        const gone = await b.get(
+          `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
+        );
+        expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+      }
+
+      // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
+      // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under
+      // Edit for someone who can triage.
+      {
+        for (let i = 2; i <= 25; i++) {
+          const more = await gql<{
+            createProjectV2: { projectV2: { number: number } };
+          }>(
+            `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Tools ${String(i)}"}){projectV2{number}}}`,
+          );
+          await api(
+            "POST",
+            `/api/v3/orgs/pt-tools/projectsV2/${more.createProjectV2.projectV2.number}/items`,
+            {
+              body: {
+                type: "Issue",
+                owner: "pt-tools",
+                repo: "work",
+                number: issue.number,
+              },
+            },
+          );
+        }
+        const { repository } = await gql<{ repository: { id: string } }>(
+          'query{repository(owner:"pt-tools",name:"work"){id}}',
+        );
+        const spare = await gql<{
+          createProjectV2: { projectV2: { id: string } };
+        }>(
+          `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Spare"}){projectV2{id}}}`,
+        );
+        await gql(
+          `mutation{linkProjectV2ToRepository(input:{projectId:${JSON.stringify(spare.createProjectV2.projectV2.id)},repositoryId:${JSON.stringify(repository.id)}}){repository{id}}}`,
+        );
+        const issuePage = await b.get(`/pt-tools/work/issues/${issue.number}`);
+        const islandAt = must(
+          /fetch\("(\/_server-islands\/SideProjects\?[^"]+)"/.exec(
+            issuePage.html,
+          )?.[1],
+          "the issue's SideProjects island",
+        );
+        const sideProjects = await b.get(islandAt);
+        expect(
+          sideProjects.status === 200 &&
+            shows(sideProjects.html, "Tools 25") &&
+            shows(sideProjects.html, "Spare") &&
+            shows(sideProjects.html, "Add to project"),
+          `SideProjects: ${sideProjects.status}, not the 25 Projects with Edit's one to add`,
+        );
+      }
 
       // Settings.
       const here = `${base}/settings`;

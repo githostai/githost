@@ -41,8 +41,9 @@ void test("waiting for a place among its owner's agents, it says so, and that it
     assert.equal(s.at, 5);
     assert.match(
       s.why ?? "",
-      /waiting for a place.*starts by itself when one of them finishes or is stopped/,
+      /running as may at once.*starts by itself when one finishes or is stopped/,
     );
+    assert.equal(s.waiting, true);
     assert.equal(s.next, "none");
   }
   // Out of budget is what's said first: funding is the one thing that starts it.

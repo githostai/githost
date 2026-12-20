@@ -124,6 +124,7 @@ async function wiki(): Promise<World> {
         state: async () => ({
           parentId,
           version: 1,
+          updatedAt: 0,
           name,
           ownerId: 11,
           tenantId: 11,

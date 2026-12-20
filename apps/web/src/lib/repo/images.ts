@@ -13,6 +13,7 @@ import {
 } from "@githost/repo/images-service-client";
 import type * as Images from "@githost/repo/images";
 import { RAW_CSP, bodyOf } from "../code/shape";
+import { unavailableSvg } from "../image-proxy/serve";
 import type { Services } from "../services/request";
 import { readRepo } from "./read";
 
@@ -121,6 +122,42 @@ function uploadWords(e: HttpError): string {
 }
 
 /**
+ * The answer for an image that's missing, deleted, or not the reader's to see, all alike: a 404
+ * whose body is the outlined "Image unavailable" box, the one an outside image the proxy refuses
+ * draws, so a comment shows it in the image's place (a browser draws an image's body whatever its
+ * status) and the sentence stays as the img's alt. It says nothing a 404 doesn't: "unavailable",
+ * never "deleted", since telling those apart would say which images a repository holds.
+ */
+export function missingImage(): Response {
+  return new Response(unavailableSvg("Image unavailable"), {
+    status: 404,
+    headers: {
+      "content-type": "image/svg+xml",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": RAW_CSP,
+      "cross-origin-resource-policy": "same-origin",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+/** imageResponse, with every refusal (401, 403, 404) answered as missingImage. */
+export async function imageOrMissing(
+  s: Services,
+  handle: string,
+  id: string,
+  ifNoneMatch: string | null,
+): Promise<Response> {
+  try {
+    return await imageResponse(s, handle, id, ifNoneMatch);
+  } catch (e) {
+    if (e instanceof HttpError && [401, 403, 404].includes(e.status))
+      return missingImage();
+    throw e;
+  }
+}
+
+/**
  * Image `id`'s bytes for whoever is asking, as nothing that can run: its type sniffed when it was
  * stored, `nosniff`, a sandboxing CSP, same-origin only, and kept by no shared cache. The browser
  * asks again each time (a 304 by its ETag), so losing access takes effect on the next view.
@@ -143,11 +180,10 @@ export async function imageResponse(
     { RepoService: e.RepoService, token: await s.claim("repo", "collab") },
     repo.repoId,
     id,
+    ifNoneMatch ?? undefined,
   );
   const etag = answer.headers.get("ETag");
   const headers: Record<string, string> = {
-    "content-type":
-      answer.headers.get("Content-Type") ?? "application/octet-stream",
     "x-content-type-options": "nosniff",
     "content-security-policy": RAW_CSP,
     "cross-origin-resource-policy": "same-origin",
@@ -155,13 +191,15 @@ export async function imageResponse(
     vary: "Cookie, Authorization",
     ...(etag === null ? {} : { etag }),
   };
-  if (etag !== null && ifNoneMatch === etag) {
-    await answer.body?.cancel();
+  // R2 found the ETag unchanged and read no bytes. No content-type: a 304's headers replace the
+  // browser's stored ones, and the stored image keeps its own.
+  if (answer.status === 304)
     return new Response(null, { status: 304, headers });
-  }
   return new Response(answer.body === null ? null : bodyOf(answer.body), {
     headers: {
       ...headers,
+      "content-type":
+        answer.headers.get("Content-Type") ?? "application/octet-stream",
       "content-length": answer.headers.get("Content-Length") ?? "",
     },
   });
