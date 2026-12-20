@@ -217,7 +217,7 @@ const visibility = project.public ? "public" : "private";
                     {confirm !== "delete" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=delete#danger`}>Delete this Project…</Button></div>}
                   </div>
                   {confirm === "delete" && (
-                    <Confirm id="delete" title={`Delete ${project.title}?`} action={here} value="delete" confirm="Delete this Project" cancel={`${here}#danger`}>
+                    <Confirm id="delete" title={`Delete ${project.title}?`} action={here} value="delete" confirm={`Delete ${project.title}`} cancel={`${here}#danger`}>
                       This deletes {project.title}, its views, fields, values and drafts, at once and for good. Its issues and pull requests stay in their repositories.
                       <Fragment slot="fields">
                         <input type="hidden" name="expect" value={project.title} />

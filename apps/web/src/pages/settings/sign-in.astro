@@ -133,7 +133,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                   )}
                 </div>
                 {confirm === i && (
-                  <Confirm id="unlink" title={`Unlink ${i.providerName}?`} action={here} value="unlink" confirm="Yes, unlink it" cancel={here}>
+                  <Confirm id="unlink" title={`Unlink ${i.providerName}?`} action={here} value="unlink" confirm={`Unlink ${i.providerName}`} cancel={here}>
                     You won't be able to sign in with {describe(i)} until you link it again.
                     <Fragment slot="fields">
                       <input type="hidden" name="provider" value={i.provider} />

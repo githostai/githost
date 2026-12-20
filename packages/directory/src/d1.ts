@@ -3,10 +3,12 @@
 // and a write is always one batch (`write`), never statements run one after another or under
 // Promise.all.
 //
-// A request's reads go through one `Reads` per database: a session from the client's bookmark
-// (it sees what it wrote), else any replica. A write runs on the primary and records its
-// bookmark there, so the front answers with the newest bookmark the request saw or made. There's
-// no ambient state: a Worker makes a Reads per request and passes it down.
+// A request's reads go through one `Reads` per database: a session that any replica may answer,
+// until the request writes or reads the primary, after which its reads start from that bookmark, so
+// it sees what it just did. A replica may be behind what another request did a moment ago, with no
+// limit on how far: a lookup by name or id that a replica answers with nothing asks the primary
+// before saying so (`found`), and a read that decides something reads the primary (`primary`).
+// There's no ambient state: a Worker makes a Reads per request and passes it down.
 
 /**
  * The part of D1's binding this module uses (a D1Database satisfies it), so tests can run the
@@ -24,12 +26,19 @@ export interface D1SessionLike {
 
 export interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
-  all<T>(): Promise<{ results: T[] }>;
+  all<T>(): Promise<{ results: T[]; meta?: D1Meta | undefined }>;
 }
 
 export interface D1ResultLike {
   results: unknown[];
-  meta: { size_after?: number | undefined };
+  meta: D1Meta;
+}
+
+/** What D1 says of a result that this module reads. */
+export interface D1Meta {
+  size_after?: number | undefined;
+  /** False when a replica answered; true when the primary did; undefined where nothing says (local). */
+  served_by_primary?: boolean | undefined;
 }
 
 /** A statement whose `results` are `T` (rows). */
@@ -48,47 +57,36 @@ export type Rows<Q> = {
 /** A request's reads of one database, and what it wrote there. */
 export interface Reads {
   readonly db: D1Like;
-  /** The bookmark the client sent, if any. */
-  readonly from: string | undefined;
   session: D1SessionLike | undefined;
-  /** The newest bookmark of this request's writes. */
+  /** The newest bookmark of this request's writes and primary reads: its next session starts there. */
   wrote: string | undefined;
   /** How many write batches this request made (the read audit: no GET may write). */
   writes: number;
 }
 
-/** The header that carries bookmarks both ways: `<database>=<bookmark>`, comma-separated. */
-export const BOOKMARK_HEADER = "x-githost-bookmark";
-
-/** A request's Reads of `db`, from the bookmark the client sent for it (validated, else none). */
-export function reads(db: D1Like, from?: string): Reads {
-  const ok = from !== undefined && /^[0-9a-f-]{1,200}$/i.test(from);
-  return {
-    db,
-    from: ok ? from : undefined,
-    session: undefined,
-    wrote: undefined,
-    writes: 0,
-  };
+/** A request's Reads of `db`. */
+export function reads(db: D1Like): Reads {
+  return { db, session: undefined, wrote: undefined, writes: 0 };
 }
 
 /** Bookmarks order as strings (D1's are fixed-width hex). */
 const newer = (a: string | undefined, b: string): string =>
   a === undefined || b > a ? b : a;
 
-/** The newest bookmark this request saw or made, for the response; undefined for none. */
-export function bookmark(r: Reads): string | undefined {
-  let b = r.from;
-  const s = r.session?.getBookmark() ?? null;
-  if (s !== null) b = newer(b, s);
-  if (r.wrote !== undefined) b = newer(b, r.wrote);
-  return b;
+/**
+ * The primary answered `s`, which made bookmark `b`: the request's next read opens a session from
+ * there, so it sees what it just wrote or read (a session kept from before would not).
+ */
+function sawPrimary(r: Reads, s: D1SessionLike): void {
+  const b = s.getBookmark();
+  if (b !== null) r.wrote = newer(r.wrote, b);
+  r.session = undefined;
 }
 
-/** The session the request reads through: from its own write's bookmark, the client's, or any replica. */
+/** The session the request reads through: from its own write's bookmark, or any replica. */
 function session(r: Reads): D1SessionLike {
   if (r.session === undefined)
-    r.session = r.db.withSession(r.wrote ?? r.from ?? "first-unconstrained");
+    r.session = r.db.withSession(r.wrote ?? "first-unconstrained");
   return r.session;
 }
 
@@ -112,6 +110,43 @@ export async function batch(
   if (qs.length === 0) return [];
   const s = session(r);
   return (await s.batch(qs.map((q) => prepare(s, q)))).map((x) => x.results);
+}
+
+/**
+ * A lookup by name or id: `qs` in one batch, and when a replica answered it and `missing` says it
+ * found less than it was asked for, the same batch again on the primary, since a replica may not
+ * have what another request made a moment ago. One subrequest; two only when a replica answered with
+ * less, at most once a request. Where nothing says who answered (local development, tests), or the
+ * primary did, its answer stands.
+ */
+export async function found<const Q extends readonly Query<unknown[]>[]>(
+  r: Reads,
+  qs: Q,
+  missing: (rows: Rows<Q>) => boolean,
+): Promise<Rows<Q>> {
+  // A request that has written or read the primary reads from that bookmark already: its answer
+  // stands. So a request asks the primary again at most once for each database it reads.
+  const settled = r.wrote !== undefined;
+  const { rows, replica } = await answered(r, qs);
+  return replica && !settled && missing(rows) ? primary(r, qs) : rows;
+}
+
+/** batch, and whether a replica answered any of it. */
+async function answered<const Q extends readonly Query<unknown[]>[]>(
+  r: Reads,
+  qs: Q,
+): Promise<{ rows: Rows<Q>; replica: boolean }>;
+async function answered(
+  r: Reads,
+  qs: readonly Query<unknown[]>[],
+): Promise<{ rows: unknown; replica: boolean }> {
+  if (qs.length === 0) return { rows: [], replica: false };
+  const s = session(r);
+  const out = await s.batch(qs.map((q) => prepare(s, q)));
+  return {
+    rows: out.map((x) => x.results),
+    replica: out.some((x) => x.meta.served_by_primary === false),
+  };
 }
 
 /**
@@ -209,11 +244,12 @@ export async function write(
   w.reads.writes++;
   try {
     const out = await s.batch([guard, ...qs].map((q) => prepare(s, q)));
-    const b = s.getBookmark();
-    if (b !== null) w.reads.wrote = newer(w.reads.wrote, b);
+    sawPrimary(w.reads, s);
     warnIfLarge(out.at(-1)?.meta.size_after);
     return out.slice(1).map((x) => x.results);
   } catch (e) {
+    // Refused or conflicted on the primary: the next read starts afresh rather than from a kept session.
+    w.reads.session = undefined;
     throw classify(e);
   }
 }
@@ -233,8 +269,7 @@ export async function primary(
   if (qs.length === 0) return [];
   const s = r.db.withSession("first-primary");
   const out = await s.batch(qs.map((q) => prepare(s, q)));
-  const b = s.getBookmark();
-  if (b !== null) r.wrote = newer(r.wrote, b);
+  sawPrimary(r, s);
   return out.map((x) => x.results);
 }
 
