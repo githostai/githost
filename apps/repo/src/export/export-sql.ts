@@ -94,8 +94,8 @@ function columnsOf(sql: SqlStorage, t: string): string[] {
 /**
  * Drop the snapshot, if any: its triggers on the live tables, its saved rows, copies and pins. A
  * pinned pack that's garbage starts its collection grace now, at the unpin, not from when it became
- * garbage: a download of it the client began before its hold ran out has the grace to finish
- * (rev-wire), where a pack garbage for hours would otherwise be deleted mid-stream.
+ * garbage: a download of it the client began before its hold ran out has the grace to finish,
+ * where a pack garbage for hours would otherwise be deleted mid-stream.
  */
 function drop(sql: SqlStorage): void {
   if (hasTable(sql, "pack_garbage"))
@@ -464,11 +464,11 @@ function keepAfterMigrating(
   }
   if (sameMigrations(open.manifest, list)) return "unchanged";
   // A table rebuilt (SQLite's recipe for what ALTER can't do: copy into a new table, drop, rename)
-  // may have renumbered its rowids, so the moment's top and saved rows name other rows (rev-wire).
+  // may have renumbered its rowids, so the moment's top and saved rows name other rows.
   // Dropping it took its triggers with it, so a held table without them isn't whole, even one
   // rebuilt with its rowids kept: a lost snapshot, never a wrong one.
-  // By the table each is on, not its name alone: a table renamed away keeps its triggers' names
-  // (rev-wire), so `t_old` left behind would otherwise pass for `t`.
+  // By the table each is on, not its name alone: a table renamed away keeps its triggers' names,
+  // so `t_old` left behind would otherwise pass for `t`.
   const triggers = new Set(
     sql
       .exec<{ name: string; tbl_name: string }>(

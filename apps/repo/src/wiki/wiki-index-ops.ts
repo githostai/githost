@@ -1,4 +1,4 @@
-// A wiki's pages by what they say (program#442; githost's wiki, How-a-wiki-works):
+// A wiki's pages by what they say (program#442; docs/contributing/wikis.md):
 // the index in the wiki's own object, brought up to its default branch a step at a time, and the
 // search that reads it.
 //

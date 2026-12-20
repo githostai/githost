@@ -296,13 +296,13 @@ keeps no Claude credential (a Codespaces secret named `CLAUDE_CODE_OAUTH_TOKEN` 
 or that secret isn't for this agent. If githost can't check, it answers 503 and
 starts nothing.
 
-`runner` left out, the agent starts where [its owner chose](#choose-where-an-agent-runs). Where nobody
-chose, a helper started by an agent running on one of the owner's computers starts beside it while that
-computer has room; otherwise the agent runs in its own container when its owner keeps a Claude
-credential for it. Without one, githost picks one of the owner's machines: an online one (its githost-runner is
-connected, or called in the last 3 minutes) with room, the most room first, else the one seen most
-recently, online or not, full or not, since its queue holds the start until it has a place. Only an
-owner with neither a credential nor a machine is refused, with both ways to fix it.
+`runner` left out, the agent starts where [its owner chose, or where it last ran if nobody
+chose](#choose-where-an-agent-runs). On its owner's computers, it goes to the one chosen, else the one its
+conversation is on. Failing both, a helper started by an agent running on one of them starts beside it while
+that computer has room; otherwise githost picks an online one (its githost-runner is connected, or called in
+the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
+not, since its queue holds the start until it has a place. An agent that has never run is refused when its
+owner has neither a computer nor a Claude credential, with both ways to fix it.
 
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
@@ -646,6 +646,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   `ended/<agent>/<time>` (a time such as `20261214T231507Z`). An agent may create its own
   ended branch in any repository it may write to, even outside its ref scope, but never update,
   force or delete one, nor touch another's. Branch protection and path grants still apply.
+  If githost says to wait, the runner waits as long as it's told and tries again, for up to five
+  minutes over the session's repositories. Work it still can't push stays in the agent's folder.
 - `retire`: end it and delete the agent's folder, its work kept first. githost doesn't send this one
   yet: retiring an agent sends its runner a `stop`, so its folder stays on that computer.
 

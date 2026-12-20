@@ -39,16 +39,18 @@ interface Props {
   focus?: boolean;
   /** More classes for the panel. */
   panelClass?: string;
+  /** A wider cap, for a menu of titles. */
+  wide?: boolean;
   class?: string;
 }
-const { label, icon, caret = false, align = "start", summaryClass, open = false, shown = false, focus = false, panelClass, class: cls } = Astro.props;
+const { label, icon, caret = false, align = "start", summaryClass, open = false, shown = false, focus = false, panelClass, wide = false, class: cls } = Astro.props;
 const custom = Astro.slots.has("summary");
 const iconOnly = icon !== undefined || custom;
 ---
 <Popover
   class:list={["menu", cls]}
   buttonClass={["menu-btn", summaryClass ?? (iconOnly ? "icon-btn" : "btn"), caret ? "has-caret" : ""].filter((c) => c !== "").join(" ")}
-  panelClass={["menu-panel", panelClass ?? ""].filter((c) => c !== "").join(" ")}
+  panelClass={["menu-panel", wide ? "menu-wide" : "", panelClass ?? ""].filter((c) => c !== "").join(" ")}
   align={align}
   open={open}
   shown={shown}

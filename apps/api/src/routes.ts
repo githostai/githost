@@ -182,7 +182,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The staged rows made the Project, private, by the instance's own restore alone (403 restore-only): the Project (1). {rows, repositories}.",
+      "A bounded step of making the staged rows the Project, private, by the instance's own restore alone (403 restore-only), asked until done: the Project (1). {done, rows, repositories}.",
   },
   {
     aspect: "admin",
@@ -308,7 +308,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 404 for no such live account.",
+      "Revokes an account and the agents it made, as a backup had it (scripts/backup.ts), a person by login or an agent as `owner%2Fname`. After the caller and auth's site-admin (1): the account from the directory's primary (1), its Account's POST /revoke on the caller's seal (1), which marks it an administrator's. 200 {login, organizations_without_owner: [{id, login}], more, complete}: the organizations this leaves with no owner who can act, which it never refuses for; `complete` false while some organization's owners aren't known yet. 422 for an organization, changing nothing; 404 for no such live account.",
   },
   {
     aspect: "admin",
@@ -859,7 +859,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "The agents the person answers for, live and retired (retired_at) ones that said something, over every owner, by when each last spoke, newest first (?per_page=≤100&cursor=): `agents`, each as /user/agents?sort=status answers it without what it reaches, `next` (a cursor, or null), and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/listing (≤4, at once), then the names of the owners and creators (1): rest homeStatuses (≤6). An agent is 403; none read is 503.",
+      "The agents the person answers for, live and retired (retired_at) ones that said something, over every owner, by when each last spoke, newest first (?per_page=≤100&after=): `agents`, each as /user/agents?sort=status answers it without what it reaches, `next` (a cursor, or null), and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/listing (≤4, at once), then the names of the owners and creators (1): rest homeStatuses (≤6). An agent is 403; none read is 503.",
   },
   {
     aspect: "rest",
@@ -1018,7 +1018,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's org audit log, newest first (`?per_page=≤100&before=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
+      "GitHub's org audit log, newest first (`?per_page=≤100&after=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
   },
   {
     aspect: "rest",
@@ -1812,7 +1812,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: the caller's deleted repositories still restorable, newest deletion first, ?per_page=&cursor=: rest viewerDeletedRepos (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
+      "githost's own: the caller's deleted repositories still restorable, newest deletion first, ?per_page=&after=: rest viewerDeletedRepos (the caller's login 1, the directory's list 1). 403 for a fine-grained token, 401 for anonymous.",
   },
   {
     aspect: "rest",
@@ -2441,7 +2441,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=): the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
+      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=). The list, total_count and ?name= cover the repository's newest 10,000, so a name only an older one has answers none: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
   },
   {
     aspect: "rest",
@@ -2495,7 +2495,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow or its workflows to find the file (actions:read) (1) (rest getWorkflow).",
+      "One workflow, by id or file name (ci.yml): the repository (1), the Repo's workflow (actions:read) (1) (rest getWorkflow).",
   },
   {
     aspect: "rest",
@@ -2523,6 +2523,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "One workflow run, its latest attempt: the repository (1), the Repo's GET /ci/runs/:id (actions:read) (1), the people's names (1) (rest getRun).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete a finished run, its logs and its artifacts (actions:write; 403 while it's still going): the repository (1), the Repo's (1) (rest deleteRun), what it stored deleted in the Repo's queue. 204.",
   },
   {
     aspect: "rest",
@@ -3150,7 +3159,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "?state=&head=&base=&sort=&direction=&cursor=&per_page=: a page of pull requests as the caller sees them, `head` a branch or a fork's `owner:branch`: rest listPulls (≤6: the base's and every fork head's visibility in one merged read; the requested teams' names in one Tenant read). Link rel=next.",
+      "?state=&head=&base=&sort=&direction=&after=&per_page=: a page of pull requests as the caller sees them, `head` a branch or a fork's `owner:branch`: rest listPulls (≤6: the base's and every fork head's visibility in one merged read; the requested teams' names in one Tenant read). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -3561,7 +3570,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?sha=&path=&per_page=&page=&cursor=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
+      "?sha=&path=&per_page=&page=&after=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
   },
   {
     aspect: "rest",
@@ -5705,9 +5714,9 @@ const RUNNER_ROUTES: readonly Route[] = [
       service(["engine"], "job-key"),
       service(["engine"], "mirror-key"),
     ],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys, to its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
+      "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then its keys object (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
   },
   // A running job's, for that job alone on its report claims: api opens them itself, at no call, and
   // goes to repo. No caller step: the claims are the engine's, not a credential. What decides which
@@ -5994,7 +6003,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 2,
     summary:
-      "The engine's count of what one call of a container's agent to Claude used, read from Claude's answer, with the budget that let it go, on its claim for that container alone: auth's POST /usage/claude at the agent (1), its spend (or the limiter, 1, for a claim that doesn't verify).",
+      "The engine's count of what one call of a container's agent to Claude used, read from Claude's answer, with the budget that let it go, told until it's answered and numbered so it's counted once ({over} once the container's reports are over), on its claim for that container alone: auth's POST /usage/claude at the agent (1), its spend (or the limiter, 1, for a claim that doesn't verify).",
   },
   {
     aspect: "runner",

@@ -339,6 +339,13 @@ function portsOf(
         number,
         m,
       ),
+    statuses: async (repoId, projectId, items) =>
+      ProjectItemsClient.statuses(
+        await membershipAccess(env, seal),
+        repoId,
+        projectId,
+        items,
+      ),
     leave: async (repoId, number, projectId) =>
       ProjectItemsClient.leave(
         await membershipAccess(env, seal),
@@ -426,6 +433,8 @@ class ProjectDomain extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     this.schema = new Schema(ctx.storage, MIGRATIONS, {
       apply: migrateUnderExport,
+      // A restore's commit puts its rows in a step a call, at the export's migrations: no Project yet.
+      held: () => ProjectsRestore.committing(ctx.storage.sql),
     });
   }
 
@@ -800,6 +809,13 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseItemAdd(await readObject(request)),
           ),
           201,
+        );
+      case "POST /items/values":
+        return json(
+          await ProjectsOps.setValues(
+            ctx,
+            ProjectsParse.parseValuesSet(await readObject(request)),
+          ),
         );
       case "POST /items/batch":
         return json(

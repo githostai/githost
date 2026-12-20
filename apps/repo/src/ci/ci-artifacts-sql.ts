@@ -144,42 +144,69 @@ function setState(
   );
 }
 
+/** An artifact with its run's head, as the API shows it. */
+type ShownRow = ArtifactRow & {
+  readonly headOid: string | null;
+  readonly headBranch: string | null;
+};
+
 /**
  * A page of listed artifacts (ready or expired, as GitHub lists them), newest first: the
- * repository's, or one run's, optionally of one name. `limit` rows from `offset`, and the total.
+ * repository's, or one run's, optionally of one name. `limit` rows from `offset`, each with its run's
+ * head, the total, and how many artifacts were looked at. The repository's are its newest
+ * `window`, in any state, so what it reads stays the same however many were ever kept; a run's are
+ * all its own.
  */
 function selectListed(
   sql: SqlStorage,
   f: { readonly runId: number | undefined; readonly name: string | undefined },
   limit: number,
   offset: number,
-): { readonly total: number; readonly rows: ArtifactRow[] } {
-  const where = ["state IN ('ready', 'expired')"];
-  const args: (number | string)[] = [];
-  if (f.runId !== undefined) {
-    where.push("run_id = ?");
-    args.push(f.runId);
-  }
-  if (f.name !== undefined) {
-    where.push("name = ?");
-    args.push(f.name);
-  }
-  const clause = " FROM ci_artifacts WHERE " + where.join(" AND ");
-  const total = sql
-    .exec<{ n: number }>("SELECT COUNT(*) AS n" + clause, ...args)
-    .one().n;
+  window: number,
+): {
+  readonly total: number;
+  readonly rows: ShownRow[];
+  readonly looked: number;
+} {
+  const looked = sql
+    .exec<{ id: number; listed: number }>(
+      "SELECT artifact_id AS id, state IN ('ready', 'expired') AND (?1 IS NULL OR name = ?1) AS listed " +
+        "FROM ci_artifacts " +
+        (f.runId === undefined ? "" : "WHERE run_id = ?3 ") +
+        "ORDER BY artifact_id DESC LIMIT ?2",
+      f.name ?? null,
+      window,
+      ...(f.runId === undefined ? [] : [f.runId]),
+    )
+    .toArray();
+  const listed = looked.filter((r) => r.listed === 1);
   const rows = sql
+    .exec<ShownRow>(
+      "SELECT a.*, r.head_oid AS headOid, r.head_branch AS headBranch FROM (SELECT " +
+        COLUMNS +
+        " FROM ci_artifacts WHERE artifact_id IN (SELECT value FROM json_each(?))) a " +
+        "LEFT JOIN ci_runs r ON r.run_id = a.runId ORDER BY a.artifactId DESC",
+      JSON.stringify(listed.slice(offset, offset + limit).map((r) => r.id)),
+    )
+    .toArray();
+  return { total: listed.length, rows, looked: looked.length };
+}
+
+/** Run `runId`'s artifacts that are listed (ready or expired), at most `limit`. */
+function selectOfRun(
+  sql: SqlStorage,
+  runId: number,
+  limit: number,
+): ArtifactRow[] {
+  return sql
     .exec<ArtifactRow>(
       "SELECT " +
         COLUMNS +
-        clause +
-        " ORDER BY artifact_id DESC LIMIT ? OFFSET ?",
-      ...args,
+        " FROM ci_artifacts WHERE run_id = ? AND state IN ('ready', 'expired') LIMIT ?",
+      runId,
       limit,
-      offset,
     )
     .toArray();
-  return { total, rows };
 }
 
 /** Uploading or ready artifacts past their expiry, oldest first, at most `limit`. */
@@ -211,7 +238,7 @@ function selectNextExpiry(sql: SqlStorage): number | null {
 function valOf(
   row: ArtifactRow,
   run:
-    | { readonly headOid: string; readonly headBranch: string | null }
+    | { readonly headOid: string | null; readonly headBranch: string | null }
     | undefined,
 ): Ci.ArtifactVal {
   return {
@@ -298,6 +325,7 @@ export {
   selectDue,
   selectListed,
   selectNextExpiry,
+  selectOfRun,
   selectReadyNamed,
   setState,
   setUploadId,
