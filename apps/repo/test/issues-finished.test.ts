@@ -136,7 +136,7 @@ describe("what agents finished", () => {
       ProvenanceSql.recordCommits(
         access.context.sql,
         [gone],
-        { act: agent.act, session: null },
+        { act: agent.act, reason: "push", session: null },
         1,
         T0,
       );
