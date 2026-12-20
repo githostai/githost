@@ -564,6 +564,15 @@ with variants instead of overrides: a page that needs to reach into one is a sig
 a variant. They load after `content.css`, and their link rules carry the same specificity as
 base.css's, so they win wherever they're used. `/-/ui` shows each one under "Lists".
 
+**A page doesn't restyle a component.** A page's scoped `<style>` that writes `:global(…)` styles
+markup it doesn't own, and breaks unseen when that component changes. Where a page needs a
+component to look different, give the component a variant (a prop, and its specimen on `/-/ui`):
+Icon's `inline`, Who's `truncate`, StateLabel's `pill={false}`, ChecksSummary's `plain`. A
+`:global(` that stays in a page or layout says why in a `/* global: … */` comment on its line or
+before its rule (an icon the page draws, a class it gives a component to place it, markup its own
+script makes), and `apps/web/test/global-reach.test.ts` holds their number to a ceiling that only
+goes down.
+
 | class                | use it for                                                                                                                                                                                                                                                      | variants                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `.sheet`             | the surface: hairline, canvas, the card's lift, square. Holds `.sheet-rows`, or `.sheet-group`s (each a small muted `.sheet-group-h` over its rows)                                                                                                             | `padded` (a card: one item, not rows), `tone-success` (the edge mixed toward a role) |

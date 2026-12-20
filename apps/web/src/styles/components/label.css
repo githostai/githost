@@ -129,3 +129,11 @@
   padding: 0 var(--space-1);
   white-space: nowrap;
 }
+
+/* StateLabel `pill={false}`: the icon and word alone, where the row around it already frames it. */
+.state.state-bare {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+}

@@ -184,3 +184,15 @@
 .kind-user {
   color: var(--fg-person);
 }
+
+/* Who `truncate`: one line that can shrink in a flex row, a long name ending in an ellipsis. */
+.who-truncate {
+  min-width: 0;
+}
+.who-truncate > .who-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
