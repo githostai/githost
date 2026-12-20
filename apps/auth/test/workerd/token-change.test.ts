@@ -3,6 +3,7 @@
 // itself, and a later end comes only by rotating it, from a full credential signed in.
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { AccountDomain } from "../../src/account/account-domain.ts";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import type { Account as FixtureAccount } from "../fixtures/fixture.ts";
@@ -15,7 +16,7 @@ type Caller = "session" | "full" | "fine-grained";
 
 async function call(
   account: FixtureAccount,
-  method: "PATCH" | "POST",
+  method: "GET" | "PATCH" | "POST",
   path: string,
   as: FixtureAccount,
   caller: Caller,
@@ -246,5 +247,56 @@ describe("an agent's token", () => {
     expect(await renewed.json<Credential.TokenRotated>()).toMatchObject({
       view: { expiresAt: later.expires.at },
     });
+  });
+});
+
+describe("an account renewed under older code (credential/0014)", () => {
+  it("marks the values renewals replaced before it, and lists the token once", async () => {
+    await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
+    await rawToken("person", "fine-grained", "person");
+    const renewed = await call(
+      "person",
+      "POST",
+      "/tokens/t-fine-grained/rotate",
+      "person",
+      "session",
+      null,
+    );
+    expect(renewed.status).toBe(201);
+    const { view } = await renewed.json<Credential.TokenRotated>();
+    // Back to before 0014: no column, no index, no record, and a new isolate that remembers nothing.
+    await runInDurableObject(stubOf("person"), (instance, state) => {
+      const { sql } = state.storage;
+      sql.exec("DROP INDEX TokenShownEnded");
+      sql.exec("ALTER TABLE Token DROP COLUMN replacedAt");
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'credential' AND version = 14",
+      );
+      sql.exec("DELETE FROM _schema");
+      if (instance instanceof AccountDomain) instance.schema.forget();
+    });
+    const listed = await call(
+      "person",
+      "GET",
+      "/tokens",
+      "person",
+      "session",
+      null,
+    );
+    expect(listed.status).toBe(200);
+    const ids = (await listed.json<Credential.TokenList>()).tokens.map(
+      (t) => t.tokenId,
+    );
+    expect(ids).toContain(view.tokenId);
+    expect(ids).not.toContain("t-fine-grained");
+    const marked = await runInDurableObject(stubOf("person"), (_i, state) =>
+      state.storage.sql
+        .exec<{ tokenId: string; replaced: number }>(
+          "SELECT tokenId, replacedAt IS NOT NULL AS replaced FROM Token WHERE kind = 'p' ORDER BY tokenId",
+        )
+        .toArray(),
+    );
+    expect(marked).toContainEqual({ tokenId: "t-fine-grained", replaced: 1 });
+    expect(marked).toContainEqual({ tokenId: view.tokenId, replaced: 0 });
   });
 });

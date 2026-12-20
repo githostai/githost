@@ -417,7 +417,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
         <form method="post" action={here} class="set-sheet">
           <div class="set-body">
             {changeError && <Flash variant="danger" title="Couldn't save." focus>{changeError}</Flash>}
-            <p class="token-made-note">{changing.name} keeps its value, so nothing that uses it needs updating. {changingReach ? "What you change takes effect within a minute." : "Its name and when it ends change here."}</p>
+            <p class="token-made-note">“{changing.name}” keeps its value, so nothing that uses it needs updating. {changingReach ? "What you change takes effect within a minute." : "Its name and when it ends change here."}</p>
             <div class="token-two">
               <div class="field">
                 <label for="change-name">Name</label>
@@ -532,7 +532,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                   </div>
                   {renewing === t && (
                     <Confirm id="renew" neutral title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
-                      {t.name} gets a new value, shown once, and a new end. Its current value stops working at once, so put the new one wherever {t.name} is used. Its name and permissions stay, and what it did.
+                      “{t.name}” gets a new value, shown once, and a new end. Its current value stops working at once, so put the new one wherever “{t.name}” is used. Its name and permissions stay, and what it did.
                       <Fragment slot="fields">
                         <input type="hidden" name="id" value={t.id} />
                         <div class="field token-renew">

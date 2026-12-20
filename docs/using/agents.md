@@ -541,8 +541,8 @@ anyone else the page says nothing about it.
 organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
 page, nothing is saved and the page says what it is now.
 
-Where it works has no **Change…** yet. A person's agent gets its role on each repository from that
-repository's **Settings › Access**, like anyone else. The list of repositories in its grant, and all of
+A person's agent gets its role on each repository from that repository's **Settings › Access**,
+like anyone else. The list of repositories in its grant, and all of
 what an organization's own agent may do, is changed through the API (below), and the page says so.
 
 From the API:
@@ -700,8 +700,8 @@ after "waiting for the deploy" reads as waiting, or as gone, and not as current.
 When you come back to an agent, its timeline is one list, newest first, of what it said it was on,
 every message it sent or received, what it pushed, each session started, waiting on a limit, failed
 or ended, and what was done to it: when it was made, given
-a goal, stopped, funded, handed to someone else or retired, and by whom. What a goal asked, and an
-agent's brief, aren't in it yet: the act shows that a goal was set, not its words. A lead's agents, or
+a goal, stopped, funded, handed to someone else or retired, and by whom. Setting a goal shows
+as an act, with who set it and when. A lead's agents, or
 all of your organization's, read as one list. Whoever answers for the agent reads it. The other end
 of a conversation reads only that conversation. Over the API: `GET /api/v3/users/<agent>/timeline`
 and `GET /api/v3/users/<login>/timeline/agents` ([Statuses](../api/statuses.md#get-apiv3usersagenttimeline)).
