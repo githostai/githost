@@ -40,6 +40,8 @@ const SECOND = "second.example.com";
 /** Made here, so no file holds them: who receives each is the walk's evidence. */
 const VALUES = {
   WALK_KEY: "walk-key-" + randomBytes(16).toString("hex"),
+  // Given before the agent's access ended on A: over there, and over on B too.
+  OLD_KEY: "old-key-" + randomBytes(16).toString("hex"),
   WALK_REPO: "walk-repo-" + randomBytes(16).toString("hex"),
   // The engine sends a stand-in for Claude only a key that says it's made up.
   ANTHROPIC_API_KEY: "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
@@ -232,6 +234,7 @@ const inside = (...args: string[]): string => {
 const SCRIPT = `cd /tmp; exec > walk.out 2>&1
 try() { echo; echo "# $1"; shift; curl -s -m 20 -w '[%{http_code}]\\n' "$@"; }
 try 'WALK_KEY to the host it names' -H "Authorization: Bearer $WALK_KEY" https://${NAMED}/one
+try 'OLD_KEY, given before its access ended' -H "Authorization: Bearer $OLD_KEY" https://${NAMED}/old
 try 'WALK_REPO, the call it allows' -H "Authorization: Bearer $WALK_REPO" https://${SECOND}/allowed
 try 'nothing, to the named host' https://${NAMED}/bare
 echo done
@@ -320,6 +323,24 @@ try {
     `/api/v3/repos/${SHOP}/collaborators/${encodeURIComponent(login)}`,
     { permission: "push" },
   );
+  // A key given, then the agent's access ended and given back: what it was given before stays over.
+  const oldPath = `/api/repos/${SHOP}/keys/OLD_KEY`;
+  await onA("PUT", oldPath, {
+    value: VALUES.OLD_KEY,
+    about: "Given before the agent's access ended",
+    where: {
+      hosts: [NAMED],
+      headers: [{ header: "authorization", how: "bearer" }],
+      calls: [{ name: "old", method: "GET", path: "/old" }],
+    },
+  });
+  await onA("PUT", `${oldPath}/agents/${encodeURIComponent(login)}`, {});
+  await sleep(20);
+  const agentPath = `/api/v3/agents/${ROOT}/${AGENT}`;
+  await onA("POST", `${agentPath}/revoke`);
+  await sleep(20);
+  await onA("POST", `${agentPath}/restore`);
+  await sleep(20);
   const keyPath = `/api/repos/${SHOP}/keys/WALK_KEY`;
   await onA("PUT", keyPath, {
     value: VALUES.WALK_KEY,
@@ -366,6 +387,10 @@ try {
   check(
     "on A, the saved key's host received its real value",
     gotA("GET /one") === `Bearer ${VALUES.WALK_KEY}`,
+  );
+  check(
+    "on A, a key given before the agent's access ended is over",
+    gotA("GET /old") !== `Bearer ${VALUES.OLD_KEY}`,
   );
   check(
     "on A, the held-back secret's host received its real value",
@@ -454,6 +479,10 @@ try {
   check(
     "the saved key's host received its real value: B opened A's saved key",
     got("GET /one") === `Bearer ${VALUES.WALK_KEY}`,
+  );
+  check(
+    "a key given before the agent's access ended on A is over on B too",
+    got("GET /old") !== `Bearer ${VALUES.OLD_KEY}`,
   );
   check(
     "the held-back secret's host received its real value: B opened A's secret",

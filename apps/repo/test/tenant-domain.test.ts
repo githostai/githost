@@ -3123,6 +3123,137 @@ describe("agents' grants", () => {
       });
     });
 
+    it("keeps the end a restore carries on an agent's first grant, and infers none from its empty grant (#188)", async () => {
+      const makes: Reach.AgentGrant = {
+        ...AGENT_GRANT,
+        repos: [REPOS.personRepo],
+        makesRepos: true,
+      };
+      const none: Reach.AgentGrant = {
+        ...makes,
+        scopes: {},
+        repos: [],
+        makesRepos: false,
+      };
+      const repoId = REPOS.personRepo + 901;
+      const grantAt = (
+        seq: number,
+        version: number,
+        grant: Reach.AgentGrant,
+        at: number,
+        restoredEnd: { restoredEnd?: number | null },
+      ): Ingest.StreamEvent => ({
+        type: "account/grant",
+        seq,
+        at,
+        accountId: A.agent,
+        version,
+        grant,
+        stopped: null,
+        ...restoredEnd,
+      });
+      const state = (t: string) =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, s: DurableObjectState) => ({
+            held: ReachSql.selectGrant(s.storage.sql, A.agent),
+            made: ReachSql.selectMadeRepos(s.storage.sql, A.agent),
+            ended: s.storage.sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM audit_log WHERE entry LIKE '%agent-ended%'",
+              )
+              .one().n,
+          }),
+        );
+      /** A home that holds a repository the agent made, and hears its first grant, the restore's empty one. */
+      const restoredAt = async (restoredEnd: {
+        restoredEnd?: number | null;
+      }): Promise<string> => {
+        const t = tenantName("person");
+        await deliver(t, { kind: "repo", id: repoId }, [
+          {
+            type: "repo/created",
+            seq: 1,
+            at: 0,
+            repoId,
+            name: "made",
+            ownerId: A.person,
+            visibility: "private",
+          },
+          {
+            type: "repo/made",
+            seq: 2,
+            at: 0,
+            repoId,
+            makers: [A.agent, A.person],
+            cause: null,
+          },
+        ]);
+        await deliver(t, stream, [grantAt(3, 0, none, 9_000, restoredEnd)]);
+        return t;
+      };
+
+      // Ended where it was backed up: that end, as it is, and nothing taken or audited for this one.
+      const carried = await restoredAt({ restoredEnd: 1_500 });
+      expect(await state(carried)).toMatchObject({
+        held: { version: 0, endedAt: 1_500 },
+        made: [repoId],
+        ended: 0,
+      });
+      expect(
+        await ok(
+          carried,
+          "GET",
+          `/reach/grants/${String(A.agent)}/backup`,
+          ADMIN,
+        ),
+      ).toEqual({ endedAt: 1_500 });
+      // Its grant given back keeps the end: what was given before 1,500 stays over.
+      await deliver(carried, stream, [grantAt(4, 1, makes, 10_000, {})]);
+      expect(await state(carried)).toMatchObject({
+        held: { version: 1, endedAt: 1_500 },
+        made: [repoId],
+      });
+
+      // Never ended there: none here either.
+      const never = await restoredAt({ restoredEnd: null });
+      expect(await state(never)).toMatchObject({
+        held: { endedAt: null },
+        made: [repoId],
+        ended: 0,
+      });
+      expect(
+        await ok(
+          never,
+          "GET",
+          `/reach/grants/${String(A.agent)}/backup`,
+          ADMIN,
+        ),
+      ).toEqual({ endedAt: null });
+
+      // A backup that can't say: the restore's empty grant is the end, as any first empty grant (fail closed).
+      const unsaid = await restoredAt({});
+      const { held } = await state(unsaid);
+      expect(held?.endedAt).toBeGreaterThan(1_500);
+
+      // Only a first grant: one heard after another is the live rule's, whatever it carries.
+      await deliver(carried, stream, [
+        grantAt(5, 2, none, 11_000, { restoredEnd: null }),
+      ]);
+      const after = (await state(carried)).held;
+      expect(after?.endedAt).toBeGreaterThan(1_500);
+
+      // Nobody but api's administrator reads it.
+      const refused = await call(
+        carried,
+        "GET",
+        `/reach/grants/${String(A.agent)}/backup`,
+        auth("replication"),
+      );
+      expect(refused.status).toBe(403);
+      await refused.text();
+    });
+
     it("denies one whose later grant can't be read or shares no repository with the one held", async () => {
       const t = tenantName("person");
       const only = (id: number): Reach.AgentGrant => ({

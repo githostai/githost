@@ -654,9 +654,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/admin/accounts/:name",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 7,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3), one directory batch for its owner's, creator's and repositories' names (1), and when its access last ended, `endedAt`, from its home's GET /reach/grants/:accountId/backup (1; left out where the home holds no grant). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",

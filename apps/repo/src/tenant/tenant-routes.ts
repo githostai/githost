@@ -276,6 +276,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/grants/:accountId/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "The instance's backup of an agent homed here: {endedAt}, when its access last ended as its home heard it (null: never), which its restore keeps as it is so that what it was given before stays over. 404 for any other account, and for an agent whose grant hasn't arrived.",
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/key-standing",
     accepts: [service(["repo"], "authorize")],
     subrequests: 1,

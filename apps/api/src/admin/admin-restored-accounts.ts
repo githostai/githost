@@ -14,7 +14,8 @@
 // - An agent: made at its owner's Account (a person or an organization here, 422 otherwise) by POST
 //   /agents/restore with S(api, admin): `restore {creator, grant}` rebuilds it no wider than it was, its
 //   creator by login and its grant to come empty until PUT /api/admin/accounts/:name/grant sets it, and
-//   `restore.stopped`, a stop that stood on it, made with it as it was (#197). Its
+//   `restore.stopped`, a stop that stood on it, made with it as it was (#197), and `restore.endedAt`,
+//   when its access last ended there, which its home keeps instead of taking the restore as an end. Its
 //   first token is answered once, unless `token: false` or the caller is the instance's restore
 //   (instance-restore.ts), which never gets one.
 // - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
@@ -97,8 +98,10 @@ function rebuildOf(v: unknown): {
   readonly creator: string | null;
   readonly grant: "pending" | "empty" | null;
   readonly stopped: Agents.RestoredStop | null;
+  readonly endedAt?: number | null;
 } {
   const r = isRecord(v) ? v : {};
+  const ended = endedOf(r["endedAt"]);
   const creator = r["creator"];
   const grant = r["grant"];
   return {
@@ -110,7 +113,21 @@ function rebuildOf(v: unknown): {
           ? null
           : "pending",
     stopped: stoppedOf(r["stopped"]),
+    ...(ended === undefined ? {} : { endedAt: ended }),
   };
+}
+
+/**
+ * When an agent's access last ended, as GET /api/admin/accounts/:name exports it: an ISO time, or null for
+ * never. Absent stays absent: the backup can't say, and the agent's home takes the restore as the end
+ * (fail closed). 400 when it's there and isn't one, never read as absent.
+ */
+function endedOf(v: unknown): number | null | undefined {
+  if (v === undefined || v === null) return v;
+  const ms = typeof v === "string" ? Date.parse(v) : Number.NaN;
+  return Number.isNaN(ms) || ms <= 0
+    ? fail(400, "restore.endedAt must be null or an ISO 8601 time")
+    : ms;
 }
 
 /** An exported stop: {by, at: ISO, rank, why}, or none. 400 when it isn't one. */
@@ -260,6 +277,8 @@ async function restoreAccount(
     token: v["token"] !== false && !isRestoreCaller(caller),
     // Made stopped, in the transaction that makes it, so it's never here unstopped (#197).
     stopped: rebuild.stopped,
+    // When its access last ended where it was backed up, which its home keeps as it is (#188).
+    ...(rebuild.endedAt === undefined ? {} : { endedAt: rebuild.endedAt }),
     createdAt: createdAt ?? null,
     formerIds,
   };

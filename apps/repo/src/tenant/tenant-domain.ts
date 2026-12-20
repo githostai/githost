@@ -1325,6 +1325,8 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /reach/grants/:accountId":
         return json(ReachOps.grantOf(context, param(params, "accountId")));
+      case "GET /reach/grants/:accountId/backup":
+        return json(ReachOps.endOf(context, param(params, "accountId")));
       case "GET /reach/key-standing":
         return json(await ReachKeysOps.keyStanding(context, keyQueryOf(url)));
       case "GET /reach/key-saver":

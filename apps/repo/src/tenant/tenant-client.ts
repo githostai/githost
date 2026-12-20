@@ -1258,6 +1258,22 @@ async function removeTenantStatusFrom(
   );
 }
 
+/** `GET /reach/grants/:accountId/backup` (api `admin`): when an agent homed here last had its access end. */
+async function backupAgentEnd(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<Reach.EndAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/grants/" + seg(accountId) + "/backup",
+    )
+  ).json<Reach.EndAnswer>();
+}
+
 /** `GET /settings/backup` (api `admin`): what someone set at this home. */
 async function backupTenantSettings(
   access: Tenant.DomainAccess,
@@ -2389,6 +2405,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  backupAgentEnd as agentEnd,
   backupTenantSettings as backupSettings,
   restoreTenantSettings as restoreSettings,
   backupTenantStatuses as backupStatuses,

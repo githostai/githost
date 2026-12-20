@@ -201,6 +201,12 @@ interface Account {
    */
   stopped?: unknown;
   /**
+   * When an agent's access last ended (#188): an ISO time, or null for never, which a restore keeps at
+   * its home so what it was given before stays over. Absent: the backup can't say, and the restore is
+   * taken as the end (fail closed).
+   */
+  endedAt?: unknown;
+  /**
    * What someone set for a person or an organization (#197): the limits a site administrator did, and
    * an organization's issue types. Absent: an agent, or a backup from before they were carried.
    */
@@ -1634,7 +1640,9 @@ export async function* pages<T>(
 // `chosen`); and, on an owner's line, `agentsAll`: its agents holding all of its repositories, given
 // back once the repositories are (PUT /api/admin/accounts/:owner/agents/:agent/all). Since 2026-12-19 an
 // agent's line also carries `stopped`, the stop that stood on it, which a restore makes it with; a line
-// without it is from before, and can't say (restoreAccounts). Only 3 is read:
+// without it is from before, and can't say (restoreAccounts). Since 2026-12-20 an agent's line also
+// carries `endedAt`, when its access last ended; a line without it can't say, and the restore is taken
+// as the end, so nothing given before comes back. Only 3 is read:
 // an older backup has no `agentsAll`, and the roles it gave agents are kept another way, so it is
 // refused whole, before anything is made.
 const ACCOUNTS_FORMAT = 3;
@@ -1969,6 +1977,8 @@ export async function restoreAccounts(
     grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
     // Made stopped, as it was: never here unstopped (#197).
     stopped: a.stopped ?? null,
+    // Its access ended when it did there, not at this restore, so what it was given since is its own (#188).
+    ...(a.endedAt === undefined ? {} : { endedAt: a.endedAt }),
   });
   for (const a of order)
     await step(a, "create", async () => {

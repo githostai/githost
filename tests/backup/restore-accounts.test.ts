@@ -146,3 +146,47 @@ void test("the administrator who starts a restore keeps their id and site role",
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+void test("an agent's end comes back as the backup has it, and a line that can't say sends none (#188)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-accounts-"));
+  try {
+    const file = join(dir, "accounts.jsonl");
+    const ended = "2026-12-01T10:00:00.000Z";
+    const lines = [
+      {
+        format: 3,
+        signin: {
+          name: "old",
+          join: "invite",
+          domains: [],
+          verifiedEmail: false,
+          invites: [],
+        },
+      },
+      { login: "bob", type: "User", siteAdmin: false, revoked: false },
+      { login: "bob/ended", type: "Bot", owner: "bob", endedAt: ended },
+      { login: "bob/never", type: "Bot", owner: "bob", endedAt: null },
+      { login: "bob/unsaid", type: "Bot", owner: "bob" },
+    ];
+    writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const { c, calls } = recording();
+    await restoreAccounts(c, file);
+    const restoreOf = (name: string): Record<string, unknown> => {
+      const line = calls.find((l) =>
+        l.startsWith(`PUT /api/admin/accounts/bob%2F${name} `),
+      );
+      assert.ok(line !== undefined, calls.join("\n"));
+      const body: unknown = JSON.parse(line.slice(line.indexOf(" {") + 1));
+      assert.ok(typeof body === "object" && body !== null && "restore" in body);
+      const restore: unknown = body.restore;
+      assert.ok(typeof restore === "object" && restore !== null);
+      return { ...restore };
+    };
+    assert.equal(restoreOf("ended")["endedAt"], ended);
+    assert.equal(restoreOf("never")["endedAt"], null);
+    // Absent, not null: null would say it never ended, and bring back what it was given before an end.
+    assert.ok(!("endedAt" in restoreOf("unsaid")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

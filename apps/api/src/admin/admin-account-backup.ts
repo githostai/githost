@@ -246,6 +246,7 @@ async function getAdminAccount(
     getGrant(access, ref),
     getRate(access, ref),
   ]);
+  const ended = await endOf(call, who, tree.ownerId, accountId);
   const chosen = grant.chosen;
   const stop =
     tree.stopped?.reason === "creator_left" ? tree.stopped.stop : tree.stopped;
@@ -323,8 +324,48 @@ async function getAdminAccount(
             rank: stop.rank,
             why: stop.why,
           },
+    // When its access last ended, as its home has it (null: never), which its restore keeps there so
+    // that what it was given before stays over. Left out when the home holds no grant for it: then the
+    // restore can't say, and takes the restore itself as the end.
+    ...(ended === undefined
+      ? {}
+      : {
+          endedAt: ended === null ? null : new Date(ended).toISOString(),
+        }),
     identities: [],
   });
+}
+
+/** When an agent's access last ended at its home (null: never); undefined where the home holds no grant. */
+async function endOf(
+  call: AdminCall,
+  { caller, req }: AdminWho,
+  homeId: number,
+  accountId: number,
+): Promise<number | null | undefined> {
+  try {
+    const { endedAt } = await TenantClient.agentEnd(
+      {
+        TenantDomain: call.env.TenantDomain,
+        token: await serviceClaim(
+          call.env.SERVICE_KEYS,
+          {
+            callee: "repo",
+            purpose: "admin",
+            acting: { kind: "for", id: caller.principal.id },
+            rid: req.rid,
+          },
+          req.now,
+        ),
+      },
+      { tenantId: homeId },
+      accountId,
+    );
+    return endedAt;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return undefined;
+    throw error;
+  }
 }
 
 /** @route GET /api/admin/accounts/:login/plan */

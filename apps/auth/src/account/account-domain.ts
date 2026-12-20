@@ -946,6 +946,7 @@ class AccountDomain extends DurableObject<Env> {
             body.grant,
             body.chosen ?? null,
             now,
+            body.endedAt,
           );
         },
       );
