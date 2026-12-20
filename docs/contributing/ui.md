@@ -130,8 +130,9 @@ An agent's login is `owner/name`. Say "builder-1 for ada" where whom it works fo
 stands alone, as in a mention. Leave out "for ada" where it goes without saying, which `ownerObvious` in `lib/format.ts`
 decides. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at a
 hyphen that happens to fit ("builder-" over "7" reads as two names). It wraps after its "/" first, and inside a part only
-when the part alone is wider than the line. `Who` does this for every name it shows that can wrap, and a login written
-without `Who` goes through `Login`.
+when the part alone is wider than the line. `Who` does this for every name it shows that can wrap, a login written
+without `Who` goes through `Login`, and a file's path through `Path`, which `Login` is built on. Never write the parts'
+spans by hand.
 
 ### Separators
 

@@ -1,20 +1,17 @@
 ---
 /**
- * A login as text, wrapping where a reader would break it: after its "/" first
- * ("ines/" | "migration-planner-for-legacy-billing-v2"), and inside a part only when the part alone
- * is wider than the line. Left to the browser, a login breaks at its first hyphen that fits
- * ("builder-" | "7"), which reads as two names (githost#388).
+ * A login as text, wrapping after its "/" first ("ines/" | "migration-planner-for-legacy-billing-v2")
+ * and never at a hyphen that happens to fit ("builder-" | "7"), which reads as two names
+ * (githost#388). A login is a path for this: Path does the breaking.
  *
- * Every login a page shows goes through this, or through Who, which uses it. Its look is
- * styles/components/identity.css's `.login-part`.
+ * Every login a page shows goes through this, or through Who, which uses it.
  *
  * @example <Login name="ines/builder-7" />
  */
+import Path from "./Path.astro";
 interface Props {
   name: string;
 }
 const { name } = Astro.props;
-const parts = name.split("/");
-const last = parts.length - 1;
 ---
-{parts.map((part, i) => <>{i > 0 && <wbr />}<span class="login-part">{i < last ? `${part}/` : part}</span></>)}
+<Path path={name} />
