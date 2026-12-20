@@ -14,9 +14,6 @@ import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 
-/** The cookie that remembers where the viewer last started an agent, as the form's value. */
-export const START_ON_COOKIE = "githost_start_on";
-
 /** null where auth doesn't show it to the viewer, so the form offers computers only. */
 export async function claudeHere(
   s: Services,

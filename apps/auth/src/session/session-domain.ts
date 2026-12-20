@@ -149,6 +149,11 @@ function getRunsOn(access: Account.ContextAccess): Response {
   return AccountOps.json(SessionOps.runsOn(access));
 }
 
+/** GET /session/ran. */
+function getRan(access: Account.ContextAccess): Response {
+  return AccountOps.json(SessionOps.lastRan(access));
+}
+
 /** PUT /session/role. */
 async function putRole(
   access: Account.ContextAccess,
@@ -416,6 +421,7 @@ export {
   postLimited,
   getModel,
   getRunsOn,
+  getRan,
   getStartOf,
   putModel,
   getToken,
