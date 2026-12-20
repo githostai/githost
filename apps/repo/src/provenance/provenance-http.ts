@@ -1,5 +1,6 @@
 // The provenance aspect's HTTP surface: can() once at the edge, then one transaction of local SQL.
 // A refusal is an answer (provenance.ts), sent 200, so the front shapes it with its commits.
+import { countItems } from "@githost/lib/row-meter-part";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
@@ -11,11 +12,9 @@ import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as ProvenanceActor from "./provenance-actor.ts";
 import * as ProvenanceSql from "./provenance-sql.ts";
-import { PROVENANCE_ROUTES } from "./provenance-routes.ts";
+import { MAX_ATTACH, PROVENANCE_ROUTES } from "./provenance-routes.ts";
 import { sessionError, validateSession } from "./session.ts";
 
-/** The most commits one attach names (the gateway's MAX_ATTACH). */
-const MAX_ATTACH = 100;
 const SHA = /^[0-9a-f]{40}$/;
 
 function invalid(message: string): HttpError {
@@ -59,6 +58,8 @@ async function routeProvenance(
   requireAccepted(route, openedOf(access));
   const allowed = await can(access, "contents:write");
   const req = parseAttach(await readBody(request));
+  // Each commit named is a batch item: the route's `each`, ≤ MAX_ATTACH.
+  countItems(req.commits.length);
   const { context } = access;
   const now = Date.now();
   const actor: Repo.Actor | null =
