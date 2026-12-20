@@ -1062,6 +1062,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Whether pull_request_target runs (members:admin, which is administration: write): Ci.PullTarget {allowed, held, workflows}, the default branch's workflow files that ask for it. A public repository holds its runs until it's allowed.",
+    // The default branch's workflows that ask for pull_request_target, through their listeners: at
+    // most the 100 workflow files the engine reads, a few rows each.
+    rows: { read: 10 + 3 * 100, written: 0 },
   },
   {
     aspect: "ci",
@@ -1071,6 +1074,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Allow pull_request_target, or stop allowing it (members:admin): {allowed}, else 422. As of the next pull event. Ci.PullTarget.",
+    // As the GET, after the setting is written.
+    rows: { read: 10 + 3 * 100, written: 4 },
   },
   {
     aspect: "ci",
@@ -1080,6 +1085,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Charge one API request to the job whose token (GITHUB_TOKEN) this is: {meter, late?}. Its RateState, 1,000 an hour of each of core and graphql and an account's write limits; a refused request isn't counted, a late charge (a conditional read that wasn't a 304) never refused. 401 once the job has ended or its run was run again.",
+    // The job's hour, and at most ENDED_DROPPED (4) other jobs' ended hours dropped, two rows each.
+    rows: { read: 30, written: 4 + 4 * 2 },
   },
   {
     aspect: "ci",
