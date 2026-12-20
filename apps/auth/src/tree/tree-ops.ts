@@ -1638,7 +1638,7 @@ interface TreeNotice {
   /** Its event, so a second sending changes nothing; absent, the retirement's. */
   readonly event?: string | undefined;
   readonly title: string;
-  /** Open items came to them. Absent (queued before this was kept): told as information. */
+  /** Open items came to them. Absent for an adoption, which hands over none: told as information. */
   readonly handed?: boolean | undefined;
   readonly at: number;
   /** Failures before it. */
