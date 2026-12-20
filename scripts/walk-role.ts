@@ -51,6 +51,11 @@ export default async function walk(w: Walk): Promise<void> {
   };
   const said = (): Promise<string> =>
     page.locator("[data-ro-said]").first().innerText();
+  /** What the Role field says is wrong, beside it: not words the model line may repeat. */
+  const why = async (what: string): Promise<void> => {
+    const now = await page.locator("#start-role-why").innerText();
+    check(what, /roles\/night\.md: "very high" isn't one/.test(now), now);
+  };
   const line = async (what: string, words: string): Promise<void> => {
     const now = await said();
     check(what, now === words, now);
@@ -78,7 +83,7 @@ export default async function walk(w: Walk): Promise<void> {
     "program-lead":
       "---\nmodel: claude-sonnet-5-5\neffort: high\n---\n# Lead\n\nKeep the order of the work, and hand it down.\n",
     worker: "# Worker\n\nFinish one piece, and write down what you found.\n",
-    night: "---\neffort: enormous\n---\n# Night watch\n",
+    night: "---\neffort: very high\n---\n# Night watch\n",
   };
   for (const [name, text] of Object.entries(files))
     await send("PUT", `/api/v3/repos/harbor/host/contents/roles/${name}.md`, {
@@ -112,10 +117,15 @@ export default async function walk(w: Walk): Promise<void> {
     .getByLabel(/^Issue/)
     .fill(`harbor/host#${String(Object.values(seed.issues)[0])}`);
   await role.selectOption("night");
-  await says("picked, it says why", "enormous");
+  await why("picked, it says why");
   await page.getByRole("button", { name: /^Start, up to/ }).click();
   await page.waitForLoadState();
-  await says("refused, it says why", "enormous");
+  await why("refused, it says why");
+  check(
+    "and nothing started",
+    new URL(page.url()).pathname === "/agents/harbor/surveyor",
+    page.url(),
+  );
   check(
     "what was typed is kept",
     (await page.getByLabel("What should it do?").inputValue()) === what,
