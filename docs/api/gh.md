@@ -187,7 +187,7 @@ Everything below is known not to work, isn't tested, or depends on something git
   `gh search issues --sort comments` works.
   GraphQL's `search` takes one `repo:`, which `gh issue list` and `gh pr list` always send. Their
   `--label`, `--author`, `--assignee`, `--mention` and `--milestone` go through the same search, and
-  only `--search` is tested.
+  only `--search` and `--milestone` are tested.
 - `gh pr list --json statusCheckRollup`: a list gives each pull request's check counts, not every check.
 - `--project` on issue and pull request commands. Use `gh project item-add`.
 - `gh repo create --template`, `--add-readme`, `--gitignore`, `--license`.

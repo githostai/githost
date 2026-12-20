@@ -1,6 +1,6 @@
 // What an issue and pull request search narrows a reviews read to beyond the list's own filters:
 // those of main's search qualifiers the Tenant's reviews table answers exactly (author:, assignee:
-// and no:assignee, review-requested:, mentions:, commenter:, involves:, user: and org:, label: and no:label,
+// and no:assignee, review-requested:, mentions:, commenter:, involves:, user: and org:, label: and no:label, milestone: and no:milestone,
 // parent-issue: and type: (an issue type's name),
 // is:merged and is:unmerged, draft:, base:, review:, status:, comments:, and updated:, created:, closed: and merged:, and
 // archived:), its order (sort:), and
@@ -24,6 +24,8 @@ const NARROW_KEYS = [
   "labels",
   "notLabels",
   "noLabel",
+  "milestone",
+  "noMilestone",
   "parent",
   "type",
   "hasParent",
@@ -68,6 +70,8 @@ function narrowParams(
         ? null
         : JSON.stringify(n.notLabels),
     noLabel: n.noLabel === true ? "true" : null,
+    milestone: n.milestone ?? null,
+    noMilestone: n.noMilestone === true ? "true" : null,
     parent: n.parent ?? null,
     type: n.type ?? null,
     hasParent: n.hasParent === undefined ? null : String(n.hasParent),
@@ -112,6 +116,10 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   const labels = labelsOf(params, "labels");
   const notLabels = labelsOf(params, "notLabels");
   const noLabel = boolOf(params, "noLabel");
+  const milestone = params.get("milestone") ?? undefined;
+  if (milestone !== undefined && (milestone === "" || milestone.length > 256))
+    contract("milestone must be a milestone's title");
+  const noMilestone = boolOf(params, "noMilestone");
   const parent = idOf(params, "parent");
   const type = params.get("type") ?? undefined;
   if (type !== undefined && (type === "" || type.length > 64))
@@ -161,6 +169,8 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(labels === undefined ? {} : { labels }),
     ...(notLabels === undefined ? {} : { notLabels }),
     ...(noLabel === true ? { noLabel } : {}),
+    ...(milestone === undefined ? {} : { milestone }),
+    ...(noMilestone === true ? { noMilestone } : {}),
     ...(parent === undefined ? {} : { parent }),
     ...(type === undefined ? {} : { type }),
     ...(hasParent === undefined ? {} : { hasParent }),
@@ -198,6 +208,8 @@ function narrows(n: Reviews.Narrow): boolean {
     (n.labels !== undefined && n.labels.length > 0) ||
     (n.notLabels !== undefined && n.notLabels.length > 0) ||
     n.noLabel === true ||
+    n.milestone !== undefined ||
+    n.noMilestone === true ||
     n.parent !== undefined ||
     n.type !== undefined ||
     n.hasParent !== undefined ||
