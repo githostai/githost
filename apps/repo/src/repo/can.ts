@@ -862,8 +862,10 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
 }
 
 /**
- * What a stopped agent may do here, as a list of what's allowed: read, and save its work to a new
- * ended/ branch (checkEnded, at each ref). Anything else is refused, whatever its role.
+ * What a stopped agent may do here, as a list of what's allowed: save its work to a new ended/
+ * branch (checkEnded, at each ref), which its runner does with its token as the session ends.
+ * Anything else is refused, whatever its role, reads included: a stop ends what its tokens can do
+ * at once, wherever they are. Saving needs no read: receive-pack's advertisement is a write.
  */
 function checkStopped(
   f: CanFacts,
@@ -871,7 +873,6 @@ function checkStopped(
   action: Action,
   params: CanParams,
 ): void {
-  if (action.endsWith(":read")) return;
   // Without a ref it's the coarse check: the push names each ref next. Work acting without a seal
   // names none after it, so for that a write without a ref is refused.
   if (
