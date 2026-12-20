@@ -69,10 +69,11 @@ export function insightsQuery(url: URL): InsightsQuery {
   };
 }
 
-/** Whether a URL asks for a chart over time: Time on the X axis, or no chart and no change to one, GitHub's default. */
+/** Whether a URL asks for a chart over time: Time on the X axis, a range, or no chart and no change to one (GitHub's default). */
 export function isBurnup(url: URL): boolean {
   const p = url.searchParams;
-  if (p.get("xField") === "time") return true;
+  // A range is only a chart over time's, so a link giving one opens it over time.
+  if (p.get("xField") === "time" || p.has("range")) return true;
   return !["chart", "layout", "xField", "groupField", "sumField"].some((k) =>
     p.has(k),
   );
