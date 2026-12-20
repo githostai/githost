@@ -1,0 +1,61 @@
+---
+/**
+ * Watch, in a repository's header, as GitHub has it: what you hear from its issues and pull
+ * requests. The button says where you stand (Watch, Watching, Ignoring) and the menu holds the
+ * choices, each with what it tells you. Watching a file or a folder is the button beside them
+ * (WatchButton), which the menu's last line points to. Signed out, it leads to sign in, as Fork does.
+ *
+ * @example <WatchMenu repo="acme/app" subscribed={detail.subscribed === true} ignored={await detail.ignored} />
+ */
+import Button from "./Button.astro";
+import Icon from "./Icon.astro";
+import Menu from "./Menu.astro";
+import { repoPath, settingsPath } from "../lib/format";
+import { CHOICES, type Hears } from "../lib/repo/hears";
+
+interface Props {
+  repo: string;
+  /** The viewer watches it. */
+  subscribed: boolean;
+  /** The viewer ignores it. */
+  ignored: boolean;
+}
+const { repo, subscribed, ignored } = Astro.props;
+const back = Astro.url.pathname + Astro.url.search.replace(/([?&])hears_error=[^&]*&?/, "$1").replace(/[?&]$/, "");
+const now: Hears = ignored ? "ignore" : subscribed ? "all" : "participating";
+const word = { participating: "Watch", all: "Watching", ignore: "Ignoring" }[now];
+// A refusal from the route, said beside the button.
+const error = Astro.url.searchParams.get("hears_error");
+---
+{Astro.locals.me === null ? (
+  <Button size="sm" href={`/signin?next=${encodeURIComponent(back)}`} icon="eye">Watch</Button>
+) : (
+  <Menu label={`${word}: what you hear from ${repo}`} align="end" summaryClass="btn btn-sm" panelClass="watch-panel" caret>
+    <Fragment slot="summary"><Icon name={ignored ? "bell-slash" : "eye"} />{word}</Fragment>
+    <p class="menu-head">What you hear from here</p>
+    <form method="post" action={`${repoPath(repo)}/subscription`}>
+      <input type="hidden" name="back" value={back} />
+      {CHOICES.map((c) => (
+        <button type="submit" name="hears" value={c.hears} class="menu-item watch-choice" aria-current={c.hears === now ? "true" : undefined}>
+          <span class="watch-tick" aria-hidden="true">{c.hears === now && <Icon name="check" />}</span>
+          <span><span class="watch-choice-h">{c.title}</span><span class="watch-choice-d">{c.says}</span></span>
+        </button>
+      ))}
+    </form>
+    <p class="menu-foot watch-foot">To hear when files change, use Watch on a file or folder. <a href={settingsPath("watching")}>Everything you watch</a></p>
+  </Menu>
+)}
+{Astro.locals.me !== null && error !== null && <span class="watch-err small" role="alert">Not changed: {error}</span>}
+<style>
+  :global(.watch-panel) { inline-size: min(21rem, calc(100vw - 2 * var(--space-4))); }
+  /* A phone's button isn't at the screen's edge (Fork is beside it): narrower, so the panel keeps its margin. */
+  @media (max-width: 639px) {
+    :global(.watch-panel) { inline-size: 17rem; }
+  }
+  .watch-tick { flex: 0 0 1rem; }
+  .watch-choice-h { display: block; font-weight: var(--fw-medium); }
+  .watch-choice-d { display: block; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* Where else to look, under a line: not a fourth choice. */
+  .watch-foot { margin-block-end: 0; padding: var(--space-2) var(--space-4) var(--space-1); color: var(--fg-muted); font-size: var(--text-sm); }
+  .watch-err { color: var(--fg-danger); }
+</style>

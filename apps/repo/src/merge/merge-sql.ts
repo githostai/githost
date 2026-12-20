@@ -98,8 +98,13 @@ function methodStateOf(v: unknown): Merge.MethodState {
     };
   const state: unknown = Reflect.get(v, "state");
   const reason: unknown = Reflect.get(v, "reason");
+  const count: unknown = Reflect.get(v, "conflictCount");
   const found = METHOD_STATES.find((s) => s === state);
-  if (found === undefined)
+  if (
+    found === undefined ||
+    typeof count !== "number" ||
+    !Number.isSafeInteger(count)
+  )
     return {
       state: "unavailable",
       reason: UNREADABLE,
@@ -107,18 +112,11 @@ function methodStateOf(v: unknown): Merge.MethodState {
       conflictCount: 0,
     };
   const conflicts = strings(Reflect.get(v, "conflicts"));
-  const count: unknown = Reflect.get(v, "conflictCount");
   return {
     state: found,
     reason: typeof reason === "string" ? reason : null,
     conflicts: conflicts.slice(0, MAX_CONFLICT_PATHS),
-    // A check stored before the count kept every path: its list is the count.
-    conflictCount:
-      typeof count === "number" &&
-      Number.isSafeInteger(count) &&
-      count >= conflicts.length
-        ? count
-        : conflicts.length,
+    conflictCount: count,
   };
 }
 

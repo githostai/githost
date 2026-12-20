@@ -61,5 +61,5 @@ export interface PlanJson {
   warnings: PlanWarning[];
 }
 
-/** Subscription statuses that keep the paid plan (the gateway's rule, src/billing/billing.ts). */
+/** Subscription statuses that keep the paid plan (auth's rule, apps/auth/src/billing/billing.ts). */
 export const ENTITLED = new Set(["active", "trialing", "past_due"]);

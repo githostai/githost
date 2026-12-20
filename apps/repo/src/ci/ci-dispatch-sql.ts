@@ -90,7 +90,7 @@ function selectDue(
     .exec<Dispatch.Row>(
       "SELECT " +
         COLUMNS +
-        " FROM ci_dispatches WHERE state = 'pending' AND next_at <= ? ORDER BY next_at LIMIT ?",
+        " FROM ci_dispatches WHERE state = 'pending' AND next_at <= ? ORDER BY next_at, rowid LIMIT ?",
       now,
       limit,
     )
@@ -149,7 +149,38 @@ function markRetry(
   );
 }
 
-/** It ends without a runner: `refused` (the payer is over its CI limit) or `failed` (no runner took it in time). */
+/**
+ * Some of its workflows are registered and the rest wait for the next step. It's still pending, and
+ * first in line: its next_at stays. A try that got this far starts the count of them again.
+ */
+function markPartly(sql: SqlStorage, ref: Dispatch.Ref): void {
+  sql.exec(
+    "UPDATE ci_dispatches SET tries = 0, error = NULL WHERE dispatch_id = ? AND state = 'pending'",
+    ref.dispatchId,
+  );
+}
+
+/** The workflows the dispatch has registered, by path: at most a commit's 100 files. */
+function registeredPaths(
+  sql: SqlStorage,
+  ref: Dispatch.Ref,
+): ReadonlySet<string> {
+  return new Set(
+    sql
+      .exec<{ path: string }>(
+        "SELECT workflow_path AS path FROM ci_registrations WHERE dispatch_id = ?",
+        ref.dispatchId,
+      )
+      .toArray()
+      .map((r) => r.path),
+  );
+}
+
+/**
+ * It ends early: `refused` (the payer is over its CI limit), `failed` (it couldn't be planned) or
+ * `cancelled`. With runs registered it's `sent` however the rest ended, so they're found as any
+ * dispatch's are (selectGroup), and `error` says what became of the rest.
+ */
 function markEnded(
   sql: SqlStorage,
   ref: Dispatch.Ref,
@@ -157,7 +188,8 @@ function markEnded(
   error: string,
 ): void {
   sql.exec(
-    "UPDATE ci_dispatches SET state = ?, next_at = NULL, error = ? " +
+    "UPDATE ci_dispatches SET state = CASE WHEN EXISTS (SELECT 1 FROM ci_registrations g " +
+      "WHERE g.dispatch_id = ci_dispatches.dispatch_id) THEN 'sent' ELSE ? END, next_at = NULL, error = ? " +
       "WHERE dispatch_id = ? AND state = 'pending'",
     state,
     error.slice(0, MAX_ERROR),
@@ -302,6 +334,8 @@ export {
   markSent,
   selectOpenRuns,
   markRetry,
+  markPartly,
+  registeredPaths,
   markEnded,
   arm,
   selectArmed,
