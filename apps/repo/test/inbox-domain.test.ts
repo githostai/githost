@@ -5955,6 +5955,46 @@ describe("who's asking", () => {
     expect(wakes()).toEqual([]);
   });
 
+  it("lists what an agent hears only by watching, and hands it to no session, until something is addressed to it", async () => {
+    const name = await gone();
+    const watched = (event: string, at: number) =>
+      delivery(1, {
+        event,
+        at,
+        actor: member,
+        reason: "subscribed",
+        reach: "list",
+      });
+    const take = async () => {
+      const res = await call(
+        name,
+        "POST",
+        "/deliveries/take?turn=1",
+        as("agent"),
+      );
+      const answer: unknown = await res.json();
+      return takenOf(Reflect.get(Object(answer), "delivery"));
+    };
+    await deliver(name, watched("w1", 1_700_000_000_100));
+    await settle(name);
+    await settle(name, 5 * 60_000);
+    // It's in the agent's notifications; nothing woke it, and a turn's start takes nothing.
+    const listed = (await threadsOf(name, "agent")).threads;
+    expect(listed.map((t) => [t.reason, t.unread, t.reach])).toEqual([
+      ["subscribed", true, null],
+    ]);
+    expect(wakes()).toEqual([]);
+    expect(await take()).toBeNull();
+    // Again, and still nothing: the line it has isn't offered for being added to.
+    await deliver(name, watched("w2", 1_700_000_000_200));
+    await settle(name);
+    expect(await take()).toBeNull();
+    // A mention on the same issue is the agent's, and goes to its session.
+    await deliver(name, delivery(1, { event: "m1", at: 1_700_000_000_500 }));
+    await settle(name);
+    expect((await take())?.threads.map((t) => t.reason)).toEqual(["mention"]);
+  });
+
   it("forgets how a change asked to be heard once it has been", async () => {
     const name = await gone();
     await deliver(

@@ -19,6 +19,7 @@ import * as IssuesRefs from "../issues/issues-refs.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as Notify from "./notify.ts";
 import * as NotifyRecipients from "./notify-recipients.ts";
 import * as NotifyState from "./notify-state.ts";
@@ -158,6 +159,29 @@ function enqueueParticipantPage(
 ): void {
   const queued: ParticipantPageMessage = {
     type: "notify/participant-page",
+    ...message,
+  };
+  QueueSql.enqueue(sql, queued, { priority: Queue.PRIORITY_BACKGROUND });
+}
+
+/**
+ * notify/watcher-page: the next page of those who watch the repository to tell of event `seq`, after
+ * the account `after`.
+ */
+interface WatcherPageMessage {
+  readonly type: "notify/watcher-page";
+  readonly seq: number;
+  readonly after: number;
+  /** Who may hold words the event edited or deleted, those who stopped watching since among them. */
+  readonly words?: true | undefined;
+}
+
+function enqueueWatcherPage(
+  sql: Repo.Context["sql"],
+  message: Omit<WatcherPageMessage, "type">,
+): void {
+  const queued: WatcherPageMessage = {
+    type: "notify/watcher-page",
     ...message,
   };
   QueueSql.enqueue(sql, queued, { priority: Queue.PRIORITY_BACKGROUND });
@@ -335,8 +359,77 @@ function record(
   outbox: Notify.Outbox,
 ): void {
   hear(context, event, outbox);
+  if (
+    NotifyRecipients.heardByWatchers(event.type) &&
+    SubscriptionsSql.any(context.sql, false)
+  )
+    enqueueWatcherPage(context.sql, { seq: event.seq, after: 0 });
   // Last, so whoever hears of a delete and holds its words is told in that order.
-  if (Words.wrote(event) === "changed") rewrite(context, event, outbox, null);
+  if (Words.wrote(event) === "changed") {
+    rewrite(context, event, outbox, null);
+    if (SubscriptionsSql.any(context.sql, true))
+      enqueueWatcherPage(context.sql, {
+        seq: event.seq,
+        after: 0,
+        words: true,
+      });
+  }
+}
+
+/**
+ * A page of the repository's watchers, told of `event`: those nothing else tells, and nobody who
+ * unsubscribed from its item. Or, for `words`, what a comment they may hold says now. Whether each
+ * still reads the repository is their Inbox's to ask as it settles, as for anyone told.
+ */
+function recordWatcherPage(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  event: Events.Val,
+  outbox: Notify.Outbox,
+  message: WatcherPageMessage,
+): void {
+  const { sql } = context;
+  const words = message.words === true;
+  const page = words
+    ? SubscriptionsSql.everPage(sql, message.after, Notify.WATCHER_PAGE)
+    : SubscriptionsSql.page(sql, message.after, Notify.WATCHER_PAGE).map(
+        (s) => s.accountId,
+      );
+  const last = page.at(-1);
+  if (page.length === Notify.WATCHER_PAGE && last !== undefined)
+    enqueueWatcherPage(sql, {
+      seq: event.seq,
+      after: last,
+      ...(words ? { words } : {}),
+    });
+  if (page.length === 0) return;
+  if (words) rewriteWatchers(context, event, outbox, page);
+  else deliver(context, event, outbox, { kind: "watchers", members: page });
+}
+
+/** The words `event` changed, as they stand, for those of `members` rewrite() doesn't reach. */
+function rewriteWatchers(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  event: Events.Val,
+  outbox: Notify.Outbox,
+  members: readonly number[],
+): void {
+  const { sql, entity } = context;
+  const number = itemNumber(event);
+  const row = number === null ? undefined : IssuesSql.selectRow(sql, number);
+  if (number === null || row === undefined) return;
+  const delivery = rewriting(
+    itemBase(entity, event, row),
+    event,
+    NotifyState.rewroteFacet(sql, event, false),
+  );
+  const told = IssuesSql.selectSubscribedOf(sql, number, members);
+  for (const id of members)
+    if (!told.has(id))
+      outbox.put(Notify.inboxDest(id), {
+        type: "inbox/delivery",
+        at: event.at,
+        delivery,
+      });
 }
 
 /** Tell whom `event` tells. */
@@ -570,12 +663,14 @@ function recordTeamPage(
 
 /**
  * Which of an event's people a pass tells: everyone with its first page of participants (`all`), a
- * later page of a mentioned team's members (`team`), or a later page of participants.
+ * later page of a mentioned team's members (`team`), a later page of participants, or a page of the
+ * repository's watchers.
  */
 type Pass =
   | { readonly kind: "all" }
   | { readonly kind: "team"; readonly members: readonly number[] }
-  | { readonly kind: "participants"; readonly after: number };
+  | { readonly kind: "participants"; readonly after: number }
+  | { readonly kind: "watchers"; readonly members: readonly number[] };
 
 /** Whether the event closes its item: the last its subscribers hear while it's closed. */
 const isClosing = (type: Events.Type): boolean =>
@@ -684,16 +779,17 @@ function deliver(
   const teamMentions =
     pass.kind === "team"
       ? pass.members
-      : pass.kind === "all"
+      : pass.kind === "all" || pass.kind === "watchers"
         ? (event.teamMentions?.members ?? [])
         : [];
   const only: Inbox.Reason | null =
     pass.kind === "team" ? "team_mention" : null;
   // Its subscribers hear it while it's open, and hear it close (subscriptions stop there).
-  const page =
-    pass.kind !== "team" &&
+  const subscribersHear =
     NotifyRecipients.heardByParticipants(event.type) &&
-    (row.state === "open" || isClosing(event.type))
+    (row.state === "open" || isClosing(event.type));
+  const page =
+    pass.kind !== "team" && pass.kind !== "watchers" && subscribersHear
       ? IssuesSql.selectSubscribers(
           sql,
           number,
@@ -747,6 +843,35 @@ function deliver(
           : (over.get(accountId) ?? NotifyState.UNCHANGED),
       reason,
     );
+  if (pass.kind === "watchers") {
+    // Told already: by the event itself, or as the item's subscribers. Unsubscribed from it: silent.
+    const silent = IssuesSql.selectUnsubscribed(sql, number, pass.members);
+    const asSubscribers = subscribersHear
+      ? IssuesSql.selectSubscribedOf(sql, number, pass.members)
+      : new Set<number>();
+    for (const accountId of pass.members) {
+      if (
+        accountId === event.actor?.accountId ||
+        recipients.has(accountId) ||
+        silent.has(accountId) ||
+        asSubscribers.has(accountId)
+      )
+        continue;
+      outbox.put(Notify.inboxDest(accountId), {
+        type: "inbox/delivery",
+        at: event.at,
+        delivery: {
+          ...base,
+          // Watching isn't taking part: the item isn't their work.
+          involved: null,
+          reason: "subscribed",
+          state: stateOf(accountId, "subscribed"),
+          reach: "list",
+        },
+      });
+    }
+    return;
+  }
   for (const [accountId, reason] of recipients) {
     if (only !== null && reason !== only) continue;
     if (already?.has(accountId) === true) continue;
@@ -805,7 +930,12 @@ function deliver(
     });
 }
 
-export type { NamedPageMessage, ParticipantPageMessage, TeamPageMessage };
+export type {
+  NamedPageMessage,
+  ParticipantPageMessage,
+  TeamPageMessage,
+  WatcherPageMessage,
+};
 export {
   enqueueNamedPage,
   enqueueTeamPage,
@@ -813,5 +943,6 @@ export {
   recordNamedPage,
   recordParticipantPage,
   recordTeamPage,
+  recordWatcherPage,
   rewriteTeamPage,
 };
