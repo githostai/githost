@@ -151,7 +151,7 @@ async function syncStep(context: Repo.Context): Promise<void> {
 /**
  * `POST /wiki/sync` in a wiki: its parent's row applied, unless older than the last. `asked`: the wiki
  * asked for it (follow), when the last applied was `asked.since`; then it's applied whatever its
- * version, a repository recovered to an earlier one included, unless another landed meanwhile.
+ * version, a repository recovered to an earlier one included, unless one as new landed meanwhile.
  */
 function sync(
   context: Repo.Context,
@@ -257,6 +257,8 @@ async function follow(context: Repo.Context): Promise<void> {
   }
   if (s === null) return refuse(404, "not-found", "Not Found");
   if (!follows(context.entity, s)) sync(context, s, Date.now(), { since });
+  else if (s.version !== since)
+    RepoSql.noteWikiSynced(context.sql, s.version, since);
 }
 
 /**

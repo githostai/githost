@@ -1878,7 +1878,7 @@ describe("a whole cover built as a flight", () => {
     });
   });
 
-  it("leaves each part garbage when it fails, every part a flight may have when it never said", async () => {
+  it("leaves its parts garbage in one row when it fails, every part a flight may have when it never said", async () => {
     await messy(974, []);
     const w = await asked(974);
     await finish(974, w.jobId, { ok: false, error: "out of disk" });
@@ -1892,9 +1892,9 @@ describe("a whole cover built as a flight", () => {
         )
         .toArray()
         .map((r) => r.key);
-      expect(keys).toHaveLength(40);
-      expect(keys).toContain(prefix + "/0");
-      expect(keys).toContain(prefix + "/39");
+      expect(keys).toEqual([prefix + "/*40"]);
+      // Named still, so the orphan sweep leaves its parts to collect.
+      expect(PacksSql.selectNamed(c.sql, [prefix])).toEqual(new Set([prefix]));
     });
   });
 });

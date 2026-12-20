@@ -12883,6 +12883,13 @@ jobs:
         columnOf(undone.html, "Sketch the onboarding") === "Todo",
         "Undo didn't put it back in Todo",
       );
+      // Check other owners: one bounded ask, saying so, and the view as it was.
+      const checked = await write({ op: "check-owners" });
+      expect(
+        shows(checked.html, "Checked the other owners.") &&
+          columnOf(checked.html, "Sketch the onboarding") === "Todo",
+        "Check other owners didn't answer with the view",
+      );
       // A stale expect: someone changed it meanwhile; nothing moves, and it's drawn as it is now.
       const clash = await write({
         op: "move",

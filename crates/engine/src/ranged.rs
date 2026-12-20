@@ -1577,6 +1577,42 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// Where no pack holds a commit between the two, the merge base isn't known: the read fails, and
+    /// is never answered as "no common ancestor", which the code cache would keep.
+    #[test]
+    fn a_merge_base_walk_that_misses_a_commit_everywhere_fails_the_read() {
+        use serde_json::json;
+        let root = scratch("missed-walk");
+        let (src, vis, tip) = repository(&root, 5, &[]);
+        let tree = line(&src, &["rev-parse", &format!("{tip}^{{tree}}")], b"");
+        let p = line(&src, &["commit-tree", &tree, "-p", &tip, "-m", "p"], b"");
+        let c = line(&src, &["commit-tree", &tree, "-p", &p, "-m", "c"], b"");
+        let base = root.join("more");
+        let id = line(&src, &["pack-objects", "-q", base.to_str().unwrap()], format!("{c}\n").as_bytes());
+        let more = root.join(format!("more-{id}.pack"));
+        let file = |p: &Path| std::fs::read(p).unwrap();
+        let (url, _log, _) = gateway(HashMap::from([
+            ("r/vis.pack".to_owned(), file(&vis)),
+            ("r/vis.idx".to_owned(), file(&vis.with_extension("idx"))),
+            ("r/more.pack".to_owned(), file(&more)),
+            ("r/more.idx".to_owned(), file(&more.with_extension("idx"))),
+        ]));
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let status = |action: &str, o: serde_json::Value| {
+            let mut body = json!({"repo": "r", "packs": ["r/vis.pack", "r/more.pack"]});
+            body.as_object_mut().unwrap().extend(o.as_object().unwrap().clone());
+            match crate::code::handle(&cfg, action, &serde_json::to_vec(&body).unwrap(), None) {
+                crate::api::Out::Json(s, _) => s,
+                _ => 200,
+            }
+        };
+        assert_eq!(status("compare", json!({"base": tip, "head": c})), 500);
+        assert_eq!(status("diff", json!({"head": c, "base": tip, "stats": true})), 500);
+        // The next read on this thread, which needs no walk past the gap, is answered.
+        assert_eq!(status("tree", json!({"commit": c, "path": ""})), 200);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A pack stored before indexes were is filled whole once, and its index stored then, so the
     /// next cold start reads it by range.
     #[test]
