@@ -70,6 +70,9 @@ pub struct State {
     pub minted: usize,
     /// Jobs handed out, by id.
     pub handed: BTreeMap<String, serde_json::Value>,
+    /// Takes waiting for a job now. One a githostd made before it was killed waits on here, and
+    /// would hand the next job queued to a connection nobody reads (`takes_ended`).
+    pub taking: usize,
     /// Sessions as githost has them: session → {session, agent, state, native_id}.
     pub sessions: BTreeMap<String, serde_json::Value>,
     /// Repositories (`<name>.git`) whose git requests wait until released: a slow clone.
@@ -292,6 +295,21 @@ impl Fake {
             .collect()
     }
 
+    /// Wait until no take is waiting for a job. githost leases what a take hands and offers it again
+    /// when nobody answers; this stand-in hands a job once. So after a githostd is killed, the take
+    /// it left open has to end before a job is queued for the next one, or that job goes to the dead
+    /// one's connection and is never answered (#494).
+    pub fn takes_ended(&self, secs: u64) {
+        let (m, cv) = &*self.state;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        let mut g = m.lock().unwrap();
+        while g.taking > 0 {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            assert!(!left.is_zero(), "a take was still waiting after {secs}s");
+            g = cv.wait_timeout(g, left).unwrap().0;
+        }
+    }
+
     /// Wait until a call matching `pred` has been recorded.
     pub fn wait_call(
         &self,
@@ -473,16 +491,21 @@ fn handle(
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
             let mut g = m.lock().unwrap();
             g.calls.push((method.clone(), path.clone(), v.clone()));
+            g.taking += 1;
             cv.notify_all();
             loop {
                 if let Some(j) = g.jobs.pop_front() {
                     g.handed
                         .insert(j["id"].as_str().unwrap_or("").to_string(), j.clone());
+                    g.taking -= 1;
+                    cv.notify_all();
                     drop(g);
                     return json(rq, 200, serde_json::json!({"job": j}));
                 }
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
+                    g.taking -= 1;
+                    cv.notify_all();
                     drop(g);
                     return json(rq, 200, serde_json::json!({"job": null}));
                 }
