@@ -2447,18 +2447,6 @@ impl Runner {
                 env.insert(k, v.into());
             }
         }
-        // What the person's own Claude Code settings set in `env` is theirs, not the agent's. The
-        // session doesn't load those settings (`setting_sources`), but Claude Code's daemon, shared
-        // with the person's own sessions, may carry them. Set empty, by name, under anything set above.
-        let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
-        for k in crate::session_env::persons_settings_env(
-            var("CLAUDE_CONFIG_DIR").as_deref(),
-            var("HOME").as_deref(),
-        ) {
-            if !env.contains_key(&k) {
-                env.insert(k, "".into());
-            }
-        }
         // The agent's secrets Claude Code would sign in with: for its commands alone, in a file of
         // the session's temporary folder (never saved, removed when the session ends) that Claude
         // Code sources before each Bash command.

@@ -17,8 +17,6 @@
 //! - git's repository-locating variables (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
 //!   GIT_OBJECT_DIRECTORY, GIT_COMMON_DIR) are left alone, because git reads an empty value as a
 //!   path, not as unset. A daemon started inside a git hook would leak them.
-//! - The person's own Claude Code settings `env` (persons_settings_env) is set empty by name too:
-//!   the session doesn't load those settings, but the daemon it shares with the person may carry it.
 //! - The cure is at the source: a daemon started with the person's plain environment. The
 //!   platform is doing that on its side, but a runner can't know who started the daemon.
 
@@ -53,29 +51,6 @@ pub const PERSON: &[&str] = &[
     "CARGO_HOME",
     "RUSTUP_HOME",
 ];
-
-/// The names the person's own Claude Code settings set in `env`: its `settings.json` in
-/// `$CLAUDE_CONFIG_DIR` when that's set, else in `~/.claude`. None when there's no such file, or it
-/// doesn't read: then there's nothing of theirs to set empty.
-pub fn persons_settings_env(config_dir: Option<&Path>, home: Option<&Path>) -> Vec<String> {
-    let Some(dir) = config_dir
-        .filter(|d| !d.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .or_else(|| home.map(|h| h.join(".claude")))
-    else {
-        return Vec::new();
-    };
-    let Ok(bytes) = std::fs::read(dir.join("settings.json")) else {
-        return Vec::new();
-    };
-    let Ok(settings) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return Vec::new();
-    };
-    settings["env"]
-        .as_object()
-        .map(|o| o.keys().cloned().collect())
-        .unwrap_or_default()
-}
 
 pub struct Paths<'a> {
     /// The session's temporary folder, writable in its sandbox.
@@ -159,38 +134,6 @@ pub fn vars(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_persons_own_settings_env_is_named_from_their_settings_file() {
-        let d = std::env::temp_dir().join(format!("githostd-persons-env-{}", std::process::id()));
-        let (config, home) = (d.join("config"), d.join("home"));
-        std::fs::create_dir_all(&config).unwrap();
-        std::fs::create_dir_all(home.join(".claude")).unwrap();
-        std::fs::write(
-            config.join("settings.json"),
-            r#"{"env":{"MINE":"1","ALSO_MINE":"2"},"model":"x"}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            home.join(".claude/settings.json"),
-            r#"{"env":{"HOMES":"1"}}"#,
-        )
-        .unwrap();
-        let mut named = persons_settings_env(Some(&config), Some(&home));
-        named.sort();
-        assert_eq!(named, ["ALSO_MINE", "MINE"]);
-        assert_eq!(persons_settings_env(None, Some(&home)), ["HOMES"]);
-        assert_eq!(
-            persons_settings_env(Some(Path::new("")), Some(&home)),
-            ["HOMES"]
-        );
-        assert!(persons_settings_env(None, Some(&d.join("nobody"))).is_empty());
-        std::fs::write(config.join("settings.json"), b"{not json").unwrap();
-        assert!(persons_settings_env(Some(&config), None).is_empty());
-        std::fs::write(config.join("settings.json"), r#"{"env":[]}"#).unwrap();
-        assert!(persons_settings_env(Some(&config), None).is_empty());
-        let _ = std::fs::remove_dir_all(&d);
-    }
 
     #[test]
     fn every_variable_is_the_sessions_own_or_the_persons_or_blank() {
