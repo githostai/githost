@@ -30,6 +30,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import type * as Events from "../events/events.ts";
@@ -627,6 +628,7 @@ async function fanout(context: Repo.Context): Promise<"more" | "done"> {
   const row0 = Math.floor(done / SLOTS);
   const after = done % SLOTS === SLOTS - 1 ? row0 : row0 - 1;
   const rows = EventsSql.logAfter(sql, after, FANOUT_ROWS + 1);
+  countItems(Math.min(rows.length, FANOUT_ROWS));
   const repo = RepoSql.select(sql);
   if (repo === undefined) return "done";
   const gather = new Gather();
@@ -897,6 +899,7 @@ function inboxEvent(v: unknown): Stream.Event | null {
 
 export type { FanoutMessage, Pending, Send, Recording, RetryMessage };
 export {
+  FANOUT_ROWS,
   streams,
   SLOTS,
   batched,

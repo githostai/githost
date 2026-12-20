@@ -265,19 +265,6 @@ function removeStatus(
   );
 }
 
-/** One's words and the issue they name first, as links in them now read; a removed one's stay empty. */
-function linkStatus(sql: SqlStorage, id: number, def: Status.Def): void {
-  const { text, issue } = def;
-  sql.exec(
-    "UPDATE status SET text = CASE WHEN removed_at IS NULL THEN ? ELSE text END, " +
-      "issue_number = ?, issue_path = ? WHERE seq = ?",
-    text,
-    issue !== null && "number" in issue ? issue.number : null,
-    issue !== null && "path" in issue ? issue.path : null,
-    id,
-  );
-}
-
 /** Statuses newest first, older than `before`: each `of` reads one index range. */
 function listStatuses(
   sql: SqlStorage,
@@ -419,7 +406,6 @@ export {
   insertStatus as insert,
   listStatuses as list,
   listStatusesOf as listOf,
-  linkStatus as link,
   removeStatus as remove,
   selectCopies,
   selectLatest,

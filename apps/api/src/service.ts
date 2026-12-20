@@ -13,6 +13,7 @@ import * as AdminAccounts from "./admin/admin-accounts.ts";
 import * as LegacyAccounts from "./rest/legacy-accounts-ops.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
 import * as AdminBackup from "./admin/admin-backup.ts";
+import * as AdminRestore from "./admin/admin-restore.ts";
 import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
 import * as AdminRefused from "./admin/admin-refused.ts";
@@ -59,7 +60,6 @@ import * as ReachOps from "./rest/reach-ops.ts";
 import * as OrgPeopleOps from "./rest/org-people-ops.ts";
 import * as OrgV3Ops from "./rest/org-v3-ops.ts";
 import * as ProjectsOps from "./rest/projects-ops.ts";
-import * as RepoTeamGrantOps from "./rest/repo-team-grant-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
 import * as ReposOps from "./rest/repos-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
@@ -88,6 +88,7 @@ import { postGraphql } from "./graphql/graphql-ops.ts";
 import type { Bindings, Env } from "./cloudflare.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { exportReader } from "./admin/instance-export.ts";
+import { restoreWriter } from "./admin/instance-restore.ts";
 import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
@@ -241,7 +242,7 @@ async function routeAdminOrgs(
     return get ? await AdminOrgs.getMembers(call, org) : notAllowed();
   if (s.length === 3 && area === "members" && name !== undefined)
     return method === "PUT"
-      ? await OrgPeopleOps.putRestoredMember(call, org, name)
+      ? await AdminOrgs.putRestoredMember(call, org, name)
       : notAllowed();
   if (s.length === 2 && area === "teams")
     return get
@@ -296,10 +297,12 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminBackup.postBackup(call)
         : notAllowed();
-  if (s.length === 2 && s[0] === "instance" && s[1] === "deploy")
-    return routing.request.method === "POST"
-      ? await AdminBackup.postDeploy(call)
-      : notAllowed();
+  if (s.length === 1 && s[0] === "restore")
+    return get
+      ? await AdminRestore.getRestore(call)
+      : routing.request.method === "POST"
+        ? await AdminRestore.postRestore(call)
+        : notAllowed();
   if (s.length === 1 && s[0] === "pitr")
     return routing.request.method === "POST"
       ? await AdminPitr.postPitr(call)
@@ -2199,12 +2202,6 @@ async function routeIssues(
       CollaboratorOps.getAssignee(call, owner, name, b),
     );
   if (a !== "issues" || b === undefined) return notFound();
-  if (s.length === 2 && b === "import")
-    return await only("POST", () => IssuesOps.importRoute(call, owner, name));
-  if (s.length === 3 && b === "import" && s[2] === "links")
-    return await only("POST", () =>
-      IssuesOps.importLinksRoute(call, owner, name),
-    );
   // /issues/comments…: the repository's comments, one by id, and its reactions.
   if (b === "comments") {
     if (s.length === 2)
@@ -2362,22 +2359,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
   // Export and restore: /api/repos/:owner/:repo/export/… and /restore/….
   if (owner !== undefined && name !== undefined && area === "export")
     return await exportRoute(call, owner, name, s.slice(3));
-  // A team's grant, as backup.ts's regrant restores it: /api/repos/:owner%2Fname/teams/:slug.
-  const full = owner?.split("/") ?? [];
-  if (
-    full.length === 2 &&
-    name === "teams" &&
-    s.length === 3 &&
-    s[2] !== undefined
-  )
-    return routing.request.method === "PUT"
-      ? await RepoTeamGrantOps.putRepoTeamGrant(
-          call,
-          full[0] ?? "",
-          full[1] ?? "",
-          s[2],
-        )
-      : notAllowed();
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
   if (
@@ -2393,48 +2374,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
       ? await RecordOps.getRecord(call, owner, name)
       : await RecordOps.getProjects(call, owner, name);
   }
-  return notFound();
-}
-
-/**
- * @route /api/orgs
- * An organization's people and teams at main's paths (scripts/backup.ts's accounts half).
- */
-async function routeOrgs(routing: ApiRouting): Promise<Response> {
-  const s = segmentsOf(routing.path);
-  if (s === undefined) return notFound();
-  const call: RestOps.RestCall = {
-    env: routing.env,
-    request: routing.request,
-    url: routing.url,
-  };
-  const method = routing.request.method;
-  // main's organization create (scripts/backup.ts's restore).
-  if (s.length === 0)
-    return method === "POST"
-      ? await LegacyAccounts.postOrg(call)
-      : notAllowed();
-  const [org, area, slug, members, login] = s;
-  if (org === undefined || area === undefined) return notFound();
-  if (s.length === 2 && area === "members")
-    return method === "GET"
-      ? await OrgPeopleOps.getMembers(call, org)
-      : notAllowed();
-  if (s.length === 2 && area === "teams") {
-    if (method === "GET") return await OrgPeopleOps.getTeams(call, org);
-    if (method === "POST") return await OrgPeopleOps.postTeam(call, org);
-    return notAllowed();
-  }
-  if (area !== "teams" || slug === undefined || members !== "members")
-    return notFound();
-  if (s.length === 4)
-    return method === "GET"
-      ? await OrgPeopleOps.getTeamMembers(call, org, slug)
-      : notAllowed();
-  if (s.length === 5 && login !== undefined)
-    return method === "PUT"
-      ? await OrgPeopleOps.putTeamMember(call, org, slug, login)
-      : notAllowed();
   return notFound();
 }
 
@@ -2614,7 +2553,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
     }
   }
   // The instance as a signed-out client sees it (rest/instance-ops.ts): main's two names for it.
-  if ((v3 === "instance" || v3 === "signin") && isPathEnd(rest))
+  if (v3 === "instance" && isPathEnd(rest))
     return routing.request.method === "GET" || routing.request.method === "HEAD"
       ? await InstanceOps.getInstance(routing.env, routing.request)
       : notAllowed();
@@ -2638,7 +2577,6 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
         })
       : notAllowed();
   if (v3 === "runner") return await routeRunner({ ...routing, path: rest });
-  if (v3 === "orgs") return await routeOrgs({ ...routing, path: rest });
   if (v3 === "repos") return await routeRepos({ ...routing, path: rest });
   if (v3 === "graphql" && isPathEnd(rest))
     return await postGraphql({
@@ -2732,6 +2670,8 @@ async function answerApiRequest(
     // The scheduled backup's claim reaches its own reads alone (admin/instance-export.ts): anything
     // else it asks for is refused here, before any route, so no route needs to know of it.
     await exportReader({ env, request });
+    // The restore's claim too, to its own requests (admin/instance-restore.ts).
+    await restoreWriter({ env, request });
     // A stranger's JSON leaves out what's about people (rest/strangers.ts), for every route.
     return settleRate(
       request,

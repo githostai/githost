@@ -121,7 +121,7 @@ administrator gets no role on it. The repository's log names the administrator, 
 
 `{"role", "refs"?, "paths"?}` → `{"name", "role", "permission", "refs", "paths", "restore": true}`. Restores a
 repository's collaborator the same way, where `PUT /api/v3/repos/:owner/:repo/collaborators/:username` would invite
-them; the `member` event carries `"restore": true`. `pnpm backup restore-all` uses both ([Backups](../selfhost/backup.md)).
+them; the `member` event carries `"restore": true`. A restore uses both ([Backups](../selfhost/backup.md#restoring)).
 
 ### `POST /api/admin/pitr` (admin)
 
@@ -152,7 +152,7 @@ the host acts as itself. Today they are:
 
 Creating one is refused and says why, in the caller's spelling:
 `POST /acceptance/agents` and `POST /api/principals` answer
-`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/orgs`
+`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/admin/orgs`
 `400 {"error": "invalid login: \"settings\" is reserved"}`, and the `/api/v3` agent creates
 `422 {"message": "invalid login: \"pulls\" is reserved"}`. Other invalid names keep the plain
 `invalid name` / `invalid login`.
@@ -194,7 +194,7 @@ moves its end forward, so someone who keeps using githost stays signed in, up to
 in, when they sign in again. Signing out, or ending the account's credentials, ends it at once. A session opened with a token ends with that token. A person sees and unlinks their linked
 sign-ins under **Settings → Sign-in**. The API around them:
 
-- `GET /api/instance` (also `GET /api/signin`; no credential) → `{"name", "join":
+- `GET /api/instance` (no credential) → `{"name", "join":
   "open"|"domains"|"invite", "providers": [{"id", "name"}], "claim": bool, "plans", "version"}`: what the
   instance calls itself, who may join (never the domain list), the enabled providers, whether the
   first-admin claim is still open, and its plans as the public front page shows them: `null` unless

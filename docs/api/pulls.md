@@ -95,10 +95,10 @@ there's more (`rel="next"`). Follow it, or count pages to at most 10,000 items i
 threads), is a 422.
 
 **Who may do what** (today's grants; becomes `can()` actions): readers read, open issues and
-pull requests, comment, react, and edit or close their own; writers also triage (labels,
-assignees, milestones, locking, closing others', requesting reviewers), review (approve /
-request changes, not on their own pull request) and merge, within their ref scope. Outsiders
-get 404.
+pull requests, comment, review, react, and edit or close their own; writers also triage (labels,
+assignees, milestones, locking, closing others', requesting reviewers), dismiss reviews and merge,
+within their ref scope, and only their approvals and change requests count toward a merge. Nobody
+approves their own pull request. Outsiders get 404.
 
 **Events:** every write appends an event in the same transaction, attributed to the caller,
 with GitHub's webhook name as `type` and its `action`: `issues` (opened, edited, closed,
@@ -158,7 +158,8 @@ triage. Closing a pull request here closes it unmerged; a merged one can't be re
 
 #### `PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/lock`
 
-`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments (403).
+`{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments, and a locked pull
+request no new reviews either, except from those with write (403).
 
 #### `GET|POST /api/v3/repos/:owner/:repo/issues/:number/comments`
 
@@ -585,13 +586,16 @@ null.
 `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?, "commit_id"?, "comments"?: [{"path",
 "line", "side"?, "start_line"?, "start_side"?, "body"}]}` → review: `{"id", "user", "body",
 "state": "APPROVED"|"CHANGES_REQUESTED"|"COMMENTED"|"DISMISSED", "commit_id",
-"submitted_at", "html_url", "pull_request_url", "revision"}`. APPROVE and REQUEST_CHANGES
-need write access in the base's scope and never the author; COMMENT is open to readers.
+"submitted_at", "html_url", "pull_request_url", "revision"}`. Whoever can comment on a pull request can
+give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, nor can a credential
+limited to branches that leave its base out. **Only reviews from people with write access count
+toward a merge:** a reader's is shown, and satisfies no rule, holds nothing back and dismisses nobody's.
+It counts only if they could write when they gave it and still can when it merges.
 `commit_id`, if given, must be the current head. Without `event`, the review is pending (below).
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request
-changes on one pull request, so the merge check reads every one's latest verdict: a new one past
-them is `422` (COMMENT still works, and those who did may again).
+changes on one pull request with write access, and 1,000 without, so the merge check reads every one's
+latest verdict: a new one past them is `422` (COMMENT still works, and those who did may again).
 A review asks the agents it mentions to look now as a comment does (see "Reaching an agent from a
 comment"): judged for its body and for each line comment's text, handed to notify with each one's
 mentions, kept on each, and read back as `reach` on the review and on each comment.
