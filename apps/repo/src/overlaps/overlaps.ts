@@ -1,4 +1,4 @@
-// The overlaps aspect's types (MECHANISMS.md §5, "Overlaps, redesigned"): which open branches change
+// The overlaps aspect's types (docs/contributing/pull-requests.md, "Overlaps"): which open branches change
 // the same paths, each measured against its own base, read by an `overlaps` check run on each pull
 // request. One row per open branch; nothing per path. Principals are account ids; the fronts name them.
 import type * as Repo from "../repo/repo.ts";

@@ -69,13 +69,9 @@ function hookProblem(h: unknown): string | null {
     RESERVED.has(h.name)
   )
     return `a hook's name is 1 to ${NAME_CHARS} characters, and not githost or register.ts`;
-  // None since the rename (migration 0004), which stored the old ones as `push`.
-  if (h.event === "pushed")
-    return `${h.name}: a hook that refuses pushes is now on("pre-receive", …), and one that reacts to them is on("push", …)`;
   if (!isHookEvent(h.event))
     return `${h.name}: githost has no such event for a hook`;
-  // Absent from one registered before issues could be reacted to.
-  if (h.from !== undefined && h.from !== null && h.from !== "anyone")
+  if (h.from !== null && h.from !== "anyone")
     return `${h.name}: from is "anyone" or left out`;
   if (h.start !== undefined) {
     if (h.event === "pre-receive")
@@ -100,12 +96,9 @@ function hookProblem(h: unknown): string | null {
     globs(h.ref, REF_GLOB_CHARS, `${h.name}: ref`) ??
     globs(h.paths, 1024, `${h.name}: paths`);
   if (r !== null) return r;
-  // Absent from a leaf deployed before push hooks could hear other work: false.
-  if (h.work !== undefined && typeof h.work !== "boolean")
-    return `${h.name}: work is true or false`;
   if (h.work === true && h.event !== "push")
     return `${h.name}: only a push hook hears the other work on its paths (work: true)`;
-  for (const k of ["content", "partial", "catches"] as const)
+  for (const k of ["content", "partial", "work", "catches"] as const)
     if (typeof h[k] !== "boolean") return `${h.name}: ${k} is true or false`;
   return null;
 }
@@ -143,9 +136,9 @@ export function checkRegistered(got: unknown):
       paths: x.paths === null ? null : [...x.paths],
       content: x.content,
       partial: x.partial,
-      work: x.work === true,
+      work: x.work,
       catches: x.catches,
-      from: x.from === "anyone" ? "anyone" : null,
+      from: x.from,
       ...(x.start === undefined ? {} : { start: startCopy(x.start) }),
       ...(x.schedule === undefined
         ? {}

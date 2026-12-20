@@ -2732,8 +2732,7 @@ jobs:
       await api("POST", "/api/v3/user/statuses", {
         auth: `Bearer ${agent.token}`,
         body: {
-          text: "Indexing the notes.",
-          issue: `${repo.full_name}#${String(made.number)}`,
+          text: `Indexing the notes for ${repo.full_name}#${String(made.number)}.`,
         },
       });
       const on = await b.get(page);
@@ -8209,12 +8208,7 @@ jobs:
       expect(agv.length === 0, agv.join("\n    "));
       const pull = `/acceptance/stand/pull/${pr.number}`;
       const open = await b.get(pull);
-      // The pull request's page has no separate part for what its author assumed.
-      expect(
-        open.status === 200 &&
-          !/\bis\s+assuming\b|class="assumed/.test(open.html),
-        `the pull request, with nothing labeled as assumed: ${open.status}`,
-      );
+      expect(open.status === 200, `the pull request: ${open.status}`);
       const pv = await audit(pull, open.html);
       expect(pv.length === 0, pv.join("\n    "));
       for (const p of [pull]) {
@@ -8264,8 +8258,8 @@ jobs:
       );
       const merged = await b.get(pull);
       expect(
-        merged.status === 200 && !/\bwas\s+assuming\b/.test(merged.html),
-        "once merged, nothing says what guide was assuming",
+        merged.status === 200,
+        `the pull request, once merged: ${merged.status}`,
       );
     },
   );
@@ -11277,9 +11271,22 @@ jobs:
           auth: `Bearer ${agent.token}`,
           body: {
             text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
-            issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
+      // One the second closes, saying how.
+      const lamp = await api<{ number: number }>("POST", `${A}/issues`, {
+        ...ada$,
+        body: { title: "The lamp goes out" },
+      });
+      const asSecond = { auth: `Bearer ${second.token}` };
+      await api("POST", `${A}/issues/${String(lamp.number)}/comments`, {
+        ...asSecond,
+        body: { body: "It stays lit **all night** now." },
+      });
+      await api("PATCH", `${A}/issues/${String(lamp.number)}`, {
+        ...asSecond,
+        body: { state: "closed" },
+      });
       const page = `${R}/agents`;
       const member = await b.get(page);
       expect(member.status === 200, `member: ${member.status}`);
@@ -11292,6 +11299,11 @@ jobs:
         member.html.includes("Done today") &&
           member.html.includes("Keep watch"),
         "what an agent got merged isn't on it",
+      );
+      expect(
+        member.html.includes("The lamp goes out") &&
+          member.html.includes("It stays lit all night now."),
+        "what an agent closed isn't on it in its own words",
       );
       const stranger = await browser().get(page);
       expect(stranger.status === 200, `stranger: ${stranger.status}`);
@@ -11354,8 +11366,7 @@ jobs:
           {
             auth: `Bearer ${first.token}`,
             body: {
-              text: `Counting the lamps in ${name}.`,
-              issue: `${kept.full_name}#${String(inIt.number)}`,
+              text: `Counting the lamps in ${name}, for ${kept.full_name}#${String(inIt.number)}.`,
             },
           },
         );

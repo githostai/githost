@@ -2551,6 +2551,20 @@ describe("setting a budget to a number", () => {
   const titles = async (id: number): Promise<unknown[]> =>
     (await deliveries(id)).map((d) => field(d, "subject", "title"));
 
+  /** The agent's compact state, as a session's move would leave it. */
+  const standsAs = (
+    { sql }: Account.Context,
+    compact: Session.Compact,
+  ): void => {
+    SessionSql.ensureState(sql, ACCOUNTS.agent);
+    SessionSql.writeState(sql, ACCOUNTS.agent, {
+      compact,
+      stopped: null,
+      heldAt: null,
+      listed: false,
+    });
+  };
+
   it("tells it of a raise it didn't run out for: its plugin may have stopped it on its own count", async () => {
     await world();
     await funded(5e6);
@@ -2558,7 +2572,7 @@ describe("setting a budget to a number", () => {
     // Asleep with $0.10 left: a raise isn't worth waking it for (sh-sysdog's ld-kill2 spent $0.29
     // reading one). It reads its budget when it next wakes.
     await inAgent(ACCOUNTS.agent, (context) => {
-      SessionSql.writeCompact(context.sql, ACCOUNTS.agent, {
+      standsAs(context, {
         state: "asleep",
         since: 1,
         session: "s1",
@@ -2572,7 +2586,7 @@ describe("setting a budget to a number", () => {
     // Running with $0.10 left: githost hasn't counted it spent, but its plugin may have stopped it on
     // its own count, with its use not yet reported, and only this tells it to go on.
     await inAgent(ACCOUNTS.agent, (context) => {
-      SessionSql.writeCompact(context.sql, ACCOUNTS.agent, {
+      standsAs(context, {
         state: "running",
         since: 2,
         session: "s1",
@@ -2614,7 +2628,7 @@ describe("setting a budget to a number", () => {
     await spendMicros(ACCOUNTS.agent, 1e6);
     await inAgent(ACCOUNTS.agent, (context) => {
       // Its session is up: a raise or a lowering is news to it.
-      SessionSql.writeCompact(context.sql, ACCOUNTS.agent, {
+      standsAs(context, {
         state: "running",
         since: 1,
         session: "s1",
