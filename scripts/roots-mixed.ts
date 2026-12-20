@@ -57,6 +57,10 @@ try {
   }
   run(ROOT, "git", ["worktree", "add", "--detach", live, LIVE]);
   run(live, "pnpm", ["install", "--frozen-lockfile"]);
+  // Its wasm modules, which its Repo's tests load. An install builds none, and the build runs cargo
+  // offline, so what its lockfile names is fetched first.
+  run(live, "cargo", ["fetch", "--locked"]);
+  run(live, "pnpm", ["build"]);
 
   // 1. The live Repo.
   copyFileSync(

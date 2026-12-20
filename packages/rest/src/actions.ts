@@ -28,6 +28,7 @@ import {
   rerun as repoRerun,
 } from "@githost/repo/ci-client";
 import type * as Ci from "@githost/repo/ci";
+import { HttpError } from "@githost/lib/http-error";
 import { invalid } from "./body.ts";
 import type { Deps } from "./deps.ts";
 import { namesOf, notFound } from "./names.ts";
@@ -46,9 +47,6 @@ export const BOUNDS = {
   deleteRun: 2,
   approveRun: 2,
 } as const;
-
-/** The most workflows a repository's list answers: one page of the Repo's, as GitHub's most. */
-const WORKFLOWS_MAX = 100;
 
 /** The run statuses and conclusions GitHub's `status` filter takes. */
 const RUN_STATUSES: readonly NonNullable<Ci.RunQuery["status"]>[] = [
@@ -111,27 +109,26 @@ async function runShaping(
 
 /**
  * The workflow `ref` names: its id, or its file's name (`ci.yml`), as GitHub's `workflow_id` takes
- * either. A file name is found among the repository's workflows (one Repo call). 404 for none.
+ * either (one Repo call). 404 "Not Found", as GitHub's, for none.
  */
 async function workflowOf(
   deps: Deps,
   repoId: number,
   ref: string,
 ): Promise<Ci.WorkflowVal> {
-  if (/^[1-9]\d{0,15}$/.test(ref))
-    return repoWorkflow(deps.collab, repoId, Number(ref));
-  if (ref === "" || ref.includes("/")) throw notFound();
-  const page = await repoWorkflows(deps.collab, repoId, {
-    limit: WORKFLOWS_MAX,
-  });
-  const found = page.items.find((w) => w.path.split("/").pop() === ref);
-  if (found === undefined) throw notFound();
-  return found;
+  const byId = /^[1-9]\d{0,15}$/.test(ref);
+  if (!byId && !/^[^/]+\.ya?ml$/.test(ref)) throw notFound();
+  try {
+    return await repoWorkflow(deps.collab, repoId, byId ? Number(ref) : ref);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) throw notFound();
+    throw e;
+  }
 }
 
 /**
  * `GET /repos/:owner/:repo/actions/workflows`: the repository's workflows, `{total_count,
- * workflows}`, at most WORKFLOWS_MAX (GitHub's largest page). Calls: the repository (1), the Repo's
+ * workflows}`, at most 100 a page (GitHub's largest). Calls: the repository (1), the Repo's
  * (1; actions:read).
  */
 export async function listWorkflows(

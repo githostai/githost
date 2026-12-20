@@ -183,6 +183,7 @@ const PROJECT_PREFIX = {
   ProjectV2IterationField: "PVTIF",
   ProjectV2View: "PVTV",
   ProjectV2Workflow: "PWF",
+  ProjectV2StatusUpdate: "PVTSU",
   DraftIssue: "DI",
 } as const;
 
