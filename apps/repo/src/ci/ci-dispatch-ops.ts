@@ -535,10 +535,10 @@ function armDispatch(sql: Repo.Context["sql"], due: number): void {
  * One ci/dispatch step: plan what's due, at most DISPATCH_BATCH, and arm the next. Subrequests: one
  * directory read for the logins, then each dispatch's own (planOne).
  *
- * A dispatch with more than STEP_JOBS jobs takes several steps, and the ones after it wait: a newer
- * push's run registered before an older one's would be taken for the older in their concurrency group,
- * and cancelled. That order isn't a promise: a dispatch that couldn't be planned is tried again later,
- * and newer ones go ahead of it meanwhile, so that one that keeps failing holds up no other.
+ * A dispatch with more than STEP_JOBS jobs takes several steps, and the ones after it wait. That order
+ * isn't a promise: a dispatch that couldn't be planned is tried again later, and newer ones go ahead of
+ * it meanwhile, so that one that keeps failing holds up no other. Its run gives way to a newer one's in
+ * their concurrency group then (CiConcurrencyOps.acquireRun).
  */
 async function sendDue(context: Repo.Context, now: number): Promise<void> {
   const { sql, ports, storage } = context;
@@ -1036,13 +1036,7 @@ function registerRun(
   const place =
     group === undefined || group.group.trim() === ""
       ? "running"
-      : CiConcurrencyOps.acquire(
-          access,
-          { kind: "run", id: runId },
-          runId,
-          group,
-          now,
-        );
+      : CiConcurrencyOps.acquireRun(access, d, runId, group, now);
   CiPlansSql.putRun(sql, {
     runId,
     attempt,
@@ -1089,7 +1083,9 @@ function registerRun(
       now,
     );
   }
-  CiPlansSql.armStep(sql, runId, now);
+  if (typeof place === "object" && group !== undefined) {
+    CiConcurrencyOps.giveWay(access, runId, group, place, now);
+  } else CiPlansSql.armStep(sql, runId, now);
   return true;
 }
 

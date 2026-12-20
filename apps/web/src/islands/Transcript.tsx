@@ -107,7 +107,7 @@ const STATE_WORDS: Record<string, string> = {
   unheard: "Live, but unreachable: nothing has taken its messages lately.",
   // Out of budget: said once, in the page's pill, with Fund beside it; nothing here.
   exhausted: "",
-  asleep: "Asleep: the conversation goes on when it wakes.",
+  asleep: "Done for now: it goes on when something reaches it.",
   stopping: "Stopping: its last words arrive as its computer ends it.",
 };
 
@@ -953,7 +953,7 @@ export default function Transcript(p: Props) {
           {status}
         </span>
       </p>
-      {hydrated && away && (
+      {hydrated && away && rows.length > 0 && (
         <div className="jump-latest">
           <button type="button" className="btn btn-sm" onClick={jump}>
             {live ? "Jump to latest" : "Jump to the end"}
