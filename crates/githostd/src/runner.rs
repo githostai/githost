@@ -1435,9 +1435,21 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
      already pushed or posted did happen. Check where things stand before you repeat anything, then \
      carry on. If you had finished, end your turn.";
 
-/// What a woken session is told when its last container ended under it, and how, when githost said.
-/// Resumed without a word, Claude Code waits: nothing tells it that its turn was cut off.
-fn cut_off(how: Option<&str>) -> String {
+/// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
+/// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
+/// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
+/// as they were; in a container, its home folder is as last saved.
+fn cut_off(how: Option<&str>, in_container: bool) -> String {
+    if !in_container {
+        return format!(
+            "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
+             computer, with your files as they were when it stopped. Commands that were running are \
+             gone, and so is anything you'd started in the background. What you had already pushed or \
+             posted did happen. Check where things stand before you repeat anything, then carry on. If \
+             you had finished, end your turn.",
+            how.map(|h| format!(" ({h})")).unwrap_or_default()
+        );
+    }
     format!(
         "{CUT_OFF} while this session was running{}. You're on a new \
          one, in the same conversation. Your home folder is as it was last saved, which may be a \
@@ -3603,6 +3615,77 @@ impl Runner {
         *s = Some(self.exe.clone());
     }
 
+    /// A running session whose process is gone, put to sleep or dead: what's left of it swept, what
+    /// its plugin couldn't report settled, its transcript uploaded, and githost told it's asleep.
+    /// Called with the agent's lock held.
+    fn fell_asleep(&self, s: &Session, crashed: bool) {
+        let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
+        if let Ok(t) = self.token_for(&s.session) {
+            self.settle_uncounted(s, &t.token);
+        }
+        self.upload_transcript(s, false);
+        self.note_ran(s);
+        // Before its state changes: the container ends when nothing runs and githost has been told so.
+        self.untold.lock().unwrap().insert(s.session.clone());
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.state = "asleep".into();
+                x.crashed |= crashed;
+            }
+        });
+        self.tell_asleep(&s.session);
+        record(
+            &self.home,
+            json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept }),
+        );
+    }
+
+    /// Its person stopped githost-runner (Ctrl-C, a SIGTERM, or the terminal closing), so its agents
+    /// stop with it, as `claude rc`'s session ends with its terminal: nothing of githost's goes on
+    /// running here that its person can't see. Each running session is stopped, keeping its
+    /// conversation, and is asleep as an idle one is. One in the middle of its turn is marked cut, so
+    /// githost wakes it when githost-runner runs again and it's told to check where things stand.
+    /// Not when going on as a newer version, which adopts them running (`switch_to`), and not in a
+    /// container, whose stop githost hears from outside it. How many were put to sleep.
+    pub fn put_to_sleep(&self) -> usize {
+        let env = self.base_env();
+        let mut slept = 0;
+        for s in self.sessions() {
+            let lock = self.agent_lock(&s.agent.login);
+            let _g = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(s) = self.session(&s.session).filter(|s| s.state == "running") else {
+                continue;
+            };
+            let mid_turn = self
+                .transcript_path(&s)
+                .is_some_and(|p| crate::harness::mid_turn(&p));
+            if let Err(e) = self.stop_and_wait(&s, &env) {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("putting session {} to sleep: {e}", s.session) }),
+                );
+                continue;
+            }
+            if mid_turn {
+                record(
+                    &self.home,
+                    json!({ "session": s.session, "agent": s.agent.login, "cut": Cause::MachineStopped.name() }),
+                );
+                self.with_state(|st| {
+                    if let Some(x) = st.sessions.get_mut(&s.session) {
+                        x.cut = true;
+                    }
+                });
+            }
+            let Some(s) = self.session(&s.session) else {
+                continue;
+            };
+            self.fell_asleep(&s, false);
+            slept += 1;
+        }
+        slept
+    }
+
     /// The program to run in this one's place, when another version is installed (`read_versions`).
     pub fn switch_to(&self) -> Option<PathBuf> {
         self.switching.lock().unwrap().clone()
@@ -4847,7 +4930,7 @@ impl Runner {
         if s.crashed && !s.cut {
             told = CRASHED.to_string();
         } else if s.cut || job.cut.is_some() {
-            told = cut_off(job.cut.as_deref());
+            told = cut_off(job.cut.as_deref(), self.cfg.container.is_some());
         }
         match self
             .unheard(&s)
@@ -5556,27 +5639,7 @@ impl Runner {
                             json!({ "session": s.session, "agent": s.agent.login, "crashed": Cause::HarnessFailed.name() }),
                         );
                     }
-                    let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
-                    // Put to sleep, or died: what its plugin couldn't report goes now.
-                    if let Ok(t) = self.token_for(&s.session) {
-                        self.settle_uncounted(&s, &t.token);
-                    }
-                    self.upload_transcript(&s, false);
-                    self.note_ran(&s);
-                    // Before its state changes: the container ends when nothing runs and githost
-                    // has been told so.
-                    self.untold.lock().unwrap().insert(s.session.clone());
-                    self.with_state(|st| {
-                        if let Some(x) = st.sessions.get_mut(&s.session) {
-                            x.state = "asleep".into();
-                            x.crashed |= crashed;
-                        }
-                    });
-                    self.tell_asleep(&s.session);
-                    record(
-                        &self.home,
-                        json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept }),
-                    );
+                    self.fell_asleep(&s, crashed);
                     continue;
                 }
                 if s.state == "asleep" && !alive {
@@ -6792,6 +6855,8 @@ impl Runner {
         let removed = self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none();
         if removed {
             self.stop_removed();
+        } else if !idle && self.cfg.container.is_none() && self.switch_to().is_none() {
+            self.put_to_sleep();
         }
         let _ = ticker.join();
         if let Some(saver) = saver {

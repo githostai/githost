@@ -27,8 +27,6 @@ pub enum Asked {
         trust: bool,
     },
     Run,
-    Start,
-    Stop,
     Status,
     Leave {
         saving: bool,
@@ -72,29 +70,12 @@ const COMMANDS: &[Command] = &[
         words: 1,
     },
     Command {
-        name: "start",
-        takes: "",
-        says: "run in the background, now and whenever you sign in",
-        more: "Run it again after an update, to change to the new version.",
-        values: &[],
-        flags: &[],
-        words: 0,
-    },
-    Command {
-        name: "stop",
-        takes: "",
-        says: "stop that, and no longer start when you sign in",
-        more: "This computer stays on githost, but no agent can be started, woken or stopped here until \
-               githost-runner runs again. Agents already at work keep going, and soon can't reach githost.",
-        values: &[],
-        flags: &[],
-        words: 0,
-    },
-    Command {
         name: "run",
         takes: "",
-        says: "run in this terminal, until Ctrl-C",
-        more: "",
+        says: "take agents here while it runs in this terminal",
+        more: "Agents started from githost work on this computer while githost-runner runs. Ctrl-C, or \
+               closing the terminal, stops it, and the agents at work here stop with it, each keeping its \
+               conversation and its folder. Run it again to carry on.",
         values: &[],
         flags: &[],
         words: 0,
@@ -262,8 +243,6 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
             trust: !has("--no-trust"),
         },
         "run" => Asked::Run,
-        "start" => Asked::Start,
-        "stop" => Asked::Stop,
         "status" => Asked::Status,
         "leave" => Asked::Leave {
             saving: !has("--without-saving"),
@@ -339,8 +318,9 @@ mod tests {
             "leave --home --without-saving",
             "leave --home=",
             "leave --home /a --home /b",
-            "stop --host https://x",
-            "start -f",
+            "run --host https://x",
+            "start",
+            "stop",
             "trust --yes",
             "join 7QK2-M4XD-9TWH --yes",
             "join 7QK2 M4XD",
@@ -371,8 +351,6 @@ mod tests {
             ),
             ("--home /h status", Asked::Status, Some("/h")),
             ("run --home=/h", Asked::Run, Some("/h")),
-            ("start", Asked::Start, None),
-            ("stop", Asked::Stop, None),
             ("trust", Asked::Trust, None),
             ("leave", Asked::Leave { saving: true }, None),
             (
