@@ -58,7 +58,7 @@ export { JobDomain } from "./job-domain.ts";
 export { BackupDomain } from "./backup-domain.ts";
 export { RestoreDomain } from "./restore-domain.ts";
 
-/** The Container's egress (egress.ts): one R2 call per request, under the call's egress token. */
+/** The Container's egress (egress.ts): at most three calls per request, under the call's egress token. */
 export class EngineEgress extends WorkerEntrypoint<EngineEnv, EgressProps> {
   override fetch(req: Request): Promise<Response> {
     return egress(req, {

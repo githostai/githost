@@ -682,6 +682,9 @@ pub(crate) fn store_index(cfg: &Cfg, key: &str, idx: &Path) -> Res<()> {
         if let Some(ureq::Error::StatusCode(400..=499)) = e.downcast_ref::<ureq::Error>() {
             return Err(e);
         }
+        if crate::checked::given_up(&*e) {
+            return Err(e);
+        }
         eprintln!("index of {key}: not stored ({e}); once more");
         // A moment first, so one passing R2 failure doesn't fail the push.
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -1005,13 +1008,18 @@ mod tests {
     /// The gateway's pack routes over `stored`, recording each request as "METHOD key range".
     #[allow(clippy::type_complexity)]
     fn gateway(stored: HashMap<String, Vec<u8>>) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<HashMap<String, Vec<u8>>>>) {
-        gateway_refusing(stored, |_| false)
+        gateway_refusing(stored, |_| None)
     }
 
-    /// `gateway`, answering 500 to a put of a key `refused` names. A delete of a pack takes its
+    /// The egress's answer to a body that arrived changed (checked.rs).
+    fn changed() -> tiny_http::Response<std::io::Empty> {
+        tiny_http::Response::empty(502).with_header(tiny_http::Header::from_bytes("x-githost-changed", "sha256 00").unwrap())
+    }
+
+    /// `gateway`, giving a body stored at a key `refused` answers for that answer, and not keeping it. A delete of a pack takes its
     /// index too, as the egress's does.
     #[allow(clippy::type_complexity)]
-    fn gateway_refusing(stored: HashMap<String, Vec<u8>>, refused: fn(&str) -> bool) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<HashMap<String, Vec<u8>>>>) {
+    fn gateway_refusing(stored: HashMap<String, Vec<u8>>, refused: impl Fn(&str) -> Option<tiny_http::Response<std::io::Empty>> + Send + 'static) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<HashMap<String, Vec<u8>>>>) {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr().to_ip().unwrap());
         let (log, stored) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(stored)));
@@ -1023,8 +1031,9 @@ mod tests {
                 lock(&l).push(format!("{} {key} {}", req.method(), range.as_deref().unwrap_or("whole")));
                 let mut body = Vec::new();
                 req.as_reader().read_to_end(&mut body).unwrap();
-                if req.method() == &tiny_http::Method::Put && refused(&key) {
-                    req.respond(tiny_http::Response::empty(500)).ok();
+                let stores = crate::upload_tests::stores(&req.method().to_string(), &key);
+                if stores && let Some(no) = refused(&key) {
+                    req.respond(no).ok();
                     continue;
                 }
                 if req.method() == &tiny_http::Method::Delete {
@@ -1036,8 +1045,8 @@ mod tests {
                     req.respond(tiny_http::Response::empty(204)).ok();
                     continue;
                 }
-                if req.method() == &tiny_http::Method::Put {
-                    lock(&st).insert(key, body);
+                if stores {
+                    lock(&st).insert(key, crate::checked::tests::whole(body));
                     req.respond(tiny_http::Response::empty(201)).ok();
                     continue;
                 }
@@ -1105,6 +1114,43 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A push whose pack arrives in storage changed is sent again from the engine's own copy; one that
+    /// keeps arriving changed isn't accepted, says why, and leaves neither the pack nor its index.
+    #[test]
+    fn a_push_is_accepted_only_once_its_pack_is_stored_as_it_was_sent() {
+        let root = scratch("changed");
+        let (src, pack, tip) = repository(&root, 3, &[]);
+        let old = HashMap::from([("r/old.pack".to_owned(), std::fs::read(&pack).unwrap()), ("r/old.idx".to_owned(), std::fs::read(pack.with_extension("idx")).unwrap())]);
+        for (times, accepted) in [(1, true), (2, true), (usize::MAX, false)] {
+            let left = AtomicUsize::new(times);
+            let (url, log, stored) = gateway_refusing(old.clone(), move |k| {
+                let again = k == "r/new.pack" && left.load(Ordering::Relaxed) > 0;
+                again.then(|| {
+                    left.fetch_sub(1, Ordering::Relaxed);
+                    changed()
+                })
+            });
+            let cfg = Cfg { data: root.join(format!("data-{times}")), ..crate::upload_tests::cfg(&url) };
+            let res = try_push(&cfg, &src, &tip, "r/new.pack");
+            let sent = lock(&log).iter().filter(|l| l.starts_with("POST r/new.pack")).count();
+            if accepted {
+                assert!(res.unwrap().stored);
+                assert_eq!(sent, times + 1);
+                let got = lock(&stored).get("r/new.pack").cloned().expect("stored");
+                let (body, trailer) = got.split_at(got.len() - 20);
+                let mut h = gix::hash::hasher(gix::hash::Kind::Sha1);
+                h.update(body);
+                assert_eq!(h.try_finalize().unwrap().as_slice(), trailer, "a whole pack");
+            } else {
+                let said = res.err().expect("not accepted").to_string();
+                assert!(said.contains("arrived in storage changed, so it wasn't stored"), "{said}");
+                assert!(sent > 1);
+                assert!(!lock(&stored).keys().any(|k| k.starts_with("r/new")), "nothing left");
+            }
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A pack already in R2: read from there, only its index written, nothing
     /// deleted, and asked again (a retry after a cut) the same answer, with one index.
     #[test]
@@ -1143,7 +1189,7 @@ mod tests {
         assert_eq!(lock(&stored).get("r/new.idx"), Some(&idx));
         assert_eq!(lock(&stored).get("r/new.pack"), Some(&pushed), "the pack as git sent it");
         let log = lock(&log).clone();
-        assert!(!log.iter().any(|l| l.starts_with("PUT r/new.pack") || l.starts_with("DELETE") || l.contains("uploads")), "{log:?}");
+        assert!(!log.iter().any(|l| l.starts_with("POST r/new.pack") || l.starts_with("DELETE") || l.contains("uploads")), "{log:?}");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -1364,11 +1410,11 @@ mod tests {
         let (src, pack, tip) = repository(&root, 5, &[]);
         let file = |p: &Path| std::fs::read(p).unwrap();
         let stored = HashMap::from([("r/old.pack".to_owned(), file(&pack)), ("r/old.idx".to_owned(), file(&pack.with_extension("idx")))]);
-        let (url, log, stored) = gateway_refusing(stored, |k| k == "r/new.idx");
+        let (url, log, stored) = gateway_refusing(stored, |k| (k == "r/new.idx").then(|| tiny_http::Response::empty(500)));
         let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         assert!(try_push(&cfg, &src, &tip, "r/new.pack").is_err());
         let log = lock(&log).clone();
-        assert_eq!(log.iter().filter(|l| l.starts_with("PUT r/new.idx")).count(), 2, "tried twice: {log:?}");
+        assert_eq!(log.iter().filter(|l| l.starts_with("POST r/new.idx")).count(), 2, "tried twice: {log:?}");
         assert!(log.iter().any(|l| l.starts_with("DELETE r/new.pack")), "{log:?}");
         let mut left: Vec<String> = lock(&stored).keys().cloned().collect();
         left.sort();
@@ -1389,7 +1435,7 @@ mod tests {
             stored.insert(format!("r/{n}.pack"), git(&src, &["pack-objects", "-q", "--stdout"], format!("{c}\n{tree}\n").as_bytes()));
         }
         let before: Vec<String> = stored.keys().cloned().collect();
-        let (url, log, stored) = gateway_refusing(stored, |k| k == "r/m.idx");
+        let (url, log, stored) = gateway_refusing(stored, |k| (k == "r/m.idx").then(|| tiny_http::Response::empty(500)));
         let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let body = br#"{"packs": ["r/old.pack", "r/a.pack", "r/b.pack"], "merge": ["r/a.pack", "r/b.pack"], "key": "r/m.pack"}"#;
         assert!(crate::repack(&cfg, "r", body).is_err());

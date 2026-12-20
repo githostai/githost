@@ -4,8 +4,8 @@
 //! **The gate.** Building a pack, filling the cache, a cover, a repack and indexing a push each hold
 //! memory that grows with the repository: the objects they count or index. Unbounded, forty of them
 //! at once OOM-killed the container (exit 137) and every pack in flight died with it (githost.ai
-//! 2026-12-16, about thirty clones of one repository after a deploy; the wiki's "How git holds up
-//! under many agents"). So each takes a permit from a [`Gate`], weighted by what it is
+//! 2026-12-16, about thirty clones of one repository after a deploy; docs/contributing/git.md,
+//! Serving a clone). So each takes a permit from a [`Gate`], weighted by what it is
 //! estimated to hold, before its work begins. The gate admits in arrival order: the first waiter
 //! goes once its weight fits in the budget beside what is held, or at once when nothing is held
 //! (so one task larger than the budget still runs, alone). Strict order means a large build is
