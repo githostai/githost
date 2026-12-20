@@ -307,8 +307,6 @@ const filling = totals?.stops.filling ?? [];
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
-  /* A line of facts (meta-line.css) whose long names break rather than overflow on a phone. */
-  .facts-line > * { overflow-wrap: anywhere; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hm-card.item-row { grid-template-columns: 1.25rem minmax(0, 1fr); }
