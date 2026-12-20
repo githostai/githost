@@ -827,6 +827,7 @@ const FEW = 1000;
  */
 function namedBy(
   q: ReviewFilters,
+  people: boolean,
 ):
   | { readonly select: string; readonly args: readonly (number | string)[] }
   | undefined {
@@ -862,10 +863,19 @@ function namedBy(
   const inRepo = (column: string): string =>
     q.repoId === null ? "" : ` AND ${column} = ?`;
   const repo = q.repoId === null ? [] : [q.repoId];
+  if (q.repoId === null && n.type !== undefined)
+    return {
+      select:
+        "SELECT rowid AS id FROM reviews WHERE type_id IN (SELECT type_id FROM issue_types WHERE name = ? COLLATE NOCASE)",
+      args: [n.type],
+    };
+  // Only once the order's walk has come back short: a person's entries are often many, and the walk
+  // finds them sooner than the index could say so.
+  if (!people) return undefined;
   if (n.involvesId !== undefined)
     return {
       select:
-        "SELECT rowid AS id FROM reviews WHERE author_id = ?" +
+        "SELECT rowid AS id FROM reviews INDEXED BY reviews_author WHERE author_id = ?" +
         inRepo("repo_id") +
         " UNION SELECT v.rowid AS id FROM review_people AS p CROSS JOIN reviews AS v " +
         "ON v.repo_id = p.repo_id AND v.number = p.number WHERE p.account_id = ?" +
@@ -882,15 +892,9 @@ function namedBy(
   if (author !== undefined)
     return {
       select:
-        "SELECT rowid AS id FROM reviews WHERE author_id = ?" +
+        "SELECT rowid AS id FROM reviews INDEXED BY reviews_author WHERE author_id = ?" +
         inRepo("repo_id"),
       args: [author, ...repo],
-    };
-  if (q.repoId === null && n.type !== undefined)
-    return {
-      select:
-        "SELECT rowid AS id FROM reviews WHERE type_id IN (SELECT type_id FROM issue_types WHERE name = ? COLLATE NOCASE)",
-      args: [n.type],
     };
   return undefined;
 }
@@ -921,11 +925,13 @@ function namedKeys(
     readonly after: ReviewKeyset | null;
     readonly rank: ReachSql.RankSql;
     readonly granted: readonly number[] | null;
+    /** A person's own entries for author: or involves:, read after a walk came back short. */
+    readonly people: boolean;
   },
 ): ReviewUpdated[] | undefined {
   const { order } = q;
   if (order === "waiting") return undefined;
-  const named = namedBy(q);
+  const named = namedBy(q, q.people);
   if (named === undefined) return undefined;
   // Too many, learned from the index alone: its first FEW + 1 entries, none joined to its row.
   const [counted] = sql

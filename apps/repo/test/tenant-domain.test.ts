@@ -13406,7 +13406,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
   });
 
-  it("reads a person's own entries for author: and involves: when they're few, however large the repository (#580)", async () => {
+  it("finds a person's few entries for author: and involves: on the first page, however large the repository (#580)", async () => {
     const out = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
@@ -13487,7 +13487,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     for (const size of [1500, 6000])
       for (const where of ["one", "across"]) {
-        // Found whole on the first page, and counted exactly, from a few rows at either size.
+        // Found whole on the first page, and counted exactly.
         expect(out[`${String(size)} ${where} author`]).toMatchObject({
           found: 5,
           total: { count: 5, capped: false },
@@ -13496,11 +13496,18 @@ describe("the feed and reviews, as a reader sees them", () => {
           found: 8,
           total: { count: 8, capped: false },
         });
-        expect(out[`${String(size)} ${where} author`]?.most).toBeLessThan(100);
-        expect(out[`${String(size)} ${where} involves`]?.most).toBeLessThan(
-          100,
-        );
       }
+    // The walk comes back short, and the person's own entries say the rest: within GET /reviews' ceiling,
+    // and the same in a repository four times the size.
+    for (const key of [
+      "one author",
+      "one involves",
+      "across author",
+      "across involves",
+    ]) {
+      expect(out[`1500 ${key}`]?.most).toBeLessThan(6200);
+      expect(out[`6000 ${key}`]?.most).toBe(out[`1500 ${key}`]?.most);
+    }
   });
 
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
