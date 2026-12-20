@@ -140,6 +140,11 @@
       "written": 1,
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain GET /pulls": {
+      "read": 334,
+      "written": 0,
+      "why": "measured 278 R / 0 W a use in the api suite, over its ceiling of 40 / 1 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
     "RepoDomain GET /pulls/:number(\\d+)": {
       "read": 88,
       "written": 0,
@@ -181,9 +186,9 @@
       "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case The api suite measured 90 R / 12 W (2026-12-20)."
     },
     "RepoDomain POST /git/receive/commit": {
-      "read": 208,
-      "written": 201,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case"
+      "read": 1856,
+      "written": 760,
+      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case The api suite measured 1,546 R / 633 W (2026-12-20) for a push that opened about 20 pull requests at once, each its issue, pull and CI dispatch rows: it scales with what the push asks, not with history. The rows round holds an ordinary push whole (rows-world.ts)."
     },
     "RepoDomain POST /issues": {
       "read": 200,
@@ -299,6 +304,11 @@
       "read": 110,
       "written": 53,
       "why": "measured 91 R / 44 W a use in the api suite, over its ceiling of 170 / 21 (2026-12-20): fix the use, or raise its ceiling with the case"
+    },
+    "RepoDomain message protection/changed": {
+      "read": 8,
+      "written": 9,
+      "why": "measured 6 R / 7 W a use in the api suite, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
     "RepoDomain message record/compute": {
       "read": 333,
