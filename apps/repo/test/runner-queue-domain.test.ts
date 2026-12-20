@@ -11,7 +11,11 @@ import { devcontainerStart } from "@githost/lib/devcontainer";
 import * as Inbound from "@githost/lib/inbound";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import type { DurableObjectState } from "@cloudflare/workers-types";
+import type {
+  DurableObjectState,
+  SqlStorage,
+  SqlStorageValue,
+} from "@cloudflare/workers-types";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import * as JobsOps from "../src/runner-queue/jobs/jobs-ops.ts";
@@ -36,6 +40,7 @@ import { expectFixtureAnswer } from "./domain-replay.ts";
 import { ACCOUNTS, type Caller } from "./fixtures/fixture.ts";
 import { RUNNER_QUEUE_FIXTURES } from "./fixtures/runner-queue.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -3151,6 +3156,115 @@ describe("a start no runner takes", () => {
     );
     const view: unknown = await ok(RN1, "GET", "/", runnerSeal);
     expect(Reflect.get(Object(view), "askedAt")).toBeGreaterThanOrEqual(before);
+  });
+
+  it("costs no more than its declared rows, with jobs and sessions past their keeping to prune", async () => {
+    await fresh(RN1);
+    await register(RN1, 1);
+    const stub = env.RunnerQueueDomain.getByName(RN1);
+    const base = start("a-1", 901, "ann");
+    const first = await ok(RN1, "POST", "/jobs", session("session"), base);
+    expect(first).toBeDefined();
+    const taken = await take();
+    if (taken === null) throw new Error("no job");
+    await ok(RN1, "POST", "/jobs/" + taken.id + "/ack", runnerSeal, {
+      ok: true,
+    });
+    /** As many copies of a table's one row as `many`, each changed by `change`. */
+    const copies = (
+      sql: SqlStorage,
+      table: string,
+      many: number,
+      change: (i: number) => Record<string, SqlStorageValue>,
+    ): void => {
+      const row = sql.exec("SELECT * FROM " + table + " LIMIT 1").one();
+      for (let i = 0; i < many; i++) {
+        const copy = { ...row, ...change(i) };
+        const names = Object.keys(copy);
+        sql.exec(
+          `INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+          ...Object.values(copy),
+        );
+      }
+    };
+    await runInDurableObject(
+      stub,
+      (_i: RunnerQueueDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        copies(sql, "jobs", JobsSql.KEEP_DONE + 60, (i) => ({
+          seq: 1000 + i,
+          job_id: "old-" + String(i),
+          session: "old-" + String(i),
+        }));
+        copies(sql, "sessions", 60, (i) => ({
+          session_id: "old-" + String(i),
+          agent_id: 5000 + i,
+          state: "ended",
+          since: 1,
+        }));
+      },
+    );
+    // A renewal, which settles two sessions: the new one ends, and the old one goes back.
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      ...start("a-2", 901, "ann"),
+      spec: { ...base.spec, kind: "fresh", session: "a-2", ends: "a-1" },
+    });
+    // Looked up before the count, which takes every statement in the object.
+    const job = await runInDurableObject(
+      stub,
+      (_i: RunnerQueueDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ id: string }>(
+            "SELECT job_id AS id FROM jobs WHERE session = 'a-2'",
+          )
+          .one().id,
+    );
+    const receive = (): Promise<void> =>
+      runInDurableObject(stub, async (instance: RunnerQueueDomain) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("no queue");
+        await UntakenActor.receive(
+          {
+            context: {
+              ...context,
+              startedAt: context.startedAt - UntakenActor.DEADLINE_MS,
+            },
+          },
+          { type: "jobs/untaken", job },
+        );
+      });
+    const rows = UntakenActor.policies["jobs/untaken"].rows;
+    if (rows === undefined) throw new Error("jobs/untaken declares no rows");
+    const failed = await rowsOf(stub, receive);
+    // What came of it, so the count is of a start that failed and of both prunes.
+    const left = await runInDurableObject(
+      stub,
+      (_i: RunnerQueueDomain, state: DurableObjectState) => ({
+        ...state.storage.sql
+          .exec<{ state: string }>(
+            "SELECT state FROM jobs WHERE session = 'a-2'",
+          )
+          .one(),
+        jobs: state.storage.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM jobs WHERE job_id LIKE 'old-%'",
+          )
+          .one().n,
+        sessions: state.storage.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM sessions WHERE session_id LIKE 'old-%'",
+          )
+          .one().n,
+      }),
+    );
+    console.log("jobs/untaken", failed, "declared", rows);
+    expect(left.state).toBe("done");
+    expect(left.sessions).toBe(40);
+    expect(left.jobs).toBeLessThan(JobsSql.KEEP_DONE + 60);
+    const again = await rowsOf(stub, receive);
+    console.log("jobs/untaken, the job already done", again);
+    expect(failed.read).toBeLessThanOrEqual(rows.read);
+    expect(failed.written).toBeLessThanOrEqual(rows.written);
   });
 
   it("leaves a start a runner took alone", async () => {
