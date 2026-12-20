@@ -574,8 +574,8 @@ interface Device {
 }
 
 /**
- * `POST /marks/:thing`: a read marker for something that isn't a thread (the home feed, a
- * project's record). Moves it to `at` unless it's already later (two tabs can't move it back);
+ * `POST /marks/:thing`: a read marker for something that isn't a thread (a project's
+ * record). Moves it to `at` unless it's already later (two tabs can't move it back);
  * `at: 0` only reads.
  */
 interface MarkBody {

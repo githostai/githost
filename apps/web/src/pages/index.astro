@@ -68,7 +68,7 @@ const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
 const views = [
-  { label: lastVisit === undefined ? "Latest" : "Since last visit", href: "/", current: far === null },
+  { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
   { label: "Last 7 days", href: "/?since=week", current: far === "week" },
 ];
@@ -271,7 +271,7 @@ const filling = totals?.stops.filling ?? [];
       {totals !== null && <Spend spend={totals.spend} />}
 
       <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{far === "today" ? "What your agents said today" : far === "week" ? "What your agents said in the last 7 days" : seen !== undefined ? "What your agents said since" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
+        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
         {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
         {shown.length > 0 ? (
           <ul class="sheet">
