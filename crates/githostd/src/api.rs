@@ -536,23 +536,30 @@ mod tests {
     fn a_refusal_answers_and_a_closed_port_does_not() {
         use std::io::{Read, Write};
         use std::time::Duration;
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        let served = std::thread::spawn(move || {
-            let (mut c, _) = l.accept().unwrap();
-            let mut buf = [0u8; 1024];
-            let _ = c.read(&mut buf);
-            c.write_all(
-                b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-            )
-            .unwrap();
-        });
         let api = Client::new("http://127.0.0.1:1", "t");
-        assert!(api.answers(
-            &format!("http://127.0.0.1:{port}/mcp"),
-            Duration::from_secs(5)
-        ));
-        served.join().unwrap();
+        // A GET of /mcp, without a credential, is refused or not allowed: either is an answer.
+        for status in ["401 Unauthorized", "405 Method Not Allowed"] {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let served = std::thread::spawn(move || {
+                let (mut c, _) = l.accept().unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = c.read(&mut buf);
+                c.write_all(
+                    format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                        .as_bytes(),
+                )
+                .unwrap();
+            });
+            assert!(
+                api.answers(
+                    &format!("http://127.0.0.1:{port}/mcp"),
+                    Duration::from_secs(5)
+                ),
+                "{status}"
+            );
+            served.join().unwrap();
+        }
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let gone = closed.local_addr().unwrap().port();
         drop(closed);
