@@ -352,6 +352,8 @@ function insertDelivery(
       JSON.stringify(cutBody(r.response.headers, r.response.payload)),
     )
     .one().id;
+  // `logged` stays true because this is the one write that changes a log and keeps its hook (a hook's
+  // delete takes its log with it): a write that clears a hook's log sets it too.
   // Ids rise with time, so the oldest are first on the hook's index, both those past
   // KEEP_DELIVERIES (the `over` oldest) and those past DELIVERY_KEEP_MS.
   const logged =
