@@ -3249,7 +3249,6 @@ function setWorkflow(
   );
 }
 
-/** A duplicate's number: the next after every workflow, GitHub's nine included. */
 // A duplicate's number: past the nine built-ins, whether or not they have rows yet, and past every
 // number ever given, kept in sqlite_sequence, so a deleted one's number (which a form or a link may
 // still name) never comes back as another workflow.
