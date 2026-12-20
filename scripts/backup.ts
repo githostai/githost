@@ -2434,6 +2434,8 @@ export interface RestoreOutcome {
   readonly failed: readonly RestoreFailure[];
   /** Public in the backup and back whole: each made public again by name (POST …/restore/publish). */
   readonly wasPublic: readonly string[];
+  /** Who could join before, when that was more than by invitation, which a restore leaves it at. */
+  readonly joinWas?: JoinWas | undefined;
 }
 
 /**
@@ -2689,7 +2691,12 @@ export async function restoreAll(
     wasPublic: wasPublicWhole,
     joinWas: signin.joinWas,
   });
-  return { counts, failed, wasPublic: wasPublicWhole };
+  return {
+    counts,
+    failed,
+    wasPublic: wasPublicWhole,
+    joinWas: signin.joinWas,
+  };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
