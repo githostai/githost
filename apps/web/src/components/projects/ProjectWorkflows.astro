@@ -59,7 +59,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
     <ul class="pjw-list stack">
       {workflows.map((w) => (
         <li id={`workflow-${w.number}`} class="pjw-entry">
-          {note && at === `workflow-${w.number}` && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+          {note && at === `workflow-${w.number}` && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? undefined : "Not done."} focus>{note.text}</Flash>}
           <div class="set-sheet pjw-item">
           {/* Duplicate posts on its own, so Enter in the card's fields is still Save. */}
           {admin && status !== undefined && w.kind !== "sub_issues_added" && (
@@ -86,7 +86,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                   </div>
                 )}
                 {w.kind === "issue_auto_close" ? (
-                  <p class="pjw-when small muted">Closes an issue when someone sets its Status to the one below. The issue stays open if they couldn't close it in its repository themselves.</p>
+                  <p class="pjw-when small muted">Closes an issue when someone sets its Status to the one below. The issue stays open if the person who set the Status can't close issues in its repository.</p>
                 ) : w.kind === "sub_issues_added" ? (
                   <p class="pjw-when small muted">{SUBS}</p>
                 ) : (

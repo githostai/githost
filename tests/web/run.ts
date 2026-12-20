@@ -14877,7 +14877,10 @@ jobs:
         must(on.location ?? undefined, "the workflow's redirect"),
       );
       expect(
-        shows(landed.html, "Item added to project is on and sets Todo."),
+        shows(
+          landed.html,
+          "Saved Item added to project. It's on, and sets the Status to Todo.",
+        ),
         "the workflow wasn't turned on, said with the Status it sets",
       );
       const added = (

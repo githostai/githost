@@ -168,11 +168,12 @@ export async function workflowsWrite(
       const made = now.workflows.reduce<
         (typeof now.workflows)[number] | undefined
       >((m, w) => (m === undefined || w.number > m.number ? w : m), undefined);
-      return made === undefined
+      const from = now.workflows.find((w) => w.number === before)?.name;
+      return made === undefined || from === undefined
         ? back("done", "Duplicated.")
         : back(
             "done",
-            `Made ${made.name}. It's off: give it a filter and a status, then turn it on.`,
+            `${from} duplicated as ${made.name}. The copy is off until you turn it on: give it a filter and a status first.`,
             `workflow-${String(made.number)}`,
           );
     }
@@ -191,22 +192,24 @@ export async function workflowsWrite(
       }),
     );
     const w = now.workflows.find((x) => x.number === Number(n));
-    // What it does now, whichever of the two changed: "Item closed is on and sets Done.", or
-    // "Auto-close issue is on and closes an issue set to Done."
+    // What it does now, whichever changed, named: "Saved Item closed. It's on, and sets the Status
+    // to Done.", or "Saved Auto-close issue. It's on, and closes an issue set to Done."
     const sets = now.fields
       .flatMap((f) => f.options)
       .find((o) => o.id === w?.optionId)?.name;
     const does =
       w?.kind === "issue_auto_close"
         ? `closes ${sets === undefined ? "nothing" : `an issue set to ${sets}`}`
-        : `sets ${sets ?? "nothing"}`;
+        : sets === undefined
+          ? "sets no Status"
+          : `sets the Status to ${sets}`;
     return back(
       "done",
       w === undefined
         ? "Saved."
         : w.kind === "sub_issues_added"
-          ? `${w.name} is ${w.enabled ? "on" : "off"}.`
-          : `${w.name} is ${w.enabled ? "on" : "off"} and ${does}.`,
+          ? `Saved ${w.name}. It's ${w.enabled ? "on" : "off"}.`
+          : `Saved ${w.name}. It's ${w.enabled ? "on" : "off"}, and ${does}.`,
       `workflow-${n}`,
     );
   } catch (e) {
