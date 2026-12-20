@@ -11,6 +11,8 @@ export function landOnTab(
   current: HTMLElement,
   { edge, clear }: { edge: number; clear: number },
 ): number {
+  const list = nav.querySelector("ul");
+  if (list !== null) list.style.paddingInlineEnd = "";
   const room = nav.clientWidth;
   const most = nav.scrollWidth - room;
   if (most <= 1) return nav.scrollLeft;
@@ -22,23 +24,30 @@ export function landOnTab(
   const from = at(tab);
   const to = from + tab.getBoundingClientRect().width;
   const middle = from - (room - (to - from)) / 2;
-  // Where the row may stop: at its start, or with a tab beginning where the fade ends.
+  // Where the row may stop: at its start, or with a tab beginning where the fade ends. A stop past
+  // the row's end pads the list by the difference, so the end shows blank rather than a cut word;
+  // at its end the row doesn't fade, so the current tab only has to fit.
   const stops = [
     0,
     ...[...nav.querySelectorAll("li")].map((li) => at(li) - edge),
   ].filter(
     (x) =>
       x >= 0 &&
-      x <= most &&
       (x === 0 ? from >= 0 : from >= x + clear) &&
-      to <= x + room - (x + room >= nav.scrollWidth - 1 ? 0 : clear),
+      to <= x + room - (x >= most - 1 ? 0 : clear),
   );
+  // Nearest the middle among the stops inside the row; failing those, the least padding past its end.
+  const inside = stops.filter((x) => x <= most);
   const best =
-    stops.length > 0
-      ? stops.reduce((a, b) =>
+    inside.length > 0
+      ? inside.reduce((a, b) =>
           Math.abs(b - middle) < Math.abs(a - middle) ? b : a,
         )
-      : Math.min(most, Math.max(0, from - clear));
+      : stops.length > 0
+        ? Math.min(...stops)
+        : Math.min(most, Math.max(0, from - clear));
+  if (best > most && list !== null)
+    list.style.paddingInlineEnd = `${String(best - most)}px`;
   nav.scrollLeft = best;
   return nav.scrollLeft;
 }
