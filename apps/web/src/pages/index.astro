@@ -32,7 +32,7 @@ import { onCard, type OrderCard } from "../lib/home/order";
 import type { HomeRow } from "../lib/home/row";
 import type { Listed as ReadyEntry } from "../lib/reviews/read";
 import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath } from "../lib/format";
-import { issueFilePath, projectsPath } from "../lib/record";
+import { projectsPath } from "../lib/record";
 import { flash } from "../lib/page";
 import { leftOut } from "../lib/reviews/read";
 
@@ -95,10 +95,10 @@ const ON_SHOWN = 3;
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
 // Whom an agent acts for, said only where it isn't obvious (lib/format.ts ownerObvious).
 const saidFor = (r: AgentRow) => (r.owner === undefined || ownerObvious(r.owner, r.said?.issue?.repo, me) ? undefined : r.owner);
-const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => ("number" in i ? issuePath(i.repo, i.number) : issueFilePath(i.repo, i.path));
+const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => issuePath(i.repo, i.number);
 /** Whether an agent's words already link the issue they're on: then the line under them doesn't say it again. */
 const names = (text: string, i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
-const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => ("number" in i ? `#${i.number}` : (i.path.split("/").at(-1) ?? i.path).replace(/\.md$/, "")) + ` in ${i.repo}`;
+const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => `#${i.number} in ${i.repo}`;
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
 const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
 

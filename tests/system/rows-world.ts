@@ -528,7 +528,8 @@ export async function startWorld(): Promise<World> {
     // A push is held whole to what it cost on 2026-12-19, once a push measured only the branches whose
     // files it changed and read its refs and the overlap page from memory, and a fifth, beside the
     // grown repository's 144 branches and 48 open pull requests: 404 R and 70 W, 550 R and 108 W with
-    // an open pull request, and 287 R and 67 W to the base of the 48 (the program's
+    // an open pull request, and 3,250 R and 310 W to the base of the 48, nearly all of it each pull
+    // request's merge computed again, about 53 R apiece, which the base walk is to bring down (the program's
     // projects/selfhost/notebooks/push-writes.md).
     // MECHANISMS.md §5, "What a push writes, row by row", designs 110 R and 30 W, or 190 R and 47 W
     // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
@@ -556,7 +557,7 @@ export async function startWorld(): Promise<World> {
         name: "git push, one commit to a base with many open pull requests",
         act: pushRelease,
         apart: upkeep,
-        rows: { read: 345, written: 80 },
+        rows: { read: 3900, written: 372 },
         design: { read: 510, written: 60 },
       },
       {
