@@ -2,6 +2,7 @@
 // types the ops take. A body this deploy can't read is a 400 contract error, never a guess; unknown
 // fields are ignored (tolerant readers). The pulls aspect reuses the field readers.
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_MENTIONS_HEARD } from "./issues-routes.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as CrossRefsPort from "../repo/cross-refs-port.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -791,7 +792,7 @@ export {
 };
 
 /** The most mentions heard one Inbox tells a repository at once. */
-export const MAX_MENTIONS_HEARD = 100;
+export { MAX_MENTIONS_HEARD };
 
 /** POST /mentions/heard: {heard: [{seq, accountId, at, session}]}, from an agent's Inbox. */
 export function parseMentionsHeard(v: unknown): IssuesSql.MentionHeard[] {

@@ -34,7 +34,8 @@ import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
-import { rowsOf } from "./rows-of.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
+import { declared, rowsOf } from "./rows-of.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import type * as Waiting from "../src/tenant/waiting/waiting.ts";
@@ -8633,6 +8634,48 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(many.read).toBeLessThanOrEqual(few.read + 2);
   });
 
+  it("reads an outsider's page at both caps at once: 1,000 events over 50 repositories, then 60", async () => {
+    const t = tenantName("org");
+    const stub = env.TenantDomain.getByName(t);
+    /** Private repositories `from`..`to` of org's, `each` events in every one, interleaved. */
+    const more = async (from: number, to: number, each: number) => {
+      for (let i = from; i < to; i++)
+        await deliver(
+          t,
+          { kind: "repo", id: 60_000 + i },
+          Array.from({ length: each }, (_, j) =>
+            feed(2 + j, A.person, "issues.opened", 60_000 + i),
+          ),
+        );
+      await runInDurableObject(stub, async (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        for (let i = from; i < to; i++)
+          DirectorySql.putRepo(context.sql, {
+            repoId: 60_000 + i,
+            name: "both" + String(i),
+            ownerId: A.org,
+            visibility: "private",
+            createdAt: T0,
+          });
+      });
+    };
+    const page = () =>
+      rowsOf(stub, () =>
+        ok(t, "GET", "/feed/events?limit=100", as("stranger")),
+      );
+    // The newest 1,000 are all in the last 50 repositories delivered.
+    await more(0, 50, 20);
+    const fifty = await page();
+    await more(50, 110, 20);
+    const more60 = await page();
+    console.info(JSON.stringify({ fifty, more60 }));
+    expect(more60.read).toBeLessThanOrEqual(fifty.read + 2);
+    expect(fifty.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/feed/events").read,
+    );
+  });
+
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
     const t = await fill();
     const page = eventsOf(
@@ -11081,6 +11124,83 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(bad.status).toBe(422);
     await bad.text();
   });
+
+  // The statuses' reads, measured at a few and at more than a page (each page ≤ 100): what each
+  // reads is its page, not every status said (#220).
+  for (const said of [5, 150])
+    it(`reads ${String(said)} statuses a page at a time, within each route's rows`, async () => {
+      const home = tenantName("person");
+      const stub = env.TenantDomain.getByName(home);
+      await deliver(home, { kind: "account", id: A.agent }, [
+        {
+          type: "account/chain",
+          seq: 3,
+          at: 0,
+          accountId: A.agent,
+          chain: [A.person],
+        },
+      ]);
+      const ids: number[] = [];
+      for (let i = 0; i < said; i++) {
+        const posted = await ok(home, "POST", "/statuses", as("agent"), {
+          text: "Step " + String(i),
+          issue: null,
+        });
+        if (
+          typeof posted === "object" &&
+          posted !== null &&
+          "id" in posted &&
+          typeof posted.id === "number"
+        )
+          ids.push(posted.id);
+      }
+      const agent = String(A.agent);
+      // The plugin's caller, as the agent: what /statuses/beside and /since take.
+      const plugin: Caller = {
+        kind: "service",
+        iss: "mcp",
+        purpose: "status",
+        for: null,
+        on: "agent",
+      };
+      const out: Record<string, { read: number; written: number }> = {};
+      for (const [key, path, who] of [
+        ["GET /statuses", "/statuses?limit=100&accountId=" + agent, "person"],
+        [
+          "GET /statuses, a creator's",
+          "/statuses?limit=100&creatorId=" + String(A.person),
+          "person",
+        ],
+        ["GET /statuses/beside", "/statuses/beside?limit=100", "plugin"],
+        ["GET /statuses/since", "/statuses/since", "plugin"],
+        ["GET /timeline", "/timeline?limit=100&accountId=" + agent, "person"],
+        ["GET /statuses/:id", "/statuses/" + String(ids[0] ?? 0), "person"],
+      ] as const)
+        out[key] = await rowsOf(stub, () =>
+          ok(home, "GET", path, who === "plugin" ? plugin : as(who)),
+        );
+      out["DELETE /statuses/:id"] = await rowsOf(stub, () =>
+        call(
+          home,
+          "DELETE",
+          "/statuses/" + String(ids.at(-1) ?? 0),
+          as("agent"),
+        ),
+      );
+      expect(ids.length).toBe(said);
+      // Each within its route's declared rows (tenant-routes.ts), at either size.
+      const declared: Record<string, number> = {
+        "GET /statuses": 130,
+        "GET /statuses, a creator's": 130,
+        "GET /statuses/beside": 130,
+        "GET /statuses/since": 60,
+        "GET /timeline": 500,
+        "GET /statuses/:id": 20,
+        "DELETE /statuses/:id": 30,
+      };
+      for (const [key, used] of Object.entries(out))
+        expect(used.read, key).toBeLessThanOrEqual(declared[key] ?? 0);
+    });
 
   it("lists a creator's agents' statuses, and each agent's newest with those that said nothing", async () => {
     const home = tenantName("person");
