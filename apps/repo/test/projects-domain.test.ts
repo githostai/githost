@@ -2361,10 +2361,9 @@ describe("its items follow their issues", () => {
         "/items/" + String(done.item.itemId),
         {
           values: done.before.values,
-          // As the web's Undo: what the move set must still hold, whatever else changed.
-          holds: [
-            { fieldId: status?.fieldId, value: { optionId: option("Done") } },
-          ],
+          // As the web's Undo sends it, an option by its id (`raw`): what the move set must still
+          // hold, whatever else changed.
+          holds: [{ fieldId: status?.fieldId, value: { raw: option("Done") } }],
           reopen: Projects.contentFacts(done.item.content)?.closedAt,
         },
       );
