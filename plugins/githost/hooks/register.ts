@@ -2878,12 +2878,29 @@ export interface On {
 }
 
 /** githost answered, and refused: an error result, not an unreachable server. */
-export class Refused extends Error {}
+export class Refused extends Error {
+  /** The HTTP status githost refused with, where its answer says. */
+  readonly status: number | undefined;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** githost's answer for what it will never take: a turn reported too long after its session ended. */
+const GONE = 410;
 
 async function call($: Host, tool: string, args: Obj): Promise<unknown> {
   const r = await $.mcp.call(SERVER, tool, args);
   const text = r.content.find((c) => c.type === "text")?.text ?? "";
-  if (r.isError) throw new Refused(`${tool}: ${text}`);
+  if (r.isError)
+    throw new Refused(
+      `${tool}: ${text}`,
+      isObj(r.structuredContent) &&
+        typeof r.structuredContent.status === "number"
+        ? r.structuredContent.status
+        : undefined,
+    );
   // githost's tools answer with structured content, and the same JSON as
   // text, after a lead line when there is one.
   if (isObj(r.structuredContent)) return r.structuredContent;
@@ -2941,11 +2958,29 @@ export function deskPort(
   };
 }
 
-/** How the meter reports: githost's `report_usage`, over the session's own connection. */
+/**
+ * How the meter reports: githost's `report_usage`, over the session's own connection. Turns githost
+ * says it will never take (GONE: too long after their session ended) are settled, as nothing would
+ * ever change that, and the log says what was lost.
+ */
 export const reporter =
   ($: Host) =>
-  async (session: string, turns: Turn[]): Promise<Budget | null | undefined> =>
-    parseBudget(await callWithin($, ANSWER_MS, USAGE, { session, turns }));
+  async (
+    session: string,
+    turns: Turn[],
+  ): Promise<Budget | null | undefined> => {
+    try {
+      return parseBudget(
+        await callWithin($, ANSWER_MS, USAGE, { session, turns }),
+      );
+    } catch (error) {
+      if (!(error instanceof Refused) || error.status !== GONE) throw error;
+      $.ui.log(
+        `githost: ${String(turns.length)} turns used in session ${session} (${turns[0]?.at ?? ""} to ${turns.at(-1)?.at ?? ""}) dropped uncounted, as githost will never take them: ${error.message}`,
+      );
+      return undefined;
+    }
+  };
 
 /**
  * Where each plugin process's uncounted turns wait on disk, by its writer (Meter): shared by the

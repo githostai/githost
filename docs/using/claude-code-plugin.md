@@ -238,8 +238,9 @@ be reached:
   has counted it, or deleted when nothing is left. A long turn closes what it has used so far about once a
   minute, at its next request to the model, so a kill mid-turn loses no more than that.
 - **The next session on that computer sends what's there,** each session's turns oldest first, once it
-  has begun. What githost refuses (another agent's, or a session still going in another window) is left
-  for later. What it never takes in a week is dropped.
+  has begun. What githost refuses for now (another agent's, or a session still going in another window) is
+  left for later. What it says it will never take (410: reported too long after its session ended) is
+  dropped, and the plugin's log says what was. A set nothing has written for a week is dropped.
 - **A session that ended before githost said which run it is** keeps its turns under the
   conversation. They're sent once that conversation's run is known on that computer, for that agent:
   when the conversation is resumed and its run begins.

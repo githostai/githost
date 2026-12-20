@@ -51,6 +51,7 @@ import {
   down,
   journaler,
   type Uncounted,
+  reporter,
   resend,
   spentIn,
   Nudge,
@@ -61,6 +62,7 @@ import {
   renderAsk,
 } from "../hooks/register.ts";
 import {
+  bareHost,
   NO_FILES,
   NO_PROCESS,
   NO_TRANSCRIPT,
@@ -1979,6 +1981,46 @@ void describe("metering", () => {
     await store.set(`uncounted/${me.writer}`, store.held.get("unsent/s2"));
     down = true;
     assert.equal(await resend(store, report, me, () => at), 0);
+  });
+
+  void test("turns githost will never take (410, too late) are settled, and the log says what was lost", async () => {
+    const logs: string[] = [];
+    let status = 410;
+    const $ = {
+      ...bareHost(),
+      clock: {
+        every: () => undefined,
+        sleep: () => new Promise<void>(() => undefined),
+      },
+      mcp: {
+        connect: async () => ({ isConnected: true }),
+        call: async () => ({
+          content: [{ type: "text", text: "too late" }],
+          structuredContent: { status, error: "too late", type: "too-late" },
+          isError: true,
+        }),
+      },
+      ui: {
+        log: (text: string) => void logs.push(text),
+        invalidate: () => undefined,
+        resolve: () => ({ Text: "Text" }),
+      },
+    };
+    const turn: Turn = {
+      turn: "w.1",
+      state: "idle",
+      at: "2026-12-01T10:00:00Z",
+      usage: [used("claude-opus-5-5")],
+    };
+    assert.equal(await reporter($)("s1", [turn]), undefined);
+    assert.equal(logs.length, 1);
+    assert.match(
+      logs[0] ?? "",
+      /1 turns used in session s1 .* dropped uncounted/,
+    );
+    // A refusal that can pass later still waits.
+    status = 403;
+    await assert.rejects(reporter($)("s1", [turn]), Refused);
   });
 
   void test("a set its process writes again while it's being sent is left as that wrote it", async () => {
