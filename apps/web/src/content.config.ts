@@ -47,8 +47,7 @@ const docs = defineCollection({
   }),
 });
 
-// The changelog (/changelog): one Markdown file per change a person or an agent would notice
-// (githost-product's rule, project/product notebooks/changelog-2026-12-13.md), named
+// The changelog (/changelog): one Markdown file per change a person or an agent would notice, named
 // <yyyy-mm-dd>-<slug>.md. lib/changelog.ts derives the days, their numbers and the totals.
 const changelog = defineCollection({
   loader: glob({ pattern: "*.md", base: "./src/content/changelog" }),

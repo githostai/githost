@@ -482,7 +482,7 @@ describe("what a session was told as it started", () => {
 });
 
 describe("a session's principal", () => {
-  it("makes, rotates and revokes no token, and changes no profile; the agent unbound may", async () => {
+  it("makes, rotates and revokes no token, and the agent unbound may; it writes its own bio, not its name", async () => {
     await world();
     const bound = await principalSeal("agent", "session", false, "s-bound");
     const body = {
@@ -500,11 +500,17 @@ describe("a session's principal", () => {
     for (const [method, path, b] of [
       ["DELETE", "/tokens/t1", null],
       ["POST", "/tokens/t1/rotate", null],
-      ["PATCH", "/", { name: "renamed" }],
     ] as const)
       expect((await call(ACCOUNTS.agent, bound, method, path, b)).status).toBe(
         403,
       );
+    const profile = (change: object) =>
+      call(ACCOUNTS.agent, bound, "PATCH", "/", change);
+    expect(await profile({ name: "renamed" })).toMatchObject({ status: 422 });
+    expect(await profile({ bio: "Reads the logs" })).toMatchObject({
+      status: 200,
+      body: { bio: "Reads the logs" },
+    });
     // The same agent, not bound to a session, still makes its own.
     const own = await call(
       ACCOUNTS.agent,
