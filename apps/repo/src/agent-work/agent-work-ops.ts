@@ -45,7 +45,8 @@ function held(access: Repo.ContextAccess, agentId: number): AgentWork.Answer {
  * requests ask `to` instead (or just end, on `to`'s own pull request), `to` is assigned its open
  * pull requests, and the reviews it asked for on them end. Each event names the agent it came from (handedFrom), done as `to` with the role the
  * Tenant gives it here now (1), never one assumed from the agent's: an agent's own pull request needs
- * no role, and `to`'s may have ended since. Where `to` may not be assigned here, the agent is only
+ * no role, and `to`'s may have ended since. Where `to` may not be assigned here, as an agent whose grant
+ * doesn't cover it, the person `above` it takes its place in all of this; where neither may, the agent is only
  * taken off its assignments and review requests, by githost itself, and those are unreached. What's
  * handed isn't found again, so a repeat hands only what's left. Its auto-merges don't go to anyone:
  * they end with it (can.ts arrangementEnded), and the next page that shows one asks afresh.
@@ -57,19 +58,28 @@ async function handBack(
 ): Promise<AgentWork.HandBackAnswer> {
   const { context } = access;
   const { sql, entity } = context;
-  const { agentId, ownerId, to } = body;
+  const { agentId, ownerId } = body;
+  const takers: readonly AgentWork.HandBackBody["to"][] = [
+    body.to,
+    ...(body.above === undefined
+      ? []
+      : [{ accountId: body.above, ownerId: null, chain: [] }]),
+  ];
   forgetStanding(context, agentId);
   const limit = AgentWork.MAX_HANDED;
   const handedFrom: Issues.HandedFrom = { accountId: agentId, ownerId };
   const answer = await context.ports.tenant.roles(entity.tenantId, {
     repos: [entity.repoId],
-    accounts: [to.accountId],
+    accounts: takers.map((t) => t.accountId),
     assignable: true,
-    chains: Reach.chainsOf([to.accountId, ...to.chain]),
+    chains: Reach.chainsOf([body.to.accountId, ...body.to.chain]),
   });
-  const role = answer.roles.find(
-    (r) => r.repoId === entity.repoId && r.accountId === to.accountId,
-  )?.role;
+  const roleOf = (accountId: number) =>
+    answer.roles.find(
+      (r) => r.repoId === entity.repoId && r.accountId === accountId,
+    )?.role;
+  const to = takers.find((t) => roleOf(t.accountId) !== undefined) ?? body.to;
+  const role = roleOf(to.accountId);
   const acting: Issues.Acting | null =
     role === undefined
       ? null
@@ -91,6 +101,13 @@ async function handBack(
   return context.storage.transactionSync(() => {
     let handed = 0;
     let unreached = 0;
+    let above = 0;
+    /** One more handed: to `to`, to the person above it, or only taken off the agent. */
+    const count = (): void => {
+      handed++;
+      if (!reached) unreached++;
+      else if (to !== body.to) above++;
+    };
     const rowOf = (number: number): IssuesSql.IssueRow | undefined =>
       IssuesSql.selectRow(sql, number);
     // Each item in a savepoint of its own (nested transactions are savepoints): one that can't be
@@ -128,8 +145,7 @@ async function handBack(
         number,
         () => {
           IssuesOps.setAssignees(access, acting, row, want, now, handedFrom);
-          handed++;
-          if (!reached) unreached++;
+          count();
         },
         () => IssuesSql.deleteAssignee(sql, number, agentId),
       );
@@ -150,8 +166,7 @@ async function handBack(
             now,
             handedFrom,
           );
-          handed++;
-          if (!reached) unreached++;
+          count();
         },
         () => PullsSql.deleteReviewer(sql, number, "account", agentId),
       );
@@ -182,7 +197,7 @@ async function handBack(
             now,
             handedFrom,
           );
-          handed++;
+          count();
         },
         () => undefined,
       );
@@ -208,6 +223,7 @@ async function handBack(
       );
     return {
       handed,
+      above,
       unreached,
       more:
         assigned.length === limit ||
