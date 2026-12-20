@@ -8895,10 +8895,14 @@ jobs:
       );
       expect(repo.archived, "not archived over the API");
       const page = await b.get("/ada/shelf");
+      // The banner says the day it was archived: just now.
+      const since =
+        /This repository was archived by the owner on\s+<time datetime="([^"]+)"[^>]*>[A-Z][a-z]+ \d{1,2}, \d{4}<\/time>\. It is now read-only\./.exec(
+          page.html,
+        )?.[1];
       expect(
-        page.html.includes(
-          "This repository has been archived by the owner. It is now read-only.",
-        ) &&
+        since !== undefined &&
+          Math.abs(Date.now() - Date.parse(since)) < 60_000 &&
           page.html.includes("Private archive") &&
           !page.html.includes("Add file"),
         "the archived repository's page doesn't say so, or offers a write",
