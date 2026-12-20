@@ -243,6 +243,18 @@ describe("an agent's codespace (program#394)", () => {
     const woken = await call("agent", "person", "POST", "/codespace/start");
     expect(woken.status, JSON.stringify(woken.body)).toBeLessThan(300);
     expect(await session()).toMatchObject({ state: "asleep", queued: true });
+    // Another session, on a computer, waits for no place, whatever its old machine still says.
+    const onPlace = (place: string): Promise<void> =>
+      inAccount(AGENT, ({ sql }) => {
+        sql.exec(
+          "UPDATE Session SET place = ? WHERE accountId = ?",
+          place,
+          AGENT,
+        );
+      });
+    await onPlace("computer");
+    expect(await session()).not.toHaveProperty("queued");
+    await onPlace("codespace");
     await told("Starting", at + 2, null);
     expect(await session()).not.toHaveProperty("queued");
   });

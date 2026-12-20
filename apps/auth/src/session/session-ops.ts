@@ -4462,7 +4462,9 @@ function viewFor(
   session: Session.Val,
 ): Session.View {
   const { sql, entity } = access.context;
+  // Its place in githost's container: one started since on a computer waits for none.
   const queued =
+    session.place === "codespace" &&
     (session.state === "starting" || session.state === "asleep") &&
     SessionSql.selectMachine(sql, entity.accountId).state === "Queued";
   const view: Session.View = {
