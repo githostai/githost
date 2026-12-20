@@ -925,15 +925,21 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/search") {
     READS_ASKED.push(url);
-    // Three matches: two of hubber's and octo-org's private docs; counted.
+    // Three matches: two of hubber's and octo-org's private docs; counted. Paged as repo's reads
+    // page: `r<n>` (ranked) or `s<n>` (by cursor) resumes after the first n.
+    const repos = [
+      entry(WEB, "web", HUBBER, "hubber", "public"),
+      entry(DOCS, "docs", ORG, "octo-org", "private", "admin"),
+      entry(BLANK, "blank", HUBBER, "hubber", "public"),
+    ];
+    const from = Number(url.searchParams.get("cursor")?.slice(1) ?? "0");
+    const to = from + Number(url.searchParams.get("limit") ?? "30");
     return {
-      repos: [
-        entry(WEB, "web", HUBBER, "hubber", "public"),
-        entry(DOCS, "docs", ORG, "octo-org", "private", "admin"),
-        entry(BLANK, "blank", HUBBER, "hubber", "public"),
-      ].slice(0, Number(url.searchParams.get("limit") ?? "30")),
-      cursor: null,
-      total: { count: 3, capped: false },
+      repos: repos.slice(from, to),
+      cursor: to < repos.length ? "s" + String(to) : null,
+      ...(url.searchParams.get("count") === "1"
+        ? { total: { count: repos.length, capped: false } }
+        : {}),
     };
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {

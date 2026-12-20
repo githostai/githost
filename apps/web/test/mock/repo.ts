@@ -456,6 +456,12 @@ function code(action: string, p: Record<string, unknown>): Response {
         lines: null,
       });
     case "blame": {
+      // The engine refuses a binary file's blame (code.rs blame_binary).
+      if (path === "assets/logo.png")
+        return failed(
+          422,
+          "Binary: assets/logo.png is a binary file, or was one in its history, so it has no lines to blame.",
+        );
       const lines = README.replace(/\n$/, "").split("\n").length;
       const c = commits[1]!;
       return answered({
@@ -831,9 +837,19 @@ function legacyRepo(request: Request): Response {
 
 /** A streamed action's bytes: the blob, its oid and size in the headers. */
 function blob(p: Record<string, unknown>): Response {
-  if (p.path !== "README.md" && p.path !== "src/parse.ts")
+  if (
+    p.path !== "README.md" &&
+    p.path !== "src/parse.ts" &&
+    p.path !== "assets/logo.png"
+  )
     return failed(404, "file not found");
-  const bytes = new TextEncoder().encode(README);
+  // The picture: PNG's signature, NULs and all.
+  const bytes =
+    p.path === "assets/logo.png"
+      ? new Uint8Array([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
+        ])
+      : new TextEncoder().encode(README);
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",

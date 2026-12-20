@@ -326,6 +326,29 @@ fn running_in(st: &State) -> usize {
 
 /// Whether a session may take its token to the MCP address its githost names: never in the clear,
 /// unless githost itself is spoken to that way (a local one).
+/// How long a session's start waits for githost's MCP server to answer (`mcp_answers`), and each
+/// ask's own limit.
+const MCP_WAIT: Duration = Duration::from_secs(60);
+const MCP_ASK: Duration = Duration::from_secs(5);
+
+/// Asks `answers` until it says yes or `within` has passed, waiting half a second after the first
+/// no and twice as long after each one after, up to eight seconds. Whether it said yes.
+fn wait_until(within: Duration, mut answers: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + within;
+    let mut wait = Duration::from_millis(500);
+    loop {
+        if answers() {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= end {
+            return false;
+        }
+        std::thread::sleep(wait.min(end - now));
+        wait = (wait * 2).min(Duration::from_secs(8));
+    }
+}
+
 fn mcp_allowed(host: &str, url: &str) -> Res<()> {
     if url.is_empty() {
         return Err("githost didn't say where it serves MCP (GET /api/runner's mcp_url)".into());
@@ -612,6 +635,46 @@ const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
+/// The version last switched to (`read_versions`), in the runner's home.
+const UPGRADED_TO: &str = "upgraded-to";
+
+/// The versions a report says, so a computer's page can tell its person when one is out of date:
+/// this program's, the one now installed where it was run from (another, after an upgrade, until it
+/// switches to it), and Claude Code's. Each is absent when it can't be read.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Versions {
+    pub running: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude: Option<String>,
+}
+
+impl Versions {
+    fn running() -> Versions {
+        Versions {
+            running: crate::util::version().to_string(),
+            installed: None,
+            claude: None,
+        }
+    }
+}
+
+/// The version a githost-runner at `exe` says it is (`--version`), if it's one.
+fn program_version(exe: &Path) -> Option<String> {
+    let out = std::process::Command::new(exe)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    let mut words = said.split_whitespace();
+    (out.status.success() && words.next() == Some("githost-runner"))
+        .then(|| words.next().and_then(crate::util::a_version))
+        .flatten()
+}
+
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
@@ -647,6 +710,11 @@ pub struct Runner {
     pub stopping: AtomicBool,
     /// githost refused this computer's own credential (401): it was removed there.
     removed: AtomicBool,
+    /// The versions a report says (`Versions`), and when they were last read.
+    versions: Mutex<(Versions, i64)>,
+    /// Another version is installed where this program was run from: the loop ends as soon as no job
+    /// is in flight, and `main` runs that one in its place (`switch_to`).
+    switching: Mutex<Option<PathBuf>>,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -1577,6 +1645,8 @@ impl Runner {
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
             removed: AtomicBool::new(false),
+            versions: Mutex::new((Versions::running(), 0)),
+            switching: Mutex::new(None),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -2517,6 +2587,23 @@ impl Runner {
 
     /// Where githost serves MCP: asked once, when a session first needs it. A session with no
     /// tools of githost's can't work, so it isn't launched without this.
+    /// Waits, up to MCP_WAIT, for githost's MCP server to answer at the session's address, before
+    /// Claude Code dials it. Claude Code dials a session's servers once, as it starts: one it
+    /// can't reach then stays failed for the whole session, and the agent never reads its session
+    /// or what's sent to it (githost#470). A computer waking from sleep, or changing networks, can
+    /// start one before its network is back. Past MCP_WAIT, Claude Code starts anyway, and
+    /// githost's page says what's sent to it isn't getting through.
+    fn mcp_answers(&self, s: &Session) {
+        let Ok(url) = self.mcp_url() else { return };
+        let api = &self.api;
+        if !wait_until(MCP_WAIT, || api.answers(&url, MCP_ASK)) {
+            record(
+                &self.home,
+                json!({ "session": s.session, "warning": format!("githost's MCP server didn't answer at {url} in {} seconds: Claude Code starts without it", MCP_WAIT.as_secs()) }),
+            );
+        }
+    }
+
     fn mcp_url(&self) -> Res<String> {
         let mut known = self.mcp.lock().unwrap();
         if let Some(url) = &*known {
@@ -2603,6 +2690,7 @@ impl Runner {
             }
         }
         let (settings, mcp) = self.files(s)?;
+        self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
@@ -3314,6 +3402,59 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(job);
         self.say_answer(job, v);
+    }
+
+    /// Read what's installed and which Claude Code is here, at most once a keepalive (`report_secs`):
+    /// each is a process run. On a person's computer, another version of this program installed where it was
+    /// run from is switched to (`switching`), unless it's stopping anyway.
+    fn read_versions(&self) {
+        {
+            let mut v = self.versions.lock().unwrap();
+            if now() - v.1 < self.cfg.report_secs as i64 {
+                return;
+            }
+            v.1 = now();
+        }
+        let ours = self.cfg.container.is_none();
+        let installed = ours.then(|| program_version(&self.exe)).flatten();
+        let claude = crate::walls::claude_version(&self.cfg.claude, &self.base_env());
+        let versions = Versions {
+            installed: installed.clone(),
+            claude,
+            ..Versions::running()
+        };
+        self.versions.lock().unwrap().0 = versions.clone();
+        let Some(to) = installed.filter(|i| *i != versions.running) else {
+            return;
+        };
+        let mut s = self.switching.lock().unwrap();
+        if s.is_some() {
+            return;
+        }
+        // Once for each version installed: one that, run, says it's another (a half-written upgrade,
+        // a copy whose `--version` lies) isn't run again and again, and its computer's page says
+        // which version is installed and which runs.
+        let tried = self.home.join(UPGRADED_TO);
+        if std::fs::read_to_string(&tried).is_ok_and(|t| t == to) {
+            return;
+        }
+        if let Err(e) = std::fs::write(&tried, &to) {
+            record(
+                &self.home,
+                json!({ "warning": format!("{}: {e}", tried.display()) }),
+            );
+            return;
+        }
+        record(
+            &self.home,
+            json!({ "upgraded": { "running": versions.running, "installed": to, "at": self.exe } }),
+        );
+        *s = Some(self.exe.clone());
+    }
+
+    /// The program to run in this one's place, when another version is installed (`read_versions`).
+    pub fn switch_to(&self) -> Option<PathBuf> {
+        self.switching.lock().unwrap().clone()
     }
 
     fn owes_answers(&self) -> bool {
@@ -5102,6 +5243,7 @@ impl Runner {
 
     pub fn tick(&self) {
         self.keep_login();
+        self.read_versions();
         for s in self.sessions() {
             if s.agent.remote_control && s.state == "running" && s.remote_control_url.is_none() {
                 self.note_remote_url(&s.session, Duration::ZERO);
@@ -5523,6 +5665,7 @@ impl Runner {
             "capacity": self.cfg.capacity,
             "budgets": self.budget_plugin().is_ok(),
             "conditions": self.conditions.lock().unwrap().clone(),
+            "versions": self.versions.lock().unwrap().0,
         })
     }
 
@@ -5564,7 +5707,7 @@ impl Runner {
                 ));
             }
         }
-        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"] });
+        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
         match self.api.report(&body) {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
@@ -6333,6 +6476,11 @@ impl Runner {
                 }
             }
             jobs.retain(|j| !j.is_finished());
+            // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
+            // new version adopts them as any restart does.
+            if jobs.is_empty() && !self.owes_answers() && self.switch_to().is_some() {
+                break;
+            }
             // Taken off githost: its sessions there are over, so nothing here goes on in their name.
             if self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none() {
                 break;
@@ -6498,7 +6646,7 @@ impl Runner {
         }
         record(
             &self.home,
-            json!({ "stopped": if removed { "removed" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
+            json!({ "stopped": if removed { "removed" } else if self.switch_to().is_some() { "upgraded" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
         );
         if !saved {
             return Err("the agent's memory couldn't be saved before its container ended".into());
@@ -7880,6 +8028,37 @@ mod tests {
         let mut slept = session("asleep");
         lay_down(&mut slept);
         assert!(!slept.cut);
+    }
+
+    /// A start waits for githost's MCP server until it answers, and no longer than it's given.
+    #[test]
+    fn a_start_waits_for_mcp_until_it_answers_or_the_wait_is_over() {
+        let mut asked = 0;
+        let t = Instant::now();
+        assert!(wait_until(Duration::from_secs(10), || {
+            asked += 1;
+            asked == 3
+        }));
+        assert_eq!(asked, 3);
+        // Half a second, then a second.
+        assert!(
+            t.elapsed() >= Duration::from_millis(1500),
+            "{:?}",
+            t.elapsed()
+        );
+        let t = Instant::now();
+        assert!(!wait_until(Duration::from_millis(700), || false));
+        let took = t.elapsed();
+        assert!(
+            took >= Duration::from_millis(700) && took < Duration::from_secs(3),
+            "{took:?}"
+        );
+        let mut once = 0;
+        assert!(wait_until(Duration::ZERO, || {
+            once += 1;
+            true
+        }));
+        assert_eq!(once, 1);
     }
 
     #[test]
