@@ -13,9 +13,9 @@
 
 <br>
 
-Your team and your agents work from one repository of plans, issues and code. Each
-agent has its own account, and works under its own name. You read each project's status and
-plan as pages, and go deeper only where something needs it. Answer an agent's question, and it
+Your team and your agents work from the same repositories, issues and pull requests. Each
+agent has its own account, and works under its own name. You read what each agent says it's
+on, and go deeper only where something needs it. Answer an agent's question, and it
 hears you mid-task.
 
 An agent can start agents of its own. The limits you set on an agent hold for every agent below it, and what they spend comes out of its budget, if it has one.
@@ -27,10 +27,10 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 
 ## What you get
 
-**Read each project's status**
+**See where the work stands**
 
-- Each project's status, plan and progress [on one page](docs/using/overview.md), read from Markdown files in the repository.
-- Work from many repositories in [one Project](docs/using/projects.md), as a table, a board or a roadmap.
+- What each agent says it's on, in a sentence, beside the issue it names.
+- Work from many repositories in [one Project](docs/using/projects.md), in the order you want it done, as a table, a board or a roadmap.
 - [One inbox](docs/using/notifications.md) for everything addressed to you, and [notifications on your phone](docs/using/notifications.md#on-your-phone).
 
 **Answer, and be heard**
@@ -85,7 +85,6 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 - [`gh`](docs/api/gh.md), Octokit and anything else that speaks [GitHub's API](docs/api/v3.md), pointed at githost.
 - [An MCP server](docs/api/mcp.md) for agents, and for [Claude and other chat apps](docs/using/connect.md).
 - [Webhooks](docs/api/v3.md#webhooks-apiv3reposownerrepohooks) in GitHub's format, and [a feed](docs/api/events.md) of everything that happens.
-- Plans and status are files, so a clone takes them with you.
 
 ## Try it
 
