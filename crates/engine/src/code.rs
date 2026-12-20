@@ -480,7 +480,8 @@ fn branches(g: &gix::Repository, o: &Value) -> Res<Value> {
         let Ok(c) = g.find_commit(id) else { continue };
         tips.push((name.to_string(), id, commit_time(&c)));
     }
-    tips.sort_by(|a, b| (Some(b.0.as_str()) == default).cmp(&(Some(a.0.as_str()) == default)).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
+    // A tie in time (tags made together, say) goes to the higher version: v1.10.0, v1.9.0, v0.9.0.
+    tips.sort_by(|a, b| (Some(b.0.as_str()) == default).cmp(&(Some(a.0.as_str()) == default)).then(b.2.cmp(&a.2)).then(natural(&b.0, &a.0)));
     let count = |from: ObjectId, hide: ObjectId| -> Res<(usize, bool)> {
         let mut n = 0;
         for info in g.rev_walk([from]).with_hidden([hide]).all()? {
@@ -509,6 +510,45 @@ fn branches(g: &gix::Repository, o: &Value) -> Res<Value> {
             "ahead": ahead, "behind": behind, "countsCapped": ac || bc, "aheadCapped": ac, "behindCapped": bc}));
     }
     Ok(json!({"total": tips.len(), "page": page, "perPage": per_page, "branches": out}))
+}
+
+/// Names compared as a person reads versions: runs of digits by their value ("v1.10" after "v1.9"),
+/// the rest byte by byte.
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut x, mut y) = (a.as_bytes(), b.as_bytes());
+    loop {
+        match (x.first(), y.first()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(p), Some(q)) if p.is_ascii_digit() && q.is_ascii_digit() => {
+                let i = x.iter().take_while(|c| c.is_ascii_digit()).count();
+                let j = y.iter().take_while(|c| c.is_ascii_digit()).count();
+                let (m, n) = (&x[..i], &y[..j]);
+                // Leading zeros don't count toward the value; a longer run of digits is the larger.
+                let (m2, n2) = (trim_zeros(m), trim_zeros(n));
+                let by = m2.len().cmp(&n2.len()).then_with(|| m2.cmp(n2)).then_with(|| i.cmp(&j));
+                if by != Ordering::Equal {
+                    return by;
+                }
+                x = &x[i..];
+                y = &y[j..];
+            }
+            (Some(p), Some(q)) => {
+                if p != q {
+                    return p.cmp(q);
+                }
+                x = &x[1..];
+                y = &y[1..];
+            }
+        }
+    }
+}
+
+fn trim_zeros(d: &[u8]) -> &[u8] {
+    let k = d.iter().take_while(|c| **c == b'0').count();
+    &d[k.min(d.len().saturating_sub(1))..]
 }
 
 fn u64_of(o: &Value, key: &str) -> Option<u64> {
@@ -2105,6 +2145,20 @@ fn markdown_docs(o: &Value, refs: Option<&markdown::Refs>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn natural_orders_versions_by_value() {
+        use std::cmp::Ordering::*;
+        assert_eq!(natural("v1.10.0", "v1.9.0"), Greater);
+        assert_eq!(natural("v1.0.0", "v0.9.0"), Greater);
+        assert_eq!(natural("v2", "v2"), Equal);
+        assert_eq!(natural("v2", "v2.1"), Less);
+        assert_eq!(natural("release-007", "release-7"), Greater);
+        assert_eq!(natural("alpha", "beta"), Less);
+        let mut tags = vec!["v0.9.0", "v1.10.0", "v1.0.0", "v1.9.0"];
+        tags.sort_by(|a, b| natural(b, a));
+        assert_eq!(tags, ["v1.10.0", "v1.9.0", "v1.0.0", "v0.9.0"]);
+    }
 
     /// Long enough to highlight a test's file on a busy machine: what waits goes on as soon as it's done.
     const A_MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
