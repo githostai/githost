@@ -60,14 +60,14 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 
 <section aria-labelledby="runners-h" class="set-sec">
   <div class="set-head">
-    <h2 id="runners-h">{whose === "you" ? "On your computers" : `On ${whose}'s computers`}</h2>
+    <h2 id="runners-h">{whose === "you" ? "Computers that run your agents" : `Computers that run ${whose}'s agents`}</h2>
     <div class="rl-head-end">
       {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} online</p>}
     </div>
   </div>
   <div class="set-sheet">
     {runners.length === 0 ? (
-      <p class="set-empty"><Icon name="device-desktop" /> No computers yet. Add the one that should run {whose === "you" ? "your" : `${whose}'s`} agents: it takes their sessions when it's on, and nothing listens on a port.</p>
+      <p class="set-empty"><Icon name="device-desktop" /> None yet. Add one to run {whose === "you" ? "your" : `${whose}'s`} agents for {whose === "you" ? "you" : "it"}: it takes their sessions when it's on, and nothing listens on a port.</p>
     ) : (
       <ul class="set-rows" aria-labelledby="runners-h">
         {runners.map((r) => {

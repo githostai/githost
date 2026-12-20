@@ -409,6 +409,12 @@ function takeAsk(
   );
 }
 
+/** Every hook and its log: the repository changed hands, and they were set by the last owner's people. */
+function deleteAll(sql: SqlStorage): void {
+  sql.exec("DELETE FROM webhook_deliveries");
+  sql.exec("DELETE FROM webhooks");
+}
+
 export type { StoredHook, HookFields, WebhookRow as Row };
 export {
   webhooksMigrations as migrations,
@@ -419,6 +425,7 @@ export {
   insertHook as insert,
   updateHook as update,
   deleteHook as remove,
+  deleteAll,
   listDeliveries,
   selectDelivery,
   insertDelivery,

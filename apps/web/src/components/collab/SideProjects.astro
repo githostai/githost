@@ -3,8 +3,11 @@
  * Projects in an issue's sidebar: the Projects it's in, each with its Status there, as GitHub's issue
  * page shows them, and for someone with triage an Edit that adds it to one of the repository's
  * linked Projects (posting `action=project-add` to the issue's page). A Project that refuses says why
- * on the page. Status is changed in the Project. It's a server island, so the issue page keeps its
- * own budget; it's placed only for someone signed in.
+ * on the page. For triage, each Project's Status (or "No Status", the board's word) is a button that
+ * opens that Project's options in place, fetched when pressed from the field's page
+ * (pages/[owner]/[repo]/issues/[n]/projects/[project]/fields), which is also where it goes without
+ * JavaScript. It's a server island, so the issue page keeps its own budget; it's placed only for
+ * someone signed in.
  *
  * Subrequests, at most 7: the shell's 2, the Projects it's in from the Repo (1), the viewer's
  * standing with the repository's owner (1, when signed in and not the owner), the Projects' names
@@ -12,19 +15,23 @@
  */
 import type { DirectoryProject } from "@githost/directory/project-reads";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
+import { fieldChoicePath } from "../../lib/format";
 import { projectHref } from "../../lib/projects/project-lists";
+import { STATUS } from "../../lib/projects/side-field";
 import { inOrLinked } from "../../lib/projects/repo-projects";
 
 interface Props {
+  /** The repository, `owner/name`. */
+  repo: string;
   repoId: number;
   ownerId: number;
   number: number;
   /** The viewer has triage here: they may add it to a Project. */
   canAdd: boolean;
-  /** Where the add form posts: the issue's page. */
+  /** Where the add form posts, and where a Status set comes back to: the issue's or pull request's page. */
   action: string;
 }
-const { repoId, ownerId, number, canAdd, action } = Astro.props;
+const { repo, repoId, ownerId, number, canAdd, action } = Astro.props;
 Astro.response.headers.set("cache-control", "private, no-store");
 const s = Astro.locals.services;
 const { inIt, could } = await inOrLinked(s, { repoId, ownerId }, number, canAdd);
@@ -36,7 +43,15 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
   {rows.length === 0 ? <p class="muted small">None yet</p> : (
     <ul class="side-list">
       {rows.map((p) => { const st = statusOf.get(p.id) ?? null; return (
-        <li><a href={projectHref(p)}>{p.title}</a>{st !== null && <span class="muted"> · {st.name}</span>}</li>
+        <li class="sp-row">
+          <a href={projectHref(p)}>{p.title}</a>
+          {canAdd ? (
+            <span class="sp-field">
+              <a class="sp-status" href={`${fieldChoicePath(repo, number, p.id, STATUS)}?back=${encodeURIComponent(action)}`} data-field-menu aria-haspopup="true" aria-expanded="false">{st === null ? "No Status" : st.name}<span class="sr-only">: change the Status in {p.title}</span></a>
+              <div class="sp-menu" hidden></div>
+            </span>
+          ) : <span class="muted">{st === null ? "No Status" : st.name}</span>}
+        </li>
       ); })}
     </ul>
   )}
@@ -46,10 +61,18 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
       <form method="post" action={action} class="stack-sm">
         <input type="hidden" name="action" value="project-add" />
         <fieldset><legend class="sr-only">Add to a project</legend>
-          {could.map((p) => <label class="choice"><input type="radio" name="project" value={String(p.id)} required />{p.title}</label>)}
+          {could.map((p) => <label class="choice"><input type="checkbox" name="project" value={String(p.id)} />{p.title}</label>)}
         </fieldset>
         <button type="submit" class="btn btn-sm">Add to project</button>
       </form>
     </details>
   )}
 </section>
+<style>
+  .sp-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
+  .sp-field { position: relative; }
+  .sp-status { color: var(--fg-muted); text-decoration: none; border-radius: var(--radius-control); padding: 0 var(--space-pair) /* spacing: a control's own padding */; }
+  .sp-status::after { content: " ▾"; }
+  .sp-status:hover { color: var(--fg-default); background: var(--bg-subtle); }
+  .sp-menu { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + var(--space-pair)); z-index: 20; width: max-content; min-width: 12rem; max-width: min(20rem, 90vw); padding: var(--space-pair); background: var(--bg-overlay); border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: var(--shadow-overlay); }
+</style>
