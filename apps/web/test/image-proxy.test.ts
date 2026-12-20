@@ -49,7 +49,7 @@ async function signed(
 
 void describe("markers and signing", () => {
   void test("the renderer's marker is the engine's vector", () => {
-    // crates/engine/src/markdown.rs, after plat-pack's engine port (unsigned markers).
+    // crates/engine/src/markdown.rs (external_images_go_through_the_proxy) holds the same one.
     assert.equal(
       markerFor("https://img.example/a.png"),
       "/-/img/-/aHR0cHM6Ly9pbWcuZXhhbXBsZS9hLnBuZw",

@@ -1,4 +1,4 @@
-// The web Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's list").
+// The web Worker's resources (config/resources.ts).
 import {
   anonLimiter,
   pageLimiter,

@@ -21,6 +21,8 @@ import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import type { ReadableStream } from "@cloudflare/workers-types";
+import type * as Acts from "../acts/acts.ts";
+import { mintRepoSeal } from "../repo/mint.ts";
 import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import type { EnginePort } from "../packs/engine-port.ts";
@@ -37,6 +39,7 @@ import {
   type CoverFollow,
   type FetchPlan,
   GIT_FETCH,
+  GIT_FOLLOW,
   GIT_PUSH,
   type ProposeOptions,
   type ReceiveCommit,
@@ -193,7 +196,7 @@ async function postFetch(
           (p) => builtPack(env, engine, storageKey(repoId), p, rest),
         ),
       ]);
-    // The cover is written as a flight (cover-flight.md): followed as the engine writes it, as a
+    // The cover is written as a flight: followed as the engine writes it, as a
     // clone's flight is, so the clone's first byte comes after one count, not after the whole build.
     // RepoDomain's lines say nothing the follow doesn't.
     await lines.cancel("followed").catch(() => undefined);
@@ -310,7 +313,15 @@ async function built(
   if (r.kind === "stream") return [...lines, line({ pack: true }), r.pack];
   return [
     ...lines,
-    flightPack(env, engine, repo, followHead(head, plan), b.served, r.flight),
+    flightPack(
+      env,
+      engine,
+      repo,
+      followHead(head, plan),
+      b.served,
+      r.flight,
+      plan.follow?.reader ?? null,
+    ),
   ];
 }
 
@@ -374,12 +385,43 @@ type EnginePlan = Extract<FetchPlan, { engine: unknown }>;
 /**
  * The head a flight's follow opens with: under the plan's `follow` grant where it has one, which
  * lasts the whole follow (FOLLOW_CAP_MS), so a reopen late in a long build is let in; else the
- * call's own, 10 minutes (cover-flight.md, "A follow past ten minutes").
+ * call's own, 10 minutes.
  */
 function followHead(head: UploadPackHead, plan: EnginePlan): UploadPackHead {
   return plan.follow === undefined
     ? head
     : { ...head, grant: plan.follow.grant, scope: plan.follow.scope };
+}
+
+/**
+ * Whether `reader` may still read the repository, asked of its RepoDomain (1 subrequest) on
+ * RepoService's own claim: git's has expired by the time a follow asks. Undefined for a job.
+ */
+function stillReads(
+  env: Pick<Env, "RepoDomain" | "SERVICE_KEYS">,
+  repo: string,
+  reader: Acts.Def | null,
+): (() => Promise<boolean>) | undefined {
+  if (reader === null) return undefined;
+  return async () => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: GIT_FOLLOW.purpose, anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    const res = await env.RepoDomain.getByName(repo).fetch(
+      "https://repo/git/still-reads",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ reader }),
+      },
+    );
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    return (await res.json<{ reads: boolean }>()).reads;
+  };
 }
 
 /**
@@ -393,6 +435,7 @@ function flightPack(
   head: UploadPackHead,
   served: string | null,
   flight: FlightPlan,
+  reader: Acts.Def | null,
 ): ReadableStream<Uint8Array> {
   const open = (from: number) =>
     served === null
@@ -411,6 +454,7 @@ function flightPack(
       prefix: flightPrefix(repo, flight.hash),
       plan: flight,
       open,
+      still: stillReads(env, repo, reader),
     },
     {
       progress: (text) => line({ progress: text }),
@@ -465,6 +509,7 @@ async function builtPack(
     followHead(head, plan),
     b.served,
     r.flight,
+    plan.follow?.reader ?? null,
   );
 }
 
@@ -523,7 +568,7 @@ function cutHead(e: unknown): boolean {
 }
 
 /**
- * A plan's build (design/engine-reads.md §2): on a reader when there are any and the build fits one,
+ * A plan's build: on a reader when there are any and the build fits one,
  * else on the repository's EngineDomain. A busy first choice is tried once more on the second, when
  * the client's request was small enough to keep; "busy" when the last choice had no room either. A
  * head cut on the way (a reset of the object it went through) is tried again on the same choice,
@@ -631,7 +676,7 @@ function isPlan(v: unknown): v is FetchPlan {
  * read, so a wait line can't point the follow elsewhere.
  */
 export function coverFollowed(
-  env: Pick<Env, "packs" | "EngineDomain">,
+  env: Pick<Env, "packs" | "EngineDomain" | "RepoDomain" | "SERVICE_KEYS">,
   domain: Pick<EnginePort["domain"], "follow">,
   repo: string,
   cover: CoverFollow,
@@ -643,6 +688,7 @@ export function coverFollowed(
       prefix: cover.prefix,
       plan: cover.plan,
       once: true,
+      still: stillReads(env, repo, cover.reader),
       open: (from) =>
         // `wait`: a follow opened before the cover job reaches the engine waits for its flight
         // rather than 404ing (plat-pack's EngineDomain follow).
@@ -843,7 +889,7 @@ async function postReceive(
 }
 
 /**
- * The engine's answer for a push's pack (push-via-r2.md). One within MAX_DIRECT bytes is held here
+ * The engine's answer for a push's pack. One within MAX_DIRECT bytes is held here
  * and sent as it is; a larger one is written to R2 at the receive's key first, and the engine reads
  * it from there. Either way the call can be made again from what's held: a cut one (a deploy's
  * reset, a Container stopped, a connection lost) is, at most ENGINE_TRIES times, so once git has

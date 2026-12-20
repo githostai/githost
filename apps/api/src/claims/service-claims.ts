@@ -1,4 +1,4 @@
-// api's sender (design/lib.md, "Minting lives in each Worker's sender code"): the service claims api
+// api's sender: the service claims api
 // signs with its own SERVICE_KEYS, addressed to the one Worker called. The only module of api that
 // imports @githost/lib/claims-sign (.oxlintrc.json holds it), so nothing else in api can sign.
 // A claim acts:

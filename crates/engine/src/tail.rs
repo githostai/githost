@@ -1,4 +1,4 @@
-//! A clone's tail (program notebooks/cover-flight.md, "cover + tail"): what a clone's wants reach
+//! A clone's tail: what a clone's wants reach
 //! beyond the cover it streams, built by the engine as a fetch with the cover's heads for haves,
 //! and less every object the cover's own indexes list (a base's and its rest's).
 //!

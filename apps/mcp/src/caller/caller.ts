@@ -1,4 +1,4 @@
-// Who a request is (program design/mcp.md, "Authentication, once per request"): the bearer it
+// Who a request is: the bearer it
 // presents, turned into auth's principal seal once and cached by the credential's sha256. Identity
 // only: what the principal may do is each Domain's to decide from its own rows.
 import type { IssuerName, Principal } from "@githost/lib/claims";

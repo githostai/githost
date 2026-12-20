@@ -1,12 +1,12 @@
-// `pnpm serve:system`, and `pnpm acceptance:serve`: githost as it's deployed (program
-// design/worker-config.md). Every Worker in config/workers.ts (less the pending ones) in one
-// Miniflare (scripts/system.ts, scripts/workers.ts) on 127.0.0.1:$PORT, web first, with the
-// native engine standing in for the engine's Container: EngineDomain forwards to it at ENGINE_URL,
-// and it reaches R2 back through the engine Worker's EngineEgress entrypoint on a direct socket
-// (as apps/engine/test/engine-domain.test.ts wires it). web takes the port's requests, as it takes
-// the instance's host, and hands git's paths to git; api, mcp and auth take their paths by
-// Miniflare's routes (config/workers.ts localRoutes), which nothing deploys. Prints a line
-// containing "ready" once web answers.
+// `pnpm serve:system`, and `pnpm acceptance:serve`: githost as it's deployed. Every Worker in
+// config/workers.ts (less the pending ones) in one Miniflare (scripts/system.ts,
+// scripts/workers.ts) on 127.0.0.1:$PORT, web first, with the native engine standing in for the
+// engine's Container: EngineDomain forwards to it at ENGINE_URL, and it reaches R2 back through the
+// engine Worker's EngineEgress entrypoint on a direct socket (as
+// apps/engine/test/engine-domain.test.ts wires it). web takes the port's requests, as it takes the
+// instance's host, and hands git's paths to git; api, mcp and auth take their paths by Miniflare's
+// routes (config/workers.ts localRoutes), which nothing deploys. Prints a line containing "ready"
+// once web answers.
 //
 // Environment: PORT (default 8787), ACCEPTANCE_TOKEN (admin bearer token), GITHOST_STATE_DIR
 // (default: a fresh temporary directory per run, removed when serve stops), PUBLIC_ORIGIN (the origin
@@ -39,10 +39,7 @@ import type { Miniflare } from "miniflare";
 import { keysIn } from "../config/keys.ts";
 // By path, as config/keys.ts imports lib: the root package doesn't depend on @githost/lib.
 import { readPrivateRing } from "../packages/lib/src/claims-sign.ts";
-import {
-  engineInbound,
-  engineProxyKey,
-} from "../apps/engine/src/egress-auth.ts";
+import { engineInbound } from "../apps/engine/src/egress-auth.ts";
 import {
   buildNative,
   buildWasm,
@@ -478,7 +475,6 @@ const secrets = readPrivateRing("SERVICE_KEYS", engineRing).map(
 const engineEnv = {
   ...process.env,
   GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-  GITHOST_PROXY_KEY: await engineProxyKey(secrets),
 };
 const engineData = join(state, "engine");
 /** The engine as a Container starts it: a fresh process. Its exit ends the serve, unless it's being restarted. */

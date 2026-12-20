@@ -1,4 +1,4 @@
-// A fork pull's run reading its own commit (forks.md, fork reads). The head's packs are never listed
+// A fork pull's run reading its own commit. The head's packs are never listed
 // in the base, so whatever reads the commit for the run borrows them for that one read: the
 // dispatch's workflow files (ci-dispatch-ops.ts), and the checkout, planned here for git's fetch.
 //

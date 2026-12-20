@@ -110,9 +110,11 @@ const CHECK_COLUMNS =
  * A job's run and workflow, for its workflowName and runEvent (null for an app's check run), and while
  * it's queued its plan, for what it waits for.
  */
+const CHECK_PLAN_JOIN =
+  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
 const CHECK_RUN_JOIN =
   " LEFT JOIN ci_runs r ON r.run_id = c.run_id LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
-  " LEFT JOIN ci_job_plans p ON p.job_id = c.check_id AND c.status = 'queued'";
+  CHECK_PLAN_JOIN;
 
 const strings = (json: string | null): string[] => {
   const v: unknown = json === null ? [] : JSON.parse(json);
@@ -1743,6 +1745,7 @@ export {
   selectPullTargetAllowed,
   setPullTargetAllowed,
   CHECK_COLUMNS,
+  CHECK_PLAN_JOIN,
   CHECK_RUN_JOIN,
   fromCheckRow,
   ciMigrations as migrations,

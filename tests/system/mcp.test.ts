@@ -1,4 +1,4 @@
-// mcp assembled (program design/mcp.md, "Order"): serve:system's whole system, reached as a client
+// mcp assembled: serve:system's whole system, reached as a client
 // reaches it. An acceptance agent's token on POST /mcp goes through serve's routes to mcp, whose caller
 // is verified by auth and whose tools call auth's Account, the directory and repo's Domains. Each
 // tool here crosses a different Worker: whoami (auth's Account), open_issue and issues (the

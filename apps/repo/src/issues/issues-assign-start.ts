@@ -1,7 +1,7 @@
 // Assigning is handing over (program#393 journey 4): an issue or a pull request assigned to an
 // agent starts that agent with it as its goal, as the assigner, within what they could start by hand.
 // githost's default, with no setting: someone who doesn't want an agent started doesn't assign it,
-// or narrows that agent (program projects/platform/notebooks/assign-starts.md has the decisions).
+// or narrows that agent.
 //
 // `recorded`, from the issue's own write (issues-ops emit), in its transaction, with no call: only an
 // assignment by a writer here acting as themselves on a credential that could start an agent by hand

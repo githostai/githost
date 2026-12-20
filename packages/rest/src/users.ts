@@ -244,14 +244,16 @@ const UNKEPT = [
 ] as const;
 
 /**
- * `PATCH /user {name?, bio?}`: the caller's own profile, at their Account object; auth decides.
+ * `PATCH /user {name?, bio?}`: the caller's own profile, at their Account object; auth decides. An
+ * agent changes its bio, never its name.
  * Fields githost doesn't keep are refused, not dropped. Calls: auth's PATCH / (1), then the
- * caller's login (1).
+ * caller's login, or an agent's owner's (1).
  */
 export async function updateViewer(deps: Deps, b: Body) {
   const viewer = signedIn(deps);
-  if (isAgentId(viewer.accountId))
-    throw invalid("an agent's profile is changed by its owner");
+  const agent = isAgentId(viewer.accountId);
+  if (agent && b["name"] !== undefined)
+    throw invalid("an agent's name can't be changed here. Its bio can");
   for (const k of UNKEPT)
     if (b[k] !== undefined) throw invalid(k + " isn't kept by githost");
   const change = { name: text(b, "name"), bio: text(b, "bio") };
@@ -260,10 +262,20 @@ export async function updateViewer(deps: Deps, b: Body) {
     { accountId: viewer.accountId },
     change,
   );
-  const a = (await accountsByIds(deps.directory, [viewer.accountId])).get(
-    viewer.accountId,
-  );
+  const holder = agent ? view.ownerId : viewer.accountId;
+  const a =
+    holder === null
+      ? undefined
+      : (await accountsByIds(deps.directory, [holder])).get(holder);
   if (a === undefined) throw notFound();
+  if (agent)
+    return fullUser(deps.origin, {
+      id: view.accountId,
+      login: view.login,
+      type: "Bot",
+      owner: { login: a.login, type: a.type },
+      ...profileOf(view),
+    });
   return fullUser(deps.origin, {
     id: a.id,
     login: a.login,

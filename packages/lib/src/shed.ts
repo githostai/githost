@@ -1,15 +1,14 @@
-// The shed in front of the Durable Objects (platform-lead's rule; program rate-limit-binding.md and
-// design/worker-config.md "Decided on the way"), at the front that serves the request: api, mcp
-// and git, once per request. A credential earns a bucket of its own only once it verifies. A
-// request whose credential hasn't verified (no cached seal: a new token, a fresh random one each
-// time, or none) is charged to its address on the AnonLimiter, before auth is asked, so random
-// credentials never escape shedding and never cost auth a verify once the address is over. A
+// The shed in front of the Durable Objects (platform-lead's rule), at the front that serves the
+// request: api, mcp and git, once per request. A credential earns a bucket of its own only once it
+// verifies. A request whose credential hasn't verified (no cached seal: a new token, a fresh random
+// one each time, or none) is charged to its address on the AnonLimiter, before auth is asked, so
+// random credentials never escape shedding and never cost auth a verify once the address is over. A
 // credential is charged to the address's verify key, apart from anonymous requests: git probes
 // anonymously before every credentialed command, and those probes mustn't spend the bucket that
 // lets the address's credentials be checked; they go on VerifyLimiter, a binding of their own whose
-// limit fits a fleet of agents behind one address. Only a credential with a cached seal is charged to its
-// own key on the CredentialLimiter. Both ceilings are far above any rate GitHub's limits allow; the
-// exact limits are counted behind them.
+// limit fits a fleet of agents behind one address. Only a credential with a cached seal is charged
+// to its own key on the CredentialLimiter. Both ceilings are far above any rate GitHub's limits
+// allow; the exact limits are counted behind them.
 import { addressKey } from "./client-ip.ts";
 
 /** A rate-limit binding, as the shed calls it. */

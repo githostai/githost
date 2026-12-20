@@ -3,7 +3,7 @@
 -- and the schema guard (packages/directory/src/d1.ts `write`) looks for this name. The next change is
 -- the next number, in a file of its own.
 
--- The directory (program projects/platform/notebooks/design/directory.md): names to ids and back,
+-- The directory (ARCHITECTURE.md, "Who owns which data"): names to ids and back,
 -- tenants, redirects and owned agents' id blocks. Every table has one writer: accounts' tables
 -- auth's accounts-d1, repositories' tables repo's repos-d1. Nothing here is authority: access is
 -- the Domains', from claims and their own rows. No BEGIN/COMMIT (D1 runs a file as one batch).
@@ -122,7 +122,7 @@ CREATE TABLE project_links (
   PRIMARY KEY (repo_id, project_id)
 );
 
--- Owned agents' names, for display (program design/directory.md, "Agents' names"): derived, never
+-- Owned agents' names, for display: derived, never
 -- authority. The owner's Account object holds its agents and decides their names; auth copies each
 -- here in the same flow, at create, rename and retire, so a front names a page of ids in one batch
 -- instead of one call per owner. Retired agents keep their row: history still names them. No

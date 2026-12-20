@@ -1,4 +1,4 @@
-// The merge tools (program design/mcp.md, "Pulls"): merge_pull_request and cancel_merge, onto the
+// The merge tools: merge_pull_request and cancel_merge, onto the
 // repository object's merge routes (repo/merge-client.ts) with S(mcp, collab) on the caller's seal.
 // `now` is MergePath's PUT /pulls/:n/merge; `auto` arms auto-merge, which merges as its enabler when
 // the gate passes (entering the base's merge queue instead, when the base has one); `queue` puts it

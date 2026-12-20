@@ -242,6 +242,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
   {
     aspect: "projects",
     method: "POST",
+    path: "/owners/check",
+    accepts: READ,
+    subrequests: 6,
+    summary:
+      "Check the next owners of this Project's items' repositories for the caller (a reader's) → Projects.OwnersChecked {left}: the Tenant (1) for the caller's role, then the directory (1), the Project's owner's Tenant again (1) and up to three other owners' Tenants that have no answer remembered for the caller (3), whose answers are remembered for Projects.OWNER_ANSWER_MS on the caller's credential, in memory, so the next page shows what of theirs the caller reads. Nothing in the request picks whom to ask.",
+    // The Project's repositories, one index entry each (at most MAX_STANDING_REPOS + 1), and its row and the caller's role.
+    rows: { read: 1100, written: 0 },
+  },
+  {
+    aspect: "projects",
+    method: "POST",
     path: "/archive",
     accepts: WRITE,
     subrequests: 5,

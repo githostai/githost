@@ -1,4 +1,4 @@
-// git's smart HTTP (program projects/platform/notebooks/git-port.md): who's asking, what they asked,
+// git's smart HTTP: who's asking, what they asked,
 // and repo's answer in git's words. Everything it calls comes in as GitDeps, so the tests drive it
 // with repo's fixtures and a fake auth; index.ts builds the real ones from the Worker's env.
 import type {
@@ -1147,7 +1147,7 @@ function streamOf(b: Uint8Array): ReadableStream<Uint8Array> {
 }
 
 /**
- * How much of a pack git keeps to send again after a grant-stale (git-port.md): two of the
+ * How much of a pack git keeps to send again after a grant-stale: two of the
  * Worker's 1 MiB slices (sliced.ts), since repo may read a slice ahead of what it answers.
  */
 export const MAX_REPLAY = 2 * 1024 * 1024;

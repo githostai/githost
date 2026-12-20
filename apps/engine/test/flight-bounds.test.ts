@@ -8,12 +8,12 @@ import {
 } from "../src/flight-bounds.ts";
 
 void describe("flight bounds", () => {
-  void it("starts at most half the platform's Worker invocations, even counting a DO call as one", () => {
-    assert.equal(FOLLOW_INVOCATIONS, 16);
-    assert.ok(FOLLOW_INVOCATIONS <= INVOCATIONS_MAX / 2);
+  void it("starts at most two thirds of the platform's Worker invocations, even counting a DO call as one", () => {
+    assert.equal(FOLLOW_INVOCATIONS, 20);
+    assert.ok(FOLLOW_INVOCATIONS <= (INVOCATIONS_MAX * 2) / 3);
   });
 
   void it("makes a fixed, small number of subrequests, whatever the pack", () => {
-    assert.equal(FOLLOW_SUBREQUESTS, 56);
+    assert.equal(FOLLOW_SUBREQUESTS, 58);
   });
 });

@@ -567,7 +567,7 @@ pub(crate) struct Flight {
     repo: String,
     /// Its name in R2 and to followers: sha256 of its key, 64 hex digits.
     pub(crate) hash: String,
-    /// Stored in R2 in parts as it's written (`x-githost-follow`, program clone-via-r2.md), for
+    /// Stored in R2 in parts as it's written (`x-githost-follow`), for
     /// followers outside this process; else streamed from the file to readers here.
     r2: bool,
     /// Built for one request alone (an R2 flight under a unique id): no one else will follow it.
@@ -1305,18 +1305,18 @@ pub(crate) const PIECE: u64 = 64 * MIB;
 pub(crate) const PIECES_MAX: u64 = 10_000;
 /// The parts planned from the estimate; past them each doubles.
 pub(crate) const PARTS_PLANNED: u32 = 32;
-/// The most parts a flight has: the Worker reads each with one R2 get (program clone-via-r2.md),
+/// The most parts a flight has: the Worker reads each with one R2 get,
 /// so this, not a part's size, is what a follow's subrequests count.
 pub(crate) const PARTS_MAX: u32 = 40;
 
 /// The size of parts 1.. for a pack of about `estimate` bytes: the rest over the planned parts, 8 MiB
 /// at least and no most. A flight has no size ceiling of its own: its parts grow with the pack, each
-/// past PIECE a multipart object, so the Worker's counts stay fixed (program cover-flight.md, the
-/// size bar). What bounds a flight is elsewhere: R2's 625 GiB a part, the follow's time (a follower's
-/// wait for the build, FOLLOW_CAP_MS in flight-bounds.ts), and this engine's disk, which holds the
-/// flight's file (one the disk can't hold is built in memory, SPOOL at a time, at its uploads' pace).
-/// A follower reads a part only once it's stored, so a part's size is also the gap between the
-/// parts it hears: about the pack over 31, a part's build at the build's rate.
+/// past PIECE a multipart object, so the Worker's counts stay fixed. What bounds a flight is
+/// elsewhere: R2's 625 GiB a part, the follow's time (a follower's wait for the build,
+/// FOLLOW_CAP_MS in flight-bounds.ts), and this engine's disk, which holds the flight's file (one
+/// the disk can't hold is built in memory, SPOOL at a time, at its uploads' pace). A follower reads
+/// a part only once it's stored, so a part's size is also the gap between the parts it hears: about
+/// the pack over 31, a part's build at the build's rate.
 pub(crate) fn part_size(estimate: u64) -> u64 {
     estimate.saturating_sub(PART0).div_ceil(u64::from(PARTS_PLANNED - 1)).max(8 * MIB)
 }

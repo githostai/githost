@@ -50,6 +50,7 @@ import { startSystem } from "./system.ts";
 import { systemHelpers } from "./on-system.ts";
 import { unthrottle } from "./unthrottle.ts";
 import { addressOf } from "./addresses.ts";
+import { holdSuiteRows } from "../system/rows.ts";
 
 // The API shapes this file reads (only the fields it reads), named where `ok<…>` / `call<…>` take them.
 interface SearchRepo {
@@ -453,6 +454,8 @@ async function main() {
       // The inbox settles at a tenth of production's waits (repo's NOTIFY_SETTLE): what waits on a
       // settle (watches, mcp, retire) waits seconds, not minutes. The settle part serves its own.
       GITHOST_NOTIFY_SETTLE: process.env.GITHOST_NOTIFY_SETTLE ?? "0.1",
+      // Each use's rows counted, for the run's last check: every use held to its ceiling.
+      GITHOST_COUNT_SUBREQUESTS: "1",
     },
   });
   const server = system;
@@ -2627,8 +2630,8 @@ async function main() {
         // Every view still answers with 60 repositories, for a reader and an administrator.
         for (const path of views()) await view(path, bearer(rita));
         for (const path of views()) await view(path, bearer(hana));
-        // The cross-repository pull request index (/api/pulls) is gone on purpose (api-suites.md,
-        // "Gone on purpose"); the web's /pulls page, checked below, is where it moved.
+        // The cross-repository pull request index (/api/pulls) is gone on purpose; the web's /pulls
+        // page, checked below, is where it moved.
         const capped = await call<unknown[]>(
           "GET",
           "/api/v3/user/repos?per_page=10",
@@ -2808,7 +2811,7 @@ async function main() {
     // The parent's collection around a fork, the repack merge cap, the frozen-pack rewrite and the
     // orphan sweep ran on the old gateway's own hosts (forks-gc, repack-cap, reclaim, orphans), with
     // its demo clock and R2 listing. They're retired: repo's and engine's tests and tests/system
-    // cover each (projects/platform/notebooks/api-suites.md, sys-battery's rows; E-30, E-68).
+    // cover each (E-30, E-68).
   } // part "forks"
 
   // ---- part "fetch": filters, deepen-not and the Worker's incremental fetches, with real git
@@ -3082,7 +3085,7 @@ async function main() {
 
   // ---- part "search" ----
   // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. The old
-  // gateway's x-githost-subrequests header is gone (its instrumentation, notebooks/api-suites.md): each
+  // gateway's x-githost-subrequests header is gone (its instrumentation): each
   // search route declares its subrequests in apps/api/src/routes.ts and the runtime holds the Worker
   // to limits.subrequests (tests/parity G-git-5), so no check here reads a count off a response.
   if (part("search")) {
@@ -4205,6 +4208,23 @@ async function main() {
   } // part "search"
   part(null);
 
+  // Every Durable Object storage use this run made, against its route's, message's or object's rows
+  // ceiling (tests/system/rows.ts holdSuiteRows): the API reaches routes the rows round doesn't. Those
+  // over are printed and don't fail the run: which uses go over varies with what the parts happen to
+  // make (three runs of the same code each found new ones), so failing would make this suite flaky.
+  // Failing only when the rows can't be read keeps an unmeasured run from looking like a clean one.
+  await check(
+    "rows: every use this run made is measured against its ceiling",
+    async () => {
+      const over = await holdSuiteRows(`http://127.0.0.1:${String(PORT)}`);
+      console.log(
+        over.length === 0
+          ? "INFO rows: every use within its ceiling or its rows-over.json figure"
+          : `INFO rows: ${String(over.length)} over their ceilings, to fix or list in tests/system/rows-over.json:\n${over.join("\n")}`,
+      );
+    },
+  );
+
   await check(
     "serve:system: stopping it leaves no state directory behind (nothing writes there after it's removed)",
     async () => {
@@ -4225,10 +4245,10 @@ async function main() {
   );
   // Retired: the three audits that ran here (the Durable Object audit from GITHOST_AUDIT's lines in
   // serve's log, collab's per-route audit, and budget's every-route audit) read the old gateway's
-  // instrumentation, which serve:system doesn't have by design (api-suites.md, "Moving tests/api
-  // onto serve:system"). The system bounds subrequests where they're made, before a request runs:
-  // each Worker's route table declares its count and limits.subrequests holds the runtime to it
-  // (tests/parity G-5 [G-git-5] for git, A-587 for the Repo Durable Object, A-588 for GraphQL).
+  // instrumentation, which serve:system doesn't have by design. The system bounds subrequests where
+  // they're made, before a request runs: each Worker's route table declares its count and
+  // limits.subrequests holds the runtime to it (tests/parity G-5 [G-git-5] for git, A-587 for the
+  // Repo Durable Object, A-588 for GraphQL).
   rmSync(tmp, { recursive: true, force: true });
   for (const [what, xs] of Object.entries(lags)) {
     xs.sort((a, b) => a - b);
@@ -4968,7 +4988,7 @@ async function codeReads({
       await proxied.arrayBuffer();
       // A page: the site-wide policy (Astro's, with its script hashes), and no framing. The old
       // gateway said that with frame-ancestors 'none'; web says it with X-Frame-Options: DENY on
-      // every page, as strong (tests/parity A-619).
+      // every page it renders, as strong (tests/parity A-619).
       const home = await fetch(`${BASE}/`, { headers: { cookie: "" } });
       const meta =
         /<meta http-equiv="content-security-policy" content="([^"]*)"/.exec(
@@ -4976,6 +4996,20 @@ async function codeReads({
         );
       const policy = `${home.headers.get("content-security-policy") ?? ""}; ${meta?.[1] ?? ""}`;
       eq(home.headers.get("x-frame-options"), "DENY", "a page can't be framed");
+      // A prerendered page never reaches the middleware: apps/web/public/_headers says it there.
+      for (const path of ["/docs", "/docs/api/auth", "/changelog"]) {
+        const page = await fetch(`${BASE}${path}`, { headers: { cookie: "" } });
+        await page.arrayBuffer();
+        eq(
+          [
+            page.status,
+            page.headers.get("x-frame-options"),
+            page.headers.get("content-security-policy"),
+          ],
+          [200, "DENY", "frame-ancestors 'none'"],
+          `${path} can't be framed`,
+        );
+      }
       expect(
         [
           "object-src 'none'",

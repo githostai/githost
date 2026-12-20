@@ -1,4 +1,4 @@
-// git's side of the git protocol (program projects/platform/notebooks/git-port.md): turning a
+// git's side of the git protocol: turning a
 // client's request into repo's structured calls, and repo's structured answers back into what the
 // client reads. Nothing here calls anything: index.ts makes the calls, so each function is tested
 // against repo's fixtures alone.

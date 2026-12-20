@@ -1,6 +1,6 @@
 // RepoService's `/restore/:owner/:name/…`: api's restore routes (S(api, export) on the caller's
 // seal), carried to the repository's RepoDomain and R2. Objects go to R2 from here, never through
-// the Domain (system-design.md); the Domain answers who may, where each goes, and what's staged.
+// the Domain; the Domain answers who may, where each goes, and what's staged.
 //
 // - `POST …` {manifest}, at most 4 MiB (B-6) → 201 {id}: the directory, RepoDomain. 2 subrequests.
 // - `POST …/publish` → {visibility}: the directory, RepoDomain. 2.
@@ -10,7 +10,9 @@
 // - `POST …/:id/keys/:part` {rows}, at most 2 × PAGE_BYTES → {restored, skipped, dropped}: the directory,
 //   RepoDomain (its directory read and the keys object are the Domain's, export-keys.ts). 2.
 // - `PUT …/:id/object?path=`, at most PART with a Content-Length (B-8) → {path, size}: the directory,
-//   RepoDomain (its key), R2's put, RepoDomain (its size). 4.
+//   RepoDomain (its key), R2's put, RepoDomain (its size). 4. A segment of the event log (`{key}/events/`,
+//   at most SEGMENT_BYTES) is rewritten here first, its ids this instance's (restore-segment.ts): its key
+//   and the accounts it names asked of RepoDomain instead (POST …/:id/segment), so still 4.
 // - `POST …/:id/uploads?path=` → 201 {upload, partSize}: the directory, RepoDomain. 2.
 // - `PUT …/:id/uploads/:upload/parts/:n` (B-9) → {partNumber, etag}: the directory, RepoDomain (the
 //   upload, 404 when this restore didn't start it), R2's uploadPart. 3.
@@ -28,7 +30,11 @@ import {
   requireExportClaims,
   requireRestoreClaims,
 } from "./export.ts";
+import type * as RestoreOps from "./restore-ops.ts";
 import { PART } from "./restore-ops.ts";
+import { EXPORTED } from "./export-tables.ts";
+import { GHOST_ID } from "./restore-remap.ts";
+import * as RestoreSegment from "./restore-segment.ts";
 
 /** The most a manifest may be (B-6). */
 const MANIFEST_BYTES = 4 << 20;
@@ -148,6 +154,52 @@ async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
       `/${id}/keys/${encodeURIComponent(arg)}`,
       await bounded(request, 2 * PAGE_BYTES, "a page of keys"),
     );
+  if (
+    what === "object" &&
+    isPathEnd(afterWhat) &&
+    method === "PUT" &&
+    RestoreSegment.isSegmentPath(path)
+  ) {
+    const text = await bounded(
+      request,
+      RestoreSegment.SEGMENT_BYTES,
+      "a segment of the event log",
+    );
+    // Which accounts it names, read by this githost's id columns for the log: the Domain answers for
+    // those alone, and with the export's own declaration, which the rewrite reads.
+    let named: number[];
+    try {
+      named = RestoreSegment.accountsOf(text, EXPORTED["repo_events"] ?? {});
+    } catch (e) {
+      return refuse(400, "a segment of the event log: " + String(e));
+    }
+    const map = await answer<RestoreOps.SegmentMap>(
+      await call(
+        "POST",
+        `/${id}/segment`,
+        JSON.stringify({ path, accounts: named }),
+      ),
+    );
+    const here = new Map(map.accounts.map(([from, to]) => [from, to]));
+    const rewritten = RestoreSegment.rewriteSegment(
+      text,
+      {
+        account: (n) => here.get(n) ?? GHOST_ID,
+        sourceRepo: map.sourceRepo,
+        targetRepo: map.targetRepo,
+      },
+      map.ids,
+    );
+    const stored = await env.packs.put(map.key, rewritten, {
+      httpMetadata: { contentType: "application/jsonl" },
+    });
+    await call(
+      "POST",
+      `/${id}/stored`,
+      JSON.stringify({ path, size: stored.size }),
+    );
+    return json({ path, size: stored.size });
+  }
   if (what === "object" && isPathEnd(afterWhat) && method === "PUT") {
     const bytes = lengthOf(request);
     const body = request.body;

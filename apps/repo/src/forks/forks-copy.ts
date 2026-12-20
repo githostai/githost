@@ -1,6 +1,6 @@
-// A fork's pull request outlives the fork (forks.md, "A fork's pull request outlives its author's
-// access"): the base stores each such pull's head itself, so the pull stays readable and mergeable
-// once its author can't read the fork any longer, or the fork's branch is gone.
+// A fork's pull request outlives the fork: the base stores each such pull's head itself, so the
+// pull stays readable and mergeable once its author can't read the fork any longer, or the fork's
+// branch is gone.
 //
 // - When a pull opens from a fork, follows a push there, or is reopened, its copy is asked for
 //   (askCopy, in that transaction). The fork's push never waits on it or fails by it.
