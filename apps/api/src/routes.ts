@@ -25,6 +25,12 @@ import { FOUND_RETRIES } from "@githost/directory/read";
 const CALLER_CALLS = 2 + 1 + FOUND_RETRIES;
 
 /**
+ * What a refusal under a repository's path costs past its route's number (rest/unseen.ts): the
+ * directory's repoByName (1) and the Repo's GET / as the caller (1).
+ */
+const REFUSAL_CALLS = 2;
+
+/**
  * The instance's scheduled backup (admin/instance-export.ts): the engine's claim, through the backup
  * Container's egress, on the reads a backup makes and nothing else, served as for the site
  * administrator it acts for. Its own calls are CALLER_CALLS' (the limiter, the directory for
@@ -861,18 +867,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's GET /codespaces (1), the agents' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces.",
+      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's GET /codespaces (1), the agents' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "The caller's agents' machines whose latest goal is in this repository: the person's GET /codespaces?repo= (1), names and the repositories the caller reads (3). rest listOwnCodespaces (its bound counts a repository_id's lookup this path doesn't make).",
+      "The caller's agents' machines whose latest goal is in this repository: the repository as the caller reads it (2), the person's GET /codespaces?repo= (1), names and the repositories the caller reads (3). rest listOwnCodespaces.",
   },
   {
     aspect: "rest",
@@ -6390,10 +6396,19 @@ const API_ROUTES: readonly Route[] = [
 
 /** api's `limits.subrequests`: its worst route. */
 function apiMaxSubrequests(): number {
-  return maxSubrequests(API_ROUTES, []);
+  return Math.max(
+    maxSubrequests(API_ROUTES, []),
+    maxSubrequests(
+      API_ROUTES.filter((r) =>
+        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(r.path),
+      ),
+      [],
+    ) + REFUSAL_CALLS,
+  );
 }
 
 export {
+  REFUSAL_CALLS,
   ACCEPTANCE_ROUTES,
   CALLER_CALLS,
   ADMIN_ROUTES,

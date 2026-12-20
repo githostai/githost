@@ -1497,7 +1497,7 @@ function removeTeamMember(
 
 function requireRepo(context: Tenant.Context, repoId: number): void {
   if (DirectorySql.selectRepo(context.sql, repoId) === undefined)
-    refuse(404, "not-found", "No such repository here");
+    refuse(404, "not-found", "Not Found");
 }
 
 /**
@@ -2365,7 +2365,7 @@ function peopleReader(
       direct: true,
     }) === 0
   )
-    refuse(404, "not-found", "No such repository here");
+    refuse(404, "not-found", "Not Found");
   const own = TenantAuth.rankWithin(access, reader, repoId, {
     public: false,
     direct: true,
@@ -2956,7 +2956,7 @@ function assignable(
     public: true,
     direct: true,
   });
-  if (readerRank === 0) refuse(404, "not-found", "No such repository here");
+  if (readerRank === 0) refuse(404, "not-found", "Not Found");
   if (
     readerRank < ReachSql.rankOf("triage") &&
     !TenantAuth.isInside(access, reader)

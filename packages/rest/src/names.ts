@@ -82,16 +82,29 @@ export async function readableRepo(
   owner: string,
   name: string,
 ): Promise<DirectoryRepo> {
-  const d = await repoByName(deps.directory, owner, name);
-  if (d === undefined) throw notFound();
-  const view = await deps.repo.get({ repoId: d.id });
-  if (view.visitor === true)
+  const { repo, visitor } = await seenRepo(deps, owner, name);
+  if (visitor)
     throw new HttpError({
       status: 403,
       type: "forbidden",
       message: "This token or grant doesn't include this repository",
     });
-  return d;
+  return repo;
+}
+
+/**
+ * A repository by `owner/name` (an old name too) that the caller sees at all, and whether that's only
+ * as a `visitor` would: 404 alike for one it can't see and a name nothing has. 2 calls.
+ */
+export async function seenRepo(
+  deps: Deps,
+  owner: string,
+  name: string,
+): Promise<{ readonly repo: DirectoryRepo; readonly visitor: boolean }> {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  const view = await deps.repo.get({ repoId: repo.id });
+  return { repo, visitor: view.visitor === true };
 }
 
 /** The names a page's ids resolve to; an id the directory hasn't (a deletion in flight) is absent. */
