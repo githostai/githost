@@ -39,6 +39,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
+import { upgrading } from "../error-response.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
@@ -1043,6 +1044,8 @@ function parseChild(body: unknown): Agents.ChildBody {
 function parseMaking(body: unknown): Agents.MakingBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
   const { childId, budget, tokenId } = body;
+  // An owner's Account on older code: nothing is recorded, and its agent's next try goes on.
+  if (tokenId === undefined) throw upgrading();
   if (
     typeof childId !== "number" ||
     !Number.isSafeInteger(childId) ||

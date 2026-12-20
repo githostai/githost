@@ -715,15 +715,15 @@ function decodeChosen(text: string): AgentsChosen {
 /** What became of someone's standing in an organization: they left it, or an owner became a member. */
 type AgentsStandingLost = "left" | "demoted";
 
-/** POST /agents/member-left: who lost which standing, and when (the organization's Tenant's clock). */
+/**
+ * POST /agents/member-left and /agents/owner-demoted, and what their walks ask each agent: who lost
+ * their standing, and when (the organization's Tenant's clock). The path says which standing, so an
+ * Account on older code refuses one it doesn't know rather than take a demotion for a leaving.
+ */
 interface AgentsMemberLeftBody {
   readonly memberId: number;
   readonly at: number;
-  readonly lost: AgentsStandingLost;
 }
-
-const isStandingLost = (v: unknown): v is AgentsStandingLost =>
-  v === "left" || v === "demoted";
 
 export type {
   AgentsMemberLeftBody as MemberLeftBody,
@@ -770,7 +770,6 @@ export type {
   TreeListedMarked as ListedMarked,
 };
 export {
-  isStandingLost,
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,

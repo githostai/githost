@@ -2,8 +2,7 @@
 // owner's, its agents.
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import { HttpError } from "@githost/lib/http-error";
-import * as Agents from "./agents.ts";
+import type * as Agents from "./agents.ts";
 import * as AgentsOps from "./agents-ops.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
 
@@ -121,39 +120,24 @@ async function putListed(
   return AccountOps.json(await AgentsOps.markListed(access, mark));
 }
 
-/** POST /agents/member-left `{memberId, at, lost}`: a member left, or an owner became one (agents-left-ops.ts). */
-async function postMemberLeft(
+/**
+ * POST /agents/member-left and /agents/owner-demoted `{memberId, at}`: a member left this
+ * organization, or an owner of it became a member (agents-left-ops.ts).
+ */
+async function postStandingLost(
   access: Account.ContextAccess,
   request: Request,
+  lost: Agents.StandingLost,
 ): Promise<Response> {
-  const body = await AccountOps.readJson(request);
-  const memberId: unknown = AccountOps.isRecord(body)
-    ? body["memberId"]
-    : undefined;
-  const at: unknown = AccountOps.isRecord(body) ? body["at"] : undefined;
-  const lost: unknown = AccountOps.isRecord(body) ? body["lost"] : undefined;
-  if (
-    typeof memberId !== "number" ||
-    !Number.isSafeInteger(memberId) ||
-    memberId <= 0 ||
-    typeof at !== "number" ||
-    !Number.isSafeInteger(at) ||
-    !Agents.isStandingLost(lost)
-  )
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message:
-        "memberId, at and lost: an account id, a time, and left or demoted",
-    });
-  AgentsLeftOps.memberLeft(access.context, { memberId, at, lost }, Date.now());
+  const body = AgentsOps.parseStandingLost(await AccountOps.readJson(request));
+  AgentsLeftOps.memberLeft(access.context, lost, body, Date.now());
   return new Response(null, { status: 204 });
 }
 
 export {
   postAgentRestore,
   postPlaceholders,
-  postMemberLeft,
+  postStandingLost,
   getAgent,
   getAgents,
   getGrant,

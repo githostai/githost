@@ -1488,7 +1488,7 @@ describe("an organization's agents whose creator leaves", () => {
           (await serviceSeal("auth", "member-left", { for: ACCOUNTS.person })),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ memberId: ACCOUNTS.person, at, lost: "left" }),
+      body: JSON.stringify({ memberId: ACCOUNTS.person, at }),
     });
     expect(left.status).toBe(204);
     await runDurableObjectAlarm(stubOf("org"));

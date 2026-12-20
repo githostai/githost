@@ -279,7 +279,15 @@ const CALLS = {
   ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.revokeTokensMadeBy(access, ref, f.body);
+    return CredentialClient.revokeTokensMadeBy(access, ref, "left", f.body);
+  },
+  "POST /tokens/owner-demoted": (
+    f: Fixture<Agents.MemberLeftBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.revokeTokensMadeBy(access, ref, "demoted", f.body);
   },
   "POST /notices/usage": (
     f: Fixture<Inbound.UsageNoticeMessage, unknown>,
@@ -295,7 +303,15 @@ const CALLS = {
   ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return AgentsClient.memberLeft(access, ref, f.body);
+    return AgentsClient.memberLeft(access, ref, "left", f.body);
+  },
+  "POST /agents/owner-demoted": (
+    f: Fixture<Agents.MemberLeftBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AgentsClient.memberLeft(access, ref, "demoted", f.body);
   },
   "POST /tokens/:tokenId/rotate": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);

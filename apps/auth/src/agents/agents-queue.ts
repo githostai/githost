@@ -1,7 +1,7 @@
 // The agents aspect's Workers Queue consumer (backend-queue): githost-member-left, what repo's Tenant
 // tells Account when a member leaves an organization or an owner becomes a member (lib's Inbound; repo
 // never calls auth). Per
-// message the organization's Account starts its walk (POST /agents/member-left, 1 call), which
+// message the organization's Account starts its walk (POST /agents/member-left or /agents/owner-demoted, 1 call), which
 // ends the tokens the member made for its agents on its own queue. Acked, retried and dead-lettered
 // as session-queue.ts's consumers are.
 import type { MessageBatch } from "@cloudflare/workers-types";
@@ -26,11 +26,8 @@ async function memberLeftOne(
   await AgentsClient.memberLeft(
     { AccountDomain: env.AccountDomain, token },
     { accountId: message.orgId },
-    {
-      memberId: message.memberId,
-      at: message.at,
-      lost: message.kind === "member-left" ? "left" : "demoted",
-    },
+    message.kind === "member-left" ? "left" : "demoted",
+    { memberId: message.memberId, at: message.at },
   );
 }
 

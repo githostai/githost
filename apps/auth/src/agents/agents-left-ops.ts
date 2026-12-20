@@ -1,6 +1,6 @@
 // A member left an organization (rev-authority A2b): at its Account, the tokens they made for each
 // of its agents end, a page of agents a step (MemberLeft's cursor), each agent's Account asked to
-// revoke them (POST /tokens/made-by, 1 each). Their authority over the agents themselves already ends
+// revoke them (POST /tokens/made-by, or /tokens/owner-demoted, 1 each). Their authority over the agents themselves already ends
 // at the time of each call (AccountOps.isChainMember); this ends the credentials they took with them,
 // and the same call stops each agent they head, with its session (SessionOps.stopCreatorLeft). Those
 // agents can do nothing there any more, so its owners are told which stopped, once.
@@ -52,14 +52,15 @@ function queueStep(
 }
 
 /**
- * POST /agents/member-left: at `at`, `memberId` left this organization, or went from an owner of it to
- * a member (the githost-member-left consumer, under `S(auth, member-left)`). The walk starts, or
+ * POST /agents/member-left and /agents/owner-demoted: at `at`, `memberId` left this organization, or
+ * went from an owner of it to a member (the githost-member-left consumer, under `S(auth, member-left)`). The walk starts, or
  * starts again for a newer change of that kind; an older or repeated message changes nothing. No call:
  * the walk runs on the queue.
  */
 function memberLeft(
   context: Account.Context,
-  { memberId, at, lost }: Agents.MemberLeftBody,
+  lost: Agents.StandingLost,
+  { memberId, at }: Agents.MemberLeftBody,
   now: number,
 ): void {
   if (context.entity.type !== "Organization")
@@ -160,7 +161,8 @@ async function step(
       await CredentialClient.revokeTokensMadeBy(
         { AccountDomain: context.env.AccountDomain, token },
         { accountId },
-        { memberId, at: walk.at, lost },
+        lost,
+        { memberId, at: walk.at },
       );
     } catch (error) {
       console.error("member-left: an agent didn't answer", accountId, error);

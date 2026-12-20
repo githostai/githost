@@ -338,6 +338,17 @@ describe("POST /tree/making", () => {
     });
   });
 
+  it("asks for another try, and records nothing, when an older caller doesn't say which token", async () => {
+    await maker(OWN);
+    const answer = await send(await asMaker(), "POST", "/tree/making", {
+      childId: CHILD,
+      grant: NARROWER,
+      budget: null,
+    });
+    expect(answer.status).toBe(503);
+    expect((await state()).children).toEqual([]);
+  });
+
   it("is auth's alone, acting for the maker", async () => {
     await maker(OWN);
     const body = {

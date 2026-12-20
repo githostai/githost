@@ -1792,7 +1792,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 0,
     summary:
-      "At an organization: a member left, or an owner became a member (the githost-member-left consumer). The tokens they made for its agents end on its queue, a page of agents a step (agents/member-left or agents/owner-demoted, 1 each); for a leaving, the first step tells its owners which agents stopped (1, the directory's name for who left).",
+      "At an organization: a member left (the githost-member-left consumer). The tokens they made for its agents end on its queue, a page of agents a step (agents/member-left, 1 each), and the first step tells its owners which agents stopped (1, the directory's name for who left).",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "agents",
+    method: "POST",
+    path: "/agents/owner-demoted",
+    accepts: [service(["auth"], "member-left")],
+    subrequests: 0,
+    summary:
+      "At an organization: an owner became a member (the githost-member-left consumer). The tokens they made for agents they don't head end on its queue, a page of agents a step (agents/owner-demoted, 1 each). No agent stops, and no one is told.",
     rows: { read: 10, written: 6 },
   },
   {
@@ -1858,7 +1868,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here by `at` end, and those the agent made with one of them, with the sessions they opened (the maker left the organization that owns it, or own it no longer). When they head its chain: one who left has the organization stop it, and its session is stopped on its runner from its queue; a former owner's stay. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
+      "At an agent: `memberId` left the organization that owns it. The tokens they made here by `at` end, and those the agent made with one of them, with the sessions they opened. When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/owner-demoted",
+    accepts: [service(["auth"], "member-left")],
+    subrequests: 1,
+    summary:
+      "At an agent: `memberId` owns its organization no longer, and is a member of it. The tokens they made here by `at` end, and those the agent made with one of them, with the sessions they opened; none when they head its chain. Its grant version goes up and reaches its home Tenant (1) when any did.",
   },
 ];
 
@@ -1876,6 +1895,7 @@ const NARROWING: readonly {
   { method: "DELETE", path: "/tokens/:tokenId" },
   { method: "POST", path: "/tokens/:tokenId/rotate" },
   { method: "POST", path: "/tokens/made-by" },
+  { method: "POST", path: "/tokens/owner-demoted" },
   { method: "POST", path: "/tokens/replace" },
   { method: "DELETE", path: "/session" },
   { method: "PUT", path: "/stop" },

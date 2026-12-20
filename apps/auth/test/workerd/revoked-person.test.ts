@@ -162,8 +162,8 @@ async function hear(lost: "left" | "demoted", at: number): Promise<void> {
     ACCOUNTS.org,
     await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
     "POST",
-    "/agents/member-left",
-    { memberId: ACCOUNTS.person, at, lost },
+    lost === "left" ? "/agents/member-left" : "/agents/owner-demoted",
+    { memberId: ACCOUNTS.person, at },
   );
   expect(heard.status, JSON.stringify(heard.body)).toBe(204);
 }
@@ -563,7 +563,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
       await serviceSeal("auth", "member-left", { for: ACCOUNTS.stranger }),
       "POST",
       "/agents/member-left",
-      { memberId: ACCOUNTS.stranger, at: Date.now(), lost: "left" },
+      { memberId: ACCOUNTS.stranger, at: Date.now() },
     );
     expect(left.status).toBe(204);
     await settle(ACCOUNTS.org);
@@ -779,7 +779,7 @@ describe("the tokens an agent makes with a token someone else made for it", () =
     expect(await verifies(agent, rotated.token)).toBe(false);
   });
 
-  it("end for an agent it made with one, too", async () => {
+  it("end for an agent it made with one, and for one that agent made", async () => {
     await world();
     await setMembers("org", ["person", "stranger"], []);
     const asOwner = await call(
@@ -814,10 +814,22 @@ describe("the tokens an agent makes with a token someone else made for it", () =
     const id = Number(field(child.body, "agent", "accountId"));
     const first = tokenIn(child.body, "token").token;
     expect(await verifies(id, first)).toBe(true);
+    const grandchild = await call(
+      ACCOUNTS.org,
+      await ownSeal(id, first),
+      "POST",
+      "/agents",
+      { name: "org-below", displayName: null, budget: null, grant: null },
+    );
+    expect(grandchild.status, JSON.stringify(grandchild.body)).toBe(201);
+    const below = Number(field(grandchild.body, "agent", "accountId"));
+    const belows = tokenIn(grandchild.body, "token").token;
+    expect(await verifies(below, belows)).toBe(true);
 
     await setMembers("org", ["stranger"], ["person"]);
     await hear("demoted", Date.now());
     await settle(ACCOUNTS.org);
     expect(await verifies(id, first)).toBe(false);
+    expect(await verifies(below, belows)).toBe(false);
   });
 });

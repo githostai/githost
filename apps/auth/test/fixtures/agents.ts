@@ -438,10 +438,17 @@ const memberLeft = {
     purpose: "member-left",
     for: "person",
   },
-  body: { memberId: ACCOUNTS.person, at: 1_000, lost: "left" },
+  body: { memberId: ACCOUNTS.person, at: 1_000 },
   status: 204,
   answer: null,
   match: [],
+} satisfies Fixture<Agents.MemberLeftBody, null>;
+
+const ownerDemoted = {
+  ...memberLeft,
+  name: "an owner of the organization became a member: its walk of their tokens starts",
+  route: "/agents/owner-demoted",
+  path: "/agents/owner-demoted",
 } satisfies Fixture<Agents.MemberLeftBody, null>;
 
 const rebuild = {
@@ -500,6 +507,7 @@ const AGENTS_FIXTURES = {
   replaceTokens,
   adopt,
   memberLeft,
+  ownerDemoted,
   treeNear,
   treeFar,
   narrowGrant,

@@ -32,6 +32,7 @@ import type * as Account from "../account/account.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as Agents from "../agents/agents.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import { upgrading } from "../error-response.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
@@ -1493,9 +1494,10 @@ function parseIssueBody(body: unknown, now: number): Credential.IssueBody {
   }
 }
 
-/** A body's `origin`: {by, at}, or null. 422 when malformed. */
+/** A body's `origin`: {by, at}, or null. 422 when malformed; absent, from older code (upgrading). */
 function parseOrigin(body: unknown): Credential.Origin | null {
   const origin: unknown = AccountOps.isRecord(body) ? body["origin"] : null;
+  if (origin === undefined) throw upgrading();
   if (origin === null) return null;
   if (
     !AccountOps.isRecord(origin) ||
@@ -2187,7 +2189,8 @@ const CLOCKS_APART_MS = 10_000;
  */
 function revokeMadeBy(
   context: Account.Context,
-  { memberId: madeBy, at, lost }: Agents.MemberLeftBody,
+  lost: Agents.StandingLost,
+  { memberId: madeBy, at }: Agents.MemberLeftBody,
   now: number,
 ): boolean {
   const { sql, entity } = context;

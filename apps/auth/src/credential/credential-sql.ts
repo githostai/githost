@@ -220,7 +220,6 @@ function revokeToken(
   return row === undefined ? undefined : Credential.fromRow(row);
 }
 
-/** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
 /**
  * Revoke the live personal tokens `madeBy` made for the account by `until`, and those that came from
  * one they made by then, whoever made these; their ids (TokenMadeBy, TokenOriginBy).
@@ -247,6 +246,7 @@ function revokeTokensMadeBy(
     .map((r) => r.tokenId);
 }
 
+/** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
 function revokeAllTokens(
   sql: SqlStorage,
   accountId: number,
