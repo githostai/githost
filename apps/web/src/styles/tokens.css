@@ -141,7 +141,7 @@
   --focus-offset: 2px;
 
   /* ---- Type. Red Hat Text: the lightest, evenest Regular of the faces tried on the PR page, with
-     the least bloom in dark (program repo, projects/design/type-trial/NOTES.md). Set by role: body
+     the least bloom in dark. Set by role: body
      text in a conversation is 15px on a generous leading; UI text 14px; meta 13px. Weight by role,
      which matters more than the face: 600 only for page and section heads (a title, a panel's
      headline, a sheet's head); 500 for names, the current tab and section, row titles and controls;
@@ -188,8 +188,8 @@
   --space-8: 3rem; /* 48 */
 
   /* ---- Radius */
-  /* Curvature, with meaning (the owner's decisions, 2026-12-12; program projects/design/PLAN.md
-     "Curvature", then "Warmth": softer, inviting forms): a radius marks an object, square marks the
+  /* Curvature, with meaning (docs/contributing/ui.md, "Curvature": softer,
+     inviting forms): a radius marks an object, square marks the
      ground. Labels, state, counters and the agent tag are full pills.
      Controls, the things you touch (buttons, inputs, selects, chips and labels, code spans, kbd),
      take 3px. Containers, the things that hold (sheets, cards, the merge box, menus, dialogs, code
@@ -234,8 +234,8 @@
   --page-max: 80rem;
   --page-pad: var(--space-5);
 
-  /* ---- Spacing levels: every padding, margin and gap is one of these (the owner's decision,
-     2026-12-12; program projects/design/system/SPACING.md). The scale above is what they're made
+  /* ---- Spacing levels: every padding, margin and gap is one of these (docs/contributing/ui.md,
+     "Spacing"; githost#391). The scale above is what they're made
      of; components use the levels. tests/ui/spacing.ts lists what doesn't. */
   --space-pair: var(--space-1); /* an icon or mark and its own word: one thing */
   --space-inline: var(--space-2); /* between things in a line; a label over its field */

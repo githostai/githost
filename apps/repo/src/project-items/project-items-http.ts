@@ -211,7 +211,9 @@ async function reopen(
     const acting = actingOf(access, await can(access, "issues:write"));
     const row = itemIssue(access, number, projectId);
     if (row?.state !== "closed") return { reopened: null, issue: null };
-    if (row.closedAt !== closedAt || row.updatedAt !== closedAt)
+    // Closed again since, or given another reason (not planned): someone decided since, so it stays.
+    // A rename, a label or a comment isn't about whether it's done.
+    if (row.closedAt !== closedAt || row.stateReason !== "completed")
       return { reopened: "changed", issue: null };
     return {
       reopened: "reopened",

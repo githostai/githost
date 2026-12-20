@@ -1,9 +1,9 @@
 ---
 /**
- * An agent's page header (journey 3, projects/design/journeys/j3-agent): its name; its state in one
+ * An agent's page header (the wiki's An-agents-page): its name; its state in one
  * line, with how its newest session started (lib/started.ts) and whose it is where that isn't the
  * viewer; what it may use, in a line; its spend against its budget; then the one act people take
- * often (Change goal, or Start a session) and More for the rarer ones (Renew, Stop, Fund,
+ * often (Change goal, or Start a session, where the page doesn't offer it itself) and More for the rarer ones (Renew, Stop, Fund,
  * End session, Stop, its tokens, Revoke), with what it may use line by line at its foot: each key with Change
  * (the key's own page, where it's taken away), and the viewer's Claude login with Revoke while it
  * holds it. The acts are the Sessions tab's forms and the page's own posts: this only points at them.
@@ -70,6 +70,10 @@ interface Props {
   restore?: string | null | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
   goalAt?: string | null | undefined;
+  /** The page itself offers Change goal beside the goal it changes (the overview's goal line, the Sessions tab), so the header doesn't repeat it. */
+  goalHere?: boolean | undefined;
+  /** The page itself offers Start a session (the Sessions tab), so the header doesn't repeat it. */
+  startHere?: boolean | undefined;
   /** Why it rests, for whoever it answers to, while it rests (agent-header.ts); null for nothing to say. */
   resting?: RestShown | null | undefined;
   /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
@@ -79,7 +83,7 @@ interface Props {
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -178,8 +182,8 @@ const hasActs = steer || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+            ? !goalHere && <Button size="sm" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            : !state.live && !startHere && <Button size="sm" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
