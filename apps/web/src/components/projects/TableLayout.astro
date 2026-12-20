@@ -46,6 +46,7 @@ import MoveMenu from "./MoveMenu.astro";
 import ReviewerList from "./ReviewerList.astro";
 import OptionDot from "./OptionDot.astro";
 import PickBar from "./PickBar.astro";
+import GroupFold from "./GroupFold.astro";
 
 type Props = LayoutProps<Grid>;
 const { view, read: grid, href, gap, can, marked } = Astro.props;
@@ -143,10 +144,10 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
       </tr>
     </thead>
     {grid.groups.map((g) => (
-      <tbody class="pj-g" {...(drags ? { "data-pj-list": "", "data-col": "all", "data-lane": g.key, "data-name": grouped ? g.name : view.name } : {})}>
+      <tbody class="pj-g" data-fold-box={grouped ? "" : undefined} {...(drags ? { "data-pj-list": "", "data-col": "all", "data-lane": g.key, "data-name": grouped ? g.name : view.name } : {})}>
         {grouped && (
           <tr class="pj-ghead">
-            <th scope="rowgroup" colspan={span}><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></th>
+            <th scope="rowgroup" colspan={span}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></th>
           </tr>
         )}
         {/* With nothing in it, Add item is enough for who can add. Who can't is told, and so is anyone whose filter left nothing. */}
@@ -282,6 +283,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   });
 </script>
 <style>
+  .pj-g[data-folded] > tr:not(.pj-ghead) { display: none; }
   .pj-t-plus { width: 1%; padding-inline: var(--space-1) !important; text-align: end; }
   .pj-fields { min-width: 14rem; max-height: min(28rem, 70vh); overflow-y: auto; }
   .pj-fields-head { margin: 0 0 var(--space-1); padding: var(--space-1) var(--space-4) var(--space-2); border-bottom: 1px solid var(--border-muted); font-weight: normal; }
