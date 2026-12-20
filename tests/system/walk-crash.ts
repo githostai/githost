@@ -190,20 +190,24 @@ function container(): string {
   return ids[0] ?? "";
 }
 
-/** Kill Claude Code in the container, as a crash would: every claude process, never githostd. */
+/**
+ * Kill the session's Claude Code, as a crash would: the process Claude Code's own list names for
+ * it, and nothing else. The daemon and its spare processes stay, as they would when one session
+ * crashes; killing them too left a later resume waiting on a spare that was gone.
+ */
 function crash(): string[] {
   const id = container();
-  const ps = execFileSync("docker", ["exec", id, "ps", "-eo", "pid=,args="], {
-    encoding: "utf8",
-  });
-  const pids = ps
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => /claude/.test(l) && !/githostd|ps -eo|setTimeout/.test(l))
-    .map((l) => l.split(/\s+/)[0] ?? "")
-    .filter((p) => p !== "");
+  const rows = JSON.parse(
+    execFileSync("docker", ["exec", id, "claude", "agents", "--json"], {
+      encoding: "utf8",
+    }),
+  ) as { pid?: number; name?: string }[];
+  const pids = rows
+    .map((r) => r.pid)
+    .filter((p): p is number => p !== undefined)
+    .map(String);
   if (pids.length === 0)
-    throw new Error("no Claude Code process to kill:\n" + ps);
+    throw new Error("no Claude Code session to kill: " + JSON.stringify(rows));
   execFileSync("docker", ["exec", "-u", "0", id, "kill", "-9", ...pids]);
   return pids;
 }
@@ -231,7 +235,7 @@ function look(): void {
         run(
           "sh",
           "-c",
-          `f=$(ls -t ~/.claude/projects/*/*.jsonl | head -1); echo "$f"; tail -n 12 "$f" | node -e 'for (const l of require("node:fs").readFileSync(0, "utf8").split("\\n")) { if (l === "") continue; const r = JSON.parse(l); const c = r.message?.content; console.log(r.type, r.subtype ?? "", r.message?.stop_reason ?? "", JSON.stringify(typeof c === "string" ? c : c?.map((b) => b.type + ":" + (b.text ?? b.name ?? "").slice(0, 80))).slice(0, 300)); }'`,
+          `f=$(ls -t ~/.claude/projects/*/*.jsonl | head -1); echo "$f"; tail -n 12 "$f" | node -e 'for (const l of require("node:fs").readFileSync(0, "utf8").split("\\n")) { if (l === "") continue; const r = JSON.parse(l); const c = r.message?.content; console.log(r.type, r.subtype ?? "", r.message?.stop_reason ?? "", String(JSON.stringify(typeof c === "string" ? c : c?.map((b) => b.type + ":" + (b.text ?? b.name ?? "").slice(0, 80)))).slice(0, 300)); }'`,
         ),
     );
   } catch (d) {
