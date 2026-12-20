@@ -6,6 +6,9 @@ import { test } from "node:test";
 import type * as Projects from "@githost/repo/projects";
 import {
   moveWords,
+  orderShared,
+  sharedWords,
+  stillDays,
   noOrder,
   onCard,
   type OrderCard,
@@ -252,4 +255,72 @@ void test("a card says whether it moved, and only what githost knows", () => {
   assert.equal(words({ state: "In Progress" }), undefined);
   assert.equal(words({ state: undefined }), undefined);
   assert.equal(words({ addedAt: now - DAY }), undefined);
+});
+
+void test("what every card of an order shares is said once, on its heading", () => {
+  const DAY = 86_400_000;
+  const now = 100 * DAY;
+  const card = (movedAt: number | null): OrderCard => ({
+    href: "/geo/orbit/issues/13",
+    repoId: 7,
+    number: 13,
+    title: "Warm the tile cache",
+    state: "Todo",
+    movedAt,
+    addedAt: now - 9 * DAY,
+    assignees: [],
+  });
+  // Still: whole days without a change, not counting a move since they last looked.
+  assert.equal(stillDays(card(now - 6.5 * DAY), { now, seen: undefined }), 6);
+  assert.equal(stillDays(card(now - DAY), { now, seen: undefined }), undefined);
+  assert.equal(stillDays(card(null), { now, seen: undefined }), undefined);
+  assert.equal(
+    stillDays(card(now - 6.5 * DAY), { now, seen: now - 7 * DAY }),
+    undefined,
+  );
+
+  const shared = orderShared([
+    { unowned: "known", still: 7 },
+    { unowned: "known", still: 6 },
+    { unowned: "known", still: 7 },
+  ]);
+  assert.deepEqual(shared, { unowned: "known", still: 6 });
+  assert.equal(
+    sharedWords(shared),
+    "Nobody's on these, and none has moved in 6 days.",
+  );
+  // Where some agent Home didn't read may be on one, it says only what it knows: nobody's assigned.
+  assert.equal(
+    sharedWords(
+      orderShared([
+        { unowned: "known", still: 3 },
+        { unowned: "unassigned", still: undefined },
+      ]),
+    ),
+    "Nobody's assigned to these.",
+  );
+  // Someone on one card: the cards say who, and only the stillness is shared.
+  assert.equal(
+    sharedWords(
+      orderShared([
+        { unowned: false, still: 5 },
+        { unowned: "known", still: 9 },
+      ]),
+    ),
+    "None has moved in 5 days.",
+  );
+  assert.equal(
+    sharedWords(
+      orderShared([
+        { unowned: false, still: undefined },
+        { unowned: "known", still: 9 },
+      ]),
+    ),
+    "",
+  );
+  // One card has nothing to share with.
+  assert.deepEqual(orderShared([{ unowned: "known", still: 9 }]), {
+    unowned: undefined,
+    still: undefined,
+  });
 });

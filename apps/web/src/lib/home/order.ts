@@ -17,7 +17,16 @@ import type { Services } from "../services/request";
 import type { AgentSaid } from "./agents";
 import { noOrder, projectOrder, type Order, type Orders } from "./order-cards";
 
-export { moveWords, onCard, type OrderCard, type Orders } from "./order-cards";
+export {
+  moveWords,
+  onCard,
+  orderShared,
+  sharedWords,
+  stillDays,
+  type CardFacts,
+  type OrderCard,
+  type Orders,
+} from "./order-cards";
 
 /** The repositories whose named issues Home asks after. */
 export const ORDER_REPOS = 2;

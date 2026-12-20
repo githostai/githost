@@ -38,12 +38,13 @@ const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
 const DAY = 86_400_000;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
+/** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
 const actOf = (t: Trouble) =>
   t.act === null ? null
-  : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, href: sessionsPath(t.act.agent, { fund: "1" }) }
-  : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, href: sessionsPath(t.act.agent, { start: "1" }) }
-  : t.agent !== null ? { text: `Open ${nameOf(t.agent)}`, href: agentPath(t.agent) }
-  : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", href: "/agents" };
+  : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, verb: "Fund", href: sessionsPath(t.act.agent, { fund: "1" }) }
+  : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
+  : t.agent !== null ? { text: `Open ${nameOf(t.agent)}`, verb: "Open", href: agentPath(t.agent) }
+  : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
 /** One trouble is the page's opening line word for word: its entry says the rest, and its title only to a screen reader. */
 const alone = troubles.length + failing.length === 1 && more === 0;
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
@@ -83,7 +84,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
               )}
-              {act !== null && <p class="tr-act"><a class="btn btn-sm" href={act.href}>{act.text}</a></p>}
+              {act !== null && <p class="tr-act">{alone ? <a class="btn btn-sm" href={act.href}>{act.text}</a> : <a class="btn btn-sm" href={act.href} aria-label={act.text}><span class="tr-act-whole">{act.text}</span><span class="tr-act-verb" aria-hidden="true">{act.verb}</span></a>}</p>}
             </div>
           </li>
         ); })}
@@ -106,15 +107,18 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
   .tr-main .tr-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
   .tr-said a { font-weight: var(--fw-medium); }
   .tr-main .tr-act { margin-top: var(--space-inline); }
+  .tr-act-verb { display: none; }
   .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
   .tr-more > .tr-list { margin-top: var(--space-inline); }
-  /* On a phone each is one line with its button in it: the answer above has named them, and the rest
-     is on the page each button opens. One alone keeps its words, since its title is the answer's. */
+  /* On a phone each is one line with its button in it, the button its verb alone (its name, to a screen
+     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since its title is the answer's. */
   @media (max-width: 47.99rem) {
     .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
     .tr:not(.tr-alone) .tr-main :is(.tr-why, .tr-said) { display: none; }
     .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
+    .tr:not(.tr-alone) .tr-act-whole { display: none; }
+    .tr:not(.tr-alone) .tr-act-verb { display: inline; }
   }
   @media (min-width: 64rem) {
     .tr-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }

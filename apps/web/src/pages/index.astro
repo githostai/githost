@@ -25,7 +25,7 @@ import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
-import { moveWords, onCard, type OrderCard } from "../lib/home/order";
+import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
 import { accountPath, agentShown, currentZone, plural, projectsPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 
@@ -74,6 +74,8 @@ const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.
 const anyAgents = agentRows.length > 0;
 /** The agents a card names as on it; past them, how many others. */
 const ON_SHOWN = 3;
+/** On a phone, past this many the first is named and the rest counted: "lead and 3 others". */
+const ON_SHORT = 2;
 // The agents whose newest words are about a card of the order: who's on it, in their own words below.
 // Where Home read only some agents' words (readBackTo), one on it may have spoken before those, so a
 // card nobody was read as on says nothing rather than "Nobody's on this yet".
@@ -84,6 +86,11 @@ const nobodyOn = (c: OrderCard) => onIt(c).length === 0 && c.assignees.length ==
 const lowFirst = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
 /** Whether it moved. "Since you last looked" is the last visit, however far back the page looks. */
 const moved = (c: OrderCard) => moveWords(c, { now: Date.now(), seen: lastVisit, nobody: nobodyOn(c) });
+/** What a card would say of who's on it and how still it is, so what an order's cards share is said once. */
+const factsOf = (c: OrderCard): CardFacts => ({
+  unowned: onIt(c).length > 0 || c.assignees.length > 0 ? false : nobodyOn(c) ? "known" : "unassigned",
+  still: stillDays(c, { now: Date.now(), seen: lastVisit }),
+});
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
 const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
 /** With no Project's order, what the work is for is the goals of the agents they lead: those come first instead. */
@@ -189,31 +196,42 @@ const filling = totals?.stops.filling ?? [];
               ? "None of your agents has said which issue it's on, so there's no order to show."
               : "When your agents say which issues they're on, the top of the Projects those issues are in shows here."}</p>
         </section>
-      ) : orders.map((o) => (
+      ) : orders.map((o) => { const shared = orderShared(o.cards.map(factsOf)); const sharedLine = sharedWords(shared); return (
         <section aria-labelledby={`order-${o.key}`} class="hm-sec">
           <div class="sec-head"><h2 id={`order-${o.key}`} class="hm-order-h" title={orders.length > 1 ? `What comes first in ${o.name}` : undefined}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
+          {sharedLine !== "" && <p class="hint hm-order-shared">{sharedLine}</p>}
           <ol class="sheet hm-order">
-            {o.cards.map((c, i) => { const on = onIt(c); const nobody = nobodyOn(c); const move = moved(c); return (
+            {o.cards.map((c, i) => {
+              const on = onIt(c);
+              const nobody = nobodyOn(c);
+              // What every card shares is on the heading; a card says only where it differs.
+              const move = shared.still === undefined ? moved(c) : undefined;
+              const who = on.length > 0 || c.assignees.length > 0 || shared.unowned === undefined;
+              const names = (n: number) => <>{on.slice(0, n).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > n && ` and ${plural(on.length - n, "other")}`} {on.length === 1 ? "is" : "are"} on it</>;
+              return (
               <li class="item-row hm-card">
                 <span class="hm-rank" aria-hidden="true">{i + 1}</span>
                 <div class="item-main">
                   <p class="hm-card-head"><a class="item-title" href={c.href}>{c.title}</a>{c.state !== undefined && <span class="hm-card-state">{c.state}</span>}</p>
-                  <p class="meta-line hm-segs">
+                  {(c.state !== undefined || who || move !== undefined) && (
+                  <p class:list={["meta-line", "hm-segs", !who && move === undefined && "hm-narrow"]}>
                     {c.state !== undefined && <span class="hm-card-state-line">{c.state}</span>}
-                    {on.length > 0
-                      ? <span>{on.slice(0, ON_SHOWN).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > ON_SHOWN && ` and ${plural(on.length - ON_SHOWN, "other")}`} {on.length === 1 ? "is" : "are"} on it</span>
+                    {!who ? null
+                      : on.length > ON_SHORT ? <span><span class="hm-on-full">{names(ON_SHOWN)}</span><span class="hm-on-short">{names(1)}</span></span>
+                      : on.length > 0 ? <span>{names(ON_SHOWN)}</span>
                       : c.assignees.length > 0 ? <span>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</span>
                       : nobody ? <span>{move === undefined ? "Nobody's on this yet" : `${move}, nobody on it`}</span>
                       : <span>Nobody assigned</span>}
-                    {move !== undefined && !nobody && <span>{lowFirst(move)}</span>}
+                    {move !== undefined && !(who && nobody) && <span class:list={[!who && (c.state === undefined ? "hm-move-first" : "hm-move-lead")]}>{lowFirst(move)}</span>}
                   </p>
+                  )}
                 </div>
               </li>
             ); })}
           </ol>
           {o.more !== undefined && o.more > 0 && <p class="hint">{plural(o.more, "more open card")} after these.</p>}
         </section>
-      ))}
+      ); })}
 
       <section aria-labelledby="ready-h" class="hm-sec">
         <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
@@ -300,12 +318,26 @@ const filling = totals?.stops.filling ?? [];
   .hm-rank { color: var(--fg-muted); font-variant-numeric: tabular-nums; padding-top: 0.05rem; } /* spacing: sets it on the line beside it by eye */
   .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
-  .hm-card-state-line { display: none; }
-  /* On a phone a card is one line, its state with the rest under it, and a Project's long name one line of heading. */
+  .hm-card-state-line, .hm-on-short { display: none; }
+  /* What every card of an order shares, said once under its heading. */
+  .hm-order-shared { margin: 0; padding-inline: var(--head-inset); }
+  /* Where the state is the only thing a phone says on that line, there's nothing to say there at desk width. */
+  @media (min-width: 48rem) {
+    .hm-narrow { display: none; }
+    /* A card's move that starts its line starts with a capital, as a sentence would. */
+    .hm-move-lead { display: inline-block; }
+    .hm-move-lead::first-letter { text-transform: uppercase; }
+  }
+  .hm-move-first { display: inline-block; }
+  .hm-move-first::first-letter { text-transform: uppercase; }
+  /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state
+     goes on the line under it, and a Project's long name is one line of heading, its whole order a press away. */
   @media (max-width: 47.99rem) {
-    .hm-card-head .item-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .hm-card-head .item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
     .hm-card-state { display: none; }
     .hm-card-state-line { display: inline; }
+    .hm-on-full { display: none; }
+    .hm-on-short { display: inline; }
     .hm-order-h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
