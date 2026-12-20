@@ -2,8 +2,7 @@
 // `n<rootRepoId>`, holding who borrows which pack. Only repo calls it, under its own `network` seal:
 // no other Worker binds the class.
 
-/** Most keys one borrow or release names: one bounded call (plat-limits2's choke-points row 10). */
-const MAX_LEDGER_KEYS = 1000;
+import { MAX_LEDGER_KEYS } from "./network-routes.ts";
 
 /** POST /borrow and POST /release: a holder (a repository id) and the pack keys it takes or gives back. */
 interface NetworkHolding {

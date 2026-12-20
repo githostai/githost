@@ -711,6 +711,21 @@ pub fn project(workdir: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_oldest_claude_code_is_the_one_githost_tells_people_of() {
+        // githost's page says a Claude Code older than this is too old (packages/lib runner-versions.ts).
+        let lib = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../packages/lib/src/runner-versions.ts"),
+        )
+        .unwrap();
+        let [a, b, c] = super::OLDEST;
+        assert!(
+            lib.contains(&format!("const CLAUDE_CODE_OLDEST = \"{a}.{b}.{c}\";")),
+            "CLAUDE_CODE_OLDEST in packages/lib/src/runner-versions.ts isn't walls.rs OLDEST"
+        );
+    }
+
     use super::*;
 
     #[cfg(target_os = "linux")]

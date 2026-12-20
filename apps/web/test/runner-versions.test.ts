@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  versionNotices,
+  versionRows,
+} from "../src/lib/account/runner-versions.ts";
+
+const none = {
+  runnerVersion: null,
+  runnerInstalledVersion: null,
+  claudeCodeVersion: null,
+};
+
+void test("a computer's summary names the githost-runner and Claude Code it runs, each only when known", () => {
+  assert.deepEqual(versionRows(none), []);
+  assert.deepEqual(
+    versionRows({
+      ...none,
+      runnerVersion: "0.1.0-dev",
+      claudeCodeVersion: "2.1.350",
+    }),
+    [
+      { term: "githost-runner", value: "0.1.0-dev" },
+      { term: "Claude Code", value: "2.1.350" },
+    ],
+  );
+  assert.deepEqual(versionRows({ ...none, claudeCodeVersion: "2.1.350" }), [
+    { term: "Claude Code", value: "2.1.350" },
+  ]);
+});
+
+void test("a computer up to date, or that hasn't said, has no notice", () => {
+  assert.deepEqual(versionNotices(none), []);
+  assert.deepEqual(
+    versionNotices({
+      runnerVersion: "0.2.0",
+      runnerInstalledVersion: "0.2.0",
+      claudeCodeVersion: "2.1.348",
+    }),
+    [],
+  );
+  // Installed unknown: nothing to say of it.
+  assert.deepEqual(
+    versionNotices({
+      ...none,
+      runnerVersion: "0.1.0",
+      claudeCodeVersion: "2.1.1000",
+    }),
+    [],
+  );
+});
+
+void test("a githost-runner installed but not yet running says to start it", () => {
+  assert.deepEqual(
+    versionNotices({
+      ...none,
+      runnerVersion: "0.1.0",
+      runnerInstalledVersion: "0.2.0",
+    }),
+    [
+      {
+        lead: "githost-runner 0.2.0 is installed on this computer, but 0.1.0 is still running. It goes on as the new one once no job is under way. If this stays, run",
+        command: "githost-runner start",
+        tail: "there.",
+      },
+    ],
+  );
+});
+
+void test("a Claude Code older than githost-runner needs says to update it, compared by number", () => {
+  assert.deepEqual(versionNotices({ ...none, claudeCodeVersion: "2.1.347" }), [
+    {
+      lead: "Claude Code 2.1.347 on this computer is older than githost-runner needs (2.1.348 or later), so agents may stop starting there. Run",
+      command: "claude update",
+      tail: "on it.",
+    },
+  ]);
+  // 2.1.1000 is newer than 2.1.348, though it sorts first as text.
+  assert.deepEqual(
+    versionNotices({ ...none, claudeCodeVersion: "2.1.1000" }),
+    [],
+  );
+  // Both at once: the runner's first.
+  assert.deepEqual(
+    versionNotices({
+      runnerVersion: "0.1.0",
+      runnerInstalledVersion: "0.2.0",
+      claudeCodeVersion: "2.0.9",
+    }).map((n) => n.command),
+    ["githost-runner start", "claude update"],
+  );
+});
