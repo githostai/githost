@@ -2879,6 +2879,58 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
+/** At most `limit` issues and pulls past `after`, by number. */
+function selectNumbersAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** At most `limit` labels past `after`, by id, the deleted ones too: an issue may still carry one. */
+function selectLabelIdsAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ labelId: number }>(
+      "SELECT label_id AS labelId FROM labels WHERE label_id > ? ORDER BY label_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.labelId);
+}
+
+/** Everyone an issue has mentioned, and everyone with a comment on it. */
+function selectPeople(
+  sql: SqlStorage,
+  number: number,
+): { readonly mentioned: number[]; readonly commenters: number[] } {
+  const ids = (query: string): number[] =>
+    sql
+      .exec<{ accountId: number }>(query, number)
+      .toArray()
+      .map((r) => r.accountId);
+  return {
+    mentioned: ids(
+      "SELECT account_id AS accountId FROM issue_mentions WHERE number = ? ORDER BY account_id",
+    ),
+    commenters: ids(
+      "SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE number = ? AND deleted_at IS NULL ORDER BY author_id",
+    ),
+  };
+}
+
 // ---- subscriptions ----
 
 /**
@@ -4150,6 +4202,9 @@ export {
   selectLastCommentAt,
   selectAuthorHistory,
   selectCommenters,
+  selectLabelIdsAfter,
+  selectNumbersAfter,
+  selectPeople,
   selectParticipants,
   selectReactionCounts,
   selectReactions,

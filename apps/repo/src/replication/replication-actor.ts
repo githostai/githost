@@ -6,6 +6,7 @@ import * as ReplicationOps from "./replication-ops.ts";
 
 type ReplicationMessage =
   | ReplicationOps.FanoutMessage
+  | ReplicationOps.RetellMessage
   | ReplicationOps.RetryMessage;
 
 const replicationPolicies: Queue.Policies<ReplicationMessage> = {
@@ -19,6 +20,16 @@ const replicationPolicies: Queue.Policies<ReplicationMessage> = {
       read: 40,
       written: 12,
       each: { read: 20, written: 4, most: ReplicationOps.FANOUT_ROWS },
+    },
+  },
+  "replication/retell": {
+    kind: "must-not-be-lost",
+    why: "A restored repository's issues, pulls and labels reach its owner's lists and search only by it: lost, they stay missing there until each one next changes. It makes no calls, and a step that throws is tried again from its page.",
+    cost: 0,
+    rows: {
+      read: 10,
+      written: 10,
+      each: { read: 4, written: 3, most: ReplicationOps.RETELL_PAGE },
     },
   },
   "replication/retry": {
@@ -36,6 +47,9 @@ async function receiveReplicationMessage(
   switch (message.type) {
     case "replication/fanout":
       return ReplicationOps.fanoutQueued(access.context);
+    case "replication/retell":
+      ReplicationOps.retellQueued(access.context, message);
+      return;
     case "replication/retry":
       return ReplicationOps.retryQueued(access.context, message.dest);
   }

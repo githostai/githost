@@ -35,6 +35,7 @@ import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import type * as Events from "../events/events.ts";
 import { deliveryOf, onceOf } from "../inbox/inbox-json.ts";
+import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as Notify from "../notify/notify.ts";
@@ -49,6 +50,8 @@ import * as ReplicationSql from "./replication-sql.ts";
 import {
   NONE_ADDED,
   facts,
+  label,
+  people,
   review,
   translate,
 } from "./replication-translate.ts";
@@ -101,6 +104,20 @@ interface RetryMessage {
 }
 
 /**
+ * The repository's labels, then its issues and pulls, told to its Tenant again: the page past
+ * `after`. One per repository while it waits.
+ */
+interface RetellMessage {
+  readonly type: "replication/retell";
+  readonly part: "labels" | "entries";
+  /** The last label or number told. */
+  readonly after: number;
+}
+
+/** What one retell step puts on the log, a row each: the fan-out's pages bound what's read of them. */
+const RETELL_PAGE = 100;
+
+/**
  * Where a put goes: the payer's Tenant as of the put, a Tenant named (a transfer's old payer), or
  * a principal's Inbox by account.
  */
@@ -114,7 +131,10 @@ type PutTo = "tenant" | EventsSql.Payer | number;
 type Send =
   | { readonly to: PutTo; readonly item: Body }
   | { readonly to: "tenant"; readonly read: "facts" }
-  | { readonly to: "tenant"; readonly read: "review"; readonly number: number };
+  | { readonly to: "tenant"; readonly read: "review"; readonly number: number }
+  | { readonly to: "tenant"; readonly read: "label"; readonly labelId: number }
+  // An entry the Tenant may have nothing of: as "review", and everyone it has had (retell).
+  | { readonly to: "tenant"; readonly read: "entry"; readonly number: number };
 
 /**
  * The fan-out's queued work wakes it; it reads the log for what to do. Foreground: it's how everyone
@@ -348,6 +368,55 @@ function recordReview(context: Recording, number: number, now: number): void {
 }
 
 /**
+ * In the caller's transaction: tell the payer's Tenant every label, issue and pull as they stand, from
+ * the queue. For a restored repository, whose log says them but never sends them. It tells only the
+ * lists and search that the Tenant keeps: no event is recorded, so nobody is notified, and no hook,
+ * webhook or run hears of it. A wiki's Tenant keeps none of them.
+ */
+function retell(context: Recording): void {
+  const repo = RepoSql.select(context.sql);
+  if (repo === undefined || !streams(repo)) return;
+  const message: RetellMessage = {
+    type: "replication/retell",
+    part: "labels",
+    after: 0,
+  };
+  QueueSql.replace(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+  });
+}
+
+/** replication/retell: one page put on the log, and the next queued. No calls. */
+function retellQueued(context: Repo.Context, message: RetellMessage): void {
+  const { sql } = context;
+  const { part, after } = message;
+  context.storage.transactionSync(() => {
+    const ids =
+      part === "labels"
+        ? IssuesSql.selectLabelIdsAfter(sql, after, RETELL_PAGE)
+        : IssuesSql.selectNumbersAfter(sql, after, RETELL_PAGE);
+    countItems(ids.length);
+    const now = Date.now();
+    for (const id of ids)
+      put(
+        context,
+        part === "labels"
+          ? { to: "tenant", read: "label", labelId: id }
+          : { to: "tenant", read: "entry", number: id },
+        now,
+      );
+    const next: RetellMessage | undefined =
+      ids.length === RETELL_PAGE
+        ? { type: message.type, part, after: ids.at(-1) ?? after }
+        : part === "labels"
+          ? { type: message.type, part: "entries", after: 0 }
+          : undefined;
+    if (next !== undefined)
+      QueueSql.enqueue(sql, next, { priority: Queue.PRIORITY_BACKGROUND });
+  });
+}
+
+/**
  * Pages of the repository's wiki as its wiki handed them over (program#442): each as it stands, or
  * gone, after whatever the repository recorded before. A put a page, so each log row holds one page's
  * text (at most Ingest.SEARCH_TEXT characters). At most Wiki.MAX_SHARED a call.
@@ -470,7 +539,13 @@ function itemsOf(
     else if (typeof p.to === "object") toTenant(p.item as Outgoing, p.to);
     else if ("item" in p) toTenant(p.item as Outgoing);
     else if (p.read === "facts") toTenant(facts(sql, repo));
-    else toTenant(review(sql, repo.repoId, p.number, NONE_ADDED));
+    else if (p.read === "label")
+      for (const e of label(sql, repo.repoId, p.labelId)) toTenant(e);
+    else {
+      toTenant(review(sql, repo.repoId, p.number, NONE_ADDED));
+      if (p.read === "entry")
+        for (const e of people(sql, repo.repoId, p.number)) toTenant(e);
+    }
   }
   return items;
 }
@@ -897,8 +972,18 @@ function inboxEvent(v: unknown): Stream.Event | null {
   }
 }
 
-export type { FanoutMessage, Pending, Send, Recording, RetryMessage };
+export type {
+  FanoutMessage,
+  Pending,
+  Send,
+  Recording,
+  RetellMessage,
+  RetryMessage,
+};
 export {
+  RETELL_PAGE,
+  retell,
+  retellQueued,
   FANOUT_ROWS,
   streams,
   SLOTS,

@@ -46,7 +46,7 @@ import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import type * as Stream from "../src/inbox/stream/stream.ts";
 import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
-import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import * as Ingest from "../src/tenant/ingest/ingest.ts";
 import { isObject, isStr } from "../src/tenant/tenant-parse.ts";
 import { acting, AGENT, OWNER, PERSON, T0 } from "./fixtures/collab-world.ts";
 import { repo } from "./fixtures/repo-values.ts";
@@ -486,6 +486,109 @@ describe("replication: recording", () => {
       { type: "repo/facts", updatedAt: 3000, pushedAt: 2000 },
     ]);
     expect(plain?.map((e) => e.type)).toEqual(["repo/facts"]);
+  });
+
+  it("tells a restored repository's labels, then each issue and pull with everyone it has had, a page at a time, and nobody else", async () => {
+    const COUNT = ReplicationOps.RETELL_PAGE + 1;
+    const out = await withRepo(async (access, sent) => {
+      const { context } = access;
+      const { sql } = context;
+      // As a restore leaves them: rows, and a log that never sends them.
+      sql.exec("INSERT INTO labels (name, created_at) VALUES ('Bug', 1)");
+      for (let n = 1; n <= COUNT; n++) {
+        sql.exec(
+          "INSERT INTO issue_numbers (number, kind, at) VALUES (?, 'issue', 1)",
+          n,
+        );
+        sql.exec(
+          "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (?, 0, 't', ?, 'OWNER', 'open', 1, 1)",
+          n,
+          OWNER,
+        );
+      }
+      sql.exec("INSERT INTO issue_labels (number, label_id) VALUES (2, 1)");
+      for (let id = 1; id <= Ingest.MAX_PEOPLE + 1; id++)
+        sql.exec(
+          "INSERT INTO issue_mentions (number, account_id) VALUES (2, ?)",
+          id,
+        );
+      for (const [author, deletedAt] of [
+        [PERSON, null],
+        [PERSON, null],
+        [AGENT, 1],
+      ] as const)
+        sql.exec(
+          "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at, deleted_at) VALUES (2, ?, 'NONE', 'x', 1, ?)",
+          author,
+          deletedAt,
+        );
+      const waiting = (): ReplicationOps.RetellMessage | undefined => {
+        const row = sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'replication/retell'",
+          )
+          .toArray()[0];
+        sql.exec("DELETE FROM actor_queue WHERE type = 'replication/retell'");
+        return row === undefined
+          ? undefined
+          : (JSON.parse(row.payload) as ReplicationOps.RetellMessage);
+      };
+      context.storage.transactionSync(() => {
+        ReplicationOps.retell(context);
+      });
+      const steps: string[] = [];
+      for (let m = waiting(); m !== undefined; m = waiting()) {
+        steps.push(m.part + " " + String(m.after));
+        ReplicationOps.retellQueued(context, m);
+      }
+      await flush(access);
+      return {
+        steps,
+        events: sentToTenant(sent),
+        inboxes: sent.filter((s) => s.kind === "inbox").length,
+      };
+    });
+    expect(out.steps).toEqual([
+      "labels 0",
+      "entries 0",
+      "entries " + String(ReplicationOps.RETELL_PAGE),
+    ]);
+    expect(out.inboxes).toBe(0);
+    expect(out.events[0]).toMatchObject({
+      type: "repo/label",
+      label: { name: "Bug" },
+    });
+    const entries = out.events.filter((e) => e.type === "review/upsert");
+    expect(entries.map((e) => e.entry.number)).toEqual(
+      Array.from({ length: COUNT }, (_, i) => i + 1),
+    );
+    expect(entries[1]?.entry.labelIds).toEqual([1]);
+    // Everyone, past what one event holds; a deleted comment's author isn't one who commented.
+    const people = out.events.filter((e) => e.type === "review/people");
+    expect(
+      people.map((e) => [e.number, e.mentioned.length, e.commenters]),
+    ).toEqual([
+      [2, Ingest.MAX_PEOPLE, [PERSON]],
+      [2, 1, []],
+    ]);
+    // An entry's people follow it: the Tenant adds none to one it hasn't.
+    expect(out.events.findIndex((e) => e.type === "review/people")).toBe(
+      out.events.findIndex(
+        (e) => e.type === "review/upsert" && e.entry.number === 2,
+      ) + 1,
+    );
+    expect(out.events).toHaveLength(1 + COUNT + 2);
+  });
+
+  it("tells nothing again from a wiki: its Tenant lists none of it", async () => {
+    const queued = await withRepo(({ context }) => {
+      context.sql.exec("UPDATE repo SET wiki_of = 1");
+      ReplicationOps.retell(context);
+      return context.sql
+        .exec("SELECT 1 FROM actor_queue WHERE type = 'replication/retell'")
+        .toArray().length;
+    });
+    expect(queued).toBe(0);
   });
 
   it("sends the facts from the ref-write door for every writer, the merge queue's too, and pushed_at only for a push", async () => {

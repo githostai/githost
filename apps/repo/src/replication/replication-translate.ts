@@ -13,7 +13,7 @@ import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
-import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
+import { MAX_PEOPLE, SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { MAX_VERDICTS } from "../tenant/reviews/reviews.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
 import { MAX_FEED_PAYLOAD, type Outgoing } from "./replication.ts";
@@ -246,6 +246,25 @@ function review(
   };
 }
 
+/** Everyone an issue or pull has mentioned or had comment, as its entry keeps them, a page each. */
+function people(sql: SqlStorage, repoId: number, number: number): Outgoing[] {
+  const { mentioned, commenters } = IssuesSql.selectPeople(sql, number);
+  const out: Outgoing[] = [];
+  for (
+    let i = 0;
+    i < Math.max(mentioned.length, commenters.length);
+    i += MAX_PEOPLE
+  )
+    out.push({
+      type: "review/people",
+      repoId,
+      number,
+      mentioned: mentioned.slice(i, i + MAX_PEOPLE),
+      commenters: commenters.slice(i, i + MAX_PEOPLE),
+    });
+  return out;
+}
+
 /**
  * A label as it stands after its event (created, edited, deleted or restored): one event for the
  * label, never one per issue carrying it. Nothing when the row is gone.
@@ -409,4 +428,14 @@ function translate(
   return out;
 }
 
-export { NONE_ADDED, checks, created, facts, feedRef, review, translate };
+export {
+  NONE_ADDED,
+  checks,
+  created,
+  facts,
+  feedRef,
+  label,
+  people,
+  review,
+  translate,
+};
