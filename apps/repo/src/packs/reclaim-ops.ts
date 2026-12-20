@@ -885,8 +885,6 @@ function staleOf(
 ): string | undefined {
   const listed = new Set(packs.map((p) => p.key));
   if (!listed.has(collect.pick)) return "its pack left the list";
-  if (collect.older === undefined)
-    return "planned before older packs were kept";
   return collect.older.every((k) => listed.has(k))
     ? undefined
     : "a pack older than it left the list";
@@ -1199,7 +1197,7 @@ function swapRewrite(
       : collect === undefined || collect.pick !== pick
         ? "its collect record is gone"
         : staleOf(PacksSql.select(sql), collect);
-  if (pick === undefined || stale !== undefined) {
+  if (pick === undefined || collect === undefined || stale !== undefined) {
     const why = stale ?? "its pack left the list";
     for (const k of stored) PacksSql.insertGarbage(sql, k, why, now);
     PacksSql.setCollect(sql, undefined);
@@ -1225,8 +1223,8 @@ function swapRewrite(
       pick,
       key: value.key,
       extras: value.extras.map((x) => x.key),
-      older: collect?.older,
-      ...(collect?.kept === undefined ? {} : { kept: collect.kept }),
+      older: collect.older,
+      ...(collect.kept === undefined ? {} : { kept: collect.kept }),
     });
     PacksSql.endJob(
       sql,

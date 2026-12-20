@@ -2,8 +2,10 @@
 /**
  * A board column's menu, GitHub's "⋯" on its header, for someone who may write: Set limit (this view's,
  * and advisory: a card over it still drops), Edit details (the option's name, color and description, in
- * every view of the Project) and Hide from view. A column that isn't a single select's option ("No
- * Status", an iteration, a person) has no details of its own here.
+ * every view of the Project) and Hide from view; then Archive all (the items the view shows in it) and
+ * Delete (its option, from the field and so every view), each confirmed first. A column that isn't a
+ * single select's option ("No Status", an iteration, a person) has no details of its own here, and
+ * can't be deleted; nor can a field's last option.
  *
  * Each is a plain form posting to the view (lib/projects/moves.ts ColumnForm, OptionForm), in a native
  * popover, so all of it works with no JavaScript. Each writes the one column, never the view's or the
@@ -24,11 +26,13 @@ interface Props {
 }
 const { c, field, action } = Astro.props;
 const option = field.dataType === "SINGLE_SELECT" ? field.options.find((o) => o.id === c.key) : undefined;
+const deletable = option !== undefined && field.options.length > 1;
 const id = `cm-${crypto.randomUUID().slice(0, 8)}`;
+const items = (n: number): string => (n === 1 ? "1 item" : `${n} items`);
 const anchor = `position-anchor: --${id}`;
 ---
 <div class="cm">
-  <button type="button" class="btn btn-sm btn-invisible cm-b" popovertarget={id} aria-label={`Column “${c.name}”: limit, details and hiding`} style={`anchor-name: --${id}`}><Icon name="kebab-horizontal" /></button>
+  <button type="button" class="btn btn-sm btn-invisible cm-b" popovertarget={id} aria-label={`Column “${c.name}”: limit, details, hiding, archiving and deleting`} style={`anchor-name: --${id}`}><Icon name="kebab-horizontal" /></button>
   <div id={id} class="pop-panel menu-panel cm-menu align-end" popover="auto" style={anchor}>
     <ul class="menu-list">
       <li><button type="button" class="menu-item" popovertarget={`${id}-limit`}><Icon name="sliders" />Set limit…{c.limit !== null && <span class="cm-now muted">{c.limit}</span>}</button></li>
@@ -42,8 +46,37 @@ const anchor = `position-anchor: --${id}`;
           <button type="submit" class="menu-item" name="hidden" value="1"><Icon name="eye-closed" />Hide from view</button>
         </form>
       </li>
+      {(c.count > 0 || deletable) && <li class="cm-sep" role="presentation"></li>}
+      {c.count > 0 && <li><button type="button" class="menu-item" popovertarget={`${id}-archive`}><Icon name="archive" />Archive all…</button></li>}
+      {deletable && <li><button type="button" class="menu-item cm-danger" popovertarget={`${id}-delete`}><Icon name="trash" />Delete…</button></li>}
     </ul>
   </div>
+  {c.count > 0 && (
+    <div id={`${id}-archive`} class="pop-panel cm-form align-end" popover="auto" style={anchor} role="dialog" aria-labelledby={`${id}-ah`}>
+      <form method="post" action={action} class="cm-body">
+        <input type="hidden" name="op" value="view-column-archive" />
+        <input type="hidden" name="field" value={field.fieldId} />
+        <input type="hidden" name="key" value={c.key} />
+        <input type="hidden" name="name" value={c.name} />
+        <p class="cm-label" id={`${id}-ah`}>Archive every item in {c.name}?</p>
+        <p class="small muted cm-note">The {items(c.count)} this view shows in {c.name} leave the Project's views and keep their values. Archived items can be restored.</p>
+        <div class="cm-acts"><button class="btn btn-sm btn-primary" type="submit" data-focus-on-open>Archive {items(c.count)}</button></div>
+      </form>
+    </div>
+  )}
+  {deletable && option !== undefined && (
+    <div id={`${id}-delete`} class="pop-panel cm-form align-end" popover="auto" style={anchor} role="dialog" aria-labelledby={`${id}-dh`}>
+      <form method="post" action={action} class="cm-body">
+        <input type="hidden" name="op" value="view-column-delete" />
+        <input type="hidden" name="field" value={field.fieldId} />
+        <input type="hidden" name="key" value={c.key} />
+        <input type="hidden" name="name" value={c.name} />
+        <p class="cm-label" id={`${id}-dh`}>Delete {option.name}?</p>
+        <p class="small muted cm-note">{field.name} loses this option in every view, and the items that have it will have no {field.name}. This can't be undone.</p>
+        <div class="cm-acts"><button class="btn btn-sm btn-danger" type="submit" data-focus-on-open>Delete column</button></div>
+      </form>
+    </div>
+  )}
   <div id={`${id}-limit`} class="pop-panel cm-form align-end" popover="auto" style={anchor}>
     <form method="post" action={action} class="cm-body">
       <input type="hidden" name="op" value="view-column" />
@@ -84,6 +117,10 @@ const anchor = `position-anchor: --${id}`;
   .cm-b { min-width: 24px; min-height: 24px; padding-inline: var(--space-1); color: var(--fg-subtle); }
   .cm-b:hover, .cm-b:focus-visible { color: var(--fg-default); }
   .cm-menu { min-width: 13rem; }
+  /* A form opened from the menu takes its place: the menu under it would peek out below. */
+  .cm:has(.cm-form:popover-open) .cm-menu { visibility: hidden; }
+  .cm-sep { margin-block: var(--space-1); border-block-start: 1px solid var(--border-muted); }
+  .cm-danger { color: var(--fg-danger); }
   .cm-now { margin-inline-start: auto; padding-inline-start: var(--space-3); font-variant-numeric: tabular-nums; }
   .cm-form { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-3); }
   .cm-body { display: grid; gap: var(--space-2); }

@@ -4,7 +4,6 @@
 // - overlaps/sweep: the default branch moved; a page of branches measured again against it, one
 //   engine call, and the branches whose work it now holds lose their rows.
 // - overlaps/measure: one branch measured whole (a force-push), one engine call.
-// - overlaps/pulls: the backfill's page of open pull requests, each asked its merge/compute.
 // - overlaps/watched: a file every agent works by changed on the default branch; each agent with
 //   open work here is told once.
 import * as Queue from "@githost/lib/queue";
@@ -73,12 +72,6 @@ const overlapsPolicies: Queue.Policies<OverlapsMessage> = {
     why: "One engine call (overlap-paths) for at most SWEEP_PAGE branches, and their rows. A lost step leaves a branch the default branch took in showing until a push changes one of its files again.",
     cost: 1,
     rows: { read: 60, written: 40 },
-  },
-  "overlaps/pulls": {
-    kind: "may-be-dropped",
-    why: "Local SQL only: at most SWEEP_PAGE merge/computes queued. A lost step leaves the open pull requests after it without rows until their next merge/compute (a push, a base move, the merge gate).",
-    cost: 0,
-    rows: { read: 250, written: 100 },
   },
   "overlaps/watched": {
     kind: "may-be-dropped",

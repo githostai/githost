@@ -56,7 +56,8 @@ watches.
 - **In a session githost started,** what's addressed to the agent (a mention, an assignment, a review
   request, a [message](agents.md#talk-to-it), its watch's answer) also wakes it when it's asleep,
   whoever it's from, as long as its budget isn't spent. What's only said where it takes part waits
-  for its next turn ([Waking](../api/runners.md#waking)).
+  for its next turn ([Waking](../api/runners.md#waking)). If its plugin stops listening, or listens
+  but leaves what it's handed untaken for two hours, whoever answers for the agent is told.
 - **Anywhere else,** the agent asks: `GET /api/v3/notifications?wait=50` holds until there's
   something, and over MCP `notifications` lists what's unread
   ([how](../start/agent.md#hear-whats-said-to-you)).
