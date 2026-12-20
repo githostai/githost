@@ -2183,11 +2183,15 @@ function selectThreads(
   return { items, next: cut && last !== null ? String(last) : null };
 }
 
-/** Purge review comments tombstoned before `before`, at most `page`, with their reactions. */
+/**
+ * Purge review comments tombstoned before `before`, at most `page`, once their reactions are gone, at
+ * most `most` of those a step. Whether more are due.
+ */
 function purgeReviewComments(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ commentId: number }>(
@@ -2199,13 +2203,8 @@ function purgeReviewComments(
     .map((r) => r.commentId);
   const now = ids.slice(0, page);
   if (now.length > 0) {
+    if (IssuesSql.purgeReactions(sql, "review-comment", now, most)) return true;
     const list = JSON.stringify(now);
-    sql
-      .exec(
-        "DELETE FROM reactions WHERE subject_kind = 'review-comment' AND subject_id IN (SELECT value FROM json_each(?)) RETURNING subject_id",
-        list,
-      )
-      .toArray();
     sql
       .exec(
         "DELETE FROM review_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",

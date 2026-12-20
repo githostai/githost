@@ -2973,6 +2973,50 @@ describe("pulls: whose move it is, as the Tenant hears it", () => {
   });
 });
 
+describe("pulls: the sweep", () => {
+  it("purges a review comment only once its reactions are gone, a few at a time", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const { number } = open(access);
+      sql.exec(
+        "INSERT INTO review_comments (comment_id, number, author_id, author_relation, body, path, side, commit_oid, " +
+          "original_commit_oid, original_line, created_at, deleted_at) VALUES (900, ?, ?, 'owner', 'x', 'a', 'RIGHT', ?, ?, 1, ?, ?)",
+        number,
+        OWNER,
+        A,
+        A,
+        T0,
+        T0,
+      );
+      for (const kind of ["review-comment", "issue-comment"])
+        for (let i = 0; i < 5; i++)
+          sql.exec(
+            "INSERT INTO reactions (subject_kind, subject_id, account_id, content, at) VALUES (?, 900, ?, '+1', ?)",
+            kind,
+            100 + i,
+            T0,
+          );
+      const count = (query: string): number =>
+        sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM " + query).one().n;
+      const step = (): unknown[] => [
+        PullsSql.purgeReviewComments(sql, T0 + 1, 100, 2),
+        count("reactions WHERE subject_kind = 'review-comment'"),
+        count("review_comments"),
+      ];
+      return {
+        steps: [step(), step(), step()],
+        others: count("reactions WHERE subject_kind = 'issue-comment'"),
+      };
+    });
+    expect(out.steps).toEqual([
+      [true, 3, 1],
+      [true, 1, 1],
+      [false, 0, 0],
+    ]);
+    expect(out.others).toBe(5);
+  });
+});
+
 describe("pulls: a list by number, with each pull's status", () => {
   /** `sql`, its cursors kept, so the rows they read can be summed. */
   const counted = (
