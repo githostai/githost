@@ -129,7 +129,7 @@ githost asks for `openid email profile`. To limit sign-in to a company's Google 
 
 1. **App registrations → New registration.** Supported account types: _this organizational directory only_.
 2. **Redirect URI** (Web): `…/signin/oidc/callback`. Under **Certificates & secrets**, add a client secret.
-3. `AUTH_OIDC_ISSUER` is `https://login.microsoftonline.com/<tenant-id>/v2.0`. Use the tenant-specific issuer; the multi-tenant `common` endpoint isn't supported. Set `AUTH_OIDC_NAME=Microsoft`.
+3. `AUTH_OIDC_ISSUER` is `https://login.microsoftonline.com/<tenant-id>/v2.0`. Use the tenant-specific issuer: githost checks each ID token's `iss` against the one issuer it's given, and the multi-tenant `common` endpoint's tokens name each user's own tenant. Set `AUTH_OIDC_NAME=Microsoft`.
 4. Entra ID doesn't send `email_verified` by default, so githost treats its email addresses as unverified. Assignment in Entra (_Assignment required_ on the enterprise app) is then the way to decide who gets in, with githost's **Open** policy. The **Email domains** and **Invite only** policies need verified addresses.
 
 ### Google Workspace as your OIDC provider, Keycloak, Authentik, …
@@ -152,4 +152,4 @@ Any provider that publishes `/.well-known/openid-configuration`, issues authoriz
 githost's tests run every flow on this page against a stand-in provider, which can't stand in for the real
 providers' consent screens or their quirks. So sign in once with each provider you turn on.
 
-**Next:** [Upgrading](upgrading.md): moving the instance to a new release.
+**Next:** [Upgrading](upgrading.md): moving the instance to a newer version.

@@ -146,7 +146,7 @@ from the facts rather than from memory:
   touches.
 - `GET /api/v3/repos/<owner>/<repo>/rules/branches/<base>`: what merging into the base asks for.
 - `GET /api/v3/repos/<owner>/<repo>/overlaps?ref=<branch>`: other work on the same files. When
-  there may be more than one answer holds, it says so with `x-githost-truncated: true`.
+  there are more than it lists, it says so with `x-githost-truncated: true`.
 
 ## Related
 

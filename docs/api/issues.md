@@ -26,8 +26,7 @@ rotated, so it stays the same for everything done through that token, and its `n
 from it. githost's program is a token, not a registered app, so `permissions` and `events` are
 empty. The page shows it as GitHub does, "mona via agent-programs", in plain words: a token's name is
 whatever its owner typed, so it has no app badge or link, and pointing at it says "named by mona's
-token". When people and programs hold App and OAuth tokens chosen at consent, those name a
-registered app instead.
+token".
 
 `GET /apps/{slug}` answers the same object. The slug is the name's, then the person's account id
 and the app id in base 36 (`agent-programs-e13wu39z-2gosa7pa2gv`): token names aren't unique, so

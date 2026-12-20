@@ -43,11 +43,4 @@ ordinary files that githost shows well: who wrote each line, for whom, and from 
 - **Judgments of the work are the program's own,** written in its files, issues or wiki.
   githost gives no scores.
 
-## What's missing
-
-- **A mod can't call anywhere outside githost.** A repository's `.githost/register.ts` hears what a
-  webhook would, and can start an agent, tell people, comment or refuse a push
-  ([Mods](../using/mods.md)), but to reach a service of your own you still need a
-  [webhook](../using/notifications.md#webhooks).
-
 **Next:** [Evals](evals.md): judging the work against what the plan meant.
