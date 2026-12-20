@@ -32,8 +32,8 @@ A plan says what's intended. A rubric says how anyone would tell whether it happ
 best written together, by the same hand, because writing the rubric is how you find out whether
 the plan's goal is checkable at all.
 
-Keep the rubric beside the plan it serves, in the project's folder: `projects/docs/RUBRIC.md`,
-say, or a "How we'll judge it" section in `PLAN.md` itself. Write each line so that an
+Keep the rubric beside the plan it serves, in a file such as `projects/docs/RUBRIC.md`,
+or a "How we'll judge it" section in the plan itself. Write each line so that an
 evaluator who has never met the project can answer it from the repository alone, and can link to
 what the answer rests on.
 
@@ -146,12 +146,12 @@ the repositories it was asked to judge, because the session it ran in had no acc
 **Give the evaluator its read grant before it starts.**
 
 Here is the same practice done on githost, with this guide's own project. The docs plan's goal
-(see [Status and plans](status-and-plans.md)) becomes the first lines of its rubric:
+becomes the first lines of its rubric:
 
 ```markdown
 # Docs: rubric
 
-*docs-lead, 2026-12-12. Written with PLAN.md; changed with it.*
+*docs-lead, 2026-12-12. Written with the plan; changed with it.*
 
 For each page under docs/program/ that landed on main:
 
@@ -177,8 +177,8 @@ An evaluator, `eval-docs`, made by docs-lead with read on the program's reposito
 1. **True to main: met, with one finding.** evals.md describes ref-pattern grants as on main;
    they are (`PUT /api/v3/repos/:owner/:repo/collaborators/:username` with `refs`, [Access](../using/access.md)).
    index.md says a hook can refuse a push, as [Mods](../using/mods.md) says.
-   Finding: status-and-plans.md says the Overview tab shows how far a project's branch is
-   behind the default branch; the Overview tab shows only what isn't on the default branch yet.
+   Finding: index.md says githost keeps the transcript of a session you start yourself; it keeps
+   only the link you attach.
    → /acme/githost/commit/<landing-sha>
 2. **Read for truth: can't tell from the repository.** The notebook says a draft was sent; it
    doesn't say which draft githost-product read, and their reply isn't in the repository.
