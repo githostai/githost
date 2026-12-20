@@ -1184,11 +1184,12 @@ const TENANT_ROUTES: readonly Route[] = [
     // Each name sent (at most MAX_NAMES, 2,000), read, held and kept. And the payer's places
     // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
     // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped
-    // after 15 minutes. Nothing caps those, so 1,000 is an allowance, not a cap. 1,824 R / 517 W
-    // measured placing a 256-job run.
+    // after 15 minutes. Nothing caps those, so 1,000 is an allowance, not a cap. What it drops is
+    // written: places that lapsed and those the holder let go (at most what was held, MAX_PLACES),
+    // and the quiet waits, a row and its index each. 1,824 R / 517 W measured placing a 256-job run.
     rows: {
       read: 100 + 2 * 10_000 + 1000,
-      written: 20,
+      written: 20 + 2 * (10_000 + 1000),
       each: { read: 7, written: 2, most: 2000 },
     },
   },

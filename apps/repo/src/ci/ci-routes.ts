@@ -43,9 +43,12 @@ const RUNS_PAGE_ROWS = {
  */
 const COMMIT_CHECKS = 100 * 256 + 1000;
 
-/** Every job of the attempt is looked at (at most 256), and the mark is taken. */
+/**
+ * Every job of the attempt is looked at (at most 256), and the mark is taken or settled, with the
+ * run, the retention and the prune's alarm read beside it.
+ */
 const LOGS_CLAIM_ROWS = {
-  read: 10,
+  read: 20,
   written: 2,
   each: { read: 1, written: 0, most: 256 },
 };
@@ -467,8 +470,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's check suites, oldest first, at most MAX_COMMIT_SUITES (100) (checks:read through allows()).",
-    // Each of the commit's suites (at most 100), and each check run they add up, a few rows each:
-    // one commit's, never its history's. 825 R measured on the largest push the API suite makes.
+    // Each of the commit's suites (at most 100), and each check run they hold, a few rows each: one
+    // commit's, never its history's. A rerun's older checks are walked too, to find those that
+    // count, so the most is COMMIT_CHECKS for each attempt someone asked for, each rerun a write.
     rows: {
       read: 30 + 2 * 100,
       written: 0,

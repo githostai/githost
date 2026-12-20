@@ -127,10 +127,11 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     cost: CiPumpOps.PUMP_COST,
     // Its own reads, then each job in flight, which it looks at a few times (a waiting one about 2
     // rows, a running one 5), and what it starts, stops or ends, which count as more (CiPumpOps).
+    // About 9 read an item measured across the API suite's pumps, 331 items in two.
     rows: {
       read: 50,
       written: 10,
-      each: { read: 7, written: 3, most: CiPumpOps.PUMP_ITEMS },
+      each: { read: 10, written: 3, most: CiPumpOps.PUMP_ITEMS },
     },
   },
   "ci/learn": {

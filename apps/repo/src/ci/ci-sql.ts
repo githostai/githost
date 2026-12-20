@@ -1565,6 +1565,8 @@ type SuiteRow = {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly checks: number;
+  /** Every check run of the suite read to find those that count, reruns' older ones included. */
+  readonly walked: number;
   readonly open: number;
   readonly running: number;
   readonly conclusions: string | null;
@@ -1611,11 +1613,13 @@ function fromSuiteRow(repoId: number, r: SuiteRow): Ci.SuiteVal {
 const SUITE_SELECT =
   "SELECT s.suite_id AS suiteId, s.head_oid AS headOid, s.head_branch AS headBranch, " +
   "s.creator_id AS creatorId, s.creator_owner_id AS creatorOwnerId, s.run_id AS runId, " +
-  "s.created_at AS createdAt, s.updated_at AS updatedAt, COUNT(c.check_id) AS checks, " +
-  "COALESCE(SUM(c.status != 'completed'), 0) AS open, COALESCE(SUM(c.status = 'in_progress'), 0) AS running, " +
-  "group_concat(DISTINCT c.conclusion) AS conclusions " +
-  "FROM ci_suites s LEFT JOIN (ci_checks c JOIN ci_check_latest l ON l.check_id = c.check_id) " +
-  "ON c.suite_id = s.suite_id ";
+  "s.created_at AS createdAt, s.updated_at AS updatedAt, COUNT(l.check_id) AS checks, " +
+  "COUNT(c.check_id) AS walked, " +
+  "COALESCE(SUM(l.check_id IS NOT NULL AND c.status != 'completed'), 0) AS open, " +
+  "COALESCE(SUM(l.check_id IS NOT NULL AND c.status = 'in_progress'), 0) AS running, " +
+  "group_concat(DISTINCT CASE WHEN l.check_id IS NOT NULL THEN c.conclusion END) AS conclusions " +
+  "FROM ci_suites s LEFT JOIN ci_checks c ON c.suite_id = s.suite_id " +
+  "LEFT JOIN ci_check_latest l ON l.head_oid = c.head_oid AND l.name = c.name AND l.check_id = c.check_id ";
 
 /** Suite `suiteId`, with its status, conclusion and check count from its checks; undefined if none. */
 function selectSuite(
@@ -1652,7 +1656,7 @@ function selectCommitSuites(
       MAX_COMMIT_SUITES,
     )
     .toArray();
-  countItems(rows.reduce((n, r) => n + r.checks, 0));
+  countItems(rows.reduce((n, r) => n + r.walked, 0));
   return rows.map((r) => fromSuiteRow(repoId, r));
 }
 
