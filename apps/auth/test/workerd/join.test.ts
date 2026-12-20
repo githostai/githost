@@ -139,7 +139,11 @@ describe("adding a computer with a code", () => {
     const typed = code.toLowerCase().replace(/-/g, " ").replace(/0/g, "o");
     const answered = await answer("person", typed);
     expect(answered.status).toBe(200);
-    expect(answered.body).toMatchObject({ join, account: "mona" });
+    expect(answered.body).toMatchObject({
+      join,
+      account: "mona",
+      accountType: "User",
+    });
     expect(field(answered.body, "words")).toHaveLength(3);
     expect(Number(field(answered.body, "expiresIn"))).toBeGreaterThan(14 * 60);
 
@@ -364,6 +368,65 @@ describe("adding a computer with a code", () => {
     });
     expect((await collect("org", join)).status).toBe(404);
     expect(await runners("org")).toEqual([]);
+  });
+
+  it("lets only whoever added it start agents there, unless the page's yes named others", async () => {
+    await world();
+    const list = async (account: FixtureAccount, join: string) => {
+      const id = String(field((await collect(account, join)).body, "id"));
+      return (
+        await atObject(
+          account,
+          await page(),
+          "GET",
+          "/runners/" + id + "/allowed",
+        )
+      ).body;
+    };
+    const alone = await bothSaidYes("org");
+    expect(await list("org", alone.join)).toEqual({
+      createdBy: ACCOUNTS.person,
+      allowed: [],
+    });
+
+    const { join, code } = await make("org");
+    const answered = await answer("org", code);
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    await said("org", join, true);
+    const yes = async (others: unknown) =>
+      await atObject("org", await page(), "POST", "/joins/" + join + "/add", {
+        words,
+        others,
+      });
+    for (const wrong of ["all", [0], ["mona"], Array(11).fill(1)])
+      expect((await yes(wrong)).status).toBe(422);
+    expect(field((await look("org", join)).body, "state")).toBe("ready");
+    // Nor on a token, whoever's: the list says each was added by someone signed in.
+    const onToken = await atObject(
+      "org",
+      await principalSeal("person", "full"),
+      "POST",
+      "/joins/" + join + "/add",
+      { words, others: [ACCOUNTS.stranger] },
+    );
+    expect(onToken.status).toBe(403);
+    expect(field((await look("org", join)).body, "state")).toBe("ready");
+    // Twice the same, and whoever says yes, who may already.
+    const added = await yes([
+      ACCOUNTS.stranger,
+      ACCOUNTS.stranger,
+      ACCOUNTS.person,
+    ]);
+    expect(added.status).toBe(200);
+    expect(field(added.body, "others")).toBe(1);
+    // A second press says nothing more.
+    expect(field((await yes([])).body, "others")).toBe(1);
+    expect(await list("org", join)).toMatchObject({
+      createdBy: ACCOUNTS.person,
+      allowed: [{ allowedId: ACCOUNTS.stranger, addedBy: ACCOUNTS.person }],
+    });
+    // Collected again, as when the answer is lost: the list is as it was.
+    expect(field((await collect("org", join)).body, "state")).toBe("joined");
   });
 
   it("is what the helper the other tests use does", async () => {

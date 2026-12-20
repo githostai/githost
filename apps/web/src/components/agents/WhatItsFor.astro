@@ -1,0 +1,66 @@
+---
+/**
+ * What an agent is for, in a line, above its goal: the goal is what it's held to now, this is what
+ * stays when the goal changes. Anyone can read it, signed in or not (its page to strangers,
+ * AgentToStrangers.astro), so the form says so before it's written.
+ *
+ * Whoever may write it (auth's `may.bio`) changes it here; with none written, they're offered to say
+ * it, and nobody else is told it's missing. Posts `action=bio` to the page.
+ *
+ * @example <WhatItsFor bio="Keeps clones fast." short="scout" action="/agents/ines/scout" mayChange typed={null} />
+ */
+import { BIO_MAX } from "../../lib/account/profile";
+
+interface Props {
+  /** "" for none. */
+  bio: string;
+  /** How the agent goes by in sentences. */
+  short: string;
+  /** Where the form posts: the agent's page. */
+  action: string;
+  mayChange: boolean;
+  /** What was typed, past its length: the form comes back open with it. Null otherwise. */
+  typed: string | null;
+}
+const { bio, short, action, mayChange, typed } = Astro.props;
+---
+{(bio !== "" || mayChange) && (
+  <div id="for" class="wf">
+    {bio !== "" && <p class="wf-line"><span class="wf-label">For</span> <span class="wf-bio">{bio}</span></p>}
+    {mayChange && (
+      <details class="wf-open" open={typed !== null}>
+        <summary>{bio === "" ? `Say what ${short} is for…` : <>Change<span class="sr-only"> what {short} is for</span>…</>}</summary>
+        <form class="wf-form" method="post" action={action}>
+          <label for="bio">What {short} is for</label>
+          <input id="bio" name="bio" type="text" maxlength={BIO_MAX} autocomplete="off" value={typed ?? bio} aria-invalid={typed !== null ? "true" : undefined} aria-describedby={typed !== null ? "bio-hint bio-long" : "bio-hint"} />
+          {typed !== null && <p class="wf-long" id="bio-long">That's {typed.length} characters: it holds {BIO_MAX} at most.</p>}
+          <p class="wf-hint" id="bio-hint">A line that stays true from one goal to the next. Anyone can read it, signed in or not, even if {short} works only in private repositories.</p>
+          <div class="wf-send">
+            <button class="btn btn-sm btn-primary" type="submit" name="action" value="bio">Save</button>
+            <a class="btn btn-sm" href={action}>Cancel</a>
+          </div>
+        </form>
+      </details>
+    )}
+  </div>
+)}
+<style>
+  .wf { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .wf-line { display: flex; gap: var(--space-inline); align-items: baseline; min-width: 0; margin: 0; }
+  .wf-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .wf-bio { min-width: 0; overflow-wrap: anywhere; }
+  .wf-open > summary { width: fit-content; cursor: pointer; list-style: none; text-decoration: underline dotted; text-underline-offset: 0.2em; }
+  .wf-open > summary::-webkit-details-marker { display: none; }
+  .wf-open[open] { flex-basis: 100%; }
+  .wf-open[open] > summary { text-decoration: none; }
+  .wf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-inline); }
+  .wf-form label { color: var(--fg-default); }
+  .wf-form input { width: 100%; max-width: 72ch; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); } /* spacing: a control's own padding */
+  .wf-hint, .wf-long { margin: 0; font-size: var(--text-meta); }
+  .wf-long { color: var(--fg-danger); }
+  .wf-send { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  @media (max-width: 40rem) {
+    .wf-open > summary { display: inline-flex; align-items: center; min-height: 44px; }
+    .wf-send .btn { min-height: 44px; }
+  }
+</style>

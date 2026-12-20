@@ -376,8 +376,8 @@ export async function run(t: Helpers) {
       );
       eq(
         there.assignees.map((a) => a.login),
-        [],
-        "where the project lead can't reach: the worker leaves it, nobody is added",
+        [person.name],
+        "where the project lead can't reach: it goes to the person at the head of its chain",
       );
       const tl = await ok<{ event: string; handed_from?: Login }[]>(
         "GET",
@@ -494,7 +494,7 @@ export async function run(t: Helpers) {
       );
       const n = notices.find((x) => x.subject.title.includes(workerLogin));
       expect(
-        /3 open items were handed to you; 1 item in a repository you can't reach was left unassigned; 1 agent it made reports to you now$/.test(
+        /3 open items were handed to you; 1 item in a repository you can't reach went to the person above you; 1 agent it made reports to you now$/.test(
           n!.subject.title,
         ),
         `notice: ${n!.subject.title}`,

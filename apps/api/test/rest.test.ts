@@ -707,7 +707,7 @@ describe("what a stranger reads", () => {
 
 describe("a collaborator's role", () => {
   const PIN = "/api/v3/repos/acceptance/pin/collaborators/";
-  it("answers 204 or 404 and GitHub's permission, an agent's lowest over its chain, on granted roles only", async () => {
+  it("answers 204 or 404 and GitHub's permission, an agent's at most its person's, on granted roles only", async () => {
     const w = fakeWorld({
       reach: {
         session: null,
@@ -797,7 +797,40 @@ describe("a collaborator's role", () => {
     ).toMatchObject({ permission: "none", role_name: "none", limits: [] });
   });
 
-  it("caps an agent by its chain, refuses a reader asking about another 403 and a stranger 401", async () => {
+  it("gives an agent another agent made its own role: the agents above cap nothing, their person does", async () => {
+    const maker = SCOUT_ID + 1;
+    const asked = async (roles: Record<number, string>) => {
+      const w = fakeWorld({
+        reach: {
+          session: null,
+          exhausted: false,
+          above: [maker],
+          roles: { ...roles, 102: "admin" },
+        },
+      });
+      const auth = "Bearer " + w.accounts.person.token;
+      const r = await call(w, "GET", PIN + "mona/scout/permission", { auth });
+      expect(r.status).toBe(200);
+      return r.body;
+    };
+    // Its maker has no role here.
+    expect(await asked({ 101: "admin", [SCOUT_ID]: "read" })).toMatchObject({
+      permission: "read",
+      limited_by: null,
+    });
+    // Nor does its maker's lower one count.
+    expect(
+      await asked({ 101: "admin", [SCOUT_ID]: "write", [maker]: "read" }),
+    ).toMatchObject({ permission: "write", limited_by: null });
+    expect(
+      await asked({ 101: "read", [SCOUT_ID]: "write", [maker]: "admin" }),
+    ).toMatchObject({
+      permission: "read",
+      limited_by: { login: "mona", role_name: "read" },
+    });
+  });
+
+  it("caps an agent by its person, refuses a reader asking about another 403 and a stranger 401", async () => {
     const w = fakeWorld({
       reach: {
         session: null,
