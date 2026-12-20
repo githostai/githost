@@ -59,7 +59,7 @@ const first = Astro.slots.has("first");
 /** With a first act, the buttons' row is outside the form (forms don't nest): the red button names it. */
 const formId = `${id ?? "confirm"}-form`;
 ---
-<div class:list={["confirm", { "confirm-neutral": neutral }]} id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
+<div class:list={["confirm", { "confirm-neutral": neutral }]} data-awaits id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
   <div class="confirm-head">
     <Icon name={neutral ? "info" : "alert"} />
     <H id={`${id ?? "confirm"}-t`} class="confirm-title">{title}</H>

@@ -6273,6 +6273,80 @@ describe("who's asking", () => {
     expect(fake.wakes.some((m) => "from" in m)).toBe(false);
   });
 
+  it("names each thing that woke an agent, an assignment, a review request or a message, newest first, and counts what it can't name", async () => {
+    const name = await gone();
+    // Oldest first: a bare mention, a review request, an assignment, then its owner's message, which set
+    // it off.
+    await deliver(name, delivery(1, { event: "bare", actor: member }));
+    await deliver(
+      name,
+      delivery(2, {
+        event: "rr",
+        actor: member,
+        reason: "review_requested",
+        subject: {
+          type: "PullRequest",
+          number: 2,
+          title: "Pull 2",
+          url: "/repos/" + String(REPOS.personRepo) + "/pulls/2",
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(4, { event: "as", actor: member, reason: "assign" }),
+    );
+    const owner: Inbox.ActorRef = {
+      accountId: A.person,
+      kind: "User",
+      ownerId: null,
+    };
+    await deliver(
+      name,
+      delivery(5, {
+        event: "message:0123456789abcdef",
+        actor: owner,
+        repo: null,
+        subject: {
+          type: "Message",
+          id: "0123456789abcdef",
+          title: "Take the parser.",
+          url: "/x",
+        },
+        reason: "message",
+        state: {
+          v: 1,
+          now: { message: "Take the parser." },
+          was: { message: "" },
+        },
+      }),
+    );
+    await settle(name);
+    const [w] = fake.wakes.filter((m) => m.kind === "wake");
+    expect(w).toEqual(
+      expect.objectContaining({
+        authors: [A.person, A.member],
+        from: { by: A.person, what: "message", id: "0123456789abcdef" },
+        also: [
+          {
+            by: A.member,
+            repoId: REPOS.personRepo,
+            number: 4,
+            what: "assignment",
+          },
+          {
+            by: A.member,
+            repoId: REPOS.personRepo,
+            number: 2,
+            what: "review_request",
+          },
+        ],
+        count: 4,
+      }),
+    );
+    expect(fake.wakes.every(isWakeQueueMessage)).toBe(true);
+  });
+
   it("says in a wake what its owner or someone in its chain last addressed to it, and nothing else", async () => {
     const asked = (): unknown => {
       const w = fake.wakes.findLast((m) => m.kind === "wake");

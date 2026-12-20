@@ -72,7 +72,13 @@ A label or a ref names a value. It's never something to press.
 ### One loud button
 
 A view has one `primary` button, for what the view is for. Merge is the only green one. Anything destructive is
-`outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
+`outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address. A page that saves in
+sections, as settings do, gives each section an ordinary Save: no one section is what the page is for, and a list
+gives its rows ordinary buttons too. While something asks in place (a `Confirm`, an edit, a line comment, an agent
+out of budget), its button is the page's one loud act: whatever asks carries `data-awaits`, and button.css draws
+the page's other primary and merge buttons as default ones until it's answered, so no page has to. The UI gate's
+`loudRule` fails a page that shows two loud acts at once: primary, Merge's green and a confirmation's red all count, and
+loud buttons with the same words going to the same place are one act, as a long page's Sign in at its top and its end.
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
 what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". Where an act changes several kinds of
