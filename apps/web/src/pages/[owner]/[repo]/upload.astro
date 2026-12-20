@@ -21,8 +21,8 @@ import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { blobPath, comparePath, repoParam, treePath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { blobPath, comparePath, refName, repoParam, shortRef, treePath } from "../../../lib/format";
+import { loadFound } from "../../../lib/page";
 import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -37,7 +37,8 @@ if (found instanceof Response) return found;
 const repo = found.detail;
 // Someone whose access went while they chose files is told so by the refusal: Repo refuses the commit.
 if (!posted && !viewerCan(repo, "contents:write")) return Astro.rewrite("/404");
-const branch = (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || (repo.defaultBranch ?? "");
+// Without one in the link, the default branch: its name, as the pages read it as a full ref.
+const branch = (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || refName(repo.defaultBranch ?? "");
 const dir = (q.get("path") ?? "").replace(/^\/+|\/+$/g, "");
 const code = await s.code();
 /** The folder at `ref`; one that isn't there yet is made by the commit. */
@@ -125,7 +126,7 @@ if (posted) {
     }
   }
 }
-const now = await load(Astro, async () => {
+const now = await loadFound(Astro, "This branch's files", async () => {
   const tip = await tipOf(s, found.repoId, branch);
   return { tip, folder: tip === undefined ? undefined : await folderAt(tip) };
 });
@@ -139,7 +140,7 @@ const parts = dir === "" ? [] : dir.split("/");
   <div class="stack">
     <h1 class="sr-only">Upload files{dir !== "" ? ` to ${dir}` : ""}</h1>
     {tip === undefined ? (
-      <Flash variant="attention" title="Pick a branch to upload to.">{branch === "" ? "This repository has no branches yet; push one first." : <>“{branch}” isn't a branch. Files are added on a branch: <a href={treePath(name, repo.defaultBranch ?? "")}>open the files on {repo.defaultBranch ?? "the default branch"}</a>.</>}</Flash>
+      <Flash variant="attention" title="Pick a branch to upload to.">{branch === "" ? "This repository has no branches yet; push one first." : <>“{branch}” isn't a branch. Files are added on a branch: <a href={treePath(name, repo.defaultBranch ?? "")}>open the files on {repo.defaultBranch === null ? "the default branch" : shortRef(repo.defaultBranch)}</a>.</>}</Flash>
     ) : (
       <form method="post" enctype="multipart/form-data" class="stack" data-upload data-max-file={MAX_FILE_BYTES} data-max-files={MAX_UPLOAD_FILES} data-send={`/${name}/upload/file?${new URLSearchParams({ ref: branch })}`}>
         <div class="up-top" data-up-top>

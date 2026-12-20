@@ -1,4 +1,4 @@
-// Every route the Tenant Domain serves (program design/tenant.md, "Routes"). Paths are within the
+// Every route the Tenant Domain serves. Paths are within the
 // Tenant's object, `t<accountId>`. The edge reads the claims once, before the gate, and checks
 // `aud`; then a Tenant not constructed answers 404 to everything but `POST /`.
 //
@@ -7,7 +7,7 @@
 
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`, system-design.md's claims; 401
+// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
@@ -1104,7 +1104,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
+      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
   },
   // views
   {

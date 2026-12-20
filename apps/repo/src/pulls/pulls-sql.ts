@@ -14,6 +14,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
+import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -27,6 +28,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
   { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
+  { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -643,7 +645,9 @@ function selectPull(
 
 /**
  * One page of pulls matching `query`, at most `limit`, keyset-paged on (sort key, number). Sessions
- * are left out (null), as GitHub's lists leave out per-pull detail.
+ * are left out (null), as GitHub's lists leave out per-pull detail. Unfiltered, the counts are the
+ * kept ones; the issue is joined only where the state or the order needs it, so a pull skipped in a list
+ * of every state by number is one row read.
  */
 function selectPulls(
   sql: SqlStorage,
@@ -666,19 +670,18 @@ function selectPulls(
     where.push("p.number IN (SELECT value FROM json_each(?))");
     values.push(JSON.stringify(query.numbers));
   }
-  const counts = IssuesSql.countStates(
-    sql,
-    "pulls p JOIN issues i ON i.number = p.number",
-    where,
-    values,
-  );
+  const joined = "pulls p JOIN issues i ON i.number = p.number";
+  const counts =
+    where.length === 0
+      ? IssuesSql.selectStateCounts(sql, "pulls")
+      : IssuesSql.countStates(sql, joined, where, values);
   const state = query.state ?? "open";
   if (state !== "all") {
     where.push("i.state = ?");
     values.push(state);
   }
-  const key =
-    (query.sort ?? "created") === "created" ? "p.number" : "i.updated_at";
+  const byNumber = (query.sort ?? "created") === "created";
+  const key = byNumber ? "p.number" : "i.updated_at";
   const desc = (query.direction ?? "desc") === "desc";
   const cursor =
     query.cursor === undefined
@@ -695,7 +698,8 @@ function selectPulls(
         PULL_COLUMNS +
         ", " +
         key +
-        " AS sortKey FROM pulls p JOIN issues i ON i.number = p.number" +
+        " AS sortKey FROM " +
+        (state === "all" && byNumber ? "pulls p" : joined) +
         (where.length > 0 ? " WHERE " + where.join(" AND ") : "") +
         " ORDER BY sortKey" +
         order +
@@ -799,7 +803,7 @@ function clearHeadKept(sql: SqlStorage, number: number): void {
  * The first pull after `after` (by number) whose head repository `headRepoId` was deleted, and whose
  * commits weren't let go of: the next a base adopts a head for (forks/adopt). Merged ones too: a
  * squash or rebase never brought the head's own commits here, and refs/pull/<n>/head keeps them,
- * as GitHub does. One indexed read.
+ * as GitHub does. One row of pulls_gone_head, however many pull requests the head had here.
  */
 function selectGoneHeadedIn(
   sql: SqlStorage,
@@ -2214,11 +2218,15 @@ function selectThreads(
   return { items, next: cut && last !== null ? String(last) : null };
 }
 
-/** Purge review comments tombstoned before `before`, at most `page`, with their reactions. */
+/**
+ * Purge review comments tombstoned before `before`, at most `page`, once their reactions are gone, at
+ * most `most` of those a step. Whether more are due.
+ */
 function purgeReviewComments(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ commentId: number }>(
@@ -2230,13 +2238,8 @@ function purgeReviewComments(
     .map((r) => r.commentId);
   const now = ids.slice(0, page);
   if (now.length > 0) {
+    if (IssuesSql.purgeReactions(sql, "review-comment", now, most)) return true;
     const list = JSON.stringify(now);
-    sql
-      .exec(
-        "DELETE FROM reactions WHERE subject_kind = 'review-comment' AND subject_id IN (SELECT value FROM json_each(?)) RETURNING subject_id",
-        list,
-      )
-      .toArray();
     sql
       .exec(
         "DELETE FROM review_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",

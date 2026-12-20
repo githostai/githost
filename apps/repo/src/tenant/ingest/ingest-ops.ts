@@ -1,4 +1,4 @@
-// Ingest (design/tenant.md, "Ingest"): a batch of ≤ MAX_DELIVER_EVENTS from one stream, applied in
+// Ingest: a batch of ≤ MAX_DELIVER_EVENTS from one stream, applied in
 // order and once, in one transaction. Account's stream (auth → repo) and each Repo's stream (repo)
 // deliver here with an ack in the answer: `acked` lets the sender prune. Seqs may skip (a Repo's
 // stream numbers items log seq x SLOTS); each past the ack is applied in order. An event the Tenant can't apply (a contract bug between versions, or one
@@ -154,7 +154,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     return null;
   const queue = v.kind === "pull" ? queueOf(v.queue) : null;
   if (queue === undefined) return null;
-  // `comments` and `pull` came later: an entry sent without them is still one.
+  // `comments`, `pull` and `milestone` came later: an entry sent without them is still one.
   const pull = v.kind === "pull" ? ReviewsOps.parsePull(v.pull) : null;
   return {
     repoId: v.repoId,
@@ -173,6 +173,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     updatedAt: v.updatedAt,
     closedAt: v.closedAt,
     mergedAt: v.mergedAt,
+    milestone: isInt(v.milestone) ? v.milestone : null,
     comments: isInt(v.comments) ? v.comments : 0,
     pull,
     queue,
@@ -216,6 +217,17 @@ function stoppedOf(v: unknown): AgentStopped | null | undefined {
         until: v.until,
       }
     : undefined;
+}
+
+/** A repository's milestone: its number, its title, and whether it's deleted. */
+function milestoneOf(v: unknown): Reviews.Milestone | null {
+  return isObject(v) &&
+    isInt(v.number) &&
+    isStr(v.title) &&
+    v.title !== "" &&
+    typeof v.deleted === "boolean"
+    ? { number: v.number, title: v.title, deleted: v.deleted }
+    : null;
 }
 
 /** A repository's label: a name, six hex digits of color, and whether it's deleted. */
@@ -627,6 +639,12 @@ function parseEvent(v: unknown): StreamEvent | null {
         ? { ...base, type: v.type, repoId: v.repoId, label }
         : null;
     }
+    case "repo/milestone": {
+      const milestone = milestoneOf(v.milestone);
+      return isInt(v.repoId) && milestone !== null
+        ? { ...base, type: v.type, repoId: v.repoId, milestone }
+        : null;
+    }
     case "repo/removed":
       return isInt(v.repoId)
         ? {
@@ -824,6 +842,7 @@ function applyEvent(
     case "repo/facts":
     case "repo/checks":
     case "repo/label":
+    case "repo/milestone":
     case "repo/deleted":
     case "repo/removed":
     case "repo/tags-replaced":
@@ -1095,6 +1114,9 @@ function applyEvent(
     case "repo/label":
       ReviewsSql.putLabel(sql, e.repoId, e.label);
       return true;
+    case "repo/milestone":
+      ReviewsSql.putMilestone(sql, e.repoId, e.milestone);
+      return true;
     case "repo/deleted":
       // Only the listing row: what a restore needs stays (ingest.ts RepoDeletedEvent).
       DirectorySql.unlistRepo(sql, e.repoId);
@@ -1281,6 +1303,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/facts",
   "repo/checks",
   "repo/label",
+  "repo/milestone",
   "repo/tags-replaced",
   "repo/deleted",
   "repo/removed",

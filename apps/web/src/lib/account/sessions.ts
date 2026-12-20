@@ -39,6 +39,7 @@ import type { Services } from "../services/request";
 import type { StartCause } from "../started";
 import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import { restingSince } from "./agent-state";
 import { isCurrent, sessionIds } from "./page-parts";
 import { listRunners } from "./runners";
 import { wokenFromOf, wokenOn } from "./woken-from";
@@ -456,6 +457,8 @@ export async function deleteTranscript(
 export interface SessionTick {
   /** As the page's header says it (shownState): out of budget, unreachable, and the rest. */
   readonly state: string;
+  /** It's up and between turns (agent-state.ts restingSince). */
+  readonly resting: boolean;
   readonly events: readonly GitEvent[];
 }
 
@@ -491,6 +494,7 @@ export async function sessionTick(
         ? budgetFrom(budget.state)
         : null,
     ),
+    resting: restingSince(session) !== null,
     events: feed.events,
   };
 }

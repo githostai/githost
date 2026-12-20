@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   agentState,
+  agentWord,
+  restingSince,
   stateWords,
   UNHEARD,
 } from "../src/lib/account/agent-state.ts";
@@ -120,4 +122,69 @@ void test("a working agent that gets its messages says only that", () => {
   });
   assert.equal(s.label, "Working");
   assert.equal(s.unheard, undefined);
+});
+
+// A session that's up, with what its plugin last said of its turns.
+const up = (
+  activity: "working" | "idle" | null,
+  activitySince: number,
+  state: AgentSession["state"] = "running",
+): AgentSession =>
+  Object.assign(session(null), {
+    state,
+    since: 100,
+    usage: { activity, activitySince, reportedAt: activitySince, models: [] },
+  });
+
+const stateOf = (newest: AgentSession, state: "running" | "unheard") =>
+  agentState({
+    compact: { state, since: 100, session: "s1" },
+    newest,
+    budget: null,
+    gone: null,
+  });
+
+void test("its turn over and its session still up, it's done for now, since the turn ended", () => {
+  const s = stateOf(up("idle", 160), "running");
+  assert.equal(s.state, "done");
+  assert.equal(s.label, undefined);
+  assert.equal(s.at, 160);
+  assert.equal(s.live, true);
+});
+
+void test("in a turn, or with nothing said of one, it's working", () => {
+  assert.equal(stateOf(up("working", 160), "running").label, "Working");
+  assert.equal(stateOf(up(null, 160), "running").label, "Working");
+});
+
+void test("brought back up, the turn it ended before that doesn't make it done", () => {
+  assert.equal(stateOf(up("idle", 60), "running").label, "Working");
+});
+
+void test("only a session that's up is said to rest by its turn", () => {
+  assert.equal(restingSince(up("idle", 160)), 160);
+  assert.equal(restingSince(up("idle", 160, "asleep")), null);
+  assert.equal(restingSince(up("idle", 160, "starting")), null);
+  assert.equal(restingSince(undefined), null);
+});
+
+void test("between turns and not getting messages, it says both", () => {
+  const s = stateOf(up("idle", 160), "unheard");
+  assert.equal(s.state, "done");
+  assert.equal(s.unheard, 100);
+});
+
+void test("another session's turn says nothing of this one", () => {
+  const s = agentState({
+    compact: { state: "running", since: 100, session: "s2" },
+    newest: up("idle", 160),
+    budget: null,
+    gone: null,
+  });
+  assert.equal(s.label, "Working");
+});
+
+void test("a conversation followed live turns from working to done for now and back", () => {
+  assert.equal(agentWord("running", false).label, "Working");
+  assert.equal(agentWord("running", true).state, "done");
 });
