@@ -24,6 +24,11 @@ const SHOP = `${PERSON}/shop`;
 const UP_SECS = 240;
 /** The longest an agent may take, once githost is reachable, to reach it and go on. */
 const BACK_SECS = 120;
+/**
+ * How long the way stays shut once githost has marked the agent: well past Claude Code's own retries of a
+ * first connect (three, over a few seconds), so what's walked is a connect that failed for good.
+ */
+const SHUT_SECS = 60;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
@@ -223,6 +228,11 @@ try {
   );
   console.log(
     `${clock()}  calls to the model so far: ${String(standIn.answers.length)}, commands run: ${String(printed())}`,
+  );
+  check(
+    `and still says so ${String(SHUT_SECS)} s later, with nothing run`,
+    (await watch(login, SHUT_SECS, (s) => !unheard(s) || printed() > 0)) ===
+      null,
   );
   await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
   console.log(`${clock()}  the way to mcp is open`);
