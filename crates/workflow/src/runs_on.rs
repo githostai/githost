@@ -30,7 +30,7 @@ pub fn machine(runs_on: &Value) -> Result<Option<&'static str>, String> {
     let labels: Vec<String> = match runs_on {
         Value::Array(l) => l.iter().map(expr::to_string).collect(),
         Value::Object(o) if o.contains_key("group") => {
-            return Err("githost doesn't have runner groups yet. Use runs-on: ubuntu-latest if the job can run on x86 Linux.".into());
+            return Err("githost runs jobs on its own x86 Linux machines, and this job asks for a runner group. Use runs-on: ubuntu-latest if the job can run on x86 Linux.".into());
         }
         Value::Object(o) => return machine(o.get("labels").unwrap_or(&Value::Null)),
         v => vec![expr::to_string(v)],
@@ -62,10 +62,10 @@ fn refused(labels: &[String]) -> Option<String> {
     // What's missing from [self-hosted, macOS] is macOS, so systems and processors come first.
     let missing = labels.iter().find_map(|l| missing_machine(l).map(|m| (l, m)));
     if let Some((label, name)) = missing {
-        return Some(format!("{label} asks for {name}, and githost doesn't have {name} runners yet. Its jobs run on x86 Linux (ubuntu-latest)."));
+        return Some(format!("githost runs jobs on x86 Linux (ubuntu-latest), and {label} asks for {name}."));
     }
     if labels.iter().any(|l| l.eq_ignore_ascii_case("self-hosted")) {
-        return Some("self-hosted asks for a machine of your own, and githost can't run jobs on one yet. Use ubuntu-latest if the job can run on x86 Linux.".into());
+        return Some("githost runs jobs on its own x86 Linux machines, and self-hosted asks for a machine of your own. Use ubuntu-latest if the job can run on x86 Linux.".into());
     }
     if labels.is_empty() {
         return Some("it names no runner. Use ubuntu-latest.".into());
@@ -110,17 +110,17 @@ mod tests {
     #[test]
     fn jobs_whose_pass_could_be_untrue_are_refused() {
         for (runs_on, why) in [
-            (json!("macos-latest"), "doesn't have macOS runners"),
-            (json!("macos-15-xlarge"), "doesn't have macOS runners"),
-            (json!("windows-2025"), "doesn't have Windows runners"),
-            (json!("ubuntu-24.04-arm"), "doesn't have ARM runners"),
-            (json!("depot-macos-latest"), "doesn't have macOS runners"),
-            (json!(["self-hosted", "macOS", "ARM64"]), "doesn't have macOS runners"),
-            (json!(["self-hosted", "linux", "ARM64"]), "doesn't have ARM runners"),
-            (json!({"labels": ["windows-latest"]}), "doesn't have Windows runners"),
+            (json!("macos-latest"), "asks for macOS"),
+            (json!("macos-15-xlarge"), "asks for macOS"),
+            (json!("windows-2025"), "asks for Windows"),
+            (json!("ubuntu-24.04-arm"), "asks for ARM"),
+            (json!("depot-macos-latest"), "asks for macOS"),
+            (json!(["self-hosted", "macOS", "ARM64"]), "asks for macOS"),
+            (json!(["self-hosted", "linux", "ARM64"]), "asks for ARM"),
+            (json!({"labels": ["windows-latest"]}), "asks for Windows"),
             (json!("self-hosted"), "a machine of your own"),
             (json!(["self-hosted", "linux", "x64"]), "a machine of your own"),
-            (json!({"group": "big", "labels": "ubuntu-latest"}), "runner groups"),
+            (json!({"group": "big", "labels": "ubuntu-latest"}), "a runner group"),
             (json!("ubuntu-latest-gpu"), "no runner called \"ubuntu-latest-gpu\""),
             (json!(["ubuntu-latest", "gpu"]), "no runner called \"gpu\""),
             (json!("ubuntu"), "no runner called"),
@@ -160,7 +160,7 @@ mod tests {
             (json!(["githost", "standard-8"]), "no size called \"standard-8\""),
             (json!(["githost", "standard-4", "standard-2"]), "2 sizes at once"),
             (json!("standard-4"), "a size, not a runner"),
-            (json!(["macos-latest", "standard-4"]), "doesn't have macOS runners"),
+            (json!(["macos-latest", "standard-4"]), "asks for macOS"),
         ] {
             let m = machine(&runs_on).err().unwrap_or_default();
             assert!(m.contains(why), "{runs_on}: {m}");
