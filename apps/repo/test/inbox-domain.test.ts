@@ -2863,7 +2863,8 @@ describe("threads: settling, counts and reads", () => {
         return { read: first.read, found: found.length };
       });
     };
-    const few = await costOf(100);
+    // Both past what any page walks (WALKED_LEAST, 200).
+    const few = await costOf(300);
     const many = await costOf(2_000);
     expect(few.found).toBe(10);
     expect(many.found).toBe(10);

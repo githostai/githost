@@ -76,6 +76,12 @@ const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
  */
 const WALKED_EACH = 2;
 
+/**
+ * However small the page, it may walk this many threads: what's ready, say, is seldom among the newest,
+ * and a page of two shouldn't come back empty for a thread a little further on.
+ */
+const WALKED_LEAST = 200;
+
 const RELATIONS: readonly Inbox.Relation[] = [
   "person",
   "tree",
@@ -491,7 +497,7 @@ function listThreads(
   }
   // The walk: the threads past the cursor, newest first, at most `walk`. The filters keep what the
   // page shows of them.
-  const walk = WALKED_EACH * q.limit;
+  const walk = Math.max(WALKED_EACH * q.limit, WALKED_LEAST);
   const bound = bounds.length === 0 ? "" : " AND " + bounds.join(" AND ");
   const rows = sql
     .exec<ThreadRow>(

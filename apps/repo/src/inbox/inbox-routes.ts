@@ -139,9 +139,9 @@ const INBOX_ROUTES: readonly Route[] = [
       "The thread list (?all=&participating=&since=&before=&repoId=&place=&reason=&ready=&cursor=&limit=), each repository it names one the owner reads now.",
     // Its items are the page it asks for (?limit=): for each, it walks two threads at most
     // (threads-sql.ts WALKED_EACH) with the slots of those it shows, and as many again to say where a
-    // short page goes on. Done with up to 10 threads its reader can't read now
+    // short page goes on; whatever the page, it may walk 200 (WALKED_LEAST), twice. Done with up to 10 threads its reader can't read now
     // (threads-named.ts FORGET_AT_ONCE), 8 rows each.
-    rows: { read: 20, written: 80, each: { read: 5, written: 0, most: 100 } },
+    rows: { read: 420, written: 80, each: { read: 5, written: 0, most: 100 } },
   },
   {
     aspect: "threads",
