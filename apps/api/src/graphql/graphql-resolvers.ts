@@ -66,6 +66,8 @@ interface GraphqlContext {
   readonly projects: GraphqlProjects.ProjectData;
   /** Who said what they're on (graphql-user-status.ts). */
   readonly statuses: GraphqlUserStatus.StatusContext;
+  /** A Project item's repository, read whole (itemRepository below). */
+  readonly itemRepository: (repoId: number) => Promise<RepositoryNode | null>;
 }
 
 // Field arguments, as the schema (graphql-schema.ts) declares them: graphql-js has coerced and
@@ -4255,5 +4257,19 @@ const rootValue = {
   },
 };
 
+/**
+ * A Project item's repository as the caller reads it, whole: its Tenant entry and names, read with
+ * every other item's the request asks about (GraphqlData.otherRepo). null when the caller can't read it.
+ */
+async function itemRepository(
+  ctx: GraphqlContext,
+  repoId: number,
+): Promise<RepositoryNode | null> {
+  const o = await ctx.data.otherRepo(repoId);
+  return o === null
+    ? null
+    : new RepositoryNode(ctx, undefined, otherFactsOf(o));
+}
+
 export type { GraphqlContext };
-export { resourceOf, rootValue };
+export { itemRepository, resourceOf, rootValue };

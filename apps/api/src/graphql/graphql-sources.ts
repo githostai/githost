@@ -121,6 +121,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "repo's merged readable by id on the caller's seal, the directory's names",
   ),
   S(
+    "projectItemRepos",
+    2,
+    "repo's merged readable by id on the caller's seal and the directory's names, for every Project item's repository the request asks more than its names of, read together",
+  ),
+  S(
     "labelList",
     2,
     "Repo GET /labels (a page by name or by when made), and its picker GET /labels?q= for the total when the page alone doesn't give it, or for the labels `query` finds, with their count",
@@ -336,6 +341,26 @@ const LEVEL_SOURCE: ReadonlyMap<string, string> = new Map([
  * them (the `forkRepo` source). Every other Repository is opened before execution, so these are
  * free there; graphql-resolvers.ts reads the fork's view exactly when one of them is selected.
  */
+/**
+ * What a Project item's repository answers from the facts the item copied. Asked for anything else,
+ * the repository is read, every item's in the request together (`projectItemRepos`, under the
+ * `itemRepo` level).
+ */
+const ITEM_REPO_FIELDS: ReadonlySet<string> = new Set([
+  "id",
+  "databaseId",
+  "name",
+  "nameWithOwner",
+  "url",
+]);
+
+/** Where a Repository is a Project item's: the item's content, or its Repository field's value. */
+const ITEM_REPO_PARENTS: ReadonlySet<string> = new Set([
+  "Issue.repository",
+  "PullRequest.repository",
+  "ProjectV2ItemFieldRepositoryValue.repository",
+]);
+
 const FORK_VIEW_FIELDS: ReadonlySet<string> = new Set(
   "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt".split(
     " ",
@@ -618,6 +643,8 @@ const ZERO_FREE: ReadonlyMap<string, string> = new Map([
  */
 const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map([
   ...fields("Issue", "title state closed stateReason", "issueHead"),
+  // A Project item's repository is read whole with every other item's (projectItemRepos).
+  ...fields("Repository", [...FORK_VIEW_FIELDS].join(" "), "itemRepo"),
   // A Project item's linked pull requests are what its Repo last told of them (linkedPull).
   ...fields("PullRequest", "title state closed merged isDraft", "linkedPull"),
 ]);
@@ -697,6 +724,8 @@ export {
   CALLS_AFTER,
   CALLS_LAST,
   FORK_VIEW_FIELDS,
+  ITEM_REPO_FIELDS,
+  ITEM_REPO_PARENTS,
   FREE_WITH,
   LEVEL_IMPLIES,
   NEEDED_UNLESS,

@@ -732,6 +732,112 @@ describe("gh's recorded GraphQL texts", () => {
     });
 });
 
+describe("a Project item's repository", () => {
+  // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
+  const WHOLE =
+    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed createdAt updatedAt";
+
+  it("answers every non-null field through an item's content and its Repository value, reading every item's together once", async () => {
+    const fields = [...FIELDS, field(22, "Repository", "REPOSITORY")];
+    const second: Projects.ItemVal = { ...ITEM, itemId: 2, position: 2 };
+    const w = fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) => {
+        const framed = { project: PROJECT, fields };
+        if (s.path === "/")
+          return {
+            status: 200,
+            body: { ...PROJECT_VIEW, fieldVals: fields, fields: fields.length },
+          };
+        if (s.path.split("?")[0] === "/items" && s.method === "GET")
+          return {
+            status: 200,
+            body: {
+              ...framed,
+              page: { rows: [ITEM, second, DRAFT], total: 3, after: null },
+            },
+          };
+        return graphqlProject(s);
+      },
+    });
+    const r = await gql(
+      w,
+      'query{user(login:"mona"){projectV2(number:1){items(first:5){nodes{content{__typename ... on Issue{repository{' +
+        WHOLE +
+        "}}} fieldValues(first:20){nodes{__typename ... on ProjectV2ItemFieldRepositoryValue{repository{" +
+        WHOLE +
+        "}}}}}}}}}",
+    );
+    expect(r.status).toBe(200);
+    bounded(r);
+    const a = answerOf(r);
+    expect(a.errors).toEqual([]);
+    type Repo = Record<string, unknown>;
+    const items = (
+      a.data as {
+        user: {
+          projectV2: {
+            items: {
+              nodes: {
+                content: { __typename: string; repository?: Repo };
+                fieldValues: {
+                  nodes: { __typename: string; repository?: Repo }[];
+                };
+              }[];
+            };
+          };
+        };
+      }
+    ).user.projectV2.items.nodes;
+    const whole = {
+      id: expect.any(String) as string,
+      name: PIN.name,
+      nameWithOwner: PIN.owner + "/" + PIN.name,
+      owner: { login: PIN.owner },
+      url: expect.stringMatching(/\/acceptance\/pin$/) as string,
+      sshUrl: expect.any(String) as string,
+      isPrivate: false,
+      isFork: false,
+      isArchived: false,
+      visibility: "PUBLIC",
+      hasIssuesEnabled: expect.any(Boolean) as boolean,
+      hasWikiEnabled: expect.any(Boolean) as boolean,
+      hasProjectsEnabled: expect.any(Boolean) as boolean,
+      mergeCommitAllowed: expect.any(Boolean) as boolean,
+      rebaseMergeAllowed: expect.any(Boolean) as boolean,
+      squashMergeAllowed: expect.any(Boolean) as boolean,
+      createdAt: expect.any(String) as string,
+      updatedAt: expect.any(String) as string,
+    };
+    for (const n of [0, 1]) {
+      expect(items[n]?.content.repository).toEqual(whole);
+      expect(
+        items[n]?.fieldValues.nodes.find(
+          (v) => v.__typename === "ProjectV2ItemFieldRepositoryValue",
+        )?.repository,
+      ).toEqual(whole);
+    }
+    expect(items[2]?.content.__typename).toBe("DraftIssue");
+    // Both items' repositories, in both places, in one read.
+    expect(w.sent.filter((s) => s.path === "/reads/readable")).toHaveLength(1);
+  });
+
+  it("reads nothing more for an item's repository's names", async () => {
+    const w = fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: graphqlProject,
+    });
+    const r = await gql(
+      w,
+      'query{user(login:"mona"){projectV2(number:1){items(first:5){nodes{content{... on Issue{repository{id name nameWithOwner url}}}}}}}}',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    expect(w.sent.filter((s) => s.path === "/reads/readable")).toHaveLength(0);
+  });
+});
+
 describe("a Project item's Reviewers and Linked pull requests (GitHub's field values)", () => {
   it("answers them from what the item's Repo last told, and nothing where there's none", async () => {
     const fields = [
