@@ -19,7 +19,7 @@ export interface Page<T> {
   readonly withheld?: readonly string[] | undefined;
 }
 
-/** A page request, as api parses it from `?cursor=&per_page=`. */
+/** A page request, as api parses it from `?after=&page=&per_page=`. */
 export interface PageQuery {
   readonly cursor?: string | undefined;
   /** 1–MAX_LIMIT; DEFAULT_LIMIT when absent. */

@@ -811,6 +811,18 @@ async function getRun(
   return json(await Actions.getRun(deps, owner, name, runId));
 }
 
+/** @route DELETE /api/v3/repos/:owner/:repo/actions/runs/:run_id */
+async function deleteRun(
+  call: RestCall,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<Response> {
+  const { deps } = await writing(call);
+  await Actions.deleteRun(deps, owner, name, runId);
+  return new Response(null, { status: 204 });
+}
+
 /**
  * @route GET /api/v3/repos/:owner/:repo/actions/runs/:run_id/jobs
  * @route GET /api/v3/repos/:owner/:repo/actions/runs/:run_id/attempts/:attempt_number/jobs
@@ -1040,6 +1052,7 @@ export {
   listBranches,
   listRulesets,
   deleteArtifact,
+  deleteRun,
   getArtifact,
   getArtifactZip,
   listArtifacts,
