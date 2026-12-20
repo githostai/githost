@@ -127,6 +127,9 @@ struct Model {
     answers: Vec<Option<String>>,
     /// Every request's body.
     seen: Vec<String>,
+    /// Every request as it came in, before its body was read: when, its path, and whether it was
+    /// answered. They're taken one at a time, so one never sent whole would hold up every session.
+    came: Vec<(i64, String, bool)>,
     done: bool,
     /// What its subagent was answered.
     sub: Option<String>,
@@ -141,9 +144,14 @@ fn model(model: Arc<Mutex<Model>>) -> String {
     let url = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
         for mut rq in server.incoming_requests() {
+            let path = rq.url().split('?').next().unwrap_or("").to_string();
+            let nth = {
+                let mut m = model.lock().unwrap();
+                m.came.push((support::now(), path.clone(), false));
+                m.came.len() - 1
+            };
             let mut body = String::new();
             let _ = rq.as_reader().read_to_string(&mut body);
-            let path = rq.url().split('?').next().unwrap_or("").to_string();
             let asked: Value = serde_json::from_str(&body).unwrap_or_default();
             let (kind, out) = if path.ends_with("/count_tokens") {
                 ("application/json", json!({ "input_tokens": 1 }).to_string())
@@ -166,7 +174,8 @@ fn model(model: Arc<Mutex<Model>>) -> String {
                 ("application/json", "{}".into())
             };
             let h = tiny_http::Header::from_bytes("Content-Type", kind).unwrap();
-            let _ = rq.respond(tiny_http::Response::from_string(out).with_header(h));
+            let sent = rq.respond(tiny_http::Response::from_string(out).with_header(h));
+            model.lock().unwrap().came[nth].2 = sent.is_ok();
         }
     });
     url
@@ -286,6 +295,80 @@ impl Model {
     }
 }
 
+/// What there is to say why the agent that tries went quiet, before anything is stopped: whether it
+/// asked the model, how Claude Code lists the sessions, what it showed and logged, how far each
+/// conversation got, and githostd's records. Everything here is made up, so all of it may be printed.
+fn say_why(c: &Computer, config: &Path, native: &str, came: &[(i64, String, bool)]) {
+    println!("--- why it went quiet, at {}", support::now());
+    for (at, path, answered) in came {
+        let how = if *answered {
+            "answered"
+        } else {
+            "NOT ANSWERED"
+        };
+        println!("model: {at} {path} {how}");
+    }
+    let asked = |args: &[&str]| {
+        println!("claude {}:", args.join(" "));
+        let out = c.base.join("why.txt");
+        let file = std::fs::File::create(&out).unwrap();
+        let mut asking = Command::new(&c.claude)
+            .args(args)
+            .env_clear()
+            .envs(c.env.iter().cloned())
+            .stdin(Stdio::null())
+            .stderr(file.try_clone().unwrap())
+            .stdout(file)
+            .spawn()
+            .unwrap();
+        // Claude Code may be what hangs.
+        if !within(20, || asking.try_wait().is_ok_and(|s| s.is_some())) {
+            println!("  no answer in 20 s");
+            let _ = asking.kill();
+            let _ = asking.wait();
+        }
+        last_of(&out, 60);
+    };
+    asked(&["agents", "--json", "--all"]);
+    asked(&["logs", native.get(..8).unwrap_or(native)]);
+    println!("Claude Code's daemon:");
+    last_of(&config.join("daemon.log"), 60);
+    let dirs = std::fs::read_dir(config.join("projects"));
+    for dir in dirs.into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(dir.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if f.path().extension().is_none_or(|x| x != "jsonl") {
+                continue;
+            }
+            println!("conversation {}:", f.path().display());
+            for l in std::fs::read_to_string(f.path())
+                .unwrap_or_default()
+                .lines()
+            {
+                let v: Value = serde_json::from_str(l).unwrap_or_default();
+                println!("  {} {} {}", v["timestamp"], v["type"], v["subtype"]);
+            }
+        }
+    }
+    println!("githostd's records:");
+    last_of(&c.base.join("g/records.jsonl"), 60);
+}
+
+/// Prints the last `n` lines of a file, each cut to a length that can be read.
+fn last_of(p: &Path, n: usize) {
+    let Ok(b) = std::fs::read(p) else {
+        return println!("  no {}", p.display());
+    };
+    let s = String::from_utf8_lossy(&b);
+    let lines: Vec<&str> = s.lines().collect();
+    for l in &lines[lines.len().saturating_sub(n)..] {
+        println!("  {}", l.chars().take(500).collect::<String>());
+    }
+}
+
 /// Everything made here, taken down at the end however it ends.
 struct Computer {
     base: PathBuf,
@@ -343,7 +426,7 @@ fn start(fake: &Fake, login: &str, message: &str, repos: Value) -> String {
 }
 
 /// Whether `is` comes true in `secs`.
-fn within(secs: u64, is: impl Fn() -> bool) -> bool {
+fn within(secs: u64, mut is: impl FnMut() -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < until {
         if is() {
@@ -860,6 +943,9 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
                 steps[told].name,
                 steps.len() - told - 1
             );
+            let came = m.came.clone();
+            drop(m);
+            say_why(&c, &config, &native, &came);
             wrong += 1;
             break;
         }
