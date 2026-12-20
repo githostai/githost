@@ -353,7 +353,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
     .last > .by :global(.who > span:not(.mark)) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
   /* The pull's state and number are one link: the number alone was a target a finger misses. */
-  .pr { display: inline-flex; align-items: center; gap: var(--space-1, 0.25rem); text-decoration: none; }
+  .pr { display: inline-flex; align-items: baseline; gap: var(--space-1, 0.25rem); text-decoration: none; }
   /* A finger's height on a phone's card; on a desktop row it would make the rows with a pull taller. */
   @media (max-width: 40rem) { .pr { min-block-size: 1.5rem; } }
   .pr > span:last-child { text-decoration: underline; text-underline-offset: 0.15em; }
