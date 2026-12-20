@@ -5423,10 +5423,31 @@ export class InboxDomain {
         createdAt: now,
         until: null,
       });
-    // What's ready for ada (GET /ready, lib/home/ready.ts): builder-1's pull request mentions her.
+    // What's ready for ada (GET /ready, lib/home/ready.ts): her laptop asks where its agents' transcripts go
+    // (githost#481), and builder-1's pull request mentions her, in the Inbox's order of kinds.
     if (request.method === "GET" && path === "/ready")
       return json({
         groups: [
+          {
+            kind: "transcripts",
+            repoId: null,
+            asks: [
+              {
+                kind: "transcripts",
+                key: "0|TranscriptAsk|laptop-0001",
+                repo: null,
+                subject: {
+                  type: "TranscriptAsk",
+                  id: "laptop-0001",
+                  title: "Transcripts from Ada's laptop",
+                  url: "https://githost.test/settings/runners/computers/laptop-0001",
+                },
+                reason: "transcript_ask",
+                mentions: [],
+              },
+            ],
+            more: false,
+          },
           {
             kind: "mention",
             repoId: 7,

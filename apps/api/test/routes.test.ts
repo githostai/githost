@@ -4380,6 +4380,12 @@ const CASES: readonly Case[] = [
         "",
         { name: "t", permissions: {}, repositories: ["acceptance/pin"] },
       ],
+      [
+        "PATCH",
+        "/:token_id",
+        "/" + TOKEN_ID,
+        { name: "ci", repositories: ["acceptance/pin"] },
+      ],
       ["DELETE", "/:token_id", "/" + TOKEN_ID, undefined],
     ] as const
   ).flatMap(([method, suffix, rest, body]) =>

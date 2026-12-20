@@ -389,6 +389,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "derived: kept by triggers on issues as the rows are restored",
   milestone_counts:
     "derived: kept by triggers on issues as the rows are restored",
+  environment_count:
+    "derived: kept by triggers on environments as the rows are restored",
   reaction_counts:
     "derived: kept by triggers on reactions as the rows are restored",
 
