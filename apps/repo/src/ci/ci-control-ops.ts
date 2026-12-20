@@ -406,4 +406,12 @@ function cancel(
 }
 
 export type { RerunAsk };
-export { approve, FAILED, rerun, cancel, workflowDispatch, enableWorkflow };
+export {
+  approve,
+  FAILED,
+  rerun,
+  cancel,
+  workflowDispatch,
+  enableWorkflow,
+  workflowNamed,
+};

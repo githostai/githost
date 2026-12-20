@@ -123,7 +123,7 @@ function listOf(body: unknown): readonly unknown[] {
   return items;
 }
 
-describe("REST v3 issues: the rest of GitHub's surface (A-417)", () => {
+describe("REST v3 issues: the rest of GitHub's surface", () => {
   it("lists issues with GitHub's filters, the logins read with the repository, pull requests included", async () => {
     const w = fakeWorld();
     const r = await call(

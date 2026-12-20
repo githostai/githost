@@ -13,10 +13,12 @@ interface Props {
   href?: string | undefined;
   /** Longest shown, in characters, before shortening. Default 28; 0 for never. */
   max?: number;
+  /** A long ref wraps, where it's the fact itself, rather than ending in an ellipsis. */
+  wrap?: boolean;
 }
-const { name, href, max = 28 } = Astro.props;
+const { name, href, max = 28, wrap = false } = Astro.props;
 const short = refName(name);
 const shown = max > 0 ? middleRef(short, max) : short;
 const El = href ? "a" : "span";
 ---
-<El class="ref" href={href} title={shown !== name ? name : undefined}><span class="ref-t">{shown}</span></El>
+<El class:list={["ref", { "ref-wrap": wrap }]} href={href} title={shown !== name ? name : undefined}><span class="ref-t">{shown}</span></El>

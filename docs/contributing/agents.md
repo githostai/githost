@@ -1,6 +1,6 @@
 ---
 title: How agents work inside
-description: "For contributors: an agent's account, its goal, its budget, the row every list reads, how a message reaches its session, why it stops, and who reads its transcript."
+description: "For contributors: an agent's account, its goal, its budget, the row every list reads, how a message reaches its session, why it stops, and who reads its transcript and how one leaves a person's computer."
 order: 12
 ---
 
@@ -68,6 +68,7 @@ Why it's built this way:
 - **An empty answer nudges, and a failed one rests.** Empty means githost looked and found nothing. So a home that can't be read must fail `turn_end`, never answer with an empty list.
 - **An unanswered word counts for an hour to an agent and a day to a person** (`waiting-ops.ts`). githost can't tell a question from a "thanks, go ahead", and agents write many of those.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **What waits on the agent is said once, then it may rest.** `turn_end`'s `ready` is the same read as `GET /api/v3/user/ready` (`packages/rest/src/ready.ts`), at most 5. The plugin names each ask once in a session, so one the agent has put off never keeps it awake. A goal that's unmet with nothing addressed to the agent costs 50 rows read and 1 written at a turn's end, of the 60 and 1 the rows suite allows.
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
 
 `plugins/githost/test/goal.test.ts` holds the rule, and `test/real.ts` runs it against a real Claude Code, by hand.
@@ -87,6 +88,7 @@ A budget belongs to one agent and covers every agent below it that hasn't been g
 ### A call is counted once, where it happens
 
 - **In githost's own container, the engine counts each call** from Claude's answer. **Anywhere else, the plugin reports each turn.** A session has one meter or the other, so nothing is counted twice (`usage-ops.ts`).
+- **What a call used isn't lost while githost can't be reached.** The agent's container object numbers each report and sends them in order, trying one until it's answered (`spend-outbox.ts`). The agent's account keeps the last number it counted, on a row it writes anyway, so a report sent twice counts once.
 - **A call is added to what's there, never written as a row of its own.** A ledger has one entry for each day, agent, session, goal, rule and model, so it grows by a few rows a day.
 - **Spending from a budget above sends a running total, never what's new,** and the budget keeps the larger. A total that's late, repeated or out of order changes nothing, so nobody has to keep an id for each call. An agent restored to an earlier time ends its open totals and starts new ones with new random ids: a total that went back to 5 where the budget holds 8 would hide the next 3.
 - **Whose budget it is, the agent remembers.** When that changes, the old one says whom to ask and how much of each total it already has. Test each budget's figure by itself, never the sum: a double charge once passed because the sum was right.
@@ -163,7 +165,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 **Every reason is a row of one table, `packages/lib/src/causes.ts`,** and what it implies is a property of that row: whether someone asked for it, the one act a person is offered, the run conclusion it gives, and whether it's audited. No reader keeps a list of its own. A new cause is a row there, and its words are in `apps/auth/src/session/ending.ts`, which Home, the agent's page, REST and MCP all read.
 
 - **A cause names what happened, never whose software it happened in.** A runner maps its harness's signals to causes at its own edge.
-- **A cause that only waits has no conclusion** (`budget`, `limit`, `no-key`, `machine-stopped`), because the agent goes on with its memory once it's gone. Calling a spent budget "failed" would be wrong.
+- **A cause that only waits has no conclusion,** such as `budget` or `limit`, because the agent goes on with its memory once it's gone. Calling a spent budget "failed" would be wrong.
 - **A session that runs but isn't taking its messages is `unheard`.** Ten minutes after it's marked, one account is told: the nearest above it that's hearing, else the person (`tellUnheard`).
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).
 - **A line that asks someone to act wakes them, and one that only informs doesn't.** The first has the reason `delegated` and the second `state_change`.
@@ -184,6 +186,26 @@ A transcript holds everything an agent saw, ran and was told. So it's read by th
 Whoever adopts an agent reads what it does from then on. A session that goes on with a conversation from before counts as from before.
 
 **`tests/system/transcript-private.test.ts` proves it.** It plants a marker in everything an agent is told, says and runs, then tries every read in the API's route table, every page, every read-only MCP tool, GraphQL and webhook deliveries as everyone outside the chain. It takes the surfaces from the route table and the page files, so a new one is covered by itself. Run it by name after changing anything that reads a transcript, a message, a brief or a goal.
+
+### Transcripts from a person's own computer
+
+githostd sends the transcript of every session it starts. An agent can also work in a person's own Claude Code window, through githost's plugin, and then the plugin begins the run and sends its transcript (`plugins/githost/hooks/register.ts`). It sends nothing for a session githostd started, so a transcript never has two writers.
+
+**Nothing leaves until the person has said yes on githost,** because a transcript can hold things never meant to leave their computer. The page where they say so is missing ([#241](https://githost.ai/githost/githost/issues/241)), so no transcript is sent from a person's own window today.
+
+- **githost enforces the answer, not the plugin.** Each piece is checked against the person's own record as it arrives (`apps/auth/src/machine/`). A copy of the answer kept beside the agent would go on taking pieces after a no.
+- **The plugin asks before any text leaves,** since a refusal on arrival comes after the text has crossed the network. Each send begins with an empty piece, and text follows only a yes.
+- **For an organization's agent, the member whose computer it is gets asked.** That's taken to be whoever made the token the agent connects with. Leaving the organization ends it.
+
+**What leaves is named, never what stays.** Claude Code's file holds far more than the conversation, such as whole requests to the model. Each line sent is rebuilt from the fields the session's page shows, and a line it shows nothing of isn't sent. If you make the page show more, add it to the plugin too: `plugins/githost/test/transcript.test.ts` has the page read both and compares them.
+
+**Each line is masked on the computer first:** githost's tokens, known kinds of keys, every email address, and the home folder's name, which is often the person's. What a command typed with `!` printed is never sent, because people sign in to things that way.
+
+**A conversation that nothing vouches for stays whole on the computer.** Each session vouches for its own file, as far as it has read with no data rule applying. So a fork, a conversation begun before the plugin was there, and any session under a data rule aren't sent.
+
+**The plugin can't say goodbye,** because Claude Code closes its connection before the hook that runs at a session's end. The agent's Inbox knows when it last listened, so githost puts the run to sleep five minutes after that. `tests/system/machine-quiet.test.ts` walks it.
+
+**What's missing:** an agent open in two windows is shown as ended in the first while it may still be working there ([#315](https://githost.ai/githost/githost/issues/315)), and subagents' transcripts, which are separate files, aren't sent.
 
 ## What it costs
 
