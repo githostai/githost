@@ -33,7 +33,7 @@ const { id, color } = Astro.props;
   .fc label { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid transparent; border-radius: var(--radius-control); cursor: pointer; }
   .fc label:hover { background: var(--bg-hover); }
   .fc label:has(:checked) { border-color: var(--border-control); background: var(--bg-selected); }
-  .fc label:has(:focus-visible) { outline: 2px solid var(--focus-ring, var(--fg-accent)); outline-offset: 1px; }
+  .fc label:has(:focus-visible) { outline: 2px solid var(--focus-color); outline-offset: 1px; }
   .fc :global(.pj-dot) { width: 14px; height: 14px; }
   @media (pointer: coarse) { .fc label { width: 2.75rem; height: 2.75rem; } }
   @media (forced-colors: active) { .fc :global(.pj-dot) { forced-color-adjust: none; } }
