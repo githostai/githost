@@ -426,6 +426,40 @@ async function buildWorld(): Promise<ReturnType<typeof fakes>> {
   return f;
 }
 
+/** The rows a report writes in the object, alarm and outbox included. */
+function written(report: RunnerQueue.Report): Promise<number> {
+  return runInDurableObject(
+    env.RunnerQueueDomain.getByName(RN1),
+    (instance: RunnerQueueDomain) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("no queue");
+      const cursors: { readonly rowsWritten: number }[] = [];
+      const sql = new Proxy(context.sql, {
+        get(target, key, receiver) {
+          if (key !== "exec")
+            return Reflect.get(target, key, receiver) as unknown;
+          return (query: string, ...bindings: unknown[]) => {
+            const cursor = target.exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          };
+        },
+      });
+      const counted = { ...context, sql };
+      context.storage.transactionSync(() =>
+        SessionsOps.reconcile(counted, report, Date.now()),
+      );
+      // What it heard, and the row as it now stands, it holds: the next request reads them.
+      instance.context = {
+        ...context,
+        heard: counted.heard,
+        entity: counted.entity,
+      };
+      return cursors.reduce((n, c) => n + c.rowsWritten, 0);
+    },
+  );
+}
+
 describe("the RunnerQueue against its contract fixtures", () => {
   beforeEach(async () => {
     await buildWorld();
@@ -1597,38 +1631,6 @@ describe("sessions", () => {
       budgets: true,
       conditions,
     });
-    /** The rows a report writes in the object, alarm and outbox included. */
-    const written = (report: RunnerQueue.Report): Promise<number> =>
-      runInDurableObject(
-        env.RunnerQueueDomain.getByName(RN1),
-        (instance: RunnerQueueDomain) => {
-          const context = instance.initContext();
-          if (context === undefined) throw new Error("no queue");
-          const cursors: { readonly rowsWritten: number }[] = [];
-          const sql = new Proxy(context.sql, {
-            get(target, key, receiver) {
-              if (key !== "exec")
-                return Reflect.get(target, key, receiver) as unknown;
-              return (query: string, ...bindings: unknown[]) => {
-                const cursor = target.exec(query, ...bindings);
-                cursors.push(cursor);
-                return cursor;
-              };
-            },
-          });
-          const counted = { ...context, sql };
-          context.storage.transactionSync(() =>
-            SessionsOps.reconcile(counted, report, Date.now()),
-          );
-          // What it heard, and the row as it now stands, it holds: the next request reads them.
-          instance.context = {
-            ...context,
-            heard: counted.heard,
-            entity: counted.entity,
-          };
-          return cursors.reduce((n, c) => n + c.rowsWritten, 0);
-        },
-      );
     // The first report since the object started writes what it heard.
     expect(await written(body(50e9, 10e6))).toBeGreaterThan(0);
     // Then the same, every minute: nothing.
@@ -2407,6 +2409,41 @@ describe("a computer's socket (MECHANISMS.md §8)", () => {
       return { status, open: state.getWebSockets(LinkOps.PUSH).length };
     });
     expect(direct).toEqual({ status: 403, open: 0 });
+  });
+
+  it("an idle connected computer's reports write nothing, though its object slept between them", async () => {
+    await buildWorld();
+    await connect();
+    const report = (diskFree: number): RunnerQueue.Report => ({
+      sessions: [],
+      folders: [{ agent: "mona-agent", bytes: 10e6 }],
+      disk_free: diskFree,
+      budgets: true,
+      conditions: [],
+    });
+    /** The object starts again, remembering nothing it heard; its row last written `ago` before. */
+    const wake = (ago: number): Promise<void> =>
+      inside((instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE runner SET seen_at = ? WHERE k = 1",
+          Date.now() - ago,
+        );
+        instance.context = undefined;
+      });
+    await written(report(50e9));
+    await settle();
+    await wake(4 * 60_000);
+    expect(await written(report(50e9))).toBe(0);
+    // What its owner reads is when its socket was last heard, not the older row.
+    const view = (await ok(RN1, "GET", "/", runnerSeal)) as {
+      readonly runner: { readonly seenAt: number };
+    };
+    expect(view.runner.seenAt).toBeGreaterThan(Date.now() - 60_000);
+    // A change is written, and so is the first report once the row is an hour old.
+    await wake(4 * 60_000);
+    expect(await written(report(40e9))).toBeGreaterThan(0);
+    await wake(61 * 60_000);
+    expect(await written(report(40e9))).toBeGreaterThan(0);
   });
 
   it("auth closes a removed computer's queue on its runner-removed seal, for its owner only, as often as it asks", async () => {

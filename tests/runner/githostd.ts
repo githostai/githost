@@ -538,16 +538,15 @@ async function main(): Promise<void> {
       await connected(before);
     });
   }
-  // When it last asked for work over HTTP: never, unless the drops above had it ask while it was cut off.
-  const askedBefore = ROWS
-    ? (
-        await ok<{ asked_at: number | null }>(
-          "GET",
-          "/api/runner",
-          joined.token,
-        )
-      ).asked_at
-    : null;
+  // When it last asked for work over HTTP, and left: never, unless the drops above had it do so.
+  const baseline = await ok<{
+    asked_at: number | null;
+    left_at: number | null;
+  }>("GET", "/api/runner", joined.token);
+  must(
+    ROWS || (baseline.asked_at === null && baseline.left_at === null),
+    `before any work: ${JSON.stringify(baseline)}`,
+  );
   // The githostd running now: the last check before `leave` starts it again.
   let current = runnerProc;
   // The computer's page in settings, as the person sees it signed in.
@@ -660,10 +659,10 @@ async function main(): Promise<void> {
       const v = await runnerView();
       must(v.online, `online is ${String(v.online)}`);
       must(
-        v.asked_at === askedBefore,
+        v.asked_at === baseline.asked_at,
         `it took over HTTP at ${String(v.asked_at)}`,
       );
-      must(v.left_at === null, `it left at ${String(v.left_at)}`);
+      must(v.left_at === baseline.left_at, `it left at ${String(v.left_at)}`);
       must((await listedOnline()) === true, "its owner's list has it offline");
     },
   );
@@ -804,7 +803,7 @@ async function main(): Promise<void> {
       // Undisturbed until now, it has never asked for work over HTTP.
       const quiet = await runnerView();
       must(
-        quiet.asked_at === askedBefore,
+        quiet.asked_at === baseline.asked_at,
         `it took over HTTP at ${String(quiet.asked_at)}`,
       );
       // As a laptop that slept or changed networks: nothing passes, and nobody is told. githostd
