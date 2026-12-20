@@ -1345,8 +1345,8 @@ void describe("server rendering", () => {
     // Her organizations (2), the team, which of their repositories she reads, plus the shell's.
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
     const page = await res.text();
-    // A login reads as it's written, never with a capital it doesn't have.
-    assert.match(page, /Stopped by ada: the ledger moved to books/);
+    // A stop she made herself is hers: "you", never her login.
+    assert.match(page, /Stopped by you: the ledger moved to books/);
     // Words however old; where she may not read them, that, and never that there are none.
     assert.match(page, /Reading\./);
     assert.match(
@@ -5832,10 +5832,10 @@ void describe("server rendering", () => {
       theirs,
       /That didn(&#39;|')t go through: it may not be yours to set now\./,
     );
-    // A stop ada chose is said as hers, and nothing went wrong.
+    // A stop ada chose is said to her as hers ("you"), and nothing went wrong.
     assert.match(
       part("quiet"),
-      /Stopped by ada[\s\S]*the ledger moved to books/,
+      /Stopped by you[\s\S]*the ledger moved to books/,
     );
     assert.doesNotMatch(part("quiet"), /Stopped by itself|Restart…/);
     // No list of what's ready for her.

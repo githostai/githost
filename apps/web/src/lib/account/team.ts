@@ -9,6 +9,7 @@ import { onTenant } from "./on-tenant";
 import type { AgentsOwner } from "./agents";
 import { goalsRead } from "./tree";
 import { causeWords } from "./cause-words";
+import { whoDid } from "../format";
 import type { ShownCompact } from "./people-index";
 
 /** Agents the page reads of the tree: auth's most. */
@@ -100,7 +101,7 @@ export function tallyOf(a: TeamAgent): Tally {
 }
 
 /** An agent's state, with why where something's wrong or someone stopped it. */
-export function conditionOf(a: Listing.Listed): Condition {
+export function conditionOf(a: Listing.Listed, viewer: string | null): Condition {
   const { since, session } = a.run;
   if (a.creatorLeft)
     return {
@@ -118,8 +119,8 @@ export function conditionOf(a: Listing.Listed): Condition {
       label: "Stopped",
       why:
         a.stop.why === undefined
-          ? `stopped by ${a.stop.by}`
-          : `stopped by ${a.stop.by}: ${a.stop.why}`,
+          ? `stopped by ${whoDid(a.stop.by, viewer)}`
+          : `stopped by ${whoDid(a.stop.by, viewer)}: ${a.stop.why}`,
       chosen: true,
       since: a.stop.at,
       session,
@@ -205,6 +206,7 @@ export async function readMembers(
   s: Services,
   owner: AgentsOwner,
   at: TreeAt,
+  viewer: string | null,
 ): Promise<Members | null> {
   const page = await onTenant(s, "tenant agents listing", (a) =>
     Tenant.listing(
@@ -244,7 +246,7 @@ export async function readMembers(
         login: `${owner.login}/${a.login}`,
         depth: a.depth,
         started: a.created,
-        condition: conditionOf(a),
+        condition: conditionOf(a, viewer),
         said:
           st === null || st.text === ""
             ? null
