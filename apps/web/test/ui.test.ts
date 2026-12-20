@@ -6955,7 +6955,7 @@ void describe("server rendering", () => {
     // It follows the computer, says so, and links the computer's page, which says what's sent.
     assert.match(
       html,
-      /From <a href="\/settings\/runners\/computers\/laptop-0001">Ada(&#39;|')s laptop<\/a>: kept on githost, as you chose for that computer\./,
+      /From <a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>: kept on githost, as you chose for that computer\./,
     );
     assert.match(
       html,
@@ -6967,7 +6967,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       open,
-      /<input type="radio" name="transcripts" value="follow" checked/,
+      /<input type="radio" name="transcripts" value="follow"[^>]*checked/,
     );
     assert.match(open, /value="githost"/);
     assert.match(open, /Only on Ada(&#39;|')s laptop/);
