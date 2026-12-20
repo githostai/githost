@@ -389,6 +389,8 @@ export interface Pull {
     ref: string;
     sha: string;
     fork?: boolean | undefined;
+    /** The fork's owner, where the reader may read it (withHeadOwner): the header writes `owner:branch`, as GitHub does. */
+    owner?: string | undefined;
     /** The fork holding it was deleted. */
     gone?: boolean | undefined;
   };

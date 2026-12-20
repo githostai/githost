@@ -47,6 +47,9 @@ const under = below !== null ? below.id : org === null && viewer !== null && isA
 const at = keyAt(Astro.url, (k) => k.length > 0 && k.length <= 2000 && !k.includes(","));
 const page = await readMembers(services, owner, { under, after: at.after });
 const spent = (page?.agents ?? []).reduce((n, a) => n + (a.spent ?? 0), 0);
+// What an agent spends goes with its words: a total that leaves some out says whose it counts.
+const seen = (page?.agents ?? []).filter((a) => !a.withheld).length;
+const hidden = seen < (page?.agents.length ?? 0);
 // A stop nobody chose is apart from one someone made; one not getting messages wants attention (tallyOf).
 // Out of budget is stopped by itself too, as /agents counts it.
 const stopped = (page?.agents ?? []).filter((a) => tallyOf(a) === "stopped" || tallyOf(a) === "budget").length;
@@ -79,7 +82,7 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
       <p class="tr-note">Nobody on this page.</p>
     ) : (
       <div class="tr-sheet">
-        <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{spent > 0 && <> · {usdDown(spent)} spent</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
+        <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
         <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top />
       </div>
     )}

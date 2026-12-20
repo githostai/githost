@@ -33,7 +33,7 @@ interface Props {
   authorKind: Kind;
   /** An agent author's owner: "builder-7 for ines". */
   forWhom?: string | undefined;
-  when: { verb: "updated" | "merged" | "closed"; at: number };
+  when: { verb: "opened" | "updated" | "merged" | "closed"; at: number };
   base: string;
   revision?: number | undefined;
   review: "approved" | "rejected" | null;

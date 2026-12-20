@@ -131,7 +131,10 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Take the next job, leased, or null. No wait; lapsed leases are read here.",
-    rows: { read: 20, written: 8 },
+    // Most, measured (2026-12-19): a wake handed to a container just up. Its lease (4), its session
+    // running (2) and what its Account is told of that (the outbox, 2), the runner's ask, the boot
+    // settled and its machine Starting (1 each). None grows: one job a take.
+    rows: { read: 40, written: 12 },
   },
   {
     aspect: "jobs",
