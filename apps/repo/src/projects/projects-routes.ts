@@ -362,7 +362,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Projects.FramedStatusUpdates: GitHub's ProjectV2.statusUpdates, newest first, a page (first 1..MAX_STATUS_UPDATES_PAGE, after) with the total and the caller's role. A reader's. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
-    rows: { read: 52, written: 0 },
+    // A page is at most 51. Past one page the total is counted too, a row an update: room for 200,
+    // which is four years of weekly posts.
+    rows: { read: 252, written: 0 },
   },
   {
     aspect: "projects",
