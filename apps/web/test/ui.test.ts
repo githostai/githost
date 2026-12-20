@@ -4270,9 +4270,8 @@ void describe("server rendering", () => {
     );
     assert.match(madeHtml, new RegExp(`data-join-wait="${joinPath}"`));
     assert.doesNotMatch(made.headers.get("location") ?? "", /7QK2/);
-    // As the page reads (5), and auth's code (1): one less than the old registration, which built the
-    // queue too.
-    assert.equal(made.headers.get("x-githost-web-subrequests"), "6");
+    // As the page reads (6, the person's Claude Code computers among them), and auth's code (1).
+    assert.equal(made.headers.get("x-githost-web-subrequests"), "7");
     // The computer that answered, as it says it is, its words, and both answers as easy as each other.
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
