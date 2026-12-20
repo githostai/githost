@@ -111,7 +111,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   ) : (
     <p class="on-none">{short} {gone ? "hasn't said what it's on" : "hasn't said what it's on yet"}.</p>
   )}
-  {shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {Astro.slots.has("why") ? <p class="on-why"><slot name="why" /></p> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (

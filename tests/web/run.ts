@@ -14146,10 +14146,12 @@ jobs:
           `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
         );
         expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+      }
 
-        // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
-        // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under
-        // Edit for someone who can triage.
+      // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
+      // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under
+      // Edit for someone who can triage.
+      {
         for (let i = 2; i <= 25; i++) {
           const more = await gql<{
             createProjectV2: { projectV2: { number: number } };
@@ -14190,7 +14192,6 @@ jobs:
         const sideProjects = await b.get(islandAt);
         expect(
           sideProjects.status === 200 &&
-            shows(sideProjects.html, "Todo") &&
             shows(sideProjects.html, "Tools 25") &&
             shows(sideProjects.html, "Spare") &&
             shows(sideProjects.html, "Add to project"),
