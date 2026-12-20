@@ -206,7 +206,7 @@ const open = issue.state === "open";
           </p>
           {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
               line here, with the rest (labels, what it cost, who's here) a tap away. */}
-          <p class="issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <><span aria-hidden="true">·</span><a href="#side-parent"><Blocked /></a></>}<span aria-hidden="true">·</span><a href="#side-assignees">Details</a></p>
+          <p class="facts-line issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map(said))}</> : "No one assigned"}</span>{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
           {open && (isMine ? (
             <NextBand tone="author" icon="person" mine>
               <strong>Assigned to you.</strong>{moving[0] ? <> Linked pull request: <a href={pullPath(name, moving[0].src.number)}>#{moving[0].src.number}</a>{moving[0].by !== null && ` by ${moving[0].by.login}`}.</> : assigned.length > 1 ? <> With {names(issue.assignees.filter((u) => u.login !== meName).map(said))}.</> : null}
@@ -269,7 +269,7 @@ const open = issue.state === "open";
 </Layout>
 
 <style>
-  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); margin: 0; color: var(--fg-muted); }
+  .issue-facts { row-gap: var(--space-pair); margin: 0; color: var(--fg-muted); }
   .issue-facts > span:first-child { color: var(--fg-default); }
   @media (min-width: 64rem) { .issue-facts { display: none; } }
 </style>

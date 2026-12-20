@@ -128,8 +128,9 @@ hyphen.
 
 ### Separators
 
-A "·" belongs to the item after it, and is clipped where that item starts a line, so no line starts or ends with one.
-`CommitWho` is the pattern.
+Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
+with one. A `ListRow`'s meta line has it already.
 
 ## Times
 

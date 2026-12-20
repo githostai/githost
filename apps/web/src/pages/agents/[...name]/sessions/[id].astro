@@ -135,7 +135,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <p class="ss-up"><a href={sessionsPath(name)}>Sessions</a></p>
       <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
-      <p class="ss-facts ink-links">
+      <p class="facts-line ss-facts ink-links">
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
         {(!inHeader || !isLive) && (
           <>
@@ -252,11 +252,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .ss-goal { margin: 0; max-inline-size: var(--measure); font-size: var(--text-body); line-height: var(--lh-body); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .ss-facts { margin: var(--space-pair) 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ss-facts { margin: var(--space-pair) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-facts a { color: var(--fg-default); }
-  /* A dot after each fact that another follows, so a wrapped line ends with one and never starts
-     with one. Drawn, not said: screen readers hear the facts. */
-  .ss-fact:has(~ .ss-fact)::after { content: "·" / ""; margin-inline-start: var(--space-inline); color: var(--fg-subtle); }
   .ss-out { color: var(--fg-attention); }
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
