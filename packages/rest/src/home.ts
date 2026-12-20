@@ -440,7 +440,7 @@ function spendShape(
 }
 
 /**
- * `GET /user/home/statuses?per_page=&cursor=`: the agents the person answers for, over every owner,
+ * `GET /user/home/statuses?per_page=&after=`: the agents the person answers for, over every owner,
  * by when each last spoke, newest first; a live one that never has counts from when it was made, and a
  * retired one is there when it said something.
  * Every owner's list is in the same order, so one cursor resumes them all: a page is the newest of the

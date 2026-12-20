@@ -80,6 +80,12 @@ pub struct State {
     pub read_only: BTreeSet<String>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
+    /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
+    /// 200 whose report refuses it).
+    pub waits: BTreeMap<String, usize>,
+    /// The seconds those refusals say to wait; 1 unless set.
+    pub wait_secs: Option<u64>,
     /// Jobs whose answers are lost: the reply is cut off before its status, and the call is
     /// recorded as `LOST`.
     pub lose_acks: BTreeSet<String>,
@@ -200,6 +206,24 @@ impl Fake {
             .unwrap()
             .too_large
             .insert(format!("{name}.git"));
+    }
+
+    /// Refuse the next `asks` for `name`'s refs to push, saying to wait.
+    pub fn refs_wait(&self, name: &str, asks: usize) {
+        let mut g = self.state.0.lock().unwrap();
+        g.waits.insert(format!("{name}.git/info/refs"), asks);
+    }
+
+    /// Advertise as usual, then refuse the next `asks` pushes to `name` in their reports.
+    pub fn pushes_wait(&self, name: &str, asks: usize) {
+        let mut g = self.state.0.lock().unwrap();
+        g.waits.insert(format!("{name}.git/git-receive-pack"), asks);
+    }
+
+    /// Pushes to `name` still to refuse.
+    pub fn waits_left(&self, name: &str) -> usize {
+        let g = self.state.0.lock().unwrap();
+        g.waits[&format!("{name}.git/git-receive-pack")]
     }
 
     /// Hold every git request to `<name>.git` until `release`.
@@ -693,6 +717,35 @@ fn handle(
     } else {
         op.to_string()
     };
+    let wait = service == "git-receive-pack"
+        && match st.0.lock().unwrap().waits.get_mut(&format!("{repo}/{op}")) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                true
+            }
+            _ => false,
+        };
+    if wait {
+        let why = "a deploy is changing over";
+        let wait = st.0.lock().unwrap().wait_secs.unwrap_or(1);
+        if op == "info/refs" {
+            let again = tiny_http::Header::from_bytes("Retry-After", wait.to_string()).unwrap();
+            let _ = rq.respond(
+                tiny_http::Response::from_string(format!("{why}\n"))
+                    .with_status_code(503)
+                    .with_header(again),
+            );
+            return;
+        }
+        let told = format!("unpack githost: {why}; push again in {wait} s\n");
+        let report = format!("{:04x}{told}0000", told.len() + 4);
+        return respond(
+            rq,
+            200,
+            "application/x-git-receive-pack-result",
+            report.into_bytes(),
+        );
+    }
     if op == "git-receive-pack" && st.0.lock().unwrap().too_large.contains(repo) {
         return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
     }

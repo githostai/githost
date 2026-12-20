@@ -15,8 +15,8 @@
 // answer whose container it is (the props, set by ContainerDomain at the start), never what a call
 // says, and do only what this one agent may. Whatever credential a call carries is dropped.
 //
-// Subrequests: the runner protocol 1, the disk 1 (R2, a page of names included), Claude 3 (may it, the call, and what it used,
-// told after the answer ends).
+// Subrequests: the runner protocol 1, the disk 1 (R2, a page of names included), Claude 3 (may it, the call, and what it
+// used, handed to the container's object after the answer ends, once more if that fails: 4).
 import * as AgentLogin from "./agent-login.ts";
 import type { R2Bucket, R2Object } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -75,8 +75,10 @@ interface AgentEgress {
   readonly githost: AgentGithost.Githost;
   /** Agents' saved folders. */
   readonly folders: R2Bucket;
-  /** Work that goes on after the answer: what a call to Claude used, told to githost. */
+  /** Work that goes on after the answer: what a call to Claude used, handed over. */
   readonly afterwards: (work: Promise<unknown>) => void;
+  /** What a call to Claude used, kept by the container's object until githost has counted it. */
+  readonly owe: (used: AgentGithost.Used) => Promise<void>;
 }
 
 /** Where the saved folder of the agent whose container is `runnerId` is kept. */
@@ -308,8 +310,8 @@ interface Went {
 }
 
 /**
- * A message's answer passed on as it comes, and what Claude says it used told to githost once it
- * ends: the agent's spend. A failed tell is logged, and the call isn't counted.
+ * A message's answer passed on as it comes, and what Claude says it used handed to the container's
+ * object once it ends, which tells githost until it's counted (spend-outbox.ts): the agent's spend.
  *
  * An answer cut off on its way (the client gone, the connection broken) was still written, and billed,
  * so it's counted too: a stream at what it reckons its text came to, and a whole message that couldn't
@@ -333,13 +335,10 @@ function counted(
         message,
       );
       if (usage === undefined) return;
+      const spent = { call, budgetId, at: Date.now(), usage };
       try {
-        await AgentGithost.used(egress.githost, egress.of, {
-          call,
-          budgetId,
-          at: Date.now(),
-          usage,
-        });
+        // Once more, at once, if the object restarts under it: the same call twice is counted once.
+        await egress.owe(spent).catch(() => egress.owe(spent));
       } catch (error) {
         console.error(
           JSON.stringify({

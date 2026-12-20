@@ -88,8 +88,9 @@ describe("GET /api/v3/repos/:owner/:repo/commits", () => {
     expect(next).toBe(
       ORIGIN +
         R +
-        "/commits?per_page=2&cursor=" +
-        (2).toString(16).padStart(40, "0"),
+        "/commits?per_page=2&after=" +
+        (2).toString(16).padStart(40, "0") +
+        "&page=2",
     );
     const second = await call(
       w,
