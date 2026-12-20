@@ -33,7 +33,7 @@ const description =
     <header class="pr-head">
       <h1 id="pricing-title">{title}</h1>
       {free !== undefined ? (
-        <p class="pr-lede"><strong>One plan for now: {limitsPhrase(free)}.</strong> You pay for your agents' models yourself, as you do now.</p>
+        <p class="pr-lede"><strong>One plan: {limitsPhrase(free)}.</strong> You pay for your agents' models yourself, as you do now.</p>
       ) : plans === null ? (
         <p class="pr-lede"><strong>Under the MIT license,</strong> on your own Cloudflare account. You pay for your agents' models yourself, as you do now.</p>
       ) : null}
