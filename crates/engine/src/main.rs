@@ -41,6 +41,7 @@ macro_rules! timing {
 mod api;
 mod by_range;
 mod carry;
+mod checked;
 mod cut;
 mod filter;
 mod highlight;
@@ -1528,10 +1529,12 @@ pub(crate) fn upload(cfg: &Cfg, key: &str, path: &Path) -> Res<()> {
 pub(crate) fn upload_to(cfg: &Cfg, base: &str, key: &str, path: &Path) -> Res<()> {
     // A file already on disk goes up in the largest parts (PART): fewer requests, and a file upload
     // (a push stored, a repack) isn't what runs many at once.
-    let mut up = Upload::with_part(cfg, base, key, PART);
-    std::io::copy(&mut std::fs::File::open(path)?, &mut up)?;
-    up.finish()?;
-    Ok(())
+    // Again from the file if R2 made something else of its parts (checked.rs).
+    checked::until_whole(|| {
+        let mut up = Upload::with_part(cfg, base, key, PART);
+        std::io::copy(&mut std::fs::File::open(path)?, &mut up)?;
+        up.finish().map(drop)
+    })
 }
 
 /// An R2 object written as it is produced, through the internal route at `base`: bytes collect
@@ -1547,6 +1550,8 @@ pub(crate) struct Upload<'a> {
     buf: Vec<u8>,
     up: Option<String>,
     parts: Vec<serde_json::Value>,
+    /// Each part's MD5: what the object's ETag is made of.
+    md5s: Vec<[u8; 16]>,
     bytes: u64,
     done: bool,
     /// The object's own grant (`x-githost-grant`), for a key the egress opens one key at a time (a
@@ -1560,7 +1565,7 @@ impl<'a> Upload<'a> {
     }
 
     fn with_part(cfg: &'a Cfg, base: &str, key: &str, part: usize) -> Self {
-        Upload { cfg, base: base.to_owned(), key: key.to_owned(), part, buf: Vec::new(), up: None, parts: Vec::new(), bytes: 0, done: false, grant: None }
+        Upload { cfg, base: base.to_owned(), key: key.to_owned(), part, buf: Vec::new(), up: None, parts: Vec::new(), md5s: Vec::new(), bytes: 0, done: false, grant: None }
     }
 
     /// The same upload, each of its requests carrying `grant` for its key.
@@ -1602,17 +1607,17 @@ impl<'a> Upload<'a> {
         };
         let n = self.parts.len() + 1;
         let tp = std::time::Instant::now();
-        let part: serde_json::Value = serde_json::from_str(
-            &self
-                .authed(gateway_http().put(format!("{up}/{n}")))
-                .send(&self.buf[..])?
-                .body_mut()
-                .read_to_string()?,
-        )?;
+        let (part, md5) = self.send_buf(&format!("{} part {n}", self.key), &format!("{up}/{n}"))?;
         timing!("upload {}: part {n} ({} bytes) in {:?}", self.key, self.buf.len(), tp.elapsed());
-        self.parts.push(part);
+        self.parts.push(serde_json::from_str(&part)?);
+        self.md5s.push(md5);
         self.buf.clear();
         Ok(())
+    }
+
+    /// Send the buffer to `url` until it arrives as it is (checked.rs) → the answer, and its MD5.
+    fn send_buf(&self, what: &str, url: &str) -> Res<(String, [u8; 16])> {
+        checked::until_whole(|| checked::send_once(what, self.authed(gateway_http().post(url)), self.buf.len() as u64, &self.buf[..]))
     }
 
     /// Store what was written: the single put, or the last part and the multipart completion.
@@ -1620,7 +1625,7 @@ impl<'a> Upload<'a> {
     pub(crate) fn finish(mut self) -> Res<u64> {
         match self.up.clone() {
             None => {
-                self.authed(gateway_http().put(&self.base)).send(&self.buf[..])?;
+                self.send_buf(&self.key, &self.base)?;
             }
             Some(up) => {
                 if !self.buf.is_empty() {
@@ -1628,9 +1633,8 @@ impl<'a> Upload<'a> {
                 }
                 let tc = std::time::Instant::now();
                 let _done = RunOnDrop(move || timing!("upload: complete in {:?}", tc.elapsed()));
-                self.authed(gateway_http().post(format!("{up}/complete")))
-                    .header("content-type", "application/json")
-                    .send(&serde_json::to_vec(&self.parts)?[..])?;
+                let parts = serde_json::to_vec(&self.parts)?;
+                checked::complete(&self.key, self.authed(gateway_http().post(format!("{up}/complete"))), self.bytes, &self.md5s, &parts)?;
             }
         }
         self.done = true;
@@ -1641,7 +1645,7 @@ impl<'a> Upload<'a> {
 impl Write for Upload<'_> {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         if self.buf.len() == self.part {
-            self.send_part().map_err(|e| std::io::Error::other(e.to_string()))?;
+            self.send_part().map_err(std::io::Error::other)?;
         }
         let n = data.len().min(self.part - self.buf.len());
         self.buf.extend_from_slice(&data[..n]);
@@ -2796,18 +2800,13 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             Some(len) => {
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
                 let url = format!("{}/internal/packs/{}", cfg.gateway, r.key);
-                let egress = cfg.egress.clone();
+                let (egress, key) = (cfg.egress.clone(), r.key.clone());
                 let put = std::thread::spawn(move || -> Res<u64> {
-                    let mut body = ChannelReader { rx, buf: Vec::new(), at: 0, sent: 0 };
-                    gateway_http().put(&url)
-                        .header("x-githost-egress", &egress)
-                        .header("content-length", &len.to_string())
-                        .send(ureq::SendBody::from_reader(&mut body))?;
-                    // What R2 stored is what went through the channel: exactly the declared length, or not trusted.
-                    if body.sent != len {
-                        return Err(format!("streamed {} bytes, declared {len}", body.sent).into());
-                    }
-                    Ok(body.sent)
+                    // What R2 stored is what went through the channel, exactly the declared length, or
+                    // this fails. Sent once: what comes again is the staged file (`uploaded`).
+                    let body = ChannelReader { rx, buf: Vec::new(), at: 0 };
+                    checked::send_once(&key, gateway_http().post(&url).header("x-githost-egress", &egress), len, body)?;
+                    Ok(len)
                 });
                 let mut tee = Tee { inner: std::io::Cursor::new(header).chain(&mut body), tx: Some(tx) };
                 let o = index_in(&stage.join("objects/pack"), &mut BufReader::with_capacity(1 << 20, &mut tee));
@@ -3227,8 +3226,6 @@ struct ChannelReader {
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     buf: Vec<u8>,
     at: usize,
-    /// Bytes handed to the put so far.
-    sent: u64,
 }
 
 impl Read for ChannelReader {
@@ -3242,7 +3239,6 @@ impl Read for ChannelReader {
         let n = out.len().min(self.buf.len() - self.at);
         out[..n].copy_from_slice(&self.buf[self.at..self.at + n]);
         self.at += n;
-        self.sent += n as u64;
         Ok(n)
     }
 }
@@ -5075,6 +5071,11 @@ fn fly(cfg: &Cfg, start: flight::Start, head: &[u8], max: usize, size: u64, req:
     }
 }
 
+/// What a log calls the object at an egress `url`: its path past /internal/.
+fn url_path(url: &str) -> &str {
+    url.split_once("/internal/").map_or(url, |(_, p)| p)
+}
+
 /// An R2 flight's parts through the gateway's egress: `/internal/flights/<repo>/<hash>/<n>`, one put
 /// each, or past PART a multipart upload of PART pieces (`…/<n>/uploads`), streamed from the
 /// flight's file; the last says the pack's total and trailer.
@@ -5130,6 +5131,8 @@ impl flight::Parts for GatewayParts<'_> {
         fn once_more<T>(send: impl Fn() -> Res<T>) -> Res<T> {
             match send() {
                 Err(e) if e.downcast_ref::<ureq::Error>().is_some_and(|u| matches!(u, ureq::Error::StatusCode(s) if *s < 500)) => Err(e),
+                // Sent again already, as often as it's worth.
+                Err(e) if checked::given_up(&*e) || e.is::<checked::Changed>() => Err(e),
                 Err(_) => {
                     thread::sleep(std::time::Duration::from_secs(1));
                     send()
@@ -5137,10 +5140,13 @@ impl flight::Parts for GatewayParts<'_> {
                 Ok(t) => Ok(t),
             }
         }
-        let put = |url: &str, at: u64, left: u64| -> Res<String> {
-            let r = egress(gateway_http().put(url)).header("content-length", &left.to_string());
-            let r = if url == base { finish(r) } else { r };
-            Ok(r.send(ureq::SendBody::from_reader(&mut At { src, at, left }))?.body_mut().read_to_string()?)
+        let what = url_path(&base);
+        let put = |url: &str, at: u64, left: u64| -> Res<(String, [u8; 16])> {
+            checked::until_whole(|| {
+                let r = egress(gateway_http().post(url));
+                let r = if url == base { finish(r) } else { r };
+                checked::send_once(what, r, left, At { src, at, left })
+            })
         };
         if !growing && len <= flight::PIECE {
             return once_more(|| put(&base, start, len)).map(|_| len);
@@ -5156,7 +5162,7 @@ impl flight::Parts for GatewayParts<'_> {
         let started: Started = serde_json::from_str(&once_more(|| Ok(finish(egress(gateway_http().post(format!("{base}/uploads")))).send_empty()?.body_mut().read_to_string()?))?)?;
         let up = format!("{base}/uploads/{}", started.upload_id);
         let stored = (|| -> Res<u64> {
-            let (mut pieces, mut off): (Vec<serde_json::Value>, u64) = (Vec::new(), 0);
+            let (mut pieces, mut md5s, mut off): (Vec<serde_json::Value>, Vec<[u8; 16]>, u64) = (Vec::new(), Vec::new(), 0);
             // PIECE each, the rest last (R2's rule). Growing, each once it's built: the build's end
             // makes the piece it's in the last, and the part that long.
             while off < len {
@@ -5166,7 +5172,9 @@ impl flight::Parts for GatewayParts<'_> {
                     break;
                 }
                 let url = format!("{up}/{}", pieces.len() + 1);
-                pieces.push(serde_json::from_str(&once_more(|| put(&url, start + off, have))?)?);
+                let (piece, md5) = once_more(|| put(&url, start + off, have))?;
+                pieces.push(serde_json::from_str(&piece)?);
+                md5s.push(md5);
                 src.release(start + off + have);
                 off += have;
                 if have < want {
@@ -5177,13 +5185,10 @@ impl flight::Parts for GatewayParts<'_> {
                 return Err(format!("part {n} is empty").into());
             }
             let len = off;
-            // With the part's length, so a retry whose first try completed but lost its answer
+            // With the ETag its pieces make, so a retry whose first try completed but lost its answer
             // finds the stored object and succeeds (egress.ts objectCall).
             let body = serde_json::to_vec(&pieces)?;
-            once_more(|| {
-                let r = egress(gateway_http().post(format!("{up}/complete"))).header("content-type", "application/json");
-                Ok(r.header("x-githost-length", &len.to_string()).send(&body[..])?)
-            })?;
+            once_more(|| checked::complete(what, egress(gateway_http().post(format!("{up}/complete"))), len, &md5s, &body))?;
             Ok(len)
         })();
         if stored.is_err() {
@@ -5196,8 +5201,8 @@ impl flight::Parts for GatewayParts<'_> {
         if self.1.is_some() {
             return Ok(());
         }
-        gateway_http().put(self.url(repo, hash, "failed")).header("x-githost-egress", &self.0.egress).send(reason.as_bytes())?;
-        Ok(())
+        let url = self.url(repo, hash, "failed");
+        checked::until_whole(|| checked::send_once(url_path(&url), gateway_http().post(&url).header("x-githost-egress", &self.0.egress), reason.len() as u64, reason.as_bytes())).map(drop)
     }
 
     fn end(&self, repo: &str, hash: &str, f: &flight::Finish) -> Res<()> {
@@ -5207,11 +5212,14 @@ impl flight::Parts for GatewayParts<'_> {
         }
         let body = serde_json::json!({"total": f.total, "trailer": f.trailer, "parts": f.parts}).to_string();
         let put = || -> Res<()> {
-            let r = gateway_http().put(self.url(repo, hash, "end")).header("x-githost-egress", &self.0.egress);
-            r.header("x-githost-flight-total", &f.total.to_string()).header("x-githost-flight-trailer", &f.trailer).send(body.as_bytes())?;
-            Ok(())
+            let url = self.url(repo, hash, "end");
+            let to = || gateway_http().post(&url).header("x-githost-egress", &self.0.egress).header("x-githost-flight-total", &f.total.to_string()).header("x-githost-flight-trailer", &f.trailer);
+            checked::until_whole(|| checked::send_once(url_path(&url), to(), body.len() as u64, body.as_bytes())).map(drop)
         };
-        put().or_else(|_| {
+        put().or_else(|e| {
+            if checked::given_up(&*e) {
+                return Err(e);
+            }
             thread::sleep(std::time::Duration::from_secs(1));
             put()
         })
@@ -6275,13 +6283,21 @@ pub(crate) mod upload_tests {
         (url, seen)
     }
 
+    /// Whether a request stores a body: a POST that neither starts nor completes an upload.
+    pub(crate) fn stores(method: &str, path: &str) -> bool {
+        method == "POST" && !path.ends_with("/uploads") && !path.ends_with("/complete")
+    }
+
     fn answer(mut req: tiny_http::Request, log: &Mutex<Vec<Call>>) {
         let mut body = Vec::new();
         req.as_reader().read_to_end(&mut body).unwrap();
         let (method, path) = (req.method().to_string(), req.url().to_owned());
+        if stores(&method, &path) {
+            body = crate::checked::tests::whole(body);
+        }
         let answer = if path.ends_with("/uploads") {
             r#"{"uploadId":"u1"}"#.to_owned()
-        } else if method == "PUT" && path.contains("/uploads/") {
+        } else if stores(&method, &path) && path.contains("/uploads/") {
             format!(r#"{{"partNumber":{},"etag":"e"}}"#, path.rsplit('/').next().unwrap())
         } else {
             "{}".to_owned()
@@ -6309,13 +6325,16 @@ pub(crate) mod upload_tests {
             let log = seen.clone();
             std::thread::spawn(move || {
                 for mut req in server.incoming_requests() {
-                    let n = std::io::copy(req.as_reader(), &mut std::io::sink()).unwrap();
+                    let mut n = std::io::copy(req.as_reader(), &mut std::io::sink()).unwrap();
                     let (method, path) = (req.method().to_string(), req.url().to_owned());
+                    if stores(&method, &path) {
+                        n -= crate::checked::TAIL;
+                    }
                     let total = req.headers().iter().find(|h| h.field.equiv("x-githost-flight-total")).map(|h| h.value.to_string());
                     log.lock().unwrap().push((method.clone(), path.clone(), n, total));
                     let (code, answer) = if path.ends_with("/uploads") {
                         (201, r#"{"uploadId":"u1"}"#.to_owned())
-                    } else if method == "PUT" && path.contains("/uploads/") {
+                    } else if stores(&method, &path) && path.contains("/uploads/") {
                         let k = path.rsplit('/').next().unwrap().to_owned();
                         if Some(k.as_str()) == fail { (400, String::new()) } else { (200, format!(r#"{{"partNumber":{k},"etag":"e{k}"}}"#)) }
                     } else {
@@ -6345,8 +6364,8 @@ pub(crate) mod upload_tests {
             got.iter().map(|(m, p, n, t)| (m.as_str(), p.as_str(), *n, t.clone())).collect::<Vec<_>>(),
             [
                 ("POST", format!("{base}/uploads").as_str(), 0, total.clone()),
-                ("PUT", format!("{base}/uploads/u1/1").as_str(), PIECE, None),
-                ("PUT", format!("{base}/uploads/u1/2").as_str(), 7, None),
+                ("POST", format!("{base}/uploads/u1/1").as_str(), PIECE, None),
+                ("POST", format!("{base}/uploads/u1/2").as_str(), 7, None),
                 ("POST", format!("{base}/uploads/u1/complete").as_str(), got[3].2, None),
             ]
         );
@@ -6364,7 +6383,7 @@ pub(crate) mod upload_tests {
         let c = cfg(&url);
         super::GatewayParts(&c, None).put("r", &hash, part(PIECE)).expect("stored");
         let got = seen.lock().unwrap().clone();
-        assert_eq!(got, [("PUT".to_owned(), base.clone(), PIECE, total)]);
+        assert_eq!(got, [("POST".to_owned(), base.clone(), PIECE, total)]);
         std::fs::remove_file(&path).ok();
     }
 
@@ -6410,7 +6429,7 @@ pub(crate) mod upload_tests {
         let mut up = Upload::with_part(&cfg, &format!("{url}/k"), "k", 10);
         up.write_all(&[1; 10]).unwrap();
         assert_eq!(up.finish().unwrap(), 10);
-        assert_eq!(calls(&seen), [("PUT".to_owned(), "/k".to_owned(), 10)]);
+        assert_eq!(calls(&seen), [("POST".to_owned(), "/k".to_owned(), 10)]);
     }
 
     #[test]
@@ -6431,9 +6450,9 @@ pub(crate) mod upload_tests {
             shape,
             [
                 ("POST", "/k/uploads", 0),
-                ("PUT", "/k/uploads/u1/1", 10),
-                ("PUT", "/k/uploads/u1/2", 10),
-                ("PUT", "/k/uploads/u1/3", 5),
+                ("POST", "/k/uploads/u1/1", 10),
+                ("POST", "/k/uploads/u1/2", 10),
+                ("POST", "/k/uploads/u1/3", 5),
                 ("POST", "/k/uploads/u1/complete", c[4].2),
             ]
         );
@@ -6464,10 +6483,84 @@ pub(crate) mod upload_tests {
                 });
             }
         });
-        let puts: Vec<usize> = calls(&seen).into_iter().filter(|(m, p, _)| m == "PUT" && p.contains("/uploads/")).map(|(_, _, n)| n).collect();
+        let puts: Vec<usize> = calls(&seen).into_iter().filter(|(m, p, _)| stores(m, p) && p.contains("/uploads/")).map(|(_, _, n)| n).collect();
         assert_eq!(puts.len(), 20, "two parts each: {puts:?}");
         assert_eq!(puts.iter().filter(|&&b| b == UPLOAD_PART).count(), 10);
         assert_eq!(puts.iter().filter(|&&b| b == UPLOAD_PART / 4).count(), 10);
+    }
+
+    /// An egress that says the first `times` bodies to a path holding `at` arrived changed, keeping what
+    /// it takes, by path, and the ETag each completion names.
+    #[allow(clippy::type_complexity)]
+    fn changing(at: &'static str, times: usize) -> (String, Arc<Mutex<(Vec<Call>, Vec<String>)>>) {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let seen: Arc<Mutex<(Vec<Call>, Vec<String>)>> = Arc::default();
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            let mut left = times;
+            for mut req in server.incoming_requests() {
+                let mut body = Vec::new();
+                req.as_reader().read_to_end(&mut body).unwrap();
+                let (method, path) = (req.method().to_string(), req.url().to_owned());
+                if let Some(e) = req.headers().iter().find(|h| h.field.equiv("x-githost-etag")) {
+                    log.lock().unwrap().1.push(e.value.to_string());
+                }
+                if method == "POST" && path.contains(at) && left > 0 {
+                    left -= 1;
+                    let said = tiny_http::Header::from_bytes("x-githost-changed", "sha256 00").unwrap();
+                    req.respond(tiny_http::Response::empty(502).with_header(said)).ok();
+                    continue;
+                }
+                if stores(&method, &path) {
+                    body = crate::checked::tests::whole(body);
+                }
+                let answer = if path.ends_with("/uploads") { r#"{"uploadId":"u1"}"# } else { r#"{"partNumber":1,"etag":"e"}"# };
+                log.lock().unwrap().0.push((method, path, body));
+                req.respond(tiny_http::Response::from_string(answer)).ok();
+            }
+        });
+        (url, seen)
+    }
+
+    #[test]
+    fn a_part_that_arrives_changed_is_sent_again_whole_and_the_object_is_made_of_what_was_sent() {
+        let (url, seen) = changing("/uploads/u1/2", 2);
+        let cfg = cfg(&url);
+        let mut up = Upload::with_part(&cfg, &format!("{url}/k"), "k", 10);
+        up.write_all(&[vec![1; 10], vec![2; 10], vec![3; 5]].concat()).unwrap();
+        assert_eq!(up.finish().unwrap(), 25);
+        let (calls, etags) = seen.lock().unwrap().clone();
+        let parts: Vec<_> = calls.iter().filter(|(m, p, _)| stores(m, p)).map(|(_, p, b)| (p.as_str(), b.clone())).collect();
+        assert_eq!(parts, [("/k/uploads/u1/1", vec![1; 10]), ("/k/uploads/u1/2", vec![2; 10]), ("/k/uploads/u1/3", vec![3; 5])]);
+        let md5s: Vec<[u8; 16]> = parts.iter().map(|(_, b)| <md5::Md5 as md5::Digest>::digest(b).into()).collect();
+        assert_eq!(etags, [crate::checked::etag_of(&md5s)]);
+    }
+
+    #[test]
+    fn a_body_that_keeps_arriving_changed_fails_in_words_and_leaves_no_upload() {
+        let (url, seen) = changing("/uploads/u1/1", usize::MAX);
+        let cfg = cfg(&url);
+        let mut up = Upload::with_part(&cfg, &format!("{url}/k"), "k", 4);
+        up.write_all(&[3; 4]).unwrap();
+        let e = up.write_all(&[3; 4]).unwrap_err().to_string();
+        assert!(e.contains("k part 1 (4 bytes) arrived in storage changed, so it wasn't stored"), "{e}");
+        drop(up);
+        let calls = seen.lock().unwrap().0.clone();
+        assert_eq!(calls.last().map(|(m, p, _)| (m.as_str(), p.as_str())), Some(("DELETE", "/k/uploads/u1")));
+        assert!(!calls.iter().any(|(_, p, _)| p.ends_with("/complete")));
+    }
+
+    #[test]
+    fn a_file_goes_up_again_when_what_was_made_of_it_differs() {
+        let f = std::env::temp_dir().join(format!("sent-again-{}", crate::unique_id()));
+        std::fs::write(&f, vec![7; super::PART + 9]).unwrap();
+        let (url, seen) = changing("/complete", 1);
+        let cfg = cfg(&url);
+        super::upload_to(&cfg, &format!("{url}/k"), "k", &f).expect("stored the second time");
+        let starts = seen.lock().unwrap().0.iter().filter(|(_, p, _)| p.ends_with("/uploads")).count();
+        assert_eq!(starts, 2);
+        std::fs::remove_file(&f).ok();
     }
 
     #[test]
@@ -7414,6 +7507,39 @@ mod fill_tests {
         assert_eq!(puts.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert!(t.elapsed() < std::time::Duration::from_millis(400), "{:?}", t.elapsed());
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A body that arrives changed every time it's sent is sent `checked::TRIES` times, and neither an
+    /// index nor a flight's end starts over.
+    #[test]
+    fn what_keeps_arriving_changed_is_not_started_over() {
+        use crate::flight::Parts as _;
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let c = crate::upload_tests::cfg(&format!("http://{}", server.server_addr().to_ip().unwrap()));
+        let puts = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        thread::spawn({
+            let puts = puts.clone();
+            move || {
+                for mut req in server.incoming_requests() {
+                    std::io::copy(req.as_reader(), &mut std::io::sink()).ok();
+                    puts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let changed = tiny_http::Header::from_bytes("x-githost-changed", "sha256 00").unwrap();
+                    req.respond(tiny_http::Response::empty(502).with_header(changed)).ok();
+                }
+            }
+        });
+        let idx = std::env::temp_dir().join(format!("kept-changing-{}.idx", std::process::id()));
+        std::fs::write(&idx, b"an index").unwrap();
+        let said = ranged::store_index(&c, "r/p.pack", &idx).unwrap_err();
+        std::fs::remove_file(&idx).ok();
+        assert!(checked::given_up(&*said), "{said}");
+        assert_eq!(puts.swap(0, std::sync::atomic::Ordering::Relaxed), checked::TRIES);
+        let finish = crate::flight::Finish { total: 1, trailer: "a".repeat(40), parts: 1 };
+        assert!(GatewayParts(&c, None).end("r", "h", &finish).is_err());
+        assert_eq!(puts.load(std::sync::atomic::Ordering::Relaxed), checked::TRIES);
+        // As a large file's part is passed on, through `Write`.
+        let part = checked::until_whole(|| -> Res<()> { Err(checked::tests::changed().into()) }).unwrap_err();
+        assert!(checked::given_up(&*Box::<dyn std::error::Error + Send + Sync>::from(std::io::Error::other(part))));
     }
 
     /// A pack filled by ranges whose bytes came in wrong in the middle (its ends, count and index

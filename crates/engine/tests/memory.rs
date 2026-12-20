@@ -1,5 +1,5 @@
-//! The engine's memory under sustained fetch and push (githost's wiki,
-//! Where-git-work-runs-as-repositories-grow). The built binary runs against a fake gateway, as in
+//! The engine's memory under sustained fetch and push (docs/contributing/git.md,
+//! What runs where). The built binary runs against a fake gateway, as in
 //! production; rounds of a
 //! push and concurrent full clones go to it, and a sampler reads its `/memory` (`anon`: what isn't
 //! file-backed, the part a container must hold) every few milliseconds throughout.
@@ -92,7 +92,7 @@ fn gateway(packs: HashMap<String, Vec<u8>>) -> String {
             let answer = match (req.method().as_str(), packs.get(key)) {
                 ("GET", Some(p)) => tiny_http::Response::from_data(p.clone()),
                 ("POST", _) if path.ends_with("/uploads") => tiny_http::Response::from_data(br#"{"uploadId":"u"}"#.to_vec()),
-                ("PUT", _) if path.contains("/uploads/") => {
+                ("POST", _) if path.contains("/uploads/") && !path.ends_with("/complete") => {
                     let n = path.rsplit('/').next().unwrap_or("1");
                     tiny_http::Response::from_data(format!(r#"{{"partNumber":{n},"etag":"e"}}"#).into_bytes())
                 }

@@ -82,7 +82,9 @@ fn gateway_keeping(packs: HashMap<String, Vec<u8>>, stored: Stored) -> String {
                 if let Some(key) = req.url().strip_prefix("/internal/flights/").map(|k| format!("flights/{k}")) {
                     let total = req.headers().iter().find(|h| h.field.equiv("x-githost-flight-total")).map(|h| h.value.to_string());
                     match req.method().as_str() {
-                        "PUT" => {
+                        // Its hashes follow it (checked.rs).
+                        "POST" => {
+                            body.truncate(body.len() - 48);
                             stored.lock().expect("lock").insert(key, (body, total));
                         }
                         "DELETE" => {

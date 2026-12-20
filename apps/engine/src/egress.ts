@@ -1,24 +1,30 @@
 // EngineEgress: the Container's only way out (apps/gateway/src/internal.ts, its engine door,
 // copied). EngineDomain registers it for each start with the repository in its props, so the egress
-// knows which repository it serves without trusting the Container. Each request makes one R2 call
-// and carries at most PART bytes; the Container drives multipart loops. A multipart upload's start,
-// completion and abort also tell the repository's EngineDomain, which owns the upload until it ends
-// and aborts it past its deadline (uploads.ts): those requests make two calls.
+// knows which repository it serves without trusting the Container. Each request makes at most
+// three calls (routes.ts, EGRESS_METHODS) and carries at most PART bytes; the Container drives
+// multipart loops. A multipart upload's start, completion and abort also tell the repository's
+// EngineDomain, which owns the upload until it ends and aborts it past its deadline (uploads.ts).
 //   GET    /internal/imports/<repo>/<id>                 an uploaded import (one get)
 //   GET    /internal/packs/<key>                         the whole pack, streamed, or its `Range` (one get)
-//   PUT    /internal/packs/<key>                         a pack of at most PART bytes (one put)
+//   POST   /internal/packs/<key>                         a pack of at most PART bytes (one put)
 //   DELETE /internal/packs/<key>                         a refused pack the engine stored, and its index (one delete)
 //   POST   /internal/packs/<key>/uploads                 → {uploadId}
-//   PUT    /internal/packs/<key>/uploads/<id>/<n>        part n (1-based, at most PART) → {partNumber, etag}
+//   POST   /internal/packs/<key>/uploads/<id>/<n>        part n (1-based, at most PART) → {partNumber, etag}
 //   POST   /internal/packs/<key>/uploads/<id>/complete   [{partNumber, etag}] → 201
 //   DELETE /internal/packs/<key>/uploads/<id>            abort
-//   PUT    /internal/flights/<repo>/<hash>/<n|failed|end>  a flight's part (at most PART), its
+//   POST   /internal/flights/<repo>/<hash>/<n|failed|end>  a flight's part (at most PART), its
 //                                                         failed marker, or its end (crates/engine
 //                                                         flight.rs)
 //   DELETE /internal/flights/<repo>/<hash>/<n|failed|end>  one, once its followers are done
 //   …      /internal/flights/<repo>/<hash>/<n>/uploads…  a part past PART: the four multipart routes
-//   PUT    /internal/packs/<repo>/cover-<name>/<n>       a cover's part, built as a flight (at most PART)
+//   POST   /internal/packs/<repo>/cover-<name>/<n>       a cover's part, built as a flight (at most PART)
 //   …      /internal/packs/<repo>/cover-<name>/<n>/uploads…  a cover's part past PART, the same way
+// Each body stored is followed by its hashes (hashed-body.ts). One that arrived changed is never
+// stored: it's answered 502 with what arrived in `x-githost-changed`, and the engine sends it again.
+// What R2 made of it is checked too, by its ETag: a whole object's is its MD5, and an upload's is made
+// from its parts' (`x-githost-etag` on the completion). One that differs is deleted, a call more.
+// A PUT is the body alone, unchecked: an engine from before this, until its Container is replaced.
+//
 // A pack's index uses the same routes at its own key, `<repo>/<id>.idx` (packstore.ts validIndexKey).
 // Search index segments use the same five routes at /internal/search/<repo>/<name>.seg; the R2 key
 // is the path after /internal/. CI keys too, at /internal/ci/<repo>/…, each opened by its own key
@@ -33,7 +39,9 @@
 
 import type {
   R2Bucket,
+  R2Object,
   R2ObjectBody,
+  R2PutOptions,
   R2UploadedPart,
 } from "@cloudflare/workers-types";
 import {
@@ -54,6 +62,7 @@ import {
   validPackKey,
   validReachKey,
 } from "./packstore.ts";
+import { hashedBody, TAIL } from "./hashed-body.ts";
 import { readerMay } from "./reader-egress.ts";
 import { startOwned } from "./uploads.ts";
 
@@ -155,7 +164,7 @@ export interface EgressContext {
   now: number;
 }
 
-/** One egress request: its token checked, then at most one R2 call. */
+/** One egress request: its token checked, then its few calls (routes.ts, EGRESS_METHODS). */
 export async function egress(
   req: Request,
   c: EgressContext,
@@ -305,22 +314,14 @@ async function flightEgress(
     await c.packs.delete(key);
     return new Response(null, { status: 204 });
   }
-  if (req.method !== "PUT") return notFound();
-  const len = Number(req.headers.get("content-length"));
-  if (req.body === null || !(len > 0 && len <= PART))
-    return new Response(
-      `body of 1..${String(PART)} bytes with a length required\n`,
-      {
-        status: 411,
-      },
-    );
+  if (!stores(req)) return notFound();
   const customMetadata = lastPart(req);
-  await c.packs.put(
+  return putWhole(
+    req,
+    c.packs,
     key,
-    req.body,
     customMetadata === undefined ? {} : { customMetadata },
   );
-  return new Response(null, { status: 201 });
 }
 
 /**
@@ -356,21 +357,94 @@ async function coverPartEgress(
       contentType: undefined,
       customMetadata: lastPart(req),
     });
-  if (req.method !== "PUT") return notFound();
-  const len = Number(req.headers.get("content-length"));
-  if (req.body === null || !(len > 0 && len <= PART))
+  if (!stores(req)) return notFound();
+  const customMetadata = lastPart(req);
+  return putWhole(
+    req,
+    c.packs,
+    storedPackKey(`${repo}/${name}/${n}`),
+    customMetadata === undefined ? {} : { customMetadata },
+  );
+}
+
+/** A body to store: its stream, and what tells whether it, and what R2 made of it, is what was sent. */
+interface Arriving {
+  readonly stream: ReadableStream<Uint8Array>;
+  /** The ETag R2 must give it as a whole object; undefined: not stated. */
+  readonly etag: Promise<string> | undefined;
+  /** What arrived, when it isn't what was sent. */
+  readonly changed: () => string | undefined;
+}
+
+/** The body `req` stores, of 1 to PART bytes: a POST's, with its hashes after it, or a PUT's alone. */
+function arriving(req: Request): Arriving | Response {
+  const hashed = req.method === "POST";
+  const size = Number(req.headers.get("content-length")) - (hashed ? TAIL : 0);
+  if (req.body === null || !(size > 0 && size <= PART))
     return new Response(
       `body of 1..${String(PART)} bytes with a length required\n`,
       { status: 411 },
     );
-  const customMetadata = lastPart(req);
-  await c.packs.put(
-    storedPackKey(`${repo}/${name}/${n}`),
-    req.body,
-    customMetadata === undefined ? {} : { customMetadata },
-  );
+  if (!hashed)
+    return { stream: req.body, etag: undefined, changed: () => undefined };
+  const body = hashedBody(req.body, size);
+  return {
+    stream: body.stream,
+    etag: body.md5,
+    changed: () => {
+      const c = body.changed();
+      return c === undefined
+        ? undefined
+        : c.arrived === undefined
+          ? c.message
+          : `sha256 ${c.arrived}`;
+    },
+  };
+}
+
+/** What was sent isn't what arrived (or what R2 made of it), and isn't stored: send it again. */
+const changedBody = (arrived: string): Response =>
+  new Response("arrived changed, and not stored\n", {
+    status: 502,
+    headers: { "x-githost-changed": arrived },
+  });
+
+/** `store`, or the answer to a body that arrived changed. */
+async function storing<T>(
+  body: Arriving,
+  store: (stream: ReadableStream<Uint8Array>) => Promise<T>,
+): Promise<T | Response> {
+  try {
+    return await store(body.stream);
+  } catch (e) {
+    // R2's own error says only that the stream failed.
+    const arrived = body.changed();
+    if (arrived === undefined) throw e;
+    return changedBody(arrived);
+  }
+}
+
+/** The body of `req` stored whole at `key`: one put, and a delete if R2 holds something else. */
+async function putWhole(
+  req: Request,
+  packs: R2Bucket,
+  key: string,
+  options: R2PutOptions,
+): Promise<Response> {
+  const body = arriving(req);
+  if (body instanceof Response) return body;
+  const stored = await storing(body, (s) => packs.put(key, s, options));
+  if (stored instanceof Response) return stored;
+  if (body.etag !== undefined && stored.etag !== (await body.etag)) {
+    await packs.delete(key);
+    return changedBody(`etag ${stored.etag}`);
+  }
   return new Response(null, { status: 201 });
 }
+
+/** Whether `req` stores a body: hashed (POST), or alone (PUT). */
+const stores = (req: Request): boolean =>
+  req.method === "POST" || req.method === "PUT";
 
 /** Where one request lands: its R2 key, and the multipart upload's id and part, if it's one's. */
 interface ObjectAt {
@@ -389,7 +463,7 @@ interface ObjectAt {
 /** R2's most pieces in one multipart upload: a piece's number is 1 to this. */
 const PIECES_MAX = 10_000;
 
-/** The one R2 call a request makes, once its access is checked. */
+/** What a request does in R2, once its access is checked (routes.ts, EGRESS_METHODS, counts it). */
 async function objectCall(
   req: Request,
   c: EgressContext,
@@ -405,14 +479,6 @@ async function objectCall(
       ? {}
       : { customMetadata: at.customMetadata }),
   };
-  const sized = (): number | Response => {
-    const len = Number(req.headers.get("content-length"));
-    return req.body !== null && len > 0 && len <= PART
-      ? len
-      : new Response(`body of 1..${PART} bytes with a length required\n`, {
-          status: 411,
-        });
-  };
   if (!isUpload && req.method === "GET") {
     const asked = req.headers.get("range");
     if (asked === null) {
@@ -425,12 +491,7 @@ async function objectCall(
     const obj = await c.packs.get(key, { range });
     return obj === null ? notFound() : partResponse(obj, range);
   }
-  if (!isUpload && req.method === "PUT") {
-    const len = sized();
-    if (len instanceof Response) return len;
-    await c.packs.put(key, req.body, meta);
-    return new Response(null, { status: 201 });
-  }
+  if (!isUpload && stores(req)) return putWhole(req, c.packs, key, meta);
   if (!isUpload && req.method === "DELETE") {
     const index = indexKey(key);
     await c.packs.delete(index === undefined ? key : [key, index]);
@@ -446,13 +507,13 @@ async function objectCall(
   }
   if (uploadId !== undefined) {
     const up = c.packs.resumeMultipartUpload(key, uploadId);
-    if (part !== undefined && part !== "complete" && req.method === "PUT") {
+    if (part !== undefined && part !== "complete" && stores(req)) {
       const piece = Number(part);
       if (!(piece >= 1 && piece <= PIECES_MAX)) return notFound();
-      const len = sized();
-      if (len instanceof Response) return len;
-      if (req.body === null) return notFound();
-      const p = await up.uploadPart(piece, req.body);
+      const body = arriving(req);
+      if (body instanceof Response) return body;
+      const p = await storing(body, (s) => up.uploadPart(piece, s));
+      if (p instanceof Response) return p;
       return json({ partNumber: p.partNumber, etag: p.etag });
     }
     if (part === "complete" && req.method === "POST") {
@@ -461,17 +522,28 @@ async function objectCall(
         return new Response(`at most ${String(PIECES_MAX)} pieces\n`, {
           status: 400,
         });
+      const etag = req.headers.get("x-githost-etag");
+      let stored: R2Object;
       try {
-        await up.complete(parts);
+        stored = await up.complete(parts);
       } catch (e) {
         // A retried completion whose first try stored the object but lost its answer finds the
-        // upload gone. The object at its key with the length the writer says (x-githost-length)
-        // is that completion: a flight's or cover's key names its content, so it can't be another.
+        // upload gone. The object at its key is that completion if it's made of the same parts, or
+        // has the length an engine from before the hashes says (x-githost-length): a flight's or
+        // cover's key names its content, so it can't be another.
         const said = Number(req.headers.get("x-githost-length") ?? "");
-        const obj = said > 0 ? await c.packs.head(key) : null;
-        if (obj === null || obj.size !== said) throw e;
+        const obj = etag !== null || said > 0 ? await c.packs.head(key) : null;
+        if (
+          obj === null ||
+          (etag === null ? obj.size !== said : obj.etag !== etag)
+        )
+          throw e;
+        stored = obj;
       }
+      const whole = etag === null || stored.etag === etag;
+      if (!whole) await c.packs.delete(key);
       await c.uploads.ended(scope.w, uploadId);
+      if (!whole) return changedBody(`etag ${stored.etag}`);
       return new Response(null, { status: 201 });
     }
     if (part === undefined && req.method === "DELETE") {
@@ -513,7 +585,7 @@ async function ciEgress(
   const isUpload = uploads !== undefined;
   const zip = rest.startsWith("logs-zip/");
   const allowed = zip
-    ? scope.p && (isUpload ? req.method !== "GET" : req.method === "PUT")
+    ? scope.p && (isUpload ? req.method !== "GET" : stores(req))
     : !isUpload && req.method === "GET";
   if (!allowed) return forbidden();
   return objectCall(req, c, scope, {
