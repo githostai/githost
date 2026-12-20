@@ -2,20 +2,19 @@
 // half: RepoService streams the bytes, and no byte passes through here.
 //
 // - stage: can()'s contents:write on the branch, the file's pack's bytes reserved at the Tenant, and a
-//   receive opened for it (its row and its expiry, in one transaction), with a push grant for the
-//   engine's put. ≤ 2 subrequests: can() and the reservation.
+//   receive opened for it (its row, and a page of expired ones swept: receives-ops.ts), with a push
+//   grant for the engine's put. ≤ 2 subrequests: can() and the reservation.
 // - stored: the blob's id set on the receive once its pack is stored. None.
 //
 // Its commit (commits-ops.ts, an edit's `staged`) takes the receive and records the pack in the
 // commit's own transaction, and settles its bytes. One never committed expires as a push's receive
 // does (packs-actor.ts receiveExpire): its pack garbage and its reservation released.
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";
 import type { CodeGranted } from "@githost/engine/contract";
 import { codeGrant } from "../code/code-ops.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import * as Leaked from "../repo/leaked.ts";
@@ -87,11 +86,7 @@ async function stage(
   };
   context.storage.transactionSync(() => {
     PacksSql.insertReceive(context.sql, receive);
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id: receive.id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: receive.exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
   });
   return {
     id: receive.id,

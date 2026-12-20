@@ -113,10 +113,12 @@ const refuse = (status: number, type: string, message: string): never => {
 
 /** The display login for an account this Tenant holds, for a refusal's words. */
 function loginOf(context: Tenant.Context, accountId: number): string {
-  return (
-    DirectorySql.selectAccount(context.sql, accountId)?.login ??
-    "account " + String(accountId)
-  );
+  return heldLogin(context, accountId) ?? "account " + String(accountId);
+}
+
+/** An account's login where this Tenant holds its row: undefined for one it knows only by id. */
+function heldLogin(context: Tenant.Context, accountId: number): string | undefined {
+  return DirectorySql.selectAccount(context.sql, accountId)?.login;
 }
 
 /**
@@ -2829,37 +2831,45 @@ function requireMayMake(
     });
   // An agent does at most what each of its chain may: an organization's agent whose creator is no
   // longer an owner creates no more, as its creator can't. Agents in it make what it makes (made).
+  // A refusal names only accounts this Tenant holds, by login, and says the others in words: never
+  // an account by its id, which a reader here may not know.
+  const here = (): string => loginOf(context, context.entity.tenantId);
   const barred = agent.chain.find(
     (id) => !isAgentId(id) && !mayCreate(context, id),
   );
-  if (barred !== undefined)
+  if (barred !== undefined) {
+    const who = heldLogin(context, barred);
     refuse(
       403,
       "forbidden",
-      "This agent can do only what " +
-        loginOf(context, barred) +
-        " can, and they can't create repositories under " +
-        loginOf(context, context.entity.tenantId) +
+      (who === undefined
+        ? "This agent can do only what each account that started it can, and one of them can't"
+        : "This agent can do only what " + who + " can, and they can't") +
+        " create repositories under " +
+        here() +
         ": ask an owner of " +
-        loginOf(context, context.entity.tenantId) +
+        here() +
         " to make it",
     );
+  }
   const away = agent.chain.find(
     (id) =>
       isAgentId(id) &&
       DirectorySql.selectAccount(context.sql, id)?.ownerId !==
         context.entity.tenantId,
   );
-  if (away !== undefined)
+  if (away !== undefined) {
+    const who = heldLogin(context, away);
     refuse(
       403,
       "forbidden",
       "This agent was started under " +
-        loginOf(context, away) +
-        ", an agent of another account, which couldn't reach a repository it made here: ask " +
-        loginOf(context, context.entity.tenantId) +
+        (who === undefined ? "an agent" : who + ", an agent") +
+        " of another account, which couldn't reach a repository it made here: ask " +
+        here() +
         " to make it, or to start an agent of its own to",
     );
+  }
   if (grant === null) return;
   if (grant.expiresAt !== null && grant.expiresAt <= now)
     throw new HttpError({
@@ -2867,14 +2877,16 @@ function requireMayMake(
       type: "grant-expired",
       message: "this agent's grant has expired: its creator makes a new agent",
     });
-  if (!grant.makesRepos)
+  if (!grant.makesRepos) {
+    const who = heldLogin(context, whoMayLetMake(context, agent.chain));
     refuse(
       403,
       "forbidden",
       "This agent may not make repositories. Ask " +
-        loginOf(context, whoMayLetMake(context, agent.chain)) +
+        (who ?? "whoever started it") +
         " to let it make repositories (its grant's makesRepos)",
     );
+  }
 }
 
 /**

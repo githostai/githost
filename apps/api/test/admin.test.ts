@@ -1340,11 +1340,11 @@ describe("organizations with no owner who can act", () => {
   });
 });
 
-describe("an administrator's revoke of an account (DELETE /api/principals/:name/token)", () => {
+describe("an administrator's revoke of an account (POST /api/admin/accounts/:name/revoke)", () => {
   it("asks auth whether the caller administers, finds the account, then its Account's POST /revoke on the caller's seal, and answers what it leaves without an owner", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
-    const person = await call(w, "DELETE", "/api/principals/Mona/token", {
+    const person = await call(w, "POST", "/api/admin/accounts/Mona/revoke", {
       auth,
     });
     expect(person.status).toBe(200);
@@ -1365,32 +1365,6 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
     // An agent by `owner%2Fname`.
     const agent = await call(
       w,
-      "DELETE",
-      "/api/principals/" + encodeURIComponent("acceptance-agents/w") + "/token",
-      { auth },
-    );
-    expect(agent.status).toBe(200);
-    expect(w.sent.at(-1)?.name).toBe("a" + String(2 ** 40 + 1));
-  });
-
-  it("is the same at POST /api/admin/accounts/:name/revoke, for administrators only", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    const r = await call(w, "POST", "/api/admin/accounts/Mona/revoke", {
-      auth,
-    });
-    expect([r.status, r.body]).toEqual([
-      200,
-      {
-        login: "Mona",
-        organizations_without_owner: [],
-        more: false,
-        complete: true,
-      },
-    ]);
-    expect(w.sent.at(-1)?.path).toBe("/revoke");
-    const agent = await call(
-      w,
       "POST",
       "/api/admin/accounts/" +
         encodeURIComponent("acceptance-agents/w") +
@@ -1399,30 +1373,18 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
     );
     expect(agent.status).toBe(200);
     expect(w.sent.at(-1)?.name).toBe("a" + String(2 ** 40 + 1));
-    const other = fakeWorld();
-    const refused = await call(
-      other,
-      "POST",
-      "/api/admin/accounts/mona/revoke",
-      {
-        auth: "Bearer " + other.accounts.person.token,
-      },
-    );
-    expect(refused.status).toBe(403);
-    expect(other.sent.some((s) => s.path === "/revoke")).toBe(false);
-    expect(
-      (await call(w, "GET", "/api/admin/accounts/mona/revoke", { auth }))
-        .status,
-    ).toBe(405);
   });
 
   it("answers 404 for no such account, without asking any Account", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     for (const name of ["nobody", "acceptance-agents%2Fgone", "a%2Fb%2Fc"]) {
-      const r = await call(w, "DELETE", "/api/principals/" + name + "/token", {
-        auth,
-      });
+      const r = await call(
+        w,
+        "POST",
+        "/api/admin/accounts/" + name + "/revoke",
+        { auth },
+      );
       expect(r.status, name).toBe(404);
     }
     expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
@@ -1431,25 +1393,27 @@ describe("an administrator's revoke of an account (DELETE /api/principals/:name/
   it("is for site administrators only: 403 for a person, an agent or a connector, 401 for none, never reaching the Account", async () => {
     const w = fakeWorld();
     for (const who of ["person", "agent", "connector"] as const) {
-      const r = await call(w, "DELETE", "/api/principals/mona/token", {
+      const r = await call(w, "POST", "/api/admin/accounts/mona/revoke", {
         auth: "Bearer " + w.accounts[who].token,
       });
       expect(r.status, who).toBe(403);
     }
-    const none = await call(w, "DELETE", "/api/principals/mona/token", {});
+    const none = await call(w, "POST", "/api/admin/accounts/mona/revoke", {});
     expect(none.status).toBe(401);
     expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
   });
 
-  it("answers 405 for another method, 404 for another path", async () => {
+  it("answers 405 for another method, and the old DELETE /api/principals/:name/token is gone", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     expect(
-      (await call(w, "GET", "/api/principals/mona/token", { auth })).status,
+      (await call(w, "GET", "/api/admin/accounts/mona/revoke", { auth }))
+        .status,
     ).toBe(405);
     expect(
-      (await call(w, "DELETE", "/api/principals/mona", { auth })).status,
+      (await call(w, "DELETE", "/api/principals/mona/token", { auth })).status,
     ).toBe(404);
+    expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
   });
 });
 

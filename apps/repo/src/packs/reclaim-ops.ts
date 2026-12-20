@@ -55,6 +55,7 @@ import * as OrphansOps from "./orphans-ops.ts";
 import { visibleQueries } from "./readable-ops.ts";
 import type * as Packs from "./packs.ts";
 import * as PacksSql from "./packs-sql.ts";
+import * as ReceivesOps from "./receives-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import { REPACK_MAX_BYTES, objectsOf, reclaimPick } from "./plan.ts";
@@ -1044,6 +1045,8 @@ async function reclaim(context: Repo.Context): Promise<void> {
       reach,
     };
     PacksSql.insertJob(sql, def);
+    // The clean-up's scan also ends receives past their expiry, for a repository nobody pushes to.
+    if (job.kind === "scan") ReceivesOps.sweepReceives(sql, now);
     // This scan answers what was asked before its roots were copied, and nothing asked since.
     // And the marks made before its roots were copied, and none since.
     if (
