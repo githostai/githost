@@ -12,8 +12,8 @@ CREATE TABLE pack_cover_heads (
   PRIMARY KEY (cover_id, part)
 ) WITHOUT ROWID;
 INSERT INTO pack_cover_heads (cover_id, part, oids)
-  SELECT cover_id, part, json_group_array(oid) FROM (
+  SELECT cover_id, part, json_group_array(oid ORDER BY oid) FROM (
     SELECT cover_id, oid, (ROW_NUMBER() OVER (PARTITION BY cover_id ORDER BY oid) - 1) / 20000 AS part
-    FROM pack_cover_heads_aside ORDER BY cover_id, oid
+    FROM pack_cover_heads_aside
   ) GROUP BY cover_id, part;
 DROP TABLE pack_cover_heads_aside;
