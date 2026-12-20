@@ -6989,8 +6989,8 @@ jobs:
       const R = "/acceptance/atlas/images";
       // The smallest PNG: its signature and an IHDR's start, which is all the type is read from.
       const png = new Uint8Array([
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49,
-        0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+        0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
       ]);
       const up = await b.send(`${R}?alt=The+build+going+green`, png);
       expect(up.status === 201, `upload: ${up.status} ${up.html}`);
