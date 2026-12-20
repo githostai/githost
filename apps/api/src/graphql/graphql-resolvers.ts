@@ -12,6 +12,7 @@ import { accountLogin } from "@githost/rest/search-query";
 import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import {
   accountNodeId,
+  graphqlDatabaseId,
   type Account,
   type AccountType,
 } from "@githost/github-shapes/users";
@@ -348,13 +349,9 @@ class ActorNode {
   id(): string {
     return accountNodeId(this.a.type, this.a.id);
   }
-  /**
-   * GraphQL's `Int` is 32-bit and a value past it fails the whole query (`gh issue view` asks it of
-   * every assignee). Agents' ids are made under 2^31 (directory AGENT_IDS); one from before that
-   * answers null, which the nullable field allows, so the rest of the answer stands.
-   */
+  /** Null for an agent's id past GraphQL's `Int` (github-shapes graphqlDatabaseId). */
   databaseId(): number | null {
-    return this.a.id <= 2 ** 31 - 1 ? this.a.id : null;
+    return graphqlDatabaseId(this.a.id);
   }
   login(): string {
     return this.a.login;
@@ -1400,8 +1397,7 @@ abstract class Conversation {
   }
   /** REST's `id`, where GraphQL's 32-bit `Int` holds it, else null; `fullDatabaseId` is never null. */
   async databaseId(): Promise<number | null> {
-    const id = Number(await this.fullDatabaseId());
-    return id <= 2 ** 31 - 1 ? id : null;
+    return graphqlDatabaseId(Number(await this.fullDatabaseId()));
   }
   async fullDatabaseId(): Promise<string> {
     const { number } = (await this.shared()).value;
