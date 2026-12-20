@@ -1577,10 +1577,7 @@ export async function signOutEverywhere(
  * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
-export async function personCutOff(
-  s: Services,
-  login: string,
-): Promise<void> {
+export async function personCutOff(s: Services, login: string): Promise<void> {
   s.budget.spend("directory account by login");
   const a = await accountByLogin(await s.directory(), login);
   if (a === undefined || a.type !== "User")
