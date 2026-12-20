@@ -8196,7 +8196,9 @@ jobs:
         (x) => x.html.includes("Required check"),
         "pulls list",
       );
-      const row = list.html.split("Say what it is")[1]?.split("</li>")[0] ?? "";
+      // The row from its title on (a ticking checkbox before it names it too).
+      const row =
+        list.html.split("Say what it is").at(-1)?.split("</li>")[0] ?? "";
       expect(
         /Required check <a href="\/acceptance\/gated\/runs\/\d+"[^>]*>gate<\/a> failing/.test(
           row,
@@ -13039,6 +13041,17 @@ jobs:
         `${handed.location ?? ""}: ${opening.status}`,
       );
       inBudget("/pj-org/site/issues/new", opening);
+      // Issues ticked in the list, then which Project to add them to: the owner's open ones.
+      const picking = await b.get(
+        "/pj-org/site/projects/add?n=1&n=2&back=%2Fpj-org%2Fsite%2Fissues",
+      );
+      expect(
+        picking.status === 200 && shows(picking.html, "Add to a project"),
+        `/pj-org/site/projects/add: ${picking.status}`,
+      );
+      inBudget("/pj-org/site/projects/add", picking);
+      v = await audit("/pj-org/site/projects/add", picking.html);
+      expect(v.length === 0, v.join("\n    "));
       // A heading's menu: sort by it, move it, hide it, each a link to the view with that change.
       const headings = (html: string): string[] =>
         [...html.matchAll(/class="hm-name"[^>]*>([^<]*)</g)].map(
