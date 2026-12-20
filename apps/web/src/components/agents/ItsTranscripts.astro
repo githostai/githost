@@ -1,0 +1,72 @@
+---
+/**
+ * The sheet under "Its transcripts" on an agent's page: each of the viewer's computers its sessions ran on in their own
+ * Claude Code, where its transcripts from there go, and a choice for this agent alone (githost/githost#241). The
+ * computer's own page (settings/runners/computers/[id].astro) says what's sent and who reads it, and holds the answer
+ * the agent follows until it has one of its own.
+ *
+ * Changed in place, as MayDo's choice is: a link to the same page with that computer's form open, then a post.
+ *
+ * @example <ItsTranscripts short="builder-7" labelledby="tr-h" machines={a.transcripts} page="/agents/ines/builder-7" open={null} />
+ */
+import type * as Machine from "@githost/auth/machine";
+import Button from "../Button.astro";
+
+interface Props {
+  /** Its name without its owner's. */
+  short: string;
+  machines: readonly Machine.Choice[];
+  /** The id of the section's heading. */
+  labelledby: string;
+  /** Its page, which the form posts to. */
+  page: string;
+  /** The computer whose form is open; null for none. */
+  open: string | null;
+}
+const { short, machines, labelledby, page, open } = Astro.props;
+const computerPage = (m: Machine.Choice) => `/settings/runners/computers/${encodeURIComponent(m.machineId)}`;
+const where = (m: Machine.Choice) =>
+  m.choice === "githost" ? `kept on githost, for ${short} alone`
+  : m.choice === "machine" ? `kept only on the computer, for ${short} alone`
+  : m.transcripts === "githost" ? "kept on githost, as you chose for that computer"
+  : m.transcripts === "machine" ? "kept only on the computer, as you chose for it"
+  : "kept on the computer until you choose";
+---
+<ul class="set-sheet set-rows" aria-labelledby={labelledby}>
+  {machines.map((m) => m.machineId !== open ? (
+    <li class="set-row tr-row">
+      <div class="set-row-main">
+        <p class="tr-says">From <a href={computerPage(m)}>{m.name}</a>: {where(m)}.</p>
+        {m.choice !== null && <p class="set-row-d">Your other agents there follow what you chose for the computer.</p>}
+      </div>
+      <div class="set-row-side"><Button size="sm" href={`${page}?${new URLSearchParams({ transcripts: m.machineId })}#tr-${m.machineId}`} aria-label={`Change where ${short}'s transcripts from ${m.name} go`}>Change…</Button></div>
+    </li>
+  ) : (
+    <li>
+      <form id={`tr-${m.machineId}`} method="post" action={page}>
+        <input type="hidden" name="machine" value={m.machineId} />
+        <div class="set-body">
+          <fieldset class="tr-choices">
+            <legend>Where {short}'s transcripts go from {m.name}</legend>
+            <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>Follow the computer: what you choose on <a href={computerPage(m)}>its page</a></span></label>
+            <label class="tr-choice"><input type="radio" name="transcripts" value="githost" checked={m.choice === "githost"} /><span>Keep them on githost</span></label>
+            <label class="tr-choice"><input type="radio" name="transcripts" value="machine" checked={m.choice === "machine"} /><span>Only on {m.name}</span></label>
+          </fieldset>
+        </div>
+        <div class="set-foot">
+          <p class="set-foot-note">The computer's page says what's sent and who can read it.</p>
+          <div class="tr-acts"><Button href={`${page}#${labelledby}`}>Cancel</Button><Button type="submit" variant="primary" name="action" value="transcripts">Save</Button></div>
+        </div>
+      </form>
+    </li>
+  ))}
+</ul>
+<style>
+  .tr-row { align-items: flex-start; }
+  .tr-says { margin: 0; overflow-wrap: anywhere; }
+  .tr-choices { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
+  .tr-choices > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .tr-choice { display: flex; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .tr-choice > input { flex: none; }
+  .tr-acts { display: flex; gap: var(--space-inline); margin-inline-start: auto; }
+</style>

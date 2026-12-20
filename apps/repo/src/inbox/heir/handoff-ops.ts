@@ -139,7 +139,10 @@ async function passMessage(
   const text = d.state?.now.message;
   const id = d.subject.id;
   if (d.actor === null || text === undefined || id === undefined) return;
-  const sender = await context.ports.heir.sender(d.actor.accountId);
+  const sender = await context.ports.heir.sender(
+    context.directory,
+    d.actor.accountId,
+  );
   if (sender === null) return;
   await context.ports.heir.message(heirId, {
     sender,
@@ -163,7 +166,10 @@ async function handoff(
   const done: string[] = [];
   let after = message.after;
   try {
-    const heir = await context.ports.heir.of(entity.accountId);
+    const heir = await context.ports.heir.of(
+      context.directory,
+      entity.accountId,
+    );
     // No one does: as with what's sent to it later, no one hears it.
     if (heir === null) return;
     const lines: Inbox.Delivery[] = [];

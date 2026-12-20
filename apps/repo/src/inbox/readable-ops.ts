@@ -45,7 +45,7 @@ async function accessAmong(
   const ids = [...new Set(rows.flat())];
   if (ids.length === 0) return { access: new Map(), taken: rows.length };
   const { tenant } = context.ports;
-  const tenants = await tenant.ofRepos(ids);
+  const tenants = await tenant.ofRepos(context.directory, ids);
   const calls: RoleCall[] = [];
   const access = new Map<number, Access>();
   /** Puts a repository in a call; false when that takes one call too many. */

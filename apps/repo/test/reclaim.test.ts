@@ -5,6 +5,7 @@
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import type { Claims } from "@githost/lib/claims";
 import { describe, expect, it, vi } from "vitest";
@@ -55,7 +56,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -117,7 +118,7 @@ async function repository(
 ): Promise<string[]> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, key, roots, bytes) {
@@ -2281,7 +2282,7 @@ describe("reclaim", () => {
     const started: JobRequest[] = [];
     await repository(9206, 1, started);
     await runInDurableObject(stub(9206), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       const { sql } = context;
       sql.exec(
@@ -2358,7 +2359,7 @@ describe("reclaim", () => {
     expect(await asked.json()).toMatchObject({ kept: 1 });
 
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await instance.alarm();
       expect(context.sql.exec("SELECT 1 FROM kept_tips").toArray()).toEqual([]);
@@ -2385,7 +2386,7 @@ describe("reclaim", () => {
       },
     });
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       context.sql.exec(
         "UPDATE actor_queue SET scheduled = 0, heldUntil = NULL",

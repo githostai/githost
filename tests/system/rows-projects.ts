@@ -243,8 +243,9 @@ export async function projectActions({
     {
       name: "projects: MCP project_set_item, archived, then brought back",
       // The item's place leaves each board's columns and comes back: a row and its count for each
-      // select field, each way (Project migration 0017).
-      rows: { read: 2 * SET_ITEM.read, written: 23 },
+      // select field, each way (Project migration 0017). And its logged changes leave the burn-up's
+      // counts and come back: a row a level of removed_tree each way, 11 levels (migration 0026, #483).
+      rows: { read: 2 * SET_ITEM.read, written: 23 + 2 * 11 },
       design: { read: 2 * SET_ITEM.read, written: 16 },
       act: async () => {
         await tool(me, "project_set_item", { ...at, item, archived: true });
@@ -304,8 +305,9 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, a draft",
-      // 42 read measured with its history and open values kept (projects 0017 and 0018).
-      rows: { read: 50, written: ADD_DRAFT.written },
+      // 42 read measured with its history and open values kept (projects 0017 and 0018); and the
+      // burn-up log's last row and the one it writes (migration 0026, #483), 54 measured with them.
+      rows: { read: 56, written: ADD_DRAFT.written },
       design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },

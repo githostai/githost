@@ -316,15 +316,19 @@ function stateOf(books: LedgerBooks): Budget.State {
   };
 }
 
-/** How fast it's going: each slot it was spent from in the last day, newest first. */
-function paceOf(books: LedgerBooks, now: number): Budget.Pace {
+/** Each slot it was spent from in the last day, by its start, newest first; older ones are let go. */
+function daySlotsOf(books: LedgerBooks, now: number): Budget.Slot[] {
   const from = now - DAY_SLOTS * SLOT_MS;
-  const slots: [number, number][] = [];
+  const slots: Budget.Slot[] = [];
   for (const [at, microUsd] of books.slots)
     if (at > from) slots.push([at, microUsd]);
     else books.slots.delete(at);
-  slots.sort((a, b) => b[0] - a[0]);
-  return paceOfSlots(slots.map(([, microUsd]) => microUsd));
+  return slots.sort((a, b) => b[0] - a[0]);
+}
+
+/** How fast it's going, from each slot it was spent from in the last day. */
+function paceOf(books: LedgerBooks, now: number): Budget.Pace {
+  return paceOfSlots(daySlotsOf(books, now).map(([, microUsd]) => microUsd));
 }
 
 /** The pace slots show, newest first, none older than a day. */
@@ -538,6 +542,7 @@ export {
   linesOf,
   moneyEntry,
   newBooks,
+  daySlotsOf,
   paceOf,
   paceOfSlots,
   partsOf,

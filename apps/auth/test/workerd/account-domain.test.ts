@@ -71,7 +71,7 @@ describe("construction", () => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
       expect(state.id.name).toBeUndefined();
-      expect(instance.initContext()).toBeUndefined();
+      expect(instance.kept()).toBeUndefined();
     });
     // Another account's body is still refused, and its own is taken.
     const other = await send({ ...f, account: "stranger" });
@@ -82,7 +82,7 @@ describe("construction", () => {
         throw new Error("not an Account");
       expect(state.id.name).toBeUndefined();
       instance.context = undefined;
-      expect(instance.initContext()?.selfName).toBe(
+      expect(instance.kept()?.selfName).toBe(
         Account.objectName({ accountId: ACCOUNTS.person }),
       );
       await instance.alarm();
@@ -161,8 +161,8 @@ describe("the schema, once per wake (lib/migrate.ts Schema)", () => {
         throw new Error("not an Account");
       const sql = state.storage.sql;
       instance.schema.forget();
-      const wake = metered(sql, () => instance.initContext());
-      const request = metered(sql, () => instance.initContext());
+      const wake = metered(sql, () => instance.kept());
+      const request = metered(sql, () => instance.kept());
       console.log(
         `[floor-schema] Account: wake ${JSON.stringify(wake)}, request ${JSON.stringify(request)}`,
       );

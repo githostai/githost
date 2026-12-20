@@ -302,6 +302,29 @@ function markOffered(sql: SqlStorage, number: number): number[] {
     .map((r) => r.project_id);
 }
 
+/**
+ * A new sub-issue `number` of `parent` is offered to each Project holding the parent that hasn't it
+ * and isn't already waiting on it (each judges "Auto-add sub-issues to project" itself): one row
+ * read on project_items per Project holding the parent, as markChanged reads.
+ */
+function markSubOffered(
+  sql: SqlStorage,
+  number: number,
+  parent: number,
+): number[] {
+  return sql
+    .exec<{ project_id: number }>(
+      "INSERT INTO auto_add_waiting (number, project_id) SELECT ?, p.project_id FROM project_items p " +
+        "WHERE p.number = ? AND NOT EXISTS (SELECT 1 FROM project_items m WHERE m.number = ? AND m.project_id = p.project_id) " +
+        "ON CONFLICT DO NOTHING RETURNING project_id",
+      number,
+      parent,
+      number,
+    )
+    .toArray()
+    .map((r) => r.project_id);
+}
+
 /** An offer runs: no longer waiting. False when the Project stopped listening, or has it already. */
 function takeOffer(
   sql: SqlStorage,
@@ -330,6 +353,7 @@ function takeOffer(
 
 export type { ItemStatus, Listed, ListedPage, Membership };
 export {
+  markSubOffered,
   projectsOf,
   issuesNamedBy,
   linkedPulls,

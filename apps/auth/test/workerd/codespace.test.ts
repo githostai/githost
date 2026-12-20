@@ -1,6 +1,7 @@
 // An agent's machine as GitHub's codespace (program#394): a container start leaves it a machine of its size,
 // its home Tenant hears each change of it once (account/machine), and who reads one is who may open it: its
 // person, never a stranger or the agent.
+import { reads } from "@githost/directory/d1";
 import {
   env,
   runDurableObjectAlarm,
@@ -68,7 +69,10 @@ function inAccount<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },

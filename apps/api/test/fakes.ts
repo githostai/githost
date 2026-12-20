@@ -952,6 +952,13 @@ async function fakeAuth(
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
   )
     return await fakeIdentityRestore(s);
+  if (s.method === "POST" && s.path === "/service/accounts/ids-above") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "create",
+    });
+    return isAnswer(opened) ? opened : { status: 204, body: null };
+  }
   if (s.method === "POST" && s.path === "/service/accounts") {
     const opened = await claimsOr(s, "auth", {
       iss: ["api"],
@@ -4997,6 +5004,7 @@ function accountRow(
     revoked: 0,
     retired_at: null,
     login_v: 0,
+    former_ids: null,
   };
 }
 
@@ -5014,6 +5022,7 @@ function agentRow(
     revoked: 0,
     created_at: 1,
     placeholder: 0,
+    former_ids: null,
   };
 }
 

@@ -23,7 +23,6 @@
 // directory's mark, for a person), then the children a page at a time, each child's own POST
 // /revoke (which runs its own saga below it). So a subtree of any width stops in about its depth
 // times one alarm hop, and no request or message makes more than a fixed number of calls.
-import { reads } from "@githost/directory/d1";
 import { isAgentId } from "@githost/directory/read";
 import { setRevoked } from "@githost/directory/accounts";
 import {
@@ -254,10 +253,10 @@ async function revoke(
 async function leftWithoutOwner(
   context: Account.Context,
 ): Promise<OrgsWithoutOwner | null> {
-  const { entity, env } = context;
+  const { entity } = context;
   if (entity.type !== "User") return null;
   try {
-    return await ownedAlone(reads(env.directory), entity.accountId);
+    return await ownedAlone(context.directory, entity.accountId);
   } catch (error) {
     console.error("revoke: the organizations left", entity.accountId, error);
     return { organizations: [], more: false, complete: false };
@@ -1222,7 +1221,7 @@ async function tellListing(
     } else
       await setRevoked(
         {
-          reads: reads(env.directory),
+          reads: context.directory,
           expected: DIRECTORY_MIGRATIONS,
         },
         entity.accountId,
@@ -2104,6 +2103,7 @@ export type { TreeNotice };
 export {
   CASCADE_PAGE,
   requireRestorer,
+  requireRetirer,
   requireRevoker,
   STEP_COST,
   tellNotice,

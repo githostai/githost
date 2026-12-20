@@ -8,7 +8,6 @@ import * as MentionsOps from "../mentions/mentions-ops.ts";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { reads } from "@githost/directory/d1";
 import { messageEnds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -271,10 +270,7 @@ type Reachable = { readonly home: number };
  * there's no such account (404): an organization, or a revoked agent. The directory says so (1).
  */
 async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
-  const ends = await messageEnds(
-    reads(context.env.directory),
-    context.entity.accountId,
-  );
+  const ends = await messageEnds(context.directory, context.entity.accountId);
   if (ends === undefined) return noOne();
   return { home: ends.root };
 }

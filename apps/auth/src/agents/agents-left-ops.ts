@@ -9,7 +9,6 @@
 // tokens they made for agents they don't head end, since a member couldn't make them. Nothing stops
 // and nobody is told: the agents they head are still theirs to run. The two walks never take each
 // other's place, so someone demoted and then removed has both, each whole.
-import { reads } from "@githost/directory/d1";
 import { accountsByIds } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -86,9 +85,9 @@ async function noticeStopped(
   memberId: number,
   at: number,
 ): Promise<void> {
-  const { sql, env, entity } = context;
+  const { sql, entity } = context;
   if (AgentsSql.selectHeadedBy(sql, memberId, 1).total === 0) return;
-  const people = await accountsByIds(reads(env.directory), [memberId]);
+  const people = await accountsByIds(context.directory, [memberId]);
   const who = people.get(memberId)?.login ?? "A member";
   // Read after the await: an agent adopted meanwhile isn't stopped.
   const { names, total } = AgentsSql.selectHeadedBy(

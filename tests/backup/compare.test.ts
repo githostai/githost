@@ -313,7 +313,7 @@ void test("says nothing differs when the copy has it all, under its own ids and 
   assert.deepEqual(
     r.notCompared.map((l) => l.slice(0, l.indexOf(":"))),
     [
-      "the ids each instance gives, and who may see a restored repository or Project",
+      "the ids each instance gives, the former ids a restore keeps beside an account, and who may see a restored repository or Project",
       "packs",
       "people",
     ],

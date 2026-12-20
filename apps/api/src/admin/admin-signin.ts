@@ -17,7 +17,6 @@ import {
   setSignInPolicy,
 } from "@githost/auth/service-client";
 import type { InviteBody, SignInPolicyChange } from "@githost/auth/service";
-import { reads } from "@githost/directory/read";
 import {
   accountsByLoginsQuery,
   batch,
@@ -65,7 +64,7 @@ async function getSignIn(call: AdminCall): Promise<Response> {
       ),
     ),
   ];
-  const named = await namedByIds(reads(call.env.directory), ids);
+  const named = await namedByIds(call.directory, ids);
   const login = (id: number | null): string | null =>
     id === null ? null : (named.accounts.get(id)?.login ?? null);
   return json({
@@ -146,11 +145,7 @@ async function postInvite(call: AdminCall): Promise<Response> {
     const found =
       asked.length === 0
         ? []
-        : (
-            await batch(reads(call.env.directory), [
-              accountsByLoginsQuery(asked),
-            ])
-          )[0];
+        : (await batch(call.directory, [accountsByLoginsQuery(asked)]))[0];
     const idOf = (l: string): number =>
       found.find((r) => r.asked === l.toLowerCase())?.id ?? GHOST_ID;
     body = {

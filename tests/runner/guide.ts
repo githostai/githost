@@ -334,7 +334,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
-    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+\.json)(\/|$)/,
+    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+(\.json)?)(\/|$)/,
   },
   {
     why: "Claude Code's own record of a conversation",
@@ -363,7 +363,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "the Mac's own services, on any day",
-    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|Preferences\/diagnostics_agent\.plist|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches)|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
+    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|Preferences\/diagnostics_agent\.plist|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|hca\.log|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches|database\/Photos\.sqlite-(shm|wal))|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
   },
   {
     why: "Homebrew's downloads and logs",
