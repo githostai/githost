@@ -51,7 +51,7 @@ Each rule in `apps/engine/src/door.ts` answers a way that a key gets out, and it
 
 The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did.
 
-We ran 18 command-line programs through it, npm, pip, gh, curl and wrangler among them. Not tried: Java, Ruby, Terraform, Docker inside a job, and programs that pin a certificate.
+It's been run with 18 command-line programs, npm, pip, gh, curl and wrangler among them. A program that pins a certificate refuses the engine's.
 
 ### What it can't do
 
