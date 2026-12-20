@@ -292,7 +292,9 @@ see:
 
 A page reads one API page of a list, so a longer one says so and offers the rest. `lib/paging.ts` and `/-/ui` have the pieces.
 
-- **The page's subject** (members, runs, repositories): `Pagination` under it, and a count in its head.
+- **The page's subject** (members, runs, repositories): `Pagination` around it, and a count in its head.
+  `Pagination` wraps the list it pages and spaces the pager under it itself, so the room above a pager is the same on
+  every page. Where the list is several sections, as in Notifications, it stands alone in the page's stack.
 - **A list inside a page** (a timeline, a pull request's commits): the first page and the newest stay, and a `MoreRow` stands
   for the middle. It's a link, so it works without JavaScript. Never keep only the oldest, which hides what just happened.
 - **A list whose few rows matter** (checks): the server puts those first.

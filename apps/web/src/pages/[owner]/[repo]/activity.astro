@@ -123,19 +123,20 @@ const b = ref ? refName(ref) : null;
         nameError={refusal?.field ? refusal.text : undefined}
       />
     )}
-    {log.length === 0 ? (
-      <p class="empty">{b ? <>No updates to {b}</> : all ? "No ref updates" : "No branch or tag updates"}{before ? " before this point" : " yet"}.</p>
-    ) : (
-      <LogTable
-        repo={name}
-        entries={log}
-        oneRef={ref !== null}
-        caption={before ? `Updates before #${before}` : "Newest updates first"}
-        refHref={(r) => (/^refs\/(heads|tags)\//.test(r) && r !== ref ? repoActivityPath(name, r) : undefined)}
-        restore={canWrite ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "restore", archive }) + "#restore" : undefined}
-        remove={canRemove ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "remove", archive }) + "#remove" : undefined}
-      />
-    )}
-    <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined} />
+    <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined}>
+      {log.length === 0 ? (
+        <p class="empty">{b ? <>No updates to {b}</> : all ? "No ref updates" : "No branch or tag updates"}{before ? " before this point" : " yet"}.</p>
+      ) : (
+        <LogTable
+          repo={name}
+          entries={log}
+          oneRef={ref !== null}
+          caption={before ? `Updates before #${before}` : "Newest updates first"}
+          refHref={(r) => (/^refs\/(heads|tags)\//.test(r) && r !== ref ? repoActivityPath(name, r) : undefined)}
+          restore={canWrite ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "restore", archive }) + "#restore" : undefined}
+          remove={canRemove ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "remove", archive }) + "#remove" : undefined}
+        />
+      )}
+    </Pagination>
   </div>
 </Layout>

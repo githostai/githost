@@ -63,8 +63,9 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   <div class="act">
     <section aria-labelledby="feed-h" class="act-feed">
       <h2 id="feed-h" class="sr-only">Events</h2>
-      <ActivityFeed client:load viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} live={before === null} src="/-/read/events" initial={page.events} cursor={page.tail ?? ""} />
-      <Pagination label="Activity pages" newest={before !== null ? "/activity" : undefined} older={olderHref} />
+      <Pagination label="Activity pages" newest={before !== null ? "/activity" : undefined} older={olderHref}>
+        <ActivityFeed client:load viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} live={before === null} src="/-/read/events" initial={page.events} cursor={page.tail ?? ""} />
+      </Pagination>
     </section>
     {people.length > 0 && (
       <aside class="act-side" aria-labelledby="who-h">

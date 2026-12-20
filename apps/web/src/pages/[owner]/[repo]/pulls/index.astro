@@ -95,52 +95,53 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
     <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {/* A repository with none at all: the empty state alone, without state tabs that filter nothing. */}
-    {nOpen + nClosed === 0 ? (
-      <Blankslate level={2} icon="git-pull-request" title="No pull requests yet">
-        {canOpen ? "Push a branch, then open one from it." : "No one has proposed a change here yet."}
-      </Blankslate>
-    ) : <ListSheet caption={caption} empty={list.length === 0}>
-      <ListState slot="tabs" label="Pull request state" items={[
-        { label: "Open", href: at("open"), icon: "git-pull-request", count: nOpen, current: state === "open" },
-        { label: "Closed", href: at("closed"), icon: "check", count: nClosed, current: state === "closed" },
-        { label: "All", href: at("all"), current: state === "all" },
-      ]} />
-      <div slot="filters" class="filter-menus">
-        <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
-          <p class="menu-head">Sort by</p>
-          <ul class="menu-list">
-            {ORDERS.map((o) => <li><a href={at(state, o === ORDERS[0] ? undefined : o.key)} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
-          </ul>
-        </Menu>
-      </div>
-      <Blankslate slot="empty" level={2} icon="git-pull-request" title={state === "open" ? "No open pull requests" : "No closed pull requests"}>
-        {state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
-      </Blankslate>
-      {list.map((p) => (
-        <PullRow
-          number={p.number}
-          href={pullPath(name, p.number)}
-          title={p.title}
-          state={p.state === "open" ? "open" : "closed"}
-          merged={p.merged}
-          draft={p.draft}
-          author={p.user.login}
-          authorKind={kindOf(p.user)}
-          forWhom={ownersOf(p.provenance, [p.user]).get(p.user.login)}
-          when={p.merged ? { verb: "merged", at: ms(p.merged_at) } : p.state === "closed" ? { verb: "closed", at: ms(p.closed_at) } : sortBy === "updated" ? { verb: "updated", at: ms(p.updated_at) } : { verb: "opened", at: ms(p.created_at) }}
-          base={p.base.ref}
-          revision={p.revision}
-          review={p.review_state === "approved" ? "approved" : p.review_state === "rejected" ? "rejected" : null}
-          conflict={p.mergeable === false}
-          wait={waitOf({ open: p.state === "open", author: p.user.login, authorShown: sentenceName(p.user), base: p.base.ref, waitingOn: p.waiting_on, draft: p.draft, conflict: p.mergeable === false, queued: data.places.get(p.number) ?? null, failing: p.checks?.failing ?? [], me: me?.name, canReview })}
-          requested={p.requested_reviewers.map((u) => ({ login: u.login, kind: kindOf(u) }))}
-          comments={p.comments + p.review_comments}
-        >
-          <Fragment slot="labels">{p.labels.map((l) => <IssueLabel label={l} href={repoIssuesPath(name, { label: l.name })} />)}</Fragment>
-        </PullRow>
-      ))}
-    </ListSheet>}
-    <Pagination label="Pull request pages" newest={paging.newest} newer={paging.newer} older={paging.older} />
+    <Pagination label="Pull request pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+      {nOpen + nClosed === 0 ? (
+        <Blankslate level={2} icon="git-pull-request" title="No pull requests yet">
+          {canOpen ? "Push a branch, then open one from it." : "No one has proposed a change here yet."}
+        </Blankslate>
+      ) : <ListSheet caption={caption} empty={list.length === 0}>
+        <ListState slot="tabs" label="Pull request state" items={[
+          { label: "Open", href: at("open"), icon: "git-pull-request", count: nOpen, current: state === "open" },
+          { label: "Closed", href: at("closed"), icon: "check", count: nClosed, current: state === "closed" },
+          { label: "All", href: at("all"), current: state === "all" },
+        ]} />
+        <div slot="filters" class="filter-menus">
+          <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
+            <p class="menu-head">Sort by</p>
+            <ul class="menu-list">
+              {ORDERS.map((o) => <li><a href={at(state, o === ORDERS[0] ? undefined : o.key)} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
+            </ul>
+          </Menu>
+        </div>
+        <Blankslate slot="empty" level={2} icon="git-pull-request" title={state === "open" ? "No open pull requests" : "No closed pull requests"}>
+          {state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
+        </Blankslate>
+        {list.map((p) => (
+          <PullRow
+            number={p.number}
+            href={pullPath(name, p.number)}
+            title={p.title}
+            state={p.state === "open" ? "open" : "closed"}
+            merged={p.merged}
+            draft={p.draft}
+            author={p.user.login}
+            authorKind={kindOf(p.user)}
+            forWhom={ownersOf(p.provenance, [p.user]).get(p.user.login)}
+            when={p.merged ? { verb: "merged", at: ms(p.merged_at) } : p.state === "closed" ? { verb: "closed", at: ms(p.closed_at) } : sortBy === "updated" ? { verb: "updated", at: ms(p.updated_at) } : { verb: "opened", at: ms(p.created_at) }}
+            base={p.base.ref}
+            revision={p.revision}
+            review={p.review_state === "approved" ? "approved" : p.review_state === "rejected" ? "rejected" : null}
+            conflict={p.mergeable === false}
+            wait={waitOf({ open: p.state === "open", author: p.user.login, authorShown: sentenceName(p.user), base: p.base.ref, waitingOn: p.waiting_on, draft: p.draft, conflict: p.mergeable === false, queued: data.places.get(p.number) ?? null, failing: p.checks?.failing ?? [], me: me?.name, canReview })}
+            requested={p.requested_reviewers.map((u) => ({ login: u.login, kind: kindOf(u) }))}
+            comments={p.comments + p.review_comments}
+          >
+            <Fragment slot="labels">{p.labels.map((l) => <IssueLabel label={l} href={repoIssuesPath(name, { label: l.name })} />)}</Fragment>
+          </PullRow>
+        ))}
+      </ListSheet>}
+    </Pagination>
   </div>
 </Layout>
 <style>

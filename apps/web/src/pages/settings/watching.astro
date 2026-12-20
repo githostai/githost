@@ -140,68 +140,69 @@ const endable = (repo: string | null): boolean => repo !== null;
       </section>
     </>}
     {list.length > 0 && <div class="set-head watch-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>}
-    {list.length === 0 ? whole.length === 0 && (
-      <section class="set-sec" aria-label="Watching">
-        <div class="set-sheet">
-          <p class="set-empty"><Icon name="eye" /> You aren't watching anything. Choose Watch at the top of a repository to hear what's said in it, or on a file or folder to hear when someone else changes it.</p>
-        </div>
-      </section>
-    ) : repos.map((repo, i) => (
-      <section aria-labelledby={`w-${i}`} class="set-sec">
-        <div class="set-head">
-          <RepoHeading id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</RepoHeading>
-        </div>
-        <div class="set-sheet">
-          <ul class="set-rows" aria-labelledby={`w-${i}`}>
-            {list.filter((w) => w.repo === repo).map((w) => {
-              const ref = branchOf(w);
-              return (
-                <li>
-                  <div class="set-row">
-                    <div class="set-who">
-                      <span class="set-icon" aria-hidden="true"><Icon name="eye" /></span>
-                      <div class="set-row-main">
-                        {w.once !== null && <p class="set-row-h watch-paths">{repo !== null ? <a href={`${repoPath(repo)}/${w.once.path}`}>{w.once.words}</a> : w.once.words}</p>}
-                        {w.once === null && <p class="set-row-h watch-paths">{w.paths.map((g, k) => {
-                          const href = repo !== null ? linkOf(repo, ref, g) : null;
-                          return <>{k > 0 && ", "}{href !== null ? <a href={href} class="mono">{words(g)}</a> : <span class="mono">{repo !== null ? g : words(g)}</span>}</>;
-                        })}</p>}
-                        {w.once !== null ? <>
-                          <dl class="set-facts">
-                            <div><dt>Why</dt><dd>{w.once.why}</dd></div>
-                            <div><dt>Waits until</dt><dd><Time at={w.once.expiresAt} /></dd></div>
-                          </dl>
-                          <p class="set-row-d">You're told once: when it happens, or that it hasn't by then.</p>
-                        </> : (
-                          <dl class="set-facts">
-                            <div><dt>Branch</dt><dd>{ref !== null ? <span class="mono">{ref}</span> : "The default branch"}</dd></div>
-                            <div><dt>Last notified</dt><dd>{w.lastRangAt !== null ? <Time at={w.lastRangAt} /> : "Never"}</dd></div>
-                          </dl>
-                        )}
+    <Pagination label="Watch pages" previous={links.previous} following={links.next}>
+      {list.length === 0 ? whole.length === 0 && (
+        <section class="set-sec" aria-label="Watching">
+          <div class="set-sheet">
+            <p class="set-empty"><Icon name="eye" /> You aren't watching anything. Choose Watch at the top of a repository to hear what's said in it, or on a file or folder to hear when someone else changes it.</p>
+          </div>
+        </section>
+      ) : repos.map((repo, i) => (
+        <section aria-labelledby={`w-${i}`} class="set-sec">
+          <div class="set-head">
+            <RepoHeading id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</RepoHeading>
+          </div>
+          <div class="set-sheet">
+            <ul class="set-rows" aria-labelledby={`w-${i}`}>
+              {list.filter((w) => w.repo === repo).map((w) => {
+                const ref = branchOf(w);
+                return (
+                  <li>
+                    <div class="set-row">
+                      <div class="set-who">
+                        <span class="set-icon" aria-hidden="true"><Icon name="eye" /></span>
+                        <div class="set-row-main">
+                          {w.once !== null && <p class="set-row-h watch-paths">{repo !== null ? <a href={`${repoPath(repo)}/${w.once.path}`}>{w.once.words}</a> : w.once.words}</p>}
+                          {w.once === null && <p class="set-row-h watch-paths">{w.paths.map((g, k) => {
+                            const href = repo !== null ? linkOf(repo, ref, g) : null;
+                            return <>{k > 0 && ", "}{href !== null ? <a href={href} class="mono">{words(g)}</a> : <span class="mono">{repo !== null ? g : words(g)}</span>}</>;
+                          })}</p>}
+                          {w.once !== null ? <>
+                            <dl class="set-facts">
+                              <div><dt>Why</dt><dd>{w.once.why}</dd></div>
+                              <div><dt>Waits until</dt><dd><Time at={w.once.expiresAt} /></dd></div>
+                            </dl>
+                            <p class="set-row-d">You're told once: when it happens, or that it hasn't by then.</p>
+                          </> : (
+                            <dl class="set-facts">
+                              <div><dt>Branch</dt><dd>{ref !== null ? <span class="mono">{ref}</span> : "The default branch"}</dd></div>
+                              <div><dt>Last notified</dt><dd>{w.lastRangAt !== null ? <Time at={w.lastRangAt} /> : "Never"}</dd></div>
+                            </dl>
+                          )}
+                        </div>
                       </div>
+                      {!endable(repo) ? (
+                        <div class="set-row-side"><p class="watch-gone">Its repository was deleted</p></div>
+                      ) : (
+                      <div class="set-row-side">
+                        <form method="post" action={here}>
+                          <input type="hidden" name="action" value="unwatch" />
+                          <input type="hidden" name="repo" value={repo ?? ""} />
+                          <input type="hidden" name="id" value={w.id} />
+                          <input type="hidden" name="repoId" value={String(w.repoId)} />
+                          <Button type="submit" size="sm" aria-label={`Unwatch ${w.once !== null ? w.once.words : w.paths.map(words).join(", ")} in ${repo}`}>Unwatch</Button>
+                        </form>
+                      </div>
+                      )}
                     </div>
-                    {!endable(repo) ? (
-                      <div class="set-row-side"><p class="watch-gone">Its repository was deleted</p></div>
-                    ) : (
-                    <div class="set-row-side">
-                      <form method="post" action={here}>
-                        <input type="hidden" name="action" value="unwatch" />
-                        <input type="hidden" name="repo" value={repo ?? ""} />
-                        <input type="hidden" name="id" value={w.id} />
-                        <input type="hidden" name="repoId" value={String(w.repoId)} />
-                        <Button type="submit" size="sm" aria-label={`Unwatch ${w.once !== null ? w.once.words : w.paths.map(words).join(", ")} in ${repo}`}>Unwatch</Button>
-                      </form>
-                    </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </section>
-    ))}
-    <Pagination label="Watch pages" previous={links.previous} following={links.next} />
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+      ))}
+    </Pagination>
   </div>
 </SettingsLayout>
 <style>

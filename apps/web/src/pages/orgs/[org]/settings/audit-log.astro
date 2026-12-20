@@ -31,35 +31,36 @@ const narrowed = what !== null || why !== null;
       <p class="al-d">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, tokens and keys, branch rules and when one was skipped. Only owners see it.</p>
       {narrowed && <p class="al-d">Only {what !== null && <strong>{what}</strong>}{what !== null && why !== null && ", "}{why !== null && <strong>{why}</strong>}. <a href={Astro.url.pathname}>Show everything</a></p>}
     </div>
-    <section class="set-sec" aria-label="Entries">
-      <div class="set-sheet">
-        {page.items.length === 0 ? (
-          <p class="set-empty">{at.after === null ? "Nothing recorded yet." : "No earlier entries."}</p>
-        ) : (
-          <ol class="set-rows">
-            {page.items.map((r) => (
-              <li id={`entry-${r.seq}`} class="al-entry">
-                <p class="al-line">
-                  <span class="al-sentence">{r.sentence}{r.admin && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-                  <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} /></span>
-                </p>
-                {r.changes.length > 0 && (
-                  <table class="al-changes">
-                    <caption class="sr-only">What changed</caption>
-                    <tbody>
-                      {r.changes.map((c) => (
-                        <tr><th scope="row">{c.name}</th><td>{c.before === "—" ? c.after : <><span class="al-was">{c.before}</span> → {c.after}</>}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-    </section>
-    <Pagination label="Pages of the audit log" previous={links.previous} following={links.next} />
+    <Pagination label="Pages of the audit log" previous={links.previous} following={links.next}>
+      <section class="set-sec" aria-label="Entries">
+        <div class="set-sheet">
+          {page.items.length === 0 ? (
+            <p class="set-empty">{at.after === null ? "Nothing recorded yet." : "No earlier entries."}</p>
+          ) : (
+            <ol class="set-rows">
+              {page.items.map((r) => (
+                <li id={`entry-${r.seq}`} class="al-entry">
+                  <p class="al-line">
+                    <span class="al-sentence">{r.sentence}{r.admin && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
+                    <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} /></span>
+                  </p>
+                  {r.changes.length > 0 && (
+                    <table class="al-changes">
+                      <caption class="sr-only">What changed</caption>
+                      <tbody>
+                        {r.changes.map((c) => (
+                          <tr><th scope="row">{c.name}</th><td>{c.before === "—" ? c.after : <><span class="al-was">{c.before}</span> → {c.after}</>}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </section>
+    </Pagination>
   </div>
 </SettingsLayout>
 <style>

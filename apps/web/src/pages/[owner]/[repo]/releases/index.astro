@@ -34,42 +34,43 @@ const writer = viewerCan(found.detail, "contents:write");
 <Layout title={`Releases · ${name}`} repo={{ name, tab: "code", code: "releases", detail: found.detail, openPulls: found.openPulls }}>
   <PageHeader title="Releases" named>{(items.length > 1 || before !== null) && <Fragment slot="description">Newest first</Fragment>}{writer && items.length > 0 && <Button slot="actions" variant="primary" size="sm" href={newReleasePath(name)}>Draft a new release</Button>}</PageHeader>
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
-  {items.length === 0 ? (
-    <Blankslate icon="tag" title="No releases yet">
-      {writer ? <>A release names a tag and says what's in it. <a href={newReleasePath(name)}>Draft a new release</a>, or publish one from your terminal with <code class="nowrap">gh release create &lt;tag&gt; -R {name}</code>. <a href="/docs/using/repositories#releases">How releases work</a></> : <>When there's a release, its notes and downloads are here. Until then, <a href={tagsPath(name)}>the tags</a> mark versions.</>}
-    </Blankslate>
-  ) : (
-    <ol class="releases stack-lg">
-      {items.map((r) => (
-        <li>
-          <article class="panel release" aria-labelledby={`rel-${r.id}`}>
-            <header class="panel-pad rel-head">
-              <h2 id={`rel-${r.id}`}><a href={releasePath(name, r.tag)}>{r.name || r.tag}</a></h2>
-              <span class="rel-badges">
-                {r.id === latest && <Label size="sm" class="latest">Latest</Label>}
-                {r.draft && <Label size="sm">Draft</Label>}
-                {r.prerelease && <Label size="sm">Pre-release</Label>}
-                {writer && <Button variant="invisible" size="sm" icon="pencil" href={editReleasePath(name, r.tag)} title="Edit" aria-label={`Edit ${r.name || r.tag}`} />}
-              </span>
-              <p class="small muted rel-meta">
-                <span class="ref"><span class="ref-t">{r.tag}</span></span>
-                <Who name={r.author.login} kind={r.author.kind} size={16} />
-                {r.publishedAt !== null ? <>released <Time at={r.publishedAt} /></> : <>drafted <Time at={r.createdAt} /></>}
-              </p>
-            </header>
-            {r.bodyHtml !== undefined ? <div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml, 2)} /> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : null}
-            {(!r.draft || r.assets.length > 0) && (
-              <footer class="panel-pad small rel-foot">
-                <a href={`${releasePath(name, r.tag)}#assets`}>{plural(r.assets.length + (r.draft ? 0 : 2), "asset")}</a>
-                {!r.draft && <span class="muted"> (including the source code archives)</span>}
-              </footer>
-            )}
-          </article>
-        </li>
-      ))}
-    </ol>
-  )}
-  <Pagination label="Release pages" newest={before !== null ? releasesPath(name) : undefined} older={next !== null ? `${releasesPath(name)}?${new URLSearchParams({ before: next })}` : undefined} />
+  <Pagination label="Release pages" newest={before !== null ? releasesPath(name) : undefined} older={next !== null ? `${releasesPath(name)}?${new URLSearchParams({ before: next })}` : undefined}>
+    {items.length === 0 ? (
+      <Blankslate icon="tag" title="No releases yet">
+        {writer ? <>A release names a tag and says what's in it. <a href={newReleasePath(name)}>Draft a new release</a>, or publish one from your terminal with <code class="nowrap">gh release create &lt;tag&gt; -R {name}</code>. <a href="/docs/using/repositories#releases">How releases work</a></> : <>When there's a release, its notes and downloads are here. Until then, <a href={tagsPath(name)}>the tags</a> mark versions.</>}
+      </Blankslate>
+    ) : (
+      <ol class="releases stack-lg">
+        {items.map((r) => (
+          <li>
+            <article class="panel release" aria-labelledby={`rel-${r.id}`}>
+              <header class="panel-pad rel-head">
+                <h2 id={`rel-${r.id}`}><a href={releasePath(name, r.tag)}>{r.name || r.tag}</a></h2>
+                <span class="rel-badges">
+                  {r.id === latest && <Label size="sm" class="latest">Latest</Label>}
+                  {r.draft && <Label size="sm">Draft</Label>}
+                  {r.prerelease && <Label size="sm">Pre-release</Label>}
+                  {writer && <Button variant="invisible" size="sm" icon="pencil" href={editReleasePath(name, r.tag)} title="Edit" aria-label={`Edit ${r.name || r.tag}`} />}
+                </span>
+                <p class="small muted rel-meta">
+                  <span class="ref"><span class="ref-t">{r.tag}</span></span>
+                  <Who name={r.author.login} kind={r.author.kind} size={16} />
+                  {r.publishedAt !== null ? <>released <Time at={r.publishedAt} /></> : <>drafted <Time at={r.createdAt} /></>}
+                </p>
+              </header>
+              {r.bodyHtml !== undefined ? <div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml, 2)} /> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : null}
+              {(!r.draft || r.assets.length > 0) && (
+                <footer class="panel-pad small rel-foot">
+                  <a href={`${releasePath(name, r.tag)}#assets`}>{plural(r.assets.length + (r.draft ? 0 : 2), "asset")}</a>
+                  {!r.draft && <span class="muted"> (including the source code archives)</span>}
+                </footer>
+              )}
+            </article>
+          </li>
+        ))}
+      </ol>
+    )}
+  </Pagination>
 </Layout>
 <style>
   .releases { list-style: none; margin: 0; padding: 0; }

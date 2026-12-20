@@ -109,41 +109,42 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
     <h2 id="members-h">{team.name} {members.length > 0 && <Count n={count} quiet one="member" />}</h2>
     {manages && <div class="sec-acts"><Button size="sm" href="#add" icon="person-add">Add a member</Button></div>}
   </div>
-  {members.length === 0 ? (
-    <Blankslate icon="people" title="No members yet" level={3}>{manages ? `Add ${o.login}’s members to ${team.name} below${owner ? ", then give it repositories" : ""}.` : `${team.name} has no members yet.`}</Blankslate>
-  ) : (
-    <ul class="sheet ot-sheet" aria-labelledby="members-h">
-      {members.map((m) => (
-        <li>
-          <div class="ot-row">
-            <IdentityMark name={m.login} kind={m.type} size={24} />
-            <span class="ot-who"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.teamRole === "maintainer" && <Label size="sm">Maintainer</Label>}</span>
-            {manages && removing !== m && (
-              <span class="ot-acts">
-                {/* An agent maintains a team only through the people it answers to: never made one here. */}
-                {(m.teamRole === "maintainer" || m.type !== "Bot") && (
-                  <form method="post" action={here}>
-                    <input type="hidden" name="login" value={m.login} />
-                    <input type="hidden" name="role" value={m.teamRole === "maintainer" ? "member" : "maintainer"} />
-                    <Button size="sm" type="submit" name="action" value="team-role" aria-label={`Make ${m.teamRole === "maintainer" ? "member" : "maintainer"} of ${team.name}: ${m.login}`}>{m.teamRole === "maintainer" ? "Make member" : "Make maintainer"}</Button>
-                  </form>
-                )}
-                <Button size="sm" href={`${back({ confirm: "remove-team-member", login: m.login })}#remove-team-member`} aria-label={`Remove ${m.login} from ${team.name}`}>Remove…</Button>
-              </span>
+  <Pagination label={`Pages of ${team.name}'s members`} previous={links.previous} following={links.next}>
+    {members.length === 0 ? (
+      <Blankslate icon="people" title="No members yet" level={3}>{manages ? `Add ${o.login}’s members to ${team.name} below${owner ? ", then give it repositories" : ""}.` : `${team.name} has no members yet.`}</Blankslate>
+    ) : (
+      <ul class="sheet ot-sheet" aria-labelledby="members-h">
+        {members.map((m) => (
+          <li>
+            <div class="ot-row">
+              <IdentityMark name={m.login} kind={m.type} size={24} />
+              <span class="ot-who"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.teamRole === "maintainer" && <Label size="sm">Maintainer</Label>}</span>
+              {manages && removing !== m && (
+                <span class="ot-acts">
+                  {/* An agent maintains a team only through the people it answers to: never made one here. */}
+                  {(m.teamRole === "maintainer" || m.type !== "Bot") && (
+                    <form method="post" action={here}>
+                      <input type="hidden" name="login" value={m.login} />
+                      <input type="hidden" name="role" value={m.teamRole === "maintainer" ? "member" : "maintainer"} />
+                      <Button size="sm" type="submit" name="action" value="team-role" aria-label={`Make ${m.teamRole === "maintainer" ? "member" : "maintainer"} of ${team.name}: ${m.login}`}>{m.teamRole === "maintainer" ? "Make member" : "Make maintainer"}</Button>
+                    </form>
+                  )}
+                  <Button size="sm" href={`${back({ confirm: "remove-team-member", login: m.login })}#remove-team-member`} aria-label={`Remove ${m.login} from ${team.name}`}>Remove…</Button>
+                </span>
+              )}
+            </div>
+            {removing === m && (
+              <Confirm id="remove-team-member" title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={m.type === "Bot" ? "Yes, remove it" : "Yes, remove them"} cancel={back({})}>
+                {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : "They lose what the team gave them at once, and their agents can do no more than they can."}
+                {m.type === "Bot" && <input slot="fields" type="hidden" name="agent" value="1" />}
+                <input slot="fields" type="hidden" name="login" value={m.login} />
+              </Confirm>
             )}
-          </div>
-          {removing === m && (
-            <Confirm id="remove-team-member" title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={m.type === "Bot" ? "Yes, remove it" : "Yes, remove them"} cancel={back({})}>
-              {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : "They lose what the team gave them at once, and their agents can do no more than they can."}
-              {m.type === "Bot" && <input slot="fields" type="hidden" name="agent" value="1" />}
-              <input slot="fields" type="hidden" name="login" value={m.login} />
-            </Confirm>
-          )}
-        </li>
-      ))}
-    </ul>
-  )}
-  <Pagination label={`Pages of ${team.name}'s members`} previous={links.previous} following={links.next} />
+          </li>
+        ))}
+      </ul>
+    )}
+  </Pagination>
   </section>
 
   <section class="set-sec" aria-labelledby="team-repos-h">

@@ -52,33 +52,34 @@ const note = flash(Astro.url);
 
     <section class="set-sec" aria-labelledby="orgs-h">
       <h2 id="orgs-h" class="sr-only">Organizations</h2>
-      <div class="set-sheet">
-        {list.organizations.length === 0 ? (
-          <p class="set-empty">{at.after !== null ? "No more organizations." : list.complete ? "Every organization has an owner who can sign in." : "None found so far."}</p>
-        ) : (
-          <ul class="set-rows" aria-labelledby="orgs-h">
-            {list.organizations.map((o) => {
-              const again = refused?.org === o.login ? refused : null;
-              return (
-                <li class="set-row">
-                  <div class="set-who">
-                    <IdentityMark name={o.login} kind="Organization" size={32} />
-                    <div class="set-row-main"><p class="set-row-h"><a class="set-name" href={accountPath(o.login, "Organization")}>{o.login}</a></p></div>
-                  </div>
-                  <form method="post" class="set-row-side name-owner">
-                    <input type="hidden" name="org" value={o.login} />
-                    <label class="sr-only" for={`owner-${o.id}`}>New owner of {o.login}</label>
-                    <input id={`owner-${o.id}`} name="login" type="text" required maxlength="100" placeholder="Username" autocomplete="off" autocapitalize="none" spellcheck="false" value={again?.login} aria-invalid={again !== null ? "true" : undefined} aria-describedby="owner-hint" />
-                    <Button type="submit" size="sm">Make owner<span class="sr-only"> of {o.login}</span></Button>
-                  </form>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-      {list.organizations.length > 0 && <p class="owner-note" id="owner-hint">They own it at once, with no invitation to accept. You can name yourself.</p>}
-      <Pagination label="Organization pages" previous={links.previous} following={links.next} />
+      <Pagination label="Organization pages" previous={links.previous} following={links.next}>
+        <div class="set-sheet">
+          {list.organizations.length === 0 ? (
+            <p class="set-empty">{at.after !== null ? "No more organizations." : list.complete ? "Every organization has an owner who can sign in." : "None found so far."}</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="orgs-h">
+              {list.organizations.map((o) => {
+                const again = refused?.org === o.login ? refused : null;
+                return (
+                  <li class="set-row">
+                    <div class="set-who">
+                      <IdentityMark name={o.login} kind="Organization" size={32} />
+                      <div class="set-row-main"><p class="set-row-h"><a class="set-name" href={accountPath(o.login, "Organization")}>{o.login}</a></p></div>
+                    </div>
+                    <form method="post" class="set-row-side name-owner">
+                      <input type="hidden" name="org" value={o.login} />
+                      <label class="sr-only" for={`owner-${o.id}`}>New owner of {o.login}</label>
+                      <input id={`owner-${o.id}`} name="login" type="text" required maxlength="100" placeholder="Username" autocomplete="off" autocapitalize="none" spellcheck="false" value={again?.login} aria-invalid={again !== null ? "true" : undefined} aria-describedby="owner-hint" />
+                      <Button type="submit" size="sm">Make owner<span class="sr-only"> of {o.login}</span></Button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        {list.organizations.length > 0 && <p class="owner-note" id="owner-hint">They own it at once, with no invitation to accept. You can name yourself.</p>}
+      </Pagination>
     </section>
   </div>
 </SettingsLayout>

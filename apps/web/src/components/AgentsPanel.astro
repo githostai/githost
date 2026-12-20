@@ -111,59 +111,60 @@ const QUIET_MS = 90 * 86_400_000;
     {/* One page: active and revoked counted from it. Longer: the API's total. */}
     {agents.length > 0 && (single ? <p class="set-count">{plural(agents.filter((a) => !a.revoked).length, "active agent")}{agents.some((a) => a.revoked) ? `, ${agents.filter((a) => a.revoked).length} revoked` : ""}</p> : <p class="set-count"><Count n={total} one="agent" /></p>)}
   </div>
-  <div class="set-sheet">
-    {agents.length === 0 ? (
-      <p class="set-empty"><Icon name="cpu" /> {empty}</p>
-    ) : (
-      <ul class="set-rows" aria-labelledby="agents-h">
-        {rows.map((a) => (
-          <li class:list={["ap-item", { revoked: a.revoked }]}>
-            <div class="set-row">
-              <div class="set-who">
-                <IdentityMark name={a.login} kind="Bot" size={32} />
-                <div class="set-row-main">
-                  <p class="set-row-h"><a href={agentPath(a.login)} class="set-name">{a.login}</a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
-                  {/* Facts, named and in ink (.set-facts). A revoked agent keeps its grants, so no count or activity reads as nothing: when it was created. */}
-                  <dl class="set-facts">
-                    {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
-                    {/* Only the repositories it was added to. In its organization's its grant is its role, and an agent that an agent made acts with its maker's: neither is counted, so a 0 isn't "none" and isn't said. */}
-                    {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
-                    {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
-                      : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
-                      : a.reposCount !== null ? <div><dt>Last active</dt><dd>{a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? "Not in the last 90 days" : "Never"}</dd></div>
-                      : a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} /></dd></div>}
-                    </>}
-                  </dl>
-                  {a.revoked && <p class="set-row-d">No token works, and none can be made, until it's restored.</p>}
+  <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)}>
+    <div class="set-sheet">
+      {agents.length === 0 ? (
+        <p class="set-empty"><Icon name="cpu" /> {empty}</p>
+      ) : (
+        <ul class="set-rows" aria-labelledby="agents-h">
+          {rows.map((a) => (
+            <li class:list={["ap-item", { revoked: a.revoked }]}>
+              <div class="set-row">
+                <div class="set-who">
+                  <IdentityMark name={a.login} kind="Bot" size={32} />
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a href={agentPath(a.login)} class="set-name">{a.login}</a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
+                    {/* Facts, named and in ink (.set-facts). A revoked agent keeps its grants, so no count or activity reads as nothing: when it was created. */}
+                    <dl class="set-facts">
+                      {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
+                      {/* Only the repositories it was added to. In its organization's its grant is its role, and an agent that an agent made acts with its maker's: neither is counted, so a 0 isn't "none" and isn't said. */}
+                      {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
+                      {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
+                        : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
+                        : a.reposCount !== null ? <div><dt>Last active</dt><dd>{a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? "Not in the last 90 days" : "Never"}</dd></div>
+                        : a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} /></dd></div>}
+                      </>}
+                    </dl>
+                    {a.revoked && <p class="set-row-d">No token works, and none can be made, until it's restored.</p>}
+                  </div>
                 </div>
+                {manage && target !== a && (
+                  <div class="set-row-side">
+                    {!a.revoked && <Button size="sm" href={tokensFor(a.login)} icon="key" aria-label={`Tokens for ${a.login}`}>Tokens</Button>}
+                    {a.revoked
+                      ? <Button size="sm" href={confirmHref("restore", a.login)} aria-label={`Restore ${a.login}`}>Restore…</Button>
+                      : <Button size="sm" href={confirmHref("revoke", a.login)} aria-label={`Revoke ${a.login}`}>Revoke…</Button>}
+                  </div>
+                )}
               </div>
-              {manage && target !== a && (
-                <div class="set-row-side">
-                  {!a.revoked && <Button size="sm" href={tokensFor(a.login)} icon="key" aria-label={`Tokens for ${a.login}`}>Tokens</Button>}
-                  {a.revoked
-                    ? <Button size="sm" href={confirmHref("restore", a.login)} aria-label={`Restore ${a.login}`}>Restore…</Button>
-                    : <Button size="sm" href={confirmHref("revoke", a.login)} aria-label={`Revoke ${a.login}`}>Revoke…</Button>}
-                </div>
+              {target === a && confirm === "revoke" && !a.revoked && (
+                <Confirm level={3} id="revoke" title={`Revoke ${a.login}?`} action={back} value="revoke" confirm="Yes, revoke it" cancel={back}>
+                  Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running. Any agents it made are revoked with it, each restored on its own. Its account, grants and history stay.
+                  <input slot="fields" type="hidden" name="login" value={a.login} />
+                </Confirm>
               )}
-            </div>
-            {target === a && confirm === "revoke" && !a.revoked && (
-              <Confirm level={3} id="revoke" title={`Revoke ${a.login}?`} action={back} value="revoke" confirm="Yes, revoke it" cancel={back}>
-                Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running. Any agents it made are revoked with it, each restored on its own. Its account, grants and history stay.
-                <input slot="fields" type="hidden" name="login" value={a.login} />
-              </Confirm>
-            )}
-            {target === a && confirm === "restore" && a.revoked && (
-              <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm="Restore it" cancel={back} neutral>
-                Its grants work again with the new token it gets now, shown once. Its old tokens and sessions stay ended.
-                <input slot="fields" type="hidden" name="login" value={a.login} />
-              </Confirm>
-            )}
-          </li>
-        ))}
-      </ul>
-    )}
-  </div>
-  <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)} />
+              {target === a && confirm === "restore" && a.revoked && (
+                <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm="Restore it" cancel={back} neutral>
+                  Its grants work again with the new token it gets now, shown once. Its old tokens and sessions stay ended.
+                  <input slot="fields" type="hidden" name="login" value={a.login} />
+                </Confirm>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </Pagination>
 </section>
 <style>
   .ap-once { display: block; margin-bottom: var(--space-inline); }

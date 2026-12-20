@@ -111,13 +111,14 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
   ) : <div class="actions">
     <nav class="wf-nav" aria-labelledby="wf-h">
       <h2 id="wf-h" class="wf-h">Workflows</h2>
-      <ul class="nav-list">
-        <li><a href={at({ workflow: "" })} aria-current={!filter.workflow ? "page" : undefined}><Icon name="play" />All workflows</a></li>
-        {workflows.map((w) => (
-          <li><a href={at({ workflow: String(w.id) })} aria-current={wf?.id === w.id ? "page" : undefined} title={w.path}><span class="wf-name">{w.name}</span>{!w.can_start && <span class="wf-idle" role="img" aria-label="Nothing starts this workflow" title="Nothing starts this workflow"><Icon name="alert" /></span>}<span class="wf-file mono">{w.path.split("/").pop()}</span></a></li>
-        ))}
-      </ul>
-      {(wfCursor !== undefined || data.wfNext !== null) && <Pagination label="Workflow pages" newest={wfCursor !== undefined ? withParam(Astro.url, "wf_cursor", null, "wf-h") : undefined} older={data.wfNext !== null ? withParam(Astro.url, "wf_cursor", data.wfNext, "wf-h") : undefined} />}
+      <Pagination label="Workflow pages" newest={wfCursor !== undefined ? withParam(Astro.url, "wf_cursor", null, "wf-h") : undefined} older={data.wfNext !== null ? withParam(Astro.url, "wf_cursor", data.wfNext, "wf-h") : undefined}>
+        <ul class="nav-list">
+          <li><a href={at({ workflow: "" })} aria-current={!filter.workflow ? "page" : undefined}><Icon name="play" />All workflows</a></li>
+          {workflows.map((w) => (
+            <li><a href={at({ workflow: String(w.id) })} aria-current={wf?.id === w.id ? "page" : undefined} title={w.path}><span class="wf-name">{w.name}</span>{!w.can_start && <span class="wf-idle" role="img" aria-label="Nothing starts this workflow" title="Nothing starts this workflow"><Icon name="alert" /></span>}<span class="wf-file mono">{w.path.split("/").pop()}</span></a></li>
+          ))}
+        </ul>
+      </Pagination>
       {viewerCan(repo, "secrets:write") && <p class="wf-more small"><a href={repoSettingsPath(name, "actions")}>Secrets and variables</a></p>}
     </nav>
     <div class="stack-lg">
@@ -132,52 +133,53 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
           {wf.unsupported_events.slice(0, NAMED).map((e, i) => <>{i > 0 && ", "}<code>{e}</code></>)}{wf.unsupported_events.length > NAMED && ` and ${wf.unsupported_events.length - NAMED} more`}. <a href="/docs/using/ci#triggers">Which events start workflows</a>
         </Flash>
       )}
-      <ListSheet caption={`${counted}${wf ? ` of ${wf.name}` : ""}, newest first`} empty={runs.length === 0}>
-        <ListState slot="tabs" label="Filter runs by status" items={statuses.map((s) => ({ label: s.label, href: at({ status: s.v }), current: filter.status === s.v }))} />
-        <form slot="filters" method="get" action={actionsPath(name)} class="run-search" role="search" aria-label="Filter runs by branch and actor">
-          {filter.workflow && <input type="hidden" name="workflow" value={filter.workflow} />}
-          {filter.status && <input type="hidden" name="status" value={filter.status} />}
-          <label for="f-branch" class="sr-only">Branch</label><input id="f-branch" type="text" name="branch" value={filter.branch} class="input" placeholder="Branch" autocomplete="off" spellcheck="false" />
-          <label for="f-actor" class="sr-only">Actor</label><input id="f-actor" type="text" name="actor" value={filter.actor} class="input" placeholder="Actor" autocomplete="off" spellcheck="false" />
-          <Button type="submit" size="sm" icon="filter">Filter</Button>{narrowed && <Button size="sm" variant="invisible" href={at({ branch: "", actor: "" })}>Clear</Button>}
-        </form>
-        <Blankslate slot="empty" level={2} icon="play" title={filter.status || narrowed ? "No runs match" : "No workflow runs yet"}>
-          {filter.status || narrowed ? "Try another filter, or clear them." : wf ? (!wf.can_start ? "It can't run until its file asks for an event githost starts workflows for." : inputs !== null ? "Run it with the button above, or wait for the events in its file." : "It runs on the events in its file.") : <>Add a workflow under <code>.github/workflows/</code> and push: it runs on the push, and its jobs report here and as check runs on the commit.</>}
-        </Blankslate>
-        {runs.map((r) => {
-          const st = ciState(r.status, r.conclusion);
-          // A run held for a writer's approval waits on someone: attention, as its page says, and no
-          // time taken, since it hasn't started.
-          const held = st === "action_required";
-          const shownSt = held ? "waiting" : st;
-          const started = ms(held ? r.created_at : r.run_started_at);
-          const took = held ? "" : tookOf(r.run_started_at, r.updated_at, r.status === "completed", r.conclusion);
-          const why = held ? { text: "Approval required", tone: "author" as const, icon: "shield-check" as const }
-            : r.cancel_requested && r.status !== "completed" ? { text: "Canceling", tone: null, icon: "stop" as const }
-            : null;
-          return (
-            <ListRow kind="run" class="run-row" look={{ ...lookOf(shownSt, "run"), word: held ? "not yet approved" : ciWord(st) }} state={shownSt} href={runPath(name, r.id)} title={runTitle(r)} whyTone={why?.tone} whyIcon={why?.icon}>
-              <Fragment slot="meta">
-                {runTitle(r) !== `${r.name} #${r.run_number}` && <><span>{r.name} #{r.run_number}</span><span class="sep" aria-hidden="true">·</span></>}
-                <span>{r.event.replace(/_/g, " ")}</span><span class="sep" aria-hidden="true">·</span>
-                <Ref name={r.head_branch} href={at({ branch: r.head_branch })} /><span class="sep" aria-hidden="true">·</span>
-                <Oid oid={r.head_sha} href={commitPath(name, r.head_sha)} /><span class="sep" aria-hidden="true">·</span>
-                <Who name={r.actor.login} kind={r.actor.type === "Bot" ? "Bot" : "User"} size={16} />
-                {started && <><span class="sep" aria-hidden="true">·</span><Time at={started} /></>}
-                {r.run_attempt > 1 && <><span class="sep" aria-hidden="true">·</span><span>attempt {r.run_attempt}</span></>}
-              </Fragment>
-              {why && <Fragment slot="why">{why.text}</Fragment>}
-              {/* The side says what the time is: canceled says so in words beside its glyph, and a
-                  queued run's time is time waiting. */}
-              {took === DIDNT_START ? <Fragment slot="side"><span class="took">Canceled · {took}</span></Fragment>
-                : took && st === "cancelled" ? <Fragment slot="side"><span class="took">Canceled after {took}</span></Fragment>
-                : took && (st === "queued" || st === "waiting") ? <Fragment slot="side"><span class="took" title="Waiting">Queued {took}</span></Fragment>
-                : took && <Fragment slot="side"><span class="took" title={r.status === "completed" ? "Took" : "Running for"}><Icon name="clock" inline /><span class="sr-only">{r.status === "completed" ? "Took " : "Running for "}</span>{took}</span></Fragment>}
-            </ListRow>
-          );
-        })}
-      </ListSheet>
-      <Pagination label="Run pages" newest={cursor !== undefined ? at({}) : undefined} older={data.next !== null ? at({ cursor: data.next }) : undefined} />
+      <Pagination label="Run pages" newest={cursor !== undefined ? at({}) : undefined} older={data.next !== null ? at({ cursor: data.next }) : undefined}>
+        <ListSheet caption={`${counted}${wf ? ` of ${wf.name}` : ""}, newest first`} empty={runs.length === 0}>
+          <ListState slot="tabs" label="Filter runs by status" items={statuses.map((s) => ({ label: s.label, href: at({ status: s.v }), current: filter.status === s.v }))} />
+          <form slot="filters" method="get" action={actionsPath(name)} class="run-search" role="search" aria-label="Filter runs by branch and actor">
+            {filter.workflow && <input type="hidden" name="workflow" value={filter.workflow} />}
+            {filter.status && <input type="hidden" name="status" value={filter.status} />}
+            <label for="f-branch" class="sr-only">Branch</label><input id="f-branch" type="text" name="branch" value={filter.branch} class="input" placeholder="Branch" autocomplete="off" spellcheck="false" />
+            <label for="f-actor" class="sr-only">Actor</label><input id="f-actor" type="text" name="actor" value={filter.actor} class="input" placeholder="Actor" autocomplete="off" spellcheck="false" />
+            <Button type="submit" size="sm" icon="filter">Filter</Button>{narrowed && <Button size="sm" variant="invisible" href={at({ branch: "", actor: "" })}>Clear</Button>}
+          </form>
+          <Blankslate slot="empty" level={2} icon="play" title={filter.status || narrowed ? "No runs match" : "No workflow runs yet"}>
+            {filter.status || narrowed ? "Try another filter, or clear them." : wf ? (!wf.can_start ? "It can't run until its file asks for an event githost starts workflows for." : inputs !== null ? "Run it with the button above, or wait for the events in its file." : "It runs on the events in its file.") : <>Add a workflow under <code>.github/workflows/</code> and push: it runs on the push, and its jobs report here and as check runs on the commit.</>}
+          </Blankslate>
+          {runs.map((r) => {
+            const st = ciState(r.status, r.conclusion);
+            // A run held for a writer's approval waits on someone: attention, as its page says, and no
+            // time taken, since it hasn't started.
+            const held = st === "action_required";
+            const shownSt = held ? "waiting" : st;
+            const started = ms(held ? r.created_at : r.run_started_at);
+            const took = held ? "" : tookOf(r.run_started_at, r.updated_at, r.status === "completed", r.conclusion);
+            const why = held ? { text: "Approval required", tone: "author" as const, icon: "shield-check" as const }
+              : r.cancel_requested && r.status !== "completed" ? { text: "Canceling", tone: null, icon: "stop" as const }
+              : null;
+            return (
+              <ListRow kind="run" class="run-row" look={{ ...lookOf(shownSt, "run"), word: held ? "not yet approved" : ciWord(st) }} state={shownSt} href={runPath(name, r.id)} title={runTitle(r)} whyTone={why?.tone} whyIcon={why?.icon}>
+                <Fragment slot="meta">
+                  {runTitle(r) !== `${r.name} #${r.run_number}` && <><span>{r.name} #{r.run_number}</span><span class="sep" aria-hidden="true">·</span></>}
+                  <span>{r.event.replace(/_/g, " ")}</span><span class="sep" aria-hidden="true">·</span>
+                  <Ref name={r.head_branch} href={at({ branch: r.head_branch })} /><span class="sep" aria-hidden="true">·</span>
+                  <Oid oid={r.head_sha} href={commitPath(name, r.head_sha)} /><span class="sep" aria-hidden="true">·</span>
+                  <Who name={r.actor.login} kind={r.actor.type === "Bot" ? "Bot" : "User"} size={16} />
+                  {started && <><span class="sep" aria-hidden="true">·</span><Time at={started} /></>}
+                  {r.run_attempt > 1 && <><span class="sep" aria-hidden="true">·</span><span>attempt {r.run_attempt}</span></>}
+                </Fragment>
+                {why && <Fragment slot="why">{why.text}</Fragment>}
+                {/* The side says what the time is: canceled says so in words beside its glyph, and a
+                    queued run's time is time waiting. */}
+                {took === DIDNT_START ? <Fragment slot="side"><span class="took">Canceled · {took}</span></Fragment>
+                  : took && st === "cancelled" ? <Fragment slot="side"><span class="took">Canceled after {took}</span></Fragment>
+                  : took && (st === "queued" || st === "waiting") ? <Fragment slot="side"><span class="took" title="Waiting">Queued {took}</span></Fragment>
+                  : took && <Fragment slot="side"><span class="took" title={r.status === "completed" ? "Took" : "Running for"}><Icon name="clock" inline /><span class="sr-only">{r.status === "completed" ? "Took " : "Running for "}</span>{took}</span></Fragment>}
+              </ListRow>
+            );
+          })}
+        </ListSheet>
+      </Pagination>
     </div>
   </div>}
 </Layout>

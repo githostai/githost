@@ -63,12 +63,13 @@ const timedOut = "timedOut" in page;
     {branches.length > 0 && (
       <div class="row refpick"><BranchPicker current={current ?? shown} branches={branches.filter((b) => b.name.startsWith("refs/heads/")).map((b) => refName(b.name))} tags={branches.filter((b) => b.name.startsWith("refs/tags/")).map((b) => shortRef(b.name))} defaultBranch={repo.defaultBranch} href={(r) => commitsPath(name, { ref: r, path, merges })} all={capped.branches ? branchesPath(name) : undefined} allTags={tagsPath(name)} capped={capped} />{path ? <span class="small muted"><a href={treePath(name, ref ?? "", path)}>View the file</a> · <a href={commitsPath(name, { ref })}>All commits on {shown}</a></span> : <span class="small muted">{merges === undefined ? <>Merge commits hidden · <a href={commitsPath(name, { ref, merges: "1" })}>Show them</a></> : <>Merge commits shown · <a href={commitsPath(name, { ref })}>Hide them</a></>}</span>}</div>
     )}
-    {timedOut ? (
-      <Flash variant="attention" live title="This page of history is too far back to list.">
-        Paging this deep walks too much history at once. {after && <><a href={commitsPath(name, { ref: after, path })}>List the history from <Oid oid={after} /></a>, or </>}<a href={commitsPath(name, { ref })}>{after ? "start" : "Start"} again from the newest commits</a>.
-      </Flash>
-    ) : commits.length === 0 ? <p class="empty">{branches.length === 0 ? "No commits yet: nothing has been pushed to this repository." : path && next ? "No changes to this path in this stretch of history; look further back." : `No commits${path ? ` change ${path}` : ""}${paged ? " after this point" : ""}.`}</p> : <CommitTable repo={name} commits={commits} checks={checks} caption={path ? `Commits that changed ${path} on ${shown}, newest first` : `History of ${shown}, newest first`} />}
-    <Pagination label="Commit pages" newest={paged ? commitsPath(name, { ref, path, merges }) : undefined} older={next ?? undefined} />
+    <Pagination label="Commit pages" newest={paged ? commitsPath(name, { ref, path, merges }) : undefined} older={next ?? undefined}>
+      {timedOut ? (
+        <Flash variant="attention" live title="This page of history is too far back to list.">
+          Paging this deep walks too much history at once. {after && <><a href={commitsPath(name, { ref: after, path })}>List the history from <Oid oid={after} /></a>, or </>}<a href={commitsPath(name, { ref })}>{after ? "start" : "Start"} again from the newest commits</a>.
+        </Flash>
+      ) : commits.length === 0 ? <p class="empty">{branches.length === 0 ? "No commits yet: nothing has been pushed to this repository." : path && next ? "No changes to this path in this stretch of history; look further back." : `No commits${path ? ` change ${path}` : ""}${paged ? " after this point" : ""}.`}</p> : <CommitTable repo={name} commits={commits} checks={checks} caption={path ? `Commits that changed ${path} on ${shown}, newest first` : `History of ${shown}, newest first`} />}
+    </Pagination>
   </div>
 </Layout>
 <style>
