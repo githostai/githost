@@ -83,11 +83,7 @@ import {
   type RunOptions,
 } from "./selfhost/cf.ts";
 import { loadConfig, validHost } from "./selfhost/config.ts";
-import {
-  addressProblems,
-  type DnsRecord,
-  type Holder,
-} from "./selfhost/dns.ts";
+import { addressProblemsNow } from "./selfhost/dns.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   askSignIn,
@@ -383,36 +379,12 @@ say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
 
 // The address, before anything is made or changed, on every deploy (scripts/selfhost/dns.ts).
 {
-  const account: Holder[] = [];
-  for (let page = 1; ; page++) {
-    const batch = await mustJson<
-      {
-        name: string;
-        references?: { domains?: { hostname: string }[] | null } | null;
-      }[]
-    >(["workers", "list", "--page", String(page), "--per-page", "100"]);
-    for (const w of batch)
-      account.push({
-        name: w.name,
-        hostnames: (w.references?.domains ?? []).map((d) => d.hostname),
-      });
-    if (batch.length < 100) break;
-  }
-  const problems = await addressProblems(
+  const problems = await addressProblemsNow(
+    run,
+    zoneName,
     [host, `www.${host}`, `api.${host}`, `mcp.${host}`],
     { web: workerName("web"), all: WORKERS.map((w) => workerName(w.role)) },
-    account,
-    (name) =>
-      mustJson<DnsRecord[]>([
-        "dns",
-        "records",
-        "list",
-        "--zone",
-        zoneName,
-        "--name-exact",
-        name,
-      ]),
-  );
+  ).catch((e: unknown) => fail((e as Error).message));
   if (problems.length > 0)
     fail(
       `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix. If a DNS record is in the way and nothing needs it, delete it in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
