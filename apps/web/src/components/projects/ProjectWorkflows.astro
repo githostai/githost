@@ -99,10 +99,12 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                   </div>
                 )}
               </div>
-              <div class="set-foot pjw-save">
-                <Button type="submit">Save</Button>
-                {w.kind !== "sub_issues_added" && <Button type="submit" name="op" value="duplicate" aria-label={`Duplicate ${w.name}`}>Duplicate</Button>}
-                {!w.builtIn && <Button type="submit" variant="outline-danger" name="op" value="delete-workflow" aria-label={`Delete ${w.name}`}>Delete workflow</Button>}
+              <div class:list={["set-foot", "pjw-save", { "pjw-foot": w.kind !== "sub_issues_added" || !w.builtIn }]}>
+                <Button type="submit" data-pjw-save>Save</Button>
+                <div class="pjw-more">
+                  {w.kind !== "sub_issues_added" && <Button type="submit" name="op" value="duplicate" aria-label={`Duplicate ${w.name}`}>Duplicate</Button>}
+                  {!w.builtIn && <Button type="submit" variant="outline-danger" name="op" value="delete-workflow" aria-label={`Delete ${w.name}`}>Delete workflow</Button>}
+                </div>
               </div>
             </form>
           ) : (
@@ -182,7 +184,7 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
                     </div>
                   </div>
                   <div class="set-foot pjw-foot pjw-save">
-                    <Button type="submit" name="op" value="add-save">Save</Button>
+                    <Button type="submit" name="op" value="add-save" data-pjw-save>Save</Button>
                     <Button type="submit" variant="outline-danger" name="op" value="add-delete">Delete workflow</Button>
                   </div>
                 </form>
@@ -241,10 +243,12 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
   .pjw-adds form { margin: 0; }
   .pjw-adds-title { margin: 0; font-size: var(--text-lg); }
   .pjw-foot { flex-direction: row-reverse; justify-content: space-between; }
+  .pjw-more { display: flex; flex-wrap: wrap; gap: var(--space-pair); }
   .pjw-head { justify-content: space-between; }
-  /* With JavaScript the switch saves itself, so Save shows only once a setting beside it changes. */
+  /* With JavaScript the switch saves itself, so Save shows only once a setting beside it changes;
+     a footer with more than Save (Duplicate, Delete) stays. */
   :global(html.pjw-js) .pjw-save:not(.pjw-changed):not(.pjw-foot) { display: none; }
-  :global(html.pjw-js) .pjw-foot:not(.pjw-changed) :global(button[value="add-save"]) { display: none; }
+  :global(html.pjw-js) .pjw-foot:not(.pjw-changed) :global([data-pjw-save]) { display: none; }
 </style>
 <script>
   // A switch saves its workflow as it's turned, with whatever else is set beside it, and so does a
@@ -256,16 +260,14 @@ const optionName = (id: string | null) => options.find((o) => o.id === id)?.name
     const sw = form.querySelector<HTMLInputElement>("[data-pjw-switch]");
     if (save === null || sw === null) continue;
     sw.addEventListener("change", () => {
-      const button = save.querySelector<HTMLButtonElement>("button[type=submit]");
-      form.requestSubmit(button ?? undefined);
+      form.requestSubmit(save.querySelector<HTMLButtonElement>("[data-pjw-save]") ?? undefined);
     });
     form.addEventListener("input", (e) => {
       if (e.target !== sw && !(e.target instanceof HTMLSelectElement)) save.classList.add("pjw-changed");
     });
     for (const list of form.querySelectorAll("select"))
       list.addEventListener("change", () => {
-        const button = save.querySelector<HTMLButtonElement>("button[type=submit]");
-        form.requestSubmit(button ?? undefined);
+        form.requestSubmit(save.querySelector<HTMLButtonElement>("[data-pjw-save]") ?? undefined);
       });
   }
 </script>
