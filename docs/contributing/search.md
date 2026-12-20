@@ -27,6 +27,7 @@ Each makes a fixed number of calls however much there is to search, so a query n
 The index covers the default branch. It's a short list of _segments_, each an object in R2, oldest first. A segment holds files and the paths deleted since the one before, and a path in a later segment hides it in the earlier ones.
 
 - **A push adds one segment.** The engine compares the indexed commit's tree with the new one, skips every folder that's the same, and writes only what changed. The new list replaces the old only if it was built from the commit the old one still names.
+- **A force push throws the index away and builds it again,** so that text taken off the branch doesn't stay in storage.
 - **Then small segments are merged,** by the rule `git repack --geometric=2` uses, until at most `MAX_SEGMENTS` remain. So a query reads a bounded number however often the branch moves. Merging copies content without reading its text again, so it's far cheaper than a rebuild.
 - **The build follows a push by a few seconds,** so a burst builds once. It's a pack job, one at a time with repacks, and the push never waits for it.
 - **A damaged segment throws the index away,** and the same job builds it from nothing. A read that merely failed throws nothing away.
@@ -44,7 +45,7 @@ A push walks only its new commits into a table in the repository's object, one p
 
 A step that fails keeps its place, and waits an hour, then six, then a day. Each try can make the engine read all of a repository's packs, so a history it can't page would otherwise cost that on every push.
 
-Commits that a force push takes off the branch stay searchable.
+Unlike code, commits that a force push takes off the branch stay searchable.
 
 ## Issues and pull requests
 

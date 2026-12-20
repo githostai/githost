@@ -15,8 +15,13 @@
 // which keeps the Container from being stopped as idle while the job runs (runner-start.ts
 // RUNNER_IDLE_MS). Nothing else counts. A job's code can call this address too: were a refused call or
 // a public repository's checkout enough, a process it left behind could keep its machine for ever.
+// A body its runner states the sha256 of (Content-Digest) is checked as it streams: one that arrived
+// changed (githost/githost#423) fails before its end, so githost keeps none of it, and the runner is
+// answered 502 and sends it again. One that states none passes unchecked, as a checkout's does.
+//
 // Once the job is over githost refuses its calls, so its Container is no longer heard and stops, were
 // nothing else to stop it.
+import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 
@@ -42,17 +47,57 @@ const CI_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT"]);
 const OWN = /^(?:\/[A-Za-z0-9-]+)*$/;
 const FETCH = /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/git-upload-pack$/;
 
-/** The answer to a call that isn't a job's own: which ones are. */
-async function refuse(req: Request, message: string): Promise<Response> {
+/** A call that isn't sent on, and why: 403 for one that isn't a job's own. */
+async function refuse(
+  req: Request,
+  message: string,
+  status = 403,
+): Promise<Response> {
   await req.body?.cancel();
   return toHttpErrorResponse(
-    new HttpError({ status: 403, type: "runner-egress", message }),
+    new HttpError({ status, type: "runner-egress", message }),
   );
 }
 
-/** `req` as it's sent on: to `path` at `gateway`, with the headers a runner sends and no others. */
+/** A body as it's sent on, and why it failed once it's known to have arrived changed. */
+interface PassedBody {
+  readonly stream: ReadableStream<Uint8Array> | null;
+  readonly changed: () => Error | undefined;
+}
+
+/** checkedBody (@githost/lib/checked-body), which needs the Workers runtime: index.ts gives it. */
+type Check = (
+  body: ReadableStream<Uint8Array>,
+  stated: { size: number; sha256: string },
+) => PassedBody;
+
+/** `req`'s body, checked against the sha256 it states, or why it can't be. */
+function bodyOf(
+  req: Request,
+  check: Check,
+): PassedBody | { status: number; why: string } {
+  const digest = req.headers.get(CONTENT_DIGEST);
+  if (digest === null || req.body === null)
+    return { stream: req.body, changed: () => undefined };
+  const sha256 = sha256OfDigest(digest);
+  if (sha256 === undefined)
+    return {
+      status: 400,
+      why: "a body's Content-Digest states its sha256 (sha-256=:<base64>:)",
+    };
+  const length = req.headers.get("content-length");
+  if (length === null || !/^\d{1,15}$/.test(length))
+    return {
+      status: 411,
+      why: "a body that states its digest states its length too",
+    };
+  return check(req.body, { size: Number(length), sha256 });
+}
+
+/** `req` as it's sent on with `body`: to `path` at `gateway`, with the headers a runner sends and no others. */
 function passedOn(
   req: Request,
+  body: ReadableStream<Uint8Array> | null,
   to: { gateway: string; path: string; authorization?: string | undefined },
 ): Request {
   const headers = new Headers();
@@ -65,7 +110,7 @@ function passedOn(
   return new Request(new URL(to.path, to.gateway), {
     method: req.method,
     headers,
-    body: req.body,
+    body,
     redirect: "manual",
   });
 }
@@ -79,6 +124,18 @@ async function said(heard: Promise<void>): Promise<void> {
       `runner egress: ${e instanceof Error ? e.message : String(e)}`,
     );
   }
+}
+
+/** The answer to a body that arrived changed, which the runner sends again: both hashes, and nothing of the body. */
+function resend(req: Request, rest: string, changed: Error): Response {
+  console.warn(`runner egress: ${req.method} ${rest}: ${changed.message}`);
+  return toHttpErrorResponse(
+    new HttpError({
+      status: 502,
+      type: "runner-egress",
+      message: changed.message,
+    }),
+  );
 }
 
 /** The job a Container has to itself. */
@@ -110,6 +167,7 @@ async function jobEgress(
     /** The job made a call of its own, and githost accepted it. */
     heard: (job: EgressJob) => Promise<void>;
     send: (req: Request) => Promise<Response>;
+    check: Check;
   },
 ): Promise<Response> {
   const url = new URL(req.url);
@@ -119,23 +177,38 @@ async function jobEgress(
   if (job !== undefined && url.hostname === RUNNER_EGRESS_HOST) {
     if (req.method === "POST" && url.search === "" && FETCH.test(url.pathname))
       return to.send(
-        passedOn(req, { gateway: to.gateway, path: url.pathname }),
+        passedOn(req, req.body, { gateway: to.gateway, path: url.pathname }),
       );
     const rest = ownCall(url.pathname, job);
     // No call of a job's has a query, so one that has isn't a job's.
     if (rest !== undefined && url.search === "" && CI_METHODS.has(req.method)) {
-      const answer = await to.send(
-        passedOn(req, {
-          gateway: to.gateway,
-          path:
-            "/api/runner/ci/jobs/" +
-            String(job.repoId) +
-            "/" +
-            String(job.jobId) +
-            rest,
-          authorization: "Bearer " + (await to.mint(job)),
-        }),
-      );
+      const body = bodyOf(req, to.check);
+      if ("why" in body) return refuse(req, body.why, body.status);
+      const call = passedOn(req, body.stream, {
+        gateway: to.gateway,
+        path:
+          "/api/runner/ci/jobs/" +
+          String(job.repoId) +
+          "/" +
+          String(job.jobId) +
+          rest,
+        authorization: "Bearer " + (await to.mint(job)),
+      });
+      let answer: Response;
+      try {
+        answer = await to.send(call);
+      } catch (e) {
+        // The call fails with its body: what's said is why the body did.
+        const changed = body.changed();
+        if (changed === undefined) throw e;
+        return resend(req, rest, changed);
+      }
+      const changed = body.changed();
+      if (changed !== undefined) {
+        // githost's answer to a body cut short, whatever it was.
+        await answer.body?.cancel();
+        return resend(req, rest, changed);
+      }
       if (answer.ok) await said(to.heard(job));
       return answer;
     }

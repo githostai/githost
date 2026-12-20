@@ -118,7 +118,13 @@ function rootsMixed(h: Harness, engine: Engine): void {
         objects: 0,
         bytes: 0,
         job_id: id,
-        job: { kind: "scan", ...job },
+        job: {
+          kind: "scan",
+          visible: 1,
+          hidden: [],
+          reach: `${REPO}/${id}.reach`,
+          ...job,
+        },
       });
       const status = res.status;
       await res.arrayBuffer();
