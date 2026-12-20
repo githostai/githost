@@ -66,9 +66,9 @@ const s: { icon: IconName; tone: string; word: string } =
   /* The disc is the library's (Disc lg); only its place in the row is here, and the queue page's
      place in line (a number on the quiet fill, outlined). */
   /* The row's mark starts at the sheet's inset (no gutter it hangs in), on the title's line. */
-  .lr-state { justify-self: start; margin-inline-start: var(--pad-inline); align-self: start; margin-top: 2px; }
+  .lr-state { justify-self: start; margin-inline-start: var(--pad-inline); align-self: start; margin-top: 2px; } /* spacing: sets it on the line beside it by eye */
   .lr-pos { --tint: var(--bg-subtle); --tone: var(--fg-default); border: 1px solid var(--border-default); font-weight: var(--fw-semibold); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-  .lr-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .lr-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   /* What it is in a sentence (a Project's short description), under the title at reading color. */
   .lr-desc { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .lr p { margin: 0; }
@@ -78,7 +78,7 @@ const s: { icon: IconName; tone: string; word: string } =
   /* Separators (`<span class="sep" aria-hidden="true">·</span>`) are drawn by the item after them,
      in the gap before it, and clipped when that item starts a line: no wrapped line starts or ends
      with one (as CommitWho). */
-  .lr-meta:has(> :global(.sep)) { --sep-gap: calc(var(--space-1) * 2 + 0.35em); column-gap: var(--sep-gap); overflow-x: clip; overflow-clip-margin: 3px; }
+  .lr-meta:has(> :global(.sep)) { --sep-gap: calc(var(--space-1) * 2 + 0.35em); column-gap: var(--sep-gap); overflow-x: clip; overflow-clip-margin: 3px; } /* spacing: the separator's own measure, shared with its dot */
   .lr-meta > :global(.sep) { display: none; }
   /* A linked ref in the meta line is a target 24px tall (WCAG 2.5.8), where a wrapped phone line
      puts its neighbors close: transparent borders take the height, and the chip's background
@@ -89,11 +89,11 @@ const s: { icon: IconName; tone: string; word: string } =
   /* The meta line and its ink links are the library's (MetaLine); a link with an icon (a milestone)
      sets the icon beside its words. */
   .lr-meta.meta-line > :global(a) { display: inline-flex; align-items: baseline; gap: var(--space-pair); }
-  .lr-meta.meta-line > :global(a) > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+  .lr-meta.meta-line > :global(a) > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   /* Why: whose move, or what stands in the way, as a short sentence with its toned icon (the pull
      request page's Next band, in a row). */
   .lr-why { display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-sm); color: var(--fg-default); min-width: 0; }
-  .lr-why > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+  .lr-why > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   .lr-why > :global(svg) { flex: none; color: var(--fg-muted); }
   .lr-why-author > :global(svg) { color: var(--fg-attention); }
   .lr-why-reviewers > :global(svg) { color: var(--fg-accent); }

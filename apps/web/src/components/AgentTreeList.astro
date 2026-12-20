@@ -139,7 +139,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     /* The figures go under the row by the list's own width, not the window's: the same tree is a page and a sidebar. */
     container-type: inline-size;
   }
-  .at .at { padding-left: var(--step); }
+  .at .at { padding-left: var(--step); } /* spacing: computed from what it's drawn beside */
   .at .at > .at-item { position: relative; }
   /* The guide, from the starter's mark past every agent it started but the last... */
   .at .at > .at-item::before {
@@ -161,7 +161,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     height: var(--elbow);
     border-left: 1px solid var(--guide);
     border-bottom: 1px solid var(--guide);
-    border-bottom-left-radius: 0.625rem;
+    border-bottom-left-radius: 0.625rem; /* spacing: a corner on one line of text or a mark, too small for a control's */
   }
   .at-row {
     position: relative;
@@ -169,7 +169,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     grid-template-columns: var(--mark) minmax(0, 1fr) auto;
     grid-template-areas: "mark who fig" ". on on";
     column-gap: var(--space-inline);
-    padding: var(--row-top) 0 var(--space-inline);
+    padding: var(--row-top) 0 var(--space-inline); /* spacing: computed from what it's drawn beside */
   }
   .at-row p { margin: 0; }
   /* A starter's own line, from its mark down to where its agents' guide begins, so the join is unbroken. */
@@ -185,20 +185,20 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
   .at-mark {
     grid-area: mark;
     align-self: start;
-    margin: calc((var(--line1) - var(--mark)) / 2) 0 0; /* .dot's own margin out: the grid's gap spaces it */
+    margin: calc((var(--line1) - var(--mark)) / 2) 0 0; /* .dot's own margin out: the grid's gap spaces it */ /* spacing: computed from what it's drawn beside */
     width: var(--mark);
     height: var(--mark);
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     box-shadow: 0 0 0 3px var(--bg-canvas);
     position: relative;
     z-index: 1;
   }
   .at-working { background: var(--fg-success); }
   .at-idle { background: var(--bg-canvas); border: 1.5px solid var(--fg-subtle); }
-  .at-stopped { background: var(--fg-danger); border-radius: 2px; }
+  .at-stopped { background: var(--fg-danger); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
   .at-unheard { background: var(--bg-canvas); border: 2.5px solid var(--fg-attention); }
-  .at-chosen.at-mark { background: var(--fg-subtle); border-radius: 2px; }
-  .at-revoked { background: var(--bg-canvas); border: 1.5px solid var(--fg-subtle); border-radius: 2px; }
+  .at-chosen.at-mark { background: var(--fg-subtle); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
+  .at-revoked { background: var(--bg-canvas); border: 1.5px solid var(--fg-subtle); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
   .at-who {
     grid-area: who;
     display: flex;
@@ -213,7 +213,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
     color: var(--fg-agent);
     text-decoration: none;
     overflow-wrap: anywhere;
-    border-radius: 2px;
+    border-radius: 2px; /* spacing: a corner on one line of text or a mark, too small for a control's */
   }
   .at-name:hover { text-decoration: underline; }
   .at-gone { color: var(--fg-muted); }
@@ -255,7 +255,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
   .at-why.at-chosen { color: inherit; }
   .at-full .at-on { display: block; overflow: visible; font-size: var(--text-sm); }
   /* "started N": where the page doesn't hold the agents one started, a last branch leads to them. */
-  .at-more { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); }
+  .at-more { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); } /* spacing: computed from what it's drawn beside */
   .at-more a { color: var(--fg-accent); }
   @container (max-width: 18rem) {
     .at-row {

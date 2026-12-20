@@ -18,7 +18,7 @@
 .item-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-line);
   min-width: 0;
 }
 .item-main p {

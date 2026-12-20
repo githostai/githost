@@ -16,7 +16,7 @@ const { status } = Astro.props;
 <span class:list={["sb", `sb-${status.toLowerCase().replace("_", "-")}`]}><span class="sb-dot" aria-hidden="true"></span>{statusWords(status)}</span>
 <style>
   .sb { display: inline-flex; align-items: center; gap: var(--space-pair); font-weight: var(--fw-semibold); color: var(--sb-fg); white-space: nowrap; }
-  .sb-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+  .sb-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: currentColor; flex: none; }
   .sb-on-track { --sb-fg: var(--fg-success); }
   .sb-at-risk { --sb-fg: var(--fg-attention); }
   .sb-off-track { --sb-fg: var(--fg-danger); }

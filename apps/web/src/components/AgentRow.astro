@@ -78,7 +78,7 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   .agent { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 9rem; gap: var(--space-pair) var(--space-parts); align-items: start; padding: var(--pad-sheet); }
   .agent + :global(.agent) { border-top: 1px solid var(--border-muted); }
   .agent p { margin: 0; }
-  .agent-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .agent-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
   .agent-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); font-size: var(--text-meta); color: var(--fg-muted); }
   /* A standalone link: a 24px line, the least target (WCAG 2.5.8). */
   .agent-name { display: inline-block; line-height: 24px; font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
@@ -93,7 +93,7 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   .agent-open summary { min-height: 24px; width: fit-content; cursor: pointer; }
   .agent-open ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .agent-meta { font-size: var(--text-meta); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .agent-reach { font-size: var(--text-meta); line-height: 1.4; text-align: right; color: var(--fg-muted); padding-top: 3px; }
+  .agent-reach { font-size: var(--text-meta); line-height: 1.4; text-align: right; color: var(--fg-muted); padding-top: 3px; } /* spacing: sets it on the line beside it by eye */
   .revoked :global(.mark) { opacity: 0.55; }
   .revoked .agent-name { color: var(--fg-muted); }
   @media (max-width: 40rem) {

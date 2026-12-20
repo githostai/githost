@@ -211,7 +211,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .ag-who {
     display: flex;
@@ -239,8 +239,8 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 2px;
-    padding-top: 0.15rem;
+    gap: var(--space-line);
+    padding-top: 0.15rem; /* spacing: sets it on the line beside it by eye */
     text-align: right;
   }
   .ag-last {
@@ -262,7 +262,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   @media (max-width: 33.99rem) {
     .ag-row {
       grid-template-columns: 2rem minmax(0, 1fr);
-      padding: var(--space-3) var(--gap-rows);
+      padding: var(--pad-row);
     }
     .ag-side {
       grid-column: 2;

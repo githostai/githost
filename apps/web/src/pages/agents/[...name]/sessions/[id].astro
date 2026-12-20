@@ -247,7 +247,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   </div>
 </ProfileLayout>
 <style>
-  .ss { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+  .ss { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   /* The session's head: back to its sessions, what it was for, then how it stands in one line. */
   .ss-head { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
   .ss-up { margin: 0; font-size: var(--text-sm); }
@@ -276,7 +276,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-inline); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .ss-delete { border: 1px solid var(--border-danger); border-radius: var(--radius-container); padding: var(--space-3) var(--gap-rows); max-inline-size: var(--measure); }
+  .ss-delete { border: 1px solid var(--border-danger); border-radius: var(--radius-container); padding: var(--pad-row); max-inline-size: var(--measure); }
   .ss-delete p { margin: 0 0 var(--space-parts); font-size: var(--text-sm); }
   .ss-delete-row { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
@@ -299,25 +299,25 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-name { color: var(--fg-default); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .tx-name:hover { color: var(--fg-accent); }
   .tx-when { font-size: var(--text-meta); color: var(--fg-subtle); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .tx-head .tx-by { padding-right: 5.5rem; }
+  .tx-head .tx-by { padding-right: 5.5rem; } /* spacing: room for the control set over it */
   .tx-md { grid-column: 2; min-width: 0; }
   .tx-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-talk); line-height: var(--lh-talk); }
-  .tx-from .tx-md { padding: var(--space-3) var(--gap-rows); background: var(--bg-canvas); border: 1px solid var(--border-surface); border-radius: var(--radius-container); box-shadow: var(--shadow-card); }
+  .tx-from .tx-md { padding: var(--pad-row); background: var(--bg-canvas); border: 1px solid var(--border-surface); border-radius: var(--radius-container); box-shadow: var(--shadow-card); }
   .tx-brief-goal { display: grid; gap: var(--space-pair); margin-bottom: var(--space-inline); }
   .tx-brief-label { font-size: var(--text-sm); color: var(--fg-muted); }
   .tx-disc { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); color: var(--fg-muted); background: var(--bg-neutral); flex: none; }
   .tx-disc.tone-done { color: var(--fg-done); background: var(--bg-done-subtle); }
   /* What came of it, and githost's own notices: a line in the gutter. */
   .tx-event { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); column-gap: var(--space-parts); align-items: start; font-size: var(--text-sm); }
-  .tx-event-body { min-width: 0; padding-top: 0.3rem; }
+  .tx-event-body { min-width: 0; padding-top: 0.3rem; } /* spacing: room for the control set over it */
   .tx-event-head { margin: 0; color: var(--fg-muted); overflow-wrap: anywhere; }
   .tx-event-head .tx-when { margin-left: var(--space-inline); }
   .tx-event a { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: underline; text-decoration-color: var(--border-default); }
   .tx-event a:hover { color: var(--fg-accent); text-decoration-color: currentColor; }
   .tx-who { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .tx-said-there { margin: 2px 0 0; color: var(--fg-muted); overflow-wrap: anywhere; }
-  .tx-subjects { margin: var(--space-pair) 0 0; padding-left: 1.1em; color: var(--fg-muted); overflow-wrap: anywhere; }
-  .tx-subjects li + li { margin-top: 2px; }
+  .tx-said-there { margin: var(--space-line) 0 0; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .tx-subjects { margin: var(--space-pair) 0 0; padding-left: 1.1em; color: var(--fg-muted); overflow-wrap: anywhere; } /* spacing: scales with its text */
+  .tx-subjects li + li { margin-top: var(--space-line); }
   .tx-quote { margin: var(--space-pair) 0 var(--space-inline); padding-left: var(--space-parts); border-left: 3px solid var(--border-default); color: var(--fg-default); }
   .tx-quote .tx-md { max-width: 68ch; }
   /* A long message it was given shows its first lines, and the rest on asking; without scripts, all of it. */
@@ -337,8 +337,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-heard > details > summary { --line-top: calc((1.75rem - 1lh) / 2); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   /* The mark in the gutter, then the disclosure's chevron (components.css) beside the first line of words, as on a line of steps. */
   .tx-heard > details > summary > .tx-disc { order: -1; margin-right: var(--space-parts); }
-  .tx-heard > details > summary::before { margin-top: calc((1.75rem - var(--chevron)) / 2); }
-  .tx-heard > details > summary > :is(.tx-heard-words, .tx-when) { padding-top: var(--line-top); }
+  .tx-heard > details > summary::before { margin-top: calc((1.75rem - var(--chevron)) / 2); } /* spacing: computed from what it's drawn beside */
+  .tx-heard > details > summary > :is(.tx-heard-words, .tx-when) { padding-top: var(--line-top); } /* spacing: computed from what it's drawn beside */
   .tx-heard > details > summary > .tx-when { margin-left: var(--space-parts); }
   .tx-heard > details > summary:hover .tx-heard-words { color: var(--fg-default); text-decoration: underline; }
   .tx-heard-words { min-width: 0; overflow-wrap: anywhere; }
@@ -348,11 +348,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-heard-name > span { min-width: 0; overflow: clip; text-overflow: ellipsis; }
   .tx-heard-list { margin-top: var(--gap-rows); padding-left: var(--gap-rows); border-left: 2px solid var(--border-muted); }
   /* What it did between its words: one quiet line, its steps under it when opened. */
-  .tx-steps { padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-sm); color: var(--fg-muted); }
+  .tx-steps { padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-sm); color: var(--fg-muted); } /* spacing: in line with the words after the mark above */
   .tx-steps > details > summary { cursor: pointer; width: fit-content; max-width: 100%; }
   .tx-steps > details > summary:hover .tx-steps-words { color: var(--fg-default); text-decoration: underline; }
-  .tx-step-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0 0 0 var(--space-parts); border-left: 2px solid var(--border-muted); display: flex; flex-direction: column; gap: 2px; }
-  .tx-step summary { cursor: pointer; padding: 2px 0; overflow-wrap: anywhere; }
+  .tx-step-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0 0 0 var(--space-parts); border-left: 2px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-line); }
+  .tx-step summary { cursor: pointer; padding: 2px 0; overflow-wrap: anywhere; } /* spacing: a target or a chip around one line, without a taller line */
   .tx-step-name { font-weight: var(--fw-medium); color: var(--fg-default); }
   .tx-step-what { font-family: var(--font-mono); font-size: var(--text-meta); word-break: break-all; }
   /* Folded, a long command shows its first two lines; opened, all of it. */
@@ -364,12 +364,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-pre { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); max-height: 24rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
   .tx-more { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-thought { margin: 0; white-space: pre-wrap; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .tx-note { padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-sm); color: var(--fg-muted); font-style: italic; }
+  .tx-note { padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-sm); color: var(--fg-muted); font-style: italic; } /* spacing: in line with the words after the mark above */
   .tx-note .tx-when { font-style: normal; }
   .tx-day { display: flex; align-items: center; gap: var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .tx-day::before, .tx-day::after { content: ""; flex: 1; border-top: 1px solid var(--border-muted); }
   .tx-target { border-radius: var(--radius-control); outline: 2px solid var(--border-current); outline-offset: 4px; }
-  .tx-bar { margin: 0; display: flex; align-items: baseline; gap: var(--space-inline); padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-meta); color: var(--fg-muted); }
+  .tx-bar { margin: 0; display: flex; align-items: baseline; gap: var(--space-inline); padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-meta); color: var(--fg-muted); } /* spacing: in line with the words after the mark above */
   .tx-dot { align-self: center; display: inline-flex; color: var(--fg-muted); }
   .tx-dot-success { color: var(--fg-success); }
   .tx-dot-danger { color: var(--fg-danger); }

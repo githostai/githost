@@ -137,14 +137,14 @@ const swatch = line ? "line" : "rect";
   .ic-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); color: var(--fg-default); font-size: var(--text-sm); }
   .ic-legend li { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .ic-key { display: inline-block; background: var(--c); }
-  .ic-key-rect { width: 0.75rem; height: 0.75rem; border-radius: 2px; }
-  .ic-key-line { width: 1rem; height: 2px; border-radius: 1px; }
+  .ic-key-rect { width: 0.75rem; height: 0.75rem; border-radius: 2px; } /* spacing: a drawn mark's corner, smaller than any control's */
+  .ic-key-line { width: 1rem; height: 2px; border-radius: 1px; } /* spacing: a drawn mark's corner, smaller than any control's */
 
   /* Columns and lines: the Y axis, the plot, then the X labels under it. Each X value keeps room for
      its name, so many of them scroll sideways inside the sheet while the Y axis stays in view; the
      room above the plot is the top column's value's. */
   .ic-scroll { overflow-x: auto; }
-  .ic-vframe { min-width: calc(var(--cols) * 4rem + 2.5rem); padding-top: 1.25rem; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--ic-height, 16rem) auto; column-gap: var(--space-inline); }
+  .ic-vframe { min-width: calc(var(--cols) * 4rem + 2.5rem); padding-top: 1.25rem; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--ic-height, 16rem) auto; column-gap: var(--space-inline); } /* spacing: drawn to the chart's or board's own grid */
   .ic-y { position: sticky; left: 0; z-index: 1; min-width: 2rem; background: var(--ic-surface); }
   .ic-ytick { position: absolute; right: 0; transform: translateY(50%); line-height: 1; font-variant-numeric: tabular-nums; }
   .ic-plot { position: relative; border-bottom: 1px solid var(--border-default); }
@@ -154,34 +154,34 @@ const swatch = line ? "line" : "rect";
   .ic-stack { position: relative; width: min(24px, 70%); display: flex; flex-direction: column-reverse; }
   .ic-stack .ic-seg { flex-basis: 0; min-height: 0; background: var(--c); }
   .ic-stack .ic-seg + .ic-seg { border-bottom: 2px solid var(--ic-surface); }
-  .ic-stack .ic-seg:nth-last-child(2) { border-radius: 4px 4px 0 0; }
-  .ic-cap { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 2px; color: var(--fg-default); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .ic-bars { display: flex; align-items: flex-end; gap: 2px; height: 100%; width: 84%; justify-content: center; }
-  .ic-bar { flex: 0 1 24px; min-width: 2px; background: var(--c); border-radius: 4px 4px 0 0; }
+  .ic-stack .ic-seg:nth-last-child(2) { border-radius: 4px 4px 0 0; } /* spacing: a drawn mark's corner, smaller than any control's */
+  .ic-cap { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 2px; color: var(--fg-default); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; } /* spacing: drawn to the chart's or board's own grid */
+  .ic-bars { display: flex; align-items: flex-end; gap: 2px; height: 100%; width: 84%; justify-content: center; } /* spacing: drawn to the chart's or board's own grid */
+  .ic-bar { flex: 0 1 24px; min-width: 2px; background: var(--c); border-radius: 4px 4px 0 0; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ic-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .ic-lines polyline { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-  .ic-dot { position: absolute; left: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--ic-surface); transform: translate(-50%, 50%); }
+  .ic-dot { position: absolute; left: 50%; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--c); box-shadow: 0 0 0 2px var(--ic-surface); transform: translate(-50%, 50%); }
   .ic-line .ic-col::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--border-default); opacity: 0; }
   .ic-line .ic-col:hover::before, .ic-line .ic-col:focus-visible::before { opacity: 1; }
   .ic-x { display: flex; padding-top: var(--space-pair); }
-  .ic-xlabel { flex: 1 1 0; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+  .ic-xlabel { flex: 1 1 0; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; } /* spacing: drawn to the chart's or board's own grid */
 
   /* Bars: a label, then the track; the gridlines and their ticks behind the tracks. */
-  .ic-hframe { --lw: clamp(6rem, 28%, 12rem); position: relative; display: grid; padding-bottom: 1.25rem; }
+  .ic-hframe { --lw: clamp(6rem, 28%, 12rem); position: relative; display: grid; padding-bottom: 1.25rem; } /* spacing: drawn to the chart's or board's own grid */
   .ic-hgrid { position: absolute; top: 0; bottom: 1.25rem; left: var(--lw); right: 2.5rem; }
   .ic-vline { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--ic-grid); }
   .ic-vline:first-child { border-left-color: var(--border-default); }
-  .ic-tick { position: absolute; top: 100%; transform: translateX(-50%); padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .ic-tick { position: absolute; top: 100%; transform: translateX(-50%); padding-top: 2px; font-variant-numeric: tabular-nums; } /* spacing: drawn to the chart's or board's own grid */
   .ic-row { position: relative; display: grid; grid-template-columns: var(--lw) 1fr; align-items: center; min-height: 2rem; outline-offset: -2px; }
   .ic-rlabel { padding-right: var(--space-inline); color: var(--fg-default); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ic-track { position: relative; margin-right: 2.5rem; height: 100%; display: flex; align-items: center; }
+  .ic-track { position: relative; margin-right: 2.5rem; height: 100%; display: flex; align-items: center; } /* spacing: drawn to the chart's or board's own grid */
   .ic-hstack { display: flex; height: min(24px, 70%); }
   .ic-hstack .ic-seg { flex-basis: 0; min-width: 0; background: var(--c); }
   .ic-hstack .ic-seg + .ic-seg { border-left: 2px solid var(--ic-surface); }
-  .ic-hstack .ic-seg:last-child { border-radius: 0 4px 4px 0; }
-  .ic-hbars { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 4px 0; }
-  .ic-hbar { height: 8px; min-width: 2px; background: var(--c); border-radius: 0 4px 4px 0; max-width: 100%; }
-  .ic-end { position: absolute; padding-left: 4px; color: var(--fg-default); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ic-hstack .ic-seg:last-child { border-radius: 0 4px 4px 0; } /* spacing: a drawn mark's corner, smaller than any control's */
+  .ic-hbars { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 4px 0; } /* spacing: drawn to the chart's or board's own grid */
+  .ic-hbar { height: 8px; min-width: 2px; background: var(--c); border-radius: 0 4px 4px 0; max-width: 100%; } /* spacing: a drawn mark's corner, smaller than any control's */
+  .ic-end { position: absolute; padding-left: 4px; color: var(--fg-default); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; } /* spacing: drawn to the chart's or board's own grid */
 
   /* One tooltip per X value: the values lead, the series' names follow, each keyed by a stroke. */
   .ic-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 8rem; max-width: 16rem; padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
@@ -189,10 +189,10 @@ const swatch = line ? "line" : "rect";
   .ic-tip-start .ic-tip { left: 0; }
   .ic-tip-end .ic-tip { right: 0; }
   .ic-tip-row { top: 100%; left: var(--lw); }
-  .ic-col:hover .ic-tip, .ic-col:focus-visible .ic-tip, .ic-row:hover .ic-tip, .ic-row:focus-visible .ic-tip { display: grid; gap: 2px; }
+  .ic-col:hover .ic-tip, .ic-col:focus-visible .ic-tip, .ic-row:hover .ic-tip, .ic-row:focus-visible .ic-tip { display: grid; gap: var(--space-line); }
   .ic-tip-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .ic-tip-line { display: flex; align-items: center; gap: var(--space-inline); white-space: nowrap; }
-  .ic-tip-key { width: 0.75rem; height: 2px; border-radius: 1px; background: var(--c); flex: none; }
+  .ic-tip-key { width: 0.75rem; height: 2px; border-radius: 1px; background: var(--c); flex: none; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ic-col:hover .ic-seg, .ic-col:hover .ic-bar, .ic-row:hover .ic-seg, .ic-row:hover .ic-hbar,
   .ic-col:focus-visible .ic-seg, .ic-col:focus-visible .ic-bar, .ic-row:focus-visible .ic-seg, .ic-row:focus-visible .ic-hbar { filter: brightness(1.08) saturate(1.05); }
   .ic-row:hover, .ic-row:focus-visible { background: var(--bg-hover); }

@@ -71,7 +71,7 @@ const lines = said.slice(0, SHOWN).map((x) => {
   .on-it-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Open, the whole status stands in for its cut line. */
   .on-it-one[open] .on-it-words { display: none; }
-  .on-it-whole { padding: 0 0 var(--space-inline) calc(16px + var(--space-inline)); }
+  .on-it-whole { padding: 0 0 var(--space-inline) calc(16px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
   .on-it-whole :is(.on-it-text, .on-it-page) { margin: 0; font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; text-wrap: pretty; }
   .on-it-whole .on-it-page { margin-top: var(--space-pair); font-size: var(--text-meta); }
 </style>

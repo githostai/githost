@@ -200,12 +200,12 @@ const replyId = `reply-${t.id}`;
   .thread-hunk { overflow-x: auto; border-bottom: 1px solid var(--border-default); }
   .thread-hunk table.code { width: 100%; }
   .thread-comments { list-style: none; margin: 0; padding: 0; }
-  .thread-comment { padding: var(--space-3) var(--gap-rows); font-size: var(--text-body); line-height: var(--lh-body); border-top: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-inline); }
+  .thread-comment { padding: var(--pad-row); font-size: var(--text-body); line-height: var(--lh-body); border-top: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-inline); }
   .thread-comment:first-child { border-top: 0; }
   .tc-more { margin: 0; padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); }
   /* The card already names the first comment's author: its head holds only the ⋯ menu, which sits
      in the comment's corner beside the text rather than on a row of its own. */
-  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 2rem); }
+  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 2rem); } /* spacing: in line with the words after the mark above */
   .tc-head.tc-menu-only { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
   .tc-head.tc-menu-only > .tc-who { display: none; }
   /* Its links are 24px targets (WCAG 2.5.8): a 25px line keeps the name's padded box off the time

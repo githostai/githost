@@ -29,7 +29,7 @@
 .label-sm {
   min-height: 1.125rem;
   line-height: 1rem;
-  padding: 0 0.375rem;
+  padding: 0 0.375rem; /* spacing: a target or a chip around one line, without a taller line */
 }
 .label-accent {
   --c: var(--fg-accent);
@@ -58,7 +58,7 @@
    on it. */
 .state {
   border-radius: var(--radius-full);
-  padding-block: 0.125rem;
+  padding-block: 0.125rem; /* spacing: a target or a chip around one line, without a taller line */
   padding-inline: var(--space-3) /* spacing: a control's own padding */;
   font-size: var(--text-sm);
   font-weight: var(--fw-medium);

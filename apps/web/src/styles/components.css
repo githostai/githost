@@ -14,7 +14,7 @@
   overflow: clip;
 }
 .list > li {
-  padding: var(--space-3) var(--gap-rows);
+  padding: var(--pad-row);
   border-bottom: 1px solid var(--border-muted);
 }
 .list > li:last-child {
@@ -68,7 +68,7 @@ input[type="search"]:not(:hover, :focus)::-webkit-search-cancel-button {
    forced colors the native control comes back and draws its own arrow in system colors. */
 select {
   appearance: none;
-  padding-right: 36px;
+  padding-right: 36px; /* spacing: room for the control set over it */
   background-image:
     linear-gradient(
       45deg,
@@ -307,7 +307,7 @@ dl.facts dd {
 dl.summary {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-parts) var(--space-7);
+  gap: var(--space-parts) var(--space-7); /* spacing: sets a page's parts apart, farther than its sections */
   margin: 0;
 }
 dl.summary > div {
@@ -327,13 +327,14 @@ dl.summary dd {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--gap);
+  gap: 0 var(--gap); /* spacing: the separator's own measure, shared with its dot */
   min-width: 0;
   font-size: var(--text-sm);
 }
 dl.summary dd::before {
   content: "\200b";
   line-height: 1.5rem;
+  /* spacing: the separator's own measure, shared with its dot */
   margin-inline-end: calc(
     -1 * var(--gap)
   ); /* spacing: the strut takes no room */

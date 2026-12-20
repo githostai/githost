@@ -93,7 +93,7 @@ const which = /^[A-Z_][A-Z0-9_]{0,254}$/.exec(Astro.url.searchParams.get("key") 
 <style>
   .key-unused { color: var(--fg-default); font-weight: 600; }
   .key-ask-h { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-  .key-ask-off { margin-inline-start: 0.25em; color: var(--fg-attention); font-weight: 600; white-space: nowrap; }
-  .key-ask-off .octicon { margin-inline-end: 0.25em; vertical-align: -0.125em; }
+  .key-ask-off { margin-inline-start: 0.25em; color: var(--fg-attention); font-weight: 600; white-space: nowrap; } /* spacing: scales with its text */
+  .key-ask-off .octicon { margin-inline-end: 0.25em; vertical-align: -0.125em; } /* spacing: scales with its text */
   .key-row { gap: var(--space-pair); }
 </style>

@@ -69,21 +69,21 @@ for (const c of commits) { const d = dayOf(c); if (days.at(-1)?.day !== d) days.
   ))}
 </section>
 <style>
-  .ct { display: flex; flex-direction: column; gap: var(--space-5); }
+  .ct { display: flex; flex-direction: column; gap: var(--gap-section); }
   .ct-h { display: flex; align-items: baseline; gap: var(--space-inline); margin: 0 0 var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
-  .ct-h > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+  .ct-h > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   .ct-h :global(svg) { color: var(--fg-subtle); }
   .ct-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .ct-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-rows); padding: var(--pad-row); }
   .ct-row + .ct-row { border-top: 1px solid var(--border-muted); }
   .ct-row:hover { background: color-mix(in oklab, var(--bg-subtle) 70%, transparent); }
-  .ct-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .ct-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .ct-subj { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 24px; line-height: 24px; }
   .ct-subj:hover { color: var(--fg-accent); text-decoration: underline; }
   /* On a phone the subject wraps to two lines rather than losing its end, and the id sits top right. */
   @media (max-width: 33.99rem) {
     .ct-row { align-items: flex-start; gap: var(--space-parts); }
-    .ct-subj { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.4; min-height: 0; padding-block: 2px; overflow-wrap: anywhere; }
+    .ct-subj { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.4; min-height: 0; padding-block: 2px; overflow-wrap: anywhere; } /* spacing: a target or a chip around one line, without a taller line */
   }
   .ct-side { display: flex; align-items: baseline; gap: var(--space-inline); flex: none; }
   .ct-landed { font-size: var(--text-xs); color: var(--fg-muted); white-space: nowrap; }
@@ -91,7 +91,7 @@ for (const c of commits) { const d = dayOf(c); if (days.at(-1)?.day !== d) days.
   @media (max-width: 33.99rem) { .ct-sha { display: none; } }
   .ct-side > :global(.check-mark) { align-self: center; } /* a box among words: centered on them */
   /* The id is a tool, not a headline: quiet mono, ink on hover. */
-  .ct-side :global(a.oid) { color: var(--fg-muted); text-decoration: none; font-size: var(--text-meta); padding: 2px var(--space-inline); border-radius: var(--radius-control); }
+  .ct-side :global(a.oid) { color: var(--fg-muted); text-decoration: none; font-size: var(--text-meta); padding: 2px var(--space-inline); border-radius: var(--radius-control); } /* spacing: a target or a chip around one line, without a taller line */
   .ct-side :global(a.oid:hover) { color: var(--fg-default); background: var(--bg-hover); }
   .check-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; background: none; border: 0; }
   .check-mark.label-success { color: var(--fg-success); }

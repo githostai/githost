@@ -116,7 +116,7 @@ const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).tri
   .profile-names {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
     min-width: 0;
   }
   .profile-names p {
@@ -157,10 +157,10 @@ const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).tri
     min-width: 0;
   }
   /* One column, as a page read top to bottom: narrow enough that a status reads as prose. */
-  .profile-solo { max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+  .profile-solo { max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   .profile-solo > :global(.profile-tabs) { margin-bottom: calc(var(--space-pair) * -1); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) */
   .profile-main > :global(.profile-tabs) { /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) */
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--gap-rows);
   }
   @media (max-width: 47.99rem) {
     .profile {

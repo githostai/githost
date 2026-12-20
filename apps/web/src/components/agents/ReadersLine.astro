@@ -18,7 +18,7 @@ const { short, above, writerAgent = false } = Astro.props;
 <span class="readers"><Icon name="lock" /><span>{readersParts({ short, above, writerAgent }).map((p) => (p.name ? <span class="readers-name">{p.text}</span> : p.text))}</span></span>
 <style>
   .readers { display: flex; gap: var(--space-inline); align-items: flex-start; }
-  .readers > :global(.octicon) { flex: none; margin-top: 2px; }
+  .readers > :global(.octicon) { flex: none; margin-top: 2px; } /* spacing: sets it on the line beside it by eye */
   .readers > span { min-width: 0; }
   .readers-name { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 </style>

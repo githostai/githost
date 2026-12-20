@@ -64,7 +64,7 @@ import LineCounts from "../LineCounts.astro";
 <style>
   .pull-list { list-style: none; margin: 0; padding: 0; }
   .pull-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-parts); }
-  .pull-mark { display: inline-flex; padding-top: 3px; color: var(--fg-muted); }
+  .pull-mark { display: inline-flex; padding-top: 3px; color: var(--fg-muted); } /* spacing: sets it on the line beside it by eye */
   .pull-mark.is-merged { color: var(--fg-done); }
   .pull-mark.is-wrong { color: var(--fg-danger); }
   .pull-mark.is-open { color: var(--fg-open); }

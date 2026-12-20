@@ -7,7 +7,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-pair) var(--space-inline);
-  padding: var(--space-3) var(--gap-rows);
+  padding: var(--pad-row);
   border: 1px solid color-mix(in oklab, var(--c) 45%, transparent);
   border-radius: var(--radius-container);
   background: var(--bgc);

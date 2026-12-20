@@ -161,10 +161,10 @@ const viewer = Astro.locals.me?.name ?? "";
   .reach-row { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: var(--space-pair); font-size: var(--text-sm); }
   .reach-state { margin: 0; display: flex; gap: var(--space-inline); align-items: baseline; }
   /* The mark at the name, on the first line, however the sentence wraps (20px mark, 20px line). */
-  .reach-state > .mark { flex: none; align-self: flex-start; margin-block-start: calc((1lh - 20px) / 2); }
+  .reach-state > .mark { flex: none; align-self: flex-start; margin-block-start: calc((1lh - 20px) / 2); } /* spacing: centers on its line, whatever the type's size */
   .reach-who { font-weight: var(--fw-semibold); color: var(--fg-default); }
   .reach-told .reach-state > span { color: var(--fg-muted); }
   .reach-ref { color: var(--fg-muted); }
   .reach-go { white-space: nowrap; }
-  .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-inline)); }
+  .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
 </style>

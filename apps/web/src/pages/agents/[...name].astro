@@ -983,7 +983,7 @@ const haltRunner = live === undefined ? null : (() => {
   /* A dollar amount: the $ sits inside the field's left edge, so the number typed reads as money. */
   .fund-field { position: relative; display: inline-block; max-width: 10rem; }
   .fund-cur { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--fg-muted); pointer-events: none; }
-  .fund-amount { width: 100%; padding-left: calc(var(--space-parts) + 1ch); }
+  .fund-amount { width: 100%; padding-left: calc(var(--space-parts) + 1ch); } /* spacing: in line with the words after the mark above */
   .out-ink { color: var(--fg-attention); }
   .ledger-sec { margin-top: var(--gap-section); }
   .ledger-sub { margin: var(--gap-rows) 0 var(--space-inline); font-size: var(--text-md); }
@@ -1022,7 +1022,7 @@ const haltRunner = live === undefined ? null : (() => {
   .work-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--space-parts); align-items: baseline; font-size: var(--text-sm); }
   .work-kind { color: var(--fg-muted); }
   .work-kind.is-done { color: var(--fg-done); }
-  .work-what { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
+  .work-what { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--space-line); }
   .work-whole summary { cursor: pointer; list-style: none; }
   .work-whole summary::-webkit-details-marker { display: none; }
   .work-show { color: var(--fg-accent); font-size: var(--text-meta); white-space: nowrap; }

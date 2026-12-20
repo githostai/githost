@@ -193,7 +193,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
   .wf-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A workflow's name and its file (mono, smaller) on one baseline, the line centered in the row by
      padding: centered boxes of two fonts met only by chance, 0.67px apart in Safari. */
-  .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); }
+  .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); } /* spacing: centers on its line, whatever the type's size */
   /* The notice's own amber, over the list's muted icons (shell.css .nav-list a .octicon). */
   .wf-idle { align-self: center; display: inline-flex; }
   .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */

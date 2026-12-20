@@ -164,7 +164,7 @@ const enabled = types.filter((t) => t.isEnabled).length;
   .it-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-parts); }
   .it-edit { border-top: 1px solid var(--border-muted); }
   .it-confirm { padding: 0 var(--pad-inline) var(--gap-rows); }
-  .it-dot { inline-size: 0.75rem; block-size: 0.75rem; border-radius: 50%; border: 1px solid var(--border-default); background: transparent; flex: none; }
+  .it-dot { inline-size: 0.75rem; block-size: 0.75rem; border-radius: var(--radius-full); border: 1px solid var(--border-default); background: transparent; flex: none; }
   .it-dot[data-color="gray"] { background: var(--fg-muted); }
   .it-dot[data-color="blue"] { background: var(--fg-accent); }
   .it-dot[data-color="green"] { background: var(--fg-success); }

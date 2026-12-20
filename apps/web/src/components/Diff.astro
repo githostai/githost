@@ -123,7 +123,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
   </div>
 </div>
 <style>
-  .diff-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .diff-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
   @media (min-width: 64rem) { .diff-tree { grid-template-columns: 17rem minmax(0, 1fr); } }
   .diff-files { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   .filelist { list-style: none; margin: 0; padding: 0; }

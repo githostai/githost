@@ -434,7 +434,7 @@ const self = here();
   .nt-nav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--gap-rows);
     position: sticky;
     top: var(--space-4);
   }
@@ -444,7 +444,7 @@ const self = here();
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 2px; /* spacing: parts of one drawn control */
   }
   .nt-nav a {
     display: flex;
@@ -457,7 +457,7 @@ const self = here();
     text-decoration: none;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
        No wrapping: a phone keeps the icon, words and count on one line. */
-    padding-block: max(0px, calc((2rem - 1lh) / 2));
+    padding-block: max(0px, calc((2rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   }
   .nt-nav a > span:first-of-type {
     flex: 1;
@@ -492,7 +492,7 @@ const self = here();
   .nt-main,
   .groups {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--gap-section);
   }
   /* A group never grows past its column for a line of words that doesn't wrap (a quote, a
      sender's newest message): those cut with an ellipsis instead. */
@@ -531,13 +531,13 @@ const self = here();
   }
   .nt-waiting .n-kind {
     color: var(--fg-accent);
-    padding-top: 3px;
+    padding-top: 3px; /* spacing: sets it on the line beside it by eye */
   }
   .nt-waiting .n-body {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .nt-waiting .n-said-by {
     margin: 0;
@@ -552,8 +552,8 @@ const self = here();
   }
   .nt-waiting .n-title,
   .nt-waiting .n-said-by :global(.who a) { /* global: this sentence's own line height sets the links' 24px targets: not a look Who has */
-    padding-block: 3px;
-    margin-block: -3px;
+    padding-block: 3px; /* spacing: a target or a chip around one line, without a taller line */
+    margin-block: -3px; /* spacing: gives back the room its target's padding takes */
   }
   .nt-waiting .n-title {
     color: var(--fg-default);
@@ -584,7 +584,7 @@ const self = here();
   }
   @media (max-width: 599.98px) {
     .nt-waiting {
-      padding: var(--space-3) var(--gap-rows);
+      padding: var(--pad-row);
     }
     .nt-waiting > :is(.n-body, .n-actions) {
       grid-column: 2 / -1;
@@ -638,7 +638,7 @@ const self = here();
   .nt-sender-last {
     flex-basis: 100%;
     min-width: 0;
-    padding-inline-start: 1.35em;
+    padding-inline-start: 1.35em; /* spacing: scales with its text */
     font-size: var(--text-sm);
     color: var(--fg-muted);
     overflow: hidden;

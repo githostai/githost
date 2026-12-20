@@ -218,7 +218,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 2px; /* spacing: parts of one drawn control */
   min-width: var(--control-md);
   height: var(--control-md);
   padding: 0 var(--space-inline);
@@ -276,7 +276,7 @@ summary.avatar-btn {
 .app-header .search input {
   width: 100%;
   height: var(--control-md);
-  padding: 0 var(--space-7) 0 var(--gap-section);
+  padding: 0 var(--space-7) 0 var(--gap-section); /* spacing: sets a page's parts apart, farther than its sections */
   font: inherit;
   color: var(--fg-default);
   background: var(--bg-canvas);
@@ -310,10 +310,10 @@ summary.avatar-btn {
   left: calc(var(--space-2) + 20px);
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 2px; /* spacing: parts of one drawn control */
   max-width: 9rem;
   height: 20px;
-  padding: 0 3px 0 6px;
+  padding: 0 3px 0 6px; /* spacing: a target or a chip around one line, without a taller line */
   border: 1px solid var(--border-default);
   background: var(--bg-subtle);
   color: var(--fg-default);
@@ -347,7 +347,7 @@ summary.avatar-btn {
   display: none;
 }
 .app-header .search.scoped input[type="search"] {
-  padding-left: calc(var(--gap-section) + 30px + var(--scope-ch, 6) * 0.62em);
+  padding-left: calc(var(--gap-section) + 30px + var(--scope-ch, 6) * 0.62em); /* spacing: computed from what it's drawn beside */
 }
 
 /* The unread dot: inside the button, 8px, 5px in from its top and right edges (4px from the padding
@@ -513,14 +513,14 @@ summary.avatar-btn {
   cursor: pointer;
   /* A tall target with its words on one baseline: the padding puts their line in its middle.
      No wrapping: a phone keeps the icon, words and count on one line. */
-  padding-block: max(0px, calc((var(--control-md) - 1lh) / 2));
+  padding-block: max(0px, calc((var(--control-md) - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
 }
 .menu-list a > :where(svg),
 .menu-item > :where(svg) {
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px);
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .menu-list a .octicon,
@@ -844,7 +844,7 @@ html:has(.drawer[open]) {
   border-top: 1px solid var(--border-muted);
 }
 .repo-tabs {
-  margin-bottom: -1px;
+  margin-bottom: -1px; /* spacing: overlaps the border beside it */
 }
 
 /* ---- Page frame */
@@ -855,7 +855,7 @@ main {
   width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: var(--space-5) var(--page-pad) var(--space-8);
+  padding: var(--space-5) var(--page-pad) var(--space-8); /* spacing: sets a page's parts apart, farther than its sections */
 }
 .page.narrow {
   max-width: 34rem;
@@ -891,7 +891,7 @@ main:focus {
    the current one in ink with the underline. Components own no outer margin; the layout puts the
    Code tabs in .page (not a stack), so it gives the space below them. */
 .page > .code-nav {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--gap-rows);
   border-bottom: 1px solid var(--border-muted);
 }
 .code-nav .underline-nav ul {
@@ -899,7 +899,7 @@ main:focus {
 }
 .code-nav .underline-nav a {
   min-height: 2.5rem;
-  padding-block: max(0px, calc((2.5rem - 1lh) / 2));
+  padding-block: max(0px, calc((2.5rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -998,11 +998,12 @@ main:focus {
 .app-footer-inner {
   max-width: var(--page-max);
   margin: 0 auto;
+  /* spacing: the page's foot, the same from its rule as the page's top is from the header */
   padding: var(--space-5) var(--page-pad);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-inline) var(--space-5);
+  gap: var(--space-inline) var(--gap-columns);
 }
 .app-footer-links {
   display: flex;

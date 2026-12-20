@@ -112,7 +112,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     margin-bottom: var(--space-inline);
   }
   .act-sub {
-    margin: 2px 0 var(--space-parts);
+    margin: 2px 0 var(--space-parts); /* spacing: gives back the room its target's padding takes */
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }

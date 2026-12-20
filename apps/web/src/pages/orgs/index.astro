@@ -66,7 +66,7 @@ const creates = Astro.locals.me?.kind === "user";
   .oi-invited { display: flex; flex-direction: column; gap: var(--space-parts); margin-bottom: var(--gap-section); }
   .oi-invited h2 { margin: 0; font-size: var(--text-body); }
   .oi-row + .oi-row { border-top: 1px solid var(--border-muted); }
-  .oi-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .oi-body { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .oi-name { font-size: var(--text-body); font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; }
   .oi-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .oi-meta { font-size: var(--text-meta); color: var(--fg-muted); line-height: 24px; }

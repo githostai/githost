@@ -160,7 +160,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   .write-tabs { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); border-bottom: 1px solid var(--border-muted); }
   .write-tab {
     padding: var(--space-inline) 0;
-    margin-bottom: -1px;
+    margin-bottom: -1px; /* spacing: overlaps the border beside it */
     border-bottom: 2px solid transparent;
     font-size: var(--text-sm);
     color: var(--fg-muted);
@@ -191,9 +191,9 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   .write-cancel:hover { color: var(--fg-default); text-decoration: underline; }
   .write-tab small { font-size: inherit; font-weight: var(--fw-normal, 400); color: var(--fg-muted); }
   .write-failed { margin: 0; padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-control); background: var(--bg-attention-subtle); font-size: var(--text-sm); }
-  .write-box.is-in-row { padding: var(--space-inline) 0.875rem 0.875rem; border-color: var(--border-control); box-shadow: none; }
+  .write-box.is-in-row { padding: var(--space-inline) 0.875rem 0.875rem; border-color: var(--border-control); box-shadow: none; } /* spacing: a control's own anatomy */
   @container status (max-width: 42rem) {
-    .is-in-row .write-tab { min-height: 44px; display: inline-flex; align-items: center; gap: 0.35em; }
+    .is-in-row .write-tab { min-height: 44px; display: inline-flex; align-items: center; gap: 0.35em; } /* spacing: scales with its text */
     .is-in-row .write-cancel { min-height: 44px; }
   }
 </style>

@@ -74,8 +74,8 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
   .sp-card .sp-high { color: var(--fg-attention); font-weight: var(--fw-medium); }
   .sp-card .sp-note { font-size: var(--text-meta); color: var(--fg-subtle); }
   .sp-bars { flex: none; display: flex; gap: var(--space-pair); height: 4rem; }
-  .sp-bars span { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; width: 0.9rem; height: 100%; text-align: center; }
-  .sp-bars i { display: block; flex: none; background: var(--border-default); border-radius: 3px 3px 0 0; }
+  .sp-bars span { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; width: 0.9rem; height: 100%; text-align: center; } /* spacing: parts of one drawn control */
+  .sp-bars i { display: block; flex: none; background: var(--border-default); border-radius: 3px 3px 0 0; } /* spacing: a drawn mark's corner, smaller than any control's */
   .sp-bars .today i { background: var(--fg-accent); }
   .sp-bars.high .today i { background: var(--fg-attention); }
   .sp-bars b { font: 400 0.6875rem/1 var(--font-sans); color: var(--fg-subtle); }

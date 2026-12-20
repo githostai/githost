@@ -69,7 +69,7 @@ const { id, name, required = false, drag } = Astro.props;
   .up-list li[data-over] { background: var(--bg-danger-subtle); }
   .up-progress { display: inline-flex; align-items: center; gap: var(--space-inline); white-space: nowrap; }
   /* Drawn here, not left to the browser: its own bar is a grey line in dark. */
-  .up-progress progress { appearance: none; width: 6rem; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--bg-neutral); }
+  .up-progress progress { appearance: none; width: 6rem; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--bg-neutral); } /* spacing: a drawn mark's corner, smaller than any control's */
   .up-progress progress::-webkit-progress-bar { background: var(--bg-neutral); }
   .up-progress progress::-webkit-progress-value { background: var(--bg-accent-emphasis); }
   .up-progress progress::-moz-progress-bar { background: var(--bg-accent-emphasis); }
@@ -78,7 +78,7 @@ const { id, name, required = false, drag } = Astro.props;
   /* On a phone the progress, and what a row says of its file, take their own line under the name. */
   .up-list li { flex-wrap: wrap; }
   @media (max-width: 47.99rem) {
-    .up-progress, .up-replaces, .up-over { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-inline)); }
+    .up-progress, .up-replaces, .up-over { order: 1; flex-basis: 100%; padding-left: calc(16px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
     .up-progress progress { flex: 1 1 auto; max-width: 12rem; }
   }
   .up-sending { margin: 0; padding: 0 var(--space-parts) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }

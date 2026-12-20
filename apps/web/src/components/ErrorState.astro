@@ -21,9 +21,9 @@ const { status, title, icon } = Astro.props;
 </section>
 <style>
   .err {
-    margin: var(--space-7) auto 0;
+    margin: var(--space-7) auto 0; /* spacing: sets a page's parts apart, farther than its sections */
     max-width: 32rem;
-    padding: var(--space-7) var(--gap-section) var(--gap-section);
+    padding: var(--space-7) var(--gap-section) var(--gap-section); /* spacing: sets a page's parts apart, farther than its sections */
     border: 1px solid var(--border-surface); border-radius: var(--radius-container);
     background: var(--bg-canvas);
     box-shadow: var(--shadow-card);
@@ -75,7 +75,7 @@ const { status, title, icon } = Astro.props;
   @media (max-width: 33.99rem) {
     .err {
       margin-top: var(--gap-rows);
-      padding: var(--space-5) var(--gap-rows);
+      padding: var(--pad-sheet);
     }
   }
 </style>

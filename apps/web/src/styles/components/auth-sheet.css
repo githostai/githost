@@ -2,11 +2,11 @@
    line, one sheet, a quiet foot. Providers are full-width buttons with their mark in ink; an "or"
    rule separates them from the name-and-token form. */
 .auth {
-  margin: var(--space-7) auto 0;
+  margin: var(--space-7) auto 0; /* spacing: sets a page's parts apart, farther than its sections */
   max-width: 25rem;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--gap-rows);
 }
 .auth-head {
   display: flex;
@@ -29,7 +29,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--gap-rows);
-  padding: var(--gap-section) var(--space-5);
+  padding: var(--gap-section) var(--pad-inline);
   border: 1px solid var(--border-surface);
   border-radius: var(--radius-container);
   background: var(--bg-canvas);
@@ -109,7 +109,7 @@
     margin-top: var(--gap-rows);
   }
   .auth-sheet {
-    padding: var(--space-5) var(--gap-rows);
+    padding: var(--pad-sheet);
   }
 }
 .auth-as {

@@ -9,7 +9,7 @@
 }
 .docs-side { display: none; }
 @media (min-width: 64rem) {
-  .docs { grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-7); }
+  .docs { grid-template-columns: 15rem minmax(0, 1fr); gap: var(--space-7); } /* spacing: sets a page's parts apart, farther than its sections */
   .docs-side {
     display: block;
     position: sticky;
@@ -25,7 +25,7 @@
 /* ---- Nav */
 .docs-nav { font-size: var(--text-sm); }
 .docs-nav h2 {
-  margin: var(--space-5) 0 var(--space-pair);
+  margin: var(--gap-rows) 0 var(--space-pair);
   padding-left: var(--space-3) /* spacing: in line with the words of the links under it, which are controls */;
   font-size: var(--text-xs);
   font-weight: var(--fw-semibold);
@@ -102,7 +102,7 @@
 .docs-search-results { list-style: none; margin: 0; padding: 0; }
 .docs-search-results a {
   display: grid;
-  gap: 2px;
+  gap: var(--space-line);
   padding: var(--space-inline);
   border-radius: var(--radius-control);
   color: var(--fg-default);
@@ -120,14 +120,14 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2px; padding: 0 1px; }
+mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2px; padding: 0 1px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
 
 /* ---- The page */
 .docs-main {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  column-gap: var(--space-7);
+  column-gap: var(--space-7); /* spacing: sets a page's parts apart, farther than its sections */
   align-content: start;
 }
 .docs-main > * { grid-column: 1; }
@@ -135,7 +135,7 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
 .docs-head .page-header-desc { font-size: var(--text-md); }
 /* Reading: the prose at a comfortable measure and size. */
 .docs-prose :is(h2, h3, h4) { scroll-margin-top: var(--space-5); }
-.docs-prose h2 { margin-top: var(--space-7); }
+.docs-prose h2 { margin-top: var(--space-7); } /* spacing: sets a page's parts apart, farther than its sections */
 .docs-prose h3 { margin-top: var(--gap-section); }
 .docs-prose a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 0.18em; }
 .docs-prose a:hover { text-decoration-color: currentColor; }
@@ -145,7 +145,7 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
 .docs-code pre { margin: 0; }
 /* The language and the Copy button share a band above the first line, so Copy never covers code,
    with or without a language. */
-.docs-code pre { padding-top: 2.5rem; }
+.docs-code pre { padding-top: 2.5rem; } /* spacing: room for the control set over it */
 .docs-code-lang {
   position: absolute;
   z-index: 1; /* above the pre, which is a positioned surface of its own */
@@ -178,7 +178,7 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
    below. The frame is a card, so a picture of a page doesn't read as part of the page around it.
    A shot is the page's first screen, so the page shown runs on past its foot: its last rows fade
    into the page color the shot shows, and the frame's own edge closes it. */
-.docs-shot { margin: var(--space-5) 0; }
+.docs-shot { margin: var(--gap-rows) 0; }
 .docs-shot picture {
   display: block;
   overflow: hidden;
@@ -196,12 +196,12 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
 .docs-shot figcaption { margin-top: var(--space-inline); color: var(--fg-muted); font-size: var(--text-sm); }
 
 /* ---- Foot: previous and next, the source. */
-.docs-foot { max-width: 46rem; margin-top: var(--space-8); }
+.docs-foot { max-width: 46rem; margin-top: var(--space-8); } /* spacing: sets a page's parts apart, farther than its sections */
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-parts); }
 .docs-pager a {
   display: grid;
-  gap: 2px;
-  padding: var(--space-3) var(--gap-rows);
+  gap: var(--space-line);
+  padding: var(--pad-row);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
   color: var(--fg-accent);
@@ -217,22 +217,22 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-inline);
-  margin: var(--space-5) 0 0;
+  margin: var(--gap-rows) 0 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
-.docs-source > :where(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's */
+.docs-source > :where(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's */ /* spacing: centers on its line, whatever the type's size */
 .docs-source a { color: var(--fg-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
 .docs-source a + span + a { font-family: inherit; font-size: inherit; }
 
 /* ---- The search page */
 .docs-searchpage { max-width: 46rem; }
-.docs-searchpage .docs-search { margin-bottom: var(--space-5); }
+.docs-searchpage .docs-search { margin-bottom: var(--gap-rows); }
 /* One column that never outgrows the page: a hit titled with a long API path (no spaces) breaks
    inside it rather than widening the page on a phone. */
 .docs-hits { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); }
-.docs-hits a { display: inline-grid; gap: 2px; max-width: 100%; }
+.docs-hits a { display: inline-grid; gap: var(--space-line); max-width: 100%; }
 .docs-hits :is(.docs-hit-title, .docs-hit-snippet) { overflow-wrap: anywhere; }
 .docs-hits .docs-hit-title { font-size: var(--text-md); }
 .docs-hits .docs-hit-snippet { margin: var(--space-pair) 0 0; font-size: var(--text-sm); }
-.docs-hits-more, .docs-hits-start { color: var(--fg-muted); margin-top: var(--space-5); }
+.docs-hits-more, .docs-hits-start { color: var(--fg-muted); margin-top: var(--gap-rows); }

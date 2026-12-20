@@ -162,7 +162,7 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
   .ending-row:hover:not(:has(input:disabled)) { background: var(--bg-hover); }
   .ending-pick { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .ending-pick input { flex: none; }
-  .ending-facts { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .ending-facts { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .ending-warn { font-size: var(--text-sm); color: var(--fg-default); }
   /* When it was made and last used: facts about this agent, named in words and in ink (a dl can't sit
      in the label that ticks it). */
@@ -177,6 +177,6 @@ const tokensFor = (login: string) => `${settingsPath("tokens")}?${new URLSearchP
   }
   @media (width < 34rem) {
     .ending-more > summary { padding-inline: var(--gap-rows); }
-    .ending-facts { padding-left: calc(1rem + var(--space-inline)); }
+    .ending-facts { padding-left: calc(1rem + var(--space-inline)); } /* spacing: in line with the words after the mark above */
   }
 </style>

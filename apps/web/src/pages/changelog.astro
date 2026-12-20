@@ -75,11 +75,11 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     --column: 47.5rem;
     max-width: calc(var(--rail) + var(--gap) + var(--column));
     margin-inline: auto;
-    padding-block: var(--space-7) var(--space-8);
+    padding-block: var(--space-7) var(--space-8); /* spacing: a public page's own composition, scaled to the window */
   }
   .cl-head {
-    margin-left: calc(var(--rail) + var(--gap));
-    margin-bottom: var(--space-8);
+    margin-left: calc(var(--rail) + var(--gap)); /* spacing: a public page's own composition, scaled to the window */
+    margin-bottom: var(--space-8); /* spacing: a public page's own composition, scaled to the window */
   }
   .cl-head h1 {
     font-family: var(--font-display);
@@ -107,8 +107,8 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
   .cl-day {
     display: grid;
     grid-template-columns: var(--rail) minmax(0, 1fr);
-    column-gap: var(--gap);
-    padding-bottom: 7rem;
+    column-gap: var(--gap); /* spacing: a public page's own composition, scaled to the window */
+    padding-bottom: 7rem; /* spacing: a public page's own composition, scaled to the window */
   }
   .cl-day-head {
     position: sticky;
@@ -143,14 +143,14 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     left: calc(var(--rail) + var(--gap) / 2 - 4px);
     width: 9px;
     height: 9px;
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: var(--fg-subtle);
     box-shadow: 0 0 0 4px var(--bg-page);
   }
   .cl-entries {
     display: flex;
     flex-direction: column;
-    gap: 4.5rem;
+    gap: 4.5rem; /* spacing: a public page's own composition, scaled to the window */
   }
   .cl-entry {
     scroll-margin-top: var(--space-5);
@@ -179,7 +179,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     font-size: var(--text-sm);
   }
   .cl-shot {
-    margin-top: var(--space-5);
+    margin-top: var(--space-5); /* spacing: a public page's own composition, scaled to the window */
   }
   .cl-shot a {
     display: block;
@@ -243,7 +243,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     }
     .cl-day {
       display: block;
-      padding-bottom: var(--space-8);
+      padding-bottom: var(--space-8); /* spacing: a public page's own composition, scaled to the window */
     }
     .cl-day-head {
       top: 0;
@@ -253,7 +253,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
       gap: var(--space-pair);
       margin-inline: calc(-1 * var(--page-pad));
       padding: var(--space-parts) var(--page-pad);
-      margin-bottom: var(--space-5);
+      margin-bottom: var(--space-5); /* spacing: a public page's own composition, scaled to the window */
       background: var(--bg-page);
       border-bottom: 1px solid var(--border-default);
     }
@@ -268,7 +268,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
       display: inline;
     }
     .cl-entries {
-      gap: 3.5rem;
+      gap: 3.5rem; /* spacing: a public page's own composition, scaled to the window */
     }
     .cl-title {
       font-size: 1.3125rem;

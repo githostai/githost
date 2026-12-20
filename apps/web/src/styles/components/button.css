@@ -50,7 +50,7 @@
 }
 .btn-xl {
   min-height: 2.75rem;
-  padding: 0 1.375rem;
+  padding: 0 1.375rem; /* spacing: a control's own anatomy */
   font-size: var(--text-md);
 }
 .btn.btn-block,

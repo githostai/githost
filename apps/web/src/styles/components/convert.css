@@ -7,7 +7,7 @@ form.convert .convert-b { font-size: var(--text-sm); color: var(--fg-muted); pad
      hangs from it over padding the line keeps for it. In a narrower window that room would cost the
      text too much, so it's a row of its own there, always shown, as on touch. */
   @media (hover: hover) and (pointer: fine) and (width >= 40rem) {
-    li:has(> form.convert) { padding-inline-end: 11rem; }
+    li:has(> form.convert) { padding-inline-end: 11rem; } /* spacing: room for the control set over it */
     li > form.convert { display: inline-block; position: relative; inline-size: 0; block-size: 1lh; vertical-align: top; }
     /* The gap is margin, not padding, so the focus ring keeps clear of the last word; the button is
        one line tall with its ring inside it, so the ring keeps clear of the line above too. */

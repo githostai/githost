@@ -26,7 +26,7 @@ const { repo: name, pulls } = Astro.props;
 </section>
 <style>
   .dev { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-inline); align-items: start; }
-  .dev > :global(svg) { margin-top: 3px; color: var(--fg-success); }
+  .dev > :global(svg) { margin-top: 3px; color: var(--fg-success); } /* spacing: sets it on the line beside it by eye */
   .dev-merged > :global(svg) { color: var(--fg-done); }
   .dev-closed > :global(svg) { color: var(--fg-danger); }
   .dev-main { display: flex; flex-direction: column; min-width: 0; }

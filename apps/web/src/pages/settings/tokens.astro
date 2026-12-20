@@ -457,7 +457,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
   .token-check {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--space-3) var(--gap-rows);
+    gap: var(--space-parts) var(--gap-rows);
     margin: 0;
     font-size: var(--text-sm);
   }
@@ -488,7 +488,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
     font-size: var(--text-sm);
   }
   .token-kind { align-items: flex-start; }
-  .token-repos { padding-left: calc(var(--space-inline) + 16px); }
+  .token-repos { padding-left: calc(var(--space-inline) + 16px); } /* spacing: in line with the words after the mark above */
   /* The rule above Permissions is the legend's own: a fieldset's border runs behind its legend in
      Safari even when the legend floats, so a border on the fieldset vanished there. */
   .token-perms-set > legend.token-perms-h {
@@ -516,7 +516,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
   .dead .set-facts dd, .dead .token-can { color: var(--fg-muted); }
   .token-can { font-size: var(--text-sm); }
   /* 44px to touch, with the words in the middle and no gap around them: the margins take the padding back. */
-  @media (pointer: coarse) { .token-can > summary { padding-block: 0.75rem; margin-block: -0.625rem; } }
+  @media (pointer: coarse) { .token-can > summary { padding-block: 0.75rem; margin-block: -0.625rem; } } /* spacing: a control's own anatomy */
   .dead .token-name { color: var(--fg-muted); }
   @media (max-width: 33.99rem) {
     .token-two { grid-template-columns: minmax(0, 1fr); }

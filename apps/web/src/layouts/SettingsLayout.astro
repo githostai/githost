@@ -101,7 +101,7 @@ const here = links.find((l) => l.key === current);
 <style>
   /* An org's settings: whose they are, then the org's tabs, as on its other pages. */
   .settings-org {
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--gap-rows);
   }
   .settings-org-id {
     display: inline-flex;
@@ -120,7 +120,7 @@ const here = links.find((l) => l.key === current);
     display: grid;
     /* The sheets take the rest of the column (ui.md, "Widths"); a field keeps a reading width. */
     grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-    gap: var(--space-7);
+    gap: var(--space-7); /* spacing: sets a page's parts apart, farther than its sections */
     align-items: start;
   }
   .settings-nav {
@@ -137,7 +137,7 @@ const here = links.find((l) => l.key === current);
     padding: 0 var(--space-inline) var(--space-inline);
   }
   .settings-nav-group {
-    margin-top: var(--space-5);
+    margin-top: var(--gap-rows);
     padding-top: var(--gap-rows);
     border-top: 1px solid var(--border-muted);
   }
@@ -147,7 +147,7 @@ const here = links.find((l) => l.key === current);
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 2px; /* spacing: parts of one drawn control */
   }
   .settings-nav a {
     position: relative;
@@ -244,7 +244,7 @@ const here = links.find((l) => l.key === current);
       padding: 0;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 2px; /* spacing: parts of one drawn control */
     }
     .settings-pick a {
       display: flex;

@@ -222,7 +222,7 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
   .pj-add-f { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-inline); margin: 0; min-width: 0; }
   /* The choices below the field, in the column's own flow, so a column's scrolling never clips them. */
   .pj-pick { flex: 1 1 100%; max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-pair); list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay, var(--bg-canvas)); box-shadow: var(--shadow-card); }
-  .pj-pick :global(li) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); overflow-wrap: anywhere; cursor: pointer; }
+  .pj-pick :global(li) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); overflow-wrap: anywhere; cursor: pointer; } /* spacing: a target or a chip around one line, without a taller line */
   .pj-pick :global(li[aria-selected="true"]), .pj-pick :global(li:hover) { background: var(--bg-selected); }
   .pj-pick :global(.pj-pick-n) { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   .pj-pick :global(.pj-pick-t) { flex: 1; min-width: 0; }

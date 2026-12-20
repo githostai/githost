@@ -29,10 +29,10 @@
 .wk-fold > summary { position: relative; display: block; cursor: pointer; }
 /* githost's own disclosure chevron (base.css), moved to the row's end so names stay on one edge. */
 .wk-fold > summary::before { position: absolute; right: var(--space-2); top: 50%; translate: 0 -50%; margin: 0; z-index: 1; pointer-events: none; }
-.wk-fold > summary > a { padding-right: var(--space-7); }
+.wk-fold > summary > a { padding-right: var(--space-7); } /* spacing: sets a page's parts apart, farther than its sections */
 .wk-fold > ul { margin: 0 0 var(--space-inline) var(--space-parts) !important; border-left: 1px solid var(--border-muted); }
 .wk-fold > ul a { padding-left: var(--space-3) /* spacing: a control's own padding */; }
-.wk-sidefoot { list-style: none; margin: var(--space-5) 0 0; padding: var(--space-parts) 0 0; border-top: 1px solid var(--border-muted); font-size: var(--text-sm); }
+.wk-sidefoot { list-style: none; margin: var(--gap-rows) 0 0; padding: var(--space-parts) 0 0; border-top: 1px solid var(--border-muted); font-size: var(--text-sm); }
 .wk-sidefoot a {
   display: flex;
   align-items: center;
@@ -50,18 +50,18 @@
 
 /* ---- Pages about pages (history, one edit, recent edits): the wide column, lists as sheets. */
 .wk-wide { max-width: 46rem; }
-.wk-lede { margin: var(--space-inline) 0 var(--space-5); color: var(--fg-muted); font-size: var(--text-md); line-height: var(--lh-normal); text-wrap: pretty; }
+.wk-lede { margin: var(--space-inline) 0 var(--gap-rows); color: var(--fg-muted); font-size: var(--text-md); line-height: var(--lh-normal); text-wrap: pretty; }
 .wk-lede .ink, .wk-meta .ink { color: var(--fg-default); }
-.wk-head .page-header + .wk-by { margin-bottom: var(--space-5); }
-.wk-day { margin-top: var(--space-5); }
+.wk-head .page-header + .wk-by { margin-bottom: var(--gap-rows); }
+.wk-day { margin-top: var(--gap-rows); }
 .wk-day > h2 { margin: 0 0 var(--space-inline); padding-inline: var(--pad-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
 .wk-edits, .wk-groups { list-style: none; margin: 0; padding: 0; background: var(--bg-canvas); border-radius: var(--radius-container); box-shadow: var(--shadow-card); }
 .wk-edit, .wk-grp > details > summary, .wk-grp:not(:has(details)) { display: flex; gap: var(--space-parts); align-items: flex-start; padding: var(--pad-row); }
 .wk-edit + .wk-edit, .wk-grp + .wk-grp { border-top: 1px solid var(--border-muted); }
-.wk-edit > .mark, .wk-grp .mark { margin-top: 2px; }
+.wk-edit > .mark, .wk-grp .mark { margin-top: 2px; } /* spacing: sets it on the line beside it by eye */
 .wk-msg { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; text-wrap: pretty; }
 .wk-msg:hover { text-decoration: underline; }
-.wk-meta { margin: 2px 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
+.wk-meta { margin: var(--space-line) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
 .wk-meta a { color: var(--fg-muted); text-decoration: none; }
 .wk-words { flex: none; display: inline-flex; gap: var(--space-inline); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .wk-words .add { color: var(--fg-success); }
@@ -71,17 +71,17 @@
 .wk-crumb a + a, .wk-crumb { color: var(--fg-muted); }
 
 /* A choice of two views, as a small segmented control. */
-.wk-seg { display: inline-flex; padding: 2px; border-radius: var(--radius-control); background: var(--bg-neutral); font-size: var(--text-sm); }
+.wk-seg { display: inline-flex; padding: 2px; border-radius: var(--radius-control); background: var(--bg-neutral); font-size: var(--text-sm); } /* spacing: a target or a chip around one line, without a taller line */
 .wk-seg a { padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */; border-radius: calc(var(--radius-control) - 2px); color: var(--fg-muted); text-decoration: none; }
 .wk-seg a[aria-current] { background: var(--bg-canvas); color: var(--fg-default); font-weight: var(--fw-medium); box-shadow: var(--shadow-sm); }
 
 /* ---- One edit, as prose: what was taken out struck, what was put in marked; unchanged parts quiet or folded. */
 /* Who made the edit, and how to see it: one row, two on a phone. */
-.wk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-parts); margin: var(--space-inline) 0 var(--space-5); }
+.wk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-parts); margin: var(--space-inline) 0 var(--gap-rows); }
 .wk-bar > .wk-by { margin: 0 !important; }
 .wk-diff { padding: var(--space-inline) 0; }
-.wk-diff del { background: var(--diff-del-bg); color: var(--fg-default); text-decoration-color: var(--fg-danger); text-decoration-thickness: 1.5px; border-radius: 3px; padding: 0 1px; }
-.wk-diff ins { background: var(--diff-add-bg); color: var(--fg-default); text-decoration: none; box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--fg-success) 55%, transparent); border-radius: 3px; padding: 0 1px; }
+.wk-diff del { background: var(--diff-del-bg); color: var(--fg-default); text-decoration-color: var(--fg-danger); text-decoration-thickness: 1.5px; border-radius: 3px; padding: 0 1px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
+.wk-diff ins { background: var(--diff-add-bg); color: var(--fg-default); text-decoration: none; box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--fg-success) 55%, transparent); border-radius: 3px; padding: 0 1px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
 .wk-diff .wk-ctx, .wk-diff > p:not(.wk-fold-ctx), .wk-diff > h2 { color: var(--fg-muted); }
 .grow { flex: 1; min-width: 0; }
 .wk-diff :is(.wk-changed, .wk-was, .wk-now) { position: relative; }
@@ -89,8 +89,8 @@
 .wk-diff .wk-was del a { color: inherit; }
 .wk-diff .wk-was::after { border-left-color: var(--fg-danger) !important; }
 .wk-diff .wk-now::after { border-left-color: var(--fg-success) !important; }
-.wk-diff .wk-now ins { box-shadow: none; padding: 1px 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.wk-diff :is(.wk-changed, .wk-was, .wk-now)::after { content: ""; position: absolute; left: calc(-1 * var(--space-6) - 2px); top: 0; bottom: 0; border-left: 3px solid var(--fg-attention); border-radius: 2px; }
+.wk-diff .wk-now ins { box-shadow: none; padding: 1px 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; } /* spacing: a target or a chip around one line, without a taller line */
+.wk-diff :is(.wk-changed, .wk-was, .wk-now)::after { content: ""; position: absolute; left: calc(-1 * var(--space-6) - 2px); top: 0; bottom: 0; border-left: 3px solid var(--fg-attention); border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
 .wk-fold-ctx { margin: var(--space-parts) 0 !important; }
 .wk-fold-ctx a { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border-radius: var(--radius-control); background: var(--diff-hunk-bg); color: var(--fg-muted) !important; font-size: var(--text-sm); text-decoration: none !important; }
 .wk-diff-foot { margin-top: var(--gap-section); }
@@ -105,7 +105,7 @@
 .wk-sec { margin-left: var(--space-pair); color: var(--fg-muted); font-weight: var(--fw-normal); font-size: var(--text-sm); }
 .wk-time { flex: none; color: var(--fg-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .wk-grp details[open] .wk-time::after { content: ""; }
-.wk-sub { list-style: none; margin: 0 var(--pad-inline) var(--space-parts) calc(var(--pad-inline) + 20px + var(--space-parts)); padding: 0 0 0 var(--space-parts); border-left: 1px solid var(--border-muted); font-size: var(--text-sm); }
+.wk-sub { list-style: none; margin: 0 var(--pad-inline) var(--space-parts) calc(var(--pad-inline) + 20px + var(--space-parts)); padding: 0 0 0 var(--space-parts); border-left: 1px solid var(--border-muted); font-size: var(--text-sm); } /* spacing: in line with the words after the mark above */
 .wk-sub li { padding: var(--space-pair) 0; }
 .wk-sub a { color: var(--fg-default); }
 .wk-sub .wk-meta { display: inline; }
@@ -125,7 +125,7 @@
 .wk-tabs button[aria-selected="true"] { background: var(--bg-canvas); border-color: var(--border-muted); color: var(--fg-default); font-weight: var(--fw-medium); }
 .wk-hint { margin-left: auto; padding: 0 var(--space-inline) var(--space-inline); color: var(--fg-muted); font-size: var(--text-xs); }
 .wk-hint code { font-size: inherit; }
-.wk-src { display: block; width: 100%; box-sizing: border-box; min-height: 28rem; padding: var(--gap-rows) var(--space-5); border: 0; resize: vertical; background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-md); line-height: var(--lh-body); outline: none; }
+.wk-src { display: block; width: 100%; box-sizing: border-box; min-height: 28rem; padding: var(--pad-sheet); border: 0; resize: vertical; background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-md); line-height: var(--lh-body); outline: none; }
 /* The editor wears the ring for it: a second one, on the text alone, crosses the tabs. */
 .wk-src:focus, .wk-src:focus-visible { outline: none; box-shadow: none; }
 .wk-src::placeholder { color: var(--fg-subtle); }
@@ -155,24 +155,24 @@
 .docs-contents > .wk-sidefoot { margin-inline: 0; }
 @media (min-width: 64rem) { .docs.wk-bare { grid-template-columns: minmax(0, 1fr); } }
 /* _Footer.md, under every page, as on GitHub: quieter than the page. */
-.wk-footer { margin: 0 0 var(--space-5); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); color: var(--fg-muted); font-size: var(--text-sm); }
+.wk-footer { margin: 0 0 var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); color: var(--fg-muted); font-size: var(--text-sm); }
 
 /* ---- Writing: the preview. */
 .wk-default { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
 .wk-tabs button[aria-pressed="true"] { background: var(--bg-canvas); border-color: var(--border-muted); color: var(--fg-default); font-weight: var(--fw-medium); }
-.wk-preview { min-height: 28rem; padding: var(--gap-rows) var(--space-5); }
+.wk-preview { min-height: 28rem; padding: var(--pad-sheet); }
 @media (max-width: 40rem) { .wk-preview { padding: var(--space-parts); min-height: 22rem; } }
 
 /* ---- History: choosing two edits, and one edit read as the page reads. */
 .wk-pick { display: inline-flex; align-items: center; min-height: 1.5rem; }
 .wk-sidefoot a[aria-current] { color: var(--fg-default); font-weight: var(--fw-medium); }
-.wk-edit > .octicon { flex: none; margin-top: 3px; color: var(--fg-muted); }
-.wk-diff > div.wk-was > del, .wk-diff > div.wk-now > ins { display: block; padding: 1px var(--space-inline); }
+.wk-edit > .octicon { flex: none; margin-top: 3px; color: var(--fg-muted); } /* spacing: sets it on the line beside it by eye */
+.wk-diff > div.wk-was > del, .wk-diff > div.wk-now > ins { display: block; padding: 1px var(--space-inline); } /* spacing: a target or a chip around one line, without a taller line */
 .wk-diff > div:is(.wk-changed, .wk-was, .wk-now)::after { left: calc(-1 * var(--space-3)); }
 .wk-diff :is(.wk-was, .wk-now) > :is(del, ins) > :first-child, .wk-diff :is(.wk-was, .wk-now) > :is(del, ins) > .sr-only + * { margin-top: 0; }
 .wk-diff :is(.wk-was, .wk-now) > :is(del, ins) > :last-child { margin-bottom: 0; }
 .wk-diff > div:is(.wk-changed, .wk-was, .wk-now) { margin-bottom: var(--gap-rows); }
 details.wk-fold-ctx > summary { padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border-radius: var(--radius-control); background: var(--diff-hunk-bg); color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; }
-.wk-diff-foot .wk-acts { margin-bottom: var(--space-5); }
+.wk-diff-foot .wk-acts { margin-bottom: var(--gap-rows); }
 /* A notice over the page or the editor stands clear of it. */
-.docs-main > .flash, .wk-form > .flash { margin-bottom: var(--space-5); }
+.docs-main > .flash, .wk-form > .flash { margin-bottom: var(--gap-rows); }

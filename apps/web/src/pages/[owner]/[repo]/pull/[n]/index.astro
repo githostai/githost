@@ -489,7 +489,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   }
   .ds-row { display: flex; align-items: baseline; gap: var(--space-inline); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .ds-row > :global(.ds-bar) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a bar centered on its words) */
-  .ds-bar { display: inline-flex; gap: 2px; margin-left: auto; }
+  .ds-bar { display: inline-flex; gap: 2px; margin-left: auto; } /* spacing: parts of one drawn control */
   .ds-b { width: 9px; height: 9px; border-radius: 2px; /* spacing: a data mark (a diff-stat block), not a corner */ background: var(--bg-neutral); }
   .ds-add.ds-b, .ds-b.ds-add { background: var(--bg-success-emphasis); }
   .ds-b.ds-del { background: var(--bg-danger-emphasis); }
@@ -497,6 +497,6 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   .ds-meta a { color: inherit; }
   .to-draft { margin-top: var(--space-inline); }
   .to-draft .btn-link { display: inline-flex; align-items: center; min-block-size: 1.5rem; padding: 0; font-size: var(--text-meta); } /* 24px: axe's target size */
-  .sessions li { display: flex; flex-direction: column; gap: 2px; }
-  .session-by { font-size: var(--text-meta); color: var(--fg-subtle); padding-left: calc(16px + var(--space-pair)); }
+  .sessions li { display: flex; flex-direction: column; gap: var(--space-line); }
+  .session-by { font-size: var(--text-meta); color: var(--fg-subtle); padding-left: calc(16px + var(--space-pair)); } /* spacing: in line with the words after the mark above */
 </style>

@@ -82,16 +82,16 @@
    meta line (grown downward only, away from the title line's links and labels; a negative margin
    keeps the line's height). */
 .pull-title > a:not(.label) {
-  padding-block: 0.25rem;
+  padding-block: 0.25rem; /* spacing: a target or a chip around one line, without a taller line */
 }
 .box-row-meta .who > a {
-  padding-bottom: 6px;
-  margin-bottom: -6px;
+  padding-bottom: 6px; /* spacing: a target or a chip around one line, without a taller line */
+  margin-bottom: -6px; /* spacing: gives back the room its target's padding takes */
 }
 /* Label links in a title line: 20px pills with 2px above and below, so wrapped onto a second line
    they keep 24px between them. */
 :is(.item-head-title, .pull-title) .label {
-  margin-block: 2px;
+  margin-block: 2px; /* spacing: sets it on the line beside it by eye */
 }
 .box-row-meta {
   color: var(--fg-muted);
@@ -103,6 +103,6 @@
   font-size: var(--text-xs);
 }
 .box-footer {
-  padding: var(--space-3) var(--gap-rows);
+  padding: var(--pad-row);
   border-top: 1px solid var(--border-default);
 }

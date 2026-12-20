@@ -325,7 +325,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
   .pick-across { margin-left: auto; font-size: var(--text-meta); }
   .pick-one { display: inline-flex; align-items: center; gap: var(--space-inline); min-width: 0; }
   .pick-one label { font-size: var(--text-meta); color: var(--fg-muted); font-weight: var(--fw-normal); margin: 0; }
-  .pick select { width: auto; min-width: 11rem; max-width: 22rem; min-height: 28px; padding-block: 2px; font-size: var(--text-meta); background-color: var(--bg-canvas); }
+  .pick select { width: auto; min-width: 11rem; max-width: 22rem; min-height: 28px; padding-block: 2px; font-size: var(--text-meta); background-color: var(--bg-canvas); } /* spacing: a target or a chip around one line, without a taller line */
   @media (max-width: 47.99rem) {
     .pick { flex-direction: column; align-items: stretch; padding: var(--space-parts); }
     .pick :global(.pick-icon), .pick :global(.pick-arrow) { display: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
@@ -340,7 +340,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
   .where-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); }
   .where-ahead .where-ic, .where-diverged .where-ic { background: var(--bg-accent-subtle); color: var(--fg-accent); }
   .where-identical .where-ic { background: var(--bg-success-subtle); color: var(--fg-success); }
-  .where-more { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); padding-left: calc(2rem + var(--space-parts)); }
+  .where-more { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); padding-left: calc(2rem + var(--space-parts)); } /* spacing: in line with the words after the mark above */
   .sum { padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
   .sum dd { --gap: var(--space-3); }
   .sum .num { font-variant-numeric: tabular-nums; }
@@ -359,7 +359,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
   .oa-main { flex: 1 1 16rem; min-width: 0; }
   .oa-t { margin: 0; font-size: var(--text-meta); font-weight: var(--fw-normal); color: var(--fg-muted); }
   /* On a phone the button drops under the words, on their edge, not the icon's. */
-  @media (max-width: 33.99rem) { .open-already > :global(.btn) { margin-left: calc(2rem + var(--space-parts)); } } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Button under its words) */
+  @media (max-width: 33.99rem) { .open-already > :global(.btn) { margin-left: calc(2rem + var(--space-parts)); } } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Button under its words) */ /* spacing: in line with the words after the mark above */
   .oa-what { margin: 0; font-size: var(--text-md); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .oa-what a { color: var(--fg-default); text-decoration: none; }
   .oa-what a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }

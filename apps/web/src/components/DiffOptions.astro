@@ -45,7 +45,7 @@ const signedIn = Astro.locals.me !== null;
   /* Unified and Split: one choice of two, drawn as a pair of joined buttons. */
   .diff-opts-lay { display: inline-flex; margin: 0; padding: 0; border: 0; font-size: var(--text-sm); }
   .diff-opts-lay label { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 0 var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-default); background: var(--bg-canvas); cursor: pointer; }
-  .diff-opts-lay label + label { margin-left: -1px; }
+  .diff-opts-lay label + label { margin-left: -1px; } /* spacing: overlaps the border beside it */
   .diff-opts-lay label:first-of-type { border-radius: var(--radius-control) 0 0 var(--radius-control); }
   .diff-opts-lay label:last-of-type { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
   .diff-opts-lay input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }

@@ -298,7 +298,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
   .join-choice > span {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .join-label {
     font-size: var(--text-sm);
@@ -309,7 +309,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
     color: var(--fg-muted);
   }
   .join-detail {
-    margin: var(--space-parts) 0 0 calc(13px + var(--space-parts));
+    margin: var(--space-parts) 0 0 calc(13px + var(--space-parts)); /* spacing: in line with the words after the mark above */
   }
   /* A mode's details show only while it's chosen (without :has(), they always show). */
   @supports selector(:has(*)) {
@@ -319,7 +319,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
   .set-body > .join-hint { margin: 0; }
   @media (max-width: 33.99rem) {
     .join-mode {
-      padding: var(--space-3) var(--gap-rows);
+      padding: var(--pad-row);
     }
   }
 </style>

@@ -19,12 +19,12 @@ const { name, group } = Astro.props;
 ---
 <button type="button" class="gf" aria-expanded="true" data-fold={group} hidden><Icon name="chevron-right" class="gf-i" /><span class="sr-only">Fold {name}</span></button>
 <style>
-  .gf { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; margin-inline: -4px var(--space-pair); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; vertical-align: middle; }
+  .gf { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; margin-inline: -4px var(--space-pair); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; vertical-align: middle; } /* spacing: gives back the room its target's padding takes */
   .gf[hidden] { display: none; }
   .gf:hover { background: var(--bg-hover); color: var(--fg-default); }
   .gf :global(.gf-i) { transition: rotate .12s; }
   .gf[aria-expanded="true"] :global(.gf-i) { rotate: 90deg; }
-  @media (pointer: coarse) { .gf { width: 44px; height: 44px; margin-inline: -12px 0; } }
+  @media (pointer: coarse) { .gf { width: 44px; height: 44px; margin-inline: -12px 0; } } /* spacing: a control's own anatomy */
   @media (prefers-reduced-motion: reduce) { .gf :global(.gf-i) { transition: none; } }
 </style>
 <script>

@@ -322,7 +322,7 @@ const filling = totals?.stops.filling ?? [];
   .hm-lede { margin: 0; font-size: var(--text-md); color: var(--fg-muted); }
   .hm-lede strong { color: var(--fg-default); font-weight: var(--fw-normal); }
   .hm-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
-  .hm-start { padding: var(--space-5) var(--pad-inline); display: flex; flex-direction: column; gap: var(--space-inline); }
+  .hm-start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-start h2 { margin: 0; font-size: var(--text-lg); }
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
@@ -330,7 +330,7 @@ const filling = totals?.stops.filling ?? [];
   /* Each agent: its mark, its name (and a stop or a wait, quietly), then what it says, in ink at
      reading size: the line a person comes for. */
   .hm-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
-  .hm-mark { display: flex; padding-top: 0.1rem; }
+  .hm-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
   .hm-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); margin: 0; font-size: var(--text-sm); }
   .hm-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .hm-name:not(:hover, :focus-visible) { text-decoration-line: none; }
@@ -354,7 +354,7 @@ const filling = totals?.stops.filling ?? [];
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hm-card.item-row { grid-template-columns: 1.25rem minmax(0, 1fr); }
-  .hm-rank { color: var(--fg-muted); font-variant-numeric: tabular-nums; padding-top: 0.05rem; }
+  .hm-rank { color: var(--fg-muted); font-variant-numeric: tabular-nums; padding-top: 0.05rem; } /* spacing: sets it on the line beside it by eye */
   .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }

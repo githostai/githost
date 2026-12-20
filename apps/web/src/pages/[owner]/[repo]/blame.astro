@@ -161,10 +161,10 @@ const seen = new Set<string>();
 </Layout>
 <style>
   /* Who wrote this file: each pusher (and whom they act for) with their share of its lines. */
-  .by-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline) var(--space-5); padding: var(--space-3) var(--gap-rows); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
+  .by-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline) var(--gap-columns); padding: var(--pad-row); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   .by-k { margin: 0; font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); }
-  .by-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline) var(--space-5); }
-  .by-list li { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline); row-gap: 3px; font-size: var(--text-sm); }
+  .by-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline) var(--gap-columns); }
+  .by-list li { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline); row-gap: 3px; font-size: var(--text-sm); } /* spacing: parts of one drawn control */
   /* The label, the name, "for ines" and the count share one text baseline; the mark centers on the line. */
   .by-list li > :global(.mark) { align-self: center; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (an IdentityMark centered on its words) */
   .by-name { font-weight: var(--fw-medium); }
@@ -186,7 +186,7 @@ const seen = new Set<string>();
      tone on its edge. The gutter is one cell spanning the change's lines, so nothing repeats. */
   table.v-gutter td.bl-gut { vertical-align: top; width: 24rem; min-width: 24rem; max-width: 24rem; padding: 0 var(--space-parts); font-family: var(--font-sans); white-space: normal; background: var(--bg-canvas); }
   table.v-gutter .who-in { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: var(--space-inline); align-items: start; }
-  table.v-gutter .bl-mark { padding-top: 2px; line-height: 0; }
+  table.v-gutter .bl-mark { padding-top: 2px; line-height: 0; } /* spacing: sets it on the line beside it by eye */
   table.v-gutter .bl-text { display: flex; flex-direction: column; min-width: 0; font-size: var(--text-sm); }
   table.v-gutter .bl-subj { line-height: 24px; }
   table.v-gutter .who-in.one .bl-meta { display: none; }

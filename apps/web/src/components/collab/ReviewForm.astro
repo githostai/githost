@@ -178,7 +178,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .rf-form { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--space-pair) var(--pad-inline) var(--pad-inline); }
   .rf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-parts); border: 0; padding: 0; margin: 0; min-width: 0; }
-  .rf-choice { --tone: var(--fg-default); --tint: var(--bg-neutral); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon name" "icon what"; column-gap: var(--space-parts); row-gap: 2px; align-items: start; align-content: start; padding: var(--space-3) var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); cursor: pointer; font-weight: var(--fw-normal); transition: border-color 120ms, background-color 120ms; }
+  .rf-choice { --tone: var(--fg-default); --tint: var(--bg-neutral); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon name" "icon what"; column-gap: var(--space-parts); row-gap: var(--space-line); align-items: start; align-content: start; padding: var(--pad-row); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); cursor: pointer; font-weight: var(--fw-normal); transition: border-color 120ms, background-color 120ms; }
   .rf-approve { --tone: var(--fg-success); --tint: var(--bg-success-subtle); }
   .rf-feedback { --tone: var(--fg-accent); --tint: var(--bg-accent-subtle); }
   .rf-ask { --tone: var(--fg-default); --tint: var(--bg-neutral); }
@@ -191,9 +191,9 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-choice > input[type="radio"] { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .rf-choice:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
   .rf-icon { grid-area: icon; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); color: var(--tone); background: var(--tint); }
-  .rf-name { grid-area: name; display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); padding-top: 0.125rem; }
+  .rf-name { grid-area: name; display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); padding-top: 0.125rem; } /* spacing: sets it on the line beside it by eye */
   .rf-what { grid-area: what; font-size: var(--text-meta); color: var(--fg-muted); }
-  .rf-key { opacity: 0; transition: opacity 120ms; margin-left: auto; font: 500 var(--text-xs) / 1 var(--font-mono); color: var(--fg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: 2px 5px; background: var(--bg-subtle); }
+  .rf-key { opacity: 0; transition: opacity 120ms; margin-left: auto; font: 500 var(--text-xs) / 1 var(--font-mono); color: var(--fg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: 2px 5px; background: var(--bg-subtle); } /* spacing: a target or a chip around one line, without a taller line */
   /* The keys show while the review is in use (hover or focus), so at rest each card is a name and its effect. */
   .review-form:is(:hover, :focus-within) .rf-key { opacity: 1; }
   /* Chosen: an ink edge on a selected fill. The answer's own color stays in its icon. */
@@ -228,7 +228,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   /* Folded: your approval of this head stands, so the sheet is one quiet row, and "Review again" (a
      link-style summary at the row's right) opens the rest of it below the row. */
   .rf-folded { box-shadow: none; }
-  .rf-fold { display: flex; align-items: center; gap: var(--space-parts); padding: var(--pad-row); padding-right: calc(var(--pad-inline) + 8rem); min-height: 3.5rem; }
+  .rf-fold { display: flex; align-items: center; gap: var(--space-parts); padding: var(--pad-row); padding-right: calc(var(--pad-inline) + 8rem); min-height: 3.5rem; } /* spacing: room for the control set over it */
   .rf-fold-icon { flex: none; color: var(--fg-on-emphasis); background: var(--bg-success-emphasis); }
   .rf-fold-t { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); min-width: 0; overflow-wrap: anywhere; }
   .rf-fold-t a { font-size: var(--text-meta); }
@@ -244,7 +244,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     .rf-choices { grid-template-columns: minmax(0, 1fr); }
     /* Narrow: the summary drops under the sentence, in line with it. */
     .rf-fold { padding-right: var(--pad-inline); padding-bottom: 0; }
-    .rf-again-s { position: static; width: fit-content; margin: 0 var(--pad-inline) var(--space-inline) calc(var(--pad-inline) + 2rem + var(--space-parts) - var(--space-pair)); }
+    .rf-again-s { position: static; width: fit-content; margin: 0 var(--pad-inline) var(--space-inline) calc(var(--pad-inline) + 2rem + var(--space-parts) - var(--space-pair)); } /* spacing: in line with the words after the mark above */
   }
   @media (forced-colors: active) {
     .rf-choice:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }

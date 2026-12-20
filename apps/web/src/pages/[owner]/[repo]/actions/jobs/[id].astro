@@ -183,7 +183,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
     border: 1px solid var(--border-default);
     border-radius: 0;
   }
-  .job-log .step + .step { margin-top: -1px; }
+  .job-log .step + .step { margin-top: -1px; } /* spacing: overlaps the border beside it */
   .job-log .step:first-of-type { border-radius: var(--radius-container) var(--radius-container) 0 0; }
   .job-log .step:last-of-type { border-radius: 0 0 var(--radius-container) var(--radius-container); }
   .job-log .step:only-of-type { border-radius: var(--radius-container); }
@@ -197,7 +197,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
     background: transparent;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
        No wrapping: a phone keeps the icon, words and count on one line. */
-    padding-block: max(var(--space-inline), calc((2.5rem - 1lh) / 2));
+    padding-block: max(var(--space-inline), calc((2.5rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   }
   .job-log summary > :global(.state-icon) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a state icon centered on its words) */
   /* A chevron says the row opens (GitHub's job view has one): the system's disclosure chevron

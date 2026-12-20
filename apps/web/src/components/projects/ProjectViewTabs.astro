@@ -385,10 +385,10 @@ const rightOf = place >= 0 ? views[place + 1]?.number : undefined;
   .vt-nav ul { align-items: stretch; }
   .vt-tab { position: relative; display: flex; align-items: stretch; }
   .vt-held { opacity: 0.5; }
-  .vt-drop-before::before, .vt-drop-after::after { content: ""; position: absolute; inset-block: var(--space-1); width: 2px; border-radius: 1px; background: var(--fg-accent); }
+  .vt-drop-before::before, .vt-drop-after::after { content: ""; position: absolute; inset-block: var(--space-1); width: 2px; border-radius: 1px; background: var(--fg-accent); } /* spacing: a drawn mark's corner, smaller than any control's */
   .vt-drop-before::before { inset-inline-start: -1px; }
   .vt-drop-after::after { inset-inline-end: -1px; }
-  .vt-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--space-pair); border-radius: 50%; background: var(--fg-accent); align-self: center; flex: none; }
+  .vt-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--space-pair); border-radius: var(--radius-full); background: var(--fg-accent); align-self: center; flex: none; }
   .vt-caret { display: inline-grid; place-items: center; min-width: 28px; margin-block: var(--space-pair); margin-inline-start: calc(-1 * var(--space-pair)); padding: 0 var(--space-pair); border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; }
   .vt-caret:hover { background: var(--bg-hover); color: var(--fg-default); }
   .vt-new { display: flex; align-items: center; padding-inline-start: var(--space-pair); }

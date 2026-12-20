@@ -106,7 +106,7 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
   .pl-acts:not(:has(*)), .pl-bar:not(:has(.pl-search, .pl-acts *)) { display: none; }
   .pl-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
   .pl-field > :global(svg) { position: absolute; left: var(--space-2); color: var(--fg-muted); pointer-events: none; }
-  .pl-field > .input { width: 100%; padding-left: calc(var(--space-inline) * 2 + 16px); }
+  .pl-field > .input { width: 100%; padding-left: calc(var(--space-inline) * 2 + 16px); } /* spacing: in line with the words after the mark above */
   /* The chosen order carries the check; the others keep its room, so the words line up. */
   :global(.pl-sort .menu-list a:not([aria-current]) .pl-check) { visibility: hidden; }
 </style>

@@ -453,7 +453,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
 <style>
   /* The workflows' row: the Actions mark in a tile the size of an agent's, so it doesn't read as one. */
   .key-wf-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--bg-subtle); color: var(--fg-muted); }
-  .key-uses > .key-use { display: grid; gap: var(--space-pair); padding: var(--space-3) var(--gap-rows); }
+  .key-uses > .key-use { display: grid; gap: var(--space-pair); padding: var(--pad-row); }
   .key-use p { margin: 0; }
   .key-use-h { font-weight: 600; }
   /* Who gave a use and when it was last used: facts, in ink (design-head), not the row's gray description. */
