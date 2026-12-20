@@ -1180,7 +1180,7 @@ async function tellListing(
       await setRevoked(
         {
           reads: reads(env.directory),
-          expected: DIRECTORY_MIGRATIONS.length,
+          expected: DIRECTORY_MIGRATIONS,
         },
         entity.accountId,
         revoked,
@@ -2006,6 +2006,7 @@ async function step(context: Account.Context): Promise<void> {
 export type { TreeNotice };
 export {
   CASCADE_PAGE,
+  requireRestorer,
   requireRevoker,
   STEP_COST,
   tellNotice,

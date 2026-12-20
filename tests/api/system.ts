@@ -53,7 +53,7 @@ export interface System {
   readonly admin: Person;
   /**
    * A person the administrator makes, signed in by the administrator's link; with `admin`, a site
-   * administrator too (made by POST /api/principals, as a restore makes one).
+   * administrator too (put back at PUT /api/admin/accounts/:name, as a restore makes one).
    */
   readonly person: (
     login: string,
@@ -146,11 +146,12 @@ export async function startSystem(o: {
       admin,
       async person(login, options = {}) {
         if (options.admin === true)
-          await send("POST", "/api/principals", admin.token, {
-            name: login,
-            kind: "user",
-            admin: true,
-          });
+          await send(
+            "PUT",
+            `/api/admin/accounts/${encodeURIComponent(login)}`,
+            admin.token,
+            { admin: true },
+          );
         else await send("POST", "/api/v3/admin/users", admin.token, { login });
         const link = await send(
           "POST",
