@@ -102,17 +102,16 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/commit/[oid].astro": 11, // +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commits.astro": 9, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 18, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
-  "[owner]/[repo]/index.astro": 15, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the people they name, plus the shell's fixed calls (was 18 with the status read from files, githost/githost#417)
+  "[owner]/[repo]/index.astro": 15, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the people they name, plus the shell's fixed calls
   // The Projects tab (lib/projects/repo-projects.ts): the repository's linked Projects. The shell's 2,
   // the repository (2), the caller's standing with its owner (1, signed in and not the owner: whether
   // the owner's private Projects show), then one directory batch, a page of 30 with the Open and
-  // Closed counts (1); beside them the record's first page of project folders (1)
-  // and, for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
+  // Closed counts (1) and,
+  // for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
   // A link that's refused draws the page after its write (+1); one that's made redirects first. New
   // project makes the Project at the owner's Tenant (1) and links it (1), then redirects to it before
   // any read (6); refused, the page after the make (+1). An organization's templates, for New project
-  // (1). New
-  // project folder commits (1), then redirects; refused, the page after it (+1).
+  // (1).
   "[owner]/[repo]/projects/index.astro": 10,
   "[owner]/[repo]/issues/[n].astro": 13, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 11,

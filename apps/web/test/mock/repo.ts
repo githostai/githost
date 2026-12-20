@@ -2025,6 +2025,13 @@ const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
 function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
   if (p === "/ci/workflows") return json({ items: [ciWorkflow], next: null });
+  // One past the list's first page: only asking for it finds it.
+  if (p === "/ci/workflows/files/past-the-page.yml")
+    return json({
+      ...ciWorkflow,
+      path: ".githost/workflows/past-the-page.yml",
+      name: "Past the page",
+    });
   if (p === "/ci/runs" || p === "/ci/workflows/1/runs") {
     const status = url.searchParams.get("status");
     const branch = url.searchParams.get("branch");

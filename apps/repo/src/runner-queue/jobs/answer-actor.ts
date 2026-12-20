@@ -47,7 +47,9 @@ function queueAnswer(
         ok: result.ok,
         bytes: result.ok ? (result.reclaimed?.bytes ?? 0) : null,
         saved: result.ok ? (result.saved ?? true) : null,
-        why: (result.ok ? result.why : result.error) ?? null,
+        why:
+          (result.ok ? (result.why ?? result.save_failed) : result.error) ??
+          null,
         at: now,
       },
     },

@@ -397,7 +397,7 @@ async function factsOf(
   // action checks no ref, so the owner's Tenant can't change the yes (a role here is the higher of
   // its answer and the floor, and its refs, paths and teams only narrow ref writes): it isn't
   // asked. Without this every signed-in read of a public repository, from every tenant, went
-  // through the owner's one Tenant object (githost's wiki, Why-every-request-has-a-subrequest-ceiling).
+  // through the owner's one Tenant object (docs/contributing/requests.md, Counting calls).
   // An agent's grant still bounds it: read from its own home, where the load follows the caller.
   const owned = subject.ownerId !== null && subject.ownerId === repo.ownerId;
   if (
@@ -608,8 +608,8 @@ const heldBy = new WeakMap<object, Map<string, HeldReach>>();
  * only what a repository it couldn't reach would wait. An agent's grant narrowed at a home that
  * isn't this Tenant is the one change it isn't told of: still on its old seal, the agent reads as
  * before until the held answer expires, since both name the old version. Without holding each request
- * by a member or collaborator asked the Tenant again (githost's wiki,
- * Why-every-request-has-a-subrequest-ceiling).
+ * by a member or collaborator asked the Tenant again (docs/contributing/requests.md,
+ * Counting calls).
  *
  * "No role" is held only where the repository's own visibility lets the caller read (`open`), so
  * a public one's many signed-in readers don't each ask; made private, it's asked again. A refusal
@@ -816,7 +816,7 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 }
 
 /**
- * An agent's ended work (the wiki's Running-agents-on-your-own-computer): when its session stops,
+ * An agent's ended work (docs/contributing/runners.md): when its session stops,
  * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
  * its own there, never update, force or delete one, and only where it may write at all; there its
  * grant's and chain's ref limits don't apply (a fine-grained token's own refs, branch protection and
@@ -1343,8 +1343,8 @@ async function can(
  * can(), for a route that needs only the yes: it refuses exactly as can() does, but where the
  * repository's floor (public, or internal and signed in) already gives what the action needs and
  * it checks no ref, the owner's Tenant isn't asked, so every tenant's reads of a public repository
- * don't pass through one Tenant object (githost's wiki,
- * Why-every-request-has-a-subrequest-ceiling). An agent's grant is still read, at
+ * don't pass through one Tenant object (docs/contributing/requests.md,
+ * Counting calls). An agent's grant is still read, at
  * its own home. 0 subrequests for a person there, 1 for an agent.
  * Answers whom the read is for, no one where it's a visitor's: what a route filters by, never
  * subjectOf(access), which a credential that doesn't reach this repository would widen.

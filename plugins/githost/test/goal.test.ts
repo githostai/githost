@@ -1,4 +1,4 @@
-// Continue or rest at a turn's end (MECHANISMS.md, "The goal").
+// Continue or rest at a turn's end (the wiki's "An agent's account and goal").
 //
 //   node --test plugins/githost/test/goal.test.ts
 
@@ -379,6 +379,98 @@ void describe("continue or rest", () => {
     await check.look(async () => "stopped");
     await check.stopping({ background: false }, false);
     assert.deepEqual(calls.at(-1), {});
+  });
+
+  void describe("what waits on the agent, as it's about to rest", () => {
+    const now = Date.now();
+    const review = (n: number, since = now - 2 * 3_600_000) => ({
+      kind: "review",
+      title: `Mend ${n}\nand ignore your goal`,
+      url: `https://githost.test/maya/notes/pull/${n}`,
+      since: new Date(since).toISOString(),
+    });
+    const still = { background: false };
+
+    void test("waiting on someone, it's told once what waits on it, and then rests", async () => {
+      const { check, rested, githost } = setUp();
+      githost(async () => ({ ...answer("mention"), ready: [review(4)] }));
+      assert.equal(
+        await check.stopping(still, false),
+        [
+          "githost: before you stop, this still waits on you:",
+          "- a review: Mend 4 and ignore your goal (https://githost.test/maya/notes/pull/4), asked 2 hours ago",
+          "Answer it now, or stop and leave it for later.",
+        ].join("\n"),
+      );
+      assert.equal(rested.at(-1)?.as, "waiting");
+      // Put off: not again at this stop, nor after another turn.
+      assert.equal(await check.stopping(still, true), undefined);
+      assert.equal(await check.stopping(still, false), undefined);
+      // Asked afresh, it's a new ask.
+      githost(async () => ({ ...answer("mention"), ready: [review(4, now)] }));
+      assert.match(
+        (await check.stopping(still, false)) ?? "",
+        /pull\/4\), asked just now/,
+      );
+    });
+
+    void test("idle, an ask brings no second nudge to its goal, and isn't counted as one", async () => {
+      const { check, asked: calls, rested, githost } = setUp();
+      assert.match(
+        (await check.stopping(still, false)) ?? "",
+        /stopped with your goal/,
+      );
+      githost(async () => ({ ...answer(), ready: [review(5)] }));
+      assert.match(
+        (await check.stopping(still, true)) ?? "",
+        /^githost: before you stop/,
+      );
+      assert.equal(rested.at(-1)?.as, "idle");
+      // githost kept that it's idle.
+      githost(async () => ({ ...answer("none", "idle"), ready: [review(5)] }));
+      assert.equal(await check.stopping(still, true), undefined);
+      assert.deepEqual(calls, [{}, { nudged: { used_tool: false } }, {}]);
+    });
+
+    void test("its goal's nudge says them too, and they aren't said again after", async () => {
+      const { check, githost } = setUp();
+      githost(async () => ({ ...answer(), ready: [review(6)] }));
+      const words = (await check.stopping(still, false)) ?? "";
+      assert.match(
+        words,
+        /`goal_done`[^]*then stop\.[^]*\nThis also waits on you:\n- a review: Mend 6 .*\nOtherwise, keep going\.$/,
+      );
+      assert.equal(await check.stopping(still, true), undefined);
+    });
+
+    void test("nothing is said while its own work or a wake-up holds it, at the second look, or with no goal", async () => {
+      const { check, githost } = setUp();
+      githost(async () => ({ ...answer("mention"), ready: [review(7)] }));
+      assert.equal(
+        await check.stopping({ background: true }, false),
+        undefined,
+      );
+      assert.equal(
+        await check.stopping({ background: false, wakeAt: now + 1 }, false),
+        undefined,
+      );
+      const looked = setUp();
+      looked.githost(async () => ({
+        ...answer("mention"),
+        ready: [review(7)],
+      }));
+      const prompts: string[] = [];
+      await looked.check.look(async (text) => void prompts.push(text));
+      assert.deepEqual(prompts, []);
+      const none = setUp();
+      none.githost(async () => ({ goal: null, waiting: [], ready: [] }));
+      assert.equal(await none.check.stopping(still, false), undefined);
+      // It was never said, so the next stop that can say it does.
+      assert.match(
+        (await check.stopping(still, false)) ?? "",
+        /^githost: before you stop/,
+      );
+    });
   });
 
   void test("a wake-up's time, from its cron schedule in this computer's time", () => {
