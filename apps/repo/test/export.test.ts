@@ -368,7 +368,7 @@ describe("RepoService /export", () => {
       format: 2,
       repo: { full_name: "acme/" + r.name, visibility: "private" },
       packs: [{ key: "{key}/1-x.pack", r2: pack, bytes: 4, objects: 3 }],
-      prefixes: ["ci/{key}/logs/", "releases/{id}/"],
+      prefixes: ["ci/{key}/logs/", "releases/{id}/", "{key}/events/"],
     });
     expect(m.tables[0]?.name).toBe("people");
     expect(m.tables.find((t) => t.name === "refs")?.rows).toBe(2);
@@ -834,7 +834,10 @@ describe("RepoService /export", () => {
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=1`)),
     ).toEqual({ objects: [], cursor: null });
     expect(
-      (await call(r.name, "GET", `/${m.id}/objects?prefix=2`)).status,
+      await body(await call(r.name, "GET", `/${m.id}/objects?prefix=2`)),
+    ).toEqual({ objects: [], cursor: null });
+    expect(
+      (await call(r.name, "GET", `/${m.id}/objects?prefix=3`)).status,
     ).toBe(400);
     const object = (path: string): Promise<Response> =>
       call(r.name, "GET", `/${m.id}/object?path=${encodeURIComponent(path)}`);
@@ -2689,4 +2692,152 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
       expect(last.rows).toBeGreaterThanOrEqual(EVENTS + LOG + PUSHES);
     },
   );
+});
+
+describe("restore: the event log past its window (githost#197)", () => {
+  it("carries its segments, each rewritten for the target's ids, and its index under the target's prefix", async () => {
+    const src = await repository("private");
+    const srcKey = "r" + String(src.repoId);
+    const segment = srcKey + "/events/1-3.jsonl";
+    // A page moved out of the window (events-window.ts): one row by acme, mentioning acme and an
+    // account the target doesn't have, under a payer; and the index's row for it, and a page that
+    // held only machinery.
+    const NOBODY = 990_777;
+    const line = {
+      seq: 2,
+      type: "issues.opened",
+      actorId: OWNER_ID,
+      actorOwnerId: null,
+      subjectKind: "issue",
+      subjectId: "1",
+      payload: { number: 1, assignee: NOBODY },
+      mentions: [OWNER_ID, NOBODY],
+      at: 1_000,
+      tenantId: OWNER_ID,
+      epoch: 3,
+    };
+    await env.packs.put(segment, JSON.stringify(line) + "\n");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO event_segments (first_seq, last_seq, first_at, last_at, events, key) VALUES (1, 3, 900, 1000, 1, ?), (4, 5, 1001, 1002, 0, '')",
+        segment,
+      );
+      // Who it names, as moveExpired keeps them: so the export's people hold them.
+      s.exec(
+        "INSERT INTO event_segment_people (account_id) VALUES (?), (?)",
+        OWNER_ID,
+        NOBODY,
+      );
+    });
+    const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    const prefix = m.prefixes.indexOf("{key}/events/");
+    expect(prefix).toBeGreaterThanOrEqual(0);
+    const listed = await body<{ objects: { path: string; size: number }[] }>(
+      await call(src.name, "GET", `/${m.id}/objects?prefix=${String(prefix)}`),
+    );
+    expect(listed.objects.map((o) => o.path)).toEqual([
+      "{key}/events/1-3.jsonl",
+    ]);
+    type Page = { columns: string[]; rows: unknown[][]; next: number | null };
+    const pages = new Map<string, Page>();
+    for (const t of m.tables)
+      pages.set(
+        t.name,
+        await body<Page>(
+          await call(src.name, "GET", `/${m.id}/tables/${t.name}`),
+        ),
+      );
+    expect(pages.get("event_segments")?.rows.length).toBe(2);
+    const bytes = new Uint8Array(
+      await (
+        await call(
+          src.name,
+          "GET",
+          `/${m.id}/object?path=${encodeURIComponent("{key}/events/1-3.jsonl")}`,
+        )
+      ).arrayBuffer(),
+    );
+    expect((await call(src.name, "DELETE", "/" + m.id)).status).toBe(204);
+
+    const dst = await repository("private");
+    const dstKey = "r" + String(dst.repoId);
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const t of m.tables) {
+      const p = pages.get(t.name);
+      if (p === undefined || p.rows.length === 0) continue;
+      await body(
+        await restore(
+          dst.name,
+          "POST",
+          `/${id}/tables/${encodeURIComponent(t.name)}`,
+          { columns: p.columns, rows: p.rows },
+        ),
+      );
+    }
+    const path = encodeURIComponent("{key}/events/1-3.jsonl");
+    // Never as it came: not where a whole object's key is asked, nor in parts.
+    expect(
+      (await restore(dst.name, "POST", `/${id}/uploads?path=${path}`)).status,
+    ).toBe(400);
+    await body(
+      await restore(dst.name, "PUT", `/${id}/object?path=${path}`, bytes),
+    );
+    await body(
+      await handleRepoService(
+        new Request(`https://repo/restore/acme/${dst.name}/${id}/commit`, {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + (await restoreClaim(OWNER_ID)),
+          },
+        }),
+        env,
+      ),
+    );
+    // The index names the target's object; a page of machinery has none still.
+    expect(
+      await sql(dst.repoId, (s) =>
+        s
+          .exec<{ first: number; key: string }>(
+            "SELECT first_seq AS first, key FROM event_segments ORDER BY first_seq",
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      { first: 1, key: dstKey + "/events/1-3.jsonl" },
+      { first: 4, key: "" },
+    ]);
+    // Who they name, as this instance has them: one the target lacks is no one's row.
+    expect(
+      await sql(dst.repoId, (s) =>
+        s
+          .exec<{ id: number }>(
+            "SELECT account_id AS id FROM event_segment_people",
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ id: OWNER_ID }]);
+    // Its rows as a restored row of the log is: acme is acme here, an account the target lacks is the
+    // ghost, and what it was sent under is the source's.
+    const restored = await (
+      await env.packs.get(dstKey + "/events/1-3.jsonl")
+    )?.text();
+    expect(
+      restored
+        ?.trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as unknown),
+    ).toEqual([
+      {
+        ...line,
+        payload: { number: 1, assignee: 0 },
+        mentions: [OWNER_ID, 0],
+        tenantId: 0,
+        epoch: 0,
+      },
+    ]);
+  });
 });
