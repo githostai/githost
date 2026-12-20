@@ -1,5 +1,5 @@
 // Sub-issues over real DO SQL: adding, ordering, moving to another parent, removing, the summary on
-// the parent, GitHub's limits (one parent, no loop, depth, no pull request, no issue file), triage,
+// the parent, GitHub's limits (one parent, no loop, depth, no pull request), triage,
 // and the timeline and Repo events on both ends.
 import { describe, expect, it } from "vitest";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
