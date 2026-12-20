@@ -995,6 +995,7 @@ dependencies = [
  "gix-pack",
  "libc",
  "math-core",
+ "md-5",
  "memchr",
  "memmap2",
  "pulldown-cmark",
@@ -2473,6 +2474,16 @@ dependencies = [
  "stable-arena",
  "static_assertions",
  "strum_macros",
+]
+
+[[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest",
 ]
 
 [[package]]

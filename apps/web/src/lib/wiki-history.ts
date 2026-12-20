@@ -1,4 +1,4 @@
-// A wiki's edits (design w4-w6; program#395): each is one commit to the wiki. Who made it, the days
+// A wiki's edits (program#395): each is one commit to the wiki. Who made it, the days
 // a list is grouped by, and the versions a compare address names.
 import type { Commit } from "./api.ts";
 import { dayOf } from "./format.ts";

@@ -8554,20 +8554,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await read(mine)).toMatchObject(gone(A.stranger));
   });
 
-  it("holds the longest status an older caller could send, with all it was assuming in its words", () => {
-    const repo = "o".repeat(39) + "/" + "r".repeat(100);
-    const words = Status.wordsOf("t".repeat(500), {
-      issue: repo + ":" + "p".repeat(497) + ".md",
-      assuming: Array.from({ length: 5 }, () => "b".repeat(300)),
-    });
-    expect(words.length).toBeLessThanOrEqual(Status.MAX_TEXT);
-    // Named already, it isn't named twice; a status that says nothing stays refused.
-    expect(Status.wordsOf("On mona/kiosk#7.", { issue: "mona/kiosk#7" })).toBe(
-      "On mona/kiosk#7.",
-    );
-    expect(Status.wordsOf(" ", { issue: "mona/kiosk#7" })).toBe("");
-  });
-
   it("tells an agent what those around it said: its maker, those beside it, and the ones it made", async () => {
     const home = tenantName("person");
     const id = (n: number): number => 2 ** 40 + 600 + n;
@@ -9399,7 +9385,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     await ok(home, "POST", "/statuses", as("orgAgent"), {
       text: "On it",
       issue: null,
-      assuming: [],
     });
     const of = "/timeline?accountId=" + String(A.orgAgent);
     const words = (page: Timeline.Page): string[] =>

@@ -26,9 +26,9 @@
 // bound, since whichever of them really made it, the pair's total exceeds theirs (#74).
 //
 // It does the same between two requests one object serves at once: every span of both, storage reads
-// included, can be parented under one of them, and the other has none. So a request over its bound is
-// held with the requests of its trace and Worker that ran beside it and have no span at all, together
-// to the sum of their bounds.
+// included, can be parented under one of them, and the other has none: two people's pushes, say, each
+// in a trace of its own. So a request over its bound is held with the requests of its Worker, in any
+// trace, that ran beside it and have no span at all, together to the sum of their bounds.
 
 import * as Api from "../../apps/api/src/routes.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
@@ -239,6 +239,26 @@ export async function countSubrequests(base: string): Promise<Count> {
   return holdCount(invocations);
 }
 
+/**
+ * What else of `inv`'s Worker ran while it did, in any trace, with the calls the trace gives each: for
+ * whoever reads an invocation over its bound, since one short of its own calls may say whose they were.
+ */
+function ranBeside(inv: Invocation, all: Iterable<Invocation>): string {
+  return [...all]
+    .filter(
+      (o) =>
+        o !== inv &&
+        o.worker === inv.worker &&
+        o.start <= (inv.end ?? Infinity) &&
+        inv.start <= (o.end ?? Infinity),
+    )
+    .map(
+      (o) =>
+        `${o.name} ${o.url === null ? "" : new URL(o.url).pathname}: ${String(o.subrequests)} in ${String(o.spans)} spans${o.trace === inv.trace ? ", same trace" : ""}`,
+    )
+    .join("; ");
+}
+
 /** Hold each invocation to its bound: the count's judgment, apart from reading the trace. */
 export function holdCount(invocations: readonly Invocation[]): Count {
   const over: Excess[] = [];
@@ -296,7 +316,6 @@ export function holdCount(invocations: readonly Invocation[]): Count {
             (o) =>
               o !== inv &&
               o.worker === inv.worker &&
-              o.trace === inv.trace &&
               o.name !== "alarm" &&
               o.spans === 0 &&
               o.start <= (inv.end ?? Infinity) &&
@@ -327,7 +346,7 @@ export function holdCount(invocations: readonly Invocation[]): Count {
       over.push({
         invocation: inv,
         bound: together,
-        by: `${by}, with ${String(beside.length)} alarm(s) and ${String(requests.length)} request(s) of ${inv.worker} beside it`,
+        by: `${by}, with ${String(beside.length)} alarm(s) and ${String(requests.length)} request(s) of ${inv.worker} beside it (${ranBeside(inv, held.keys())})`,
         counted,
       });
   }

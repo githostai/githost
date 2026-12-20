@@ -111,7 +111,7 @@ or **Complete**, with a start date, a target date and a note in Markdown. The ne
 Project's name, with its target date. Choose it, or **Status updates** in the Project's menu, to see every
 update, newest first.
 
-If you can change the Project, choose **Add status** (or **Post an update** on that page) to write one. You can edit
+If you can change the Project, choose **Add status update** (or **Post an update** on that page) to write one. You can edit
 or delete your own updates, and an admin can edit or delete anyone's. Anyone who can read the Project
 can read its updates.
 
@@ -160,7 +160,7 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 ### Insights
 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
-how many were finished on each day, over two weeks, a month, three months or the whole time. Give it a filter to
+how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
 
 For a chart of your own, choose what goes along the bottom (any

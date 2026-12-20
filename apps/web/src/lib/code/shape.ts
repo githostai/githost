@@ -51,7 +51,7 @@ function ownStream(
 /** Blobs up to this size are inlined in the JSON; past it, `content` is null (the raw link serves it). */
 export const INLINE = 1 << 20;
 
-/** Most entries a tree listing asks for (gateway #103: the UI asks for 1,000, at most 10,000). */
+/** Most entries a tree listing asks for. */
 export const TREE_MAX = 10_000;
 
 /** git's test for binary content: a NUL in the first 8000 bytes (xdiff's buffer_is_binary). */
@@ -199,7 +199,7 @@ function extension(path: string): string {
  */
 /**
  * A sandboxed document with nothing to load: no script runs, and an HTML or SVG file can't pull
- * anything in or beacon anything out (plat-d1). Images may still show their own bytes and data.
+ * anything in or beacon anything out. Images may still show their own bytes and data.
  */
 export const RAW_CSP =
   "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";
