@@ -33,7 +33,7 @@ under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 Where githost differs:
 
 - **Adding an item** takes the issue's or pull request's `id`, as on GitHub, or `owner`, `repo` and `number`.
-- **`q` on items** isn't served yet; a view's items are filtered by its filter. Pages go forward with
+- **`q` on items** isn't served; a view's items are filtered by its filter. Pages go forward with
   `after`; `before` isn't served.
 - **A view's filter** takes what a person types on GitHub:
   - free text, matched where a word starts in the title or a text field;
@@ -134,13 +134,13 @@ What a request costs doesn't grow with the projects, items or fields it reads:
 
 Where githost differs:
 
-- `items(query:)` isn't served yet: filtering comes with views.
+- `items(query:)` isn't served: a view's filter does the filtering.
 - `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused, and
-  `bodyHTML` isn't served yet. There's no `projects_v2_status_update` webhook yet.
-- Team links and a draft's assignees aren't served yet.
-- An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
+  `bodyHTML` isn't served. There's no `projects_v2_status_update` webhook.
+- Team links and a draft's assignees aren't served.
+- An iteration field's full history of completed iterations isn't listed: `completedIterations`
   shows the last 3, plus any that an item names.
-- A project with more than 10,000 open items can't yet filter, sort by a field, group a table, sum or
+- A project with more than 10,000 open items can't filter, sort by a field, group a table, sum or
   chart. Those answer 422, saying how many open items it has, because they work from a copy of the
   open items kept in memory, which is too large past that. Auto-archive stands paused, saying so on
   the project's Workflows page. What works at any size: views in the project's own order, and a board
@@ -172,7 +172,7 @@ Where githost differs:
 - A project's admins share it with people and agents by GraphQL `updateProjectV2Collaborators`
   (`READER`, `WRITER`, `ADMIN`, or `NONE` to take it away), at most 100 collaborators. A collaborator's
   role applies wherever it's higher than what they'd have otherwise, up to what the caller's grant and
-  token allow (below). Teams can't be collaborators yet, and the payload's `collaborators` answers them
+  token allow (below). Teams can't be collaborators, and the payload's `collaborators` answers them
   all on one page.
 - A person on a fine-grained token stands by its `organization_projects`, as on GitHub. `write` keeps
   their standing, `read` reads (an owner every project, a member where the base role reads), and without it they stand outside an organization's projects. GitHub
@@ -195,7 +195,7 @@ Where githost differs:
   - An owner that can't be asked just now is an error to try again, never a redacted item.
 - GraphQL's `totalCount` counts every item on the project, those the caller can't read too, as a
   project's own count does.
-- A fine-grained token can't change a project over REST yet, as for every account- or
+- A fine-grained token can't change a project over REST, as for every account- or
   organization-level write.
 
 ## Items follow their issues
@@ -215,4 +215,4 @@ A draft's text is the project's own.
   are enabled by default"): an issue closed, or a pull request merged, sets the item's Status to Done,
   when the Status field has a Done option. It only runs when the item moves from open, so a Status
   someone set on a closed item stays. A new item has no Status, as on GitHub. The other workflows,
-  and turning these off, aren't served yet.
+  and turning these off, aren't served.

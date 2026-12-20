@@ -588,6 +588,70 @@ async function listTenantMembers(
   ).json<Reach.MembersAnswer>();
 }
 
+/**
+ * `GET /reach/public-members` (anyone, signed out too): the org's public members, paged as
+ * listTenantMembers is; `total` counts the public ones of the role asked.
+ */
+async function listTenantPublicMembers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: Reach.MembersQuery,
+): Promise<Reach.MembersAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/public-members" +
+        query({
+          after: q.after,
+          limit: q.limit,
+          skip: skipOf(q),
+          role: q.role,
+          sort: q.sort === "login" ? q.sort : null,
+          cursor: q.cursor ?? null,
+        }),
+    )
+  ).json<Reach.MembersAnswer>();
+}
+
+/** `GET /reach/public-members/:accountId` (anyone, signed out too): whether their membership is public. */
+async function isTenantPublicMember(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<boolean> {
+  return (
+    await (
+      await callTenant(
+        access,
+        ref,
+        "GET",
+        "/reach/public-members/" + seg(accountId),
+      )
+    ).json<Reach.PublicAnswer>()
+  ).public;
+}
+
+/**
+ * `PUT` (`shown`) or `DELETE /reach/public-members/:accountId` (that member alone): their own
+ * membership made public or private. 403 `forbidden` for anyone else, 403 `not-a-member`, 422
+ * `not-a-user` for an agent.
+ */
+async function setTenantPublicMember(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  shown: boolean,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    shown ? "PUT" : "DELETE",
+    "/reach/public-members/" + seg(accountId),
+  );
+}
+
 /** `PUT /reach/members/:accountId` (an org owner). 409 `last-owner`, 422 `not-a-user`. */
 async function putTenantMember(
   access: Tenant.DomainAccess,
@@ -2258,6 +2322,9 @@ export {
   hideTenantView as hideView,
   listTenantInvitations as invitations,
   listTenantMembers as members,
+  listTenantPublicMembers as publicMembers,
+  isTenantPublicMember as isPublicMember,
+  setTenantPublicMember as setPublicMember,
   listTenantRepos as listRepos,
   listTenantTeams as teams,
   pullTenantFeed as pull,
