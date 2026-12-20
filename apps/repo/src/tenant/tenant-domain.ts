@@ -969,7 +969,6 @@ class TenantDomain extends DurableObject<Env> {
             StartableOps.startable(
               access,
               StartableOps.bodyOf(await readObject(request)),
-              Date.now(),
             ),
           );
         return key === "GET /agents/listing/rows"
