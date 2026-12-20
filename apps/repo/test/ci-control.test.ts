@@ -933,10 +933,8 @@ describe("runs of code that isn't the repository's own", () => {
 
 describe("an organization's variables in a run", () => {
   const NAMES = workflow({
-    jobs: {
-      build: { steps: [{ run: "echo ${{ vars.ZONE }}" }] },
-      test: { needs: ["build"] },
-    },
+    name: "Deploy to ${{ vars.ZONE }}",
+    jobs: { build: {}, test: { needs: ["build"] } },
   });
   /** The organization's own `name`, for every repository of it. */
   const orgSets = async (name: string, value: string) => {
