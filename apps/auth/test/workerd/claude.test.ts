@@ -1,6 +1,7 @@
 // The container an account's agents run in once it keeps a Claude credential: a start's pick becoming the agent's own
 // container; and the engine's claim, which opens that one agent's runner and no other's, and may call Claude while
 // the agent stands.
+import { reads } from "@githost/directory/d1";
 import { importIssuerKeys, getAuthClaims } from "@githost/lib/claims";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import {
@@ -803,7 +804,11 @@ describe("the engine's claim for a container", () => {
           instance.context === undefined
         )
           throw new Error("not an Account that has woken");
-        const { context } = instance;
+        const context = instance.unitOf(
+          instance.context,
+          reads(env.directory),
+          reads(env.signin),
+        );
         return SessionOps.smallModelOf(
           context,
           SessionSql.selectLive(context.sql, ACCOUNTS.agent),

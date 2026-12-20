@@ -37,7 +37,6 @@ import {
 } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { reads } from "@githost/directory/d1";
 import { accountsByIds, isAgentId, repoByName } from "@githost/directory/read";
 import { meetEffort, meetModels } from "@githost/lib/grant";
 import * as Goal from "../goal/goal.ts";
@@ -1002,7 +1001,7 @@ async function keptDays(
 ): Promise<number | null> {
   const { context } = access;
   const [owner = "", name = ""] = goalRepo.split("/");
-  const repo = await repoByName(reads(context.env.directory), owner, name);
+  const repo = await repoByName(context.directory, owner, name);
   if (repo === undefined || repo.ownerId !== refreshAgent(context).ownerId)
     return null;
   const token = await signService({
@@ -1120,7 +1119,7 @@ async function guideRepo(
   role: SessionRoleAsk,
 ): Promise<{ readonly repoId: number; readonly access: RecordAccess }> {
   const [owner = "", name = ""] = role.program.split("/");
-  const repo = await repoByName(reads(context.env.directory), owner, name);
+  const repo = await repoByName(context.directory, owner, name);
   if (repo === undefined) throw guideUnseen(role);
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -2166,7 +2165,7 @@ async function withDevcontainer(
     return job;
   }
   const [owner = "", name = ""] = goal.repo.split("/");
-  const repo = await repoByName(reads(context.env.directory), owner, name);
+  const repo = await repoByName(context.directory, owner, name);
   // What its codespace is of, as GitHub's is of one repository: the one this start is for.
   noteMachineRepo(context, repo?.id ?? null);
   if (repo === undefined) return job;
@@ -3824,9 +3823,7 @@ async function requireLoginPerson(
   if (loginOf === undefined || loginOf === personId) return;
   // Said with their name, as the page says it (1, only on this refusal).
   const login = (
-    await accountsByIds(reads(context.env.directory), [loginOf]).catch(
-      () => undefined,
-    )
+    await accountsByIds(context.directory, [loginOf]).catch(() => undefined)
   )?.get(loginOf)?.login;
   throw new HttpError({
     status: 403,
@@ -6201,9 +6198,9 @@ async function wakeCanceled(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null) return { wake: false, why: "budget" };
   const starter = canceled.startedBy;
-  const login = (
-    await accountsByIds(reads(context.env.directory), [starter])
-  ).get(starter)?.login;
+  const login = (await accountsByIds(context.directory, [starter])).get(
+    starter,
+  )?.login;
   if (login === undefined) return none;
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [

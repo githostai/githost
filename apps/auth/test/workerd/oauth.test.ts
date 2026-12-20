@@ -3,6 +3,7 @@
 // client exchanges its code with PKCE, its access token verifies as a connector only when mcp asks, and reaches repo nested in mcp's claim, refresh
 // tokens rotate with one grace retry, a replayed code or refresh token revokes the grant, and Settings
 // → Connections lists and ends it.
+import { reads } from "@githost/directory/d1";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { SELF, env, runInDurableObject } from "cloudflare:test";
@@ -519,8 +520,13 @@ describe("connecting an OAuth client to mcp", () => {
     const standing = await runInDurableObject(
       stub,
       (instance: AccountDomain, state: DurableObjectState) => {
-        const context = instance.context;
-        if (context === undefined) throw new Error("the account isn't open");
+        if (instance.context === undefined)
+          throw new Error("the account isn't open");
+        const context = instance.unitOf(
+          instance.context,
+          reads(env.directory),
+          reads(env.signin),
+        );
         const now = Date.now();
         endAccount(context, { revokedAt: now }, now, NOBODY);
         // Reopened, as a restore would (verify reads the row back first): nothing of the

@@ -2,6 +2,7 @@
 // closed one takes no more; only the session's runner appends; a reader pages through it, the part
 // holding `from` at a time; a pruned session's transcript and an expired one are let go, their R2
 // objects deleted a grace later; and each route's calls counted against its row in routes.ts.
+import { reads } from "@githost/directory/d1";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import {
   getAuthClaims,
@@ -50,7 +51,10 @@ function inAgent<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },

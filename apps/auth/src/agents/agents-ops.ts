@@ -24,7 +24,6 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
-import { reads } from "@githost/directory/d1";
 import {
   AGENT_IDS,
   accountByLoginNow,
@@ -1227,7 +1226,7 @@ async function nextId(context: Account.Context): Promise<number> {
   if (id !== undefined) return id;
   const block = await takeIdBlock(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     context.entity.accountId,
@@ -1757,7 +1756,7 @@ async function makeOwned(
   // an upsert, so a retried creation writes it again harmlessly.
   await putAgent(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     {
@@ -1973,7 +1972,7 @@ async function restoredLineage(
       ? { creatorId: owner.accountId, chain: [owner.accountId] }
       : undefined;
   // Whether they may make an agent is decided from them as they stand now.
-  const person = await accountByLoginNow(reads(context.env.directory), creator);
+  const person = await accountByLoginNow(context.directory, creator);
   return person !== undefined &&
     person.type === "User" &&
     !person.revoked &&
@@ -2235,7 +2234,7 @@ async function makePlaceholder(
     if (!(error instanceof HttpError && error.status === 409)) throw error;
   }
   const writer = {
-    reads: reads(context.env.directory),
+    reads: context.directory,
     expected: DIRECTORY_MIGRATIONS,
   };
   // Named in the directory's index, and retired there: a front resolves its name for history only.
@@ -2591,7 +2590,7 @@ async function markListed(
     throw notFound();
   await markAgent(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     agentId,

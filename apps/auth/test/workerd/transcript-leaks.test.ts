@@ -1,6 +1,7 @@
 // githost credentials in a transcript append (src/transcript/transcript-leaks.ts): redacted before
 // they're stored; those of anyone outside the agent's chain ended at once; the agent's own and its
 // person's left working, unless one was split across appends, whose first half is stored already.
+import { reads } from "@githost/directory/d1";
 import {
   env,
   runDurableObjectAlarm,
@@ -37,7 +38,10 @@ async function world(): Promise<void> {
     (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       const ref = { accountId: AGENT, id: "s1" };
       const at = Date.now();
@@ -221,7 +225,10 @@ async function inAgent<T>(
     (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return f(context);
     },

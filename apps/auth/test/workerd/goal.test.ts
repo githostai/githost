@@ -1,6 +1,7 @@
 // An agent's goal at its own object: set with no session and by whom, followed by its live session and
 // the next start, claimed by the agent and called by whoever set it or someone above them; a call
 // overruled only from above; a goal called done not taken up again; and each act's rows.
+import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import {
@@ -89,7 +90,13 @@ async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
   return await runInDurableObject(stubOf("agent"), (instance) => {
     if (!(instance instanceof AccountDomain) || instance.context === undefined)
       throw new Error("no context");
-    return run(instance.context);
+    return run(
+      instance.unitOf(
+        instance.context,
+        reads(env.directory),
+        reads(env.signin),
+      ),
+    );
   });
 }
 
@@ -468,7 +475,11 @@ describe("an agent's goal", () => {
           instance.context === undefined
         )
           throw new Error("no context");
-        const { context } = instance;
+        const context = instance.unitOf(
+          instance.context,
+          reads(env.directory),
+          reads(env.signin),
+        );
         const session = SessionSql.selectLive(context.sql, AGENT)?.id ?? "";
         await SessionOps.tellRested(context, { session, wakeAt });
       });
