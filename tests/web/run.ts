@@ -12076,7 +12076,8 @@ jobs:
       v = await audit(`${tab}&fund=1`, (await b.get(`${tab}&fund=1`)).html);
       expect(v.length === 0, `${tab}&fund=1: ${v.join("\n    ")}`);
       // An agent funds one it made from its own budget, in a browser its token opened: Fund… is there,
-      // the form says where the money comes from and how much that has, and it moves. $4 of its $25 went to the one it made, so $21 is left to give.
+      // the form says where the money comes from and how much that has, and it moves. Taking a budget
+      // away isn't offered it. $4 of its $25 went to the one it made, so $21 is left to give.
       await api("POST", "/api/v3/user/agents", {
         auth: `Bearer ${agentToken}`,
         body: {
@@ -12098,7 +12099,8 @@ jobs:
           v.length === 0 &&
           plain(giving.html).includes(
             "It comes out of your own budget, which has $21.00 left.",
-          ),
+          ) &&
+          !giving.html.includes("Take it away…"),
         `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
       );
       const gave = await maker.post(helper, { action: "fund", amount: "1" });
@@ -12112,6 +12114,67 @@ jobs:
             "which has $20.00 left.",
           ),
         "what an agent gave didn't come out of its own budget",
+      );
+      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // nothing; confirmed, it's gone, and the tab says so with who did it.
+      const question = await b.get(`${tab}&confirm=unbudget`);
+      v = await audit(`${tab}&confirm=unbudget`, question.html);
+      expect(
+        question.status === 200 &&
+          v.length === 0 &&
+          question.html.includes("Nothing limits what ada-runs spends") &&
+          /name="was"[^>]*value="25"/.test(question.html),
+        `${tab}&confirm=unbudget: ${question.status} ${v.join("\n    ")}`,
+      );
+      const stale = await b.post(tab, { action: "unbudget", was: "20" });
+      expect(
+        stale.status === 303 &&
+          (stale.location ?? "").includes("failed=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget changed since, taken away: ${stale.status} ${stale.location}`,
+      );
+      const taken = await b.post(tab, { action: "unbudget", was: "25" });
+      expect(
+        taken.status === 303 && (taken.location ?? "").includes("done="),
+        `take its budget away: ${taken.status} ${taken.location}`,
+      );
+      r = await b.get(tab);
+      v = await audit(tab, r.html);
+      expect(
+        v.length === 0 &&
+          !/ of \$25\.00/.test(r.html) &&
+          plain(r.html).includes("ada-runs has no budget") &&
+          /Budget taken away[\s\S]*? by ada/.test(r.html),
+        `${tab}: a budget taken away doesn't show as gone: ${v.join("\n    ")}`,
+      );
+      // And given back there: the form says nothing limits it now. One given meanwhile stands.
+      const offer = await b.get(`${tab}&give=1`);
+      v = await audit(`${tab}&give=1`, offer.html);
+      expect(
+        r.html.includes("Give it a budget…") &&
+          offer.status === 200 &&
+          v.length === 0 &&
+          plain(offer.html).includes("Nothing limits it now."),
+        `${tab}&give=1: ${offer.status} ${v.join("\n    ")}`,
+      );
+      const none = await b.post(tab, { action: "budget", amount: "0" });
+      expect(
+        none.status === 303 && (none.location ?? "").includes("failed="),
+        `a budget of nothing: ${none.status} ${none.location}`,
+      );
+      const back = await b.post(tab, { action: "budget", amount: "25" });
+      expect(
+        back.status === 303 &&
+          (back.location ?? "").includes("done=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `give it a budget: ${back.status} ${back.location}`,
+      );
+      const second = await b.post(tab, { action: "budget", amount: "40" });
+      expect(
+        second.status === 303 &&
+          (second.location ?? "").includes("failed=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget it was given meanwhile, set again: ${second.status} ${second.location}`,
       );
       // What it's for, written on its page and read there by anyone.
       const about = await b.post("/agents/ada/ada-runs", {
