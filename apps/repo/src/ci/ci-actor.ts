@@ -146,6 +146,13 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "It is the only deleter of what a deleted run stored: lost, its artifacts stay listed and billed, and its logs stay in R2. It's queued because a run of many attempts stores more than one step takes. SQL only, so it has nothing to fail on.",
     // The deletes and settles are queued.
     cost: 0,
+    // Its items are the artifacts and the jobs it takes, a page of each: measured at 4 read and 5
+    // written an artifact, and at most 15 and 4 a job.
+    rows: {
+      read: 12,
+      written: 6,
+      each: { read: 15, written: 5, most: 2 * CiDeleteOps.DROP_BATCH },
+    },
   },
   "ci/expire-artifacts": {
     kind: "must-not-be-lost",
