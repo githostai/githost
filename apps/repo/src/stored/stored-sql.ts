@@ -1,5 +1,7 @@
 // The stored table: one row, written only here. addStoredBytes runs inside the caller's transaction,
-// so a change and its count commit together; it queues one stored/settle while none is queued.
+// so a change and its count commit together; it queues one stored/settle while none is queued, for an
+// hour on: telling the payer writes about 14 rows here and there, more than the edit that kept a few
+// hundred bytes of an old version, so an hour's edits are told together. A large change doesn't wait.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
@@ -11,24 +13,41 @@ const storedMigrations: readonly Migration[] = [
   { aspect: "stored", version: 1, name: "stored", sql: migration0001 },
 ];
 
+/** How long a change waits for others to be told with it. */
+const SETTLE_WAIT_MS = 3600_000;
+/** Once this many bytes are untold, either way, they're told now. */
+const SETTLE_NOW_BYTES = 1 << 20;
+
+/** Queue the stored/settle that tells `unsettled` bytes, or bring the one waiting forward. */
+function queueSettle(sql: SqlStorage, unsettled: number): void {
+  const now = Date.now();
+  QueueSql.ensure(
+    sql,
+    { type: "stored/settle" },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled:
+        Math.abs(unsettled) >= SETTLE_NOW_BYTES ? now : now + SETTLE_WAIT_MS,
+    },
+  );
+}
+
 /** Add `delta` bytes (negative: freed) to the repository's total, inside the caller's transaction. */
 function addStoredBytes(sql: SqlStorage, delta: number): void {
   if (!Number.isSafeInteger(delta))
     throw new Error("stored bytes must change by an integer");
   if (delta === 0) return;
-  const { queued } = sql
-    .exec<{ queued: number }>("SELECT queued FROM stored WHERE id = 1")
+  const { queued, unsettled } = sql
+    .exec<{ queued: number; unsettled: number }>(
+      "SELECT queued, unsettled FROM stored WHERE id = 1",
+    )
     .one();
   sql.exec(
     "UPDATE stored SET bytes = bytes + ?1, unsettled = unsettled + ?1, queued = 1 WHERE id = 1",
     delta,
   );
-  if (queued === 0)
-    QueueSql.enqueue(
-      sql,
-      { type: "stored/settle" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+  if (queued === 0 || Math.abs(unsettled + delta) >= SETTLE_NOW_BYTES)
+    queueSettle(sql, unsettled + delta);
 }
 
 function selectStored(sql: SqlStorage): Stored.Val {
@@ -67,8 +86,8 @@ function takePending(sql: SqlStorage): Stored.Pending | undefined {
   return { seq, bytes: row.unsettled };
 }
 
-/** The Tenant answered `seq`: clear it. True when more is unsettled (the receiver goes again). */
-function settled(sql: SqlStorage, seq: number): boolean {
+/** The Tenant answered `seq`: clear it. What came meanwhile is queued in its turn. */
+function settled(sql: SqlStorage, seq: number): void {
   sql.exec(
     "UPDATE stored SET pending_seq = NULL, pending_bytes = NULL WHERE id = 1 AND pending_seq = ?",
     seq,
@@ -77,10 +96,12 @@ function settled(sql: SqlStorage, seq: number): boolean {
     .exec<{ unsettled: number }>("SELECT unsettled FROM stored WHERE id = 1")
     .one();
   if (unsettled === 0) sql.exec("UPDATE stored SET queued = 0 WHERE id = 1");
-  return unsettled !== 0;
+  else queueSettle(sql, unsettled);
 }
 
 export {
+  SETTLE_NOW_BYTES,
+  SETTLE_WAIT_MS,
   storedMigrations as migrations,
   addStoredBytes,
   selectStored as select,

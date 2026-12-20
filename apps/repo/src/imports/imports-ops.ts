@@ -302,10 +302,10 @@ async function finish(
         });
   if (!held.ok) throw overLimit(held);
   const now = Date.now();
-  const receive = crypto.randomUUID();
   const prefix = storageKey(repo.repoId);
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const exp = now + importWindowMs(size);
+  const receive = PacksSql.receiveId(exp);
   const packs = context.storage.transactionSync(() => {
     const listed = PacksSql.select(context.sql);
     // A complete still open for it (its engine failed, its caller went, or it runs beside this
