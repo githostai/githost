@@ -5995,6 +5995,51 @@ describe("who's asking", () => {
     expect((await take())?.threads.map((t) => t.reason)).toEqual(["mention"]);
   });
 
+  it("still hands over a mention nobody has taken when something only watched folds in behind it", async () => {
+    const name = await gone();
+    // As the Repo says them (notify-state.ts): a mention is a facet of its own, beside the count both move.
+    const mention = delivery(1, {
+      event: "m1",
+      actor: member,
+      state: {
+        v: 1,
+        now: { comments: "1", mention: "m1" },
+        was: { comments: "0", mention: "" },
+      },
+    });
+    const watched = delivery(1, {
+      event: "w1",
+      at: 1_700_000_000_500,
+      actor: member,
+      reason: "subscribed",
+      reach: "list",
+      state: { v: 2, now: { comments: "2" }, was: { comments: "1" } },
+    });
+    const take = async () => {
+      const res = await call(name, "POST", "/deliveries/take", as("agent"));
+      const answer: unknown = await res.json();
+      return takenOf(Reflect.get(Object(answer), "delivery"));
+    };
+    // Settled and waiting, then the watched comment settles into its line.
+    await deliver(name, mention);
+    await settle(name);
+    await deliver(name, watched);
+    await settle(name);
+    expect((await take())?.threads.map((t) => t.reason)).toEqual(["mention"]);
+    // Or both before either settles.
+    const both = await gone();
+    await deliver(both, mention);
+    await deliver(both, watched);
+    await settle(both);
+    const res = await call(both, "POST", "/deliveries/take", as("agent"));
+    const answer: unknown = await res.json();
+    expect(
+      takenOf(Reflect.get(Object(answer), "delivery"))?.threads.map(
+        (t) => t.reason,
+      ),
+    ).toEqual(["mention"]);
+  });
+
   it("forgets how a change asked to be heard once it has been", async () => {
     const name = await gone();
     await deliver(
