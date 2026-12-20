@@ -505,7 +505,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <ReviewForm pull={pull()} can={writer} me="rhea" id="review-folded" approved={{ at: Date.now() - 120_000, href: "#review-folded" }} />
       </Specimen>
       <Specimen title="Composer" note="the comment box at the end; quiet when another act leads the view" wide scope="cm">
-        <Composer noun="pull request" state="open" can={writer} quiet />
+        <Composer noun="pull request" state="open" can={writer} quiet gutter={false} />
       </Specimen>
     </section>
 

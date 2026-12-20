@@ -19,8 +19,8 @@ import Time from "../Time.astro";
 import UnderlineNav from "../UnderlineNav.astro";
 import Who from "../Who.astro";
 import IssueState from "./IssueState.astro";
+import ItemHead from "./ItemHead.astro";
 import NextBand from "./NextBand.astro";
-import TitleText from "../TitleText.astro";
 interface Props {
   repo: string;
   pull: Pull;
@@ -28,6 +28,8 @@ interface Props {
   note?: { kind: "ok" | "bad"; text: string } | null;
   /** Show an Edit button (the title and description), to the author and triagers. */
   editHref?: string | undefined;
+  /** Being edited, on its Conversation tab: the form stands in for the head and its tabs. */
+  editing?: { body: string; here: string } | undefined;
   /** The viewer's login: the Next line says when the move is theirs. */
   me?: string | undefined;
   /** The viewer may review: a pull ready for review with no one named wants their view too. */
@@ -36,7 +38,7 @@ interface Props {
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, me, canWeighIn = false } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -78,10 +80,8 @@ const count = commits && commits > 0 ? `${plural(commits, "commit")} ` : "";
 // reviews say (feedback still matters: the review form stays below the merge box).
 const queued = open ? (pull.merge_queue_entry ?? null) : null;
 ---
-<header class="pull-header stack">
-  <div class="item-head-row">
-    <h1 class="item-head-title title-with-number"><TitleText text={pull.title} /> <span class="muted num">#{n}</span></h1>
-    <p class="item-head-meta">
+<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={note ?? null}>
+  <Fragment slot="meta">
       <IssueState state={pull.state} pull={pull} />
       {pull.merged ? (
         <span><Who name={pull.merged_by?.login ?? pull.user.login} kind={kindOf(pull.merged_by ?? pull.user)} showKind /> merged {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" && <> in a fork</>}</>}</>}{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>} <Time at={ms(pull.merged_at)} /></span>
@@ -89,7 +89,8 @@ const queued = open ? (pull.merge_queue_entry ?? null) : null;
         <span><Who name={pull.user.login} kind={kindOf(pull.user)} showKind forWhom={owners.get(pull.user.login)} /> {pull.state === "open" ? "wants to merge" : "proposed merging"} {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" && <> in a fork</>}</>}</>}</span>
       )}
       {session && <Session url={session.url} />}
-    </p>
+  </Fragment>
+  <Fragment slot="next">
     {queued ? (
       <NextBand tone="merger" mine={false} icon="git-merge">
         <span>In the merge queue · {ordinal(queued.position)} in line for <a class="ink-meta" href={queuePath(repo, pull.base.ref)}>{pull.base.ref}</a></span>
@@ -102,20 +103,18 @@ const queued = open ? (pull.merge_queue_entry ?? null) : null;
         {mine && tab !== "conversation" && <a slot="action" class="btn btn-sm" href={`${pullPath(repo, n)}${w.kind === "merger" || draft ? "#merge" : "#review"}`}>{draft ? "Ready for review" : w.kind === "merger" ? "Merge" : "Review"}</a>}
       </NextBand>
     )}
-    {editHref && <div class="item-head-acts"><Button size="sm" href={editHref}>Edit</Button></div>}
-  </div>
-  {proposed !== "" && <Flash variant="default" title="Proposed." focus>{proposed}</Flash>}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-  <UnderlineNav label="Pull request" items={[
+  </Fragment>
+  {editHref && <Button slot="acts" size="sm" href={editHref}>Edit</Button>}
+  {proposed !== "" && <Flash slot="news" variant="default" title="Proposed." focus>{proposed}</Flash>}
+  {editing === undefined && <UnderlineNav label="Pull request" items={[
     { label: "Conversation", href: pullPath(repo, n), icon: "comment", count: pull.comments + pull.review_comments || null, countLabel: pull.comments + pull.review_comments === 1 ? "comment" : "comments", current: tab === "conversation" },
     { label: "Commits", href: pullCommitsPath(repo, n), icon: "git-commit", count: commits ?? null, countLabel: commits === 1 ? "commit" : "commits", current: tab === "commits" },
     { label: "Files changed", href: pullFilesPath(repo, n), icon: "file-diff", count: files ?? null, countLabel: files === 1 ? "file" : "files", current: tab === "files" },
-  ]} />
-</header>
+  ]} />}
+</ItemHead>
 <style>
   .ink-meta { color: var(--fg-default); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .ink-meta:hover { color: var(--fg-accent); text-decoration-color: currentColor; }
-  .pull-header :global(.underline-nav) { border-bottom: 1px solid var(--border-default); }
   /* The merge commit's id is a meta link: ink, regular, a hairline underline; clay on hover (as
      design-system's .ink-links, which this span also carries). */
   .merge-oid :global(a) { color: var(--fg-default); font-weight: var(--fw-normal); text-decoration-line: underline; text-decoration-color: var(--border-default); }
