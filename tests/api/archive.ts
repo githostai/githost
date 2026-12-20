@@ -256,4 +256,100 @@ export async function run(t: Helpers) {
       eq(missing.status, 404, "an unknown kept tip");
     },
   );
+
+  await check(
+    "archive: a wiki's force push keeps its tip, which an administrator's token lists and removes",
+    async () => {
+      const adm = await mk("ar-adm");
+      const name = `ar-wiki-${R}`;
+      await t.mkRepo(name, {
+        admins: [adm.name],
+        writers: [wri.name],
+        readers: [rdr.name],
+      });
+      const page = await call<{
+        result?: { structuredContent?: { saved?: boolean } };
+      }>("POST", "/mcp", {
+        auth: bearer(adm),
+        headers: {
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "tools/call",
+          "mcp-name": "save_wiki_page",
+        },
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "save_wiki_page",
+            arguments: {
+              repo: `acceptance/${name}`,
+              page: "Home",
+              content: "# Home\n",
+              base: null,
+            },
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        },
+      });
+      expect(
+        page.json.result?.structuredContent?.saved === true,
+        `the wiki's first page: ${page.status} ${page.text.slice(0, 300)}`,
+      );
+      const dir = join(tmp, "ar-wiki");
+      await git(tmp, "clone", "-q", remote(`${name}.wiki`, adm), dir);
+      await git(dir, "config", "user.email", "a@example.com");
+      await git(dir, "config", "user.name", "a");
+      const old = (await git(dir, "rev-parse", "HEAD")).trim();
+      const branch = (
+        await git(dir, "rev-parse", "--abbrev-ref", "HEAD")
+      ).trim();
+      await git(dir, "commit", "-q", "--amend", "-m", "Rewritten");
+      await git(dir, "push", "-q", "--force", "origin", branch);
+
+      const at = `/api/v3/repos/acceptance/${name}.wiki/archived-refs`;
+      const tips = async (): Promise<Kept[]> =>
+        ok<Kept[]>("GET", at, { auth: bearer(adm) });
+      const k = await tips();
+      eq(
+        k.map((x) => [x.ref, x.sha, x.reason]),
+        [[`refs/heads/${branch}`, old, "force_push"]],
+        "the wiki's kept tip",
+      );
+      eq(
+        await ok<Kept[]>(
+          "GET",
+          `/api/v3/repos/acceptance/${name}/archived-refs`,
+          { auth: bearer(adm) },
+        ),
+        [],
+        "its repository's own",
+      );
+      // As for a repository: a reader sees no list, and a writer can't remove.
+      const one = `${at}?archive=${encodeURIComponent(k[0]?.name ?? "")}`;
+      eq(
+        (await call("GET", at, { auth: bearer(rdr) })).status,
+        403,
+        "a reader lists",
+      );
+      eq(
+        (await call("DELETE", one, { auth: bearer(wri) })).status,
+        403,
+        "a writer removes",
+      );
+      const gone = await call("DELETE", one, { auth: bearer(adm) });
+      eq([gone.status, gone.json], [202, { removed: 1 }], "removed");
+      eq(await tips(), [], "kept once removed");
+      const now = (await git(dir, "ls-remote", "origin", branch)).split("\t");
+      eq(
+        now[0],
+        (await git(dir, "rev-parse", "HEAD")).trim(),
+        "the wiki still at its rewritten tip",
+      );
+    },
+  );
 }
