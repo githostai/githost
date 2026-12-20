@@ -40,19 +40,28 @@ async function uploadImage(
 
 /**
  * `GET /repos/:repoId/images/:id`: an image's bytes, as RepoService answers them, with its type,
- * length and ETag. 404 for no such image and for every refusal.
+ * length and ETag; a bodiless 304 when `ifNoneMatch` names that ETag still. 404 for no such image
+ * and for every refusal, which the 304 never skips.
  */
 async function downloadImage(
   access: ImagesServiceAccess,
   repoId: number,
   imageId: string,
+  ifNoneMatch?: string | undefined,
 ): Promise<WorkersResponse> {
   const response = await fetchDomainStream(
     access.RepoService,
     "https://repo/repos/" + seg(repoId) + "/images/" + seg(imageId),
-    { method: "GET", headers: formatAuthorization(access.token) },
+    {
+      method: "GET",
+      headers: {
+        ...formatAuthorization(access.token),
+        ...(ifNoneMatch === undefined ? {} : { "If-None-Match": ifNoneMatch }),
+      },
+    },
   );
-  if (!response.ok) throw await fromHttpErrorResponse(response);
+  if (!response.ok && response.status !== 304)
+    throw await fromHttpErrorResponse(response);
   return response;
 }
 

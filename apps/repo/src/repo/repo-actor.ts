@@ -23,6 +23,7 @@ import { BEACON_MAX_AGE_S } from "./beacon-port.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
 import * as RepoSql from "./repo-sql.ts";
+import { storageKey } from "../git/git-fetch.ts";
 import * as WikiTell from "../wiki/wiki-tell.ts";
 
 interface RepoDeleteMessage {
@@ -177,6 +178,38 @@ const describe = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
 
 /**
+ * The repository's R2 prefixes outside its packs, which the packs' purge doesn't reach: each
+ * aspect's own layout (images.ts imageKey, releases.ts assetKey, the ci aspect's logs, artifacts,
+ * summaries and caches).
+ */
+const objectPrefixes = (repoId: number): readonly string[] => [
+  "images/" + String(repoId) + "/",
+  "releases/" + String(repoId) + "/",
+  "ci/" + storageKey(repoId) + "/",
+];
+
+/** The most keys a purge step lists and deletes: R2's most for either. */
+const PURGE_PAGE = 1000;
+
+/**
+ * One step of emptying objectPrefixes, in order: a page of the first not yet empty listed (1) and
+ * deleted (1), or the prefix found empty and counted done. True once every prefix is.
+ */
+async function purgeObjectsStep(
+  context: Repo.Context,
+  done: number,
+): Promise<boolean> {
+  const prefixes = objectPrefixes(context.entity.repoId);
+  const prefix = prefixes[done];
+  if (prefix === undefined) return true;
+  const page = await context.env.packs.list({ prefix, limit: PURGE_PAGE });
+  if (page.objects.length > 0)
+    await context.env.packs.delete(page.objects.map((o) => o.key));
+  else RepoSql.markObjectsPurged(context.sql, done + 1);
+  return false;
+}
+
+/**
  * repo/delete: the window's parts after the request's tombstone (the directory row deleted, the
  * stream drained, the slot uncounted); then, once a purge began, the purge's (the stream drained of
  * `purged` and the audit log's copies, the Tenant's rows, the directory row and its name, the packs). Forward-only: the client
@@ -253,7 +286,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       await context.ports.tenant.unlist(repo.tenantId, job.repoId, job.cause);
       RepoSql.markDeletionPart(context.sql, "unlisted");
     }
-    // Part 5: the name, the open imports, then the packs.
+    // Part 5: the name, the open imports, the objects outside the packs, then the packs.
     if (!job.released) {
       // Its wiki purges itself, told before the directory forgets which it is.
       await WikiTell.purge(context);
@@ -263,6 +296,12 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     // Open imports (≤ MAX_OPEN_IMPORTS): their uploads aborted, their objects deleted. Idempotent:
     // each ends with its row, so a retried step ends only what's left.
     await ImportsOps.purgeAll(context);
+    // Images, release assets and CI's objects, a page a step (2 subrequests), each step its own
+    // run so it never adds to the packs' page below.
+    if (!(await purgeObjectsStep(context, job.objectsPurged))) {
+      again(0);
+      return;
+    }
     // The packs (the packs aspect's): every object under the repository's prefix deleted once no
     // fetch can still be reading it, a page per step. Only after the purge began: a restorable
     // repository keeps its packs through its window.
@@ -514,7 +553,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3). One that waited a day reads who the site administrators are (1).",
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step emptying its images', release assets' and CI's objects is its own run, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
     cost: 10,
   },
   "repo/purge": {

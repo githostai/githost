@@ -7,10 +7,13 @@
 // - images/delete-objects: the R2 delete of images whose rows a transaction removed, one R2 call.
 // - images/expire-upload, STALE_UPLOAD_MS after a reserve: an upload that never completed is removed
 //   then, so a dead upload holds none of the owner's storage for longer. No call of its own.
+// - images/forget, UPLOADS_WINDOW_MS after a removed image was reserved: its row, kept as gone so
+//   the uploader's daily cap still counts it (deleting an image doesn't give the upload back),
+//   deleted. No call of its own.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
-import { STALE_UPLOAD_MS, imageKey } from "./images.ts";
+import { STALE_UPLOAD_MS, UPLOADS_WINDOW_MS, imageKey } from "./images.ts";
 import type * as Images from "./images.ts";
 import * as ImagesSql from "./images-sql.ts";
 
@@ -42,10 +45,16 @@ interface ImagesExpireUploadMessage {
   readonly imageId: string;
 }
 
+interface ImagesForgetMessage {
+  readonly type: "images/forget";
+  readonly imageId: string;
+}
+
 type ImagesMessage =
   | ImagesDeleteObjectsMessage
   | ImagesSettleMessage
-  | ImagesExpireUploadMessage;
+  | ImagesExpireUploadMessage
+  | ImagesForgetMessage;
 
 function enqueueExpireUpload(
   context: Repo.Context,
@@ -104,15 +113,26 @@ function enqueueDelete(
 }
 
 /**
- * An image's row removed, in the caller's transaction, with its bytes uncounted and its R2 key
- * deleted by the queue: the one way an image goes.
+ * An image removed, in the caller's transaction, with its bytes uncounted and its R2 key deleted
+ * by the queue: the one way an image goes. Within its uploader's day its row stays, gone from
+ * every read, so the daily cap still counts the upload, and images/forget deletes it after.
  */
 function removeImage(
   context: Repo.Context,
   image: Images.Val,
   now: number,
 ): void {
-  ImagesSql.deleteImage(context.sql, image.imageId);
+  const forgetAt = image.createdAt + UPLOADS_WINDOW_MS;
+  if (forgetAt > now && ImagesSql.markGone(context.sql, image.imageId, now)) {
+    const message: ImagesForgetMessage = {
+      type: "images/forget",
+      imageId: image.imageId,
+    };
+    QueueSql.enqueue(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: forgetAt,
+    });
+  } else ImagesSql.deleteImage(context.sql, image.imageId);
   enqueueSettle(
     context,
     "image-gone:" + image.imageId,
@@ -148,6 +168,10 @@ async function receiveImagesMessage(
   const { context } = receive;
   if (message.type === "images/expire-upload") {
     expireUpload(context, message.imageId);
+    return;
+  }
+  if (message.type === "images/forget") {
+    ImagesSql.forgetGone(context.sql, message.imageId);
     return;
   }
   try {
@@ -192,6 +216,13 @@ const imagesPolicies: Queue.Policies<ImagesMessage> = {
     // One image's row (and its index entry), and the settle and the delete it queues.
     rows: { read: 14, written: 14 },
   },
+  "images/forget": {
+    kind: "must-not-be-lost",
+    why: "Deletes a removed image's row once its uploader's day has passed; until then the row is kept, gone from every read, so the daily cap still counts the upload. Lost, one small row would stay for good.",
+    cost: 0,
+    // One image's row and its index entry.
+    rows: { read: 2, written: 2 },
+  },
   "images/settle": {
     kind: "must-not-be-lost",
     why: "Counts an image's bytes to the owner's storage, or uncounts them, after the transaction that added or removed its row (the Tenant isn't in it). Lost, the owner's storage would be wrong for good. Idempotent by id at the Tenant; its receiver never throws: a failed settle is queued again, backing off.",
@@ -205,6 +236,7 @@ export type {
   ImagesDeleteObjectsMessage as DeleteObjectsMessage,
   ImagesSettleMessage as SettleMessage,
   ImagesExpireUploadMessage as ExpireUploadMessage,
+  ImagesForgetMessage as ForgetMessage,
 };
 export {
   receiveImagesMessage as receive,
