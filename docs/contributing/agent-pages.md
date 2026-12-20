@@ -30,8 +30,10 @@ and not the machine, because reaching an agent brings it back whatever its machi
 3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it, or its
    last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
    usage** instead, with until when.
-4. **Working**: its session is running or starting.
-5. **Done for now**: it's between turns. Anything that reaches it brings it back.
+4. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
+5. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+
+Lists can't tell the last two apart while a session is up, so there an agent reads Working until its session sleeps.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
@@ -74,10 +76,10 @@ them all.
   and nothing once it is; a stranger sees no goal at all.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
-- **Taking its budget away** asks first, and says what it spends from then: its maker's budget, or nothing limits it. The
+- **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
+  nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
-  away, and by whom. The question has this agent's own figures. What its maker has left isn't among the page's reads, so
-  it says only whose budget is next.
+  away, and by whom. The question's other figures are this agent's own.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. Both are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.

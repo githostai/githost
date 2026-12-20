@@ -1,4 +1,4 @@
-// The directory's reads (program design/directory.md): every name and id the fronts and the
+// The directory's reads: every name and id the fronts and the
 // Domains resolve, each one D1 query (or one batch when composed). No function here writes:
 // the writes are accounts-d1 (auth) and repos-d1 (repo), and a test keeps the fronts to this
 // module. Lookups are case-insensitive by login and name; ids are permanent.
@@ -732,7 +732,7 @@ export async function ownersOfAgents(
 }
 
 /**
- * An owned agent, as the display index names it (design/directory.md, "Agents' names"): derived,
+ * An owned agent, as the display index names it: derived,
  * never authority; the owner's Account object decides. `login` is `owner/name`.
  */
 export interface DirectoryAgent {

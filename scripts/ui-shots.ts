@@ -45,6 +45,7 @@ import { freePort, serveDemo, signIn } from "./demo-served.ts";
 import { findCommits, shots } from "./ui-pages.ts";
 import type { Seed, Shot } from "./ui-pages.ts";
 import { env } from "./env.ts";
+import { FLASH_COOKIE, carried, stamp } from "../apps/web/src/lib/flash.ts";
 
 // tests/ui/capture.ts is checked under tests/ui/tsconfig.json, with the DOM lib its page.evaluate
 // functions need and this program leaves out: a static import would pull it in here without that
@@ -71,6 +72,18 @@ interface Settle {
   futureTimes: (page: Page) => Promise<string[]>;
 }
 const settleModule = "../tests/ui/settle.ts";
+
+/**
+ * A page that shows a form's outcome (`?done=`, `?failed=`) is opened as githost's own redirect
+ * opens it, with the outcome's stamp (apps/web/src/lib/flash.ts): unstamped, it's sent on without it.
+ */
+async function stampFor(page: Page, url: string): Promise<void> {
+  const outcome = carried(new URL(url));
+  if (outcome !== null)
+    await page
+      .context()
+      .addCookies([{ name: FLASH_COOKIE, value: await stamp(outcome), url }]);
+}
 
 // What page.evaluate() callbacks run against: the page's own globals (this tsconfig has no DOM lib).
 interface PageElement {
@@ -658,6 +671,7 @@ try {
             { name: "githost_session", value: viewer, url: BASE },
           ]);
         const page = await ctx.newPage();
+        await stampFor(page, BASE + s.path);
         const res = await page.goto(BASE + s.path, { waitUntil: "load" });
         await page.evaluate(() => document.fonts.ready);
         // Content drawn on the client (a Markdown diagram) says so with aria-busy: wait for it, bounded,
@@ -871,6 +885,7 @@ async function stateShots(
         for (const state of STATES) {
           const page = await ctx.newPage();
           try {
+            await stampFor(page, base + t.path);
             await page.goto(base + t.path, { waitUntil: "load" });
             await page.evaluate(() => document.fonts.ready);
             await page.mouse.move(width - 1, width < 600 ? 843 : 899);
@@ -1049,6 +1064,7 @@ async function rowShots(
           const page = await ctx.newPage();
           try {
             if (path === undefined) throw new Error(`no shot "${t.shot}"`);
+            await stampFor(page, base + path);
             await page.goto(base + path, { waitUntil: "load" });
             await page.evaluate(() => document.fonts.ready);
             await page.mouse.move(width - 1, 1);

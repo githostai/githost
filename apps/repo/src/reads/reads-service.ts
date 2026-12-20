@@ -296,6 +296,18 @@ const REVIEWS_KIND: Kind<Reviews.Listed, Reviews.Listed> = {
   list: null,
 };
 
+/** Reviews in the order a search asks for; newest update first without one. */
+const reviewsKind = (
+  order: Reviews.SearchOrder | undefined,
+): Kind<Reviews.Listed, Reviews.Listed> =>
+  order === undefined
+    ? REVIEWS_KIND
+    : {
+        ...REVIEWS_KIND,
+        merge: (pages, before, limit) =>
+          Merge.mergePages(Merge.reviewsIn(order), pages, before, limit),
+      };
+
 const WAITING_KIND: Kind<Reviews.Listed, Reviews.Listed> = {
   pick: (p) => p.reviews,
   merge: (pages, before, limit) =>
@@ -1652,6 +1664,8 @@ async function routeReadsService(
     case "reviews": {
       const waiting = oneOf(url, "sort", ["updated", "waiting"]) === "waiting";
       const repoId = optionalId(url, "repoId");
+      const narrow = ReviewsNarrow.narrowOf(url.searchParams);
+      const kind = waiting ? WAITING_KIND : reviewsKind(narrow.order);
       // One repository's: read where it lives, for whoever reads it (a stranger too).
       if (repoId !== null)
         return json(
@@ -1667,9 +1681,9 @@ async function routeReadsService(
               q: optionalSearch(url),
               reviewKind: optionalReviewKind(url),
               repoId,
-              narrow: ReviewsNarrow.narrowOf(url.searchParams),
+              narrow,
             },
-            waiting ? WAITING_KIND : REVIEWS_KIND,
+            kind,
           ),
         );
       const reader = readerOf(opened, FRONTS, "reads");
@@ -1687,9 +1701,9 @@ async function routeReadsService(
           reviewKind: optionalReviewKind(url),
           repoId: null,
           actorId: null,
-          narrow: ReviewsNarrow.narrowOf(url.searchParams),
+          narrow,
         },
-        waiting ? WAITING_KIND : REVIEWS_KIND,
+        kind,
       );
       const answer: Reads.ReviewsAnswer = {
         reviews: page.items,
