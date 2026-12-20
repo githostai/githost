@@ -679,7 +679,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 120, written: 2 },
     summary:
-      "{words}: the page's yes, to the computer that showed those words and whose person has said yes there. Again, it's as it was. 404 for anything else.",
+      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). Again, it's as it was. 404 for anything else.",
   },
   {
     aspect: "join",
@@ -718,7 +718,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "join")],
     // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1).
     subrequests: 3,
-    rows: { read: 120, written: 8 },
+    rows: { read: 120, written: 48 },
     summary:
       "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
   },
@@ -1604,6 +1604,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "For an agent below whose money is running low (its queue's budget/low): this agent's login, whether it can act on it now (not revoked, retired, stopped or out of money itself), and what it could hand on from the budget it spends from (1, and 1 for each it's passed on to).",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "budget",
+    method: "GET",
+    path: "/budget/above",
+    accepts: [principal, service(FRONTS, "budget")],
+    subrequests: 2,
+    summary:
+      "The budget this agent spends from with none of its own, its maker's or the nearest above that has one, and what's left of it; null where nothing above limits it. Only for a person who may set its budget (requireFunder, 1), and asked of its maker (GET /budget/spare, 1): what taking its budget away would do, before they do it.",
+    // requireFunder's tree and chain lookups at the agent; what the maker reads to answer counts under its GET /budget/spare.
     rows: { read: 10, written: 0 },
   },
   {

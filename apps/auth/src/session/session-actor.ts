@@ -128,28 +128,40 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     why: "The line is how a running agent hears its goal or role changed, and how an asleep one's Inbox may wake it; nothing sends it again if this is lost. Queued so PUT /session/goal and /session/role make no call for it, and so a failed send is tried again with backoff. The receiver never throws: a send that may pass later (a 5xx, 408, 429, or no answer) queues its own successor; one refused for good is logged and let go. Its event id makes a repeat land once.",
     cost: 1,
+    // The message itself, or its successor queued: the line goes to the agent's Inbox.
+    rows: { read: 5, written: 5 },
   },
   "session/stop": {
     kind: "must-not-be-lost",
     why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     cost: 1,
+    // Most runs read the session and queue the next look. One that ends an overdue session writes its
+    // end, what its home is told and the agent's grant, and reads each transcript kept with its session
+    // for when the next one goes: 200 at most (KEEP_SESSIONS).
+    rows: { read: 480, written: 40 },
   },
   "session/waited": {
     kind: "must-not-be-lost",
     why: "Scheduled for when its owner's Claude limit resets: an agent asleep on it is woken only by this, since its Inbox's wakes are held until then. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good ends the wait.",
     cost: 1,
+    // The session, stop and budget read, and the wake's mark written; or, the budget spent, the wait
+    // ended, the hold and what its home is told.
+    rows: { read: 45, written: 10 },
   },
   "session/cut": {
     kind: "must-not-be-lost",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
     cost: 2,
-    // Its session, stop, goal and budget read, the wake's mark written, and a successor queued.
-    rows: { read: 80, written: 12 },
+    // Its session, stop, goal and budget read, the wake's mark written, and a successor queued; or the
+    // hold, as session/waited's.
+    rows: { read: 45, written: 12 },
   },
   "session/rested": {
     kind: "must-not-be-lost",
     why: "Scheduled for the wake-up an agent set itself before resting: once its process is put to sleep, the harness's timer is gone, and only this starts it again. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
     cost: 2,
+    // As session/waited's, and its rest read.
+    rows: { read: 45, written: 10 },
   },
   "session/retire": {
     kind: "must-not-be-lost",

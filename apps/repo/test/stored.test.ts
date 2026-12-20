@@ -218,10 +218,71 @@ describe("stored bytes", () => {
         StoredSql.addStoredBytes(state.storage.sql, 2);
       });
     });
+    expect(settles.map((s) => [s.id, s.bytes])).toEqual([["stored-1", 40]]);
+    await thenDrain(stub, (state) => {
+      // The later write waits its own hour.
+      expect(queued(state)).toBe(1);
+    });
     expect(settles.map((s) => [s.id, s.bytes])).toEqual([
       ["stored-1", 40],
       ["stored-2", 2],
     ]);
+  });
+
+  it("waits an hour for more to tell with it, and tells a large change now", async () => {
+    const { stub } = await repo();
+    const inMs = await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const add = (bytes: number): number => {
+          state.storage.transactionSync(() => {
+            StoredSql.addStoredBytes(state.storage.sql, bytes);
+          });
+          expect(queued(state)).toBe(1);
+          return (
+            state.storage.sql
+              .exec<{ scheduled: number }>(
+                "SELECT scheduled FROM actor_queue WHERE type = 'stored/settle'",
+              )
+              .one().scheduled - Date.now()
+          );
+        };
+        return {
+          first: add(300),
+          more: add(300),
+          // Together they pass it, though neither does.
+          large: add(StoredSql.SETTLE_NOW_BYTES - 600),
+        };
+      },
+    );
+    expect(inMs.first).toBeGreaterThan(StoredSql.SETTLE_WAIT_MS - 60_000);
+    expect(inMs.more).toBeGreaterThan(StoredSql.SETTLE_WAIT_MS - 60_000);
+    expect(inMs.large).toBeLessThanOrEqual(0);
+  });
+
+  it("tells a payer nothing once the repository's purge began, which drops all it counted", async () => {
+    const { stub, settles } = await repo();
+    await runInDurableObject(
+      stub,
+      async (instance: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        state.storage.transactionSync(() => {
+          StoredSql.addStoredBytes(sql, 300);
+        });
+        // Its queue as the purge leaves it: only the settle that was waiting.
+        sql.exec(
+          "INSERT INTO repo_deletion (repo_id, started_at, restorable_until, by_id, last_seq, marked, drained, uncounted, purged_at) " +
+            "VALUES (?, 1, 2, NULL, 0, 1, 1, 1, ?)",
+          sql.exec<{ id: number }>("SELECT repo_id AS id FROM repo").one().id,
+          Date.now(),
+        );
+        sql.exec("DELETE FROM actor_queue WHERE type != 'stored/settle'");
+        sql.exec("UPDATE actor_queue SET scheduled = 0");
+        await instance.alarm();
+        expect(queued(state)).toBe(0);
+      },
+    );
+    expect(settles).toEqual([]);
   });
 
   it("rolls the count back with its transaction", async () => {

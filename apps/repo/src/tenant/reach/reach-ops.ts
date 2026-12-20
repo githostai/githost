@@ -1,4 +1,4 @@
-// The reach aspect's ops (design/tenant.md, "Reach"): the one rule's answers, and the org's
+// The reach aspect's ops: the one rule's answers, and the org's
 // membership, teams, base role, grants and invitations, of which this Tenant is the single writer.
 // Each write checks its invariant in the same transaction that writes it (last owner, a member must
 // be a person, a team member must be an org member, only the invitee accepts), and bumps the epoch
@@ -2804,7 +2804,7 @@ function assignable(
 /**
  * Whether `accountId` may create (or fork) a repository owned by this Tenant's account: the
  * account itself, or an org's owner. Main's rule, which reports members_can_create_repositories
- * false: a member or the org's agent asks an owner (plat-fetch's audit #4). A person's agent
+ * false: a member or the org's agent asks an owner. A person's agent
  * creates under its own account, never another's.
  */
 function mayCreate(context: Tenant.Context, accountId: number): boolean {
