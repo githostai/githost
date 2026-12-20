@@ -330,7 +330,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isStr(v.login) &&
         isAccountKind(v.kind) &&
         isIntOrNull(v.ownerId) &&
-        isStr(v.name)
+        isStr(v.name) &&
+        (v.createdAt === undefined || isInt(v.createdAt))
         ? {
             ...base,
             type: v.type,
@@ -339,6 +340,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             kind: v.kind,
             ownerId: v.ownerId,
             name: v.name,
+            createdAt: v.createdAt,
           }
         : null;
     case "account/renamed":
@@ -875,7 +877,7 @@ function applyEvent(
           accountId: e.accountId,
           login: e.login,
           name: e.name,
-          at: e.at,
+          at: e.createdAt ?? e.at,
         });
       return true;
     case "account/renamed":

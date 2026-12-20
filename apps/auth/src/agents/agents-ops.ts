@@ -1372,6 +1372,13 @@ interface Maker extends Lineage {
   readonly tokenEnd: number | null;
   /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
   readonly stop?: Stop.Mark | undefined;
+  /**
+   * A restore's: it was the owner's already, so the most agents an owner may have, or its plan allows,
+   * doesn't refuse it. Either can have been set below what the owner had. Absent: a new agent.
+   */
+  readonly restored?: true | undefined;
+  /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
+  readonly createdAt?: number | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1645,7 +1652,10 @@ async function makeOwned(
   const inserted = held === undefined;
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
-    if (AgentsSql.selectLiveCount(context.sql) >= most)
+    if (
+      lineage.restored !== true &&
+      AgentsSql.selectLiveCount(context.sql) >= most
+    )
       throw new HttpError({
         status: 422,
         type: "too_many_agents",
@@ -1665,7 +1675,7 @@ async function makeOwned(
           login +
           " was a retired agent's name: a name isn't given to another agent",
       });
-    PlanOps.requireAgentRoom(context);
+    if (lineage.restored !== true) PlanOps.requireAgentRoom(context);
     if (owner.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the await: the name may have been taken meanwhile.
@@ -1680,7 +1690,7 @@ async function makeOwned(
       name: body.name,
       displayName: body.displayName ?? body.name,
       creatorId,
-      createdAt: now,
+      createdAt: lineage.createdAt ?? now,
       placeholder: false,
     });
   }
@@ -1729,6 +1739,7 @@ async function makeOwned(
         budget: body.budget,
         budgetId,
         ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
+        createdAt: lineage.createdAt,
       },
     );
   } catch (error) {
@@ -1766,6 +1777,7 @@ async function makeOwned(
       name: body.name,
       makerId: creatorId,
     },
+    lineage.createdAt ?? now,
   );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const token = firstToken
@@ -1841,7 +1853,7 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token, stopped } = body;
+  const { name, displayName, creator, grant, token, stopped, createdAt } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1858,7 +1870,14 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (grant !== null && grant !== "pending" && grant !== "empty")
     throw invalid('grant: null, "pending" or "empty"');
   if (typeof token !== "boolean") throw invalid("token: true or false");
+  if (
+    createdAt !== undefined &&
+    createdAt !== null &&
+    (!isId(createdAt) || createdAt > Date.now())
+  )
+    throw invalid("createdAt: null or a time in ms, not ahead");
   return {
+    createdAt: createdAt ?? null,
     name,
     displayName,
     creator: creator === "" ? null : creator,
@@ -2028,6 +2047,8 @@ async function restoreOwned(
       ...lineage,
       tokenId: null,
       tokenEnd: null,
+      restored: true,
+      ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
       ...(body.stopped === null
         ? {}
         : {
@@ -2198,7 +2219,8 @@ async function makePlaceholder(
         name: body.name,
         displayName: body.name,
         creatorId: org.accountId,
-        createdAt: now,
+        // The identity's time, as its own Account shows it.
+        createdAt: body.createdAt ?? now,
         placeholder: true,
       });
   }
