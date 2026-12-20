@@ -221,7 +221,7 @@ function aboutOf(w: WebhookEvent, body: Body, draft: boolean): About {
 }
 
 /**
- * What every act of a mod says of itself (MECHANISMS.md §7, "Who answers for it"): the mod, its
+ * What every act of a mod says of itself (docs/contributing/mods.md, "Whose act it is"): the mod, its
  * repository, the event and who caused it. Read from the body the run was given (its `repository`),
  * so it names the repository as a webhook would.
  */

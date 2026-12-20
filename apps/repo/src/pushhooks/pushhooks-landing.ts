@@ -33,7 +33,7 @@ const UNKNOWN_LANDER =
  * a token's, and never a connector's. An agent's grant is auth's to ask about, as it stands then.
  */
 function cannotStart(act: Acts.Def): string | null {
-  const { kind, limited, scopes, refs, paths } = act.credential;
+  const { kind, limited } = act.credential;
   if (act.accountId === null) return UNKNOWN_LANDER;
   if (kind === "connector")
     return "register.ts was put in place through a connected app, which can't start an agent: push or merge it again signed in, or with a full-access token";
@@ -41,12 +41,8 @@ function cannotStart(act: Acts.Def): string | null {
     return null;
   if (kind !== "token")
     return "register.ts was put in place with no one's own credential, so its hooks can't start an agent: push or merge it again signed in, or with a full-access token";
-  if (limited === false) return null;
-  const narrowed = scopes !== null || refs.length > 0 || paths.length > 0;
-  if (limited === undefined && !narrowed) return null;
-  // An agent's grant narrows its act too, so one recorded before `limited` says nothing of its token.
-  return limited === undefined && act.ownerId !== null
-    ? "githost didn't record whether the token register.ts was put in place with could start an agent: change it and push or merge it again"
+  return limited === false
+    ? null
     : "register.ts was put in place with a fine-grained token, which can't start an agent: push or merge it again signed in, or with a full-access token";
 }
 
