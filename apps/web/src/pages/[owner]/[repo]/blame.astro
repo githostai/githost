@@ -11,7 +11,7 @@ import IdentityMark from "../../../components/IdentityMark.astro";
 import Session from "../../../components/Session.astro";
 import Layout from "../../../layouts/Layout.astro";
 import RefBar from "../../../components/RefBar.astro";
-import { agentShown, ownerObvious, shortRef, tagsPath } from "../../../lib/format";
+import { agentNamed, shortRef, tagsPath } from "../../../lib/format";
 import { indentStyle } from "../../../lib/diff";
 import { blamePath, branchesPath, commitPath, commitsPath, identityHue, plural, rawPath, refName, subject, treePath, repoParam } from "../../../lib/format";
 import { ApiError, overCap, type Blame } from "../../../lib/api";
@@ -64,9 +64,10 @@ const prov = (oid: string) => {
   const kind = self && p?.pushed_by ? (p.pushed_by.kind === "agent" ? "agent" : "user") : c.account?.type === "Bot" ? "agent" : "user";
   const owner = shownOwner(p?.on_behalf_of?.login) ?? null;
   const session = p?.sessions.at(-1)?.url ?? null;
-  // Whom it acts for, said only where it isn't obvious: not in its owner's own repository (program#392).
-  const said = owner !== null && !ownerObvious(owner, name, Astro.locals.me) ? owner : null;
-  return { c, who, shown: agentShown(who, owner ?? undefined), kind: kind as "agent" | "user", owner: self ? said : null, session, pushedBy: pusher !== null && !self ? agentShown(pusher, owner ?? undefined) : null, pushedFor: pusher !== null && !self ? said : null };
+  // Each agent named one way on the page, and whom it acts for only when that's news (lib/format.ts agentNamed).
+  const author = agentNamed(who, owner ?? undefined, name, Astro.locals.me);
+  const by = pusher !== null && !self ? agentNamed(pusher, owner ?? undefined, name, Astro.locals.me) : null;
+  return { c, who, shown: author.shown, kind: kind as "agent" | "user", owner: self ? (author.forWhom ?? null) : null, session, pushedBy: by?.shown ?? null, pushedFor: by?.forWhom ?? null };
 };
 // Recency, as GitHub's blame shows it: newer changes in a stronger tone, in five steps.
 const times = Object.values(blame.commits).map((c) => c.committer.at);

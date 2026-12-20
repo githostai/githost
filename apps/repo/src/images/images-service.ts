@@ -10,7 +10,7 @@
 // Bounds: the upload, 3 subrequests (the object's reserve, R2's put, the object's complete, or its
 // abort in the complete's place); the download, 2 (the object's check, R2's get). A refusal makes
 // fewer. Memory: the upload holds its first chunks until SNIFF_BYTES, then streams.
-import type { R2Object } from "@cloudflare/workers-types";
+import type { R2Object, R2ObjectBody } from "@cloudflare/workers-types";
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -51,7 +51,13 @@ async function routeImagesService(routing: Routing<Env>): Promise<Response> {
   const repoId = Parse.numberParam(params, "repoId");
   if (route.method === "POST")
     return await uploadImage(env, request, acting, repoId);
-  return await downloadImage(env, acting, repoId, imageIdOf(params));
+  return await downloadImage(
+    env,
+    acting,
+    repoId,
+    imageIdOf(params),
+    request.headers.get("If-None-Match"),
+  );
 }
 
 /** Whether `path` is one of RepoService's image streams. */
@@ -216,24 +222,37 @@ async function uploadImage(
   });
 }
 
-/** Check at the object, then stream R2's bytes back with the image's own type. */
+/**
+ * Check at the object, then stream R2's bytes back with the image's own type: a 304 with no body
+ * when `ifNoneMatch` names the stored ETag, R2 then reading none of the bytes.
+ */
 async function downloadImage(
   env: Env,
   acting: ServiceSub,
   repoId: number,
   imageId: string,
+  ifNoneMatch: string | null,
 ): Promise<Response> {
   const d = await ImagesClient.startDownload(
     await objectAccess(env, acting),
     repoId,
     imageId,
   );
-  const object = await env.packs.get(d.key);
+  const object: R2Object | R2ObjectBody | null = await env.packs.get(d.key, {
+    onlyIf: new Headers(
+      ifNoneMatch === null ? {} : { "If-None-Match": ifNoneMatch },
+    ),
+  });
   if (object === null)
     throw new HttpError({
       status: 404,
       type: "not-found",
       message: "Image not found",
+    });
+  if (!("body" in object))
+    return new Response(null, {
+      status: 304,
+      headers: { ETag: object.httpEtag, "X-Content-Type-Options": "nosniff" },
     });
   return new Response(object.body, {
     headers: {

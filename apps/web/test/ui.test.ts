@@ -2167,7 +2167,8 @@ void describe("server rendering", () => {
     assert.match(heldRow, /not yet approved/);
     assert.doesNotMatch(heldRow, /danger/);
     assert.doesNotMatch(heldRow, /title="Took"/);
-    assert.match(runs, />ada\/builder-1</);
+    // ada's own agent, to ada, by its short name (lib/format.ts agentNamed).
+    assert.match(runs, /title="ada\/builder-1"[^>]*>builder-1</);
     // identify, the unread count, the repository (2), the workflows and runs, their people.
     assert.equal(list.headers.get("x-githost-web-subrequests"), "8");
     // A workflow named by its file, as GitHub's workflow URL does.
@@ -5315,6 +5316,12 @@ void describe("server rendering", () => {
     ] as const) {
       const waiting = await (await get(path)).text();
       assert.match(waiting, new RegExp(word));
+      // Not getting messages, starting it again is the way out (#470), and it says what that keeps.
+      if (path.endsWith("/s4"))
+        assert.match(
+          waiting,
+          /Restarting it ends this session, its work kept, and starts a fresh one from its record\./,
+        );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
         // Asleep reads as done for now, with what wakes it.
