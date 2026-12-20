@@ -1738,6 +1738,26 @@ function selectStatesBefore(
     .toArray();
 }
 
+/**
+ * How many changes from before the log fall after `since`, `limit` at most: whether a chart of every
+ * item walks them all. Reads that many entries of item_states_at.
+ */
+function countStatesBefore(
+  sql: SqlStorage,
+  since: number,
+  before: number,
+  limit: number,
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM item_states WHERE at > ? AND at < ? ORDER BY at DESC LIMIT ?)",
+      since,
+      before,
+      limit,
+    )
+    .one().n;
+}
+
 /** How much each state gained, or lost where it's less than 0. */
 type StateCounts = Record<Projects.ItemState, number>;
 
@@ -3259,6 +3279,7 @@ export {
   deleteItem,
   selectStates,
   selectStatesBefore,
+  countStatesBefore,
   changesAfter,
   addToTree,
   logFrom,

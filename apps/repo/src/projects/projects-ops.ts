@@ -4232,6 +4232,18 @@ async function burnup(
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
     countedFrom: countedFrom ?? null,
+    // Cut short with a filter or a sum: counting every item reads only the changes from before the log.
+    wholeWithout:
+      cut !== null &&
+      logFrom === undefined &&
+      countedFrom !== undefined &&
+      readableItems.length === live.length &&
+      ProjectsSql.countStatesBefore(
+        ctx.sql,
+        since,
+        countedFrom,
+        Projects.MAX_STATE_ROWS,
+      ) < Projects.MAX_STATE_ROWS,
     total: items.length,
     unread: live.length - readableItems.length,
     filterErrors: errors,

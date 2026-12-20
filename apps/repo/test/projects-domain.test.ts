@@ -5245,6 +5245,8 @@ describe("its items follow their issues", () => {
     await history(Projects.MAX_STATE_ROWS + 1000);
     // The oldest of the changes read: 1,000 after the first.
     const oldest = added + 1001 * 600_000;
+    // Nothing logged: counting every item is cut as short, so nothing says otherwise.
+    expect((await read("range=max&filter=Quiet")).wholeWithout).toBe(false);
     for (const query of [
       "range=max",
       asked,
@@ -5427,8 +5429,14 @@ describe("its items follow their issues", () => {
       expect(chart.points.length).toBeGreaterThan(20);
       expect(chart.points).toEqual(chart.points.map((pt) => expected(pt.at)));
     }
-    // A filter takes the walk, which reads too few of the changes: cut short, and said so.
-    expect((await read("range=max&filter=is%3Aissue")).cut).not.toBeNull();
+    // A filter takes the walk, which reads too few of the changes: cut short, and said so, with
+    // whether counting every item would show every day (it would: 400 changes from before the log).
+    const filtered = await read("range=max&filter=is%3Aissue");
+    expect([filtered.cut === null, filtered.wholeWithout]).toEqual([
+      false,
+      true,
+    ]);
+    expect((await read("range=max")).wholeWithout).toBe(false);
 
     // Within what the route declares.
     const used = await rowsOf(P, () => read("range=max"));
