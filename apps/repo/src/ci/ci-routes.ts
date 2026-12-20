@@ -342,10 +342,11 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. The repository's list, its total and ?name= cover its newest 10,000 artifacts, so a name only an older one has answers none. {total, artifacts: Ci.ArtifactVal[]}.",
-    // At most 100 shown, each with its run, and each artifact looked at for the total: the newest
-    // MAX_SKIP however many were kept, so a busy repository's list reads 10,000 and no more.
+    // At most 100 shown, 4 rows each: its id, itself, its run, and its place in the order. And each
+    // artifact looked at for the total, 1 row (one run's, 2: found by index, then sorted): the newest
+    // MAX_SKIP, however many were kept.
     rows: {
-      read: 10 + 100 * 3,
+      read: 10 + 100 * 4,
       written: 0,
       each: { read: 2, written: 0, most: MAX_SKIP },
     },

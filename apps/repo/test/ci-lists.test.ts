@@ -619,7 +619,7 @@ describe("the artifacts list", () => {
     ]);
   });
 
-  it("reads an ordinary repository's page in a row for each artifact and three for each shown", async () => {
+  it("reads an ordinary repository's page in a row for each artifact and four for each shown", async () => {
     const stub = await fresh("ci-artifacts-rows");
     await seed(stub, (sql) => {
       many(sql, 200);
@@ -628,6 +628,6 @@ describe("the artifacts list", () => {
       get(stub, "/ci/artifacts?per_page=30"),
     );
     expect(written).toBe(0);
-    expect(read).toBeLessThanOrEqual(200 + 30 * 3 + 10);
+    expect(read).toBeLessThanOrEqual(200 + 30 * 4 + 10);
   });
 });
