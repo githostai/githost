@@ -1029,6 +1029,11 @@ type Burnup = Framed & {
    * Null: nothing counted yet.
    */
   readonly countedFrom: number | null;
+  /**
+   * Cut short by a filter or a sum: whether the same range counting every item would show every day.
+   * False otherwise.
+   */
+  readonly wholeWithout: boolean;
   /** How many items the filter keeps now. */
   readonly total: number;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */

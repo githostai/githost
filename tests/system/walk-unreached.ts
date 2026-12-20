@@ -1,8 +1,9 @@
 // A walk, not a test: an agent whose session can't reach githost's MCP server when it starts (githost#470).
 // Runners are told MCP is at a port where nothing listens yet, so the session's githost server is refused, as
 // on a start where it wasn't reachable. githost should say the agent isn't getting what's sent to it; once
-// the port carries to mcp, the agent should reach githost, go on with what it was asked, and the mark
-// should clear. The real Claude Code and githost's plugin run in the agent's container, with a stand-in for
+// the port carries to mcp, the agent is given half a minute to come back by itself (said, not required:
+// Claude Code doesn't retry a first connect that failed for good), then its person presses Restart… beside
+// the line, and the renewed session should reach githost, go on with what it was asked, and the mark go. The real Claude Code and githost's plugin run in the agent's container, with a stand-in for
 // the model (tests/runner/container/stand-in.ts).
 //
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
@@ -29,6 +30,8 @@ const BACK_SECS = 120;
  * first connect (three, over a few seconds), so what's walked is a connect that failed for good.
  */
 const SHUT_SECS = 60;
+/** How long, once the way is open, it's given to come back by itself before its person restarts it. */
+const BY_ITSELF_SECS = 30;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
@@ -156,6 +159,24 @@ async function word(login: string): Promise<string> {
   );
 }
 
+/** A page as its person reads it. */
+async function html(path: string): Promise<string> {
+  const res = await fetch(BASE + path, {
+    headers: { cookie: `githost_session=${session}` },
+  });
+  if (!res.ok) throw new Error(`${path} answered ${String(res.status)}`);
+  return await res.text();
+}
+
+/** An attribute's value as Astro writes it. */
+const decode = (v: string): string =>
+  v
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+
 let last = "";
 const printed = (): number =>
   standIn.answers.filter((a) => "text" in a && a.text.startsWith("It printed"))
@@ -272,15 +293,76 @@ try {
   );
   await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
   console.log(`${clock()}  the way to mcp is open`);
+  // By itself, as far as Claude Code's own reconnects go: said, not required (githost#470).
   const back = await watch(
     login,
-    BACK_SECS,
+    BY_ITSELF_SECS,
     (s) => !unheard(s) && printed() > 0,
   );
-  check(
-    `it reaches githost, runs what it was asked, and the mark clears (after ${String(back?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
-    back !== null,
+  console.log(
+    `${clock()}  ${back !== null ? `it came back by itself after ${back.toFixed(1)} s` : `it didn't come back by itself in ${String(BY_ITSELF_SECS)} s`}`,
   );
+  if (back === null) {
+    // What its person does: Restart… beside the line, then the question it opens, as a browser posts it.
+    const page = await html(`/agents/${login}`);
+    check("its page offers Restart…", />\s*Restart…\s*</.test(page));
+    const link = /<a\b[^>]*href="([^"]*)"[^>]*>\s*Restart…/.exec(page)?.[1];
+    const asked =
+      link === undefined ? "" : await html(decode(link).replace(/#.*$/, ""));
+    const form =
+      /<form[^>]*>(?:(?!<\/form>)[\s\S])*?value="renew"[\s\S]*?<\/form>/.exec(
+        asked,
+      )?.[0] ?? "";
+    check("Restart… asks whether to renew it", form !== "");
+    const posted = new URLSearchParams();
+    for (const m of form.matchAll(/<input\b[^>]*>/g)) {
+      const name = /\bname="([^"]*)"/.exec(m[0])?.[1];
+      if (name === undefined) continue;
+      if (/\btype="(?:checkbox|radio)"/.test(m[0]) && !/\bchecked\b/.test(m[0]))
+        continue;
+      posted.set(name, decode(/\bvalue="([^"]*)"/.exec(m[0])?.[1] ?? ""));
+    }
+    for (const m of form.matchAll(
+      /<select\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/select>/g,
+    ))
+      posted.set(
+        m[1] ?? "",
+        decode(
+          /<option\b[^>]*value="([^"]*)"[^>]*selected/.exec(m[2] ?? "")?.[1] ??
+            "",
+        ),
+      );
+    posted.set("action", "renew");
+    posted.set("message", "RUN sleep 20");
+    const before = printed();
+    const old = String(field(await sessionOf(login), "id"));
+    const to = decode(/<form\b[^>]*action="([^"]*)"/.exec(form)?.[1] ?? "");
+    const res = await fetch(BASE + to, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        cookie: `githost_session=${session}`,
+        Origin: BASE,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: posted.toString(),
+    });
+    check(`renewing it is taken (${String(res.status)})`, res.status === 303);
+    const restarted = await watch(
+      login,
+      BACK_SECS,
+      (s) =>
+        String(field(s, "id")) !== old && !unheard(s) && printed() > before,
+    );
+    check(
+      `restarted, it reaches githost, runs what it was asked, and the mark is gone (after ${String(restarted?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
+      restarted !== null,
+    );
+    check(
+      "and its page no longer offers Restart…",
+      !/>\s*Restart…\s*</.test(await html(`/agents/${login}`)),
+    );
+  }
   console.log(
     `${clock()}  its session: ${JSON.stringify(await sessionOf(login)).slice(0, 400)}`,
   );

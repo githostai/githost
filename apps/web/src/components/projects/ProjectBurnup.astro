@@ -57,18 +57,32 @@ const starts = (empty ? momentOn(page.from, "12:00:00.000") : undefined) ?? read
 const cutTo = read.cut === null ? undefined : points[0]?.at;
 const span = cutTo !== undefined ? (chart.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : chart.range === "max" ? "since the first was added" : chart.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
 const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
-// Why days are cut short, in words: a filter or a sum reads the changes, where counting every item
-// reads the totals kept since countedFrom (#483); before that, every chart reads the changes.
+// Why days are cut short, in words: what's true and what to do, not how the chart is read (#483).
 const narrowed = filter !== "" && sumName !== undefined ? "a filter and a sum" : filter !== "" ? "a filter" : sumName !== undefined ? "a sum" : undefined;
 const counted = read.countedFrom;
 const cutNote =
   cutTo === undefined
     ? undefined
     : narrowed !== undefined
-      ? `Days before ${momentDay(cutTo)} can't be shown with ${narrowed}: they're more changes back than one chart reads.${counted !== null && counted < cutTo && read.unread === 0 ? ` Without ${narrowed === "a filter and a sum" ? "them" : "it"}, the chart reaches further back.` : ""}`
-      : counted !== null && read.unread === 0
-        ? `Days before ${momentDay(cutTo)} can't be shown: this Project began counting each day on ${momentDay(counted)}, and before then it changed more often than one chart reads.`
-        : `Days before ${momentDay(cutTo)} can't be shown: they're more changes back than one chart reads.`;
+      ? `Days before ${momentDay(cutTo)} can't be shown yet with ${narrowed}.${read.wholeWithout ? ` Without ${narrowed === "a filter and a sum" ? "them" : "it"}, the chart shows every day.` : ""}`
+      : read.unread > 0
+        ? `Days before ${momentDay(cutTo)} can't be shown while some of the items are in repositories you can't read.`
+        : counted !== null
+          ? `Days before ${momentDay(cutTo)} can't be shown: they're from before this Project began counting each day, on ${momentDay(counted)}.`
+          : `Days before ${momentDay(cutTo)} can't be shown yet.`;
+// One day has no line to draw: it's said as that day's counts.
+const [only] = points.length === 1 ? points : [];
+const onlyCounts =
+  only === undefined
+    ? undefined
+    : [
+        [only.open, "open"],
+        [only.completed, "completed"],
+        [only.notPlanned, "not planned"],
+        [only.closed, only.closed === 1 ? "closed pull request" : "closed pull requests"],
+      ]
+        .filter(([n]) => n !== 0)
+        .map(([n, name]) => `${numberText(Number(n))} ${String(name)}`);
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
 const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
 ---
@@ -152,6 +166,8 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
             <Blankslate icon="pulse" title="Nothing to chart" bare>
               {filter === "" ? (read.unread > 0 ? "None of this Project's items are in repositories you can read." : "This Project has no items yet. Add some and they're counted here from the day they're added.") : "No item matches the filter."}
             </Blankslate>
+          ) : only !== undefined && onlyCounts !== undefined ? (
+            <p class="pjb-one">On {momentDay(only.at)}: {onlyCounts.length === 1 ? onlyCounts[0] : `${onlyCounts.slice(0, -1).join(", ")} and ${onlyCounts.at(-1) ?? ""}`}.</p>
           ) : (
             <BurnupChart points={points} labelledby="bu-title" since={beganInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
@@ -220,6 +236,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
   .pjb-config :is(input, select) { height: var(--control-md); }
   .pjb-label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pjb-note { margin: 0; }
+  .pjb-one { margin: 0; font-size: var(--text-lg); }
   .pjb-sheet { padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }
   .pjb-table summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-accent); }
   .pjb-scroll { margin-top: var(--space-inline); }

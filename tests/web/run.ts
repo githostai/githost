@@ -1075,8 +1075,9 @@ jobs:
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
       );
-      const soon = (r.html.match(/class="fl-soon[^"]*"[^>]*>Soon</g) ?? [])
-        .length;
+      const soon = (
+        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
+      ).length;
       expect(
         soon === lines.filter((l) => l.soon).length,
         `${soon} lines say Soon`,
@@ -4680,7 +4681,9 @@ jobs:
       // Its header's line of who started it says whose it is: ada, signed in, reads "started by
       // you", linked to her.
       const owned =
-        r.html.split('class="ah-line ah-from"')[1]?.split("</p>")[0] ?? "";
+        pathsAsText(r.html)
+          .split('class="ah-line facts-line"')[1]
+          ?.split("</p>")[0] ?? "";
       expect(
         owned.includes('href="/ada"') && owned.includes(">you<"),
         `no owner on the bot's profile: ${owned.slice(0, 200)}`,
@@ -7010,18 +7013,25 @@ jobs:
       // atlas is private: someone signed out gets what a missing image gets.
       const stranger = await browser().get(path);
       const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      // Both drawn as the outside image proxy's "Image unavailable" box, so a comment shows that
+      // in the image's place.
       expect(
         stranger.status === 404 &&
           missing.status === 404 &&
-          stranger.html === missing.html,
-        `signed out: ${stranger.status}, missing: ${missing.status}`,
+          stranger.html === missing.html &&
+          stranger.html.startsWith("<svg") &&
+          stranger.html.includes("Image unavailable"),
+        `signed out: ${stranger.status}, missing: ${missing.status} ${missing.html.slice(0, 80)}`,
       );
       const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
       expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
       const off = await b.send(path, undefined, "DELETE");
       expect(off.status === 204, `delete: ${off.status} ${off.html}`);
       const gone = await b.get(path);
-      expect(gone.status === 404, `deleted: ${gone.status}`);
+      expect(
+        gone.status === 404 && gone.html === missing.html,
+        `deleted: ${gone.status}`,
+      );
     },
   );
 
@@ -14093,6 +14103,69 @@ jobs:
         })
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
+
+      // The issue's Status, set from its sidebar: the menu fetched in place, its page without
+      // JavaScript, and the write, which comes back to the issue saying what it did.
+      {
+        const projectId = (await api<{ id: number }>("GET", rest)).id;
+        const field = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/status`;
+        const menu = await b.get(`${field}/menu`);
+        expect(
+          menu.status === 200 &&
+            shows(menu.html, "Todo") &&
+            shows(menu.html, "No Status") &&
+            !/<html|<header/.test(menu.html),
+          `${field}/menu: ${menu.status} ${menu.html.slice(0, 200)}`,
+        );
+        inBudget(`${field}/menu`, menu);
+        const sheet = await b.get(field);
+        expect(
+          sheet.status === 200 && shows(sheet.html, "Status in Tools"),
+          `${field}: ${sheet.status}`,
+        );
+        inBudget(field, sheet);
+        const todo = must(
+          /name="option" value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Todo/.exec(
+            sheet.html,
+          )?.[1],
+          "Todo's option",
+        );
+        const set = await b.post(field, {
+          option: todo,
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").startsWith(
+              `/pt-tools/work/issues/${issue.number}?`,
+            ) &&
+            (set.location ?? "").endsWith("#side-projects"),
+          `${field} POST: ${set.status} ${set.location ?? ""}`,
+        );
+        inBudget(field, set);
+        const now = await api<{ fields: { name: string; value: unknown }[] }>(
+          "GET",
+          `${rest}/items/${issueItem}?fields=${
+            must(
+              (
+                await api<{ id: number; name: string }[]>(
+                  "GET",
+                  `${rest}/fields`,
+                )
+              ).find((f) => f.name === "Status"),
+              "the Status field",
+            ).id
+          }`,
+        );
+        expect(
+          JSON.stringify(now).includes("Todo"),
+          `the Status wasn't set: ${JSON.stringify(now).slice(0, 300)}`,
+        );
+        const gone = await b.get(
+          `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
+        );
+        expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+      }
 
       // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
       // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under

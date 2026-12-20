@@ -33,6 +33,7 @@ function parseSync(body: unknown): Wiki.Sync {
     state,
     archived,
     hasWiki,
+    updatedAt,
   } = b;
   if (
     !isId(parentId) ||
@@ -44,10 +45,12 @@ function parseSync(body: unknown): Wiki.Sync {
     !isVisibility(visibility) ||
     !isState(state) ||
     typeof archived !== "boolean" ||
-    typeof hasWiki !== "boolean"
+    typeof hasWiki !== "boolean" ||
+    typeof updatedAt !== "number" ||
+    !Number.isSafeInteger(updatedAt)
   )
     return invalid(
-      "a sync is {parentId, version, name, ownerId, tenantId, visibility, state, archived, hasWiki}",
+      "a sync is {parentId, version, name, ownerId, tenantId, visibility, state, archived, hasWiki, updatedAt}",
     );
   return {
     parentId,
@@ -59,6 +62,7 @@ function parseSync(body: unknown): Wiki.Sync {
     state,
     archived,
     hasWiki,
+    updatedAt,
   };
 }
 

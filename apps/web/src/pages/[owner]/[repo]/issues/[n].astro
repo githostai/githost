@@ -21,7 +21,7 @@ import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
 import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
 import SideProjects from "../../../../components/collab/SideProjects.astro";
-import { addOpened } from "../../../../lib/projects/repo-projects";
+import { addOpened, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
@@ -44,6 +44,7 @@ import { storedTexts } from "../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../lib/already-found";
 import { flash, load } from "../../../../lib/page";
 import { linkedPulls } from "../../../../lib/linked";
+import { ICONS } from "../../../../components/icons";
 const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 
 const name = repoParam(Astro.params);
@@ -66,9 +67,10 @@ if (Astro.request.method === "POST") {
   // Add to a project, from the sidebar's Projects (components/collab/SideProjects): the Project's own
   // write, which says why when it refuses.
   if (form.get("action") === "project-add") {
-    const id = Number(form.get("project"));
-    const refused = Number.isSafeInteger(id) && id > 0 ? await addOpened(s, [id], { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num }) : ["Choose a project."];
-    return Astro.redirect(after(here, refused.length === 0 ? { done: "Added to the project." } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
+    // Several at once, as the checkboxes allow, at most as many as New issue takes.
+    const ids = [...new Set(form.getAll("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, MAX_ADDED_TO);
+    const refused = ids.length > 0 ? await addOpened(s, ids, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num }) : ["Choose a project."];
+    return Astro.redirect(after(here, refused.length === 0 ? { done: ids.length === 1 ? "Added to the project." : `Added to ${String(ids.length)} projects.` } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
   }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");
@@ -162,11 +164,12 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
 );
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
 // Each unticked checklist line in the description offers to become an issue of its own, to whoever may
-// edit it (promote's rule). A sub-issue takes triage: its author without it gets an issue the line names.
+// edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
+// (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
 const convert = can.can_label.ok ? "Convert to sub-issue" : "Convert to issue";
 const bodyHtml =
   can.can_edit.ok && issue.body_html !== undefined
-    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}">${convert}</button></form>`)
+    ? withConvert(issue.body_html, uncheckedItems(issue.body ?? ""), (_item, v) => `<form method="post" class="convert"><input type="hidden" name="action" value="promote"><input type="hidden" name="item" value="${v}"><button type="submit" class="btn btn-sm btn-invisible convert-b" aria-label="${convert}: ${v}" title="${convert}"><svg class="octicon convert-i" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS["issue-opened"]}</svg><span class="convert-t">${convert}</span></button></form>`)
     : issue.body_html;
 // A comment's Edit and Delete: its author, or someone with write access (the API's rule: triage).
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
@@ -239,7 +242,7 @@ const open = issue.state === "open";
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
-        {s.viewerId !== null && <SideProjects slot="end" server:defer repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
+        {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
         <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />

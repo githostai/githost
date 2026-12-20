@@ -13,6 +13,7 @@ import {
 } from "@githost/repo/images-service-client";
 import type * as Images from "@githost/repo/images";
 import { RAW_CSP, bodyOf } from "../code/shape";
+import { unavailableSvg } from "../image-proxy/serve";
 import type { Services } from "../services/request";
 import { readRepo } from "./read";
 
@@ -117,6 +118,42 @@ function uploadWords(e: HttpError): string {
       return "An image has to be a PNG, JPEG, GIF or WebP.";
     default:
       return e.message;
+  }
+}
+
+/**
+ * The answer for an image that's missing, deleted, or not the reader's to see, all alike: a 404
+ * whose body is the outlined "Image unavailable" box, the one an outside image the proxy refuses
+ * draws, so a comment shows it in the image's place (a browser draws an image's body whatever its
+ * status) and the sentence stays as the img's alt. It says nothing a 404 doesn't: "unavailable",
+ * never "deleted", since telling those apart would say which images a repository holds.
+ */
+export function missingImage(): Response {
+  return new Response(unavailableSvg("Image unavailable"), {
+    status: 404,
+    headers: {
+      "content-type": "image/svg+xml",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": RAW_CSP,
+      "cross-origin-resource-policy": "same-origin",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+/** imageResponse, with every refusal (401, 403, 404) answered as missingImage. */
+export async function imageOrMissing(
+  s: Services,
+  handle: string,
+  id: string,
+  ifNoneMatch: string | null,
+): Promise<Response> {
+  try {
+    return await imageResponse(s, handle, id, ifNoneMatch);
+  } catch (e) {
+    if (e instanceof HttpError && [401, 403, 404].includes(e.status))
+      return missingImage();
+    throw e;
   }
 }
 
