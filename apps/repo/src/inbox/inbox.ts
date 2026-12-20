@@ -754,7 +754,59 @@ interface RetiredBody {
   readonly at: number;
 }
 
+/**
+ * What's ready for the Inbox's owner on a subject (slots/asks.ts): something gone wrong (an account's
+ * own notice: an agent stopped, a budget spent; a failed build), or something asked of them by name (a
+ * review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason
+ * wakes). Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
+ */
+type AskKind =
+  | "failed"
+  | "build"
+  | "review"
+  | "approval"
+  | "key"
+  | "invitation"
+  | "assigned"
+  | "mention"
+  | "ask";
+
+/** One subject ready for the owner. */
+interface ReadyAsk {
+  readonly kind: AskKind;
+  /** The slot's (and its thread's) key. */
+  readonly key: string;
+  readonly repo: RepoRef | null;
+  readonly subject: Subject;
+  readonly reason: string;
+  /** Since when it has been ready, with `times` only: a page shows no age. */
+  readonly at?: number | undefined;
+}
+
+/** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
+interface ReadyGroup {
+  readonly kind: AskKind;
+  readonly repoId: number | null;
+  readonly asks: readonly ReadyAsk[];
+  /** More of this kind wait in this repository than the group holds. */
+  readonly more: boolean;
+}
+
+/**
+ * `GET /ready`: what's ready for the owner, gone wrong first (an incident, then a failure), then what
+ * asks them by name, the longest waiting first in each; at most `limit` (20) asks in all. `more`: other
+ * groups weren't read. Never a count.
+ */
+interface ReadyAnswer {
+  readonly groups: readonly ReadyGroup[];
+  readonly more: boolean;
+}
+
 export type {
+  AskKind,
+  ReadyAsk,
+  ReadyGroup,
+  ReadyAnswer,
   Wrote,
   WroteWhat,
   Referenced,

@@ -1,4 +1,4 @@
-// GitHub's Projects in the directory, read (anyone's; projects.ts writes them) (migrations/directory/0010-projects.sql): which Project an owner's
+// GitHub's Projects in the directory, read (anyone's; projects.ts writes them) (migrations/directory/): which Project an owner's
 // number names, an owner's and a repository's Projects by title, and the numbers given. The Project's
 // own object (repo's ProjectDomain, `p<id>`) is the one writer, and decides access: these rows say
 // only where a Project is and what it's called, so a list shows what the Project lets the caller see
@@ -15,11 +15,11 @@ export interface DirectoryProject {
   readonly title: string;
   readonly public: boolean;
   readonly closed: boolean;
-  /** An organization's template (0013-project-templates.sql). */
+  /** An organization's template. */
   readonly template: boolean;
   readonly shortDescription: string | undefined;
   readonly readme: string | undefined;
-  /** Its items not archived, and its fields (0011-project-facts.sql). */
+  /** Its items not archived, and its fields. */
   readonly items: number;
   readonly fields: number;
   readonly createdAt: number;

@@ -38,14 +38,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { CodeActions } from "@githost/engine/contract";
 import { JOB_USER, MODS_USER } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
 import { codeGrant } from "../code/code-ops.ts";
 import * as RecordEvent from "../events/record.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
 import { reachOf } from "../objects/objects-own.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
@@ -867,11 +866,7 @@ function hold(
     )
       fail(409, "conflict", "this took too long; try it again");
     PacksSql.insertReceive(context.sql, receive);
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id: receive.id },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
   });
   return receive;
 }

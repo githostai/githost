@@ -1698,7 +1698,7 @@ impl Runner {
 
     /// SIGTERM or SIGINT: stop, saving at once rather than when the jobs and the long poll are done.
     /// Cloudflare's stop for inactivity kills the container about 5 s after its SIGTERM (measured
-    /// 2026-12-15; program projects/runner/notebooks/reliability.md).
+    /// 2026-12-15; the wiki's What-we-learned-about-Cloudflare-Containers).
     pub fn stop_by_signal(&self) {
         self.stopping.store(true, Ordering::Relaxed);
         self.save();

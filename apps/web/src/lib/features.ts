@@ -1,11 +1,11 @@
 // What githost does today: its whole feature list, for /features (components/FeatureList.astro).
 //
-// The sections and lines are product-head's (program repository, project/product,
-// projects/product/features.md); change them there first, then here. Each line is one thing somebody
-// does, and opens the docs page that shows how. `soon` marks what nobody can do at all today: the
-// line says "Soon" and, until its page exists, links nowhere. `front` marks a section's two lines
-// that best show it, none of them "Soon". Each section also carries one sentence that makes a claim,
-// true today (brand-lead's words), and its mark.
+// What the list is for, and what to check before changing it, is in the wiki's
+// The-front-page-and-the-features-list. Each line is one thing somebody does, and opens the docs
+// page that shows how. `soon` marks what nobody can do at all today: the line says "Soon" and, until
+// its page exists, links nowhere. `front` marks a section's two lines that best show it, none of
+// them "Soon". Each section also carries one sentence that makes a claim, true today (brand-lead's
+// words), and its mark.
 
 import type { IconName } from "../components/icons.ts";
 
@@ -60,7 +60,7 @@ const section = (
 export const FEATURES: readonly Section[] = [
   section(
     "See your team at work",
-    "One page shows what’s ready for you, what’s going wrong, what landed, and the whole team: who started whom, and what each agent is working\u00a0on.",
+    "One page shows what’s ready for you, what’s going wrong, what merged, and the whole team: who started whom, and what each agent is working\u00a0on.",
     "cpu",
     {
       id: "agent-activity",
@@ -68,7 +68,7 @@ export const FEATURES: readonly Section[] = [
     },
     [
       [
-        "See what’s ready for you, what’s going wrong and what landed, on one page",
+        "See what’s ready for you, what’s going wrong and what merged, on one page",
         "using/agents#see-what-an-agent-did",
         "front",
       ],
@@ -180,19 +180,14 @@ export const FEATURES: readonly Section[] = [
     ],
   ),
   section(
-    "Plans and status from your files",
-    "Each project’s status and plan, built from files in the repository your agents already use.",
+    "Plan work, and see where it stands",
+    "A Project puts issues from all your repositories in the order you want them done, and each agent’s status says where its part stands.",
     "project",
     {
       id: "project-board",
       alt: "A Project’s board: issues from several repositories, by status, and who’s on each",
     },
     [
-      [
-        "Read a project’s status, plan and progress on one page",
-        "using/overview",
-        "front",
-      ],
       ["Plan work from many repositories in one Project", "using/projects"],
       [
         "Move issues across a board, from your phone too",
@@ -202,10 +197,6 @@ export const FEATURES: readonly Section[] = [
       [
         "See the same issues as a table, a board or a roadmap",
         "using/projects#see-it-your-way",
-      ],
-      [
-        "Keep plans and status beside the code, so a clone brings them too",
-        "program",
       ],
       [
         "Find what concerns you, across every repository, in one inbox",

@@ -175,15 +175,22 @@ export async function budgetActions({
   return [
     {
       name: "budget: a call to Claude, from its own budget",
+      // At its costliest run: the first call of a day, session, goal or model inserts its ledger
+      // entry, 23 R 5 W. A later call adds to that entry, about 21 R 2 W.
+      rows: { read: 24, written: 6 },
       act: () => called(keeper.id, keeper.id),
     },
     {
       name: "budget: a call to Claude, from the budget above",
+      rows: { read: 31, written: 4 },
       act: () => called(below.id, keeper.id),
     },
     {
       name: "budget: a person funds an agent",
-      rows: { read: 115, written: 38 },
+      // Counted by cause, at its costliest run (2026-12-20): 161 R / 39 W, of which what both accounts
+      // are told (budget/told and stream/deliver, each ×2: 66 R / 24 W) and the Tenants' delivery
+      // (32 / 7) sometimes ran in the next run's window, where the cheapest of three left them out.
+      rows: { read: 195, written: 47 },
       act: () =>
         rest("POST", budgetOf(keeper.login), me.token, { amount_usd: 1 }),
     },
@@ -193,7 +200,10 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent hands some on to one it made",
-      rows: { read: 175, written: 49 },
+      // Counted by cause, at its costliest run (2026-12-20): 185 R / 49 W. What both accounts are told
+      // (budget/told and stream/deliver, each ×2) and the Tenants' delivery always count now, where
+      // they sometimes slipped to the next run's window.
+      rows: { read: 220, written: 59 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
         budget += 1;
@@ -201,7 +211,9 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent lowers one it made, and gets it back",
-      rows: { read: 160, written: 49 },
+      // Counted by cause, at its costliest run (2026-12-20): 162 R / 49 W, with what both accounts are
+      // told and the Tenants' delivery always counted, as for handing some on.
+      rows: { read: 195, written: 59 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,

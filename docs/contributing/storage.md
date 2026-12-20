@@ -48,6 +48,8 @@ On every start, the object calls `applyAspectMigrations(ctx.storage, LIST)`. It 
 
 Each D1 database has one writer, and its migrations are numbered `.sql` files, recorded by file name in the database's own `d1_migrations`. `pnpm selfhost` applies them before it deploys the code that needs them; serve and the tests apply the same files themselves. The rules above apply unchanged.
 
+Each database's first file makes its tables as they stood at v0.11.x, in one step, and keeps the name of the last file it replaced, so a database that had run those files runs nothing. A new change is the next number, appended to the database's list (`packages/directory/src/schema.ts`, or `SIGNIN_MIGRATIONS` in auth's `signin-d1.ts`). A write's schema guard (`packages/directory/src/d1.ts` `write`) refuses ("upgrading") while the database hasn't recorded the list's last file, so code deployed ahead of a migration that failed can't write into the wrong shape.
+
 ## Durable Object classes
 
 Cloudflare records each Worker's Durable Object classes. Deleting a class removes its namespace and every object's data permanently, with no trash, so a class is deleted only once nothing reads it and its data has moved or a backup holds it. Renaming a class keeps its data. Cloudflare doesn't roll a Worker back across a class's lifecycle change, one more reason the way back is a backup.

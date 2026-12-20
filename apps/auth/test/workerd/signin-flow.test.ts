@@ -526,7 +526,7 @@ describe("claiming the first administrator", () => {
 /** The directory as auth writes it. */
 const directoryWriter = () => ({
   reads: reads(env.directory),
-  expected: DIRECTORY_MIGRATIONS.length,
+  expected: DIRECTORY_MIGRATIONS,
 });
 
 /** A join that claimed `login` with `key` and stopped there, as a crash would leave it. */

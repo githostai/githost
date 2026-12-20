@@ -46,11 +46,14 @@ On the web, it's **Settings › Codespaces**, and **Settings › Where agents ru
 - **As many run at once as your account has places for,** 20 by default, which a site administrator
   can change. Past that, a start or a wake waits, never failing, for the next of your agents to go to
   sleep or stop, or while githost can't count how many are running. A stop or retire never waits.
-- **Its minutes are your account's minutes,** the same allowance CI's checks use: the time its
-  container runs, rounded up to a whole minute each time it runs, counted each hour while it runs and
-  the rest as it stops. An agent asleep has no container and uses none. Once they're used up, as for
-  CI, no container starts or wakes for the month, and the session says why. One already running
-  finishes its turn, and stopping or retiring an agent always works.
+- **Its time counts twice:** as [machine time](../using/limits.md#machine-time-in-a-month), in dollars at
+  its size's hourly rate, against a monthly limit a site administrator may set; and, on a githost with
+  plans, as minutes from the same allowance CI's checks use. Each is the time its container runs, counted
+  each hour while it runs and the rest as it stops, the minutes rounded up to a whole minute each time it
+  runs. An agent asleep has no container and uses none. Past either limit no container starts or wakes
+  until the month turns or the limit is raised, and the session says why. At the
+  machine-time limit, one already running has ten minutes, then its work is saved and it sleeps; past the
+  minutes, it finishes its turn. Stopping or retiring an agent always works.
 - **It has a headless Chrome,** started fresh for each connection on the container's loopback: over
   DevTools at `$GITHOST_BROWSER` (`ws://127.0.0.1:7700/chromium`; Playwright's `chromium.connectOverCDP`,
   Puppeteer, any version), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
@@ -157,6 +160,10 @@ found on `PATH` (the default, `claude`) or an absolute path. A relative path doe
 because githost-runner starts the program from inside each agent's own folder. githost-runner carries githost's
 plugin, which holds a session to its [budget](#budgets). To use another copy, such as one you're
 changing, set `plugin_dir` to its full path.
+Sessions load only githost's MCP server, through `--strict-mcp-config`. Setting `strict_mcp` to `false`
+hands each agent every other MCP server Claude Code would load for you, and everything connected in claude.ai to the
+Claude account its sessions use, githost's included, which acts as you, past the agent's own grant. It's your
+computer and your choice, but leave it `true` unless you'd give every agent there what those servers reach.
 [Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has every step.
 
 | Request                               | What it does                                                                                                                                                                                                                                                                                                 |
@@ -574,6 +581,11 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A plugin that is still listening can also stop hearing: it's handed a delivery and never takes it in.
+If something that could wake the agent is handed to it and still not taken two hours later, the
+session is marked `unheard` the same way, and whoever answers for it hears so as above. Listening
+alone doesn't clear the mark; taking its deliveries in does.
 
 ## The runner protocol
 

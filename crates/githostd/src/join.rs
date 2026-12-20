@@ -1,5 +1,5 @@
 //! `githost-runner join <code>`: put this computer on githost, for the account whose page made the code
-//! (program: projects/runner/plans/join-with-code.md).
+//! (the wiki's How-a-persons-computer-runs-agents, "Joining with a code").
 //!
 //! The person says yes twice: here, to letting that account's agents run on this computer, and on the
 //! page, to adding this computer to the account. Between them the computer holds a secret it made,
@@ -87,8 +87,9 @@ pub fn join(home: &Path, host: &str, code: &str) -> Result<config::Config, Strin
     eprintln!(
         "\nThis code is {account}'s, on {site}.\n\n\
          If you say yes, agents that {account} starts can run commands on this computer as you. They can \
-         read what you can, such as your files and keys. Say yes only if you got the \
-         code from {site} yourself.\n"
+         read what you can, such as your files and keys. What they do and read here is kept on \
+         {site}, in their conversations, for the people who run those agents to read. Say yes \
+         only if you got the code from {site} yourself.\n"
     );
     let said = yes(&format!(
         "Let {account} start agents on this computer ({name})?"

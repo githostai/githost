@@ -101,8 +101,8 @@ goal…** gives it a new one. Either works whether or not it has a session. A ru
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.
 
-While an agent has a session running, **Change goal** is at the top of its page, and the rest is under
-**More** there. Stop… is there whether it has a session or not.
+While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
+whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
@@ -113,7 +113,8 @@ While an agent has a session running, **Change goal** is at the top of its page,
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can still read: revoke its token to end that.
+  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
+  session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
 **End session and Stop cover that agent only.** The agents it started carry on working,
@@ -240,7 +241,8 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
 2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
    asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
-   can answer it yourself, so it refuses in a script or when an agent runs it. Only run a code you got from githost
+   can answer it yourself, so it refuses in a script or when an agent runs it. What agents do and read on the computer
+   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer. It also marks `~/.githost-runner/agents`, where
    the agents work, as trusted in Claude Code's settings.
 3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
@@ -270,7 +272,9 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Run only agents you'd trust with each other's work, and with
+settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
+service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
+you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
 - **The rest of your computer isn't hidden from it.** An agent can read whatever else you can: your
@@ -288,7 +292,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Add a person or an agent under **Who can start agents on it**, on the computer's page in
   **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
-  all of them. Removing someone doesn't stop what they already started.
+  all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
+  Removing someone doesn't stop what they already started.
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
@@ -652,7 +657,11 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name, grants and history stay.
-  **Restore** brings back that agent only, with new tokens.
+  **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
+  only, with a new token shown once. The agents it made stay revoked, and each is restored on its
+  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  only a site administrator can undo a site administrator's revocation. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60

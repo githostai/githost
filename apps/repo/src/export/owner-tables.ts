@@ -54,6 +54,8 @@ const TENANT_TABLES: OwnerTables = {
       "each repository's keys.json: who was given which key there; this says only which repositories to ask",
     limits: "accounts.jsonl: the account's plan, which these come from",
     status: "_statuses/tables/<owner>.jsonl: every status, whole",
+    agent_grants:
+      "accounts.jsonl: each agent's grant and the stop that stands on it, from its own Account, which tells this home both again as the restore makes it; the rest says what tokens and runs from before may still do, and nothing from before comes back",
   },
   missing: {
     // What people and agents said.
@@ -68,8 +70,6 @@ const TENANT_TABLES: OwnerTables = {
       "invitations not yet accepted, to the organization and to its repositories: each has to be made again",
     ...AUDIT.missing,
     // What an administrator or an owner decided about an account.
-    agent_grants:
-      "that an agent was stopped, by whom and when: its grant itself is in accounts.jsonl",
     agent_made_repos:
       "which repositories an agent made, and so may reach beyond the ones its grant names",
     usage_caps:
@@ -206,6 +206,8 @@ const PROJECT_TABLES: OwnerTables = {
     collaborators: "who may read or change it besides its owner",
     workflows: "its workflows: which are on, and what each sets",
     charts: "its insights charts: what each counts, by what, and its filter",
+    status_updates:
+      "its status updates: where it stood, by whom, with what dates and words",
     auto_adds:
       "its auto-adds: which repositories' new issues and pulls it takes, by what filter, and who set each up. One for a repository that didn't come back is left out",
     auto_archive: "its auto-archive: whether it's on, and its filter",

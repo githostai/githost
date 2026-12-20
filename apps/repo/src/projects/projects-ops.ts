@@ -3408,6 +3408,45 @@ async function grid(
 }
 
 /**
+ * GitHub's "Export view data": every item the view shows under the query's filter, sort and slice,
+ * in one group and one cell, each row with the visible fields' values, read in one call whatever the
+ * items (≤ MAX_ITEMS). The fast paths of grid aren't taken: each reads a page, and this is the whole.
+ * The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).
+ */
+async function exportView(
+  ctx: ProjectContext,
+  number: number,
+  query: Projects.GridQuery,
+): Promise<Projects.Grid> {
+  const live = copied(ctx);
+  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const views = ProjectsSql.selectViews(ctx.sql);
+  const view = views.find((v) => v.number === number) ?? notFound();
+  // Redacted before filtering, so a filter can't find what the caller can't read.
+  const items = live.map((i) => seen(readable, i));
+  const fields = fieldsWith(ctx.sql, items, [query.filter ?? view.filter]);
+  checkView(fields, { ...view, sortBy: query.sortBy ?? view.sortBy });
+  return ProjectsGrid.grid({
+    project,
+    fields,
+    view,
+    query: {
+      ...query,
+      layout: "table",
+      groupBy: [],
+      verticalGroupBy: [],
+      page: { groups: { after: null } },
+    },
+    items,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+    role,
+    views,
+    whole: true,
+  });
+}
+
+/**
  * A roadmap's one read (projects-grid.ts roadmap): the grid's, one column, with bars, spans, marker
  * dates, iterations and milestones. The Tenant (1), whatever the items.
  */
@@ -3760,6 +3799,114 @@ async function deleteChart(ctx: ProjectContext, number: number): Promise<void> {
   ProjectsSql.touchProject(ctx.sql, ctx.now);
 }
 
+// ---- status updates ----
+
+/** GET /status-updates: a page of them, newest first; a reader's. */
+async function statusUpdates(
+  ctx: ProjectContext,
+  q: Projects.StatusUpdatesQuery,
+): Promise<Projects.FramedStatusUpdates> {
+  const { project, role } = await allowed(ctx, "read");
+  const got = ProjectsSql.selectStatusUpdates(
+    ctx.sql,
+    q.first,
+    q.after === null ? null : Number(q.after),
+  );
+  const last = got.updates.at(-1);
+  return {
+    project,
+    role,
+    updates: got.updates,
+    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    after: got.more && last !== undefined ? String(last.id) : null,
+  };
+}
+
+/** What a status update must be to be kept: something said, and a start no later than its target. */
+function checkStatusUpdate(
+  s: Projects.StatusUpdateSave,
+): Projects.StatusUpdateSave {
+  const body = s.body.trim();
+  if (
+    s.status === null &&
+    s.startDate === null &&
+    s.targetDate === null &&
+    body === ""
+  )
+    invalid("a status update says something: a status, a date or a note");
+  if (
+    s.startDate !== null &&
+    s.targetDate !== null &&
+    s.startDate > s.targetDate
+  )
+    invalid("a status update's start date is on or before its target date");
+  return { ...s, body };
+}
+
+/** POST /status-updates: a writer's, as the caller. */
+async function createStatusUpdate(
+  ctx: ProjectContext,
+  s: Projects.StatusUpdateSave,
+): Promise<Projects.StatusUpdateVal> {
+  await allowed(ctx, "write");
+  const creator = ctx.caller ?? forbidden("Sign in to change a Project");
+  const made = ProjectsSql.insertStatusUpdate(
+    ctx.sql,
+    checkStatusUpdate(s),
+    creator,
+    ctx.now,
+  );
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return made;
+}
+
+/** The update `id`, for the caller to change: its writer's, or an admin's. */
+async function ownStatusUpdate(
+  ctx: ProjectContext,
+  id: number,
+): Promise<Projects.StatusUpdateVal> {
+  const { role } = await allowed(ctx, "write");
+  const was = ProjectsSql.selectStatusUpdate(ctx.sql, id) ?? notFound();
+  if (role !== "admin" && was.creator.id !== ctx.caller?.id)
+    forbidden(
+      "Only its writer or the Project's admins may change a status update",
+    );
+  return was;
+}
+
+/** PATCH /status-updates/:id: its writer's or an admin's; what's left out stays. */
+async function patchStatusUpdate(
+  ctx: ProjectContext,
+  id: number,
+  p: Partial<Projects.StatusUpdateSave>,
+): Promise<Projects.StatusUpdateVal> {
+  const was = await ownStatusUpdate(ctx, id);
+  const saved =
+    ProjectsSql.updateStatusUpdate(
+      ctx.sql,
+      id,
+      checkStatusUpdate({
+        status: p.status === undefined ? was.status : p.status,
+        startDate: p.startDate === undefined ? was.startDate : p.startDate,
+        targetDate: p.targetDate === undefined ? was.targetDate : p.targetDate,
+        body: p.body ?? was.body,
+      }),
+      ctx.now,
+    ) ?? notFound();
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return saved;
+}
+
+/** DELETE /status-updates/:id: its writer's or an admin's. */
+async function deleteStatusUpdate(
+  ctx: ProjectContext,
+  id: number,
+): Promise<void> {
+  await ownStatusUpdate(ctx, id);
+  ProjectsSql.deleteStatusUpdate(ctx.sql, id);
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+}
+
 export type {
   ProjectCaller,
   ProjectContext,
@@ -3775,6 +3922,11 @@ export {
   page,
   roadmap,
   viewItems,
+  exportView,
+  statusUpdates,
+  createStatusUpdate,
+  patchStatusUpdate,
+  deleteStatusUpdate,
   createView,
   deleteView,
   patchView,

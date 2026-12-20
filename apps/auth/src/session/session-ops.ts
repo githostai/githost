@@ -1,9 +1,9 @@
-// The session aspect's ops (program projects/runner/notebooks/server.md: sessions, waking, roles,
-// resume; ported from the gateway's Account session methods and src/runners/sessions-routes.ts).
-// At an agent's own object: its sessions on its owner's runners, the record of what is; the runner's
-// RunnerQueue (repo) holds what githost wants there, and is told by its typed client only. At an
-// owner's object: each agent's compact state as told (PUT /session/listed), with the runner its live
-// session is on (RunnerPlacement, which pick counts).
+// The session aspect's ops (the wiki's What-a-runner-says-about-a-session and
+// How-agents-sleep-and-wake; ported from the gateway's Account session methods and
+// src/runners/sessions-routes.ts). At an agent's own object: its sessions on its owner's runners,
+// the record of what is; the runner's RunnerQueue (repo) holds what githost wants there, and is told
+// by its typed client only. At an owner's object: each agent's compact state as told (PUT
+// /session/listed), with the runner its live session is on (RunnerPlacement, which pick counts).
 //
 // Who may: start, stop, set a goal or role, and wake it (mayRun): the agent's person owner, an
 // account in its chain, or a site administrator (its own Account says so, one call, asked only when
@@ -2526,8 +2526,8 @@ async function modStart(
 }
 
 /**
- * A mod starts no agent that its own chain picked (program project/hooks notebooks/api-as-author.md
- * §6): an assignment or review request made by the agent itself, by an agent above it, or by one it
+ * A mod starts no agent that its own chain picked (githost#168; the wiki's Mods page,
+ * "Starting an agent"): an assignment or review request made by the agent itself, by an agent above it, or by one it
  * made (or one they made), so agents can't set each other off in a loop. Below it is the picker's own
  * chain's to say (GET /tree there, 1); a person or an account with no tree has none.
  */

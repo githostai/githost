@@ -1,7 +1,7 @@
 // The pack aspect's messages (backend-actor): a push's two continuations, both must-not-be-lost.
-// - packs/receive-expire, scheduled at a receive's expiry: a push RepoService never committed (it
-//   died, or the client hung up) releases its reservation, and its pack, if the engine stored one,
-//   is garbage. A receive committed first is gone, and the message does nothing.
+// - packs/receive-expire, queued by receives-ops.ts sweepReceives for a receive past its expiry: a push RepoService
+//   never committed (it died, or the client hung up) releases its reservation, and its pack, if the
+//   engine stored one, is garbage. A receive committed first is gone, and the message does nothing.
 // - packs/settle: the Tenant's usage settled for one reservation (idempotent by its id there): the
 //   bytes a push added, or 0 to release what it reserved; or a create's repository slot, counted.
 //   Enqueued in the transaction that decided it, so a settle is never lost and never sent for an
@@ -372,7 +372,7 @@ const purged = (context: Repo.Context): boolean =>
 const packsPolicies: Queue.Policies<PacksMessage> = {
   "packs/receive-expire": {
     kind: "must-not-be-lost",
-    why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Scheduled at the receive's expiry.",
+    why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Queued by the first start or clean-up scan after the receive's expiry (receives-ops.ts).",
     cost: 0,
   },
   "packs/settle": {

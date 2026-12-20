@@ -8,7 +8,7 @@
 // Account), then together their repositories' first page 3 (the count), the overview's or
 // Activity's acts 3 (4 for a refused cursor) or a later Repositories page 3 (4 for a refused key),
 // and the overview's tokens 1 (auth lists them to the person and an administrator): 9 at most.
-// A POST 2 (agentAct). Signed out: pages/-/profile.
+// A POST 2 (agentAct). Restore… posts to ./[...name]/restore.astro, which shows its new token once. Signed out: pages/-/profile.
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import WriteBox from "../../components/agents/WriteBox.astro";
@@ -307,7 +307,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false };
+const may = a?.may ?? { goal: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -405,7 +405,6 @@ const madeNames = made === null ? "" : (() => {
   return named.length <= 1 ? named.join("") : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
 })();
 const revokeTitle = madeCount === null ? `Revoke ${short} and every agent it made?` : madeCount === 0 ? `Revoke ${short}?` : `Revoke ${short} and the ${madeCount === 1 ? "agent" : `${madeCount} agents`} it made?`;
-const restoreAt = head?.restore ?? null;
 const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSearchParams({ for: login })}`;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
@@ -492,7 +491,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null}>
+    <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
       {codespace && <Button slot="acts" size="sm" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -575,7 +574,12 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; you can restore them from <a class="nowrap" href={restoreAt ?? "/settings/agents"}>Settings › Agents</a>.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; you can restore {madeCount === null ? "them" : "it"} from <a class="nowrap" href={restoreAt ?? "/settings/agents"}>Settings › Agents</a>.</>}
+          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
+        </Confirm>
+      )}
+      {confirm === "restore" && head !== null && head.mayRestore && (
+        <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
+          {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}It gets a new token, shown once. Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
         </Confirm>
       )}
       {on !== null && (
@@ -691,14 +695,14 @@ const haltRunner = live === undefined ? null : (() => {
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; you can restore them from <a class="nowrap" href={restoreAt ?? "/settings/agents"}>Settings › Agents</a>.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; you can restore {madeCount === null ? "them" : "it"} from <a class="nowrap" href={restoreAt ?? "/settings/agents"}>Settings › Agents</a>.</>}
+              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; each is restored on its own page, with Restore….</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}; {madeCount === null ? "each is restored on its own page" : "you can restore it here"}, with Restore….</>}
             </Confirm>
           ) : (
             <ul class="pf-creds">
               <li>
                 <div>
                   <p class="pf-cred-h">Tokens</p>
-                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works any more.</> : revoked ? <>Revoked: nothing {who} holds works. {restoreAt !== null && <>It can be restored in <a href={restoreAt}>Settings › Agents</a>.</>}</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
+                  <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works any more.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
                   {!gone && (tokens.length === 0 ? (
                     <p class="pf-cred-d">No live tokens.</p>
                   ) : (

@@ -196,7 +196,7 @@ async function standingOf(
 /** The ports a request reaches through, on the caller's seal. */
 function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
   const directory = reads(env.directory);
-  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS.length };
+  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
     standing: (ownerId, repos) =>
@@ -531,7 +531,7 @@ class ProjectDomain extends DurableObject<Env> {
       await DirectoryProjects.setCounts(
         {
           reads: reads(this.env.directory),
-          expected: DIRECTORY_MIGRATIONS.length,
+          expected: DIRECTORY_MIGRATIONS,
         },
         project.id,
         {
@@ -544,7 +544,7 @@ class ProjectDomain extends DurableObject<Env> {
         await DirectoryProjects.setProject(
           {
             reads: reads(this.env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           project.id,
           {
@@ -740,6 +740,32 @@ class ProjectDomain extends DurableObject<Env> {
         return json(
           await ProjectsOps.burnup(ctx, ProjectsParse.parseBurnupQuery(url)),
         );
+      case "GET /status-updates":
+        return json(
+          await ProjectsOps.statusUpdates(
+            ctx,
+            ProjectsParse.parseStatusUpdatesQuery(url),
+          ),
+        );
+      case "POST /status-updates":
+        return json(
+          await ProjectsOps.createStatusUpdate(
+            ctx,
+            ProjectsParse.parseStatusUpdateSave(await readObject(request)),
+          ),
+          201,
+        );
+      case "PATCH /status-updates/:updateId(\\d+)":
+        return json(
+          await ProjectsOps.patchStatusUpdate(
+            ctx,
+            Number(params["updateId"]),
+            ProjectsParse.parseStatusUpdatePatch(await readObject(request)),
+          ),
+        );
+      case "DELETE /status-updates/:updateId(\\d+)":
+        await ProjectsOps.deleteStatusUpdate(ctx, Number(params["updateId"]));
+        return noContent();
       case "POST /charts":
         return json(
           {
@@ -814,6 +840,14 @@ class ProjectDomain extends DurableObject<Env> {
       case "GET /views/:viewNumber(\\d+)/grid":
         return json(
           await ProjectsOps.grid(
+            ctx,
+            viewNumber,
+            ProjectsParse.parseGridQuery(url),
+          ),
+        );
+      case "GET /views/:viewNumber(\\d+)/export":
+        return json(
+          await ProjectsOps.exportView(
             ctx,
             viewNumber,
             ProjectsParse.parseGridQuery(url),

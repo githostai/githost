@@ -5,12 +5,19 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
+import migration0021 from "../../migrations/projects/0021-status-updates.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
 const projectsMigrations: readonly Migration[] = [
   { aspect: "projects", version: 19, name: "tables", sql: migration0019 },
   { aspect: "projects", version: 20, name: "no-folder", sql: migration0020 },
+  {
+    aspect: "projects",
+    version: 21,
+    name: "status-updates",
+    sql: migration0021,
+  },
 ];
 
 // ---- the Project ----
@@ -37,7 +44,7 @@ type ProjectRow = {
 const person = (s: string): Projects.ProjectPerson =>
   JSON.parse(s) as Projects.ProjectPerson;
 
-const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
+const projectOf = (r: ProjectRow): Omit<Projects.ProjectVal, "status"> => ({
   id: r.id,
   ownerId: r.owner_id,
   ownerLogin: r.owner_login,
@@ -58,7 +65,10 @@ const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
 /** The Project, or undefined before its construction. */
 function selectProject(sql: SqlStorage): Projects.ProjectVal | undefined {
   const [row] = sql.exec<ProjectRow>("SELECT * FROM project").toArray();
-  return row === undefined ? undefined : projectOf(row);
+  if (row === undefined) return undefined;
+  // Its newest status update, which its header says: one more row, the highest id.
+  const [status] = selectStatusUpdates(sql, 1, null).updates;
+  return { ...projectOf(row), status: status ?? null };
 }
 
 function insertProject(
@@ -2339,7 +2349,25 @@ function updateView(sql: SqlStorage, v: Projects.ViewVal, at: number): void {
     at,
     v.number,
   );
-  viewsChanged(sql);
+  viewChanged(sql, v.number);
+}
+
+/**
+ * View `number` changed in place (its position kept): what's kept takes it as the table now holds
+ * it, one row, not every view's, so a run of changes to a view doesn't read them all each time.
+ */
+function viewChanged(sql: SqlStorage, number: number): void {
+  const k = kept.get(sql);
+  if (k?.views === undefined) return;
+  const ids = new Set(keptFields(sql).map((f) => f.fieldId));
+  const [now] = sql
+    .exec<ViewRow>("SELECT * FROM views WHERE number = ?", number)
+    .toArray()
+    .map((r) => viewOf(r, ids));
+  k.views =
+    now === undefined
+      ? undefined
+      : k.views.map((x) => (x.number === number ? now : x));
 }
 
 /**
@@ -2419,6 +2447,130 @@ function selectCollaborators(sql: SqlStorage): Projects.Collaborator[] {
         return x < y ? -1 : x > y ? 1 : 0;
       })
       .map(collaboratorOf)
+  );
+}
+
+// ---- status updates ----
+
+type StatusUpdateRow = {
+  id: number;
+  status: Projects.StatusUpdateStatus | null;
+  start_date: string | null;
+  target_date: string | null;
+  body: string;
+  creator: string;
+  created_at: number;
+  updated_at: number;
+};
+
+const STATUS_UPDATE_COLUMNS =
+  "id, status, start_date, target_date, body, creator, created_at, updated_at";
+
+const statusUpdateOf = (r: StatusUpdateRow): Projects.StatusUpdateVal => ({
+  id: r.id,
+  status: r.status,
+  startDate: r.start_date,
+  targetDate: r.target_date,
+  body: r.body,
+  creator: JSON.parse(r.creator) as Projects.ProjectPerson,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+/** A page of status updates, newest first: `first` of them older than `before` (an id; null: the newest). */
+function selectStatusUpdates(
+  sql: SqlStorage,
+  first: number,
+  before: number | null,
+): { readonly updates: Projects.StatusUpdateVal[]; readonly more: boolean } {
+  const rows = sql
+    .exec<StatusUpdateRow>(
+      "SELECT " +
+        STATUS_UPDATE_COLUMNS +
+        " FROM status_updates WHERE id < ? ORDER BY id DESC LIMIT ?",
+      before ?? Number.MAX_SAFE_INTEGER,
+      first + 1,
+    )
+    .toArray();
+  return {
+    updates: rows.slice(0, first).map(statusUpdateOf),
+    more: rows.length > first,
+  };
+}
+
+function selectStatusUpdate(
+  sql: SqlStorage,
+  id: number,
+): Projects.StatusUpdateVal | undefined {
+  const [row] = sql
+    .exec<StatusUpdateRow>(
+      "SELECT " + STATUS_UPDATE_COLUMNS + " FROM status_updates WHERE id = ?",
+      id,
+    )
+    .toArray();
+  return row === undefined ? undefined : statusUpdateOf(row);
+}
+
+function countStatusUpdates(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>("SELECT count(*) AS n FROM status_updates")
+    .one().n;
+}
+
+function insertStatusUpdate(
+  sql: SqlStorage,
+  s: Projects.StatusUpdateSave,
+  creator: Projects.ProjectPerson,
+  at: number,
+): Projects.StatusUpdateVal {
+  return statusUpdateOf(
+    sql
+      .exec<StatusUpdateRow>(
+        "INSERT INTO status_updates (status, start_date, target_date, body, creator, created_at, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
+          STATUS_UPDATE_COLUMNS,
+        s.status,
+        s.startDate,
+        s.targetDate,
+        s.body,
+        JSON.stringify(creator),
+        at,
+        at,
+      )
+      .one(),
+  );
+}
+
+function updateStatusUpdate(
+  sql: SqlStorage,
+  id: number,
+  s: Projects.StatusUpdateSave,
+  at: number,
+): Projects.StatusUpdateVal | undefined {
+  const [row] = sql
+    .exec<StatusUpdateRow>(
+      "UPDATE status_updates SET status = ?, start_date = ?, target_date = ?, body = ?, updated_at = ? " +
+        "WHERE id = ? RETURNING " +
+        STATUS_UPDATE_COLUMNS,
+      s.status,
+      s.startDate,
+      s.targetDate,
+      s.body,
+      at,
+      id,
+    )
+    .toArray();
+  return row === undefined ? undefined : statusUpdateOf(row);
+}
+
+function deleteStatusUpdate(sql: SqlStorage, id: number): boolean {
+  return (
+    sql
+      .exec<{ id: number }>(
+        "DELETE FROM status_updates WHERE id = ? RETURNING id",
+        id,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -2766,6 +2918,12 @@ export {
   putAutoAdd,
   deleteAutoAdd,
   selectCharts,
+  selectStatusUpdates,
+  selectStatusUpdate,
+  countStatusUpdates,
+  insertStatusUpdate,
+  updateStatusUpdate,
+  deleteStatusUpdate,
   insertChart,
   updateChart,
   deleteChart,

@@ -1,4 +1,4 @@
-// The browsers in an agent's container, on loopback (program projects/runner/notebooks/kit.md):
+// The browsers in an agent's container, on loopback:
 //
 //   ws://127.0.0.1:7700/chromium   Chrome DevTools: a fresh headless Chrome for each connection, ended
 //                                  when it closes. Any Playwright drives it (`chromium.connectOverCDP`),

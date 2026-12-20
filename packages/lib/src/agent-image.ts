@@ -2,7 +2,7 @@
 // its container's runner so a wake starts the same one, and passed to Cloudflare as the start's named
 // image (apps/engine container-domain.ts). Everyone's is `standard`; `web` adds WebKit, Safari's engine,
 // for agents that judge pages in it. WebKit's libraries cost every cold start tens of seconds, so only an
-// agent that needs it pays for it (program projects/runner/notebooks/kit.md).
+// agent that needs it pays for it (the wiki's What-we-learned-about-Cloudflare-Containers).
 
 const AGENT_IMAGES = ["standard", "web"] as const;
 

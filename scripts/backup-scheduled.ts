@@ -31,7 +31,7 @@
 // below BACKUP_MIN_FREE_BYTES, saying how much it had exported: that number is the instance's size
 // at which it bites. The plan past it: upload each repository as soon as it's exported and verified,
 // then delete it here, with index.json still written last, so the disk bounds the largest
-// repository instead (projects/selfhost/notebooks/restore-plan.md).
+// repository instead (the githost/githost wiki, Backups-and-restores).
 import { mkdirSync, rmSync, statfsSync } from "node:fs";
 import type {
   BackupFailure,
