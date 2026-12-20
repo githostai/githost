@@ -16217,6 +16217,9 @@ jobs:
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);
+      // A computer's transcripts page reads the person's computers once, whichever it is: one that
+      // isn't theirs is the same read, then a 404.
+      await asked("/settings/runners/computers/not-a-computer-of-yours", 404);
       await asked("/orgs/guild/settings/repositories", 200, [guild]);
       await asked("/orgs/guild/settings/audit-log?why=repository-made", 200, [
         guild,

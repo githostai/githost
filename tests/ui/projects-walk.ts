@@ -105,7 +105,13 @@ const safari: Browser | null =
 const pages: Page[] = [];
 
 try {
-  const { token, session } = await claimFirstAdminSession(BASE, code, "rhea");
+  // Named as a person would name the token a script writes with, so pages read "rhea via deploy script".
+  const { token, session } = await claimFirstAdminSession(
+    BASE,
+    code,
+    "rhea",
+    "deploy script",
+  );
   const call = async <T>(
     as: string,
     m: string,
@@ -3265,7 +3271,7 @@ try {
     await page.goto(BASE + issue);
     const link = page
       .locator(".sp-row", { hasText: "Harbor 1.0" })
-      .locator("a.sp-fields");
+      .locator("a.sp-fields", { hasText: "All fields" });
     await link.waitFor();
     await link.click();
     await page.waitForURL(/\/fields\?/);
@@ -3306,7 +3312,9 @@ try {
       "Save sets both there and comes back to the issue saying which",
       now[0] === want &&
         now[1] === pick &&
-        said.some((t) => t.includes("Priority, Estimate set in Harbor 1.0.")),
+        said.some((t) =>
+          t.includes("Set Priority and Estimate in Harbor 1.0."),
+        ),
       [said, now],
     );
   });
