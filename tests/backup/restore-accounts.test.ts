@@ -82,8 +82,15 @@ void test("the administrator who starts a restore keeps their id and site role",
     // The accounts step leaves who may join alone: that's the restore's last step (restoreSignin).
     assert.ok(!calls.some((l) => l.includes("/api/admin/signin")));
     const signin = recording();
-    assert.deepEqual(await restoreSignin(signin.c, file), []);
-    assert.ok(signin.calls.some((l) => l.startsWith("PUT /api/admin/signin ")));
+    // Joining stays by invitation; that it was open is said.
+    assert.deepEqual(await restoreSignin(signin.c, file), {
+      failed: [],
+      joinWas: "open",
+    });
+    const [policy] = signin.calls.filter((l) =>
+      l.startsWith("PUT /api/admin/signin "),
+    );
+    assert.match(policy ?? "", /"join":"invite"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

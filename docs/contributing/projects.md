@@ -98,9 +98,18 @@ the page asks for them in rounds (`ProjectOwners.astro`):
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.
 
-GraphQL, REST and the agents' tools have no round to ask for. They answer an item whose owner wasn't asked as GitHub's
-redacted one, the same as an item its reader may not see: `REDACTED` in GraphQL, no content in REST, and `redacted` from the
-tools. Nothing in the answer says which of the two it was.
+GraphQL, REST and the agents' tools read `whole` (`ItemsQuery.whole`), because a caller there sees an answer and not a page
+that fills in. So an answer is never quietly partial:
+
+- A list in the Project's order asks owners in the order their items come, and ends before the first item whose owner
+  wasn't asked. The cursor goes on from there.
+- A filter, a sort or a search of the archive needs every owner's answer before it can list anything. Each call asks
+  `MAX_OWNERS_ASKED` more and remembers them for `OWNER_ANSWER_MS`, and a request makes up to `CHECKING_CALLS`. While some are
+  left there are no rows, only a cursor: REST answers `202`, and the tools say to call again. Ending the page at the
+  unchecked item instead would say that a hidden item matched.
+- The cursor counts its calls (`checkCursor`), so a check whose answers keep being lost ends in words, a `422`, rather
+  than handing out cursors for good. It doesn't say how many owners there are, as redacted items don't.
+- An owner that doesn't answer is an error to try again, never `REDACTED`, which says the reader may not see the item.
 
 ## No copy of an issue's text
 
@@ -143,6 +152,10 @@ are left out of every day, and a filter applies to what items are now.
 Each change of state is a row that also keeps the state it left. So a read starts from what each item is now and undoes
 the changes back to the start of the range, without reading any item's whole history. It reads at most `MAX_STATE_ROWS`
 changes; past that, the chart starts at the oldest one it read and says so.
+
+A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
+since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
+before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
 
 ## Saves that are refused or lost
 
