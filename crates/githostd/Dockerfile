@@ -141,7 +141,11 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE} && npm cache clean -
 # sshd `gh codespace ssh` lands in, tini and the trust script. A codespace whose devcontainer.json names
 # one of these bases starts on it (lib's devcontainer.ts BASE_IMAGES). The base's own `vscode` user (uid 1000, sudo)
 # is the agent, as its `remoteUser`; where a base names its uid 1000 otherwise (typescript-node's
-# `node`), it's renamed, so every base has one layout: `vscode`, HOME /home/vscode. No browsers: they're our own image's, too large for every base.
+# `node`), it's renamed. Its home is /home/agent, as on githost's own image, so an agent whose image
+# changes between wakes finds every path it saved where it left it: githostd's record of its sessions'
+# folders, and Claude Code's conversations, which are kept by their folder's path. /home/vscode is a
+# link to it, for scripts that name the base's own. No browsers: they're our own image's, too large
+# for every base.
 FROM ${BASE} AS devcontainer
 USER root
 RUN apt-get update \
@@ -153,8 +157,9 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* && gh --version \
  && if ! id vscode > /dev/null 2>&1; then \
-      old="$(id -nu 1000)" && usermod -l vscode -d /home/vscode -m "$old" && groupmod -n vscode "$old"; \
+      old="$(id -nu 1000)" && usermod -l vscode "$old" && groupmod -n vscode "$old"; \
     fi \
+ && usermod -d /home/agent -m vscode && ln -s /home/agent /home/vscode \
  && echo 'vscode ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/githost-vscode && chmod 0440 /etc/sudoers.d/githost-vscode \
  && test "$(id -u vscode)" = 1000 \
  && usermod -p '*' vscode && rm -f /etc/ssh/ssh_host_*
@@ -170,8 +175,8 @@ COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trus
 # githost-runner's glibc is the base's: a symbol it lacks fails the build here, not the codespace's start.
 RUN ! ldd /usr/local/bin/githost-runner 2>&1 | grep 'not found'
 USER vscode
-ENV HOME=/home/vscode USER=vscode LOGNAME=vscode SHELL=/bin/bash LANG=C.UTF-8 GITHOSTD_PLUGIN_DIR=/opt/githost/plugin
-WORKDIR /home/vscode
+ENV HOME=/home/agent USER=vscode LOGNAME=vscode SHELL=/bin/bash LANG=C.UTF-8 GITHOSTD_PLUGIN_DIR=/opt/githost/plugin
+WORKDIR /home/agent
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 CMD []
 
