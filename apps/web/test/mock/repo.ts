@@ -5472,9 +5472,7 @@ const secretsKept = [
   updatedBy: 101,
   version: 1,
   visibility: "selected",
-  selectedCount: 1,
   agents: i === 0 ? "selected" : "all",
-  selectedAgentsCount: i === 0 ? 1 : 0,
   ...x,
 }));
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */

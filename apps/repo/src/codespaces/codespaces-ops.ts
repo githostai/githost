@@ -10,6 +10,7 @@
 //   a value sealed to one level's key never opens at another.
 import { HttpError } from "@githost/lib/http-error";
 import * as KeyPlace from "@githost/lib/key-place";
+import { countItems } from "@githost/lib/row-meter-part";
 import { canSeal, sealBox } from "@githost/lib/sealed-box";
 import { keyShapeOf } from "@githost/lib/known-keys";
 import {
@@ -297,6 +298,8 @@ async function putSecret(
         String(Codespaces.MAX_SELECTED) +
         " repositories",
     );
+  // The repositories and agents it's selected for, a batch priced per item (the route's `each`).
+  countItems((body.selected?.length ?? 0) + (body.selectedAgents?.length ?? 0));
   return context.storage.transactionSync(() => {
     const had = CodespacesSql.selectSecret(sql, name);
     if (had === undefined && value === undefined) notFound("secret");
@@ -409,6 +412,7 @@ function setSelected(
         " repositories",
     );
   const name = accountSecret(context, rawName);
+  countItems(repoIds.length);
   context.storage.transactionSync(() =>
     CodespacesSql.setSelected(context.sql, name, repoIds),
   );
@@ -542,6 +546,7 @@ function setSelectedAgents(
   if (agentIds.length > Codespaces.MAX_SELECTED_AGENTS) tooManyAgents();
   const name = personalSecret(context, rawName, personal);
   chosenPerAgent(name);
+  countItems(agentIds.length);
   context.storage.transactionSync(() => {
     CodespacesSql.setSelectedAgents(context.sql, name, agentIds);
     CodespacesSql.useSelectedAgents(context.sql, name);
@@ -592,6 +597,7 @@ function selectAgent(
   if (rawNames.length > Codespaces.MAX_SECRETS)
     invalid("at most " + String(Codespaces.MAX_SECRETS) + " names");
   const names = [...new Set(rawNames.map(nameOf))];
+  countItems(names.length);
   context.storage.transactionSync(() => {
     for (const name of names) {
       const had = CodespacesSql.selectSecret(context.sql, name);
