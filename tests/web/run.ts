@@ -203,7 +203,9 @@ async function check(name: string, fn: () => void | Promise<void>) {
 }
 /** Whether a page shows `text`, in its markup or as read: a name set as code inside a sentence still reads as the sentence. */
 function shows(html: string, text: string): boolean {
-  return html.includes(text) || html.replace(/<[^>]+>/g, "").includes(text);
+  // A straight apostrophe in an expression is written &#39;, so the text is read as it reads.
+  const read = html.replace(/<[^>]+>/g, "").replaceAll("&#39;", "'");
+  return html.includes(text) || read.includes(text);
 }
 function expect(c: boolean, msg: string): asserts c {
   if (!c) throw new Error(msg);
