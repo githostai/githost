@@ -1,4 +1,4 @@
-//! What githostd says about a session, typed (the wiki's What-a-runner-says-about-a-session, and
+//! What githostd says about a session, typed (docs/contributing/runners.md, and
 //! docs/contributing/agents.md for the causes table): GitHub's run `status` (`waiting` for
 //! asleep, never a conclusion), its `conclusion` once `completed`, a `cause` from githost's one
 //! table of causes, `until` with a limit, and a `message` for people, only beside a cause or a

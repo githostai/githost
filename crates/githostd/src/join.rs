@@ -1,5 +1,5 @@
 //! `githost-runner join <code>`: put this computer on githost, for the account whose page made the code
-//! (the wiki's How-a-persons-computer-runs-agents, "Joining with a code").
+//! (docs/contributing/runners.md, "Joining a computer").
 //!
 //! The person says yes twice: here, to letting that account's agents run on this computer, and on the
 //! page, to adding this computer to the account. Between them the computer holds a secret it made,
