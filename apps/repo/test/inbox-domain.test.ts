@@ -988,7 +988,8 @@ describe("the Inbox's edge", () => {
       );
       return { delivered, taken, acked };
     };
-    const small = await costOf(10, 10);
+    // Both past what a take counts (two deliveries' worth), so both hand over and count as many.
+    const small = await costOf(100, 100);
     const large = await costOf(2_000, 1_000);
     expect({
       delivered: large.delivered.read,

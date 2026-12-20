@@ -404,8 +404,14 @@ function unheardSlots(
   return [...unacked, ...settling].toSorted(byAge).slice(0, limit);
 }
 
+/** Where a line stands in slots_unacked's order: its newest event, then its key's bytes. */
+interface AgeOrder {
+  readonly at: number;
+  readonly keyBytes: string;
+}
+
 /** Oldest first, and by key as SQLite orders it, so `after` never passes over a line. */
-function byAge(a: UnheardRow, b: UnheardRow): number {
+function byAge(a: AgeOrder, b: AgeOrder): number {
   if (a.at !== b.at) return a.at - b.at;
   if (a.keyBytes === b.keyBytes) return 0;
   return a.keyBytes < b.keyBytes ? -1 : 1;
@@ -599,23 +605,44 @@ function readySlots(
 ): ReadyRow[] {
   if (limit <= 0) return [];
   const scoped = scopeTerm(scope, "th");
+  const columns =
+    "SELECT s.key, s.fired, s.now_facets AS now, " +
+    SAID +
+    " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
+    WAITS_TURN +
+    " AS waits";
+  if (!waits)
+    return sql
+      .exec<ReadyRow>(
+        columns +
+          READY +
+          " AND NOT " +
+          WAITS_TURN +
+          " AND " +
+          scoped.sql +
+          " ORDER BY s.at, s.key LIMIT ?",
+        t,
+        JSON.stringify(handed),
+        ...scoped.args,
+        limit,
+      )
+      .toArray();
+  // asks_outside has no order of its own: these few are sorted here, as slots_unacked would have them.
   return sql
-    .exec<ReadyRow>(
-      "SELECT s.key, s.fired, s.now_facets AS now, " +
-        SAID +
-        " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
-        WAITS_TURN +
-        " AS waits" +
-        (waits ? READY_WAITING : READY + " AND NOT " + WAITS_TURN) +
+    .exec<ReadyRow & AgeOrder>(
+      columns +
+        ", s.at, hex(s.key) AS keyBytes" +
+        READY_WAITING +
         " AND " +
-        scoped.sql +
-        " ORDER BY s.at, s.key LIMIT ?",
+        scoped.sql,
       t,
       JSON.stringify(handed),
       ...scoped.args,
-      limit,
     )
-    .toArray();
+    .toArray()
+    .toSorted(byAge)
+    .slice(0, limit)
+    .map(({ at: _at, keyBytes: _keyBytes, ...row }) => row);
 }
 
 /**
