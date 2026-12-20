@@ -9,10 +9,12 @@ import * as ObjectsActor from "../src/objects/objects-actor.ts";
 import { MADE_KEPT_MS } from "../src/objects/objects.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import { PACKS_OBJECT_ROUTES } from "../src/packs/jobs-table.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { rowsIn } from "./rows-of.ts";
+import { listPack } from "./fixtures/packs.ts";
+import { declared, ownRowsOf, rowsIn } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const stub = (repoId: number): DurableObjectStub<RepoDomain> =>
@@ -136,14 +138,78 @@ describe("storage upkeep's rows", () => {
         return rowsIn(
           c.sql,
           () =>
-            ObjectsActor.receive(
-              { context: c },
-              { type: "objects/expire" },
-            ),
+            ObjectsActor.receive({ context: c }, { type: "objects/expire" }),
           true,
         );
       });
       within(used, ObjectsActor.policies["objects/expire"].rows, n);
+    }
+  });
+
+  it("the pack routes an administrator calls, with 3 packs listed and with 60", async () => {
+    const api = async (
+      repoId: number,
+      method: string,
+      path: string,
+      purpose: string,
+    ): Promise<Response> => {
+      const token = await testSeal({
+        iss: "api",
+        key: TEST_KEYS.apiPrivate,
+        sub: { kind: "service", purpose, anonymous: true },
+      });
+      return stub(repoId).fetch("https://repo" + path, {
+        method,
+        headers: { authorization: "Bearer " + token },
+      });
+    };
+    for (const [repoId, n] of [
+      [9723, 3],
+      [9724, 60],
+    ] as const) {
+      await construct(repoId);
+      const list = () =>
+        inRepo(repoId, (c) => {
+          c.storage.transactionSync(() => {
+            for (let i = 0; i < n; i++)
+              listPack(
+                c.sql,
+                {
+                  key: `${String(repoId)}/${String(i)}-p.pack`,
+                  objects: 10,
+                  bytes: 1000,
+                  duplicates: 0,
+                  agent: "acme",
+                  cut: null,
+                  merged: null,
+                },
+                Date.now(),
+              );
+          });
+        });
+      await list();
+      let id = "";
+      const start = await ownRowsOf(stub(repoId), async () => {
+        const r = await api(repoId, "POST", "/packs/check", "check");
+        expect(r.status).toBe(202);
+        id = (await r.json<{ id: string }>()).id;
+      });
+      const state = await ownRowsOf(stub(repoId), async () => {
+        const r = await api(repoId, "GET", "/packs/check/" + id, "check");
+        expect(r.status).toBe(202);
+      });
+      const due = await ownRowsOf(stub(repoId), async () => {
+        const r = await api(repoId, "POST", "/packs/reclaim", "reclaim-due");
+        expect(r.status).toBe(202);
+      });
+      // Starting a check and reading its state stay the same however many packs are listed.
+      within(start, declared(PACKS_OBJECT_ROUTES, "POST", "/packs/check"));
+      within(state, declared(PACKS_OBJECT_ROUTES, "GET", "/packs/check/:id"));
+      // Reclaim's state grows with the packs listed (tests/system/rows.json's `grows`): within its
+      // ceiling at a few, and about 3 rows a pack past them.
+      if (n === 3)
+        within(due, declared(PACKS_OBJECT_ROUTES, "POST", "/packs/reclaim"));
+      expect(due.read).toBeLessThanOrEqual(20 + 3.2 * n);
     }
   });
 });

@@ -13,6 +13,7 @@ import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
 import migration0025 from "../../migrations/projects/0025-multi-select.sql";
 import migration0026 from "../../migrations/projects/0026-state-log.sql";
 import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
+import migration0028 from "../../migrations/projects/0028-team-collaborators.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -40,6 +41,12 @@ const projectsMigrations: readonly Migration[] = [
     version: 27,
     name: "more-workflows",
     sql: migration0027,
+  },
+  {
+    aspect: "projects",
+    version: 28,
+    name: "team-collaborators",
+    sql: migration0028,
   },
 ];
 
@@ -3330,8 +3337,62 @@ function setCollaborators(
       );
 }
 
+const roleOfText = (r: string): Projects.ProjectRole =>
+  r === "admin" ? "admin" : r === "write" ? "write" : "read";
+
+/** The teams given a role here, by id (at most MAX_TEAM_COLLABORATORS). */
+function selectTeamCollaborators(sql: SqlStorage): Projects.TeamCollaborator[] {
+  return sql
+    .exec<{ readonly team_id: number; readonly role: string }>(
+      "SELECT team_id, role FROM team_collaborators ORDER BY team_id",
+    )
+    .toArray()
+    .map((r) => ({ teamId: r.team_id, role: roleOfText(r.role) }));
+}
+
+/** The highest role any of `teams` (the caller's, as the standing call names them) holds here. */
+function selectTeamRole(
+  sql: SqlStorage,
+  teams: readonly number[],
+): Projects.ProjectRole | undefined {
+  if (teams.length === 0) return undefined;
+  const r = sql
+    .exec<{ readonly role: string | null }>(
+      "SELECT MAX(CASE role WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END) AS role" +
+        " FROM team_collaborators WHERE team_id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(teams),
+    )
+    .toArray()[0];
+  const rank = r?.role ?? null;
+  return rank === null
+    ? undefined
+    : (["read", "write", "admin"] as const)[Number(rank) - 1];
+}
+
+/** Each set gives a team a role here, or takes it away ("none"). */
+function setTeamCollaborators(
+  sql: SqlStorage,
+  sets: readonly Projects.TeamCollaboratorSet[],
+  at: number,
+): void {
+  for (const s of sets)
+    if (s.role === "none")
+      sql.exec("DELETE FROM team_collaborators WHERE team_id = ?", s.teamId);
+    else
+      sql.exec(
+        "INSERT INTO team_collaborators (team_id, role, updated_at) VALUES (?, ?, ?) " +
+          "ON CONFLICT (team_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at",
+        s.teamId,
+        s.role,
+        at,
+      );
+}
+
 export type { StateCounts, StateRow, TreeChange };
 export {
+  selectTeamCollaborators,
+  selectTeamRole,
+  setTeamCollaborators,
   selectCollaboratorRole,
   setBaseRole,
   selectCollaborators,
