@@ -11,6 +11,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0022 from "../../../migrations/reach/0022-tables.sql";
 import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
+import migration0023 from "../../../migrations/reach/0023-makers-by-repository.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
@@ -18,6 +19,12 @@ import type * as Reach from "./reach.ts";
 
 const reachMigrations: readonly Migration[] = [
   { aspect: "reach", version: 22, name: "tables", sql: migration0022 },
+  {
+    aspect: "reach",
+    version: 23,
+    name: "makers-by-repository",
+    sql: migration0023,
+  },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
     aspect: "access-set",
@@ -1302,8 +1309,12 @@ function listAccess(
       "SELECT a.repo_id AS repoId, a.account_id AS accountId, a.role, a.refs, a.paths, " +
         "a.giver_root AS giverRoot, " +
         accessRank("a") +
-        " AS rank FROM access a JOIN repos r ON r.repo_id = a.repo_id" +
+        // `r` names the repository for the withdrawal marks, by id: a deleted one has left `repos`,
+        // while its grants stay for a backup until it's purged.
+        " AS rank FROM access a JOIN (SELECT ? AS repo_id) r ON r.repo_id = a.repo_id" +
+        // The equality too, so the planner seeks the access index rather than driving from `r`.
         " WHERE a.repo_id = ? AND a.account_id > ? ORDER BY a.account_id LIMIT ?",
+      repoId,
       repoId,
       after,
       limit,

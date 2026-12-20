@@ -6,6 +6,7 @@
 // owners), and what it's on only to a reader of its repository; for anyone else each is withheld and
 // says so. Asked `with_me`, each row also has the reader's own conversation with the agent: their
 // newest message, when it was heard, the first it sent them after, and who's above it. No calls.
+import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
@@ -408,6 +409,7 @@ function rows(
   ids: readonly number[],
 ): Listing.Rows {
   if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
+  countItems(ids.length);
   const { sql } = access.context;
   return {
     agents: listedOf(

@@ -838,6 +838,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/releases/1/assets?name=a.txt",
     { bytes: "x" },
   ],
+  ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -1826,6 +1827,12 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
+      "/api/admin/orgs/:org/invitations",
+      "/api/admin/orgs/acceptance/invitations?after=0",
+      undefined,
+    ],
+    [
+      "GET",
       "/api/admin/orgs/:org/teams",
       "/api/admin/orgs/acceptance/teams?after=1",
       undefined,
@@ -1879,12 +1886,6 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
       undefined,
     ],
     [
-      "POST",
-      "/api/admin/accounts/:login/statuses",
-      "/api/admin/accounts/mona/statuses",
-      { statuses: [] },
-    ],
-    [
       "GET",
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
@@ -1900,6 +1901,75 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     const w = fakeWorld();
     await call(w, method, path, {
       auth: "Bearer " + w.accounts.admin.token,
+      body,
+    });
+    return w;
+  },
+}));
+
+/** One invitation, as a backup has it. */
+const WAITING = {
+  invitations: [
+    {
+      login: "mona",
+      role: "member",
+      refs: null,
+      paths: null,
+      by: "mona",
+      createdAt: 1,
+      expiresAt: 2,
+    },
+  ],
+};
+
+/** What the instance's restore alone may write, asked as it asks: anyone else is refused before the calls these count. */
+const RESTORE_CASES: readonly Case[] = (
+  [
+    ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
+    [
+      "/accounts/:login/settings",
+      "/accounts/mona/settings",
+      {
+        limits: {
+          caps: { agents: 900 },
+          jobs: null,
+          sessions: null,
+          machineMicros: null,
+        },
+        issueTypes: null,
+      },
+    ],
+    ["/orgs/:org/invitations", "/orgs/acceptance/invitations", WAITING],
+    [
+      "/repos/:repo/invitations",
+      "/repos/acceptance%2Fpin/invitations",
+      WAITING,
+    ],
+    [
+      "/repos/:repo/makers",
+      "/repos/acceptance%2Fpin/makers",
+      { agents: ["mona/scout"] },
+    ],
+  ] as const
+).map(([route, path, body]): Case => ({
+  method: "POST",
+  route: "/api/admin" + route,
+  name: "the instance's restore",
+  // auth confirmed the administrator as it made the restore's seal, so that call isn't made again.
+  exact: false,
+  async run() {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    await call(w, "POST", "/api/admin" + path, {
+      auth: "Bearer " + seal,
       body,
     });
     return w;
@@ -2301,6 +2371,7 @@ const TUNNEL_CASES: readonly Case[] = (
 
 const CASES: readonly Case[] = [
   ...ORG_PEOPLE_CASES,
+  ...RESTORE_CASES,
   ...TUNNEL_CASES,
   ...PROJECTS.map(([method, route, path, body]): Case => ({
     method,
@@ -2343,6 +2414,8 @@ const CASES: readonly Case[] = [
         ["GET", "/:id/collaborators"],
         ["GET", "/:id/teams"],
         ["GET", "/:id/shut-out"],
+        ["GET", "/:id/invitations"],
+        ["GET", "/:id/makers"],
         ["GET", "/:id/objects"],
         ["GET", "/:id/object"],
       ] as const
@@ -2382,6 +2455,7 @@ const CASES: readonly Case[] = [
         ["POST", "/:id/tables/:table"],
         ["POST", "/:id/keys/:part"],
         ["POST", "/:id/commit"],
+        ["POST", "/:id/deleted"],
         ["PUT", "/:id/object"],
         ["POST", "/:id/uploads"],
         ["PUT", "/:id/uploads/:upload/parts/:n"],
@@ -3267,12 +3341,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/refused",
+    route: "/api/admin/accounts/:login/refused",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      const res = await call(w, "GET", "/api/v3/admin/accounts/mona/refused", {
+      const res = await call(w, "GET", "/api/admin/accounts/mona/refused", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       expect(res.status).toBe(200);
@@ -3281,7 +3355,7 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
-    route: "/api/v3/admin/accounts/:login/refused/replay",
+    route: "/api/admin/accounts/:login/refused/replay",
     name: "a site administrator",
     exact: false,
     async run() {
@@ -3289,7 +3363,7 @@ const CASES: readonly Case[] = [
       const res = await call(
         w,
         "POST",
-        "/api/v3/admin/accounts/mona/refused/replay",
+        "/api/admin/accounts/mona/refused/replay",
         {
           auth: "Bearer " + w.accounts.admin.token,
           body: { stream: { kind: "account", id: 9 }, seq: 3 },
@@ -3301,12 +3375,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "GET", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3314,12 +3388,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "PUT", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { agents: 2_000, reason: "runs a program" },
       });
@@ -3328,12 +3402,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "GET", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3341,12 +3415,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "GET", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3354,12 +3428,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "PUT", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { jobs: 100, sessions: 100 },
       });
@@ -3368,12 +3442,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "GET", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3381,12 +3455,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "PUT", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { limit_usd: 50 },
       });
@@ -3395,12 +3469,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "PUT", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { plan: "pro", reason: "restored" },
       });
@@ -3409,12 +3483,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PATCH",
-    route: "/api/v3/admin/users/:login/rate_limit",
+    route: "/api/admin/users/:login/rate_limit",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+      await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { rate_limit: { core: 100 } },
       });
@@ -3423,17 +3497,14 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/users/:login/notification-stats",
+    route: "/api/admin/users/:login/notification-stats",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(
-        w,
-        "GET",
-        "/api/v3/admin/users/mona/notification-stats?hours=2",
-        { auth: "Bearer " + w.accounts.admin.token },
-      );
+      await call(w, "GET", "/api/admin/users/mona/notification-stats?hours=2", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
       return w;
     },
   },
@@ -5225,6 +5296,8 @@ describe("each route's subrequest bound", () => {
       "/api/v3/repos/:owner/:repo/subscribers":
         3 + Watches.BOUNDS.listSubscribers,
       "/api/v3/repos/:owner/:repo/overlaps": 3 + Overlaps.BOUNDS.listOverlaps,
+      // The repository by name, then RepoService's upload stream (images-ops.ts).
+      "/api/v3/repos/:owner/:repo/images": 3 + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         3 + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": 3 + Watches.BOUNDS.repoWatches,
@@ -5728,6 +5801,20 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/agents-all": 3 + 5,
       "PUT /api/admin/accounts/:login/agents/:agent/all": 7,
       "POST /api/admin/repos/:repo/statuses/names": 6,
+      // An account's administration: the caller, the site-admin check, the directory and one call,
+      // the places' PUT once for each number it sets.
+      "GET /api/admin/accounts/:login/refused": 6,
+      "POST /api/admin/accounts/:login/refused/replay": 6,
+      "GET /api/admin/accounts/:login/caps": 6,
+      "PUT /api/admin/accounts/:login/caps": 6,
+      "GET /api/admin/accounts/:login/plan": 6,
+      "PUT /api/admin/accounts/:login/plan": 6,
+      "GET /api/admin/accounts/:login/places": 6,
+      "PUT /api/admin/accounts/:login/places": 7,
+      "GET /api/admin/accounts/:login/machines": 6,
+      "PUT /api/admin/accounts/:login/machines": 6,
+      "PATCH /api/admin/users/:login/rate_limit": 6,
+      "GET /api/admin/users/:login/notification-stats": 6,
       "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,
       "GET /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.teams,
@@ -5748,6 +5835,11 @@ describe("each route's subrequest bound", () => {
       // The caller's, auth's site-admin, the directory, the Tenant.
       "GET /api/admin/accounts/:login/statuses": 6,
       "POST /api/admin/accounts/:login/statuses": 6,
+      "POST /api/admin/accounts/:login/settings": 6,
+      "GET /api/admin/orgs/:org/invitations": 7,
+      "POST /api/admin/orgs/:org/invitations": 6,
+      "POST /api/admin/repos/:repo/invitations": 7,
+      "POST /api/admin/repos/:repo/makers": 6,
       "PUT /api/admin/accounts/:login/grant": 8,
       "PUT /api/admin/accounts/:name": 6,
       "POST /api/admin/pitr": 9,
@@ -5870,6 +5962,8 @@ describe("each route's subrequest bound", () => {
           ["GET " + p + "/:id/collaborators", 3 + 5],
           ["GET " + p + "/:id/teams", 3 + 3],
           ["GET " + p + "/:id/shut-out", 3 + 4],
+          ["GET " + p + "/:id/invitations", 3 + 4],
+          ["GET " + p + "/:id/makers", 3 + 4],
           ["GET " + p + "/:id/objects", 3 + 2],
           ["GET " + p + "/:id/object", 3 + 2],
         ]),
@@ -5882,6 +5976,7 @@ describe("each route's subrequest bound", () => {
             "POST /:id/tables/:table",
             "POST /:id/keys/:part",
             "POST /:id/commit",
+            "POST /:id/deleted",
             "PUT /:id/object",
             "POST /:id/uploads",
             "PUT /:id/uploads/:upload/parts/:n",

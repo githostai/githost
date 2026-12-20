@@ -14,6 +14,9 @@
 // holds every credential, none of which is printed: signin.json has the passphrase, operator.env the
 // administrator's token and session, and githost.config.jsonc the settings, which are yours to edit.
 //
+// --also-at is another address its sign-in works at, for rehearsing a move to it (`pnpm selfhost
+// --take-address-from`). --saved-keys-from is `pnpm selfhost`'s, for a trial that a restore goes onto.
+//
 // --namespace is the first of eight rate limiters' ids, which are the account's: take ones no other
 // instance has (githost's default is 3001 on).
 //
@@ -61,6 +64,8 @@ const { values: flags } = parseArgs({
     namespace: { type: "string" },
     dir: { type: "string" },
     acceptance: { type: "boolean", default: false },
+    "also-at": { type: "string" },
+    "saved-keys-from": { type: "string" },
   },
 });
 const { host = "", prefix = "", namespace = "" } = flags;
@@ -72,6 +77,9 @@ if (!/^[1-9]\d*$/.test(namespace))
   throw new Error(
     "--namespace <n>: eight ids from n on that no instance in the account has",
   );
+
+if (flags["also-at"] !== undefined && !validHost(flags["also-at"]))
+  throw new Error("--also-at <hostname>");
 
 const ADMIN = "operator";
 const root = resolve(import.meta.dirname, "../..");
@@ -173,7 +181,16 @@ symlinkSync(join(like, "node_modules"), join(built, "node_modules"));
 cpSync(join(like, "wrangler.config.ts"), join(built, "wrangler.config.ts"));
 const up = await cf.run(
   ["deploy", "--mode", "production", "--secrets-file", at("signin.json")],
-  { cwd: built, env: { TRIAL_PREFIX: prefix, TRIAL_HOST: host } },
+  {
+    cwd: built,
+    env: {
+      TRIAL_PREFIX: prefix,
+      TRIAL_HOST: host,
+      ...(flags["also-at"] === undefined
+        ? {}
+        : { TRIAL_ALSO_AT: flags["also-at"] }),
+    },
+  },
 );
 if (up.code !== 0) throw new Error(`the sign-in provider: ${said(up)}`);
 console.log(`signin.${host} is up`);
@@ -190,6 +207,9 @@ const code = await new Promise<number | null>((done, refuse) => {
       ...["--host", host, "--prefix", prefix, "--namespace", namespace],
       ...["--config", at("githost.config.jsonc"), "--secrets-dir", folder],
       ...(flags.acceptance ? ["--acceptance"] : []),
+      ...(flags["saved-keys-from"] === undefined
+        ? []
+        : ["--saved-keys-from", flags["saved-keys-from"]]),
     ],
     { cwd: root, stdio: ["ignore", out, out] },
   );

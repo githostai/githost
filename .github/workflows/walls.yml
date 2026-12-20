@@ -102,3 +102,8 @@ jobs:
           sudo cp "$RUNNER_TEMP/bwrap-userns-restrict" /etc/apparmor.d/
           sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
           WALLS_SANDBOX=restricted cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture
+          # A copy of bubblewrap first on PATH, which Ubuntu's profile doesn't name, with the restriction off:
+          # that one runs, and the system's still can't.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p "$RUNNER_TEMP/first" && cp /usr/bin/bwrap "$RUNNER_TEMP/first/"
+          PATH="$RUNNER_TEMP/first:$PATH" WALLS_SANDBOX=shadowed cargo test --locked -p githostd --test walls the_sandbox_check_agrees -- --ignored --nocapture

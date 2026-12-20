@@ -1,8 +1,8 @@
 // How much runs at once for one paying account, workflow jobs and agents' sessions apart (repo's
 // Tenant, places aspect), as a site administrator reads and sets it:
-// - `GET /api/v3/admin/accounts/:login/places` → {account, jobs, sessions}, each {places, taken,
+// - `GET /api/admin/accounts/:login/places` → {account, jobs, sessions}, each {places, taken,
 //   waiting};
-// - `PUT /api/v3/admin/accounts/:login/places {jobs?, sessions?}`: a whole number, or null for the
+// - `PUT /api/admin/accounts/:login/places {jobs?, sessions?}`: a whole number, or null for the
 //   default; one left out stays as it is. Answers as GET. What runs goes on.
 // 404 for anyone but a site administrator, as the plan's routes answer. An agent's work counts
 // against its owner's account, so an agent has no places of its own (422).
@@ -52,7 +52,7 @@ async function tenantOf(call: AdminCall, login: string) {
   };
 }
 
-/** @route GET /api/v3/admin/accounts/:login/places */
+/** @route GET /api/admin/accounts/:login/places */
 async function getAdminPlaces(
   call: AdminCall,
   login: string,
@@ -72,7 +72,7 @@ function numberOf(v: unknown, name: string): number | null | undefined {
     : invalid(`${name} must be 0 to ${String(MAX_PLACES)}, or null`);
 }
 
-/** @route PUT /api/v3/admin/accounts/:login/places */
+/** @route PUT /api/admin/accounts/:login/places */
 async function putAdminPlaces(
   call: AdminCall,
   login: string,

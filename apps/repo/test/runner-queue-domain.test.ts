@@ -1668,7 +1668,7 @@ describe("a turn its computer stopped under", () => {
   const stopped = async (): Promise<void> => {
     await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
       state: "asleep",
-      machineStopped: true,
+      cut: "machine-stopped",
     });
     await drain();
   };
@@ -1723,6 +1723,44 @@ describe("a turn its computer stopped under", () => {
     }
   });
 
+  it("does the same for Claude Code crashing in the middle of a turn, in its own words, counted in the same row", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const crashed = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "harness-failed",
+      });
+      await drain();
+    };
+    const CRASHED = "Claude Code crashed in the middle of its turn";
+    await crashed();
+    expect(await handed()).toBeNull();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "running",
+    });
+    await stopped();
+    expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: HOW });
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "running",
+    });
+    await crashed();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        CRASHED,
+    });
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+  });
+
   it("moves nothing for a session that isn't running", async () => {
     const f = await buildWorld();
     await ackOk(await handed());
@@ -1737,7 +1775,7 @@ describe("a turn its computer stopped under", () => {
       (
         await call(RN1, "PUT", "/sessions/nope/state", runnerSeal, {
           state: "asleep",
-          machineStopped: true,
+          cut: "machine-stopped",
         })
       ).status,
     ).toBe(404);
@@ -2318,13 +2356,13 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.sent.at(-1)).toMatchObject({
       session: "s-1",
       state: "asleep",
-      why: LinkActor.LOST_WHY,
+      why: LinkActor.lostWhy("studio"),
     });
     const told = f.sent.length;
     const stopped = async (): Promise<void> => {
       await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
         state: "asleep",
-        machineStopped: true,
+        cut: "machine-stopped",
       });
       await drain();
     };

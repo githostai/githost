@@ -260,6 +260,30 @@ void describe("ending: a session that isn't running", () => {
       )?.cause,
       "machine-lost",
     );
+    // Claude Code crashing in the middle of its turn, the third time in a row (cut-ops.ts CRASHED).
+    const crashed = endingOf(
+      asleep({
+        wakeRefused:
+          "failed: stopped 3 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
+        place: "codespace",
+      }),
+    );
+    assert.ok(crashed !== null);
+    assert.equal(crashed.cause, "harness-failed");
+    assert.equal(
+      crashed.why,
+      "Claude Code kept crashing in the middle of its turn",
+    );
+    assert.equal(crashed.next, "restart");
+    assert.equal(
+      endingOf(
+        asleep({
+          wakeRefused:
+            "failed: stopped 3 times in a row while it worked, the last time because its machine stopped in the middle of its turn",
+        }),
+      )?.cause,
+      "machine-stopped",
+    );
     assert.equal(
       endingOf(
         asleep({ wakeRefused: "its last turn failed: API Error: 400 away" }),

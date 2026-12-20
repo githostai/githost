@@ -207,7 +207,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
-        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a> : ranOn(s, null)}</dd>
+        <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
         {older && <><dt>Renewed from</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
@@ -230,7 +230,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     </section>
 
     {confirmDelete ? (
-      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete for good" cancel={here}>
+      <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete this transcript" cancel={here}>
         The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.
       </Confirm>
     ) : canDelete && (

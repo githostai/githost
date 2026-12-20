@@ -15,7 +15,7 @@ import {
   isAgentId,
   MAX_LOOKUP,
   agentNamed,
-  namedByIds,
+  agentsByIdsNow,
   ownersOfAgents,
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
@@ -1356,6 +1356,22 @@ function requireRepo(context: Tenant.Context, repoId: number): void {
 }
 
 /**
+ * A repository's admin or a site administrator's backup, of one that's here. The backup reads a `deleted`
+ * one's too, where the directory says it is: that one has left the listing, while who had access stays
+ * until it's purged (unlistRepo), for whoever undeletes it. A repository missing otherwise is refused, so
+ * a backup never saves a lost row as one nobody has access to.
+ */
+function requireRepoOrBackup(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  deleted: boolean,
+): void {
+  if (deleted && TenantAuth.isSiteAdmin(access)) return;
+  requireRepo(access.context, repoId);
+  TenantAuth.requireRepoAdminOrSite(access, repoId);
+}
+
+/**
  * `PUT /reach/teams/:teamId/grants/:repoId`: an org owner's, as main's needOwner had it: a team is
  * the owners' to arrange, so a repository's admin from outside the org can't hand one a role. A site
  * administrator through api too, as main counted one an owner (a restore's team grants).
@@ -1625,10 +1641,10 @@ function grants(
   repoId: number,
   after: number,
   limit: number,
+  deleted: boolean,
 ): GrantsAnswer {
   const { context } = access;
-  requireRepo(context, repoId);
-  TenantAuth.requireRepoAdminOrSite(access, repoId);
+  requireRepoOrBackup(access, repoId, deleted);
   // Each grant as it holds now, never the withdrawal marks (a restore makes none): a row a live mark
   // withdraws is left out, and one a mark caps carries its cap. The cursor is the last row read, so a
   // page with rows left out still leads to the next.
@@ -1662,10 +1678,10 @@ function shutOutOf(
   repoId: number,
   after: number,
   limit: number,
+  deleted: boolean,
 ): ShutOutAnswer {
   const { context } = access;
-  requireRepo(context, repoId);
-  TenantAuth.requireRepoAdminOrSite(access, repoId);
+  requireRepoOrBackup(access, repoId, deleted);
   const accountIds = ReachSql.listShutOut(context.sql, repoId, after, limit);
   return {
     accountIds,
@@ -3199,9 +3215,10 @@ async function agentOwners(
 ): Promise<Map<number, AgentOwner>> {
   const out = new Map<number, AgentOwner>();
   if (ids.length === 0) return out;
-  const named = await namedByIds(reads(context.env.directory), ids);
+  // Whether each is retired is decided from here: read as it stands, not as a replica has it.
+  const agents = await agentsByIdsNow(reads(context.env.directory), ids);
   for (const id of ids) {
-    const agent = named.agents.get(id);
+    const agent = agents.get(id);
     if (agent === undefined || agent.retiredAt !== undefined) continue;
     ReachSql.putAgentHome(context.sql, id, agent.ownerId);
     out.set(id, {
@@ -3411,6 +3428,7 @@ export {
   teamsWhich,
   expandTeams,
   INVITATION_MS,
+  MAX_INVITATIONS,
   accept,
   createTeam,
   grantOf,

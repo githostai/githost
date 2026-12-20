@@ -132,21 +132,77 @@ const MARKERS = new RegExp(
   "g",
 );
 
+/** An owner's login, then a repository's name, as a path's first two segments. */
+const REPO_PATH = "/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+";
+const OWN_IMAGE = new RegExp(
+  `^${REPO_PATH}/images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+);
+const OWN_RAW = new RegExp(`^${REPO_PATH}/raw$`);
+
+/** This instance, as the link pass knows it: its origin, and the first path segments that are its own pages, not an owner's. */
+export interface OwnSite {
+  readonly origin: string;
+  readonly reserved: ReadonlySet<string>;
+}
+
 /**
- * `html` with every image marker signed. Without a key it's returned as it is: the markers then
- * get the proxy's 403 placeholder, never an outside fetch. Each distinct URL is signed once.
+ * The path a page loads an image `url` by directly, when it's one of this instance's (`own`) that
+ * its own reader may read: an image stored with a repository (`/<o>/<r>/images/<id>`)
+ * or a repository's raw file (`/<o>/<r>/raw?ref=&path=`). The reader's browser then fetches it with
+ * their own access, so a private repository's image shows to whoever may see it, and a deleted one
+ * is gone at once. Any other URL on this instance stays on the proxy, which fetches as nobody: a
+ * GET that changes something (signing out, marking a notification read) never runs with the
+ * reader's cookie because someone wrote it in `![](…)`.
+ *
+ * The answer is rebuilt from what was checked, so it holds no character that could leave an
+ * attribute or a JSON string: `&` is written `&amp;`, as HTML wants it, which JSON carries as is.
+ */
+export function ownImagePath(url: string, own: OwnSite): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (u.origin !== own.origin || u.username !== "" || u.password !== "")
+    return undefined;
+  // A reserved first segment is githost's own page (/settings, /api), never an owner's repository.
+  if (own.reserved.has(u.pathname.split("/")[1] ?? "")) return undefined;
+  if (OWN_IMAGE.test(u.pathname))
+    return u.search === "" ? u.pathname : undefined;
+  if (!OWN_RAW.test(u.pathname)) return undefined;
+  const q = new URLSearchParams();
+  for (const [k, v] of u.searchParams) {
+    if (k !== "ref" && k !== "path") return undefined;
+    q.append(k, v);
+  }
+  const query = q.toString().replaceAll("&", "&amp;");
+  return query === "" ? u.pathname : u.pathname + "?" + query;
+}
+
+/**
+ * `html` with every image marker signed, but this instance's own images (ownImagePath, when `own`
+ * is given), which become their plain paths. Without a key the rest are returned as they
+ * are: the markers then get the proxy's 403 placeholder, never an outside fetch. Each distinct URL
+ * is worked out once.
  */
 export async function signImageMarkers(
   html: string,
   ring: ImageProxyRing,
   now: number,
+  own?: OwnSite,
 ): Promise<string> {
-  if (ring.length === 0 || !html.includes(MARKER)) return html;
+  if (!html.includes(MARKER)) return html;
   const signed = new Map<string, string>();
   for (const m of html.matchAll(MARKERS)) {
     const b = m[1];
     if (b === undefined || signed.has(b)) continue;
-    const path = await signedPath(ring, b, now);
+    const bytes = own === undefined ? undefined : unb64url(b);
+    const direct =
+      own === undefined || bytes === undefined
+        ? undefined
+        : ownImagePath(new TextDecoder().decode(bytes), own);
+    const path = direct ?? (await signedPath(ring, b, now));
     if (path !== undefined) signed.set(b, path);
   }
   return html.replace(MARKERS, (whole, b: string) => signed.get(b) ?? whole);
@@ -176,6 +232,7 @@ export function safeCut(text: string): number {
 export function imageMarkerSigner(
   ring: ImageProxyRing,
   now: number,
+  own?: OwnSite,
 ): TransformStream<string, string> {
   let carry = "";
   return new TransformStream<string, string>({
@@ -184,10 +241,11 @@ export function imageMarkerSigner(
       const cut = safeCut(text);
       carry = text.slice(cut);
       if (cut > 0)
-        out.enqueue(await signImageMarkers(text.slice(0, cut), ring, now));
+        out.enqueue(await signImageMarkers(text.slice(0, cut), ring, now, own));
     },
     async flush(out) {
-      if (carry !== "") out.enqueue(await signImageMarkers(carry, ring, now));
+      if (carry !== "")
+        out.enqueue(await signImageMarkers(carry, ring, now, own));
     },
   });
 }

@@ -150,14 +150,16 @@ type FieldType =
   | "NUMBER"
   | "DATE"
   | "SINGLE_SELECT"
+  | "MULTI_SELECT"
   | "ITERATION";
 
-/** The kinds a person can add (GitHub's ProjectV2CustomFieldType, less multi-select, which GitHub's REST lacks). */
+/** The kinds a person can add (GitHub's ProjectV2CustomFieldType). */
 type CustomFieldType =
   | "TEXT"
   | "NUMBER"
   | "DATE"
   | "SINGLE_SELECT"
+  | "MULTI_SELECT"
   | "ITERATION";
 
 const CUSTOM_TYPES: readonly CustomFieldType[] = [
@@ -165,6 +167,7 @@ const CUSTOM_TYPES: readonly CustomFieldType[] = [
   "NUMBER",
   "DATE",
   "SINGLE_SELECT",
+  "MULTI_SELECT",
   "ITERATION",
 ];
 
@@ -357,6 +360,12 @@ type ItemValue =
       readonly kind: "option";
       readonly optionId: string;
     }
+  /** A multi-select's: at least one, none twice. The field's own order is the one to show them in. */
+  | {
+      readonly fieldId: number;
+      readonly kind: "options";
+      readonly optionIds: readonly string[];
+    }
   | {
       readonly fieldId: number;
       readonly kind: "iteration";
@@ -390,6 +399,8 @@ interface ValueSet {
     | { readonly number: number }
     | { readonly date: string }
     | { readonly optionId: string }
+    /** Every option a multi-select holds from now on; none clears it. */
+    | { readonly optionIds: readonly string[] }
     | { readonly iterationId: string }
     /** REST's value, read by the field's kind: an option's or iteration's id, a date, text or a number. */
     | { readonly raw: string | number }
@@ -398,11 +409,11 @@ interface ValueSet {
 
 /**
  * A value set by names, as people say it: the field's name, and an option's or iteration's name, a
- * date, text or a number (null clears it). The Project resolves it against its fields.
+ * date, text or a number, or a multi-select's options' names (null clears it). The Project resolves it against its fields.
  */
 interface NamedSet {
   readonly field: string;
-  readonly value: string | number | null;
+  readonly value: string | number | readonly string[] | null;
 }
 
 /** PATCH /items/:id: values set, archived or not, and a draft's own title, body and assignees. */

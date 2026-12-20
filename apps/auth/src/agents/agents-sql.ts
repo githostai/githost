@@ -220,21 +220,25 @@ function pageOwned(
   limit: number,
   creatorId: number | null = null,
   skip = 0,
-): Owned[] {
+): Listing[] {
   const rows =
     creatorId === null
-      ? sql.exec<OwnedRow>(
+      ? sql.exec<ListingRow>(
           "SELECT " +
             OWNED_COLUMNS +
+            ", " +
+            LISTING_COLUMNS +
             " FROM OwnedAgent WHERE retiredAt IS NULL AND made = 1 AND nameLc > ? " +
             "ORDER BY nameLc LIMIT ? OFFSET ?",
           (after ?? "").toLowerCase(),
           limit + 1,
           skip,
         )
-      : sql.exec<OwnedRow>(
+      : sql.exec<ListingRow>(
           "SELECT " +
             OWNED_COLUMNS +
+            ", " +
+            LISTING_COLUMNS +
             " FROM OwnedAgent WHERE creatorId = ? AND retiredAt IS NULL AND made = 1 " +
             "AND nameLc > ? ORDER BY nameLc LIMIT ? OFFSET ?",
           creatorId,
@@ -242,7 +246,7 @@ function pageOwned(
           limit + 1,
           skip,
         );
-  return rows.toArray().map(fromOwnedRow);
+  return rows.toArray().map(fromListingRow);
 }
 
 /** An agent in a tree's page: how deep below its root, its path there (the cursor), its children. */
@@ -310,8 +314,14 @@ function pageTree(
       limit + 1,
     )
     .toArray();
+  // Who made each root: on the page itself, which is in path order, but for the one it starts inside.
+  const tops = new Map(rows.map((r) => [r.accountId, r.creatorId]));
   const roots = new Set(rows.map((r) => idsOfPath(r.path)[0] ?? r.accountId));
-  const tops = selectCreators(sql, [...roots]);
+  for (const [id, creatorId] of selectCreators(
+    sql,
+    [...roots].filter((id) => !tops.has(id)),
+  ))
+    tops.set(id, creatorId);
   const base = under === null ? 0 : depthOfPath(prefix) + 1;
   return rows.map((r) => {
     const root = idsOfPath(r.path)[0] ?? r.accountId;
@@ -385,25 +395,6 @@ function selectListing(
     )
     .toArray()[0];
   return row === undefined ? undefined : fromListingRow(row);
-}
-
-/** Several of the owner's agents where the tree has them, by id (a page's: at most a page). */
-function selectListings(
-  sql: SqlStorage,
-  ids: readonly number[],
-): ReadonlyMap<number, Listing> {
-  if (ids.length === 0) return new Map();
-  const rows = sql
-    .exec<ListingRow>(
-      "SELECT " +
-        OWNED_COLUMNS +
-        ", " +
-        LISTING_COLUMNS +
-        " FROM OwnedAgent WHERE accountId IN (SELECT value FROM json_each(?))",
-      JSON.stringify(ids),
-    )
-    .toArray();
-  return new Map(rows.map((r) => [r.accountId, fromListingRow(r)]));
 }
 
 /**
@@ -1002,7 +993,6 @@ export {
   putGeneration,
   repathPage,
   selectListing,
-  selectListings,
   selectPath,
   pathSegment,
   isBelow,

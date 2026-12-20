@@ -51,6 +51,10 @@ import {
   RELEASES_ROUTES,
   RELEASES_SERVICE_ROUTES,
 } from "./releases/releases-routes.ts";
+import {
+  IMAGES_ROUTES,
+  IMAGES_SERVICE_ROUTES,
+} from "./images/images-routes.ts";
 import { DEPLOYMENTS_ROUTES } from "./deployments/deployments-routes.ts";
 import { READS_ROUTES } from "./reads/reads-routes.ts";
 import { RANK_ROUTES } from "./rank/rank-routes.ts";
@@ -90,6 +94,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...COMMITS_ROUTES,
     ...OBJECTS_ROUTES,
     ...RELEASES_ROUTES,
+    ...IMAGES_ROUTES,
     ...DEPLOYMENTS_ROUTES,
     ...WATCHES_ROUTES,
     ...SUBSCRIPTIONS_ROUTES,
@@ -122,6 +127,7 @@ const SERVICE_ROUTES: readonly Route[] = [
   ...REPO_SERVICE_ROUTES,
   ...PROJECTS_SERVICE_ROUTES,
   ...RELEASES_SERVICE_ROUTES,
+  ...IMAGES_SERVICE_ROUTES,
   ...COMMITS_SERVICE_ROUTES,
   ...GIT_SERVICE_ROUTES,
   ...IMPORTS_SERVICE_ROUTES,

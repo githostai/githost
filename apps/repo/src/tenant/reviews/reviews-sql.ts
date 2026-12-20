@@ -802,30 +802,51 @@ function pastKeyset(
 }
 
 /**
- * Whether a list in the update order walks both kinds merged (bothKinds). Not where a filter has an
- * index of its own that finds its few entries: words or a type across repositories, or a parent.
+ * The most rows of its order one statement walks past (#489). The page's filters apply to what the
+ * walk yields, so a filter that matches few reads this many at most, however large the repository:
+ * where it ends (walkEnd) is where the next step resumes.
  */
-const walksBoth = (q: ReviewPage): boolean =>
-  ORDERS[q.order].column === "updated_at" &&
-  q.kind === null &&
-  q.narrow.parent === undefined &&
-  q.narrow.hasParent !== true &&
-  (q.repoId !== null || (q.match === null && q.narrow.type === undefined));
+const WALK = 500;
 
 /**
- * Both kinds' entries in the update order, from past `after`: each kind's walk of its index
- * (reviews_repo_updated in one repository, reviews_kind_updated across them), merged as they're read.
- * The page's filters apply to what the merge yields, so it reads on only until the page is full,
- * whichever kind they match: filtered inside, a walk of the kind that matches nothing would read all of
- * it. Its LIMIT -1 is what keeps SQLite from moving them inside.
+ * How far a page's statement walks its order: WALK; -1 where it walks unbounded (words, which a walk
+ * that stopped would miss); null where a filter has an index of its own that finds its few entries
+ * (a type across repositories, a parent) or one person's list is read from their own rows.
  */
-function bothKinds(q: ReviewPage): {
-  readonly from: string;
-  readonly args: readonly (number | string)[];
-} {
+function walkOf(q: ReviewPage): number | null {
+  if (q.order === "waiting" && personOf(q) !== null) return null;
+  if (q.narrow.parent !== undefined || q.narrow.hasParent === true) return null;
+  // An author's open pull requests are few, and reviews_author_open finds them.
+  if (
+    (q.authorId ?? q.narrow.authorId) !== undefined &&
+    q.kind === "pull" &&
+    q.state === "open"
+  )
+    return null;
+  if (q.match === null && (q.repoId !== null || q.narrow.type === undefined))
+    return WALK;
+  return ORDERS[q.order].column === "updated_at" &&
+    q.kind === null &&
+    q.repoId !== null
+    ? -1
+    : null;
+}
+
+/**
+ * The walk of a page's order from past `after`: its index's own conditions only, so each row it reads
+ * is one it yields. In the update order, both kinds are each kind's walk (reviews_repo_updated in one
+ * repository, reviews_kind_updated across them) merged as they're read. The longest waiting walks
+ * reviews_waiting, and a created order one repository's key.
+ */
+function walkSelect(
+  q: Pick<ReviewPage, "repoId" | "kind" | "order" | "after" | "narrow">,
+  columns: string,
+): { readonly select: string; readonly args: readonly (number | string)[] } {
+  const { column } = ORDERS[q.order];
   const where: string[] = [];
   const args: (number | string)[] = [];
-  if (q.repoId !== null) {
+  if (q.order === "waiting") where.push("v.kind = 'pull'", "v.state = 'open'");
+  else if (q.repoId !== null) {
     where.push("v.repo_id = ?");
     args.push(q.repoId);
   }
@@ -834,16 +855,77 @@ function bothKinds(q: ReviewPage): {
     where.push(past.where);
     args.push(...past.args);
   }
-  rangeWhere(where, args, "v.updated_at", q.narrow.updated);
-  const walk = (kind: Reviews.Entry["kind"]): string =>
-    "SELECT v.rowid AS id, v.updated_at, v.repo_id, v.number FROM reviews AS v WHERE " +
-    [`v.kind = '${kind}'`, ...where].join(" AND ");
+  if (column === "updated_at")
+    rangeWhere(where, args, "v.updated_at", q.narrow.updated);
+  const one = (kind: Reviews.Entry["kind"] | null): string =>
+    "SELECT " +
+    columns +
+    " FROM reviews AS v WHERE " +
+    [...(kind === null ? [] : [`v.kind = '${kind}'`]), ...where, "1"].join(
+      " AND ",
+    );
+  if (column !== "updated_at") return { select: one(null), args };
+  if (q.kind !== null) return { select: one(q.kind), args };
+  return {
+    select: `${one("issue")} UNION ALL ${one("pull")}`,
+    args: [...args, ...args],
+  };
+}
+
+/** A walk's columns: its row and its place in any order. */
+const WALKED =
+  "v.rowid AS id, v.updated_at, v.waiting_since, v.repo_id, v.number";
+
+/**
+ * The page's rows as its walk yields them, at most `limit` (-1: all), for its filters to apply to.
+ * The walk's LIMIT is also what keeps SQLite from moving the filters inside it.
+ */
+function walked(
+  q: ReviewPage,
+  limit: number,
+): { readonly from: string; readonly args: readonly (number | string)[] } {
+  const { select, args } = walkSelect(q, WALKED);
   return {
     from:
-      `FROM (${walk("issue")} UNION ALL ${walk("pull")} ` +
-      `ORDER BY ${orderBy(q.order, "")} LIMIT -1) AS k ` +
+      `FROM (${select} ORDER BY ${orderBy(q.order, "")} LIMIT ${String(limit)}) AS k ` +
       "CROSS JOIN reviews AS v ON v.rowid = k.id ",
-    args: [...args, ...args],
+    args,
+  };
+}
+
+/**
+ * Where a walk of `n` rows from past `after` ends, as the order's keyset: undefined when fewer than
+ * `n` are left, so the walk reached the end. It reads `n` rows of the walk's index.
+ */
+function walkEnd(
+  sql: SqlStorage,
+  q: Pick<ReviewPage, "repoId" | "kind" | "order" | "after" | "narrow">,
+  n: number,
+): ReviewKeyset | undefined {
+  const { select, args } = walkSelect(q, WALKED);
+  const [row] = sql
+    .exec<{
+      readonly updated_at: number;
+      readonly waiting_since: number | null;
+      readonly repo_id: number;
+      readonly number: number;
+    }>(
+      `${select} ORDER BY ${orderBy(q.order, "")} LIMIT 1 OFFSET ?`,
+      ...args,
+      n - 1,
+    )
+    .toArray();
+  if (row === undefined) return undefined;
+  const { column } = ORDERS[q.order];
+  return {
+    key:
+      column === "number"
+        ? row.number
+        : column === "waiting_since"
+          ? (row.waiting_since ?? 0)
+          : row.updated_at,
+    repoId: row.repo_id,
+    number: row.number,
   };
 }
 
@@ -854,7 +936,8 @@ function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
   // one more however many other pull requests are open. (Their newest first: personUpdated.)
   const person = waiting ? personOf(q) : null;
   const { where, args } = reviewsWhere(person?.rest ?? q);
-  const both = walksBoth(q) ? bothKinds(q) : null;
+  const limit = walkOf(q);
+  const both = limit === null ? null : walked(q, limit);
   const from =
     both?.from ?? (person === null ? "FROM reviews AS v " : PERSON_FROM);
   const row = both !== null ? "k." : person !== null ? "p." : "v.";
@@ -972,18 +1055,20 @@ function reviewsByKeys(
 
 /**
  * How many entries match the filters on repositories the reader sees (rank above 0, and among
- * `granted` when an agent's grant limits them), counting at most `cap` + 1: past `cap` the count
- * stops, and the caller says "at least". One indexed read, bounded by the cap. One repository has one
- * rank, so it's worked out once, not again for each match.
+ * `granted` when an agent's grant limits them), counting at most `cap` + 1. Where the list walks its
+ * order (walkOf), it counts among the first `cap` rows of the walk: `cut` says the walk went on past
+ * them, so the caller says "at least", as it does past `cap`. One repository has one rank, so it's
+ * worked out once, not again for each match.
  */
 function reviewsCount(
   sql: SqlStorage,
   q: ReviewFilters & {
+    readonly order: ReviewOrder;
     readonly rank: ReachSql.RankSql;
     readonly granted: readonly number[] | null;
     readonly cap: number;
   },
-): number {
+): { readonly n: number; readonly cut: boolean } {
   const { where, args } = reviewsWhere(q);
   if (q.repoId === null) {
     where.push(
@@ -998,7 +1083,8 @@ function reviewsCount(
       args.push(JSON.stringify(q.granted));
     }
   } else {
-    if (q.granted !== null && !q.granted.includes(q.repoId)) return 0;
+    if (q.granted !== null && !q.granted.includes(q.repoId))
+      return { n: 0, cut: false };
     const [repo] = sql
       .exec<{ readonly rank: number }>(
         "SELECT " + q.rank.sql + " AS rank FROM repos AS r WHERE r.repo_id = ?",
@@ -1006,18 +1092,40 @@ function reviewsCount(
         q.repoId,
       )
       .toArray();
-    if (repo === undefined || repo.rank <= 0) return 0;
+    if (repo === undefined || repo.rank <= 0) return { n: 0, cut: false };
   }
+  const page = { ...q, after: null, self: null, limit: q.cap };
+  if (walkOf(page) !== WALK) {
+    const row = sql
+      .exec<{ readonly n: number }>(
+        "SELECT COUNT(*) AS n FROM (SELECT 1 FROM reviews AS v WHERE " +
+          where.join(" AND ") +
+          " LIMIT ?)",
+        ...args,
+        q.cap + 1,
+      )
+      .toArray()[0];
+    return { n: row?.n ?? 0, cut: false };
+  }
+  // The walk's first cap + 1 rows, read where they are, and those of them that match: more walked than
+  // cap is a walk cut short, so the count says "at least".
+  const walk = walkSelect(page, "*");
   const row = sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM reviews AS v WHERE " +
-        where.join(" AND ") +
-        " LIMIT ?)",
+    .exec<{ readonly walked: number; readonly n: number }>(
+      "SELECT COUNT(*) AS walked, COUNT(CASE WHEN " +
+        (where.length === 0 ? "1" : where.join(" AND ")) +
+        " THEN 1 END) AS n FROM (" +
+        walk.select +
+        ` ORDER BY ${orderBy(page.order, "")} LIMIT ?) AS v`,
       ...args,
+      ...walk.args,
       q.cap + 1,
     )
     .toArray()[0];
-  return row?.n ?? 0;
+  return {
+    n: Math.min(row?.n ?? 0, q.cap),
+    cut: (row?.walked ?? 0) > q.cap,
+  };
 }
 
 /**
@@ -1137,6 +1245,7 @@ export type {
   ReviewFilters,
   ReviewKeyset,
   ReviewOrder,
+  ReviewPage,
   ReviewRow,
   ReviewUpdated,
 };
@@ -1152,6 +1261,9 @@ export {
   pruneClosed,
   pullsOnly,
   reviewsCount,
+  walkEnd,
+  walkOf,
+  WALK,
   reviewsPage,
   reviewsByKeys,
   personUpdated,

@@ -180,6 +180,8 @@ const PROJECT_PREFIX = {
   ProjectV2Item: "PVTI",
   ProjectV2Field: "PVTF",
   ProjectV2SingleSelectField: "PVTSSF",
+  // githost's own: GitHub's prefix for one isn't in what it publishes.
+  ProjectV2MultiSelectField: "PVTMSF",
   ProjectV2IterationField: "PVTIF",
   ProjectV2View: "PVTV",
   ProjectV2Workflow: "PWF",

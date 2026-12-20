@@ -1485,6 +1485,52 @@ describe("starting", () => {
     });
   });
 
+  it("a resume whose computer is offline begins a new conversation on another that's on, and says why (githost#237)", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(first, 1, "running"));
+    expect(
+      (await call(AGENT, await seal("person"), "DELETE", "/session", null))
+        .status,
+    ).toBe(204);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    // r1 last heard from a day ago; desk, r3, on now.
+    await inAccount(ACCOUNTS.person, (context) => {
+      const { person } = ACCOUNTS;
+      RunnerSql.touch(
+        context.sql,
+        { accountId: person, id: "r1" },
+        Date.now() - 24 * 3600_000,
+      );
+      RunnerSql.insert(context.sql, {
+        accountId: person,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: person,
+      });
+      RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
+    });
+    const next = await start({ resume: true });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({
+      runner: "r3",
+      resumes: null,
+      overflowed: "offline",
+    });
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      overflowed: "offline",
+      guide: { role: "lead", program: "mona/program" },
+    });
+  });
+
   it("a stopped session's computer removed since is passed over, unless it's the one asked for", async () => {
     await world();
     const first = await started({
@@ -4015,7 +4061,7 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     await move(moveOf(id, 1, "running"));
     await move(
       moveOf(id, 2, "asleep", {
-        why: "machine-lost: its computer went offline",
+        why: "machine-lost: studio went offline",
       }),
     );
     await move(moveOf(id, 3, "running"));
@@ -4620,6 +4666,30 @@ describe("a session's moments, for its supervisors", () => {
         detail: "the disk is nearly full",
       },
     ]);
+    // Its computer gone past the grace with it running: the line is the computer's, naming it, one
+    // with every other agent it stopped (githost#229).
+    await move(moveOf(third, 5, "running"));
+    await move(
+      moveOf(third, 6, "asleep", {
+        why: "machine-lost: studio went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver");
+    expect(told.at(-1)?.body).toMatchObject({
+      reason: "account",
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:r1:1000",
+        title: "studio went offline: mona/scout stopped with it",
+        many: {
+          title: "studio went offline: {n} of your agents stopped with it",
+          uncounted: "studio went offline: some of your agents stopped with it",
+        },
+      },
+    });
   });
 });
 

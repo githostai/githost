@@ -3,7 +3,7 @@
 // githost with made-up people, says ok or FAIL per step, and prints its pictures (webp) as base64
 // lines, `SHOT <name> <part>`. Based on projects-api's walk of the Roadmap.
 //
-//   node tests/ui/projects-walk.ts [roadmap] [onedate] [touch] [table] [board] [people] [mine] [messy] [blocked] [pick] [addrepo] [order] [groups] [reader] [addcol] [colmenu] [export] [fold] [status]
+//   node tests/ui/projects-walk.ts [roadmap] [onedate] [touch] [table] [board] [people] [mine] [messy] [blocked] [pick] [addrepo] [order] [groups] [reader] [addcol] [keys] [multi] [colmenu] [export] [fold] [status]
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -294,7 +294,7 @@ try {
       const d = page.locator("details[data-pj-add]").last();
       await d.locator("summary").click();
       await d.locator("input[name=title]").fill(t);
-      await d.locator("button[type=submit]").click();
+      await d.locator("button.pj-add-go").click();
       await page.waitForTimeout(1800);
     }
     return { path, rest: "/users/rhea/projectsV2/" + path.split("/").pop() };
@@ -478,6 +478,46 @@ try {
       await picture(page, `roadmap-${z.toLowerCase()}.desk-light`);
     }
     await four("roadmap-dated", road);
+
+    // An open issue whose target has passed says so in words, beside its number and in its bar's name (#478).
+    const ago = (n: number) =>
+      new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    const behind = items.filter((i) => i.content_type === "Issue").at(-1)!;
+    await api("PATCH", `${main.rest}/items/${String(behind.id)}`, {
+      fields: [
+        { id: (await fieldOf(main, "Start date")).id, value: ago(12) },
+        { id: (await fieldOf(main, "Target date")).id, value: ago(3) },
+      ],
+    });
+    await page.goto(BASE + road + "?at=" + ago(3));
+    await page.waitForLoadState("load");
+    // Today is three days after the window's day; every bar says whether it ends before that.
+    const rows = await page.locator("[data-rm]").evaluate((rm) => {
+      const today = Number((rm as HTMLElement).dataset["at"]) + 3;
+      return [...rm.querySelectorAll("li.rm-row")].flatMap((li) => {
+        const bar = li.querySelector<HTMLElement>("[data-bar]");
+        if (bar === null) return [];
+        return [
+          {
+            title: bar.dataset["title"] ?? "",
+            ended: Number(bar.dataset["e"]) < today,
+            late: li.querySelector(".rm-late")?.textContent.trim() ?? "",
+            named: bar.getAttribute("aria-label") ?? "",
+          },
+        ];
+      });
+    });
+    const mine = rows.find((r) => r.named.includes("3 days late"));
+    check(
+      "an open issue past its target says how late, beside its number and in its bar's name; nothing else does",
+      mine !== undefined &&
+        mine.late === "3 days late" &&
+        mine.named.includes("Open. 3 days late") &&
+        rows.every((r) => r.late === "" || r.ended) &&
+        rows.every((r) => (r.late === "") === !r.named.includes(" late.")),
+      rows,
+    );
+    await four("roadmap-late", road + "?at=" + ago(3));
   });
 
   await section("onedate", async () => {
@@ -592,6 +632,7 @@ try {
     await p.goto(BASE + (road === "" ? main.path : road));
     await p.waitForLoadState("load");
     await picture(p, "touch-agenda.phone-light");
+    const had = (await bars(p)).length;
     const folded = p.locator(".rm-a-earlier").last();
     if (!(await folded.evaluate((d) => (d as HTMLDetailsElement).open)))
       await folded.locator("summary").tap();
@@ -618,7 +659,7 @@ try {
     check(
       "dates set by touch are saved",
       JSON.stringify(await itemsOf(main)).includes(day(9)) ||
-        (await bars(p)).length === 4,
+        (await bars(p)).length === had + 1,
       [name, await flash(p)],
     );
     await picture(p, "touch-after.phone-light");
@@ -1016,7 +1057,7 @@ try {
       .locator("details[data-pj-add]");
     await add.locator("summary").click();
     await add.locator("input[name=title]").fill("Paint the north pier");
-    await add.locator("button[type=submit]").click();
+    await add.locator("button.pj-add-go").click();
     await page.waitForTimeout(2500);
     const address = page
       .url()
@@ -1608,7 +1649,7 @@ try {
       "Undo leaves what someone changed since the paste, and says so",
       same((await priorities()).slice(0, 3), [before[0], changed, before[2]]) &&
         (await flash(page)).some((t) =>
-          /1 item left as it is: changed since you saw it/.test(t),
+          /“.+” wasn't put back: someone changed it since\./.test(t),
         ),
       [await priorities(), await flash(page)],
     );
@@ -1617,7 +1658,7 @@ try {
     await theirs(0, "Low");
     await toPriority();
     await paste("Medium");
-    await settle(/1 item left as it is: changed since you saw it/);
+    await settle(/“.+” wasn't changed: someone changed it after you opened/);
     check(
       "a paste leaves a cell someone changed since the page was drawn, and shows theirs",
       (await priorities())[0] === "Low",
@@ -1714,7 +1755,7 @@ try {
     await toPriority();
     await theirs(0, before[0] === "High" ? "Low" : "High");
     await paste("Medium");
-    await settle(/1 item left as it is/);
+    await settle(/“.+” wasn't changed: someone changed it after you opened/);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowUp");
     const answer = page.locator("[data-pj-flash] .flash");
@@ -1834,6 +1875,268 @@ try {
     );
   });
 
+  // A multi-select: made on its page, its options chosen by keys and pointer, copied, pasted, grouped.
+  await section("multi", async () => {
+    const made = await newProject("Harbor areas", [
+      "rhea/harbor#1",
+      "rhea/harbor#2",
+      "rhea/harbor#3",
+    ]);
+    const table = made.path + "/views/1";
+    await page.goto(BASE + table);
+    await page.goto(
+      BASE +
+        ((await page
+          .locator("a[href*='/settings/fields/new']")
+          .first()
+          .getAttribute("href")) ?? ""),
+    );
+    const fill = async (p: Page) => {
+      await p.getByLabel("Name", { exact: true }).fill("Areas");
+      await p.locator("input[name=type][value=MULTI_SELECT]").check();
+      await p.locator("#pfn-options").fill("Docks\nTides\nTicketing\nSafety");
+    };
+    const asked = page.url().slice(BASE.length);
+    await four("multi-new", asked, session, async (p) => {
+      await fill(p);
+      await p.locator("#pfn-options").scrollIntoViewIfNeeded();
+    });
+    await fill(page);
+    await page.getByRole("button", { name: "Add field" }).click();
+    await page.waitForURL((u) => !u.pathname.endsWith("/fields/new"));
+    await page.waitForLoadState("load");
+    const at = page.url().slice(BASE.length);
+    const buttons = (p: Page) => p.locator("[data-pj-multi='Areas'] .pjm-b");
+    const held = () =>
+      buttons(page).evaluateAll((bs) =>
+        bs.map((b) =>
+          [...b.querySelectorAll(".pjm-one")]
+            .map((o) => o.textContent.trim())
+            .join(", "),
+        ),
+      );
+    check(
+      "a multi-select is made with its options, and its column is shown",
+      same(await held(), ["", "", ""]),
+      [at, await held(), await flash(page)],
+    );
+    const settle = async (said: RegExp) => {
+      await page
+        .locator("[data-pj-flash]")
+        .filter({ hasText: said })
+        .waitFor({ timeout: 15000 });
+      await page.waitForTimeout(400);
+    };
+    const open = (p: Page) =>
+      p.locator("[data-pj-multi] [popover]:popover-open");
+
+    // By pointer: the list stays open while boxes are checked, and closing it saves them together.
+    let writes = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes(made.path)) writes++;
+    });
+    await buttons(page).first().click();
+    await open(page).getByText("Tides").click();
+    await open(page).getByText("Docks").click();
+    check("nothing is saved while its list is open", writes === 0, writes);
+    await page.locator("h1").first().click();
+    await settle(/Set Areas/);
+    check(
+      "closing the list sets both options in one write, in the field's order",
+      same((await held())[0], "Docks, Tides") && writes === 1,
+      [await held(), writes, await flash(page)],
+    );
+
+    // By keys: to the cell, Enter opens, the arrows move, Space checks, Enter saves and gives it back.
+    const label = () =>
+      page.evaluate(
+        () =>
+          document.activeElement
+            ?.closest("td")
+            ?.querySelector("[aria-label]")
+            ?.getAttribute("aria-label") ?? "",
+      );
+    const toAreas = async () => {
+      await page.locator(".pj-row").first().locator(".pj-t-title a").focus();
+      for (let i = 0; i < 12 && !(await label()).startsWith("Areas"); i++)
+        await page.keyboard.press("ArrowRight");
+    };
+    await toAreas();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await open(page).waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Space");
+    await picture(page, "multi-open-keys.desk-light");
+    await page.keyboard.press("Enter");
+    await settle(/Set Areas/);
+    check(
+      "by keys alone, Enter, the arrows and Space choose an option and Enter saves it",
+      same(await held(), ["Docks, Tides", "Ticketing", ""]),
+      await held(),
+    );
+    const back = await page.evaluate(
+      () => document.activeElement?.closest("td")?.tagName ?? "",
+    );
+    check("and the keys are back on the table", back === "TD", [
+      back,
+      await label(),
+    ]);
+    const before = writes;
+    await toAreas();
+    await page.keyboard.press("Enter");
+    await open(page).waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(800);
+    check(
+      "Escape closes a list nothing was changed in, and writes nothing",
+      (await open(page).count()) === 0 && writes === before,
+      [writes - before, await label()],
+    );
+
+    // Copied as names, and pasted over two cells in one write; Undo gives each back its own.
+    await toAreas();
+    const copied = await page.evaluate(() => {
+      const dt = new DataTransfer();
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent("copy", {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return dt.getData("text/plain");
+    });
+    const paste = (text: string) =>
+      page.evaluate((t) => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", t);
+        document.activeElement?.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }, text);
+    check(
+      "a copied cell is its options' names",
+      copied === "Docks, Tides",
+      copied,
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await paste(copied);
+    await settle(/Set Areas .*on 2 items/);
+    check(
+      "pasted over two cells, both hold them",
+      same(await held(), ["Docks, Tides", "Docks, Tides", "Docks, Tides"]),
+      [await held(), await flash(page)],
+    );
+    await page.locator("[data-pj-flash] button", { hasText: "Undo" }).click();
+    await settle(/Put Areas back on 2 items/);
+    check(
+      "and Undo puts back what each held",
+      same(await held(), ["Docks, Tides", "Ticketing", ""]),
+      await held(),
+    );
+    await toAreas();
+    await paste("Docks, Cranes");
+    await page.waitForTimeout(800);
+    check(
+      "a name that isn't an option pastes nothing, and says which",
+      same((await held())[0], "Docks, Tides") &&
+        /“Cranes” isn't one of Areas's options/.test(
+          await page.locator("#pj-live").innerText(),
+        ),
+      await page.locator("#pj-live").innerText(),
+    );
+
+    await four("multi-table", at);
+    await four("multi-open", at, session, async (p) => {
+      await buttons(p).first().scrollIntoViewIfNeeded();
+      await buttons(p).first().click();
+      await open(p).waitFor();
+    });
+
+    // On a phone, the tap that opens it leaves its row "hovered": the row's other controls stay quiet,
+    // so none peeks out from under the title as a stray edge.
+    {
+      const { ctx, page: p } = await context(session, {
+        width: 390,
+        touch: true,
+      });
+      await p.goto(BASE + at);
+      await p.waitForLoadState("load");
+      await buttons(p).first().scrollIntoViewIfNeeded();
+      await buttons(p).first().tap();
+      await open(p).waitFor();
+      const edges = await buttons(p)
+        .first()
+        .evaluate((b) =>
+          [
+            ...(b
+              .closest(".pj-row")
+              ?.querySelectorAll(".pj-set-s, .pj-set-i") ?? []),
+          ].map((c) => getComputedStyle(c).borderTopColor),
+        );
+      check(
+        "on a phone, opening it leaves the row's other controls without an edge",
+        edges.length > 0 && edges.every((c) => c === "rgba(0, 0, 0, 0)"),
+        edges,
+      );
+      await picture(p, "multi-open-touch.phone-light");
+      await ctx.close();
+    }
+
+    // Grouped by it, an item is under each option it holds.
+    await page.goto(BASE + at);
+    await choose(page, "vt-group", "Areas");
+    const under = await page.evaluate(() => {
+      const out: Record<string, number> = {};
+      let name = "";
+      for (const e of document.querySelectorAll(".pj-ghead, .pj-row"))
+        if (e.matches(".pj-ghead"))
+          out[
+            (name = e.querySelector(".pj-hn-name")?.textContent.trim() ?? "?")
+          ] = 0;
+        else out[name] = (out[name] ?? 0) + 1;
+      return out;
+    });
+    check(
+      "grouped by it, an item is in the group of each option it holds",
+      under["Docks"] === 1 && under["Tides"] === 1 && under["Ticketing"] === 1,
+      under,
+    );
+    await four("multi-grouped", page.url().slice(BASE.length));
+    await four(
+      "multi-field",
+      `${made.path}/settings/fields/${String((await fieldOf(made, "Areas")).id)}`,
+    );
+
+    // Without JavaScript, the list opens and its Set button saves.
+    const plain = await chrome.newContext({
+      viewport: { width: 1440, height: 900 },
+      javaScriptEnabled: false,
+    });
+    await plain.addCookies([
+      { name: "githost_session", value: session, url: BASE },
+    ]);
+    const bare = await plain.newPage();
+    await bare.goto(BASE + at);
+    await buttons(bare).nth(2).click();
+    const list = bare.locator("[data-pj-multi='Areas'] [popover]").nth(2);
+    await list.getByText("Safety").click();
+    await list.getByRole("button", { name: /^Set/ }).click();
+    await bare.waitForLoadState("load");
+    const saved = (await buttons(bare).nth(2).innerText()).trim();
+    check("without JavaScript, its Set button saves", saved === "Safety", [
+      saved,
+      bare.url(),
+    ]);
+    await plain.close();
+  });
   await section("colmenu", async () => {
     const st = await fieldOf(main, "Status");
     const optId = (n: string) => optionOf(st, n)?.id;
@@ -2549,7 +2852,7 @@ try {
     await page.goto(`${BASE}${p0.path}/views/1`);
     const d = page.locator("details[data-pj-add]").last();
     await d.locator("summary").click();
-    await d.locator("a.pj-add-more").click();
+    await d.locator(".pj-add-more a").click();
     await page.waitForURL(/\/add/);
     await page.waitForLoadState("load");
     check(
@@ -2680,7 +2983,7 @@ try {
       .first();
     await col.locator("summary").scrollIntoViewIfNeeded();
     await col.locator("summary").click();
-    await col.locator("a.pj-add-more").click();
+    await col.locator(".pj-add-more a").click();
     await pp.waitForURL(/\/add/);
     await pp.waitForLoadState("load");
     await pp.locator(".pjr-find input[name=repo]").fill("rhea/harbor");
@@ -2748,6 +3051,77 @@ try {
   });
 
   // The order of a Project's views: dragged, and by the tab's menu.
+  // GitHub's "Create new issue": Add item's title goes to a page that opens it in a repository and
+  // adds it to the Project, with the column's value.
+  await section("newissue", async () => {
+    const p0 = await newProject("Harbor intake", []);
+    const b = await newView(p0.path, "board");
+    await page.goto(BASE + b);
+    const d = page.locator("details[data-pj-add]").first();
+    await d.locator("summary").click();
+    await d.locator("input[name=title]").fill("Fence the fuel dock");
+    await d.locator("button.pj-add-new").click();
+    await page.waitForURL(/\/new\?/);
+    await page.waitForLoadState("load");
+    const form = page.locator("form.pjn-f");
+    check(
+      "Create new issue takes the typed title and a repository to its page",
+      (await form.locator("input[name=title]").inputValue()) ===
+        "Fence the fuel dock" &&
+        (await form.locator("input[name=in]").inputValue()) !== "",
+      [
+        await form.locator("input[name=title]").inputValue(),
+        await form.locator("input[name=in]").inputValue(),
+      ],
+    );
+    const at = new URL(page.url());
+    await four("newissue", at.pathname + at.search);
+    await form.locator("input[name=in]").fill("rhea/harbor");
+    await form
+      .locator("textarea[name=body]")
+      .fill("Before the spring sailings.");
+    await form.getByRole("button", { name: "Create" }).click();
+    await page.waitForURL((u) => u.pathname === b);
+    await page.waitForLoadState("load");
+    const said = await flash(page);
+    const made = (
+      await api<{ number: number; title: string; body: string }[]>(
+        "GET",
+        "/repos/rhea/harbor/issues?state=open&per_page=50",
+      )
+    ).find((i) => i.title === "Fence the fuel dock");
+    check(
+      "it opens the issue in that repository, with its body, and says so",
+      made !== undefined &&
+        made.body === "Before the spring sailings." &&
+        said
+          .join(" ")
+          .includes(
+            `Added new issue “Fence the fuel dock” (rhea/harbor#${String(made.number)})`,
+          ),
+      [said, made],
+    );
+    const card = page.locator(".pj-card", { hasText: "Fence the fuel dock" });
+    check(
+      "and it's on the board, in the column it was made in, as an issue",
+      (await card.count()) === 1 &&
+        (await card.locator("[aria-label*=Open], .pj-state").count()) > 0,
+      await card.count(),
+    );
+    await picture(page, "newissue-added.desk-light");
+    // A repository that isn't one is refused on the view, and nothing is added.
+    await page.goto(at.toString());
+    await form.locator("input[name=in]").fill("rhea/nowhere");
+    await form.getByRole("button", { name: "Create" }).click();
+    await page.waitForURL((u) => u.pathname === b);
+    await page.waitForLoadState("load");
+    check(
+      "a repository that isn't there is refused, in words",
+      (await flash(page)).join(" ").includes("no repository rhea/nowhere"),
+      await flash(page),
+    );
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");
