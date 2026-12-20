@@ -5465,7 +5465,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{budget_usd, was_usd}: set the agent's budget to a number, from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
+      "{budget_usd, was_usd}: set the agent's budget to a number, or take it away (budget_usd null), from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
   },
   {
     aspect: "principals",

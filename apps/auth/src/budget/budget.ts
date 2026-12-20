@@ -39,7 +39,8 @@ type BudgetKind =
   | "release"
   | "fund"
   | "return"
-  | "returned";
+  | "returned"
+  | "removed";
 
 /** The budget, spent and allotted a ledger line leaves: the state after it. */
 interface BudgetAfter {
@@ -151,6 +152,10 @@ interface BudgetLandMessage {
   readonly entry: Ledger.Entry;
   /** Only where this entry stands: what this one takes back. */
   readonly undoes?: string | undefined;
+  /** Its budget was taken away, by whom, and whether it was spent: it hears once this lands. */
+  readonly removed?:
+    | { readonly by: number; readonly wasSpent: boolean }
+    | undefined;
   /** Failures before this one. */
   readonly tries?: number | undefined;
 }
@@ -296,17 +301,19 @@ const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 
 /**
  * PUT /budget: set the agent's budget to `budget`, as whoever set it saw it was (`was`). It moves
- * only from `was`, so two who set it at once can't both act on what neither saw.
+ * only from `was`, so two who set it at once can't both act on what neither saw. `budget` null takes
+ * it away: the agent spends from its maker's, or with no limit where a person made it.
  */
 interface BudgetSetBody {
-  readonly budget: number;
+  readonly budget: number | null;
   readonly was: number | null;
 }
 
 /**
  * What a set did. `set` false: it had changed from `was`, and nothing moved; `state` is as it stands.
  * `floor`: what it had spent and handed on, which a lower number was set to instead. `back`: of a
- * lowering, what went back to the agents that gave it; the rest was what people gave.
+ * lowering, what went back to the agents that gave it; the rest was what people gave. `resumed`: it
+ * goes on at once; one that spends from its maker's budget again goes on when that hears.
  */
 type BudgetSetAnswer =
   | { readonly set: false; readonly state: BudgetState }

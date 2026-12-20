@@ -808,7 +808,13 @@ function accountAnswer(s: Sent): Answer {
           status: 200,
           body: {
             set: true,
-            state: { ...FIVE_DOLLARS, budget: Number(at(s.body, "budget")) },
+            state: {
+              ...FIVE_DOLLARS,
+              budget:
+                at(s.body, "budget") === null
+                  ? null
+                  : Number(at(s.body, "budget")),
+            },
             floor: false,
             back: 1_000_000,
             resumed: false,
@@ -5560,6 +5566,18 @@ describe("the supervisor tools", () => {
       w.repoCalls().find((c) => c.path === "/budget" && c.method === "PUT")
         ?.body,
     ).toEqual({ budget: 3_000_000, was: 5_000_000 });
+    const none = await callTool(w, token, "set_budget", {
+      agent: "scout",
+      budget_usd: null,
+      was_usd: 5,
+    });
+    expect(at(none.body, "result", "structuredContent")).toMatchObject({
+      set: true,
+      budget_usd: null,
+    });
+    expect(JSON.stringify(at(none.body, "result", "content"))).toContain(
+      "has no budget of its own now",
+    );
     const stale = await callTool(w, token, "set_budget", {
       agent: "scout",
       budget_usd: 3,

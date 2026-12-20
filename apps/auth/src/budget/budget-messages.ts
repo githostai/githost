@@ -54,9 +54,11 @@ function parseFund(body: unknown): Budget.FundBody & Budget.AllotBody {
 /** PUT /budget's body. */
 function parseSet(body: unknown): Budget.SetBody {
   const { budget, was } = record(body);
-  if (!isMicros(budget) || budget > Budget.MAX_AMOUNT)
+  if (budget !== null && (!isMicros(budget) || budget > Budget.MAX_AMOUNT))
     throw invalid(
-      "budget: whole micro-dollars, at most " + Budget.usd(Budget.MAX_AMOUNT),
+      "budget: whole micro-dollars, at most " +
+        Budget.usd(Budget.MAX_AMOUNT) +
+        ", or null for none",
     );
   if (was !== null && !isMicros(was))
     throw invalid(

@@ -2393,7 +2393,7 @@ describe("setting a budget to a number", () => {
   const set = async (
     id: number,
     as: FixtureAccount,
-    budget: number,
+    budget: number | null,
     was: number | null,
   ): Promise<{ status: number; body: unknown }> =>
     await call(id, await seal(as), "PUT", "/budget", { budget, was });
@@ -2621,6 +2621,173 @@ describe("setting a budget to a number", () => {
     await sendsBack(childId);
     const state = await stateOf(above);
     expect((state.budget ?? 0) - state.spent - state.allotted).toBe(18e6);
+  });
+
+  it("taken away, one a person made has no limit, goes on, and can be given one again", async () => {
+    await world();
+    await funded(5e6);
+    await spendMicros(ACCOUNTS.agent, 6e6);
+    expect((await stateOf(ACCOUNTS.agent)).exhaustedAt).toEqual(anyNumber);
+    // From another number than it has, nothing moves; nor by itself, nor by a stranger.
+    expect((await set(ACCOUNTS.agent, "person", null, 4e6)).body).toMatchObject(
+      { set: false, state: { budget: 5e6 } },
+    );
+    expect((await set(ACCOUNTS.agent, "agent", null, 5e6)).status).toBe(403);
+    expect((await set(ACCOUNTS.agent, "stranger", null, 5e6)).status).toBe(403);
+    expect((await set(ACCOUNTS.agent, "person", null, 5e6)).body).toMatchObject(
+      {
+        set: true,
+        back: 0,
+        resumed: true,
+        state: { budget: null, spent: 6e6, exhaustedAt: null },
+      },
+    );
+    expect(await titles(ACCOUNTS.agent)).toContain(
+      "Budget: taken away, so there's no limit on what you spend",
+    );
+    expect((await ledgerOf(ACCOUNTS.agent))[0]).toMatchObject({
+      kind: "removed",
+      amount: 0,
+      by: ACCOUNTS.person,
+      budget: null,
+      before: { budget: 5e6 },
+    });
+    expect(await spendMicros(ACCOUNTS.agent, 20e6)).toMatchObject({
+      spentAt: null,
+      state: { budget: null, spent: 26e6 },
+    });
+    // Given one again, it starts where it stands.
+    expect(
+      (await set(ACCOUNTS.agent, "person", 30e6, null)).body,
+    ).toMatchObject({ set: true, state: { budget: 30e6, spent: 26e6 } });
+    expect((await spendMicros(ACCOUNTS.agent, 1e6)).spentAt).toBeNull();
+    expect((await set(ACCOUNTS.agent, "person", 0, 30e6)).body).toMatchObject({
+      floor: true,
+      state: { budget: 27e6, exhaustedAt: anyNumber },
+    });
+  });
+
+  const handed = async (id: number, amount: number): Promise<void> => {
+    const { status } = await call(
+      ACCOUNTS.agent,
+      await seal("agent"),
+      "PUT",
+      "/budget/children/" + String(id),
+      { amount },
+    );
+    expect(status).toBe(200);
+  };
+
+  it("taken away, one an agent made spends from its maker's again, and so do those under it; no dollar is lost", async () => {
+    await world();
+    await funded(20e6);
+    const mid = ACCOUNTS.agent + 500;
+    const leaf = ACCOUNTS.agent + 501;
+    await child(mid, ACCOUNTS.agent);
+    await child(leaf, mid, [ACCOUNTS.agent]);
+    await handed(mid, 4e6);
+    expect((await spendMicros(leaf, 1e6)).budgetId).toBe(mid);
+    const gone = await set(mid, "agent", null, 4e6);
+    expect(gone.body).toMatchObject({
+      set: true,
+      back: 3e6,
+      state: { budget: null, spent: 1e6 },
+    });
+    // Until the budget above hears, neither goes unbounded nor takes the old share back.
+    expect(await stateOf(mid)).toMatchObject({ budget: null });
+    await expect(spendMicros(mid, 1)).rejects.toThrow(/try again/);
+    expect(await inAgent(mid, (c) => LedgerSql.from(c))).toBe(ACCOUNTS.agent);
+    await sendsBack(mid);
+    // What it couldn't tell then goes there too.
+    await runs(mid, "budget/told");
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({
+      budget: 20e6,
+      spent: 1e6 + 1,
+      allotted: 0,
+    });
+    expect((await spendMicros(leaf, 2e6)).budgetId).toBe(ACCOUNTS.agent);
+    expect((await spendMicros(mid, 2e6)).budgetId).toBe(ACCOUNTS.agent);
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({
+      budget: 20e6,
+      spent: 5e6 + 1,
+      allotted: 0,
+    });
+    // Given one again, both spend from that; taken away again, from its maker's.
+    await handed(mid, 6e6);
+    expect((await spendMicros(leaf, 1e6)).budgetId).toBe(mid);
+    expect(await stateOf(mid)).toMatchObject({ budget: 7e6, spent: 2e6 });
+    expect((await set(mid, "person", null, 7e6)).body).toMatchObject({
+      set: true,
+      back: 5e6,
+    });
+    await sendsBack(mid);
+    expect((await spendMicros(leaf, 1e6)).budgetId).toBe(ACCOUNTS.agent);
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({
+      budget: 20e6,
+      spent: 7e6 + 1,
+      allotted: 0,
+    });
+  });
+
+  it("taken away while spent, what it's over by is its maker's, and it and those it stopped go on", async () => {
+    await world();
+    await funded(20e6);
+    const mid = ACCOUNTS.agent + 510;
+    const leaf = ACCOUNTS.agent + 511;
+    await child(mid, ACCOUNTS.agent);
+    await child(leaf, mid, [ACCOUNTS.agent]);
+    await handed(mid, 1e6);
+    await spendMicros(leaf, 3e6);
+    await set(mid, "person", null, 1e6);
+    await sendsBack(mid);
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({
+      spent: 3e6,
+      allotted: 0,
+    });
+    expect(await titles(mid)).toContain(
+      "Budget: you have none of your own now, and spend from the one above you, $17.00 left to share",
+    );
+    await runs(mid, "budget/raised");
+    expect(await titles(leaf)).toContain(
+      "Budget: the budget you spend from was raised, $17.00 to spend between you and the rest of your team",
+    );
+  });
+
+  it("one a person gave is a person's to take away, though its maker gave some too", async () => {
+    await world();
+    await funded(20e6);
+    const mid = ACCOUNTS.agent + 520;
+    await child(mid, ACCOUNTS.agent);
+    await given(mid, 2);
+    await handed(mid, 1e6);
+    expect((await set(mid, "agent", null, 3e6)).status).toBe(403);
+    expect(await stateOf(mid)).toMatchObject({ budget: 3e6 });
+    // What people gave is at its end; its maker's goes back.
+    expect((await set(mid, "person", null, 3e6)).body).toMatchObject({
+      set: true,
+      back: 1e6,
+    });
+    await sendsBack(mid);
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({
+      budget: 20e6,
+      spent: 0,
+      allotted: 0,
+    });
+    expect((await spendMicros(mid, 1e6)).budgetId).toBe(ACCOUNTS.agent);
+  });
+
+  it("taken away and given again before the one above hears, it keeps the new one", async () => {
+    await world();
+    await funded(20e6);
+    const mid = ACCOUNTS.agent + 530;
+    await child(mid, ACCOUNTS.agent);
+    await handed(mid, 4e6);
+    await set(mid, "person", null, 4e6);
+    await set(mid, "person", 2e6, null);
+    await sendsBack(mid);
+    expect((await spendMicros(mid, 1e6)).budgetId).toBe(mid);
+    const above = await stateOf(ACCOUNTS.agent);
+    expect((above.budget ?? 0) - above.spent - above.allotted).toBe(20e6);
   });
 });
 
