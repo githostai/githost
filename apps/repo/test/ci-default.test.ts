@@ -40,6 +40,7 @@ import {
 } from "./fixtures/ci-world.ts";
 import { workflow } from "./fixtures/planner-fake.ts";
 import { recorded } from "../src/repo/acting.ts";
+import { rowsOf } from "./rows-of.ts";
 
 const NIGHTLY = ".github/workflows/nightly.yml";
 const TRIAGE = ".github/workflows/triage.yml";
@@ -1213,5 +1214,50 @@ describe("the default branch's events", () => {
     expect(await made(w)).toEqual([]);
     await drain(w, at("2031-03-06T04:00:00Z"));
     expect(await made(w)).toHaveLength(1);
+  });
+});
+
+describe("what a push to the default branch writes of its workflows", () => {
+  it("is what changed in them, and nothing when they're as they were", async () => {
+    const files = (types: string) =>
+      ["a", "b", "c", "d"].map((n) => ({
+        path: `.github/workflows/${n}.yml`,
+        content: `name: ${n}\non:\n  push:\n  issues:\n    types: [${n === "d" ? types : "opened"}]\n`,
+      }));
+    const w = await withFiles(files("opened"));
+    const listened = () =>
+      withAccess(w, ({ context }) => [
+        context.sql
+          .exec("SELECT event, path, types FROM ci_listeners ORDER BY path")
+          .toArray(),
+        context.sql
+          .exec("SELECT path, name, asks FROM ci_workflows ORDER BY path")
+          .toArray(),
+      ]);
+    const first = await rowsOf(w.stub, () => drain(w, Date.now()));
+    const was = await listened();
+    expect(was.map((l) => l.length)).toEqual([4, 4]);
+
+    await moveMain(w, B);
+    const same = await rowsOf(w.stub, () => drain(w, Date.now()));
+    expect(await listened()).toEqual(was);
+
+    w.files = files("closed");
+    await moveMain(w, C);
+    const one = await rowsOf(w.stub, () => drain(w, Date.now()));
+    const changed = await listened();
+    expect(changed[0]?.slice(0, 3)).toEqual(was[0]?.slice(0, 3));
+    expect(changed[0]?.[3]).toMatchObject({ types: '["closed"]' });
+
+    // A file that's gone asks for nothing and listens to nothing.
+    w.files = files("closed").slice(0, 3);
+    await moveMain(w, A);
+    await drain(w, Date.now());
+    const left = await listened();
+    expect(left[0]).toHaveLength(3);
+    expect(left[1]?.[3]).toMatchObject({ asks: "[]" });
+
+    expect(same.written).toBeLessThanOrEqual(5);
+    expect(one.written).toBeLessThanOrEqual(same.written + 2);
   });
 });

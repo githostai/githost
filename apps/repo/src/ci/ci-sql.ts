@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
+import { countItems } from "@githost/lib/row-meter-part";
 import migration0029 from "../../migrations/ci/0029-tables.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -1452,15 +1453,16 @@ function selectCommitAnnotations(
       MAX_FOR_SHA,
     )
     .toArray();
-  const { total, dropped } = sql
-    .exec<{ total: number; dropped: number }>(
-      "SELECT COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
+  const { total, dropped, checks } = sql
+    .exec<{ total: number; dropped: number; checks: number }>(
+      "SELECT COUNT(*) AS checks, COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
         "FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id WHERE l.head_oid = ? AND " +
         ANNOTATIONS_KEPT,
       oid,
       kept,
     )
     .one();
+  countItems(rows.length + checks);
   const items = rows
     .map(
       ({ checkName, kind, runId, conclusion, ...a }): Ci.CommitAnnotation => ({
