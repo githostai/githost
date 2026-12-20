@@ -1,5 +1,5 @@
 // The Inbox Domain's Durable Object (backend-domain): one principal's notifications, `i<accountId>`.
-// Program design: design/inbox.md and ../inbox-domain.md; its routes are inbox-routes.ts, and that
+// Its routes are inbox-routes.ts, and that
 // table drives the edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route in

@@ -1,4 +1,4 @@
-// A workflow job's life as its runner reports it (design/repo.md, ci): `POST /ci/running/:jobId`
+// A workflow job's life as its runner reports it: `POST /ci/running/:jobId`
 // sets the job's status, conclusion, steps and outputs, settles its run from all its jobs, and
 // records what changed, in one transaction and no subrequest. Its answer says whether to stop: the
 // run's cancel was asked, or the job's own. Once a job is over its run takes its next step

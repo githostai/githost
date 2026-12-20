@@ -1,5 +1,5 @@
-// Strangers' repository pages on Workers Caching (program notebooks/edge-cache.md, "Decision A as
-// built"). web has two entrypoints:
+// Strangers' repository pages on Workers Caching (githost's wiki, How-public-reads-are-cached). web
+// has two entrypoints:
 // - the default, uncached: the www redirect, git's paths, and the middleware, which charges every
 //   stranger's page view;
 // - `Pages`, cache-enabled (config/workers.ts `cached`): Astro again, for a clean signed-out GET

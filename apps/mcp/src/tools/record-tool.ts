@@ -1,4 +1,4 @@
-// The record tool (program design/mcp.md, "Views"): where a program's repository stands, from its own
+// The record tool: where a program's repository stands, from its own
 // files, onto the repository object's GET /record with S(mcp, collab) on the caller's seal. Its
 // answer is rest's record shape (@githost/rest/record), as api's GET /api/repos/:o/:r/record.
 //

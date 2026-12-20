@@ -1,10 +1,9 @@
-// web's route table (lib's route-table.ts; program system-design.md, "Depth and subrequests, by
-// construction"): what one invocation of the web Worker makes at most. The entry (src/entry/) hands
-// git's smart HTTP paths to the git Worker in one call, and answers www and /healthz with none.
-// Everything else is a page, an island's read or the image proxy, and every one of them runs under
-// the middleware's Budget (src/lib/budget.ts): each call through a binding spends one, and the page
-// fails past BUDGET, in every mode. config's `limits.subrequests` for web is the most of these
-// (resources.ts). Plain data: config reads it.
+// web's route table (lib's route-table.ts): what one invocation of the web Worker makes at most.
+// The entry (src/entry/) hands git's smart HTTP paths to the git Worker in one call, and answers
+// www and /healthz with none. Everything else is a page, an island's read or the image proxy, and
+// every one of them runs under the middleware's Budget (src/lib/budget.ts): each call through a
+// binding spends one, and the page fails past BUDGET, in every mode. config's `limits.subrequests`
+// for web is the most of these (resources.ts). Plain data: config reads it.
 import {
   anonymous,
   maxSubrequests,

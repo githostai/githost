@@ -1,4 +1,4 @@
-// The chain aspect's table (who's asking, design/inbox.md): the agent's upward chain, as the
+// The chain aspect's table: the agent's upward chain, as the
 // credential it calls its Inbox with says it, so it's here once the agent has listened or looked, and
 // costs no call of its own. One row; an older version changes nothing.
 import type { SqlStorage } from "@cloudflare/workers-types";

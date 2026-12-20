@@ -1,4 +1,4 @@
-// A restore's staging and commit (design/export-restore.md, "Restore: the plan"), after main's
+// A restore's staging and commit, after main's
 // restoreStart, restoreRows and restoreCommit. Staging lives in `_r_*` tables made at the start, so
 // no migration names them, and none of it is the repository's until the commit.
 //

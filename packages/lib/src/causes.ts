@@ -62,6 +62,8 @@ const CAUSE_TABLE = {
   limit: waits,
   /** Its machine stopped answering, or lost its session (a replaced machine). */
   "machine-lost": failed,
+  /** The computer it was on was taken off githost: its folder and conversation stay there. */
+  "computer-removed": failed,
   /**
    * Its machine stopped in the middle of its turn; its session is kept, asleep, and githost wakes it to
    * carry on, until it's stopped three times in a row.

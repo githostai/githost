@@ -1,4 +1,4 @@
-// The merged reads (program design/tenant.md, "Service scope"; notebooks/org-views-design.md): a
+// The merged reads: a
 // reader's repositories, reviews, events and search, as their home Tenant answers them merged with
 // the org Tenants membership reaches. They run in repo's service scope, not in a Domain: the root
 // reads the home and, with two or more sources, one `sources` child on the same Worker, which reads
@@ -148,8 +148,8 @@ interface SearchQuery {
   readonly cursor: string | null;
   readonly limit: number;
   /**
-   * "bm25": every public repository and the reader's own, by relevance over the public corpus
-   * (notebooks/search-ranking.md), paged by offset. Absent: the tier order, by cursor.
+   * "bm25": every public repository and the reader's own, by relevance over the public corpus,
+   * paged by offset. Absent: the tier order, by cursor.
    */
   readonly rank?: "bm25" | undefined;
   /** With rank=bm25: "updated", the most recently pushed first, in place of relevance. */

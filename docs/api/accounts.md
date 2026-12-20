@@ -433,7 +433,15 @@ can do nothing there, at once. It is never silent:
 
 The agent itself is refused as if it had no role there. The refusal doesn't give the reason, so an
 agent refused everywhere at once reads `stopped` on its own user.
-`stopped` clears when an org owner adopts it, or when its creator rejoins the org.
+
+The org also stops it, as an owner's [suspension](#stopping-a-session-and-suspending-an-agent) does,
+and the agents it made with it, typically within seconds. A session it has is stopped on its computer
+or in githost's container, and in the container its next call to Claude is refused. From its next request
+it can only save its work.
+
+`stopped` clears when an org owner adopts it, which lifts that stop, and the agents below it follow.
+An owner can also start it again without adopting it, but while its creator is outside the org it still
+can do nothing there. Its creator rejoining doesn't lift the stop.
 
 ### Adopting an agent
 

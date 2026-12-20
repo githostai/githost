@@ -1,6 +1,6 @@
 //! A commit githost makes on a caller's behalf, as git objects: file edits on a parent commit
 //! become the new blobs, the trees on their paths and the commit, in one undeltified pack v2
-//! (`commit.rs`; program projects/platform/notebooks/conversations.md, "W as a product").
+//! (`commit.rs`).
 //!
 //! No I/O: the Repo DO gives the entries of the directories on the edited paths (its tree mirror,
 //! or the engine's answer) and gets back the objects and the mirror's changes. Nothing is read
@@ -137,7 +137,7 @@ pub fn encode_tree<'a>(entries: impl Iterator<Item = (&'a str, u32, ObjectId)>) 
 
 /// One pack v2 of whole objects, written by gix-pack's entry writer (no deltas: a commit's
 /// objects are few and small, and a pack served from R2 must stand alone), and its version 2
-/// index: stored beside the pack, so no reader has to index it (engine-reads.md I1). → (pack, index).
+/// index: stored beside the pack, so no reader has to index it. → (pack, index).
 pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     use gix_pack::data::output;
     let mut entries = Vec::with_capacity(objects.len());

@@ -205,7 +205,6 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     createdAt: view.repo.createdAt,
     protected: [...view.protectedRefs],
     inside: view.inside,
-    record: view.record,
     has_wiki: view.repo.settings.hasWiki,
     open_issues: view.openIssues,
     forks_count: view.forksCount ?? 0,

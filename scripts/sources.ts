@@ -1,7 +1,7 @@
 // githost's own code is TypeScript, never JavaScript (the owner's rule): scripts, tests, gates and
 // tools as much as the application. Node runs .ts directly and packages are modules by default, so
 // no file needs .js, .mjs or .cjs, and none needs .mts or .cts either. And the TypeScript is held
-// to its checks (program strict-ts.md, piece 6): no double cast through unknown, and no comment
+// to its checks: no double cast through unknown, and no comment
 // that turns a lint rule or the compiler off. scripts/gate.ts runs `checkSources` first, beside the
 // machine-paths check (scripts/paths.ts). There is no list of exceptions: a file that seems to
 // need JavaScript, a double cast or a disabled check is a question for the program, not an entry

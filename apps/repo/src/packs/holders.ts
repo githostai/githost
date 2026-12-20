@@ -1,6 +1,6 @@
-// What holds a commit, by who can clear it, for removing a commit for good (program
-// design/remove-commit.md). Together the two lists are what stays (reclaim's STAYING_QUERIES), no
-// more and no less: a root in neither would keep a commit that nobody is told about.
+// What holds a commit, by who can clear it, for removing a commit for good. Together the two lists
+// are what stays (reclaim's STAYING_QUERIES), no more and no less: a root in neither would keep a
+// commit that nobody is told about.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";

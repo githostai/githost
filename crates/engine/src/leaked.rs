@@ -1,4 +1,4 @@
-//! githost's own tokens in what a write would store (program projects/platform/issues/secret-scanning.md).
+//! githost's own tokens in what a write would store (githost's wiki, How-a-leaked-githost-token-is-stopped).
 //!
 //! A token's text is `gh<kind>_` + 43 base64url characters + `.` + version + `.` + account id (auth's
 //! mintToken), so a match names the one account that can tell whether it's live and revoke it. The same
