@@ -21,6 +21,8 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Credential from "../credential/credential.ts";
+import * as CredentialClient from "../credential/credential-client.ts";
+import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
 import { sameText } from "../device/device-public.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
@@ -358,6 +360,17 @@ async function collect(
     // Made as it collected before.
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   });
+  const end =
+    before.addedThrough === null
+      ? null
+      : await holdFor(
+          access,
+          before.addedThrough,
+          addedBy,
+          runnerId,
+          name,
+          now,
+        );
   const token = Credential.mint("n", entity.accountId);
   const hash = await Credential.hash(token);
   context.storage.transactionSync(() => {
@@ -377,7 +390,10 @@ async function collect(
         agentId: null,
         createdBy: addedBy,
         createdAt: now,
+        madeWith: before.addedThrough,
+        endsAt: end?.endsAt ?? null,
       });
+      if (end !== null) RunnerOps.queueEnds(context, runnerId, end.endsAt);
       for (const allowedId of Join.othersOf(row))
         RunnerSql.changeAllowed(
           context.sql,
@@ -408,6 +424,49 @@ async function collect(
     }),
   );
   return { state: "joined", id: runnerId, token };
+}
+
+/**
+ * A yes said with a person's token: their object says whether the token still stands to add this
+ * computer, keeps it there so the token's early end reaches it, and says when the token ends, which the
+ * computer ends by (githost#549; TokenRunnersOps.holdRunner). Here when the computer is the person's own,
+ * else one call. Asked before the computer is made: a revoke before it is no computer, one after finds
+ * it there, and one while this awaits refuses the join, which the write after finds. noJoin when it
+ * doesn't stand.
+ */
+async function holdFor(
+  access: Account.ContextAccess,
+  tokenId: string,
+  addedBy: number,
+  runnerId: string,
+  name: string,
+  now: number,
+): Promise<Credential.TokenRunnerHeld> {
+  const { context } = access;
+  const ownerId = context.entity.accountId;
+  const body = { ownerId, runnerId, name };
+  try {
+    if (addedBy === ownerId)
+      return TokenRunnersOps.holdRunner(context, tokenId, body, now);
+    return await CredentialClient.holdRunner(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await signService({
+          keys: context.env.SERVICE_KEYS,
+          purpose: "token-runner",
+          aud: ["auth"],
+          acting: { for: ownerId },
+          rid: access.rid,
+        }),
+      },
+      { accountId: addedBy },
+      tokenId,
+      body,
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) throw noJoin();
+    throw error;
+  }
 }
 
 /** GET /stands: whether this person's account is in use, for an organization they say they own. */

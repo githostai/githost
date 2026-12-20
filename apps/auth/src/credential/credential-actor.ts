@@ -1,12 +1,14 @@
 // The credential aspect's queued work, on the Account's actor queue, all of it scheduled: retention of
 // ended personal tokens (docs/RETENTION.md), 90 days after they end, one message at a time per
 // account under the aspect's wake mark (credential-ops.ts scheduleRetention); and the warning before
-// agents' tokens run out (ending-ops.ts).
+// agents' tokens run out (ending-ops.ts). And the end of a person's token reaching the computers it
+// added (token-runners-ops.ts), queued with the revoke.
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import type * as Credential from "./credential.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as TokenRunnersOps from "./token-runners-ops.ts";
 
 /** Delete a page of ended tokens, if the mark's generation is still this one's. */
 interface CredentialRetentionMessage {
@@ -36,13 +38,36 @@ interface CredentialCarryMessage {
   readonly after: number;
 }
 
+/**
+ * Token `tokenId` (null: every one of this person's) ends at `endsAt`: the owners of the computers it
+ * added hear of it, a page past `after` a step (githost#549).
+ */
+interface CredentialRunnersEndMessage {
+  readonly type: "credential/runners-end";
+  readonly tokenId: string | null;
+  readonly endsAt: number;
+  readonly after: {
+    readonly tokenId: string;
+    readonly runnerId: string;
+  } | null;
+}
+
 type CredentialMessage =
+  | CredentialRunnersEndMessage
   | CredentialCarryMessage
   | CredentialRetentionMessage
   | CredentialEndingMessage
   | CredentialEndingNoticeMessage;
 
 const credentialPolicies: Queue.Policies<CredentialMessage> = {
+  "credential/runners-end": {
+    kind: "must-not-be-lost",
+    why: "Queued with a token's revoke, or the account's end: a computer the token added in an organization is in another object, and only this tells it, so a lost message would leave the computer taking work after its token ended. The receiver never throws, and queues its own successor while there's more, or later when an owner didn't answer.",
+    cost: TokenRunnersOps.RUNNERS_END_PAGE,
+    // A page of 5 rows read and deleted, and the next page queued; a person's own computer revoked here,
+    // with its queued close (RunnerOps.applyEnd), as many as the page.
+    rows: { read: 80, written: 60 },
+  },
   "credential/retention": {
     kind: "may-be-dropped",
     why: "Scheduled for when ended tokens fall due. It clears its mark first, so a dropped message's work is redone by the next revocation or expiring token, which sets the mark again.",
@@ -87,6 +112,9 @@ async function receiveCredentialMessage(
   const { context } = access;
   const now = Date.now();
   switch (message.type) {
+    case "credential/runners-end":
+      await TokenRunnersOps.runnersEndStep(context, message, now);
+      return;
     case "credential/retention":
       CredentialOps.retain(context, message.generation, now);
       return;
@@ -113,5 +141,6 @@ async function receiveCredentialMessage(
 export type {
   CredentialMessage as Message,
   CredentialRetentionMessage as RetentionMessage,
+  CredentialRunnersEndMessage as RunnersEndMessage,
 };
 export { credentialPolicies as policies, receiveCredentialMessage as receive };

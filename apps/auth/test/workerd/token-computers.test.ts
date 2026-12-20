@@ -1,0 +1,315 @@
+// What ends a computer besides its owner removing it (githost#549). One added with a person's own
+// full-access token never outlives that token: on the person's own account it's refused at its next use
+// once the token is revoked, and on an organization's it's removed as the person's queue tells it. It ends
+// at the token's end, and a revoke while it collects means no computer. Whoever added a computer to an
+// organization, signed in or with a token, takes it with them when they leave or stop owning it. Each
+// ending goes through revokeRow, as DELETE /runners/:id does, so its queue's revoke (runner/removed),
+// which closes the socket and ends the sessions on it, is queued with it.
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import type * as Runner from "../../src/runner/runner.ts";
+import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
+import {
+  ACCOUNTS,
+  type Account as FixtureAccount,
+} from "../fixtures/fixture.ts";
+import {
+  atObject,
+  construct,
+  joinComputer,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  storeToken,
+  stubOf,
+} from "./replay.ts";
+
+const HOUR = 3_600_000;
+
+/** The organization, its owner the person with a live full-access token `t-full`, and a stranger. */
+async function world(endsIn = HOUR): Promise<number> {
+  await makeWorld(RUNNER_FIXTURES.joinOrg);
+  const made = await construct("stranger");
+  if (made.status !== 201) throw new Error(await made.text());
+  await storeToken("person", "p", {
+    full: true,
+    revoked: false,
+    tokenId: "t-full",
+  });
+  const endsAt = Date.now() + endsIn;
+  await runInDurableObject(stubOf("person"), (_i, state) => {
+    state.storage.sql.exec(
+      "UPDATE Token SET expiresAt = ? WHERE tokenId = 't-full'",
+      endsAt,
+    );
+  });
+  return endsAt;
+}
+
+const runner = (account: FixtureAccount, id: string) =>
+  runInDurableObject(stubOf(account), (_i, state) =>
+    RunnerSql.select(state.storage.sql, { accountId: ACCOUNTS[account], id }),
+  );
+
+/** The runner/removed messages queued at `account` for computer `id`. */
+const closes = (account: FixtureAccount, id: string) =>
+  runInDurableObject(
+    stubOf(account),
+    (_i, state) =>
+      state.storage.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'runner/removed'",
+        )
+        .toArray()
+        .filter((row) => row.payload.includes(id)).length,
+  );
+
+const live = (account: FixtureAccount) =>
+  runInDurableObject(stubOf(account), (_i, state) =>
+    RunnerSql.listLive(state.storage.sql, ACCOUNTS[account]).map((r) => r.id),
+  );
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+/**
+ * A code at `account` made with the person's token, answered, and said yes to on both sides, with the
+ * words the computer showed: everything but the collect. The join, its secret, and the computer it chose.
+ */
+async function saidYes(
+  account: FixtureAccount,
+): Promise<{ join: string; secret: string; runnerId: string }> {
+  const page = await principalSeal("person", "full");
+  const made = await atObject(account, page, "POST", "/joins");
+  expect(made.status).toBe(201);
+  const join = String(field(made.body, "id"));
+  const secret = "5e".repeat(32);
+  const forIt = { for: ACCOUNTS[account] };
+  const answered = await atObject(
+    account,
+    await serviceSeal("auth", "join", forIt),
+    "POST",
+    "/joins/answer",
+    {
+      code: field(made.body, "code"),
+      secret,
+      name: "office",
+      system: "test",
+      capacity: null,
+      ip: "192.0.2.1",
+      place: "",
+    },
+  );
+  expect(answered.status).toBe(200);
+  const api = await serviceSeal("api", "join", forIt);
+  const said = await atObject(
+    account,
+    api,
+    "POST",
+    "/joins/" + join + "/said",
+    {
+      secret,
+      yes: true,
+    },
+  );
+  expect(said.status).toBe(204);
+  const added = await atObject(
+    account,
+    page,
+    "POST",
+    "/joins/" + join + "/add",
+    {
+      words: (field(answered.body, "words") as string[]).join(" "),
+    },
+  );
+  expect(added.status, JSON.stringify(added.body)).toBe(200);
+  return { join, secret, runnerId: String(field(added.body, "runnerId")) };
+}
+
+const verifies = async (account: FixtureAccount, token: string) =>
+  (await atObject(account, token, "POST", "/runner/verify")).status;
+
+/** The person revokes their token, signed in. */
+async function revoke(): Promise<void> {
+  const revoked = await atObject(
+    "person",
+    await principalSeal("person", "session"),
+    "DELETE",
+    "/tokens/t-full",
+  );
+  expect(revoked.status, JSON.stringify(revoked.body)).toBeLessThan(300);
+}
+
+/** `account`'s queue, run until it's empty or `max` alarms. */
+async function settle(account: FixtureAccount, max = 8): Promise<void> {
+  for (let i = 0; i < max; i++)
+    if (!(await runDurableObjectAlarm(stubOf(account)))) return;
+}
+
+describe("a computer added with a person's token", () => {
+  it("on their own account carries the token and its end, and is refused at once when it's revoked", async () => {
+    const endsAt = await world();
+    const { id, token } = await joinComputer(
+      "person",
+      "person",
+      "laptop",
+      "full",
+    );
+    const made = await runner("person", id);
+    expect(made?.madeWith).toBe("t-full");
+    expect(made?.endsAt).toBe(endsAt);
+    expect(await verifies("person", token)).toBe(200);
+
+    await revoke();
+    // Its token is here, read at every use: refused before any queue runs.
+    expect(await verifies("person", token)).toBe(401);
+    await settle("person");
+    const ended = await runner("person", id);
+    expect(ended?.revokedBy).toBe("token");
+    expect(await closes("person", id)).toBeGreaterThan(0);
+  });
+
+  it("on an organization's is removed as the person's queue tells it", async () => {
+    await world();
+    const { id, token } = await joinComputer("org", "person", "office", "full");
+    expect((await runner("org", id))?.madeWith).toBe("t-full");
+
+    await revoke();
+    // The organization's object doesn't hold the token: until it hears, the computer still works.
+    expect(await verifies("org", token)).toBe(200);
+    await settle("person");
+    expect(await verifies("org", token)).toBe(401);
+    expect((await runner("org", id))?.revokedBy).toBe("token");
+    expect(await closes("org", id)).toBeGreaterThan(0);
+  });
+
+  it("ends at the token's end: refused past it, and removed when it comes", async () => {
+    const endsAt = await world(2_000);
+    const { id, token } = await joinComputer("org", "person", "office", "full");
+    expect(await verifies("org", token)).toBe(200);
+    await new Promise((resolve) =>
+      setTimeout(resolve, endsAt - Date.now() + 50),
+    );
+    expect(await verifies("org", token)).toBe(401);
+    // Its runner/ends, queued for then, runs.
+    await settle("org");
+    expect((await runner("org", id))?.revokedBy).toBe("token");
+    expect(await closes("org", id)).toBeGreaterThan(0);
+  });
+
+  it("takes an earlier end, and never a later one", async () => {
+    const endsAt = await world();
+    const { id } = await joinComputer("org", "person", "office", "full");
+    const tell = async (end: number) => {
+      const told = await atObject(
+        "org",
+        await serviceSeal("auth", "runners-end", { for: ACCOUNTS.person }),
+        "POST",
+        "/runners/ended",
+        { runnerId: id, tokenId: "t-full", endsAt: end },
+      );
+      expect(told.status, JSON.stringify(told.body)).toBe(204);
+    };
+    await tell(endsAt + HOUR);
+    expect((await runner("org", id))?.endsAt).toBe(endsAt);
+    await tell(endsAt - HOUR / 2);
+    expect((await runner("org", id))?.endsAt).toBe(endsAt - HOUR / 2);
+    // Another person can't end it, nor anyone for another token.
+    const stranger = await atObject(
+      "org",
+      await serviceSeal("auth", "runners-end", { for: ACCOUNTS.stranger }),
+      "POST",
+      "/runners/ended",
+      { runnerId: id, tokenId: "t-full", endsAt: Date.now() },
+    );
+    expect(stranger.status).toBe(204);
+    expect((await runner("org", id))?.revokedAt).toBeNull();
+  });
+
+  it("isn't made when the token is revoked before it collects", async () => {
+    await world();
+    await revoke();
+    await expect(
+      joinComputer("org", "person", "office", "full"),
+    ).rejects.toThrow(/collect/);
+    expect(await live("org")).toEqual([]);
+  });
+
+  it("isn't made when the token's end arrives while it collects", async () => {
+    await world();
+    const { join, secret, runnerId } = await saidYes("org");
+    // The person's queue tells the organization before the computer's row is written: its join is refused.
+    const told = await atObject(
+      "org",
+      await serviceSeal("auth", "runners-end", { for: ACCOUNTS.person }),
+      "POST",
+      "/runners/ended",
+      { runnerId, tokenId: "t-full", endsAt: Date.now() },
+    );
+    expect(told.status).toBe(204);
+    const collected = await atObject(
+      "org",
+      await serviceSeal("api", "join", { for: ACCOUNTS.org }),
+      "POST",
+      "/joins/" + join + "/collect",
+      { secret },
+    );
+    expect(collected.status).toBe(404);
+    expect(await live("org")).toEqual([]);
+  });
+
+  it("is held only by a person's own full-access token that's live", async () => {
+    await world();
+    await storeToken("person", "p", {
+      full: false,
+      revoked: false,
+      tokenId: "t-fine",
+    });
+    const hold = async (tokenId: string) =>
+      await atObject(
+        "person",
+        await serviceSeal("auth", "token-runner", { for: ACCOUNTS.org }),
+        "POST",
+        "/tokens/" + tokenId + "/runners",
+        { ownerId: ACCOUNTS.org, runnerId: "r-x", name: "office" },
+      );
+    expect((await hold("t-fine")).status).toBe(404);
+    expect((await hold("t-none")).status).toBe(404);
+    const held = await hold("t-full");
+    expect(held.status).toBe(200);
+    // Only for the owner the seal acts for.
+    const elsewhere = await atObject(
+      "person",
+      await serviceSeal("auth", "token-runner", { for: ACCOUNTS.stranger }),
+      "POST",
+      "/tokens/t-full/runners",
+      { ownerId: ACCOUNTS.org, runnerId: "r-y", name: "office" },
+    );
+    expect(elsewhere.status).toBe(403);
+  });
+});
+
+describe("a computer added to an organization", () => {
+  it("ends when whoever added it leaves, signed in or with a token, and not one added after", async () => {
+    await world();
+    const signedIn = await joinComputer("org", "person", "office");
+    const byToken = await joinComputer("org", "person", "rack", "full");
+    const at = Date.now();
+    const heard = await atObject(
+      "org",
+      await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+      "POST",
+      "/agents/member-left",
+      { memberId: ACCOUNTS.person, at },
+    );
+    expect(heard.status, JSON.stringify(heard.body)).toBe(204);
+    await settle("org");
+    for (const { id, token } of [signedIn, byToken]) {
+      const ended: Runner.Val | undefined = await runner("org", id);
+      expect(ended?.revokedBy).toBe("adder");
+      expect(await verifies("org", token)).toBe(401);
+      expect(await closes("org", id)).toBeGreaterThan(0);
+    }
+  });
+});

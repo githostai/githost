@@ -810,8 +810,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/joins/:id/collect",
     accepts: [service(["api"], "join")],
-    // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1).
-    subrequests: 3,
+    // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1),
+    // and, for a yes said with a person's token on an organization's computer, whether it still stands (1).
+    subrequests: 4,
     rows: { read: 120, written: 48 },
     summary:
       "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
@@ -905,6 +906,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100): 204 R,
     // 4 W beside 99 (runner-rows.test.ts).
     rows: { read: 270, written: 7 },
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/runners/ended",
+    accepts: [service(["auth"], "runners-end")],
+    subrequests: 0,
+    // The runner's row; revoked, its index entries and its queued close; or its join refused.
+    rows: { read: 10, written: 10 },
+    summary:
+      "{runnerId, tokenId, endsAt}: from the person's object whose token added computer `runnerId` here (githost#549). The token ends at `endsAt`, now for a revoke: the computer keeps the earlier end, and one whose end has come is removed as DELETE /runners/:id removes it (`token`), its queue closing its socket; one not collected yet has its join refused. A computer another person, or another token, added is left. This reaches an organization's computer soon after the revoke, not at its next use, which only a person's own computer has (POST /runner/verify). 204.",
   },
   {
     aspect: "runner",
@@ -2094,6 +2106,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{hashes: [≤32 SHA-256 hex], where, kept}: end each live credential of this account they name (a personal token, a web session, an agent's session token, a connector token, whose connection ends), found leaked (a transcript, a write a repository would publish), and tell its people by notice. S(auth|repo, leaked) for this account. A computer's key is left working: its owner is told, and its page says where it was found, and whether it may still be there (`kept`). Credential.LeakedResult {revoked, unknown, computers}; an agent's grant change reaches its home Tenant (1).",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/:tokenId/runners",
+    accepts: [service(["auth"], "token-runner")],
+    subrequests: 0,
+    // The account and the token by its key; the TokenRunner row.
+    rows: { read: 10, written: 2 },
+    summary:
+      "{ownerId, runnerId, name}: a computer of `ownerId`'s is collecting its credential on a yes this person said with this token (githost#549), the join's collect asking. Only their own full-access token, live, and a person live: it's kept, so the token's early end reaches the computer, and {endsAt}, the token's end, answered for the computer to end by. 404 otherwise, and no computer.",
   },
   {
     aspect: "credential",

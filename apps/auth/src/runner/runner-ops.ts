@@ -36,12 +36,14 @@ import * as CapsOps from "../caps/caps-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
 import * as Place from "../place/place.ts";
 import * as JoinClient from "../join/join-client.ts";
+import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
@@ -461,6 +463,133 @@ function revokeRow(
   });
 }
 
+/**
+ * A runners-end delivery (githost#549) from person `by`: the token computer `runnerId` was added with ends at `endsAt`,
+ * now for a revoke. A computer keeps the earlier of its end and this one, so a later end never extends
+ * it; one whose end has come is removed through revokeRow, as any removal is, so its queue closes its
+ * socket. One not made yet is refused at its join, so a collect that's still asking the token's person
+ * makes nothing. A computer added with another token, or none, is left as it is.
+ */
+function applyEnd(
+  context: Account.Context,
+  by: number,
+  end: Runner.EndBody,
+  now: number,
+): void {
+  const { accountId } = context.entity;
+  const ref = { accountId, id: end.runnerId };
+  context.storage.transactionSync(() => {
+    const runner = RunnerSql.select(context.sql, ref);
+    if (runner === undefined) {
+      JoinSql.refuseRunner(context.sql, accountId, by, end.runnerId, now);
+      return;
+    }
+    if (
+      runner.createdBy !== by ||
+      runner.madeWith !== end.tokenId ||
+      runner.revokedAt !== null
+    )
+      return;
+    if (end.endsAt <= now) {
+      revokeRow(context, ref, now, "token");
+      return;
+    }
+    if (runner.endsAt !== null && end.endsAt >= runner.endsAt) return;
+    RunnerSql.setEnd(context.sql, ref, end.endsAt);
+    queueEnds(context, ref.id, end.endsAt);
+  });
+}
+
+/** Look at computer `runnerId` again at `at`, when it's due to end (runner/ends). */
+function queueEnds(
+  context: Account.Context,
+  runnerId: string,
+  at: number,
+): void {
+  const message: RunnerActor.EndsMessage = { type: "runner/ends", runnerId };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+    scheduled: at,
+  });
+}
+
+/**
+ * The runner/ends message: a computer whose end has come is removed (`token`). One whose end moved
+ * later can't be (applyEnd keeps the earlier), and one already removed is left; a message for an end
+ * that moved earlier finds it gone already.
+ */
+function endIfDue(
+  context: Account.Context,
+  message: RunnerActor.EndsMessage,
+  now: number,
+): void {
+  const ref = { accountId: context.entity.accountId, id: message.runnerId };
+  const runner = RunnerSql.select(context.sql, ref);
+  if (runner === undefined || runner.endsAt === null || runner.endsAt > now)
+    return;
+  revokeRow(context, ref, now, "token");
+}
+
+/**
+ * The computers `memberId` added here end (`adder`), a page of them: they left this organization, are no
+ * longer its owner, or their account ended, so they may no longer add one here, and what they added
+ * goes with that, signed in or by token alike (githost#549). Whether there may be more.
+ */
+function endAddedBy(
+  context: Account.Context,
+  added: { readonly memberId: number; readonly at: number },
+  now: number,
+): boolean {
+  const { accountId } = context.entity;
+  const ids = RunnerSql.listAddedBy(
+    context.sql,
+    accountId,
+    added.memberId,
+    added.at + ADDED_CLOCKS_APART_MS,
+    Runner.ENDED_PAGE,
+  );
+  for (const id of ids) revokeRow(context, { accountId, id }, now, "adder");
+  return ids.length === Runner.ENDED_PAGE;
+}
+
+/**
+ * How far past a change of standing, by its Tenant's clock, a computer added here may read by this
+ * object's clock and still have been added before it: 10 s, as for tokens (CredentialOps).
+ */
+const ADDED_CLOCKS_APART_MS = 10_000;
+
+/**
+ * Whoever added computers here may no longer add one since `at`: what they added by then ends, on this
+ * account's queue (runner/added-by), queued in the same transaction as whatever said so. One they add
+ * after, once they may again, stays.
+ */
+function endAddedByLater(
+  context: Account.Context,
+  memberId: number,
+  at: number,
+): void {
+  const message: RunnerActor.AddedByMessage = {
+    type: "runner/added-by",
+    memberId,
+    at,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+  });
+}
+
+/** The runner/added-by message: a page, and the next queued while there may be more. */
+function endAddedByStep(
+  context: Account.Context,
+  message: RunnerActor.AddedByMessage,
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    if (endAddedBy(context, message, now))
+      endAddedByLater(context, message.memberId, message.at);
+  });
+}
+
 /** Queue a removed runner's queue revoke, now or after `scheduled`. */
 function queueRemoved(
   context: Account.Context,
@@ -579,6 +708,7 @@ async function leaveRunner(
   const runner = requireLiveRunner(
     context,
     RunnerSql.selectByHash(context.sql, hash),
+    now,
   );
   if (revokeRow(context, runner, now, "self") === undefined)
     throw badCredentials();
@@ -619,12 +749,16 @@ async function verifyContainer(
 }
 
 /**
- * `runner`, if it isn't removed and its owner, this account, is a person or an organization not
- * revoked or retired; the one 401 otherwise. Synchronous: the account row is read afresh here.
+ * `runner`, if it isn't removed or past its end and its owner, this account, is a person or an
+ * organization not revoked or retired; the one 401 otherwise. Synchronous: the account row is read
+ * afresh here. One added with a person's own token on their own account is held to that token here, at
+ * every use, since this object keeps it: revoked, it's refused at once. An organization's is in another
+ * object's keeping, so its revocation arrives as a runners-end delivery (applyEnd), not here.
  */
 function requireLiveRunner(
   context: Account.Context,
   runner: Runner.Val | undefined,
+  now: number,
 ): Runner.Val {
   const entity = AccountSql.select(context.sql);
   if (
@@ -639,9 +773,18 @@ function requireLiveRunner(
   if (
     runner === undefined ||
     runner.accountId !== entity.accountId ||
-    runner.revokedAt !== null
+    runner.revokedAt !== null ||
+    (runner.endsAt !== null && runner.endsAt <= now)
   )
     throw badCredentials();
+  if (runner.madeWith !== null && runner.createdBy === entity.accountId) {
+    const token = CredentialSql.select(context.sql, {
+      accountId: entity.accountId,
+      tokenId: runner.madeWith,
+    });
+    if (token === undefined || !Credential.isLive(token, now))
+      throw badCredentials();
+  }
   return runner;
 }
 
@@ -652,7 +795,7 @@ async function sealLive(
   now: number,
 ): Promise<Runner.Verified> {
   const { context } = access;
-  const runner = requireLiveRunner(context, found);
+  const runner = requireLiveRunner(context, found, now);
   const entity = context.entity;
   const every =
     runner.link?.open === true ? Credential.TOUCH_MS : Runner.SEEN_MS;
@@ -1098,8 +1241,14 @@ async function changeAllowed(
 }
 
 export {
+  applyEnd,
   changeAllowed,
   closeQueue,
+  endAddedBy,
+  endAddedByLater,
+  endAddedByStep,
+  endIfDue,
+  queueEnds,
   settleLost,
   listAllowed,
   containerAgentOf,

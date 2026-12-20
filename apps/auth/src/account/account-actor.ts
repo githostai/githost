@@ -82,7 +82,10 @@ async function receiveAccountMessage(
       return await NoticeActor.receive(access, message);
     case "runner/removed":
     case "runner/back":
+    case "runner/ends":
+    case "runner/added-by":
       return await RunnerActor.receive(access, message);
+    case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":
     case "credential/ending":

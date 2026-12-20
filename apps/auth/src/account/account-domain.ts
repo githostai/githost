@@ -383,6 +383,12 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "POST /tokens/:tokenId/runners":
+        return await CredentialDomain.postTokenRunner(
+          access,
+          params["tokenId"] ?? "",
+          request,
+        );
       case "POST /tokens/:tokenId/agents":
         return await CredentialDomain.postTokenAgent(
           access,
@@ -548,6 +554,8 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /places/:agentId":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "POST /runners/ended":
+        return await RunnerDomain.postEnded(access, request);
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":

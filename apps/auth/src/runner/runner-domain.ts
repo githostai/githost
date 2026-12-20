@@ -67,6 +67,53 @@ async function changeAllowed(
   );
 }
 
+/**
+ * POST /runners/ended `{runnerId, tokenId, endsAt}`: the person auth acts for (`S(auth, runners-end)`)
+ * says the token they added computer `runnerId` with ends at `endsAt` (RunnerOps.applyEnd). 204.
+ */
+async function postEnded(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { caller } = access;
+  const by =
+    caller.kind === "claims" &&
+    caller.opened.iss === "auth" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.purpose === "runners-end" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (by === undefined)
+    throw new HttpError({ status: 403, message: "Forbidden" });
+  const body = await AccountOps.readJson(request);
+  if (!AccountOps.isRecord(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "Expected an object",
+    });
+  const { runnerId, tokenId, endsAt } = body;
+  if (
+    typeof runnerId !== "string" ||
+    typeof tokenId !== "string" ||
+    typeof endsAt !== "number" ||
+    !Number.isSafeInteger(endsAt)
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "{runnerId, tokenId, endsAt}: two ids and a time in ms",
+    });
+  RunnerOps.applyEnd(
+    access.context,
+    by,
+    { runnerId, tokenId, endsAt },
+    Date.now(),
+  );
+  return new Response(null, { status: 204 });
+}
+
 /** POST /runner/verify: the bearer, a runner's credential, to its seal. */
 async function postVerify(access: Account.ContextAccess): Promise<Response> {
   if (access.caller.kind !== "raw")
@@ -125,6 +172,7 @@ async function postPick(
 }
 
 export {
+  postEnded,
   changeAllowed,
   getAllowed,
   deleteRunner,

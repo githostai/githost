@@ -188,6 +188,28 @@ function refuse(
     .toArray()[0];
 }
 
+/**
+ * Refuse the join `addedBy` said yes to that chose computer `runnerId`, said yes to or not: its token ended before the computer
+ * was made (githost#549), so the computer's collect finds it refused and makes nothing. Read by the
+ * account's key: its joins are few, swept as they run out.
+ */
+function refuseRunner(
+  sql: SqlStorage,
+  accountId: number,
+  addedBy: number,
+  runnerId: string,
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE ComputerJoin SET refusedAt = ? WHERE accountId = ? AND runnerId = ? AND addedBy = ? AND " +
+      "refusedAt IS NULL",
+    now,
+    accountId,
+    runnerId,
+    addedBy,
+  );
+}
+
 export {
   add,
   allow,
@@ -196,6 +218,7 @@ export {
   insert,
   migrations,
   refuse,
+  refuseRunner,
   select,
   sweep,
 };

@@ -311,6 +311,15 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
+**What ends a computer** besides your removing it. A computer added with your own full-access token
+rather than signed in (from a script, with the API) never outlives that token: it ends at the token's end,
+or sooner if you revoke the token, revoke all your tokens, or your account ends. One on your own account is
+refused at its next use once the token is revoked. One belonging to an organization learns of the revoke
+from your account a moment later, not at its next use, and is removed then. Either way, ending it closes its
+connection and ends the sessions on it, as removing it does. And a computer added to an organization, by
+any means, ends when whoever added it can no longer add one there: they left it, or are no longer an owner.
+Its row under **Removed** says which.
+
 4. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
    `githost-runner run` runs it until you press Ctrl-C, and `githost-runner start` changes your mind.
    `githost-runner stop` ends it, and it no longer starts when you sign in. On Linux, signing out also ends it and the

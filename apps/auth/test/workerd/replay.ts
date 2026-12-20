@@ -741,19 +741,21 @@ async function atObject(
 /**
  * Add a computer to `account` with a code, as `as` does it on the page and a computer answers it: the code
  * made, the computer's answer and its person's yes, the page's yes to its words, and the credential
- * collected. The computer's id and credential.
+ * collected. The computer's id and credential. `on` "full": as `as` does it with their own full-access
+ * token (`t-full`) rather than signed in, bringing the words from the computer.
  */
 async function joinComputer(
   account: FixtureAccount,
   as: FixtureAccount,
   name = "laptop",
+  on: "session" | "full" = "session",
 ): Promise<{ id: string; token: string }> {
   const ok = (r: { status: number; body: unknown }, what: string): unknown => {
     if (r.status >= 300) throw new Error(what + ": " + JSON.stringify(r));
     return r.body;
   };
   const get = (v: unknown, k: string): unknown => Reflect.get(Object(v), k);
-  const page = await principalSeal(as, "session");
+  const page = await principalSeal(as, on);
   const made = ok(await atObject(account, page, "POST", "/joins"), "make");
   const join = String(get(made, "id"));
   const secret = "5e".repeat(32);
@@ -803,6 +805,7 @@ async function joinComputer(
 }
 
 export {
+  storeToken,
   atObject,
   joinComputer,
   runnerSeal,

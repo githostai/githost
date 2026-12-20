@@ -45,6 +45,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as TokenRunnersOps from "./token-runners-ops.ts";
 
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -2174,7 +2175,10 @@ const noSuchToken = (): HttpError =>
     message: "No such live token",
   });
 
-/** Revoke a personal token; the sessions its sign-in opened end with it. */
+/**
+ * Revoke a personal token; the sessions its sign-in opened end with it, and the computers it added
+ * (TokenRunnersOps).
+ */
 function revokeToken(
   context: Account.Context,
   tokenId: string,
@@ -2193,6 +2197,7 @@ function revokeToken(
     CredentialSql.revoke(context.sql, ref, now),
   );
   CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
+  TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
   scheduleAfterChange(context);
   return AgentsOps.bumpGrantVersion(context, now);
 }
@@ -2449,6 +2454,7 @@ function endCredentials(
       now,
     );
     ConnectorSql.revokeAll(context.sql, now);
+    TokenRunnersOps.queueRunnersEnd(context, null, now);
     return ended.length;
   });
 }
