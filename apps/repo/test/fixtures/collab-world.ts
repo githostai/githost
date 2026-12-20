@@ -135,7 +135,6 @@ const ports: Repo.Ports = {
     owns: async () => false,
     issueTypes: async () => [],
     deliver: () => Promise.reject(new Error("collab ops never deliver")),
-    linkStatuses: async () => [],
     removeStatus: () => Promise.resolve(),
     audit: () => Promise.resolve(),
     unlist: () => Promise.reject(new Error("collab ops never unlist")),
@@ -147,6 +146,7 @@ const ports: Repo.Ports = {
   directory: {
     claimWiki: () => Promise.reject(new Error("unused")),
     settle: () => Promise.reject(new Error("unused")),
+    liveRepos: async (ids: readonly number[]) => new Set(ids),
     wikiOf: async () => null,
     markDeleted: () => Promise.reject(new Error("unused")),
     restore: () => Promise.reject(new Error("unused")),
@@ -177,6 +177,7 @@ async function withCollab<T>(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
       applyAspectMigrations(state.storage, [
+        ...PacksSql.rootsLogMigrations,
         ...QueueSql.migrations,
         ...AuditSql.migrations,
         // As RepoDomain orders them: later aspects' migrations read it.

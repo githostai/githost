@@ -269,7 +269,6 @@ async function decideCounted(
             acked: b.events.at(-1)?.seq ?? 0,
             refused: [],
           }),
-          linkStatuses: async () => [],
           removeStatus: () => Promise.resolve(),
           audit: () => Promise.resolve(),
           unlist: async () => {},
@@ -284,6 +283,7 @@ async function decideCounted(
         directory: {
           claimWiki: () => Promise.reject(new Error("unused")),
           settle: () => Promise.reject(new Error("unused")),
+          liveRepos: async (ids: readonly number[]) => new Set(ids),
           wikiOf: async () => null,
           markDeleted: async () => {},
           restore: async () => {},
@@ -1582,16 +1582,19 @@ describe("can: an agent its chain caps", () => {
 
 describe("can: who may act at all", () => {
   // An agent a person made counts as itself in a required review (Reach.RoleAnswer.countsAs), role
-  // or none: so one nobody gave a role must never give a review, or a person's own agent could
-  // approve for them.
-  it("refuses a review by an agent that only reads a public repository", async () => {
+  // or none: so one nobody gave a role reviews as a reader, whose approval counts for nothing
+  // (reader-verdicts.test.ts), or a person's own agent could approve for them.
+  it("takes a review by an agent that only reads a public repository as a reader's", async () => {
+    expect(
+      await decide({ claims: agent(), action: "pulls:judge" }),
+    ).toMatchObject({ ok: true, role: "read" });
     expect(
       await decide({ claims: agent(), action: "pulls:review" }),
     ).toMatchObject({ ok: false, status: 403 });
     expect(
       await decide({
         claims: agent(),
-        action: "pulls:review",
+        action: "pulls:judge",
         reach: { role: "write", inside: true, grantVersion: 1 },
       }),
     ).toMatchObject({ ok: true, role: "write" });
@@ -1691,7 +1694,6 @@ describe("can: path grants", () => {
               acked: b.events.at(-1)?.seq ?? 0,
               refused: [],
             }),
-            linkStatuses: async () => [],
             removeStatus: () => Promise.resolve(),
             audit: () => Promise.resolve(),
             unlist: async () => {},
@@ -1706,6 +1708,7 @@ describe("can: path grants", () => {
           directory: {
             claimWiki: () => Promise.reject(new Error("unused")),
             settle: () => Promise.reject(new Error("unused")),
+            liveRepos: async (ids: readonly number[]) => new Set(ids),
             wikiOf: async () => null,
             markDeleted: async () => {},
             restore: async () => {},
@@ -2100,6 +2103,7 @@ describe("an archived repository", () => {
       "issues:write",
       "issues:triage",
       "pulls:write",
+      "pulls:judge",
       "pulls:review",
       "pulls:merge",
       "actions:write",

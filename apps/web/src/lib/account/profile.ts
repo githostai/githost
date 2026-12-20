@@ -66,6 +66,14 @@ import { orgRepos } from "./orgs";
 import { listRunners } from "./runners";
 import { goalOfKey } from "../sessions";
 import type { WriteTo } from "./write-to";
+import {
+  compactOf,
+  isCurrent,
+  partOrNull,
+  partOrThrow,
+  sessionIds,
+  shownName,
+} from "./page-parts";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import { mayDo, mayDoRepos, type MayDo } from "./may-do";
@@ -86,17 +94,6 @@ const onAccount = <T>(
     return f(await accountAccess(s, on));
   });
 
-/** One part of auth's page read, or null where it refuses the viewer that part (or it wasn't asked). */
-const partOrNull = <T>(p: Page.Part<T> | null): T | null =>
-  p === null || "refused" in p ? null : p.value;
-
-/** One part the page can't be without: refused, the page is refused as that part's route would be. */
-const partOrThrow = <T>(p: Page.Part<T>): T => {
-  if ("refused" in p)
-    throw new HttpError({ status: p.refused, message: "Not Found" });
-  return p.value;
-};
-
 /** `p`, or null where auth or a Tenant refuses the viewer (403) or hides it from them (404). */
 const unlessRefused = <T>(p: Promise<T>): Promise<T | null> =>
   p.catch((e: unknown) => {
@@ -111,10 +108,6 @@ const unlessBadCursor = <T>(p: Promise<T>, fallback: () => Promise<T>) =>
     if (e instanceof HttpError && e.status === 400) return fallback();
     throw e;
   });
-
-/** The display name, where it says more than the login does. */
-const shownName = (name: string, login: string): string | null =>
-  name !== "" && name !== login && !login.endsWith(`/${name}`) ? name : null;
 
 /** How many events a profile's activity reads at a time: main's 50. */
 export const PROFILE_EVENTS = 50;
@@ -432,6 +425,8 @@ export interface ProfileSessions {
   readonly funded: readonly FundedRow[];
   /** The model and effort chosen for its next session; null where nobody chose. */
   readonly chosen: ModelChoice;
+  /** Whether its next start runs on the viewer's own Claude login: they turned its Remote Control on. */
+  readonly yourLogin: boolean;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -729,18 +724,6 @@ const SESSIONS_LISTED = 50;
 /** How many budget changes the Sessions tab lists. */
 const LEDGER_LISTED = 10;
 
-/** The agent's current session: live, and not one another has renewed (that one's stopping). */
-const isCurrent = (d: Session.Detail): boolean =>
-  d.state !== "ended" && d.renewedBy === null;
-
-function compactOf(live: Session.Detail | undefined): Compact {
-  if (live === undefined || live.state === "ended")
-    return { state: "none", since: null, session: null };
-  if (live.state === "running" && live.unheardAt !== null)
-    return { state: "unheard", since: live.unheardAt, session: live.id };
-  return { state: live.state, since: live.since, session: live.id };
-}
-
 /** Most goals the Sessions tab lists what it spent on. */
 const GOALS_LISTED = 10;
 
@@ -788,14 +771,6 @@ function ledgerOf(e: Budget.Line, who: (id: number) => string): LedgerEntry {
           },
   };
 }
-
-/** The ids a session names: who started it, set its goal, ended it, and renewed it. */
-const sessionIds = (d: Session.Detail): number[] => [
-  d.startedBy,
-  d.goalSetBy,
-  ...(d.endedBy === null ? [] : [d.endedBy]),
-  ...(d.renewedBy === null ? [] : [d.renewedBy.startedBy]),
-];
 
 const tenantAccess = async (s: Services, on: string | null) => ({
   TenantDomain: (await s.env()).TenantDomain,
@@ -1376,6 +1351,7 @@ export async function agentProfile(
                 ? fundedOf(budget.funded, tree.creatorId, loginOf)
                 : [],
             chosen: list.chosen,
+            yourLogin: list.yourLogin,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null

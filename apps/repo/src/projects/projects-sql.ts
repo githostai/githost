@@ -97,7 +97,6 @@ type ProjectRow = {
   closed_at: number | null;
   creator: string;
   base_role: Projects.ProjectRole | "none";
-  folder: string | null;
   template: number;
   created_at: number;
   updated_at: number;
@@ -120,7 +119,6 @@ const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
   closedAt: r.closed_at,
   creator: person(r.creator),
   baseRole: r.base_role,
-  folder: r.folder,
   template: r.template === 1,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -163,13 +161,12 @@ function updateProject(
   at: number,
 ): void {
   sql.exec(
-    "UPDATE project SET title = ?, short_description = ?, readme = ?, public = ?, closed_at = ?, folder = ?, template = ?, updated_at = ?",
+    "UPDATE project SET title = ?, short_description = ?, readme = ?, public = ?, closed_at = ?, template = ?, updated_at = ?",
     p.title,
     p.shortDescription,
     p.readme,
     p.public ? 1 : 0,
     p.closedAt,
-    p.folder,
     p.template ? 1 : 0,
     at,
   );
@@ -401,14 +398,15 @@ function fieldsOf(
 }
 
 /**
- * `fields` (selectFields') with the iterations `items` name that aren't in their field's kept
- * window, read in one statement on the primary key, each put in its field in startDate order. No
+ * `fields` (selectFields') with the iterations `items` name, and those of `also`, that aren't in
+ * their field's kept window, read in one statement on the primary key, each put in its field in startDate order. No
  * read when every one named is kept.
  */
 function fieldsNaming(
   sql: SqlStorage,
   fields: readonly Projects.FieldVal[],
   items: readonly Projects.ItemVal[],
+  also?: { readonly fieldId: number; readonly ids: readonly string[] },
 ): Projects.FieldVal[] {
   const keptIds = new Map(
     fields.flatMap((f): [number, Set<string>][] =>
@@ -418,16 +416,14 @@ function fieldsNaming(
     ),
   );
   const missing = new Map<string, readonly [number, string]>();
+  const name = (fieldId: number, id: string): void => {
+    if (keptIds.get(fieldId)?.has(id) === false)
+      missing.set(String(fieldId) + ":" + id, [fieldId, id]);
+  };
   for (const item of items)
-    for (const v of item.values) {
-      if (v.kind !== "iteration") continue;
-      const ids = keptIds.get(v.fieldId);
-      if (ids === undefined || ids.has(v.iterationId)) continue;
-      missing.set(String(v.fieldId) + ":" + v.iterationId, [
-        v.fieldId,
-        v.iterationId,
-      ]);
-    }
+    for (const v of item.values)
+      if (v.kind === "iteration") name(v.fieldId, v.iterationId);
+  for (const id of also?.ids ?? []) name(also?.fieldId ?? 0, id);
   if (missing.size === 0) return [...fields];
   const found = sql
     .exec<IterationRow>(
@@ -983,9 +979,10 @@ function itemsOf(
     )
     .toArray()
     .filter((v) => gone?.(v) !== true);
+  const byItem = Map.groupBy(values, (v) => v.item_id);
   return rows.map((r) => ({
     ...itemOfRow(r),
-    values: values.filter((v) => v.item_id === r.item_id).map(valueOf),
+    values: (byItem.get(r.item_id) ?? []).map(valueOf),
   }));
 }
 
@@ -1088,6 +1085,131 @@ function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
   }
   done();
   return items;
+}
+
+/**
+ * The repositories of its items, archived or not (drafts have none): a skip down items_content, one
+ * entry a repository. At most one more than a standing call takes, so a caller can tell there are more.
+ */
+function selectRepos(sql: SqlStorage): number[] {
+  return sql
+    .exec<{ repo_id: number }>(
+      "WITH RECURSIVE r(repo_id) AS (" +
+        "SELECT min(repo_id) FROM items WHERE repo_id IS NOT NULL " +
+        "UNION ALL SELECT (SELECT min(repo_id) FROM items WHERE repo_id IS NOT NULL AND repo_id > r.repo_id) " +
+        "FROM r WHERE r.repo_id IS NOT NULL LIMIT ?" +
+        ") SELECT repo_id FROM r WHERE repo_id IS NOT NULL",
+      Projects.MAX_STANDING_REPOS + 1,
+    )
+    .toArray()
+    .map((r) => r.repo_id);
+}
+
+/** Whether open_values holds every open item for the field: one row read. */
+const openValuesFilled = (sql: SqlStorage, fieldId: number): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM open_fields WHERE field_id = ? AND state = 'filled'",
+      fieldId,
+    )
+    .toArray().length > 0;
+
+/** A column holding open items: how many, and the stored values its items are under. */
+interface OpenColumn {
+  readonly count: number;
+  readonly held: readonly string[];
+}
+
+/**
+ * A filled field's columns that hold an open item, by option or iteration id, "" for the items with
+ * none: a count read for each. A removed option's or iteration's items are in "", where they're
+ * going (fillOpenValues): until then, its value is one more of that column's `held`.
+ */
+function openColumns(
+  sql: SqlStorage,
+  fieldId: number,
+): Map<string, OpenColumn> {
+  const choices = choicesOf(sql, fieldId);
+  const held = sql
+    .exec<{ value: string; n: number }>(
+      "SELECT value, n FROM open_value_counts WHERE field_id = ?",
+      fieldId,
+    )
+    .toArray()
+    .filter((c) => c.n > 0);
+  return new Map(
+    [...Map.groupBy(held, (c) => (choices.has(c.value) ? c.value : ""))].map(
+      ([value, parts]) => [
+        value,
+        {
+          count: parts.reduce((n, c) => n + c.n, 0),
+          held: parts.map((c) => c.value),
+        },
+      ],
+    ),
+  );
+}
+
+/**
+ * A page of each of `columns` in the Project's order, `first` items past `after`: a seek down
+ * open_values for each value it holds. Rows: the pages', and their items' and values', whatever the
+ * Project's size.
+ */
+function selectOpenPages(
+  sql: SqlStorage,
+  fieldId: number,
+  columns: ReadonlyMap<string, OpenColumn>,
+  first: number,
+  after?: { readonly position: number; readonly itemId: number },
+): Map<
+  string,
+  { readonly items: readonly Projects.ItemVal[]; readonly more: boolean }
+> {
+  const pages = [...columns].map(([value, c]) => {
+    const places = c.held
+      .flatMap((v) =>
+        sql
+          .exec<{ position: number; item_id: number }>(
+            "SELECT position, item_id FROM open_values WHERE field_id = ? AND value = ?" +
+              (after === undefined ? "" : " AND (position, item_id) > (?, ?)") +
+              " ORDER BY position, item_id LIMIT ?",
+            fieldId,
+            v,
+            ...(after === undefined ? [] : [after.position, after.itemId]),
+            first + 1,
+          )
+          .toArray(),
+      )
+      .sort((a, b) =>
+        a.position === b.position
+          ? a.item_id - b.item_id
+          : a.position - b.position,
+      );
+    return {
+      value,
+      ids: places.slice(0, first).map((x) => x.item_id),
+      more: places.length > first,
+    };
+  });
+  const items = new Map(
+    itemsOf(
+      sql,
+      sql
+        .exec<ItemRow>(
+          "SELECT " +
+            ITEM_COLUMNS +
+            " FROM items WHERE item_id IN (SELECT value FROM json_each(?))",
+          JSON.stringify(pages.flatMap((x) => x.ids)),
+        )
+        .toArray(),
+    ).map((i) => [i.itemId, i]),
+  );
+  return new Map(
+    pages.map(({ value, ids, more }) => [
+      value,
+      { items: ids.flatMap((id) => items.get(id) ?? []), more },
+    ]),
+  );
 }
 
 /** A page of items in their order, after the cursor (`<position>:<itemId>`). */
@@ -2665,7 +2787,11 @@ export {
   countOpenItems,
   dropGoneValues,
   fillOpenValues,
+  openValuesFilled,
   openValuesPending,
+  openColumns,
+  selectOpenPages,
+  selectRepos,
   recountItems,
   deleteField,
   deleteItem,

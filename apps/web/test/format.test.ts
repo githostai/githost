@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   accountPath,
+  bytes,
   clock,
   dayOf,
   longDate,
@@ -103,6 +104,18 @@ void test("a future time reads forward, not as just now", () => {
   assert.equal(relativeWords(dec3 + 29 * 24 * hour, dec3), "in 29 days");
   assert.equal(relativeWords(dec3 + 24 * hour, dec3), "in 1 day");
   assert.equal(relative(dec3 + 40 * 24 * hour, dec3), "Jan 12, 2027");
+});
+
+void test("a size is in B, KB, MB or GB, each 1,024 of the last", () => {
+  for (const [n, said] of [
+    [0, "0 B"],
+    [1023, "1023 B"],
+    [1024, "1.0 KB"],
+    [3 * 1024 ** 2, "3.0 MB"],
+    [2 * 1024 ** 3, "2.0 GB"],
+  ] as const)
+    assert.equal(bytes(n), said);
+  assert.equal(bytes(null), "");
 });
 
 void test("a ref's short name is what git takes back; its label is for reading", () => {

@@ -895,6 +895,28 @@ async function fakeAuth(
     return await fakeSignInSettings(s);
   if (s.method === "GET" && s.path === "/service/site-admin")
     return await fakeSiteAdmin(s);
+  if (s.method === "POST" && s.path === "/service/restore-seal") {
+    const opened = await claimsOr(s, "auth", {
+      iss: ["api"],
+      purpose: "instance-restore",
+    });
+    if (isAnswer(opened)) return opened;
+    const mona = accounts.find((a) => a.principal.id === 101);
+    if (mona === undefined) return { status: 403, body: {} };
+    const restore = String(field(s.body, "restore"));
+    return {
+      status: 200,
+      body: {
+        seal: await sealFor(
+          {
+            ...mona.principal,
+            credential: { kind: "instance-restore", restore },
+          },
+          ["api", "auth", "repo"],
+        ),
+      },
+    };
+  }
   if (
     s.method === "POST" &&
     /^\/service\/signin\/accounts\/[^/]+\/identities$/.test(s.path)
@@ -1908,6 +1930,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ownerId: 1,
       ownerLogin: "acceptance",
       visibility: "public",
+      archived: false,
       createdAt: 1,
       description: "The pin",
       defaultBranch: "main",
@@ -2952,7 +2975,6 @@ const REPO_VIEW: Repo.View = {
   openPulls: 0,
   inside: false,
   record: false,
-  issueFiles: false,
   usage: null,
 };
 
@@ -3017,7 +3039,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
     include: [],
     exclude: [],
     branch: "project/{name}",
-    issues: "issues",
   },
   ref: "refs/heads/main",
   builtFrom: "a".repeat(40),
@@ -3048,7 +3069,6 @@ const RECORD_SUMMARY: RecordPage.Summary = {
   projectActivity: [],
   activityMore: false,
   workers: [],
-  issues: null,
 };
 
 /** The Repo's projects list: the root and one project below it, a page with more past it. */
@@ -3246,42 +3266,6 @@ async function fakeRepo(
     (s.path === "/record/projects" || s.path.startsWith("/record/projects?"))
   )
     return { status: 200, body: RECORD_PROJECTS };
-  // A project's schema and counts, as the Repo answers them; an unknown project's 404.
-  if (s.method === "GET" && s.path.startsWith("/record/schema"))
-    return s.path.includes("project=nowhere")
-      ? NOT_FOUND
-      : {
-          status: 200,
-          body: {
-            project: "",
-            source: "issues/schema.yaml",
-            text: "",
-            writeTo: "issues",
-            state: {
-              key: "state",
-              values: ["open", "closed"],
-              closed: "closed",
-            },
-            rank: "rank",
-            parent: "parent",
-            due: "due",
-            start: "start",
-            sums: [],
-            warnings: [],
-          } satisfies RecordPage.Schema,
-        };
-  if (s.method === "GET" && s.path.startsWith("/record/counts"))
-    return {
-      status: 200,
-      body: {
-        project: "web",
-        issues: 1,
-        keys: [],
-        keys_complete: true,
-        issues_complete: true,
-        pending: false,
-      } satisfies RecordPage.ValueCounts,
-    };
   if (s.method === "POST" && s.path === "/pulls")
     return { status: 201, body: COLLAB_FIXTURES.anAgentOpensAPull.answer };
   // An administrator's read of reclaim's state: what repo's route answers.
@@ -4495,9 +4479,7 @@ function fakeIssues(s: Sent): Answer | undefined {
       status: 201,
       body: {
         ...issue,
-        kept: "no-files",
-        refused: null,
-      } satisfies Issues.Opened,
+      } satisfies Issues.Val,
     };
   if (/^\/issues\/\d+$/.test(s.path))
     return {
@@ -4705,6 +4687,7 @@ function fakeIssues(s: Sent): Answer | undefined {
                 number: 4,
                 title: "Fix it",
                 isPull: i === 0,
+                author: null,
                 state: i === 0 ? "closed" : null,
                 draft: null,
                 mergedAt: i === 0 ? 1_700_000_000_000 : null,
@@ -4868,7 +4851,6 @@ const FAKE_PROJECT_ROW = {
   public: 1,
   closed: 0,
   template: 0,
-  folder: null,
   short_description: null,
   readme: null,
   items: 2,

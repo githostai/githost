@@ -321,7 +321,7 @@ fn kept_note(folder: &Path) -> String {
         .map(|(n, len)| format!("\n- {}/{n} ({})", ended::KEPT_DIR, disk::human(*len)))
         .collect();
     format!(
-        "\n\nAn earlier session ended with work githost wouldn't take as a push, so githostd kept it \
+        "\n\nAn earlier session ended with work githost wouldn't take as a push, so githost-runner kept it \
          in your folder as git bundles:{}\n`git bundle list-heads <file>` names the branch in each; \
          `git fetch <file> <branch>` in the clone takes it back. Push what you want to keep, then \
          delete the bundle: it's saved with your folder until you do.",
@@ -842,7 +842,7 @@ pub fn exports(vars: &[(String, String)]) -> String {
 /// take an agent as retired and delete its saved folder in time, its work never pushed. Unanswered, the
 /// job goes to the next container, whose githostd still has the session; a stop is done as the
 /// container ends, and the folder stays saved.
-const LEFT_TO_NEXT: &str = "this githostd was stopped before the agent's clones were back from its saved \
+const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's clones were back from its saved \
                        folder, so the job is left to the next one";
 
 /// How long a visit to the machine keeps an idle container up after the door was last used.
@@ -1123,7 +1123,7 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     let person = PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?);
     if !home.starts_with(&person) {
         return Err(format!(
-            "githostd's home {} has to be in {}, which is what's saved",
+            "githost-runner's home {} has to be in {}, which is what's saved",
             home.display(),
             person.display()
         ));
@@ -1551,7 +1551,7 @@ impl Runner {
             Ok(s) => {
                 if s.sent > 0 {
                     eprintln!(
-                        "githostd: saved {} of {} files, {} bytes sent, {} ms",
+                        "githost-runner: saved {} of {} files, {} bytes sent, {} ms",
                         s.changed,
                         s.files,
                         s.sent,
@@ -2443,7 +2443,7 @@ impl Runner {
             let moved = self.set_aside(&s.workdir)?;
             if !moved.is_empty() {
                 prompt += &format!(
-                    "\n\ngithostd was updated, and now keeps the agents on this computer to their own \
+                    "\n\ngithost-runner was updated, and now keeps the agents on this computer to their own \
                      files. Claude Code no longer takes settings, hooks, skills or servers from your \
                      folder, so what was there has been moved, once: {}. It's yours to read.",
                     moved.join(", ")
@@ -2993,8 +2993,8 @@ impl Runner {
         self.budget_plugin().map_err(|why| {
             format!(
                 "{login} has a budget, and nothing here would count what it spends or stop it: {why}. \
-                 Take `plugin_dir` out of config.json, so githostd uses the one it carries, and \
-                 restart githostd"
+                 Take `plugin_dir` out of config.json, so githost-runner uses the one it carries, and \
+                 restart githost-runner"
             )
         })
     }
@@ -3109,7 +3109,7 @@ impl Runner {
                     .unwrap_or("a panic");
                 let v = crate::cause::failure(
                     &job.kind,
-                    &format!("githostd failed on this job: {why}"),
+                    &format!("githost-runner failed on this job: {why}"),
                 );
                 record(
                     &self.home,
@@ -3454,14 +3454,14 @@ impl Runner {
                     );
                     note += &format!(
                         "\n\n{} was a clone that never finished (no branches, nothing checked out), \
-                         saved as it was when it was cut off. githostd took it away: clone it again \
+                         saved as it was when it was cut off. githost-runner took it away: clone it again \
                          if you need it.",
                         repo.display()
                     );
                 } else {
                     wake = true;
                     note += &format!(
-                        "\n\n{} came back from your saved folder without its history, and githostd \
+                        "\n\n{} came back from your saved folder without its history, and githost-runner \
                          is fetching it back now, in the background, so git there fails until it's \
                          done. It's done when {} exists; if it can't be, {} says why, and what you \
                          have there is kept.",
@@ -3492,7 +3492,7 @@ impl Runner {
             );
         }
         if !clones.is_empty() {
-            note += "\n\ngithostd is cloning these for you now, in the background, so you can begin \
+            note += "\n\ngithost-runner is cloning these for you now, in the background, so you can begin \
                      meanwhile:";
             for c in &clones {
                 note += &format!("\n- {} into {}", c.url, c.dest.display());
@@ -3583,7 +3583,7 @@ impl Runner {
                     let _ = std::fs::write(
                         failed_note(&home),
                         format!(
-                            "githostd couldn't put this clone back from your saved folder: {e}\n\
+                            "githost-runner couldn't put this clone back from your saved folder: {e}\n\
                              It's still saved, as you left it, and comes back at your next wake.\n"
                         ),
                     );
@@ -3609,7 +3609,7 @@ impl Runner {
         let _ = std::fs::write(
             failed_note(repo),
             "This was a clone that never finished (no branches, nothing checked out), saved as it was \
-             when it was cut off. githostd took it away: clone it again if you need it.\n",
+             when it was cut off. githost-runner took it away: clone it again if you need it.\n",
         );
     }
 
@@ -4001,7 +4001,7 @@ impl Runner {
                     let _ = crate::util::write_private(
                         &failed_note(&c.dest),
                         format!(
-                            "githostd couldn't clone {} here ({tried} tries): {e}\nClone it yourself: \
+                            "githost-runner couldn't clone {} here ({tried} tries): {e}\nClone it yourself: \
                              git clone {} {}\n",
                             c.url,
                             c.url,
@@ -5698,7 +5698,7 @@ impl Runner {
         let root = self.root().canonicalize().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
             let w = format!(
-                "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githostd trust`",
+                "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
                 root.display()
             );
             record(&self.home, json!({ "warning": w }));
@@ -5707,8 +5707,8 @@ impl Runner {
         if let Some(was) = &self.claude.mode_changed_from {
             let w = format!(
                 "sessions here run in acceptEdits, not the {was} this computer was set to: on a \
-                 person's own computer githostd uses acceptEdits for every session. Set \
-                 permission_mode to acceptEdits in config.json, or remove it, and restart githostd \
+                 person's own computer githost-runner uses acceptEdits for every session. Set \
+                 permission_mode to acceptEdits in config.json, or remove it, and restart githost-runner \
                  to stop this warning"
             );
             record(&self.home, json!({ "warning": w }));
@@ -5718,7 +5718,7 @@ impl Runner {
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_sandbox() {
-            eprintln!("githostd: {w}");
+            eprintln!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
             self.conditions.lock().unwrap().push(homeless(&w));
         }
@@ -5750,7 +5750,7 @@ impl Runner {
             })
         });
         println!(
-            "githostd ready: {} (capacity {})",
+            "githost-runner ready: {} (capacity {})",
             self.cfg.host(),
             self.cfg.capacity
         );

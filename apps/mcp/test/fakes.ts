@@ -394,7 +394,6 @@ function projectRow(p: (typeof DIRECTORY.projects)[number]) {
     public: p.public,
     closed: p.closed,
     template: 0,
-    folder: null,
     short_description: null,
     readme: null,
     items: 1,

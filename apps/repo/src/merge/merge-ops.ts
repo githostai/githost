@@ -24,7 +24,6 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as Protection from "../protection/protection.ts";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
@@ -112,12 +111,7 @@ function gate(
       revision: pull.revision,
       draft: pull.draft !== 0,
     },
-    code: ProvenanceSql.standsFor(sql, pull.headOid),
     tip,
-    hasTipCode:
-      tip !== null &&
-      check?.base != null &&
-      ProvenanceSql.sameCode(sql, check.base, tip),
     ...verdictsOf(sql, number),
     pusher: PullsSql.selectPusher(sql, number, pull.revision),
     // The rule's required contexts, each read exactly, and the other failing ones (CiSql).
@@ -870,12 +864,28 @@ function mergeBox(
   const writer = who.acting !== null && IssuesOps.atLeast(who.acting, "write");
   return {
     gate: g,
+    notCounted: notCounted(access.context.sql, number, who.reviewers),
     allowed: allowedMethods(access.context.entity),
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
     canMerge: writer && g.blockers.length === 0,
     canAutoMerge: writer && access.context.entity.settings.allowAutoMerge,
     codeOwners: ownersNow(access, number),
   };
+}
+
+/** Whose approval or change request the gate leaves out for want of write access, then or (as `reviewers` says) now. */
+function notCounted(
+  sql: Repo.Context["sql"],
+  number: number,
+  reviewers: Merge.Who["reviewers"],
+): Repo.AccountId[] {
+  const left = PullsSql.selectVerdicts(sql, number).filter(
+    (v) => v.state !== "DISMISSED" && reviewers?.get(v.authorId) === false,
+  );
+  return [
+    ...PullsSql.selectNotCounted(sql, number),
+    ...left.map((v) => v.authorId),
+  ].sort((a, b) => a - b);
 }
 
 /** The stored owners, when they're for the pull's current head and its base's current tip. */

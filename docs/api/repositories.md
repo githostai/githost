@@ -46,10 +46,10 @@ Settings › Repositories, yours or an organization's, restores them and deletes
 They go by `id`, from the list, because a deleted repository answers to no name. After it's deleted for
 good, its storage stops counting and its name is free within moments.
 
-### `PUT /api/repos/:repo/teams/:slug` (repository admins; org repositories)
+### A team's role (the organization's owners)
 
-`{"role"}` grants a team of the owning org a role; `DELETE` removes it. `404` if the org has no
-such team.
+`PUT /api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo` `{"permission"}` gives a team of the owning organization
+a role, and `DELETE` takes it away. `404` if the organization has no such team.
 
 `permission` is the caller's role in the five-role model (`read`, `triage`, `write`,
 `maintain`, `admin`); `role` is the same mapped onto the older three names (read and triage
@@ -320,15 +320,15 @@ first only. Follow `Link` for more.
 These are GitHub's routes, under `/api/v3/repos/:owner/:repo`, in GitHub's shapes
 ([the GitHub-shaped code API](code.md#github-shaped-code-api-apiv3)):
 
-| Route                                      | What githost adds, and where it stops                                                                                                |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET …/commits?sha=&path=`                 | Newest first, each with `pushed_by` and `provenance`. A page past 500 commits is 422: follow `Link`                                  |
-| `GET …/commits/:ref`                       | One commit with its files: the first 300, with `total_files` and `files_truncated` when there are more                               |
-| `GET …/compare/:base...:head`              | At most 250 commits a page and 300 files; `counts_capped` past 100,000 commits                                                       |
-| `GET …/branches`, `GET …/tags`             | By name, at most 100 a page                                                                                                          |
-| `GET …/contents/:path?ref=`                | A file up to 1 MiB as Base64, or its bytes up to 100 MB with `Accept: application/vnd.github.raw`; a directory's first 1,000 entries |
-| `GET …/git/trees/:sha?recursive=1`         | A whole tree, up to 100,000 entries                                                                                                  |
-| `GET …/readme`, `GET …/readme/:dir`        | Rendered with `Accept: application/vnd.github.html`                                                                                  |
-| `GET …/tarball/:ref`, `GET …/zipball/:ref` | Up to 100,000 files and 1 GiB; past that, 413                                                                                        |
+| Route                                      | What githost adds, and where it stops                                                                                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET …/commits?sha=&path=`                 | Newest first, each with `pushed_by` and `provenance`. A page past 500 commits is 422: follow `Link`                                                   |
+| `GET …/commits/:ref`                       | One commit with its files: the first 300, with `total_files` and `files_truncated` when there are more                                                |
+| `GET …/compare/:base...:head`              | At most 250 commits a page and 300 files; `counts_capped` past 100,000 commits. `head` may be a fork's branch: `owner:branch`, or `owner:repo:branch` |
+| `GET …/branches`, `GET …/tags`             | By name, at most 100 a page                                                                                                                           |
+| `GET …/contents/:path?ref=`                | A file up to 1 MiB as Base64, or its bytes up to 100 MB with `Accept: application/vnd.github.raw`; a directory's first 1,000 entries                  |
+| `GET …/git/trees/:sha?recursive=1`         | A whole tree, up to 100,000 entries                                                                                                                   |
+| `GET …/readme`, `GET …/readme/:dir`        | Rendered with `Accept: application/vnd.github.html`                                                                                                   |
+| `GET …/tarball/:ref`, `GET …/zipball/:ref` | Up to 100,000 files and 1 GiB; past that, 413                                                                                                         |
 
 Blame is [`GET …/blame/{path}`](code.md). Highlighted source is on the file's pages, not in the API.

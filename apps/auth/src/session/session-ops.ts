@@ -441,6 +441,21 @@ function jobAgentOf(
   };
 }
 
+/**
+ * Whether the agent's next start runs on the caller's own Claude login: they're the person it answers to, and they
+ * turned its Remote Control on (claude-login-ops' check on every ask for the login).
+ */
+function nextOnTheirLogin(access: Account.ContextAccess): boolean {
+  const { context } = access;
+  const principal = AccountOps.principalOf(access);
+  return (
+    principal?.kind === "user" &&
+    principal.id === loginPersonOf(context) &&
+    principal.id ===
+      SessionSql.selectRemoteControlBy(context.sql, context.entity.accountId)
+  );
+}
+
 /** The person whose Claude login this agent's Remote Control runs on: the one it answers to. */
 function loginPersonOf(context: Account.Context): number | undefined {
   return context.entity.type === "Bot"
@@ -863,7 +878,7 @@ function refusalOf(error: unknown): unknown {
         type: "no-plugin",
         message:
           "This agent has a budget, and its runner couldn't count what it spends or stop it there. " +
-          "Update githostd on that computer, take `plugin_dir` out of its config.json if it's there, and restart it",
+          "Update githost-runner on that computer, take `plugin_dir` out of its config.json if it's there, and restart it",
       });
     case "jobs-full":
     case "sessions-full":
@@ -2731,7 +2746,7 @@ async function pickRunner(
       status: 422,
       type: "no-runner",
       message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githostd register)",
+        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or register a computer to run it on (githost-runner register)",
     });
   const { id, container } = picked;
   if (container !== null) return { id, container };
@@ -3489,6 +3504,27 @@ function lineDelivery(
         v: line.version,
         now: { goal: line.now },
         was: { goal: line.was },
+      },
+    };
+  // A thread of its own, versioned by its time: the goal's counts from 0. What it says holds that
+  // time, or a second look at the same goal would be no news.
+  if (line.kind === "look")
+    return {
+      ...common,
+      event: "look:" + line.session + ":" + String(line.at),
+      subject: {
+        type: "Session",
+        id: "look:" + line.session,
+        title: "Goal: " + line.goal,
+        url: page,
+      },
+      state: {
+        v: line.at,
+        now: {
+          goal:
+            "not met yet, and no answer by " + new Date(line.at).toISOString(),
+        },
+        was: { goal: "" },
       },
     };
   return {
@@ -4432,6 +4468,7 @@ async function listSessions(
       return detail === undefined ? [] : [withLink(access, detail, row)];
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
+    yourLogin: nextOnTheirLogin(access),
     next: rows.length > limit ? (page.at(-1)?.startedAt ?? null) : null,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)
@@ -5323,7 +5360,7 @@ function keepRest(
   const { sql } = context;
   const before = GoalSql.selectRest(sql, live);
   const same = (of: Session.Rest): string =>
-    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt]);
+    JSON.stringify([of.as, of.on, of.personOnly, of.wakeAt, of.lookAt]);
   if (before !== null && same(before) === same(rest)) return;
   const wake = (wakeAt: number) =>
     ({ type: "session/rested", session: live.id, wakeAt }) as const;
@@ -5334,7 +5371,30 @@ function keepRest(
       priority: Queue.PRIORITY_FOREGROUND,
       scheduled: rest.wakeAt,
     });
+  const look = (at: number) =>
+    ({ type: "goal/look", session: live.id, at }) as const;
+  const looked = before?.lookAt ?? null;
+  if (looked !== null && looked !== rest.lookAt)
+    QueueSql.delete(sql, look(looked));
+  if (rest.lookAt !== null && rest.lookAt !== looked)
+    QueueSql.enqueue(sql, look(rest.lookAt), {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: rest.lookAt,
+    });
   GoalSql.setRest(sql, live, rest);
+}
+
+/** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
+function enqueueRestedWake(
+  context: Account.Context,
+  live: Session.Ref,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/rested", session: live.id, wakeAt: at },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
 }
 
 /**
@@ -5353,6 +5413,7 @@ async function tellRested(
   const { sql, entity } = context;
   const live = SessionSql.selectLive(sql, entity.accountId);
   const now = Date.now();
+  const rest = live === undefined ? null : GoalSql.selectRest(sql, live);
   if (
     entity.type !== "Bot" ||
     live === undefined ||
@@ -5360,7 +5421,7 @@ async function tellRested(
     live.state !== "asleep" ||
     (live.waitsUntil !== null && live.waitsUntil > now) ||
     StopOps.markOf(context) !== undefined ||
-    GoalSql.selectRest(sql, live)?.wakeAt !== message.wakeAt
+    (rest?.wakeAt !== message.wakeAt && rest?.lookAt !== message.wakeAt)
   )
     return;
   if ((await wakeFromQueue(context, live, "session/rested")) !== "later")
@@ -6423,6 +6484,8 @@ function endOnMachine(
 }
 
 export {
+  enqueueLine,
+  enqueueRestedWake,
   chosen,
   beginOnMachine,
   endOnMachine,

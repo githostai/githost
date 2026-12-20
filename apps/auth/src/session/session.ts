@@ -82,6 +82,11 @@ interface SessionRest {
   readonly at: number;
   /** When it asked to be woken, at the earliest; null: it didn't. */
   readonly wakeAt: number | null;
+  /**
+   * When what it waits on stops counting, so it's asked to look at its goal again: an hour after its
+   * last word to an agent, where that's all it waits on. null: something else will move it.
+   */
+  readonly lookAt: number | null;
 }
 
 /**
@@ -477,6 +482,14 @@ type SessionLine =
       readonly was: string;
       readonly by: number;
       readonly at: number;
+    }
+  | {
+      /** Nobody answered what it rested on: look at the goal again (goal/look). `by`: who set it. */
+      readonly kind: "look";
+      readonly session: string;
+      readonly goal: string;
+      readonly by: number;
+      readonly at: number;
     };
 
 /** POST /session/undo. */
@@ -524,6 +537,11 @@ interface SessionList {
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
+  /**
+   * Whether its next start runs on the caller's own Claude login: Remote Control is on, and they turned it on. Said
+   * to that person alone; false for anyone else, who reads nothing of whose login it is.
+   */
+  readonly yourLogin: boolean;
   readonly next: number | null;
   /** Retention let sessions started at or before this go (KEEP_SESSIONS); null while none has. */
   readonly prunedBefore: number | null;

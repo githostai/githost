@@ -385,13 +385,16 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "A merge repackPlan says is due, marked by a pack insert: ordered against the swap that lists its output. Lost, the next insert marks it again, and only streaming efficiency waits. Its one call starts the Container job.",
     cost: 1,
-    rows: { read: 40, written: 16 },
+    // It lists the packs, a row each: 41 with a few.
+    rows: { read: 50, written: 16 },
   },
   "packs/reclaim": {
     kind: "must-not-be-lost",
     why: "Reclaim's next step (a scan, or a rewrite of the pack it picked): how a pushed-away object leaves storage. Lost, its mark stays set and nothing sends it again until the next deletion or forced update. Two calls: the job's roots stored (EngineService put), then the Container job started; a failed start is recorded and retried by itself, never thrown.",
     cost: 2,
-    rows: { read: 100, written: 27 },
+    // Its items are the pages its sync of the roots takes (ReclaimOps.SYNC_PAGE): none on most
+    // steps, a seed's on the first and after a deploy that changes the root queries.
+    rows: { read: 100, written: 27, each: ReclaimOps.SYNC_PAGE },
   },
   "packs/index": {
     kind: "may-be-dropped",
@@ -408,11 +411,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A clone's cover, which full clones wait for: lost, its row stays running until its deadline's packs/cover-swap fails it, and clones asking meanwhile wait on it. Two calls: the roots object's put, then the Container job's start; a failed start ends the cover failed, never thrown.",
     cost: 2,
+    rows: { read: 30, written: 11 },
   },
   "packs/cover-swap": {
     kind: "must-not-be-lost",
     why: "A cover's report made the ready cover, or its deadline: lost, the cover stays building and clones wait on it until the next ask finds it past its deadline. No call: one transaction.",
     cost: 0,
+    rows: { read: 60, written: 20 },
   },
   "packs/cover-reach": {
     kind: "must-not-be-lost",
@@ -428,6 +433,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A removal's look, which an administrator waits for: lost, the removal stays looking and no other can be asked. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown. Sent again when a pack job it waited for ends.",
     cost: 2,
+    rows: { read: 120, written: 27 },
   },
   "packs/commits": {
     kind: "may-be-dropped",
@@ -450,7 +456,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
     cost: 0,
-    rows: { read: 170, written: 36 },
+    // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
+    // through its pack_garbage row. A merge takes at most MAX_MERGE.
+    rows: {
+      read: 170,
+      written: 21,
+      each: { read: 4, written: 3, most: JobsOps.MAX_MERGE },
+    },
   },
 };
 

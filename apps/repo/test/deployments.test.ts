@@ -121,7 +121,6 @@ function fakes(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
         unlist: async () => undefined,
@@ -141,6 +140,7 @@ function fakes(
       },
       directory: {
         claimWiki: () => Promise.reject(new Error("unused")),
+        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,

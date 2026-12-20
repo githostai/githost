@@ -1993,7 +1993,7 @@ const fund: Tool = {
         minLength: 1,
         maxLength: 255,
         description:
-          "Any text naming this funding, so asking again (after a timeout, say) adds it once: the same key and amount for the same agent answers what the first did. Optional.",
+          "Any text naming this funding, so asking again (after a timeout, say) adds it once: the same key and amount for the same agent moves nothing and answers with its budget as it stands. Optional.",
       },
     },
     ["agent", "amount_usd"],
