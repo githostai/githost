@@ -246,7 +246,7 @@ const filling = totals?.stops.filling ?? [];
                   </div>
                   <form method="post" action={pullPath(r.repo, r.id)} class="item-act">
                     <input type="hidden" name="action" value="merge" /><input type="hidden" name="return" value={back} /><input type="hidden" name="title" value={r.title} />
-                    <button class="btn btn-sm btn-merge merge" type="submit">Merge<span class="sr-only"> {r.title}</span></button>
+                    <button class="btn btn-sm" type="submit">Merge<span class="sr-only"> {r.title}</span></button>
                   </form>
                 </li>
               ) : (

@@ -16,7 +16,8 @@
 //                                             --debug lists every component measured, passing or not;
 //                                             margins lists outer margins that add to a parent's gap.
 //                                             At 390 the browser is a touch screen, and a control only a
-//                                             hover shows fails (touchRule)
+//                                             hover shows fails (touchRule); so does a page with more
+//                                             than one loud button (loudRule)
 //   [--only ui,home] [--plant shift|baseline|overflow|overlap] [--base URL --seed FILE] [--keep]
 //   [--engines chromium|chromium,webkit]      the DOM checks in WebKit too: by default whenever
 //                                             $PROGRAM_WEBKIT is set (the platform's WebKit endpoint)
@@ -65,6 +66,7 @@ import {
   insetRule,
   marginsRule,
   touchRule,
+  loudRule,
   overflowRule,
   squareRule,
   centerRule,
@@ -534,6 +536,7 @@ try {
     overflows: string[] = [],
     baselines: string[] = [],
     unseen: string[] = [],
+    loud: string[] = [],
     // Content-Security-Policy violations (apps/web/astro.config.ts, the gateway's PAGE_POLICY): a
     // page whose own scripts, islands or images the policy refuses is broken, whatever it looks like.
     refused: string[] = [];
@@ -658,6 +661,14 @@ try {
                       unseen.push(
                         `${p.id} (${p.path}) ${view}: ${v.selector} "${v.text}"`,
                       );
+                  // /-/ui is the specimen page: it shows every button side by side on purpose.
+                  if (RULE !== "overflow" && p.id !== "ui") {
+                    const l = await page.evaluate(loudRule);
+                    if (l.length > 0)
+                      loud.push(
+                        `${p.id} (${p.path}) ${view}: ${l.map((t) => `"${t}"`).join(", ")}`,
+                      );
+                  }
                   await openDetails(page);
                   await page.evaluate(tagHidden);
                   if (RULE !== "overflow")
@@ -939,6 +950,13 @@ try {
     for (const u of unseen) console.log(`  ${u}`);
   } else if (RULE !== "overflow")
     say(`touch: every control at 390 shows without a hover`);
+  if (loud.length > 0) {
+    console.log(
+      `\nFAIL loud: ${loud.length} page views with more than one loud button (one per page; a section's Save is ordinary; docs/contributing/ui.md):`,
+    );
+    for (const l of loud) console.log(`  ${l}`);
+  } else if (RULE !== "overflow")
+    say(`loud: one loud button at most on every page view`);
   if (refused.length > 0) {
     console.log(
       `\nFAIL csp: ${refused.length} things the Content-Security-Policy refused (apps/web/astro.config.ts):`,
@@ -950,6 +968,7 @@ try {
     overflows.length +
     baselines.length +
     unseen.length +
+    loud.length +
     refused.length;
 } catch (e) {
   failures++;

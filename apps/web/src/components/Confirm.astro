@@ -43,7 +43,7 @@ interface Props {
 const { title, action, name = "action", value, confirm, cancel, neutral = false, id, focus = true, level = 3 } = Astro.props;
 const H = `h${level}` as "h2" | "h3" | "h4";
 ---
-<div class:list={["confirm", { "confirm-neutral": neutral }]} id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
+<div class:list={["confirm", { "confirm-neutral": neutral }]} data-awaits id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
   <div class="confirm-head">
     <Icon name={neutral ? "info" : "alert"} />
     <H id={`${id ?? "confirm"}-t`} class="confirm-title">{title}</H>

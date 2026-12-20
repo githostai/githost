@@ -587,6 +587,38 @@ export function touchRule(): Unseen[] {
   return out;
 }
 
+// One loud button per page: the page's main act is the one filled button (primary, Merge's green, or
+// a confirmation's red), so a reader sees at a glance what the page is for. Where a page saves in
+// sections, each section's Save is an ordinary button, and while a Confirm asks, the page's own
+// primary goes quiet (docs/contributing/ui.md). Returns the loud buttons' words when a page shows
+// more than one; what's closed (a menu, a dialog) isn't shown and isn't counted. Loud is read from
+// the drawn fill, so a quieted primary counts as what it looks like.
+export function loudRule(): string[] {
+  const plain = getComputedStyle(document.body).getPropertyValue("--bg-canvas").trim();
+  const probe = document.createElement("div");
+  probe.style.background = plain;
+  document.body.append(probe);
+  const canvas = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const loud = [
+    ...document.querySelectorAll(
+      "main :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge, .btn-danger, .btn.danger)",
+    ),
+  ].filter((e) => {
+    if (getComputedStyle(e).backgroundColor === canvas) return false;
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const r = e.getBoundingClientRect();
+    return r.width >= 1 && r.height >= 1;
+  });
+  if (loud.length < 2) return [];
+  return loud.map((e) =>
+    (e.textContent.trim() !== "" ? e.textContent : (e.getAttribute("aria-label") ?? ""))
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 24),
+  );
+}
+
 // Doubled spacing (a probe, `--rule margins`, not a gate check): a child with its own outer margin
 // inside a flex or grid parent that spaces its children with a gap. Margins don't collapse with a
 // gap, so the two add (components own no outer margin: design-director, 2026-12-12). Returns
