@@ -16,7 +16,6 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { MAX_SKIP } from "@githost/lib/page-skip";
-import { LISTED_ASSETS, MAX_ASSETS, MAX_TAGS_ASKED } from "./releases.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -32,6 +31,13 @@ const callers = [principal, job, COLLAB];
  * drafts show only to writers.
  */
 const readers = [anonymous, principal, job, COLLAB];
+
+/** At most this many assets a release, uploading ones included. */
+const MAX_ASSETS = 1000;
+/** At most this many assets a release's value lists (and `GET /releases/:id/assets` answers). */
+const LISTED_ASSETS = 100;
+/** The most tags one `GET /releases/tags` asks about: a tags page's most. */
+const MAX_TAGS_ASKED = 100;
 
 /** A release shown: a row or two, and each of its assets shown (at most LISTED_ASSETS), about a row each. */
 const RELEASE_ROWS = {
@@ -298,4 +304,10 @@ const RELEASES_SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { RELEASES_ROUTES, RELEASES_SERVICE_ROUTES };
+export {
+  LISTED_ASSETS,
+  MAX_ASSETS,
+  MAX_TAGS_ASKED,
+  RELEASES_ROUTES,
+  RELEASES_SERVICE_ROUTES,
+};

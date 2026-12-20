@@ -13,7 +13,6 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { MAX_SKIP } from "@githost/lib/page-skip";
-import { MAX_STATUSES } from "./deployments.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -22,6 +21,12 @@ const callers = [principal, job, COLLAB];
 
 /** Who may ask a read: anyone, signed out too; can() decides, and a private repository 404s. */
 const readers = [anonymous, principal, job, COLLAB];
+
+/**
+ * At most this many statuses a deployment. GitHub drops statuses after 90 days; we keep them, so the
+ * history a deployment carries is bounded here instead.
+ */
+const MAX_STATUSES = 1000;
 
 /**
  * A page: each item shown (at most 100) and each passed over to reach a numbered page, a row and
@@ -160,4 +165,4 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
   },
 ];
 
-export { DEPLOYMENTS_ROUTES };
+export { DEPLOYMENTS_ROUTES, MAX_STATUSES };

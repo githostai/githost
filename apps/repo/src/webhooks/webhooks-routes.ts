@@ -9,12 +9,14 @@ import {
   type Consumer,
   type Route,
 } from "@githost/lib/route-table";
-import { KEEP_DELIVERIES } from "./webhooks.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
 
 const admin = [principal, COLLAB];
+
+/** Deliveries kept per hook: older ones are pruned as new ones are recorded. */
+const KEEP_DELIVERIES = 500;
 
 /** The service claim repo's delivery consumer calls prepare and record under. */
 const HOOK_DELIVERIES = { iss: ["repo"], purpose: "hook-deliveries" } as const;
@@ -160,6 +162,7 @@ export {
   DELIVERY_BATCH,
   DELIVERY_SUBREQUESTS,
   HOOK_DELIVERIES,
+  KEEP_DELIVERIES,
   WEBHOOKS_CONSUMERS,
   WEBHOOKS_ROUTES,
 };
