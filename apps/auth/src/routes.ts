@@ -1858,7 +1858,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). Its grant version goes up and reaches its home Tenant (1) when any did.",
+      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
   },
 ];
 
