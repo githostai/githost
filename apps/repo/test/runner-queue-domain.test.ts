@@ -3021,6 +3021,36 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
   });
 
+  it("gone past the grace and back before its owner is told, it's told offline as of then, then online (githost#229)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    const first = await connect();
+    await pass(ToldActor.TELL_MS);
+    first.ws.close(4000, "network changed");
+    await settle();
+    await leftLongAgo();
+    const leftAt = await inside(
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ at: number }>("SELECT left_at AS at FROM runner")
+          .one().at,
+    );
+    // The grace is over: its sessions move, and its owner is to hear.
+    await pass(0);
+    // It's back before that's told.
+    const second = await connect();
+    await pass(ToldActor.TELL_MS);
+    await pass(ToldActor.TELL_MS);
+    expect(f.links.map((l) => [l.online, l.at])).toEqual([
+      [true, f.links[0]?.at],
+      [false, leftAt],
+      [true, f.links[2]?.at],
+    ]);
+    expect(f.links[2]?.at).toBeGreaterThan(leftAt);
+    second.ws.close(1000, "shutdown");
+    await settle();
+  });
+
   it("is a computer's: a container takes over HTTP", async () => {
     await fresh(RN1);
     await register(RN1, 1);
