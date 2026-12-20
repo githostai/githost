@@ -78,6 +78,7 @@ const tenant: Tenant.Port = {
   deliver: async (_t, b) => ({ acked: b.events.at(-1)?.seq ?? 0, refused: [] }),
   removeStatus: () => Promise.resolve(),
   audit: () => Promise.resolve(),
+  isPublic: async () => true,
   unlist: async () => {},
   usage: () =>
     Promise.resolve({

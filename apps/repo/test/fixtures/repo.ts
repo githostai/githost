@@ -49,6 +49,7 @@ const REPO_FIXTURES = {
       defaultBranch: "main",
       state: "live",
       generation: 0,
+      epoch: 0,
       parentId: null,
       settings: {
         hasIssues: true,

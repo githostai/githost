@@ -7954,6 +7954,31 @@ describe("the feed and reviews, as a reader sees them", () => {
     },
   });
 
+  it("drops the issues and pulls it held of a repository that tells all of itself again", async () => {
+    const t = tenantName("org");
+    const held = (): Promise<number[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ number: number }>(
+              "SELECT number FROM reviews WHERE repo_id = ? ORDER BY number",
+              REPOS.orgRepo,
+            )
+            .toArray()
+            .map((r) => r.number),
+      );
+    await deliver(t, orgStream, [review(1_000, 1), review(1_001, 2)]);
+    expect(await held()).toEqual([1, 2]);
+    // Recovered to before its second was opened.
+    const again = { ...orgStream, epoch: T0 };
+    expect(await deliver(t, again, [review(1, 1)])).toEqual({
+      acked: 1,
+      refused: [],
+    });
+    expect(await held()).toEqual([1]);
+  });
+
   const eventsOf = (v: unknown): Feed.EventsAnswer => {
     if (typeof v !== "object" || v === null || !("events" in v))
       throw new Error("not an events answer");

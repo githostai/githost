@@ -145,6 +145,7 @@ async function withRepo<T>(
             admitCi: () => Promise.resolve({ ok: true as const }),
             settle: () => Promise.reject(new Error("unused")),
             removeStatus: () => Promise.resolve(),
+            isPublic: async () => true,
             audit: () => Promise.resolve(),
             unlist: () => Promise.reject(new Error("unused")),
             usage: () =>

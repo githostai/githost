@@ -1,10 +1,11 @@
 // The repo aspect's typed client (backend-client): the repository object `r<repoId>` itself. The
 // caller passes the seal it acts with, or none for an anonymous read; whether the caller may read
 // the repository is the object's to decide (not-found for one who can't).
-import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
+import type { PitrTarget } from "@githost/lib/pitr";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Members from "./members.ts";
+import type * as PitrOps from "./pitr-ops.ts";
 import type * as Repo from "./repo.ts";
 
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
@@ -103,10 +104,10 @@ async function pitrRepo(
   access: CollabAccess,
   repoId: number,
   to: PitrTarget,
-): Promise<PitrAnswer> {
+): Promise<PitrOps.Set> {
   return (
     await callRepo(access, repoId, "POST", "/pitr", to)
-  ).json<PitrAnswer>();
+  ).json<PitrOps.Set>();
 }
 
 /** `POST /pitr/restart` (S(api, admin)): the object ends its session; the call always fails. */
@@ -115,6 +116,20 @@ async function restartRepo(
   repoId: number,
 ): Promise<void> {
   await callRepo(access, repoId, "POST", "/pitr/restart");
+}
+
+/**
+ * `POST /pitr/ended` (S(api, admin)), after the restart: its streams start over, so whoever it told
+ * takes what it is now. Safe twice with the same `at`. 422 or 404 where it can't stay recovered.
+ */
+async function endRepoPitr(
+  access: CollabAccess,
+  repoId: number,
+  ended: PitrOps.Ended,
+): Promise<PitrOps.EndedAnswer> {
+  return (
+    await callRepo(access, repoId, "POST", "/pitr/ended", ended)
+  ).json<PitrOps.EndedAnswer>();
 }
 
 /** `POST /roles/forget` (S(repo, roles)): the owner's Tenant's answers it holds go. No subrequest. */
@@ -158,6 +173,7 @@ async function agentWorkOf(
 }
 
 export {
+  endRepoPitr as endPitr,
   agentWorkOf as agentWork,
   forgetRoles,
   backfillFacts,

@@ -720,6 +720,8 @@ async function transferRepo(
       now,
       { act: Acts.NOBODY },
     );
+    // What its owner's lists and search held of its issues and pulls went with the epoch before.
+    ReplicationOps.retell(context);
     enqueueTransfer(
       context,
       {
@@ -822,6 +824,7 @@ function enqueueTransfer(
 
 export type { ConstructContext };
 export {
+  enqueueBeaconPurge,
   ACCEPTANCE_ORG_ID,
   constructRepo,
   validName,

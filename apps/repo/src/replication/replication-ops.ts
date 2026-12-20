@@ -23,7 +23,7 @@
 //
 // A transfer changes the Tenant: each log row keeps the payer it was written under, so items go to
 // the Tenant of their time. The old one's `repo/removed` is put as the transfer is recorded, and the
-// new one gets the repository whole. An Inbox's stream takes the generation as its epoch.
+// new one gets the repository whole. An Inbox's stream takes the same epoch (Repo.Val).
 //
 // Gone or not yet there: 410 means the destination has moved past that epoch, and those items are
 // dropped. A plain 404 is retried: objects are constructed explicitly, so a Tenant or Inbox not built
@@ -54,6 +54,8 @@ import * as RepoSql from "../repo/repo-sql.ts";
 import * as ReplicationSql from "./replication-sql.ts";
 import {
   NONE_ADDED,
+  checks,
+  created,
   facts,
   label,
   review,
@@ -199,7 +201,7 @@ function sendsOf(
   if (
     event.type === "repo.transferred" &&
     before !== undefined &&
-    (before.tenantId !== repo.tenantId || before.epoch !== repo.generation)
+    (before.tenantId !== repo.tenantId || before.epoch !== repo.epoch)
   )
     sends.push({ to: before, item: removed("repository-transferred") });
   if (event.type === "repo.purged")
@@ -268,9 +270,9 @@ function batched<T>(
   return out;
 }
 
-/** The payer a write is under: the repository's Tenant at its transfer generation. */
+/** The payer a write is under: the repository's Tenant, and its streams' epoch. */
 function payerOf(repo: Repo.Val): EventsSql.Payer {
-  return { tenantId: repo.tenantId, epoch: repo.generation };
+  return { tenantId: repo.tenantId, epoch: repo.epoch };
 }
 
 /**
@@ -397,6 +399,30 @@ function retell(context: Recording): void {
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
   });
+}
+
+/**
+ * In the caller's transaction, after a point-in-time recovery raised the epoch: tell the payer's Tenant
+ * all it keeps of this repository, as it stands. What it held of its issues, pulls and labels went with
+ * the epoch before (ingest-ops.ts applyBatch), so those are told again from the queue.
+ */
+function startOver(context: Recording, now: number): void {
+  const { sql } = context;
+  const repo = RepoSql.select(sql);
+  if (repo === undefined) return;
+  const { repoId, visibility } = repo;
+  const items: readonly Outgoing[] = [
+    created(repo),
+    { type: "repo/visibility", repoId, visibility },
+    facts(sql, repo),
+    ...checks(sql, repo),
+  ];
+  put(
+    context,
+    items.map((item): Send => ({ to: "tenant", item })),
+    now,
+  );
+  retell(context);
 }
 
 /** One retell page: what it puts on the log, a row each, and the last row read. */
@@ -663,6 +689,17 @@ async function send(
       console.error(
         "replication: " + destOf(kind, id) + " refused",
         answer.refused,
+      );
+    // It has taken more than was ever sent: this storage went back, and whoever took it back never said so
+    // (POST /pitr/ended). So nothing from here would be heard until the streams start over.
+    if (
+      kind === "tenant" &&
+      answer.acked > EventsSql.lastSeq(context.sql) * SLOTS + SLOTS - 1
+    )
+      QueueSql.ensure(
+        context.sql,
+        { type: "repo/recovered", epoch },
+        { priority: Queue.PRIORITY_FOREGROUND },
       );
     // Only the Tenant stops short of what it was sent, and only at one it won't pass.
     if (kind === "tenant" && answer.acked < last) {
@@ -1062,6 +1099,7 @@ export type {
 export {
   RETELL_PAGE,
   retell,
+  startOver,
   retellQueued,
   FANOUT_ROWS,
   streams,

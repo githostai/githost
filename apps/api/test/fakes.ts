@@ -19,6 +19,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
+import type * as PitrOps from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import type { State as RateState } from "@githost/lib/ratelimit";
 import type {
@@ -1032,6 +1033,39 @@ function fakePitr(s: Sent): Answer | undefined {
       undo: "undo-b",
     } satisfies PitrAnswer,
   };
+}
+
+/**
+ * A repository's, whose `POST /pitr` says what it is now and whose `POST /pitr/ended` answers: recovered
+ * to the bookmark "theirs" it had another owner then, and to "private" it isn't public any more.
+ */
+function fakeRepoPitr(s: Sent): Answer | undefined {
+  const pitr = fakePitr(s);
+  if (pitr?.status === 200)
+    return {
+      status: 200,
+      body: {
+        ...(pitr.body as PitrAnswer),
+        was: {
+          visibility: "private",
+          epoch: field(s.body, "bookmark") === "theirs" ? 88 : 0,
+          version: 4,
+        },
+      } satisfies PitrOps.Set,
+    };
+  if (pitr?.status !== 204) return pitr;
+  return field(field(s.body, "was"), "epoch") === 88
+    ? {
+        status: 422,
+        body: {
+          type: "changed-hands",
+          message: "the repository had another owner at that moment",
+        },
+      }
+    : {
+        status: 200,
+        body: { keptPrivate: true } satisfies PitrOps.EndedAnswer,
+      };
 }
 
 /** An administrator's reads of an account: mona (101) and her agent scout. */
@@ -3009,6 +3043,7 @@ const REPO_VIEW: Repo.View = {
     defaultBranch: "main",
     state: "live",
     generation: 0,
+    epoch: 0,
     parentId: null,
     wikiOf: null,
     wikiId: null,
@@ -3231,7 +3266,7 @@ async function fakeRepo(
   log: readonly Refs.AcceptanceLogEntry[],
   hidden = false,
 ): Promise<Answer> {
-  const pitr = fakePitr(s);
+  const pitr = fakeRepoPitr(s);
   if (pitr !== undefined) return pitr;
   if (s.method === "GET" && s.path === "/")
     return hidden ? NOT_FOUND : { status: 200, body: REPO_VIEW };

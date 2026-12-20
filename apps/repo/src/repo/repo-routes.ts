@@ -165,7 +165,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served whatever the repository's state.",
+      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo, was}, `was` what it is now, for /pitr/ended; 422 when the storage refuses the moment (no history, past 30 days) or it changed hands since. Served whatever the repository's state.",
   },
   {
     aspect: "repo",
@@ -175,6 +175,16 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "End this session after /pitr, so the next request opens the recovered one. The call always fails.",
+  },
+  {
+    aspect: "repo",
+    method: "POST",
+    path: "/pitr/ended",
+    accepts: [service(["api"], "admin")],
+    subrequests: 1,
+    summary:
+      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, stays private where `was` (from POST /pitr) or its owner's Tenant (1) doesn't have it public, and starts its streams over, telling its owner's lists all of itself again. 200 {keptPrivate}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
+    rows: { read: 60, written: 30 },
   },
   {
     aspect: "repo",

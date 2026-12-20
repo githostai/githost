@@ -96,6 +96,8 @@ interface TenantPort {
     statusId: number,
     body: Status.RemovedFrom,
   ): Promise<void>;
+  /** `GET /directory/repos/shown`: whether it lists this repository as public. */
+  isPublic(tenantId: Repo.AccountId, repoId: number): Promise<boolean>;
   /** `DELETE /directory/repos/:repoId`, with the act that purged it. 204 also when already gone. */
   unlist(
     tenantId: Repo.AccountId,

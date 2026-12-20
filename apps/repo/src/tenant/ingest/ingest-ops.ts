@@ -1535,6 +1535,9 @@ function applyBatch(
           batch.stream,
           batch.events.some((e) => rawEventType(e.raw) === "account/retired"),
         );
+      // A repository tells all of itself again: an issue made after the moment it was recovered to
+      // isn't there any more. One that moved here has none yet.
+      else ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
     }
     const first = batch.events[0];
     if (first === undefined) return { acked, refused: [] };

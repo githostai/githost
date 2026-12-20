@@ -49,11 +49,23 @@ function pitrTargetOf(v: unknown): PitrTarget {
   return contract("give at (ms since the epoch) or bookmark");
 }
 
-/** `POST /pitr`: the next session starts at the moment asked. */
-async function postPitr(
+/** A change that was made elsewhere too, which going back to before it would undo only here. */
+interface PitrBarrier {
+  /** When it was made, in ms. */
+  readonly at: number;
+  /** What the refusal says. */
+  readonly why: string;
+}
+
+/**
+ * What `POST /pitr` asks: the next session starts at the moment named. One from before `barrier` is
+ * refused (422 `pitr-refused`), with nothing changed.
+ */
+async function setPitr(
   ctx: DurableObjectState,
   request: Request,
-): Promise<Response> {
+  barrier?: PitrBarrier,
+): Promise<PitrAnswer> {
   let body: unknown;
   try {
     body = await request.json();
@@ -61,14 +73,21 @@ async function postPitr(
     return contract("body must be a JSON object");
   }
   const to = pitrTargetOf(body);
-  let answer: PitrAnswer;
   try {
+    if (barrier !== undefined && "at" in to && to.at <= barrier.at)
+      throw new Error(barrier.why);
     const bookmark =
       "bookmark" in to
         ? to.bookmark
         : await ctx.storage.getBookmarkForTime(to.at);
+    // Bookmarks sort by the time they mark.
+    if (
+      barrier !== undefined &&
+      bookmark <= (await ctx.storage.getBookmarkForTime(barrier.at))
+    )
+      throw new Error(barrier.why);
     const undo = await ctx.storage.onNextSessionRestoreBookmark(bookmark);
-    answer = { bookmark, undo };
+    return { bookmark, undo };
   } catch (error) {
     throw new HttpError({
       status: 422,
@@ -78,7 +97,14 @@ async function postPitr(
         (error instanceof Error ? error.message : String(error)),
     });
   }
-  return Response.json(answer);
+}
+
+/** `POST /pitr`, for an object with nothing to add. */
+async function postPitr(
+  ctx: DurableObjectState,
+  request: Request,
+): Promise<Response> {
+  return Response.json(await setPitr(ctx, request));
 }
 
 /** `POST /pitr/restart`: end this session, so the next request opens the recovered one. */
@@ -87,5 +113,5 @@ function postPitrRestart(ctx: DurableObjectState): never {
   throw new Error("the object didn't end its session");
 }
 
-export type { PitrAnswer, PitrTarget };
-export { pitrTargetOf, postPitr, postPitrRestart };
+export type { PitrAnswer, PitrBarrier, PitrTarget };
+export { pitrTargetOf, postPitr, postPitrRestart, setPitr };

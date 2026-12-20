@@ -306,6 +306,16 @@ function standingOf(sql: SqlStorage, by: Events.By): Events.Standing {
 }
 
 export type { EventRow as Row, ExpiredRow, LoggedEvent, Payer };
+/** When the newest event of `type` still in the log was recorded, in ms. Reads the log back to it. */
+function selectLastAt(sql: SqlStorage, type: string): number | undefined {
+  return sql
+    .exec<{ readonly at: number }>(
+      "SELECT at FROM repo_events WHERE type = ? ORDER BY seq DESC LIMIT 1",
+      type,
+    )
+    .toArray()[0]?.at;
+}
+
 export {
   standingOf,
   eventsMigrations as migrations,
@@ -314,6 +324,7 @@ export {
   selectNextSeq as nextSeq,
   selectEventsAfter as selectAfter,
   selectLogAfter as logAfter,
+  selectLastAt as lastAt,
   selectLastSeq as lastSeq,
   selectLastPayer as lastPayer,
   selectExpired,

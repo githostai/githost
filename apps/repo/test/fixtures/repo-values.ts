@@ -29,6 +29,7 @@ const repo: Repo.Val = {
   defaultBranch: "main",
   state: "live",
   generation: 0,
+  epoch: 0,
   parentId: null,
   settings: {
     hasIssues: true,

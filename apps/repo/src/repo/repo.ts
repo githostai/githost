@@ -106,6 +106,11 @@ interface RepoVal extends RepoDef, RepoVersioned {
   readonly state: RepoState;
   /** Bumped by each transfer: a stale transfer (an older generation) is a no-op. */
   readonly generation: number;
+  /**
+   * Its streams' epoch: raised by each transfer, and by a point-in-time recovery (pitr-ops.ts), after
+   * which whoever it tells takes what it says now in place of what they held.
+   */
+  readonly epoch: number;
   /** The repository this is a fork of, or null. */
   readonly parentId: number | null;
   readonly settings: RepoSettings;

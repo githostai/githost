@@ -286,6 +286,7 @@ async function world(): Promise<World> {
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
         removeStatus: () => Promise.resolve(),
+        isPublic: async () => true,
       },
       directory: {
         ...unusedDirectory,

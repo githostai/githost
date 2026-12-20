@@ -1432,7 +1432,13 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
  * retired (RecoveredOps.startedOver): the rows it has now are its own, and may have been given since.
  */
 function retiredStep(context: Tenant.Context, m: RetiredMessage): void {
-  if (DirectorySql.selectRetiredAt(context.sql, m.accountId) === null) return;
+  const { sql } = context;
+  // One whose account has gone from here has no more use for them either.
+  if (
+    DirectorySql.selectAccount(sql, m.accountId) !== undefined &&
+    DirectorySql.selectRetiredAt(sql, m.accountId) === null
+  )
+    return;
   retirePage(context, m, CASCADE_PAGE);
 }
 
