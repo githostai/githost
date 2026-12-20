@@ -3504,6 +3504,17 @@ void describe("server rendering", () => {
     assert.match(rows.find((r) => />Blocked</.test(r)) ?? "", /Empty input/);
   });
 
+  void test("editing or uploading on what isn't a branch names the default branch to use", async () => {
+    for (const path of ["edit?ref=nope&path=README.md", "upload?ref=nope"]) {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      assert.match(page, />open the files on main</, path);
+    }
+  });
+
   void test("a pull request's commits are compare's, oldest first, from repo's pull", async () => {
     const page = await (
       await fetch(`${base}/acceptance/atlas/pull/3/commits`, {
