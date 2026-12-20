@@ -1,6 +1,6 @@
 // What web does when a Domain refuses a seal for its grant (lib claims.ts checkGrantVersion): the two
 // refusals that end on their own, handled once here for every call a page makes with the viewer's
-// seal (platform-lead, 2026-12-15).
+// seal.
 //
 // - 503 `grant-pending`: auth has changed the agent's grant and its home Tenant hasn't received it
 //   yet. Wait out Retry-After and call again with the same seal, at most PENDING_TRIES times; never

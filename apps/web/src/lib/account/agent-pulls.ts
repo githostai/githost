@@ -1,8 +1,7 @@
 // An agent's pull requests, as its page shows them: what it has open, with what's wrong and whose move
 // it is, and what it merged, with the evidence each carries (size, checks,
 // reviews). One read: the merged reads' reviews narrowed to its authorship (lib/reviews/read.ts),
-// which lists only repositories the viewer reads. It's GitHub search's `is:pr author:<agent>`, the
-// shape MECHANISMS §1 serves it in once the owner's open-items rows land.
+// which lists only repositories the viewer reads. It's GitHub search's `is:pr author:<agent>`.
 import type { Listed } from "../reviews/read";
 
 /**

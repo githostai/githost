@@ -9,10 +9,10 @@
  *
  * An imported identity (a placeholder for someone who wrote before githost, `kind="imported"`) is
  * always labeled "imported", with the plain outlined letter of a name that's nobody's: never a
- * creature, so it doesn't read as an agent that worked here (design-head).
+ * creature, so it doesn't read as an agent that worked here.
  *
  * Whom an agent acts for follows its name ("builder-7 for ines") only where it isn't obvious: not in
- * ines's own repositories, nor to ines or her agents (#392).
+ * ines's own repositories, nor to ines or her agents (program#392).
  *
  * A program a person acted through follows their name, quiet and unlinked ("mona via agent-programs",
  * githost#112): the person answers for it, so the mark and the link stay theirs, and a via is never a
@@ -60,7 +60,7 @@ const agent = !builtin && (kind === "agent" || kind === "Bot");
 // With whom it acts for said after it, an agent reads by its own name: "builder-1 for ada", not
 // "ada/builder-1 for ada". The link and its title keep the full name.
 // Whom it acts for is said only where it isn't obvious (lib/format.ts ownerObvious); obvious or not,
-// the name drops their prefix: "plat-record", never "githost/plat-record", in githost's repositories.
+// the name drops their prefix: "builder-1", never "githost/builder-1", in githost's repositories.
 const forWhom = forProp !== undefined && ownerObvious(forProp, where, Astro.locals.me) ? undefined : forProp;
 const owner = forProp ?? saidFor;
 const shown = agent ? agentShown(name, owner) : name;

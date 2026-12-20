@@ -1,5 +1,5 @@
 // Settings › Notifications over the viewer's Inbox with the viewer's seal: push devices (in the
-// shapes lib/inbox/push.ts gives them, the page's since the gateway), mutes, and how many paths
+// shapes lib/inbox/push.ts gives them), mutes, and how many paths
 // the viewer watches. Each call carries the seal withSeal holds, so a stale grant re-makes it.
 //
 // Bounds, in subrequests: notificationSettings 4 (the Inbox's devices, mutes and first page of

@@ -2,7 +2,7 @@
    its number with the actions top right beside it, then the state and author line, then whose move
    it is. On a phone the actions are a row of their own above the title, at its right, as GitHub's
    are: put last, a lone Edit floated between the next-step band and the tabs, belonging to nothing,
-   and beside the title two buttons squeezed it to a third of the width (the sweep, 2026-12-13).
+   and beside the title two buttons squeezed it to a third of the width.
    The title is the page's one large line, a tight, calm 30px; size and position lead, not weight. */
 .item-head-row { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "meta" "waiting"; gap: var(--space-3); }
 @media (max-width: 33.99rem) {
