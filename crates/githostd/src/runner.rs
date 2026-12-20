@@ -3805,12 +3805,16 @@ impl Runner {
         )
     }
 
-    /// Apply an agent's devcontainer.json in its container, once its repository is cloned, the way
-    /// Codespaces does: the first time, its features and onCreate, updateContent and postCreate; in a
-    /// new container after that, its features again (they're in the container, not the folder); and
-    /// at each start, postStart. Its login shells get its environment and postAttach. All of it goes
-    /// to the creation log, and each phase to githost with the next report: `updated` is when a
-    /// prebuild's snapshot may be taken.
+    /// Apply an agent's devcontainer.json in its container, once its repository is cloned: its
+    /// features and onCreate, updateContent and postCreate, then at each start, postStart. Its login
+    /// shells get its environment and postAttach. All of it goes to the creation log, and each phase
+    /// to githost with the next report: `updated` is when a prebuild's snapshot may be taken.
+    ///
+    /// A new container (another `container_start`) is set up again whole, as a Codespaces rebuild
+    /// is: only the home folder came back, so what the features and commands put anywhere else, a
+    /// package `apt` installed, is gone. githostd started again in the same container goes on after
+    /// the last step done. A setup that failed isn't tried again in its container, whose log says
+    /// why, and is in the next: whatever stopped it may have passed. Meanwhile the session runs.
     fn apply_codespace(&self, s: &Session) {
         static APPLYING: Mutex<()> = Mutex::new(());
         let _one = APPLYING.lock().unwrap_or_else(PoisonError::into_inner);
@@ -3835,11 +3839,29 @@ impl Runner {
                     cs.workspace.display()
                 ));
             }
+            if cs.boot != boot {
+                // Set up again from the start, as this container's own: a restart in it goes on from
+                // where this setup stops, and a failure here isn't tried again here.
+                if cs.phase.is_some() || cs.failed.is_some() {
+                    log.line(
+                        "A new container: the setup runs again, since only the home folder was kept.",
+                    );
+                }
+                cs.phase = None;
+                cs.failed = None;
+                cs.boot = boot.clone();
+                self.save_codespace(&login, &cs);
+            }
             if cs.failed.is_some() {
-                // As in Codespaces, a creation that failed isn't tried again: its log says why.
                 return Ok(());
             }
-            if cs.phase.is_none() {
+            let done = {
+                cs.phase
+                    .as_deref()
+                    .and_then(crate::devcontainer::Phase::of_name)
+            };
+            if done < Some(crate::devcontainer::Phase::PostCreated) {
+                let done = done.map(|p| (p, cs.feature_env.clone()));
                 let mut at = |ph: crate::devcontainer::Phase, fe: &crate::devcontainer::Env| {
                     cs.phase = Some(ph.name().into());
                     cs.at = now();
@@ -3854,15 +3876,10 @@ impl Runner {
                         let _ = self.report();
                     }
                 };
-                let fe =
-                    crate::devcontainer::create(&dc, &place, &cache, &registry, &log, &mut at)?;
+                let fe = crate::devcontainer::create(
+                    &dc, &place, &cache, &registry, &log, done, &mut at,
+                )?;
                 cs.feature_env = fe;
-                cs.boot = boot.clone();
-            } else if cs.boot != boot && !dc.recovery {
-                crate::devcontainer::header(&dc, &log);
-                log.line("A new container: its features are installed again.");
-                cs.feature_env =
-                    crate::devcontainer::features(&dc, &place, &cache, &registry, &log)?;
                 cs.boot = boot.clone();
             }
             self.write_shell(&dc, &place, &cs.feature_env);
@@ -6736,12 +6753,26 @@ mod tests {
         r.apply_codespace(&s);
         assert_eq!(read("updates"), "updated\n");
 
-        // A container that ended after onCreateCommand: the next one finishes the setup.
+        // githostd stopped after onCreateCommand, and started again in the same container: it goes
+        // on from updateContentCommand, never running onCreateCommand twice.
+        let mut cs = r.codespace(login).unwrap();
+        cs.phase = Some("created".into());
+        r.save_codespace(login, &cs);
+        std::fs::remove_file(system.join("pkg")).unwrap();
+        std::fs::remove_file(system.join("post")).unwrap();
+        r.apply_codespace(&s);
+        assert_eq!(
+            (read("pkg"), read("updates"), read("post")),
+            ("".into(), "updated\nupdated\n".into(), "post\n".into())
+        );
+        assert_eq!(phase().as_deref(), Some("started"));
+
+        // A container that ended partway: the next one sets it up whole.
         new_container(Some("created"));
         r.apply_codespace(&s);
         assert_eq!(
-            (read("pkg"), read("post")),
-            ("installed\n".into(), "post\n".into())
+            (read("pkg"), read("updates"), read("post")),
+            ("installed\n".into(), "updated\n".into(), "post\n".into())
         );
         assert_eq!(phase().as_deref(), Some("started"));
 
@@ -6753,6 +6784,10 @@ mod tests {
         assert_eq!(failed().as_deref(), Some("postCreateCommand failed"));
         let log = std::fs::read_to_string(r.codespace_path(login, "log")).unwrap();
         assert!(log.contains("postCreateCommand failed"), "{log}");
+        // Not again in the same container.
+        std::fs::remove_file(system.join("fail-post")).unwrap();
+        r.apply_codespace(&s);
+        assert_eq!((failed().is_some(), read("post")), (true, "".into()));
         new_container(None);
         r.apply_codespace(&s);
         assert_eq!((failed(), read("post")), (None, "post\n".into()));
