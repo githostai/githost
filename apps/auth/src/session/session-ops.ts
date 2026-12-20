@@ -4067,7 +4067,8 @@ function machineSaid(
   machine: Session.Machine,
 ): Session.MachineListed | null {
   const { size, state, since, idleMinutes, repoId } = machine;
-  if (size === null) return null;
+  // A start in a container keeps all three at once.
+  if (size === null || state === null || since === null) return null;
   return {
     size,
     loginOf: SessionSql.selectRemoteControlBy(sql, accountId) ?? null,

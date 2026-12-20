@@ -155,10 +155,10 @@ interface ListingGoal {
 interface ListingMachine {
   /** Its container's size, as its last start left it. */
   readonly size: AgentSize;
-  /** Its state as last told (a transition's, never asked for); null before any was. */
-  readonly state: MachineState | null;
+  /** Its state as last told (a transition's, never asked for): Starting from its first start. */
+  readonly state: MachineState;
   /** When that state began, ms. */
-  readonly since: number | null;
+  readonly since: number;
   /** The idle timeout githostd runs it with, in minutes: 0 never shuts for idleness; null: not said. */
   readonly idleMinutes: number | null;
   /** The repository its last start in a container was for; null: a goal in words. */
