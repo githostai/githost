@@ -7286,8 +7286,9 @@ jobs:
         body: "See #1 and ask @acceptance-agents/builder.",
       });
       expect(
+        // The new issue is the answer: a line above it only when its text named someone it didn't tell.
         r.status === 303 &&
-          /\/acceptance\/atlas\/issues\/\d+\?done=/.test(r.location ?? ""),
+          /\/acceptance\/atlas\/issues\/\d+(\?done=|$)/.test(r.location ?? ""),
         `create: ${r.status} ${r.location}`,
       );
       issueN = Number(/issues\/(\d+)/.exec(r.location!)![1]);
