@@ -3614,8 +3614,8 @@ const atlasRelease02 = {
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
 /**
- * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what's closed,
- * one its own and one someone else's.
+ * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what
+ * it finished: a pull request merged, and an issue closed with its words.
  */
 const scoutToStrangers = (url: URL): Response | undefined =>
   url.pathname === "/statuses/1/71"
@@ -3629,29 +3629,32 @@ const scoutToStrangers = (url: URL): Response | undefined =>
         at: now - 2 * H,
         removed: null,
       })
-    : url.pathname === "/issues" &&
-        url.searchParams.get("state") === "closed" &&
-        url.searchParams.get("pulls") === "true"
-      ? listed(
-          [
-            issue(8, "Time the header row", SCOUT, {
+    : url.pathname === "/issues/finished" &&
+        url.searchParams.get("by") === String(SCOUT)
+      ? json({
+          items: [
+            {
               isPull: true,
-              state: "closed",
+              number: 8,
+              title: "Time the header row",
+              by: SCOUT,
               at: now - 5 * H,
-              closedAt: now - 5 * H,
-              mergedAt: now - 5 * H,
-            }),
-            issue(1, "Initial parser", ADA, {
-              isPull: true,
-              state: "closed",
-              at: now - 48 * H,
-              closedAt: now - 48 * H,
-              mergedAt: now - 48 * H,
-            }),
+              words: null,
+              commitOid: null,
+              pull: null,
+            },
+            {
+              isPull: false,
+              number: 6,
+              title: "The header row is read twice",
+              by: SCOUT,
+              at: now - 6 * H,
+              words: "It's read **once** now.",
+              commitOid: null,
+              pull: 8,
+            },
           ],
-          (i) => i.state,
-          "closed",
-        )
+        })
       : undefined;
 /** Made by scout: lookout acts with its role on atlas, and courier is shut out of it. */
 const LOOKOUT = 2 ** 40 + 14;
