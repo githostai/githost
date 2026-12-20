@@ -762,6 +762,21 @@ export async function exportRestoreCheck({
     "uporg",
     "tr-org",
   );
+  // hal chooses tr-org's too: an organization's agent, whose chooser is in its chain and not its
+  // owner, so the restore asks its tree whether hal still has standing (proof.githost.ai, Dec 19:
+  // the admin grant route asked with a seal GET /tree refuses, and every restore with one stopped).
+  const orgGrant = `/api/v3/agents/${trOrg}/grant`;
+  const orgVersion = (await halC.json<{ version: number }>("GET", orgGrant))
+    .version;
+  await halC.json("PUT", orgGrant, {
+    body: {
+      version: orgVersion,
+      grant: {
+        permissions: { contents: "read", metadata: "read" },
+        repositories: ["uporg/upa-whole"],
+      },
+    },
+  });
   for (
     const t0 = Date.now();
     (
@@ -892,6 +907,10 @@ export async function exportRestoreCheck({
     });
     const leftOut = new Set(r.leftOut);
     for (const x of r.refused) problems.push(`restore: api refused ${x}`);
+    // Every route a restore may call, called: a route this backup never reaches is one whose refusal
+    // nothing here would see. Reported, to give the seed what reaches it.
+    for (const x of r.unreached)
+      console.log(`restore: no request reached ${x}`);
     if (!r.stopped) problems.push("restore: it was never stopped partway");
     if (r.run.ended === undefined)
       problems.push(`restore: it never ended (exit ${String(r.exit)})`);
@@ -987,6 +1006,15 @@ export async function exportRestoreCheck({
     )
       problems.push(
         `restored on another instance: tr-lead's choice is ${JSON.stringify(chosen)}, not hal's`,
+      );
+    const orgChosen = theirs.get(trOrg)?.chosen;
+    if (
+      typeof orgChosen !== "object" ||
+      orgChosen === null ||
+      Reflect.get(orgChosen, "by") !== "hal"
+    )
+      problems.push(
+        `restored on another instance: tr-org's choice is ${JSON.stringify(orgChosen)}, not hal's`,
       );
     const tree = (l: string) =>
       o.json<Tree>("GET", `/api/v3/users/${encodeURIComponent(l)}`);

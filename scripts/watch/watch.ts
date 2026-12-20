@@ -13,20 +13,26 @@
 //   repo  GET /api/v3/repos/<WATCH_REPO>                           a public repository: Durable Objects and D1
 //   git   GET /<WATCH_REPO>.git/info/refs?service=git-upload-pack  a clone's first request
 //
+// Then, when it's serving, whether its backups still are (WATCH_BACKUP_HOURS, default 13: two missed runs of the
+// six-hourly schedule; 0 turns it off):
+//   backup  GET /api/instance/backup       when its newest backup that read back whole was made
+//
 // What it does with the answer, in the GitHub repository it runs in (GITHUB_REPOSITORY, GITHUB_TOKEN):
 //   down, and no open issue labeled `outage`: opens one. Whoever can act watches that label; GitHub's notifications
 //     also carry it to the repository's watchers, and anyone can see it without signing in.
 //   down, and one is open: nothing new.
 //   up, and one is open: comments with the window and closes it. A drill's stays open for DRILL_MS first.
+// The same for a backup too old, labeled `backup`: the instance is serving, so it isn't an outage.
 //
 // The drill (WATCH_DRILL=1, from workflow_dispatch): the checks run against WATCH_BASE, a URL that fails (default
 // <WATCH_HOST>/watch-drill), so the down path runs for real and opens an outage issue, labeled `drill` as well and
 // titled "[drill]". The run stops there. The ordinary watch checks the real instance and closes it, so the drill proves
-// both halves, the second by the run that would do it in a real outage.
+// both halves, the second by the run that would do it in a real outage. With WATCH_DRILL_OF=backup the drill is the
+// backup's: it asks the real instance and calls any age too old.
 //
 // Where it lives and how to turn it off: docs/selfhost/watch.md.
 
-export type CheckName = "web" | "meta" | "repo" | "git";
+export type CheckName = "web" | "meta" | "repo" | "git" | "backup";
 
 export interface Check {
   name: CheckName;
@@ -89,6 +95,27 @@ export function checks(repo: string): Check[] {
   ];
 }
 
+/**
+ * GET /api/instance/backup: whether the newest backup that read back whole is at most `hours` old. An answer
+ * that doesn't say fails too: a watch that can't tell mustn't pass for one that saw a backup.
+ */
+export function backupCheck(hours: number, now: () => number): Check {
+  return {
+    name: "backup",
+    path: "/api/instance/backup",
+    judge: (status, body) => {
+      if (status !== 200) return `HTTP ${String(status)}`;
+      const at = jsonField(body, "at");
+      if (at === null) return "no backup has read back whole yet";
+      if (typeof at !== "number") return "200, but no time of a backup";
+      const age = now() - at;
+      return age > hours * 3_600_000
+        ? `the newest backup that read back whole was made ${new Date(at).toISOString()}, ${lasted(new Date(at).toISOString(), new Date(now()).toISOString())} ago (the limit is ${String(hours)} h)`
+        : undefined;
+    },
+  };
+}
+
 function jsonField(body: string, key: string): unknown {
   try {
     const parsed: unknown = JSON.parse(body);
@@ -142,7 +169,7 @@ export async function probe(
 export interface SurveyOptions {
   fetch: Fetch;
   base: string;
-  repo: string;
+  checks: readonly Check[];
   tries: number;
   retryMs: number;
   timeoutMs: number;
@@ -152,7 +179,7 @@ export interface SurveyOptions {
 
 /** Every check, each failing one tried again until it passes or has had `tries`. */
 export async function survey(opts: SurveyOptions): Promise<Result[]> {
-  const list = checks(opts.repo);
+  const list = opts.checks;
   const once = (c: Check) =>
     probe(opts.fetch, opts.base, c, opts.timeoutMs, opts.now);
   let results = await Promise.all(list.map(once));
@@ -255,11 +282,11 @@ export class GitHub {
     return r.data;
   }
 
-  /** The open issue labeled `outage`, if any (the oldest, should there be two). */
-  async openOutage(repo: string): Promise<Issue | undefined> {
+  /** The open issue with this label, if any (the oldest, should there be two). */
+  async openIssue(repo: string, label: string): Promise<Issue | undefined> {
     const list = await this.must<Issue[]>(
       "GET",
-      `/repos/${repo}/issues?state=open&labels=outage&sort=created&direction=asc&per_page=1`,
+      `/repos/${repo}/issues?state=open&labels=${label}&sort=created&direction=asc&per_page=1`,
     );
     return list[0];
   }
@@ -326,19 +353,66 @@ const hostName = (url: string): string => new URL(url).host;
 /** How long a drill's issue stays open at least, so that whoever looks every five minutes sees it. */
 export const DRILL_MS = 10 * 60_000;
 
+/** Something the watch tells of: the label its issues carry, and what they say. */
+export interface Signal {
+  label: string;
+  /** What GitHub shows beside the label. */
+  means: string;
+  title: (name: string) => string;
+  /** The issue's first sentence, and a drill's. */
+  opened: (name: string, at: string) => string;
+  drilled: (name: string, at: string) => string;
+  /** When the watch closes it. */
+  until: string;
+  /** The closing comment's first sentence, and a drill's last two. */
+  over: (name: string, window: string) => string;
+  drillOver: (name: string) => string;
+}
+
+export const SERVING: Signal = {
+  label: "outage",
+  means: "isn't serving; open while it's down",
+  title: (name) => `${name} isn't serving`,
+  opened: (name, at) => `${name} stopped serving: the watch saw it at ${at}`,
+  drilled: (name, at) =>
+    `A drill: the watch checked a URL that fails instead of ${name}, at ${at}. ${name} itself wasn't checked`,
+  until:
+    "it's down. The watch closes it with the window on the first check that sees it serving.",
+  over: (name, window) => `${name} is serving again: it was down ${window}.`,
+  drillOver: (name) =>
+    `the watch checked ${name} itself, and it's serving. That wasn't an outage.`,
+};
+
+export const BACKUP: Signal = {
+  label: "backup",
+  means: "has no recent backup that read back whole; open until it has",
+  title: (name) => `${name} has no recent good backup`,
+  opened: (name, at) =>
+    `${name} has no recent backup that read back whole: the watch saw it at ${at}`,
+  drilled: (name, at) =>
+    `A drill: the watch asked ${name} for its newest good backup at ${at}, and called any age too old`,
+  until:
+    "that's so. The watch closes it on the first check that sees a recent one.",
+  over: (name, window) =>
+    `${name} has a recent good backup again. It had none ${window}.`,
+  drillOver: (name) =>
+    `the watch asked ${name} again, by the ordinary limit, and its newest good backup is recent. Backups hadn't stopped.`,
+};
+
 /** What one check does with what it saw. */
 export async function act(
   cfg: Config,
+  signal: Signal,
   results: readonly Result[],
   nowIso: string,
 ): Promise<Outcome> {
   const { github, repo } = cfg;
   const name = hostName(cfg.host);
   const detail = summary(results);
-  const open = await github.openOutage(repo);
+  const open = await github.openIssue(repo, signal.label);
 
   if (results.some((r) => !r.ok)) {
-    // A drill's issue left open isn't this outage: close it, and open a real one below.
+    // A drill's issue left open isn't this: close it, and open a real one below.
     if (
       open !== undefined &&
       !cfg.drill &&
@@ -347,49 +421,50 @@ export async function act(
       await github.close(
         repo,
         open.number,
-        `Closed by a real outage of ${name}, seen at ${nowIso}: see the next issue.`,
+        `The drill is over: the watch saw the real thing at ${nowIso}. See the next issue.`,
       );
-      return act(cfg, results, nowIso);
+      return act(cfg, signal, results, nowIso);
     }
     if (open !== undefined)
       return {
         state: "down",
-        line: `still down, since ${readSince(open.body) ?? "?"}: ${open.html_url}`,
+        line: `still ${signal.label}, since ${readSince(open.body) ?? "?"}: ${open.html_url}`,
       };
     await github.ensureLabel(
       repo,
-      "outage",
+      signal.label,
       "d73a4a",
-      `${name} isn't serving; open while it's down`,
+      `${name} ${signal.means}`,
     );
-    const labels = ["outage"];
+    const labels = [signal.label];
     if (cfg.drill) {
       await github.ensureLabel(
         repo,
         "drill",
         "fbca04",
-        "The watch's drill: a deliberately failing URL",
+        "The watch's drill: nothing is wrong",
       );
       labels.push("drill");
     }
     const issue = await github.open(
       repo,
-      `${cfg.drill ? "[drill] " : ""}${name} isn't serving`,
+      `${cfg.drill ? "[drill] " : ""}${signal.title(name)}`,
       [
-        cfg.drill
-          ? `A drill: the watch checked a URL that fails instead of ${name}, at ${nowIso} (${cfg.runUrl}). ${name} itself wasn't checked.`
-          : `${name} stopped serving: the watch saw it at ${nowIso} (${cfg.runUrl}).`,
+        `${(cfg.drill ? signal.drilled : signal.opened)(name, nowIso)} (${cfg.runUrl}).`,
         "",
         detail,
         "",
-        "This stays open while it's down. The watch closes it with the window on the first check that sees it serving.",
+        `This stays open while ${signal.until}`,
         "Where the watch lives and how to turn it off: docs/selfhost/watch.md.",
         "",
         marker(nowIso),
       ].join("\n"),
       labels,
     );
-    return { state: "down", line: `down: opened ${issue.html_url}` };
+    return {
+      state: "down",
+      line: `${signal.label}: opened ${issue.html_url}`,
+    };
   }
 
   if (open !== undefined) {
@@ -405,10 +480,10 @@ export async function act(
       since === undefined
         ? `until ${nowIso}`
         : `from ${since} to ${nowIso} (about ${lasted(since, nowIso)}, give or take the watch's five minutes)`;
-    // A drill's issue is public too, and mustn't say the instance was down.
+    // A drill's issue is public too, and mustn't say anything was wrong.
     const said = isDrill
-      ? `The drill is over: the watch checked ${name} itself, and it's serving. The drill's issue was open ${window}. That wasn't an outage.`
-      : `${name} is serving again: it was down ${window}.`;
+      ? `The drill is over: ${signal.drillOver(name)} This issue was open ${window}.`
+      : signal.over(name, window);
     await github.close(
       repo,
       open.number,
@@ -447,20 +522,41 @@ export function configured(): Config {
 
 /** Checks once, deals with what it saw, and logs it. */
 export async function check(cfg: Config): Promise<void> {
-  const results = await survey({
-    fetch: (url, init) => fetch(url, init),
-    base: cfg.drill ? env("WATCH_BASE", `${cfg.host}/watch-drill`) : cfg.host,
-    repo: env("WATCH_REPO", "githost/githost"),
-    tries: Number(env("WATCH_TRIES", "3")),
-    retryMs: Number(env("WATCH_RETRY_MS", "45000")),
-    timeoutMs: Number(env("WATCH_TIMEOUT_MS", "20000")),
-    sleep: pause,
-    now: () => Date.now(),
-  });
-  const at = new Date().toISOString();
-  const out = await act(cfg, results, at);
-  console.log(`${at} ${out.line}`);
-  if (out.line !== "up") console.log(summary(results));
+  const look = async (
+    signal: Signal,
+    base: string,
+    list: Check[],
+  ): Promise<Outcome> => {
+    const results = await survey({
+      fetch: (url, init) => fetch(url, init),
+      base,
+      checks: list,
+      tries: Number(env("WATCH_TRIES", "3")),
+      retryMs: Number(env("WATCH_RETRY_MS", "45000")),
+      timeoutMs: Number(env("WATCH_TIMEOUT_MS", "20000")),
+      sleep: pause,
+      now: () => Date.now(),
+    });
+    const at = new Date().toISOString();
+    const out = await act(cfg, signal, results, at);
+    console.log(`${at} ${signal === SERVING ? "" : "backup: "}${out.line}`);
+    if (out.line !== "up") console.log(summary(results));
+    return out;
+  };
+  const hours = Number(env("WATCH_BACKUP_HOURS", "13"));
+  if (cfg.drill && env("WATCH_DRILL_OF", "serving") === "backup") {
+    // The instance's own answer, with no age young enough.
+    await look(BACKUP, cfg.host, [backupCheck(0, () => Date.now())]);
+    return;
+  }
+  const serving = await look(
+    SERVING,
+    cfg.drill ? env("WATCH_BASE", `${cfg.host}/watch-drill`) : cfg.host,
+    checks(env("WATCH_REPO", "githost/githost")),
+  );
+  // An instance that's down can't say how old its backup is, and its outage is already told.
+  if (!cfg.drill && serving.state === "up" && hours > 0)
+    await look(BACKUP, cfg.host, [backupCheck(hours, () => Date.now())]);
 }
 
 if (import.meta.main) await check(configured());

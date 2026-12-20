@@ -488,14 +488,42 @@ function parseSubIssueElsewhereAdd(body: unknown): Issues.SubIssueElsewhereAdd {
   };
 }
 
-/** DELETE /issues/:n/sub-issue-link: {end, repo_id, number}, from the other end's repository. */
+const isAccountId = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+/**
+ * A told link's `actor`, who changed it at the other end ({accountId, ownerId, via?, viaApp?}), or
+ * null: githost's own, or a message queued before the actor was sent.
+ */
+function parseToldActor(v: unknown): Repo.Actor | null {
+  if (v === undefined || v === null) return null;
+  const a = record(v);
+  const { accountId, via, viaApp } = a;
+  const ownerId = a["ownerId"] ?? null;
+  if (!isAccountId(accountId) || (ownerId !== null && !isAccountId(ownerId)))
+    throw new HttpError({
+      status: 400,
+      type: "validation",
+      message: "actor must be {accountId, ownerId}",
+    });
+  return {
+    accountId,
+    ownerId,
+    ...(typeof via === "string" ? { via } : {}),
+    ...(isAccountId(viaApp) ? { viaApp } : {}),
+  };
+}
+
+/** DELETE /issues/:n/sub-issue-link: {end, repo_id, number, actor}, from the other end's repository. */
 function parseSubLinkDrop(body: unknown): {
   readonly end: "parent" | "sub";
   readonly other: Issues.Elsewhere;
+  readonly actor: Repo.Actor | null;
 } {
   return {
     end: oneOf(["parent", "sub"] as const, record(body)["end"], "end"),
     other: parseElsewhere(body),
+    actor: parseToldActor(record(body)["actor"]),
   };
 }
 
@@ -526,13 +554,14 @@ function parseDependencyElsewhere(body: unknown): {
   };
 }
 
-/** POST /issues/:n/dependency-link: {side, repo_id, number, open: boolean | null}, from the other end. */
+/** POST /issues/:n/dependency-link: {side, repo_id, number, open: boolean | null, actor}, from the other end. */
 function parseDependencyTell(body: unknown): Issues.DependencyTell {
   const b = record(body);
   return {
     side: oneOf(DEPENDENCY_SIDES, b["side"], "side"),
     other: parseElsewhere(body),
     open: b["open"] === null ? null : bool(b["open"], "open"),
+    actor: parseToldActor(b["actor"]),
   };
 }
 

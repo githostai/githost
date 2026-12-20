@@ -180,11 +180,15 @@ async function adminCaller(call: AdminCall): Promise<AdminWho> {
   return { caller: who.caller, req };
 }
 
-/** S(api, admin) for auth, acting for the caller's account (or the administrator a backup acts for). */
+/**
+ * S(api, admin) for auth, acting for the caller's account (or the administrator a backup or a restore
+ * acts for). `tree` for an agent's GET /tree, which takes a front's `tree` and not `admin`.
+ */
 async function adminAccess(
   env: Bindings,
   caller: { readonly principal: { readonly id: number } },
   req: { readonly rid: string; readonly now: number },
+  purpose: "admin" | "tree" = "admin",
 ): Promise<{
   readonly AuthService: Bindings["AuthService"];
   readonly token: string;
@@ -195,7 +199,7 @@ async function adminAccess(
       env.SERVICE_KEYS,
       {
         callee: "auth",
-        purpose: "admin",
+        purpose,
         acting: { kind: "for", id: caller.principal.id },
         rid: req.rid,
       },

@@ -845,6 +845,45 @@ async function viewWrite(
     );
     return said(href.with({}), columnSaid(form.name, form.set));
   }
+  if (form.op === "view-column-new") {
+    // The field as it is now, so an option someone else just added stays (expectUpdatedAt: 409 else).
+    const { field } = await onProject(s, "project field", (a) =>
+      ProjectsClient.field(a, projectId, form.fieldId),
+    );
+    if (field.dataType !== "SINGLE_SELECT")
+      return {
+        to: href.with({}),
+        outcome: refused(`Only a single select's board takes new columns.`),
+      };
+    const taken = field.options.find(
+      (o) => o.name.toLowerCase() === form.name.toLowerCase(),
+    );
+    if (taken !== undefined)
+      return {
+        to: href.with({}),
+        outcome: refused(`There's a column called “${taken.name}” already.`),
+      };
+    await onProject(s, "project field patch", (a) =>
+      ProjectsClient.patchField(a, projectId, form.fieldId, {
+        name: null,
+        iteration: null,
+        options: [
+          ...field.options,
+          {
+            id: null,
+            name: form.name,
+            color: form.color,
+            description: form.description,
+          },
+        ],
+        expectUpdatedAt: field.updatedAt,
+      }),
+    );
+    return said(
+      href.with({}),
+      `Added the column “${form.name}”. ${field.name} has it in every view.`,
+    );
+  }
   if (form.op === "view-option") {
     await onProject(s, "project option", (a) =>
       ProjectsClient.patchOption(a, projectId, form.fieldId, {

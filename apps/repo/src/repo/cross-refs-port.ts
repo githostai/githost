@@ -1,6 +1,7 @@
 // What a repository's cross-references to others need outside it (issues-xref.ts): the directory's
 // ids for the names a body mentions, and the call that tells each target. The Worker's own
 // (ports.ts), or a test's fake.
+import type * as Repo from "./repo.ts";
 
 /** What a cross-reference's source said: its title then, and the sentence that names the target. */
 interface CrossRefSaid {
@@ -65,6 +66,8 @@ interface CrossRefsPort {
     to: { readonly repoId: number; readonly number: number },
     end: "parent" | "sub",
     from: { readonly repoId: number; readonly number: number },
+    /** Who dropped it at our end, the other end's actor too. */
+    actor: Repo.Actor | null,
   ): Promise<"told" | "gone">;
   /**
    * Tell the other end of a dependency across repositories (issues-deps-away.ts) that ours is gone
@@ -77,6 +80,8 @@ interface CrossRefsPort {
       readonly side: "blocked_by" | "blocking";
       readonly from: { readonly repoId: number; readonly number: number };
       readonly open?: boolean | undefined;
+      /** For a drop: who dropped it at our end, the other end's actor too. */
+      readonly actor: Repo.Actor | null;
     },
   ): Promise<"told" | "gone">;
 }
