@@ -63,6 +63,8 @@ export interface AgentHead {
   readonly retired: boolean;
   readonly stateKnown: boolean;
   readonly mayRevoke: boolean;
+  /** Retire… in More: for good, as auth's own check says (its person, its chain, its organization's owners, an administrator). */
+  readonly mayRetire: boolean;
   readonly personRevoked: boolean;
   readonly mayRestore: boolean;
   readonly goalAt: string | null;
@@ -174,6 +176,7 @@ export function headerOf(
     retired,
     stateKnown: sessions !== null || gone || halt !== null,
     mayRevoke: !isSelf && !gone && may.revoke,
+    mayRetire: !isSelf && !gone && may.retire,
     // Said to those who may revoke it: to the rest, it's revoked.
     personRevoked: a.personRevoked && may.revoke,
     // Revoked and not retired: Restore… for its person, an owner of its organization or a site

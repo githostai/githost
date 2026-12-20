@@ -477,7 +477,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
   });
   void it("says its commands all failed in Claude Code's sandbox, on the session and in the notice", () => {
     const sentence =
-      "Every command it ran failed: Claude Code's sandbox can't run on this computer.";
+      "Every command it ran failed: its sandbox can't run on this computer.";
     for (const cause of [null, "sandbox-failed"]) {
       const e = endingOf(
         asleep({

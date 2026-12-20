@@ -4,6 +4,7 @@ import type * as Agents from "../agents/agents.ts";
 import type * as Budget from "../budget/budget.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Goal from "../goal/goal.ts";
+import type * as Machine from "../machine/machine.ts";
 import type * as Session from "../session/session.ts";
 
 /**
@@ -25,6 +26,11 @@ interface PageView {
   readonly sessions: PagePart<Session.List>;
   /** GET /budget, the newest of its ledger. */
   readonly budget: PagePart<Budget.View>;
+  /**
+   * GET /machine-choices: the computers its kept sessions ran on that the caller answers for, each with
+   * their choice for this agent alone. Refused, or empty, for anyone whose computer it never ran on.
+   */
+  readonly machines: PagePart<Machine.Choices>;
   /** GET /tokens; null when not asked for. */
   readonly tokens: PagePart<Credential.TokenList> | null;
   /** What the caller may do to the agent. */
@@ -58,6 +64,8 @@ interface PageMay {
   readonly revoke: boolean;
   /** POST /restore: its person owner, an owner of its organization or a site administrator; only an administrator where one revoked it. */
   readonly restore: boolean;
+  /** POST /retire: its person owner, its chain, an owner or deputy of its organization, or a site administrator. */
+  readonly retire: boolean;
   /**
    * PUT /grant, as the person whose choice it is: its person owner or an owner of its organization. An
    * agent that may set it within a person's choice isn't counted.
