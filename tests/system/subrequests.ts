@@ -24,9 +24,7 @@
 // are shared: the request is held to its bound on its own calls alone, and the request and the
 // alarms beside it together to the sum of their bounds. Neither can then hide a call over its
 // bound, since whichever of them really made it, the pair's total exceeds theirs (#74).
-import { RESOURCES } from "../../config/all-resources.ts";
-import { type Role, WORKERS } from "../../config/workers.ts";
-import { COUNT_QUERY } from "../../scripts/workers.ts";
+
 import * as Api from "../../apps/api/src/routes.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
@@ -34,6 +32,9 @@ import * as Git from "../../apps/git/src/routes.ts";
 import * as Mcp from "../../apps/mcp/src/routes.ts";
 import * as Repo from "../../apps/repo/src/routes.ts";
 import * as Web from "../../apps/web/src/routes.ts";
+import { RESOURCES } from "../../config/all-resources.ts";
+import { type Role, WORKERS } from "../../config/workers.ts";
+import { COUNT_QUERY } from "../../scripts/workers.ts";
 
 /** What the count needs of a route: lib's Route, and auth's public routes, have it. */
 interface Route {
@@ -311,20 +312,28 @@ export function holdCount(invocations: readonly Invocation[]): Count {
  * Wait until no alarm has run for half a second on the counting serve at `base`, or ten seconds. A
  * test that writes just after a push (whose CI dispatch an alarm sends) waits first, so its
  * request's calls are all its own and are held to its bound alone, not shared with the alarm.
+ * → whether it went quiet: false when `withinMs` ran out first.
  */
-export async function alarmsQuiet(base: string): Promise<void> {
-  const end = Date.now() + 10_000;
+export async function alarmsQuiet(
+  base: string,
+  /** How long no alarm may have run for the serve to count as quiet. */
+  gapMs = 500,
+  /** How long to wait for that, past the gap. */
+  withinMs = 10_000,
+): Promise<boolean> {
+  const end = Date.now() + withinMs + gapMs;
   while (Date.now() < end) {
     const { invocations } = await countSubrequests(base);
-    const since = Date.now() - 500;
+    const since = Date.now() - gapMs;
     if (
       !invocations.some(
         (i) => i.name === "alarm" && (i.end === null || i.end > since),
       )
     )
-      return;
+      return true;
     await new Promise((r) => setTimeout(r, 200));
   }
+  return false;
 }
 
 /** Rows of the collector's answer: `{result: {columns, rows}}`. */

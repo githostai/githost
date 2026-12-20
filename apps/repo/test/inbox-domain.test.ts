@@ -2397,7 +2397,7 @@ describe("threads: settling, counts and reads", () => {
           .join(" "),
     );
     expect(plan).toMatch(/threads_unread/);
-    // Counted to at most UNREAD_MOST, whatever the Inbox holds: the header needs "99+", no more.
+    // Counted to at most UNREAD_MOST, whatever the Inbox holds: the header needs "9+", no more.
     await runInDurableObject(
       stubOf(name),
       (_: InboxDomain, state: DurableObjectState) => {

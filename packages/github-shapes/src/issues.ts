@@ -58,16 +58,6 @@ export interface MilestoneFacts {
   readonly closedAt: number | null;
 }
 
-/** Issues.Val: an issue, or a pull request's issue part. */
-/** Where an imported issue or comment came from (Issues.ImportedFrom). */
-export interface ImportedFromFacts {
-  readonly path?: string | undefined;
-  readonly sha: string | null;
-  readonly identity: string;
-  readonly credit: "push" | "mapped" | "placeholder" | "ghost";
-  readonly mappedIn: string | null;
-}
-
 /**
  * How an author stood to the repository when they wrote, in GitHub's words (author_association).
  * Always from what's kept, never a constant: people's workflows and mods trust an author by it.
@@ -81,9 +71,8 @@ export const ASSOCIATION = {
   none: "NONE",
 } as const;
 
+/** Issues.Val: an issue, or a pull request's issue part. */
 export interface IssueFacts {
-  /** Where it was imported from; absent when it wasn't. */
-  readonly importedFrom?: ImportedFromFacts | undefined;
   readonly number: number;
   readonly title: string;
   readonly body: string;
@@ -186,7 +175,6 @@ export const mentionedShape = (
 
 /** Issues.CommentVal. */
 export interface CommentFacts {
-  readonly importedFrom?: ImportedFromFacts | undefined;
   readonly commentId: number;
   readonly issue: number;
   readonly author: ActorFacts;
@@ -254,22 +242,6 @@ export function milestoneShape(s: Shaping, m: MilestoneFacts) {
  * GitHub's issue. A pull request's issue part gets its `pull_request` block; `mergedAt` is the
  * pull's merge time (Repo keeps it on the pull, not its issue part), null when not merged.
  */
-/**
- * githost's `imported_from` on an imported issue or comment (docs/api/issues.md, "Importing an issue
- * file"): the commit it came from, the identity that commit named, and how githost credited it.
- */
-const importedFromShape = (f: ImportedFromFacts | undefined) =>
-  f === undefined
-    ? {}
-    : {
-        imported_from: {
-          ...(f.path === undefined ? {} : { path: f.path }),
-          sha: f.sha,
-          identity: f.identity,
-          credit: f.credit,
-          mapped_in: f.mappedIn,
-        },
-      };
 
 /** GitHub's sub_issues_summary: the sub-issues, those closed, and the share closed, in whole percent. */
 export function subIssuesSummary(c: {
@@ -353,7 +325,6 @@ export function issueShape(
           parent_issue_url:
             i.parent === null ? null : `${api}/issues/${i.parent}`,
         }),
-    ...importedFromShape(i.importedFrom),
   };
 }
 
@@ -373,7 +344,6 @@ export function commentShape(s: Shaping, m: CommentFacts) {
     updated_at: iso(m.updatedAt ?? m.createdAt),
     author_association: ASSOCIATION[m.authorRelation],
     reactions: reactionsShape(url, m.reactions),
-    ...importedFromShape(m.importedFrom),
     ...reachShape(s, m.reach),
     ...mentionedShape(s, m.mentioned),
   };

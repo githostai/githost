@@ -329,6 +329,8 @@ describe("the counts kept on the issue row (migrations/issues)", () => {
 
   it("keeps each end of a link across repositories, one order with those here, and tells the other end what it drops", async () => {
     const OTHER = 777;
+    // Who changed the link at the other end, as its tell names them.
+    const TOLD = { told: { accountId: 4242, ownerId: null } };
     const drops = (access: Repo.ContextAccess) =>
       access.context.sql
         .exec<{ payload: string }>(
@@ -424,7 +426,7 @@ describe("the counts kept on the issue row (migrations/issues)", () => {
       );
       IssuesSubs.dropParentElsewhere(
         access,
-        "told",
+        TOLD,
         d,
         { repoId: OTHER, number: 8 },
         T0 + 7,
@@ -432,7 +434,7 @@ describe("the counts kept on the issue row (migrations/issues)", () => {
       const kept = IssuesOps.mustIssue(access, d).parentElsewhere;
       IssuesSubs.dropParentElsewhere(
         access,
-        "told",
+        TOLD,
         d,
         { repoId: OTHER, number: 9 },
         T0 + 7,
@@ -458,6 +460,15 @@ describe("the counts kept on the issue row (migrations/issues)", () => {
         kept,
         family,
         dropped: IssuesOps.mustIssue(access, d).parentElsewhere,
+        droppedBy: IssuesSql.selectEvents(
+          access.context.sql,
+          access.context.entity.repoId,
+          d,
+          0,
+          50,
+        )
+          .items.filter((e) => e.data.event === "parent_issue_removed")
+          .map((e) => e.actor?.accountId ?? null),
         drops: drops(access),
       };
     });
@@ -488,19 +499,24 @@ describe("the counts kept on the issue row (migrations/issues)", () => {
     expect(out.missing).toBe(404);
     expect(out.kept).toEqual({ repoId: OTHER, number: 9 });
     expect(out.dropped).toBeNull();
-    // Only ids cross: the replaced parent's end, then the removed sub-issue's end. Nothing for "told".
+    // A told drop is recorded as whoever dropped it at the other end.
+    expect(out.droppedBy).toEqual([4242]);
+    // Ids and who did it cross: the replaced parent's end, then the removed sub-issue's end. Nothing
+    // for a told drop.
     expect(out.drops).toEqual([
       {
         type: "issues/sub-link-drop",
         to: { repoId: OTHER, number: 9 },
         end: "parent",
         from: { repoId: out.me, number: out.c },
+        actor: { accountId: OWNER, ownerId: null },
       },
       {
         type: "issues/sub-link-drop",
         to: { repoId: OTHER, number: 5 },
         end: "sub",
         from: { repoId: out.me, number: out.p },
+        actor: { accountId: OWNER, ownerId: null },
       },
     ]);
   });

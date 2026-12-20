@@ -16,16 +16,16 @@
 // (ACTIONS=projects: the Projects ones). ROWS_DETAIL=1 prints, on stderr,
 // each queued message's rows and each use's costliest statements with theirs: where to look.
 import {
+  actionsQuiet,
   readRows,
-  summarize,
   statementName,
+  summarize,
   topGrowth,
   traceNow,
   useKey,
   wholeRows,
 } from "./rows.ts";
 import { startWorld } from "./rows-world.ts";
-import { alarmsQuiet } from "./subrequests.ts";
 
 const REPEAT = Number(process.env.REPEAT ?? "3");
 const ONLY = process.env.ACTIONS ?? "";
@@ -49,10 +49,10 @@ try {
     const answer = await act(); // warm: a first use's own costs (a cache's fill) aren't the action's
     if (answer !== undefined && answer !== "")
       answers.push(`${name}: ${JSON.stringify(answer).slice(0, 600)}`);
-    await alarmsQuiet(world.base);
+    await actionsQuiet(world.base);
     const since = await traceNow(world.base);
     for (let i = 0; i < REPEAT; i++) await act();
-    await alarmsQuiet(world.base);
+    await actionsQuiet(world.base);
     const uses = await readRows(world.base, since);
     const whole = wholeRows(uses, apart);
     const read = whole.read / REPEAT;

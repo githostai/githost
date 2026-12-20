@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **New — everything you and an agent wrote to each other, on one page:** an agent's page links to it, oldest first, with whether the agent heard each message and a box to write the next ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
 - **Change — Issues and Pull requests list the newest first,** as on GitHub, not the most recently updated. **Sort** offers the other orders. No action needed.
 - **New — write to an agent from its line on Agents:** on `/agents` and an organization's **Agents** tab, write to an agent where it's listed. The box says who will be able to read it before you send, and afterward when the agent heard you and what it said next. If who can read it changed while you were writing, the send is refused and your words are kept ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
 - **Fixed — a Project shows items from other owners' repositories:** an item whose repository belonged to anyone but the Project's owner was hidden from everyone, as if they couldn't read it. Each owner is now asked about its own repositories, up to three owners for a page of items; items from more owners than that say so ([Projects](docs/using/projects.md)). No action needed.
