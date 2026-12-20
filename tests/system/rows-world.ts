@@ -525,10 +525,11 @@ export async function startWorld(): Promise<World> {
       rest,
     });
 
-    // A push is held whole to what it cost on 2026-12-19 and a fifth, beside the grown repository's
-    // 144 branches and 48 open pull requests: 1,276 R and 105 W, or 1,064 R and 124 W with an open
-    // pull request. On a fresh one it was 438 and 81, or 564 and 112 (the program's
-    // projects/platform/notebooks/rows-push.md).
+    // A push is held whole to what it cost on 2026-12-19, once a push measured only the branches whose
+    // files it changed and read its refs and the overlap page from memory, and a fifth, beside the
+    // grown repository's 144 branches and 48 open pull requests: 404 R and 70 W, 550 R and 108 W with
+    // an open pull request, and 287 R and 67 W to the base of the 48 (the program's
+    // projects/selfhost/notebooks/push-writes.md).
     // MECHANISMS.md §5, "What a push writes, row by row", designs 110 R and 30 W, or 190 R and 47 W
     // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
     // writer's home isn't the repository's.
@@ -538,14 +539,14 @@ export async function startWorld(): Promise<World> {
         name: "git push, one commit",
         act: push,
         apart: upkeep,
-        rows: { read: 1530, written: 126 },
+        rows: { read: 485, written: 84 },
         design: { read: 135, written: 42 },
       },
       {
         name: "git push, one commit to a branch with an open pull request",
         act: pushSide,
         apart: upkeep,
-        rows: { read: 1280, written: 149 },
+        rows: { read: 660, written: 130 },
         design: { read: 215, written: 56 },
       },
       {
@@ -555,7 +556,7 @@ export async function startWorld(): Promise<World> {
         name: "git push, one commit to a base with many open pull requests",
         act: pushRelease,
         apart: upkeep,
-        rows: { read: 13150, written: 560 },
+        rows: { read: 345, written: 80 },
         design: { read: 510, written: 60 },
       },
       {
