@@ -66,6 +66,7 @@ import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
 import * as ReposOps from "./rest/repos-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
+import * as OrgVariablesOps from "./rest/org-variables-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
 import * as GoalOps from "./rest/goal-ops.ts";
@@ -814,6 +815,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       { kind: "org", login: b },
       s.slice(4),
     );
+  // GitHub's Actions variables at an organization's level (org-variables-ops.ts).
+  if (
+    a === "orgs" &&
+    b !== undefined &&
+    c === "actions" &&
+    s[3] === "variables"
+  )
+    return await OrgVariablesOps.orgVariablesRoute(call, b, s.slice(4));
   // GitHub's Actions secrets at an organization's level, on the same rules (codespaces-secrets-ops.ts).
   if (a === "orgs" && b !== undefined && c === "actions" && s[3] === "secrets")
     return await CodespacesSecretsOps.accountRoute(

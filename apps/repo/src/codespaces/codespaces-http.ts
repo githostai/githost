@@ -123,15 +123,18 @@ const VISIBILITIES: readonly Codespaces.Visibility[] = [
   "selected",
 ];
 
+function visibilityOf(raw: unknown): Codespaces.Visibility | undefined {
+  if (raw === undefined) return undefined;
+  return (
+    VISIBILITIES.find((v) => v === raw) ??
+    invalid("visibility must be all, private or selected")
+  );
+}
+
 function putOf(body: Record<string, unknown>): Codespaces.PutBody {
   const by = body["by"];
   if (!isId(by)) return invalid("by is required: who sets it");
-  const visibility = body["visibility"];
-  if (
-    visibility !== undefined &&
-    !VISIBILITIES.includes(visibility as Codespaces.Visibility)
-  )
-    invalid("visibility must be all, private or selected");
+  const visibility = visibilityOf(body["visibility"]);
   const value = valueIn(body["value"]);
   const place = CodespacesOps.placeIn(body["place"]);
   const raw = body["agents"];
@@ -151,9 +154,7 @@ function putOf(body: Record<string, unknown>): Codespaces.PutBody {
           ),
         }),
     ...(value === undefined ? {} : { value }),
-    ...(visibility === undefined
-      ? {}
-      : { visibility: visibility as Codespaces.Visibility }),
+    ...(visibility === undefined ? {} : { visibility }),
     ...(body["selected"] === undefined
       ? {}
       : { selected: idsOf(body["selected"], "selected") }),
@@ -403,4 +404,4 @@ async function answer(
   }
 }
 
-export { answer, requireScope };
+export { answer, idsOf, pageOf, requireScope, visibilityOf };
