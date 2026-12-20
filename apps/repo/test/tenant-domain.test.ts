@@ -11876,7 +11876,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(manyCounted.read - fewCounted.read).toBeLessThanOrEqual(110);
   });
 
-  it("reads no further than a full page of both kinds when only one of them matches the filter", async () => {
+  it("reads a page of both kinds in a few rows an entry when only one of them matches the filter, or few entries do", async () => {
     const reads = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
@@ -11893,9 +11893,30 @@ describe("the feed and reviews, as a reader sees them", () => {
           REPOS.orgRepo,
           T0,
         );
+        sql.exec("UPDATE reviews SET state = 'closed' WHERE number = 1");
+        // And account 3's three open drafts, updated before all of them.
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, pull) " +
+            "SELECT ?, 3000 + value, 'pull', 'open', 'Draft', 3, '[]', ?, '{\"draft\":true}' FROM json_each('[1,2,3]')",
+          REPOS.orgRepo,
+          T0 - 1,
+        );
         const exec = sql.exec.bind(sql);
         return [REPOS.orgRepo, null].flatMap((repoId) =>
-          [{ merged: true }, { authorId: 1 }, { authorId: 2 }].map((narrow) => {
+          (
+            [
+              { narrow: { merged: true }, found: 10 },
+              { narrow: { authorId: 1 }, found: 10 },
+              { narrow: { authorId: 2 }, found: 10 },
+              {
+                narrow: { authorId: 3, draft: true, count: true },
+                state: "open",
+                found: 3,
+              },
+              // A pull request closed without merging: never a closed issue.
+              { narrow: { merged: false }, kind: "issue", found: 0, all: true },
+            ] as const
+          ).map(({ narrow, found, ...asked }) => {
             const cursors: ReturnType<SqlStorage["exec"]>[] = [];
             Object.defineProperty(sql, "exec", {
               configurable: true,
@@ -11911,9 +11932,9 @@ describe("the feed and reviews, as a reader sees them", () => {
                 { kind: "all" },
                 {
                   filter: "all",
-                  state: "all",
+                  state: "state" in asked ? asked.state : "all",
                   repoId,
-                  kind: null,
+                  kind: "kind" in asked ? asked.kind : null,
                   q: null,
                   cursor: null,
                   limit: 10,
@@ -11922,7 +11943,10 @@ describe("the feed and reviews, as a reader sees them", () => {
                 Date.now(),
               );
               return {
+                wanted: found,
                 found: reviews.length,
+                // Finding none takes reading every one.
+                bounded: !("all" in asked),
                 read: cursors.reduce((n, c) => n + c.rowsRead, 0),
               };
             } finally {
@@ -11932,9 +11956,9 @@ describe("the feed and reviews, as a reader sees them", () => {
         );
       },
     );
-    for (const { found, read } of reads) {
-      expect(found).toBe(10);
-      expect(read).toBeLessThan(150);
+    for (const { wanted, found, read, bounded } of reads) {
+      expect(found).toBe(wanted);
+      if (bounded) expect(read).toBeLessThan(150);
     }
   });
 

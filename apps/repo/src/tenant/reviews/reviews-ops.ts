@@ -290,10 +290,11 @@ function list(
           narrow.inTitle === true,
         );
   // Waiting is a pull request's, and only while it's open.
+  const pulls = waiting || (q.kind === null && ReviewsSql.pullsOnly(narrow));
   const filters: ReviewsSql.ReviewFilters = {
     state: waiting ? "open" : q.state,
     repoId: q.repoId,
-    kind: waiting ? "pull" : q.kind,
+    kind: pulls ? "pull" : q.kind,
     authorId: q.filter === "authored" ? self : null,
     involvedId: q.filter === "involved" ? self : null,
     match,

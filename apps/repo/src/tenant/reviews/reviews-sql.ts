@@ -431,7 +431,11 @@ function reviewsWhere(q: ReviewFilters): {
   if (q.state === "open") where.push("v.state = 'open'");
   if (q.state === "closed") where.push("v.state IN ('closed', 'merged')");
   if (q.repoId !== null) {
-    where.push("v.repo_id = ?");
+    // An author's open pull requests are few, and reviews_author_open finds them: the + keeps SQLite
+    // from walking all of the repository's instead (reviews_repo_updated).
+    const author = q.authorId ?? q.narrow.authorId;
+    const few = author !== undefined && q.kind === "pull" && q.state === "open";
+    where.push(few ? "+v.repo_id = ?" : "v.repo_id = ?");
     args.push(q.repoId);
   }
   if (q.kind === "issue") where.push("v.kind = 'issue'");
@@ -529,12 +533,11 @@ function reviewsWhere(q: ReviewFilters): {
         "EXISTS (SELECT 1 FROM reviews c WHERE c.repo_id = v.repo_id AND c.parent = v.number)",
     );
   if (n.merged === true) where.push("v.state = 'merged'");
-  if (n.merged === false) where.push("v.kind = 'pull' AND v.state = 'closed'");
+  if (n.merged === false) where.push("v.state = 'closed'");
   if (n.draft !== undefined)
-    where.push(
-      "v.kind = 'pull' AND json_extract(v.pull, '$.draft') = " +
-        (n.draft ? "1" : "0"),
-    );
+    where.push("json_extract(v.pull, '$.draft') = " + (n.draft ? "1" : "0"));
+  // Once only: said twice, SQLite passes over an author's own index (reviews_author_open).
+  if (pullsOnly(n) && q.kind !== "pull") where.push("v.kind = 'pull'");
   rangeWhere(where, args, "v.comments", n.comments);
   rangeWhere(where, args, "v.updated_at", n.updated);
   rangeWhere(where, args, "v.created_at", n.created);
@@ -550,6 +553,12 @@ function reviewsWhere(q: ReviewFilters): {
     );
   return { where, args };
 }
+
+/** Whether a filter can match pull requests alone, so a list of both kinds is a list of those. */
+const pullsOnly = (n: Reviews.Narrow): boolean =>
+  n.merged !== undefined ||
+  n.draft !== undefined ||
+  n.requestedId !== undefined;
 
 function rangeWhere(
   where: string[],
@@ -983,6 +992,7 @@ export {
   anyClosed,
   matchOf,
   pruneClosed,
+  pullsOnly,
   reviewsCount,
   reviewsPage,
   reviewsByKeys,
