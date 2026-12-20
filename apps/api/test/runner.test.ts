@@ -211,7 +211,9 @@ describe("the runner protocol's calls", () => {
       body: { sessions: [], folders: [], warnings: ["a save failed", 7] },
     });
     expect(r.status).toBe(200);
-    expect(warned.mock.calls.map((c) => c[1])).toEqual([["a save failed"]]);
+    expect(warned.mock.calls.map((c): unknown => c[1])).toEqual([
+      ["a save failed"],
+    ]);
     warned.mockRestore();
   });
 
