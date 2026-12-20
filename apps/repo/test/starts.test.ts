@@ -115,7 +115,15 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
       withCollab(async (plain) => {
         const calls: string[] = [];
         if (pushed) push(plain, ZERO, A, T0);
-        const access = configured(plain, config, calls);
+        const access: Repo.ContextAccess = {
+          ...configured(plain, config, calls),
+          claims: {
+            kind: "service",
+            purpose: "session",
+            acting: { kind: "for", id: 1 },
+          },
+          iss: "auth",
+        };
         const r = await routeStarts(access, {
           request: new Request("https://repo/starts/transcripts"),
           url: new URL("https://repo/starts/transcripts"),

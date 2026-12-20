@@ -121,12 +121,13 @@ const restoreRows = async (
     )
   ).json<{ staged: number }>();
 
-/** `POST /restore/:restore/commit`: the staged rows made the Project. */
+/** `POST /restore/:restore/commit`: a bounded step of making the staged rows the Project. */
 const commitRestore = async (
   access: ProjectsBackupAccess,
   id: number,
   restore: string,
 ): Promise<{
+  readonly done: boolean;
   readonly rows: number;
   readonly repositories: readonly number[];
 }> =>
@@ -137,7 +138,7 @@ const commitRestore = async (
       "POST",
       "/restore/" + segment(restore) + "/commit",
     )
-  ).json<{ rows: number; repositories: number[] }>();
+  ).json<{ done: boolean; rows: number; repositories: number[] }>();
 
 /** `POST /restore/:restore/repositories/:repo`: one restored repository told its items, and linked. */
 async function restoreRepository(

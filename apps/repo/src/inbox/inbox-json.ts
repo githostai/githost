@@ -108,12 +108,21 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
 /** A folding notice's title for many (with `{n}`) and its page; undefined when absent, null when malformed. */
 function manyOf(v: unknown): Inbox.Subject["many"] | null {
   if (v === undefined) return undefined;
-  return isObject(v) &&
+  if (!isObject(v)) return null;
+  const uncounted = optional(v.uncounted, isStr);
+  return uncounted.ok &&
+    (uncounted.value?.length ?? 0) <= MANY_TITLE_MAX &&
     isStr(v.title) &&
     v.title.includes("{n}") &&
     v.title.length <= MANY_TITLE_MAX &&
     isStr(v.url)
-    ? { title: v.title, url: v.url }
+    ? {
+        title: v.title,
+        url: v.url,
+        ...(uncounted.value === undefined
+          ? {}
+          : { uncounted: uncounted.value }),
+      }
     : null;
 }
 
@@ -350,7 +359,7 @@ function nullable<T>(
   return value === undefined ? { ok: false } : { ok: true, value };
 }
 
-const REACH: readonly Inbox.ReachChoice[] = ["now", "send"];
+const REACH: readonly Inbox.ReachChoice[] = ["now", "send", "list"];
 const reachOf = (v: unknown): Inbox.ReachChoice | undefined =>
   REACH.find((r) => r === v);
 
@@ -376,7 +385,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
   const state = nullable(body.state, slotStateOf);
   if (!state.ok) return "state must be a SlotState or null";
   const reach = nullable(body.reach, reachOf);
-  if (!reach.ok) return 'reach must be "now", "send" or null';
+  if (!reach.ok) return 'reach must be "now", "send", "list" or null';
   if (typeof body.look !== "boolean" || typeof body.admin !== "boolean")
     return "look and admin must be booleans";
   if (body.rewrite !== undefined && typeof body.rewrite !== "boolean")

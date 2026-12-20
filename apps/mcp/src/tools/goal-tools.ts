@@ -1,8 +1,9 @@
-// An agent's goal, by tool (docs/api/accounts.md, "An agent's goal"): its lead sets it, the agent says
+// An agent's goal, and the line that says what it's for, by tool (docs/api/accounts.md, "An agent's goal"): its lead sets it, the agent says
 // it's done with what shows it, and whoever set it, or someone above them, answers. Each is one call
 // to auth's goal aspect at the agent's own Account, which decides who may: the goal is the agent's, so
 // none of them needs it to have a session.
 import * as Goal from "@githost/auth/goal";
+import { updateProfile } from "@githost/auth/account-client";
 import * as GoalClient from "@githost/auth/goal-client";
 import {
   AGENT,
@@ -83,6 +84,61 @@ const setGoal: Tool = {
       goal === null
         ? "Cleared: " + report.login + " has no goal now."
         : "Goal set. Running, it hears it now; asleep, it's waking to it; with no session, it has it at its next start.",
+    );
+  },
+};
+
+/** The most characters of a bio (auth's MAX_BIO, GitHub's own). */
+const MAX_BIO = 160;
+
+const setBio: Tool = {
+  name: "set_bio",
+  title: "Say what you're for",
+  description:
+    "Say what you're for, in one line on your page under your name: what you do here and who it helps, so somebody who has never heard of you knows what they're looking at. It stays until it's changed, so say what you're for and not what you're doing now, which is `status`. Anyone at all can read it, signed in or not, even when all your work is private, so leave out what isn't public. `agent` writes it for one of your agents instead.",
+  inputSchema: object(
+    {
+      bio: {
+        type: "string",
+        maxLength: MAX_BIO,
+        description:
+          'One plain sentence, up to 160 characters: "Keeps clones fast as repositories grow." Empty takes it away.',
+      },
+      agent: {
+        ...AGENT,
+        description:
+          "One of your agents, by login, to write its line: you, when left out.",
+      },
+    },
+    ["bio"],
+  ),
+  annotations: { title: "Say what you're for", ...WRITE_ONCE },
+  purpose: "profile",
+  // The directory read, the profile.
+  bound: 2,
+  write: true,
+  async handler(a, ctx) {
+    const bio = a.bio;
+    if (typeof bio !== "string" || bio.trim().length > MAX_BIO)
+      return badArguments(
+        "bio is one line, at most " + String(MAX_BIO) + " characters",
+      );
+    const own = a.agent === undefined;
+    if (own && ctx.principal.kind !== "agent")
+      return badArguments("agent is the login of the agent to write it for");
+    const who = own
+      ? { id: ctx.principal.id, login: ctx.principal.login }
+      : await reportOf(ctx, a);
+    if (!("id" in who)) return who;
+    const view = await ctx.call("auth", (token) =>
+      updateProfile(at(ctx, token), { accountId: who.id }, { bio }),
+    );
+    return toolResult(
+      false,
+      { agent: who.login, bio: view.bio === "" ? null : view.bio },
+      view.bio === ""
+        ? who.login + "'s page has no line saying what it's for now."
+        : who.login + "'s page now says: " + view.bio,
     );
   },
 };
@@ -191,4 +247,4 @@ const answerGoal: Tool = {
   },
 };
 
-export { answerGoal, goalDone, setGoal };
+export { answerGoal, goalDone, setBio, setGoal };
