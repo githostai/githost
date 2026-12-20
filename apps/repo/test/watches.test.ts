@@ -182,6 +182,28 @@ function withEngine(
 }
 
 describe("watches: a watch's writes", () => {
+  it("leaves only its new globs when it moves to another ref, and none once it's removed", async () => {
+    await withCollab((access) => {
+      const globs = () =>
+        access.context.sql
+          .exec<{ line: string }>(
+            "SELECT ref || ' ' || account_id || ' ' || watch_id || ' ' || glob AS line FROM watch_globs ORDER BY ref, account_id, watch_id, glob",
+          )
+          .toArray()
+          .map((r) => r.line);
+      const put = (id: number, ref: string | null, ...globbed: string[]) =>
+        WatchesOps.put(access, reader(id), "w", { ref, paths: globbed }, T0);
+      put(PERSON, null, "a/**", "b.md");
+      put(OTHER, null, "a/**");
+      put(PERSON, "main", "b.md", "c/*.ts");
+      const others = " " + String(OTHER) + " w a/**";
+      const mine = MAIN + " " + String(PERSON) + " w ";
+      expect(globs()).toEqual([others, mine + "b.md", mine + "c/*.ts"]);
+      WatchesOps.remove(access, reader(PERSON), "w", T0);
+      expect(globs()).toEqual([others]);
+    });
+  });
+
   it("puts, lists and reads the caller's own; the Inbox copy follows on the stream", async () => {
     await withCollab((access) => {
       const put = WatchesOps.put(

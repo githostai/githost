@@ -22,7 +22,7 @@ import { viewerCan } from "../../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import { OPEN_PULLS_LISTED } from "../../../../lib/code-home";
 import { recentPushes } from "../../../../lib/propose";
-import { flash, load } from "../../../../lib/page";
+import { flash, loadFound } from "../../../../lib/page";
 import { onRepo, people, pullIds, pullOf } from "../../../../lib/repo/collab";
 import { repoPage } from "../../../../lib/repo/page";
 import { logEntryOf, logIds, logTips, proposedTips, readLog } from "../../../../lib/repo/ref-log";
@@ -55,7 +55,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const canOpen = viewerCan(repo, "contents:write");
-const data = await load(Astro, async () => {
+const data = await loadFound(Astro, "This repository's pull requests", async () => {
   const [page, log, open] = await Promise.all([
     onRepo(s, "repo pulls", (a) => PullsClient.list(a, found.repoId, { state, sort: sortBy, direction, cursor, limit: 25 })),
     canOpen ? readLog(s, found.repoId) : [],

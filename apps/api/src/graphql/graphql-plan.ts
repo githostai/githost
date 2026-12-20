@@ -36,7 +36,7 @@ import {
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
-import { accountLogin, issueQuery } from "@githost/rest/search-query";
+import { accountLogin, issueQuery, leftOut } from "@githost/rest/search-query";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../routes.ts";
 import {
   searchKey,
@@ -338,10 +338,11 @@ function planOf(
       return refuse(
         "A search here reads one repository: name it with one repo:owner/name.",
       );
-    if (q.ignored.length > 0)
+    const left = leftOut(q, true);
+    if (left.length > 0)
       return refuse(
         "This search can't apply " +
-          q.ignored.join(", ") +
+          left.join(", ") +
           ': leave it out, or put it in "quotes" to search for the words',
       );
     addName(owner, name);

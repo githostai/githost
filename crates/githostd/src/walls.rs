@@ -423,7 +423,12 @@ fn new_enough(version: &str) -> Result<(), String> {
 /// Whether Claude Code's sandbox can run here, and if not, what to do about it. On Linux it's
 /// bubblewrap, with socat for its network: not always installed, and not always allowed to run
 /// (Ubuntu's AppArmor rules on user namespaces, WSL 1, a container without the privileges). So it's
-/// tried, the way Claude Code starts it, in the session's own environment.
+/// tried, the way Claude Code starts it, in the session's own environment: bubblewrap with a user
+/// namespace of its own and no capabilities, and inside it the step Claude Code's seccomp helper takes
+/// before every command. The helper makes a nested user namespace and needs capabilities in it, to make
+/// its own PID and mount namespaces. Ubuntu 24.04's restriction lets the nested namespace be made but
+/// takes those capabilities away, so making it alone passes where every command then fails
+/// (@anthropic-ai/sandbox-runtime 0.0.84, linux-sandbox-utils.ts and its README).
 #[cfg(target_os = "linux")]
 fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     const NO: &str = "no agent starts on this computer, as Claude Code's sandbox can't run here and \
@@ -453,13 +458,17 @@ fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
             "/dev",
             "--unshare-net",
             "--unshare-pid",
+            "--unshare-user",
+            "--cap-drop",
+            "ALL",
             "--proc",
             "/proc",
             "--",
             "/bin/sh",
             "-c",
-            // Claude Code's own second step, inside: Ubuntu can let bubblewrap start and stop this.
-            "command -v unshare >/dev/null || exit 0; exec unshare --user --map-root-user true",
+            // The helper's step, inside. Without `unshare` nothing is tried, so that's a failure too.
+            "command -v unshare >/dev/null || { echo \"unshare (util-linux) is missing, so this can't be \
+             checked\" >&2; exit 1; }; exec unshare --user --map-root-user unshare --mount --pid --fork true",
         ],
     )
     .map_err(|e| format!("{NO}: bwrap: {e}"))?;
@@ -468,7 +477,7 @@ fn sandbox_works(env: &[(String, String)]) -> Result<(), String> {
     }
     let said = String::from_utf8_lossy(&tried.stderr);
     Err(format!(
-        "{NO}: bubblewrap is installed but can't start ({}). \
+        "{NO}: bubblewrap is installed, but Claude Code's sandbox can't start in it ({}). \
          https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}",
         said.lines().last().unwrap_or("it gave no reason").trim(),
         path_of("bwrap", env)

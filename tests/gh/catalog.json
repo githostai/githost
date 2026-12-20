@@ -1594,7 +1594,9 @@
         "gh search issues",
         "gh issue list",
         "gh pr status",
-        "gh pr list"
+        "gh pr list",
+        "gh issue status",
+        "gh pr edit"
       ]
     },
     {
@@ -2056,6 +2058,31 @@
       "method": "GET",
       "path": "/repos/more-{R}/up-{R}",
       "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/orgs/more-{R}/actions/variables",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/orgs/more-{R}/actions/variables/V_ORG",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/variables/V_ORG",
+      "commands": ["gh variable get", "gh api"]
+    },
+    {
+      "method": "GET",
+      "path": "/orgs/more-{R}/actions/variables",
+      "commands": ["gh variable list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/orgs/more-{R}/actions/variables/V_ORG",
+      "commands": ["gh variable delete"]
     }
   ]
 }

@@ -139,6 +139,7 @@ const PORTED = new Set([
   "POST /transcripts/:session",
   "GET /budget",
   "GET /budget/spare",
+  "GET /budget/above",
   "PUT /budget/children/:id",
   "POST /budget/fund",
   "POST /budget/ask",

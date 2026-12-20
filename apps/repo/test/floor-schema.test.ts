@@ -28,6 +28,7 @@ import * as KeysSql from "../src/keys/keys-sql.ts";
 import { MIGRATIONS as INBOX } from "../src/inbox/inbox-domain.ts";
 import type { NetworkDomain } from "../src/network/network-domain.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
+import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { MIGRATIONS as REPO } from "../src/repo/repo-domain.ts";
 import { MIGRATIONS as RUNNER_QUEUE } from "../src/runner-queue/runner-queue-domain.ts";
 import { MIGRATIONS as TENANT } from "../src/tenant/tenant-domain.ts";
@@ -307,6 +308,96 @@ describe("two schemas in one object (a keys object's keys and codespace secrets)
             schemaWritten: 0,
           });
         }
+      },
+    );
+  });
+});
+
+describe("a Project's charts, made again so one may be over time (projects/24)", () => {
+  it("keeps every chart saved before, number and all, and holds no half-made one", async () => {
+    next += 1;
+    await runInDurableObject(
+      env.ProjectDomain.getByName("p" + String(900_000 + next)),
+      (_instance: unknown, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const upTo = (version: number) =>
+          ProjectsSql.migrations.filter((m) => m.version <= version);
+        applyAspectMigrations(state.storage, upTo(23));
+        const layouts = [
+          "bar",
+          "column",
+          "stacked_bar",
+          "stacked_column",
+          "line",
+        ];
+        // Numbers with gaps, as deleting some leaves; each part set and not.
+        layouts.forEach((layout, i) =>
+          sql.exec(
+            "INSERT INTO charts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            3 * i + 2,
+            "Chart " + String(i),
+            layout,
+            i + 1,
+            i % 2 === 0 ? null : 7,
+            i % 3 === 0 ? null : 8,
+            i % 2 === 0 ? "is:open" : null,
+            100 + i,
+            200 + i,
+          ),
+        );
+        const stored = () =>
+          sql
+            .exec(
+              "SELECT number, name, layout, x_field, group_field, sum_field, filter, created_at, updated_at FROM charts ORDER BY number",
+            )
+            .toArray();
+        const before = stored();
+        applyAspectMigrations(state.storage, upTo(24));
+        expect(stored()).toEqual(before);
+        expect(ProjectsSql.selectCharts(sql)).toEqual(
+          before.map((r) => ({
+            kind: "field",
+            number: r["number"],
+            name: r["name"],
+            layout: r["layout"],
+            xField: r["x_field"],
+            groupField: r["group_field"],
+            sumField: r["sum_field"],
+            filter: r["filter"],
+          })),
+        );
+        expect(
+          sql
+            .exec("SELECT name FROM sqlite_master WHERE name LIKE 'charts%'")
+            .toArray(),
+        ).toEqual([{ name: "charts" }]);
+
+        const put = (parts: string, values: string) => () =>
+          sql.exec(
+            `INSERT INTO charts (name, created_at, updated_at, ${parts}) VALUES ('x', 1, 1, ${values})`,
+          );
+        for (const [parts, values] of [
+          ["x_field", "1"],
+          ["layout", "'bar'"],
+          ["sum_field", "1"],
+          ["x_field, layout, time_range", "1, 'bar', '2w'"],
+          ["x_field, layout, time_from", "1, 'bar', 5"],
+          ["time_range, layout", "'2w', 'bar'"],
+          ["time_range, group_field", "'2w', 1"],
+          ["time_range, time_from", "'2w', 5"],
+          ["time_range, time_to", "'max', 5"],
+          ["time_from, time_to", "1, 5"],
+          ["time_range, time_from, time_to", "'custom', 6, 5"],
+          ["time_range", "'1y'"],
+          ["time_range", "'custom'"],
+        ] as const)
+          expect(put(parts, values), `${parts}: ${values}`).toThrow(/CHECK/);
+        for (const [parts, values] of [
+          ["time_range", "'2w'"],
+          ["time_range, time_to", "'custom', 5"],
+          ["time_range, time_from, time_to, sum_field", "'custom', 5, 5, 1"],
+        ] as const)
+          expect(put(parts, values), `${parts}: ${values}`).not.toThrow();
       },
     );
   });

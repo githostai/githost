@@ -402,22 +402,6 @@ async function tenantAgentKeyUses(
   ).json<Reach.AgentKeyUses>();
 }
 
-/** `GET /reach/compare` (auth `role-compare`): one page of the two rules compared. */
-async function compareTenantRoles(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  from: Reach.ComparedTo,
-): Promise<Reach.RoleComparison> {
-  const path =
-    "/reach/compare?agentId=" +
-    String(from.agentId) +
-    "&repoId=" +
-    String(from.repoId);
-  return (
-    await callTenant(access, ref, "GET", path)
-  ).json<Reach.RoleComparison>();
-}
-
 /** `POST /reach/members/which` (auth `members`, or a principal). 422 `too-many-ids` past MAX_WHICH. */
 async function tenantMembersWhich(
   access: Tenant.DomainAccess,
@@ -427,6 +411,49 @@ async function tenantMembersWhich(
   return (
     await callTenant(access, ref, "POST", "/reach/members/which", body)
   ).json<Reach.WhichAnswer>();
+}
+
+/**
+ * `POST /reach/agents/:agentId/like` (repo `made-copy`, from the agent's home): a page of its maker's
+ * rows at this Tenant given to it. The repository to go on after, or null.
+ */
+async function copyTenantLike(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  body: {
+    readonly makerId: number;
+    readonly path: string;
+    readonly repos: readonly number[] | null;
+    readonly cap: number;
+    readonly after: number;
+  },
+): Promise<{ readonly next: number | null }> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "POST",
+      "/reach/agents/" + seg(agentId) + "/like",
+      body,
+    )
+  ).json<{ readonly next: number | null }>();
+}
+
+/** `POST /reach/agents/:agentId/path` (repo `made-copy`, from the agent's home): its rows there take its path. */
+async function moveTenantAgent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  path: string,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "POST",
+    "/reach/agents/" + seg(agentId) + "/path",
+    { path },
+  );
 }
 
 /** `POST /reach/access/:repoId` (api `acceptance`): direct grants in bulk, at once. Idempotent. */
@@ -623,6 +650,22 @@ async function tellTenantOwners(
   ref: Tenant.Ref,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/reach/owners/tell", null);
+}
+
+/** `GET /reach/members/:accountId/below` (an org owner): the agents that lose what they hold here with it. */
+async function getTenantHoldersBelow(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<Reach.HoldersBelow> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/members/" + seg(accountId) + "/below",
+    )
+  ).json<Reach.HoldersBelow>();
 }
 
 /** `DELETE /reach/members/:accountId` (an org owner, or the member leaving). 409 `last-owner`. */
@@ -1982,6 +2025,40 @@ async function listTenantShutOut(
   ).json<Reach.ShutOutAnswer>();
 }
 
+/** `GET /reach/agents/all` (S(api, admin)): a page of the agents given "all of" this owner's repositories. */
+async function listTenantAgentsAll(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q?: Reach.PageQuery,
+): Promise<Reach.AgentsAllAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/agents/all" +
+        query({ after: q?.after ?? null, limit: q?.limit ?? null }),
+    )
+  ).json<Reach.AgentsAllAnswer>();
+}
+
+/** `PUT /reach/restore/agents/:accountId/all` (S(api, admin)): "all of" given back from a backup. */
+async function restoreTenantAgentAll(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  body: Reach.AgentAllRestore,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "PUT",
+    "/reach/restore/agents/" + seg(accountId) + "/all",
+    body,
+  );
+}
+
+export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
 export {
   getStanding as standing,
   postStanding as standingWith,
@@ -2020,6 +2097,7 @@ export {
   deleteTenantTeamMember as deleteTeamMember,
   deliverToTenant as deliver,
   getTenant as get,
+  getTenantHoldersBelow as holdersBelow,
   getTenantUsage as usage,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
@@ -2029,6 +2107,8 @@ export {
   pullTenantFeed as pull,
   putTenantAccess as putAccess,
   restoreTenantAccess as restoreAccess,
+  restoreTenantAgentAll as restoreAgentAll,
+  listTenantAgentsAll as agentsAll,
   restoreTenantBase as restoreBase,
   restoreTenantMember as restoreMember,
   nameTenantOwner as nameOwner,
@@ -2062,7 +2142,6 @@ export {
   tenantKeySaver as keySaver,
   tenantNoteAgentKeys as noteAgentKeys,
   tenantKeyStanding as keyStanding,
-  compareTenantRoles as compareRoles,
   tenantMembersWhich as membersWhich,
   tenantTeamsWhich as teamsWhich,
   tenantApprovers as approvers,

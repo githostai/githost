@@ -1,5 +1,5 @@
 // The reach aspect's contract: the facts the one rule reads, and the only place membership,
-// teams, the base role, direct grants and invitations are written (program design/tenant.md).
+// teams, the base role, direct grants and invitations are written.
 // Principals are account ids. Every change to a rule input bumps the Tenant's `epoch`, so a cache
 // keyed by it can never serve an older answer.
 import type * as Keys from "../../keys/keys.ts";
@@ -116,7 +116,7 @@ interface RoleAnswer {
 }
 
 /**
- * An agent's grant (system-design.md, claims): the limit its owner set, shaped like a token's own
+ * An agent's grant: the limit its owner set, shaped like a token's own
  * limits and within the same caps. It lives in the agent's home Tenant, delivered whole by auth on
  * the Account stream (account/grant), and is read there on every call: never sealed.
  */
@@ -261,67 +261,6 @@ interface AgentKeyUses {
   readonly next: number | null;
 }
 
-/** Where a comparison goes on from: an agent, and the repository it got to for it (0: from the first). */
-interface ComparedTo {
-  readonly agentId: number;
-  readonly repoId: number;
-}
-
-/** One repository in a compared agent's entry: its role there by the rule that decides, and by its own rows. */
-interface ComparedRepo {
-  readonly repoId: number;
-  /** Null for a private one outside githost's own organization. */
-  readonly repo: string | null;
-  readonly was: Role | null;
-  readonly is: Role | null;
-  /**
-   * `differ`: the branch or path limits on it and the agents above it differ, so its row reads.
-   * `lost`: its row wouldn't hold it to the limits that hold it now, a fault in the conversion.
-   */
-  readonly limits?: "differ" | "lost";
-  /** What it had there came from these too: its row stays when they no longer give it. */
-  readonly through: readonly ("team" | "base")[];
-}
-
-/** An agent whose access someone should look at before the new rule decides. */
-interface ComparedAgent {
-  readonly id: number;
-  /** Null outside githost's own organization. */
-  readonly login: string | null;
-  /** It's given nothing, since this Tenant doesn't know who made it, or can't read its grant. */
-  readonly nothing: "chain" | "grant" | null;
-  /** It keeps what it has, and an agent above it is given nothing. */
-  readonly makerNothing: boolean;
-  /** The role of its "all of" row. */
-  readonly all: Role | null;
-  readonly allFromBase: boolean;
-  readonly repos: readonly ComparedRepo[];
-  /** How many more repositories there are to look at. */
-  readonly more: number;
-}
-
-/**
- * `GET /reach/compare`: of a page of agents and repositories here, how many pairs differ between the
- * rule that decides and the one that replaces it (role-compare-ops.ts): in role, with those that would
- * have more apart (`gains`, a fault in the conversion), in whose review it
- * counts as, in which branch and path limits hold it; where an agent and one above it both have
- * limits, and how many of those differ; and how many roles come from a team or the base role. Then
- * each agent to look at. `next` is null past the last.
- */
-interface RoleComparison {
-  readonly pairs: number;
-  readonly roles: number;
-  readonly gains: number;
-  readonly reviews: number;
-  readonly limits: number;
-  readonly bothLimited: number;
-  readonly limitsDiffer: number;
-  readonly fromTeams: number;
-  readonly fromBase: number;
-  readonly agents: readonly ComparedAgent[];
-  readonly next: ComparedTo | null;
-}
-
 /** `POST /reach/members/which`: which of these accounts are the org's members, and which its owners. */
 interface WhichBody {
   /** At most MAX_WHICH; more is refused with 422, never truncated. */
@@ -337,7 +276,7 @@ const MAX_TEAM_MENTION_PAGE = 100;
 
 /**
  * `POST /reach/roles`: who can do what on which of this Tenant's repositories, for an Inbox's settle
- * turn (who's asking, design/inbox.md). At most MAX_ROLES_REPOS repositories and MAX_ROLES_ACCOUNTS
+ * turn (who's asking). At most MAX_ROLES_REPOS repositories and MAX_ROLES_ACCOUNTS
  * accounts; more is 422, never truncated.
  */
 interface RolesBody {
@@ -475,6 +414,12 @@ interface WhichAnswer {
   readonly caller: "owner" | "member" | null;
 }
 
+/** The agents below an account that hold anything here: up to 100 counted, and whether there are more. */
+interface HoldersBelow {
+  readonly agents: number;
+  readonly more: boolean;
+}
+
 interface MemberPut {
   readonly role: MemberRole;
 }
@@ -575,14 +520,12 @@ interface Invitation extends InvitationCreate {
  */
 interface Source {
   /**
-   * `maker`: an agent another agent made, acting with that agent's role (docs/using/agents.md).
    * `grant`: an organization's agent in one of its repositories, whose grant is its role.
+   * `all`: an agent given "all of <owner>'s repositories" at a role (MECHANISMS.md §2).
    */
-  readonly kind: "owner" | "org" | "team" | "direct" | "maker" | "grant";
+  readonly kind: "owner" | "org" | "team" | "direct" | "grant" | "all";
   /** The team's slug, for `team` only. */
   readonly team?: string;
-  /** The agent that made it, for `maker` only. */
-  readonly maker?: number;
   readonly role: Role;
 }
 
@@ -595,6 +538,8 @@ interface Person {
   readonly accountId: number;
   readonly role: Role | null;
   readonly sources: readonly Source[];
+  /** For an agent: the person or agent that made it. Absent for a person, or where no one here knows. */
+  readonly maker?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -774,13 +719,12 @@ interface User {
   readonly accountId: number;
   readonly standing: Standing | null;
   /**
-   * The role the standing gives on every repository here: admin for the person, an org's owner
-   * and an agent of the Tenant's account (a person's agent administers the person's repositories;
-   * one its sibling agent owns, only by a grant), the base role for an org's member, else null.
+   * The role held on every repository here: admin for the person and an org's owner, the base role
+   * for an org's member, an agent's role on "all of" them where it was given one, else null.
    */
   readonly all: Role | null;
   /**
-   * Up to USERS_REPOS repositories where a direct or team grant gives more than `all`, highest role
+   * Up to USERS_REPOS repositories where a direct grant (or a person's team) gives more than `all`, highest role
    * first, then by id; only ones the viewer can see, unless the viewer is an owner.
    */
   readonly repos: readonly { readonly repoId: number; readonly role: Role }[];
@@ -867,7 +811,10 @@ interface TeamNamedAnswer {
   readonly role: TeamRole | null;
 }
 
-/** `GET /reach/repos/:repoId/grants`: a repository's direct grants as written, for its export. */
+/**
+ * `GET /reach/repos/:repoId/grants`: a repository's direct grants as they hold now, for its export: each
+ * role as withdrawal marks leave it, and a row they withdraw left out.
+ */
 interface GrantsAnswer {
   readonly grants: readonly (GrantPut & {
     readonly accountId: number;
@@ -886,6 +833,25 @@ interface ShutOutAnswer {
   readonly accountIds: readonly number[];
   /** The last account's id when another page may follow (`after`), else null. */
   readonly next: number | null;
+}
+
+/** `GET /reach/agents/all`: the agents given "all of" this owner's repositories, as each holds it now. */
+interface AgentsAllAnswer {
+  readonly agents: readonly {
+    readonly accountId: number;
+    readonly role: Role;
+    /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
+    readonly giverRoot: number | null;
+  }[];
+  /** The last account's id when another page may follow (`after`), else null. */
+  readonly next: number | null;
+}
+
+/** `PUT /reach/restore/agents/:accountId/all`: "all of" as a backup had it. */
+interface AgentAllRestore {
+  readonly role: Role;
+  /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
+  readonly giverRoot?: number | null;
 }
 
 /** `PUT /reach/restore/:repoId/:accountId`: a grant as it was, or a null role for an agent shut out. */
@@ -942,10 +908,6 @@ const countedAs = (
 ): number => countsAs?.accountId ?? accountId;
 
 export type {
-  ComparedTo,
-  ComparedAgent,
-  ComparedRepo,
-  RoleComparison,
   AgentKey,
   AgentKeyUses,
   AgentKeyRepo,
@@ -991,6 +953,7 @@ export type {
   GrantAnswer,
   RoleGrant,
   WhichBody,
+  HoldersBelow,
   WhichAnswer,
   TeamsWhichBody,
   TeamsWhichAnswer,
@@ -1009,6 +972,8 @@ export type {
   Team,
   GrantPut,
   GrantsAnswer,
+  AgentsAllAnswer,
+  AgentAllRestore,
   RestorePut,
   ShutOutAnswer,
   GrantChange,

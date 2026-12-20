@@ -1,9 +1,10 @@
-// The directory's reads (program design/directory.md): every name and id the fronts and the
+// The directory's reads: every name and id the fronts and the
 // Domains resolve, each one D1 query (or one batch when composed). No function here writes:
 // the writes are accounts-d1 (auth) and repos-d1 (repo), and a test keeps the fronts to this
 // module. Lookups are case-insensitive by login and name; ids are permanent.
 
 import { batch, primary, query, type Query, type Reads } from "./d1.ts";
+import { projectTitlesQuery } from "./project-reads.ts";
 
 // What a front needs to call the reads, so it imports this module only (d1 is the writers').
 export {
@@ -732,7 +733,7 @@ export async function ownersOfAgents(
 }
 
 /**
- * An owned agent, as the display index names it (design/directory.md, "Agents' names"): derived,
+ * An owned agent, as the display index names it: derived,
  * never authority; the owner's Account object decides. `login` is `owner/name`.
  */
 export interface DirectoryAgent {
@@ -957,6 +958,35 @@ export async function namedByIdsWithRepos(
     ]),
     agents: new Map(g.map((x) => [x.id, agent(x)])),
     repos: new Map(found.map((x) => [x.id, repo(x)])),
+  };
+}
+
+/**
+ * namedByIds, and the titles of Projects by id (at most MAX_PROJECTS_PAGE), in the same one batch:
+ * what an audit log's page names. One subrequest; none for none.
+ */
+export async function namedByIdsWithProjects(
+  r: Reads,
+  ids: readonly number[],
+  projectIds: readonly number[],
+): Promise<Named & { readonly projects: Map<number, string> }> {
+  const unique = [...new Set(ids)];
+  const projects = [...new Set(projectIds)];
+  if (projects.length === 0)
+    return { ...(await namedByIds(r, unique)), projects: new Map() };
+  if (unique.length > MAX_NAMED) throw new TooMany(unique.length);
+  const [a, g, p] = await batch(r, [
+    accountsIn(unique.filter((id) => !isAgentId(id) && !isBuiltinBot(id))),
+    agentsIn(unique.filter(isAgentId)),
+    projectTitlesQuery(projects),
+  ] as const);
+  return {
+    accounts: new Map([
+      ...jobIn(unique),
+      ...a.map((x): [number, NamedAccount] => [x.id, account(x)]),
+    ]),
+    agents: new Map(g.map((x) => [x.id, agent(x)])),
+    projects: new Map(p.map((x) => [x.id, x.title])),
   };
 }
 
@@ -1536,4 +1566,38 @@ export async function exportAccounts(
     })),
     next: rows.length > n ? page.at(-1)?.login_lc : undefined,
   };
+}
+
+/**
+ * An owned agent's owner and makers, creator first (as auth's tree has its chain), from the display
+ * index's `maker_id` (derived, never authority): for its creator path where nothing better is to hand
+ * (@githost/lib/creator-path). Undefined when the agent isn't here, or when a maker above it isn't
+ * known (copied before `maker_id`, or deeper than `depth` agents). One query.
+ */
+export async function agentLineage(
+  r: Reads,
+  id: number,
+  depth: number,
+): Promise<{ readonly ownerId: number; readonly chain: number[] } | undefined> {
+  if (!isAgentId(id)) return undefined;
+  const rows = await query<{
+    id: number;
+    owner_id: number;
+    maker_id: number | null;
+  }>(r, {
+    sql:
+      "WITH RECURSIVE up(id, owner_id, maker_id, d) AS (" +
+      "SELECT id, owner_id, maker_id, 0 FROM agents WHERE id = ? " +
+      "UNION ALL SELECT a.id, a.owner_id, a.maker_id, up.d + 1 FROM agents a " +
+      "JOIN up ON a.id = up.maker_id WHERE up.d < ?) " +
+      "SELECT id, owner_id, maker_id FROM up ORDER BY d",
+    params: [id, depth],
+  });
+  const first = rows[0];
+  const last = rows.at(-1);
+  if (first === undefined || last === undefined) return undefined;
+  // Complete only where it ends at a person (or the owner): a null or an agent past the end is a gap.
+  if (last.maker_id === null || isAgentId(last.maker_id)) return undefined;
+  const chain = rows.map((x) => x.maker_id ?? 0);
+  return { ownerId: first.owner_id, chain };
 }

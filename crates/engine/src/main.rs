@@ -1093,6 +1093,9 @@ pub(crate) fn open_indexes(odb: &gix::odb::Handle, objects: &Path) -> Res<()> {
 #[must_use]
 pub(crate) struct View {
     dir: PathBuf,
+    /// The name of each listed pack it holds, by key. A merge that ends while it's read takes the
+    /// key's marker away, so what's in the view is asked here, never of the cache again.
+    names: HashMap<String, String>,
     _using: Using,
     /// How long making it took: the fill, when the cache lacked a listed pack.
     took: std::time::Duration,
@@ -1105,7 +1108,7 @@ impl View {
     pub(crate) fn of(cfg: &Cfg, repo: &str, keys: &[String]) -> Res<View> {
         let started = std::time::Instant::now();
         let (using, filled) = ensure_packs_filled(cfg, repo, keys)?;
-        let mut view = View { dir: cfg.data.join("tmp").join(format!("view-{}", unique_id())), _using: using, took: std::time::Duration::ZERO, fetched: filled.fetched };
+        let mut view = View { dir: cfg.data.join("tmp").join(format!("view-{}", unique_id())), names: HashMap::new(), _using: using, took: std::time::Duration::ZERO, fetched: filled.fetched };
         let to = view.objects().join("pack");
         std::fs::create_dir_all(&to)?;
         let from = objects_dir(cfg, repo).join("pack");
@@ -1123,6 +1126,7 @@ impl View {
             let idx = from.join(format!("pack-{name}.idx"));
             let idx = if idx.exists() { idx } else { from.join(format!("pack-{name}.idx.retired")) };
             link(&idx, &to.join(format!("pack-{name}.idx")))?;
+            view.names.insert(k.clone(), name);
         }
         view.took = started.elapsed();
         Ok(view)
@@ -1134,6 +1138,17 @@ impl View {
 
     fn objects(&self) -> PathBuf {
         self.dir.join("objects")
+    }
+
+    /// The index of the listed pack `key`, or None when the view doesn't hold it.
+    pub(crate) fn index(&self, key: &str) -> Res<Option<gix_pack::index::File>> {
+        let Some(name) = self.names.get(key) else { return Ok(None) };
+        Ok(Some(gix_pack::index::File::at(self.objects().join("pack").join(format!("pack-{name}.idx")), gix::hash::Kind::Sha1)?))
+    }
+
+    /// A listed pack that holds `id`, for a log line.
+    pub(crate) fn holder(&self, id: &gix::oid) -> Option<&str> {
+        self.names.keys().find(|k| self.index(k).is_ok_and(|i| i.is_some_and(|i| i.lookup(id).is_some()))).map(String::as_str)
     }
 
     pub(crate) fn odb(&self) -> Res<gix::odb::Handle> {
@@ -5605,6 +5620,84 @@ mod drop_merged_tests {
         assert!(judge.holds(&id("as read\n")));
         assert!(!judge.holds(&id("pushed since\n")));
         drop(view);
+        std::fs::remove_dir_all(data).ok();
+    }
+
+    /// A merge that ends while a read runs takes its inputs' markers away (`unmark`): the file first,
+    /// then a note of the name it had. A check that looked a pack's name up between the two passed it
+    /// over, so a wiki save was refused the page it had just read. The view knows its packs' names.
+    #[test]
+    fn a_merge_ending_under_a_read_takes_nothing_from_what_it_may_read() {
+        let data = std::env::temp_dir().join(format!("merged-under-{}", std::process::id()));
+        let cfg = Cfg { data: data.clone(), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
+        let page = gix::objs::compute_hash(gix::hash::Kind::Sha1, Kind::Blob, b"the page\n").unwrap();
+        put_real(&cfg, "r", "r/saved.pack", "the page\n");
+        let view = View::of(&cfg, "r", &["r/saved.pack".into()]).unwrap();
+        // As `unmark` leaves it between its two steps.
+        std::fs::remove_file(marker(&cfg, "r", "r/saved.pack")).unwrap();
+        let readable = readable::Readable { reach: None, fresh: vec!["r/saved.pack".into()], ids: Vec::new() };
+        let judge = readable::Judge::of(&cfg, "r", &view, &readable).unwrap();
+        assert!(judge.holds(&page));
+        drop(view);
+        std::fs::remove_dir_all(data).ok();
+    }
+
+    /// A save's base is merged when it's the page's own text in its branch's history, though nothing
+    /// vouches for the pack that holds it; another file's text, and what only a hidden branch had, aren't.
+    #[test]
+    fn a_save_reads_its_pages_own_history_and_nothing_else_unvouched_for() {
+        let data = std::env::temp_dir().join(format!("page-history-{}", std::process::id()));
+        let cfg = Cfg { data: data.clone(), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
+        let src = data.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let git = |args: &[&str]| {
+            let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+            let out = std::process::Command::new("git").arg("-C").arg(&src).args(who).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let save = |files: &[(&str, &str)], message: &str| {
+            for (f, text) in files {
+                std::fs::write(src.join(f), text).unwrap();
+            }
+            git(&["add", "-A"]);
+            git(&["commit", "-qm", message]);
+            git(&["rev-parse", "HEAD"])
+        };
+        git(&["init", "-q", "-b", "main"]);
+        save(&[("Home.md", "one\ntwo\nthree\n"), ("Other.md", "another page\n")], "first");
+        let base = git(&["rev-parse", "HEAD:Home.md"]);
+        let tip = save(&[("Home.md", "ONE\ntwo\nthree\n"), ("Other.md", "another page, changed\n")], "second");
+        let theirs = git(&["rev-parse", "HEAD:Home.md"]);
+        let other = git(&["rev-parse", "HEAD~1:Other.md"]);
+        git(&["checkout", "-q", "-b", "hidden"]);
+        save(&[("Home.md", "what nobody may read\n")], "hidden");
+        let hidden = git(&["rev-parse", "HEAD:Home.md"]);
+        git(&["repack", "-adq"]);
+        let from = src.join(".git/objects/pack");
+        let name = std::fs::read_dir(&from).unwrap().flatten().find_map(|e| e.file_name().to_str()?.strip_prefix("pack-")?.strip_suffix(".idx").map(str::to_owned)).unwrap();
+        let to = objects_dir(&cfg, "r").join("pack");
+        std::fs::create_dir_all(&to).unwrap();
+        for e in ["pack", "idx"] {
+            std::fs::copy(from.join(format!("pack-{name}.{e}")), to.join(format!("pack-{name}.{e}"))).unwrap();
+        }
+        let m = marker(&cfg, "r", "r/all.pack");
+        std::fs::create_dir_all(m.parent().unwrap()).unwrap();
+        write_marker(&cfg, "r", &m, &name).unwrap();
+        let ask = |base: &str, at: serde_json::Value| {
+            let ours = code::base64(b"one\ntwo\nTHREE\n");
+            let body = serde_json::json!({"repo": "r", "packs": ["r/all.pack"], "base": base, "theirs": theirs, "ours": ours, "at": at, "readable": {"reach": null, "fresh": [], "ids": [base]}});
+            match code::handle(&cfg, "merge3", &serde_json::to_vec(&body).unwrap(), None) {
+                api::Out::Json(status, v) => (status, v),
+                _ => panic!("merge3 answers JSON"),
+            }
+        };
+        let home = serde_json::json!({"commit": tip, "path": "Home.md"});
+        let (status, v) = ask(&base, home.clone());
+        assert_eq!((status, &v["merged"]), (200, &serde_json::json!(code::base64(b"ONE\ntwo\nTHREE\n"))), "{v}");
+        assert_eq!(ask(&base, serde_json::Value::Null).0, 404, "no page said");
+        assert_eq!(ask(&other, home.clone()).0, 404, "another page's text");
+        assert_eq!(ask(&hidden, home).0, 404, "a branch this one doesn't reach");
         std::fs::remove_dir_all(data).ok();
     }
 

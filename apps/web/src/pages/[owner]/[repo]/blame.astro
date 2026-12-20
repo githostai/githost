@@ -15,6 +15,7 @@ import { agentShown, ownerObvious, shortRef, tagsPath } from "../../../lib/forma
 import { indentStyle } from "../../../lib/diff";
 import { blamePath, branchesPath, commitPath, commitsPath, identityHue, plural, rawPath, refName, subject, treePath, repoParam } from "../../../lib/format";
 import { ApiError, overCap, type Blame } from "../../../lib/api";
+import { alreadyFound } from "../../../lib/already-found";
 import { load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 import { readRefs } from "../../../lib/repo/read";
@@ -29,7 +30,7 @@ const repo = found.detail;
 const code = await Astro.locals.services.code();
 const data = await load(Astro, () =>
   Promise.all([
-    readRefs(Astro.locals.services, found),
+    alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(Astro.locals.services, found)),
     code.blob(name, { ref: ref || undefined, path }),
     // Over the engine's caps blame answers 422 with GitHub's "Timeout" and the reason: shown here.
     code.blame(name, { ref: ref || undefined, path }).catch((e: unknown) => (e instanceof ApiError && overCap(e) ? e : Promise.reject(e))),

@@ -73,6 +73,7 @@ type RunRow = {
   readonly source: string;
   readonly github: string;
   readonly inputs: string;
+  readonly orgVars: string;
   readonly branch: string | null;
   readonly trusted: number;
   readonly held: number;
@@ -82,14 +83,15 @@ type RunRow = {
 /** The run's plan, in place of its last attempt's. */
 function putRun(sql: SqlStorage, r: Omit<Plans.Run, "tries">): void {
   sql.exec(
-    "INSERT OR REPLACE INTO ci_plans (run_id, attempt, path, source, github, inputs, branch, trusted, held) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO ci_plans (run_id, attempt, path, source, github, inputs, org_vars, branch, trusted, held) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     r.runId,
     r.attempt,
     r.path,
     r.source,
     JSON.stringify(r.github),
     JSON.stringify(r.inputs),
+    JSON.stringify(r.orgVars),
     r.branch,
     r.trusted ? 1 : 0,
     r.held ? 1 : 0,
@@ -99,7 +101,7 @@ function putRun(sql: SqlStorage, r: Omit<Plans.Run, "tries">): void {
 function selectRun(sql: SqlStorage, runId: number): Plans.Run | undefined {
   const row = sql
     .exec<RunRow>(
-      "SELECT run_id AS runId, attempt, path, source, github, inputs, branch, trusted, held, tries " +
+      "SELECT run_id AS runId, attempt, path, source, github, inputs, org_vars AS orgVars, branch, trusted, held, tries " +
         "FROM ci_plans WHERE run_id = ?",
       runId,
     )
@@ -110,6 +112,7 @@ function selectRun(sql: SqlStorage, runId: number): Plans.Run | undefined {
         ...row,
         github: JSON.parse(row.github) as Plan.JsonObject,
         inputs: JSON.parse(row.inputs) as Plan.Json,
+        orgVars: JSON.parse(row.orgVars) as Plans.Run["orgVars"],
         trusted: row.trusted !== 0,
         held: row.held !== 0,
       };
@@ -504,6 +507,8 @@ function selectTrouble(
 /** When the pump next has something to do: the soonest start or stop due, and the first cancel asked. */
 function selectNext(sql: SqlStorage): {
   readonly active: boolean;
+  /** How many jobs are in flight. */
+  readonly inFlight: number;
   readonly due: number | null;
   readonly cancelAt: number | null;
   readonly untold: boolean;
@@ -523,6 +528,7 @@ function selectNext(sql: SqlStorage): {
     .one();
   return {
     active: r.active > 0,
+    inFlight: r.active,
     due: r.due,
     cancelAt: r.cancelAt,
     untold: r.untold > 0,
