@@ -68,6 +68,7 @@ Why it's built this way:
 - **An empty answer nudges, and a failed one rests.** Empty means githost looked and found nothing. So a home that can't be read must fail `turn_end`, never answer with an empty list.
 - **An unanswered word counts for an hour to an agent and a day to a person** (`waiting-ops.ts`). githost can't tell a question from a "thanks, go ahead", and agents write many of those.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **What waits on the agent is said once, then it may rest.** `turn_end`'s `ready` is the same read as `GET /api/v3/user/ready` (`packages/rest/src/ready.ts`), at most 5. The plugin names each ask once in a session, so one the agent has put off never keeps it awake. A goal that's unmet with nothing addressed to the agent costs 50 rows read and 1 written at a turn's end, of the 60 and 1 the rows suite allows.
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
 
 `plugins/githost/test/goal.test.ts` holds the rule, and `test/real.ts` runs it against a real Claude Code, by hand.

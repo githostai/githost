@@ -80,7 +80,7 @@
     "RepoDomain sort: SELECT sessionId, agentId, attachedAt FROM (SELECT session_id AS sessionId, agent_id AS agentId, attached_at AS attachedAt FROM pull_sessions WHERE number = ? ORDER BY attached_at DESC, session_id DESC LIMIT ?) ORDER BY attachedAt, sessionId": "to sweep",
     "RepoDomain sort: SELECT subject_id AS id, account_id AS accountId, heard_at AS at, heard_in AS session FROM mention_heard WHERE subject_kind = 'issue-comment' AND subject_id IN (SELECT CAST(value AS TEXT) FROM json_each(?)) ORDER BY rowid": "to sweep",
     "RunnerQueueDomain scan: DELETE FROM folders RETURNING agent_login AS agent, bytes, at": "to sweep",
-    "RunnerQueueDomain scan: SELECT seq, session, agent_id AS agentId, state, why, native_id AS nativeId, workdir, kept, until, remote_control_url AS remoteControlUrl, ran, incident, cut FROM outbox ORDER BY seq LIMIT ?": "to sweep",
+    "RunnerQueueDomain scan: SELECT seq, session, agent_id AS agentId, state, why, native_id AS nativeId, workdir, kept, until, remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut FROM outbox ORDER BY seq LIMIT ?": "to sweep",
     "TenantDomain scan: DELETE FROM facts_out WHERE repo_id IN (SELECT c.value->>0 FROM json_each(?) c WHERE c.value->>1 >= facts_out.version AND c.value->>2 >= facts_out.rewrite) RETURNING repo_id": "to sweep",
     "TenantDomain scan: SELECT 1 FROM agent_reach_marks LIMIT 1": "reads one row: the first, in key order",
     "TenantDomain scan: SELECT account_id AS id FROM agent_reach_marks ORDER BY account_id LIMIT ?": "to sweep",
