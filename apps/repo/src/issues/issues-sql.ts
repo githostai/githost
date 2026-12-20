@@ -1830,17 +1830,9 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
   const cursor =
     query.cursor === undefined ? undefined : decodeCursor(query.cursor);
   if (cursor !== undefined) {
-    where.push(
-      "(" +
-        key +
-        (desc ? " < ?" : " > ?") +
-        " OR (" +
-        key +
-        " = ? AND i.number" +
-        (desc ? " < ?" : " > ?") +
-        "))",
-    );
-    values.push(cursor.key, cursor.key, cursor.number);
+    // One comparison of both, which seeks an index: the same thing spelled with OR reads every row before it.
+    where.push("(" + key + ", i.number)" + (desc ? " < " : " > ") + "(?, ?)");
+    values.push(cursor.key, cursor.number);
   }
   const order = desc ? " DESC" : " ASC";
   return {
@@ -2660,9 +2652,13 @@ function selectComments(
     .exec<CommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
-        " FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (?2 = 0 OR (created_at, comment_id) > (" +
-        "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
-        "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND comment_id <= ?2), 0), ?2)) " +
+        " FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL " +
+        // Added only for a later page: "?2 = 0 OR …" would keep the comparison from seeking the index.
+        (after === 0
+          ? ""
+          : "AND (created_at, comment_id) > (" +
+            "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
+            "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND comment_id <= ?2), 0), ?2) ") +
         "ORDER BY created_at, comment_id LIMIT ?3 OFFSET ?4",
       number,
       after,
@@ -3040,6 +3036,25 @@ function selectEverSubscribed(
     )
     .toArray()
     .map((r) => r.accountId);
+}
+
+/** Of `accounts`, those the issue ever subscribed, and whether each still is: one who unsubscribed isn't. */
+function selectSubscriptionsOf(
+  sql: SqlStorage,
+  number: number,
+  accounts: readonly number[],
+): Map<number, boolean> {
+  return new Map(
+    sql
+      .exec<{ accountId: number; subscribed: number }>(
+        "SELECT account_id AS accountId, subscribed FROM issue_subscriptions WHERE number = ? " +
+          "AND account_id IN (SELECT value FROM json_each(?))",
+        number,
+        JSON.stringify(accounts),
+      )
+      .toArray()
+      .map((r) => [r.accountId, r.subscribed === 1]),
+  );
 }
 
 /** Of `accounts`, those the issue has ever subscribed. */
@@ -4020,6 +4035,7 @@ export {
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
+  selectSubscriptionsOf,
   insertMentionsHeard,
   withMentioned,
   withMentionedPage,

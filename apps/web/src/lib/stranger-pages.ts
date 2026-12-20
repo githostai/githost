@@ -1,4 +1,4 @@
-// Strangers' repository pages on Workers Caching (githost's wiki, How-public-reads-are-cached). web
+// Strangers' repository pages on Workers Caching (docs/contributing/requests.md, Caching). web
 // has two entrypoints:
 // - the default, uncached: the www redirect, git's paths, and the middleware, which charges every
 //   stranger's page view;

@@ -233,7 +233,10 @@ export async function budgetActions({
     },
     {
       name: "budget: an agent with a share retires",
-      rows: { read: 360, written: 140 },
+      // Counted by cause, at its costliest run (2026-12-20): 356 R / 141 W; 338 R / 134 W on average.
+      // The count of each agent's repositories (views/agent-reach), which the retirement causes, runs
+      // on its own timer, so it lands in some runs and not in others.
+      rows: { read: 425, written: 170 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),

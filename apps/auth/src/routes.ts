@@ -969,6 +969,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Lift the agent's suspension, starting no session: whoever suspended it, or someone level with them or above (403 stopped), as StopOps.requireMayLift judges it (2). It reaches its home Tenant (1) before this answers.",
   },
   {
+    aspect: "stop",
+    method: "GET",
+    path: "/stop/standing",
+    accepts: [service(["engine"], "key")],
+    subrequests: 0,
+    summary:
+      "Whether this agent may use its saved keys now, as its own account has it: not revoked, retired or stopped (Stop.KeyStanding). Asked by api before every batch of keyed requests its container makes (POST /api/runner/keys/use), on the engine's claim for this agent alone, so a stop holds from its next request whatever its home has heard.",
+    rows: { read: 3, written: 0 },
+  },
+  {
     aspect: "goal",
     method: "GET",
     path: "/goal",

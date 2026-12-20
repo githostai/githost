@@ -133,7 +133,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
       <p class="sr-only" role="status" data-live-say></p>
       {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
       <div class="stack" data-live-part="run" data-state={waiting ? "not yet approved" : approved ? "queued" : ciWord(st)}>
-      <div class="run-head"><PageHeader title={title}>
+      <PageHeader title={title}>
         <StateLabel kind="run" slot="status" state={waiting ? "waiting" : approved ? "queued" : st} label={waiting ? "not yet approved" : approved ? "queued" : ciWord(st)} />
         <Fragment slot="actions">
           {writer && !attempt && !approved && (
@@ -154,7 +154,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
           )}
         </Fragment>
         <Fragment slot="description"><a class="run-workflow" href={actionsPath(name, { workflow: run.workflow_id })} title={run.path}>{run.name}</a> <span class="muted">run {run.run_number}</span></Fragment>
-      </PageHeader></div>
+      </PageHeader>
       {waiting && (
         <Flash variant="attention" title="This run needs approval and hasn't started.">
           {heldFor ?? "Someone who can write the whole repository approves it."}
@@ -172,7 +172,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
         {run.conclusion === "cancelled" && run.canceled !== null && (
           <div><dt>Canceled</dt><dd>{run.canceled.kind === "asked" ? (run.canceled.by === null ? "by a workflow's token" : <>by <Who name={run.canceled.by.login} kind={run.canceled.by.type === "Bot" ? "Bot" : "User"} forWhom={run.canceled.by.agent_owner?.login} /></>) : run.canceled.kind === "replaced" ? <>for <a href={runPath(name, String(run.canceled.run))}>a newer run</a> of its group</> : "its merge group went"}</dd></div>
         )}
-        <div><dt>Branch</dt><dd><Ref name={run.head_branch} href={actionsPath(name, { branch: run.head_branch })} max={0} /></dd></div>
+        <div><dt>Branch</dt><dd><Ref name={run.head_branch} href={actionsPath(name, { branch: run.head_branch })} max={0} wrap /></dd></div>
         <div><dt>Commit</dt><dd><Oid oid={run.head_sha} href={commitPath(name, run.head_sha)} /></dd></div>
         {run.approved_by && <div><dt>Approved by</dt><dd><Who name={run.approved_by.login} kind="User" />{ms(run.approved_at) && <span class="muted"><Time at={ms(run.approved_at)!} /></span>}</dd></div>}
         <div><dt>Attempt</dt><dd>{attempt ?? run.run_attempt}{Array.from({ length: run.run_attempt }, (_, i) => i + 1).filter((n) => n !== (attempt ?? run.run_attempt)).map((n) => <span class="muted"> · <a href={n === run.run_attempt ? here : runPath(name, id, n)}>{n === run.run_attempt ? "latest" : `attempt ${n}`}</a></span>)}</dd></div>
@@ -334,7 +334,6 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   /* After a banner (an earlier attempt, a run waiting for approval), the stack's room, which margin 0 took. */
   :global(.flash) + .sum { margin-top: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (space after a Flash) */
   /* A long branch name wraps: cut short, a phone has no way to read the rest. */
-  .sum :global(.ref-t) { white-space: normal; overflow-wrap: anywhere; } /* global: reaches into Ref's words, to let a long ref wrap; waits for a variant (#392) */
   .sum .num { font-variant-numeric: tabular-nums; }
   .run-workflow { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .run-workflow:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
@@ -380,12 +379,6 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
     .stages { grid-auto-flow: row; grid-auto-columns: auto; gap: var(--space-5); }
     .stage + .stage::before { top: calc(-1 * var(--space-5) + var(--space-1)); left: var(--space-4); width: 0; height: calc(var(--space-5) - var(--space-2)); border-top: 0; border-left: 1px solid var(--fg-subtle); }
     .stage + .stage::after { top: calc(-1 * var(--space-1) - 4px); left: calc(var(--space-4) - 3.5px); border: 4px solid transparent; border-top: 6px solid var(--fg-subtle); }
-  }
-  /* On a phone the re-run buttons take a line of their own: after the workflow's file, which says
-     what the run is, not between it and the title. */
-  @media (max-width: 47.99rem) {
-    .run-head :global(.page-header-desc) { order: 1; } /* global: reaches into PageHeader's parts, to reorder them on a phone; waits for a variant (#392) */
-    .run-head :global(.page-header-actions) { order: 2; margin-left: 0; } /* global: reaches into PageHeader's parts, to reorder them on a phone; waits for a variant (#392) */
   }
   .agent-ids .input-group { display: flex; align-items: center; gap: var(--space-2); max-width: 40rem; }
   .run-api { flex: 1 1 auto; min-width: 0; }

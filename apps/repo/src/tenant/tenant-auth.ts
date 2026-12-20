@@ -99,7 +99,7 @@ function isOwner(access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean {
  * `administration: write` on every repository, as the org's other admin acts judge them, and it's
  * capped by its people as its roles are: its person, when a person owns it, and every person in its
  * chain are the org's owners, and there is at least one. A maker who is only a member makes no
- * owner (rev-auth, githost#133).
+ * owner (githost#133).
  */
 function ownsAsAgent(
   access: Tenant.ContextAccess,
@@ -122,7 +122,7 @@ function ownsAsAgent(
  * The owner, or any member of the org: who may read the Tenant's people and teams, a member's view.
  * An agent is inside an org when its grant and token read every repository (so one narrowed to some
  * doesn't read who's here; a retired or revoked agent's grant reads nothing) and it belongs: the org
- * owns it, or its owner is a person who is an active member now (#64, rev-auth's rule). Every agent
+ * owns it, or its owner is a person who is an active member now (#64). Every agent
  * in its chain has its owner (auth: an agent makes agents for its own owner only), so the owner
  * answers for the chain's agents; each person in a person's agent's chain (the top) must be an
  * active member too, while a person at the top of an org's chain needn't still be. An agent that is

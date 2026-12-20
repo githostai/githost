@@ -569,7 +569,7 @@ function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
 /**
  * Which of `oids` a cover asked for at log seq `seq`, whose heads were `heads`, holds: an oid some
  * ref was set to at or before `seq` and moved only forward from, through `seq`, to one of `heads`
- * (rev-eng: exact, not hopeful). Forward means no update of that ref in between replaced its tip
+ * (exact, not hopeful). Forward means no update of that ref in between replaced its tip
  * (`replaced`: a deletion, or an update the engine didn't check was a fast-forward), so the oid is
  * an ancestor of the ref's tip at `seq`, which the cover holds. A merge queue ref never counts: its
  * rewrites aren't marked replaced. A missing log only finds fewer. A cover's packs since bottom on

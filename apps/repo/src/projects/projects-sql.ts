@@ -1305,12 +1305,10 @@ function selectArchived(
         ITEM_COLUMNS +
         " FROM items WHERE " +
         where +
-        " AND (? IS NULL OR archived_at < ? OR (archived_at = ? AND item_id < ?)) ORDER BY archived_at DESC, item_id DESC LIMIT ?",
+        (q.after === undefined ? "" : " AND (archived_at, item_id) < (?, ?)") +
+        " ORDER BY archived_at DESC, item_id DESC LIMIT ?",
       ...bound,
-      q.after === undefined ? null : 1,
-      q.after?.position ?? 0,
-      q.after?.position ?? 0,
-      q.after?.itemId ?? 0,
+      ...(q.after === undefined ? [] : [q.after.position, q.after.itemId]),
       q.first + 1,
     )
     .toArray();
@@ -1470,18 +1468,6 @@ function recountItems(sql: SqlStorage): void {
   sql.exec(
     "UPDATE project SET items_all = (SELECT count(*) FROM items), " +
       "items_open = (SELECT count(*) FROM items WHERE archived_at IS NULL)",
-  );
-}
-
-/**
- * Values that name a field, option or iteration that isn't here deleted, every value read: for a
- * restore, whose export may have been taken while they were going a page at a time.
- */
-function dropGoneValues(sql: SqlStorage): void {
-  sql.exec(
-    "DELETE FROM item_values WHERE field_id NOT IN (SELECT field_id FROM fields) " +
-      "OR (kind = 'option' AND (field_id, text) NOT IN (SELECT field_id, option_id FROM field_options)) " +
-      "OR (kind = 'iteration' AND (field_id, text) NOT IN (SELECT field_id, iteration_id FROM field_iterations))",
   );
 }
 
@@ -2868,7 +2854,6 @@ export {
   countFields,
   countItems,
   countOpenItems,
-  dropGoneValues,
   fillOpenValues,
   openValuesFilled,
   openValuesPending,
