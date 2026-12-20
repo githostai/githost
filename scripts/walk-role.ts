@@ -159,6 +159,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents/harbor/surveyor?tab=sessions`);
   await page.locator('a[href*="/surveyor/sessions/"]').first().click();
   await page.waitForLoadState();
+  await page.getByText("Details", { exact: true }).click();
   await says("the session runs on its role's model", "Sonnet 5.5, high effort");
   await says("and says its role", "program-lead");
   await four("session-in-role");
@@ -189,6 +190,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents/harbor/plotter?tab=sessions`);
   await page.locator('a[href*="/plotter/sessions/"]').first().click();
   await page.waitForLoadState();
+  await page.getByText("Details", { exact: true }).click();
   await says("the session runs on the picks", "Haiku 5.5, low effort");
 
   // Renew, with a model and effort picked by hand; what it gets with nothing picked is said first.
@@ -202,6 +204,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: "Renew", exact: true }).click();
   await page.waitForLoadState();
   await says("it's renewed", "Renewed.");
+  await page.goto(`${base}/agents/harbor/lead?tab=sessions`);
+  await page.locator('a[href*="/lead/sessions/"]').first().click();
+  await page.waitForLoadState();
+  await page.getByText("Details", { exact: true }).click();
   await says("on the picks", "Sonnet 5.5, high effort");
 
   // New agent, kept for its first start.
