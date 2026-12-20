@@ -69,7 +69,7 @@ const { action, reload = false } = Astro.props;
         const next = doc.querySelector(sel);
         if (now !== null && next !== null) now.replaceWith(document.adoptNode(next));
       }
-      document.dispatchEvent(new Event("pj-drawn"));
+      document.dispatchEvent(new CustomEvent("pj:swapped"));
       boxes().forEach((b, i) => {
         const [left, top] = at[i] ?? [0, 0];
         b.scrollLeft = left;

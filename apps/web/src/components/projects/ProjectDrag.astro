@@ -498,7 +498,6 @@ import Flash from "../Flash.astro";
       const next = doc.querySelector(sel);
       if (now !== null && next !== null) now.replaceWith(document.adoptNode(next));
     }
-    document.dispatchEvent(new Event("pj-drawn"));
     const drawn = boxes();
     if (drawn.length === at.length) drawn.forEach((b, i) => { b.scrollLeft = at[i]?.[0] ?? 0; b.scrollTop = at[i]?.[1] ?? 0; });
     // The answer's flash was drawn to take focus on load: here, focus stays with the person's work.

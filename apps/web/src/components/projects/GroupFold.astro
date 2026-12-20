@@ -47,7 +47,7 @@ const { name, group } = Astro.props;
   };
   draw();
   // A view drawn again in place (ProjectDrag, ProjectOwners) brings new buttons.
-  document.addEventListener("pj-drawn", draw);
+  document.addEventListener("pj:swapped", draw);
   document.addEventListener("click", (e) => {
     const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("button[data-fold]") : null;
     if (b === null) return;
