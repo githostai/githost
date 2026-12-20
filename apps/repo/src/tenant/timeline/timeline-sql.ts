@@ -4,12 +4,14 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../../migrations/timeline/0005-tables.sql";
+import migration0006 from "../../../migrations/timeline/0006-way.sql";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
 const timelineMigrations: readonly Migration[] = [
   { aspect: "timeline", version: 5, name: "tables", sql: migration0005 },
+  { aspect: "timeline", version: 6, name: "way", sql: migration0006 },
 ];
 
 type MessageRow = {
@@ -246,6 +248,57 @@ function selectSessions(
     .toArray();
 }
 
+type WithRow = {
+  readonly at: number;
+  readonly seq: number;
+  readonly text: string;
+  readonly cut: number;
+  readonly heardAt: number | null;
+};
+
+const WITH_COLUMNS =
+  "SELECT at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+  "FROM timeline_message INDEXED BY timeline_message_way " +
+  "WHERE account_id = ? AND other_id = ? AND direction = ";
+
+/** The newest message `other` sent agent `accountId`, its text cut to `max`: one index seek. */
+function selectLastFrom(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'received' ORDER BY at DESC, seq DESC LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+    )
+    .toArray()[0];
+}
+
+/** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
+function selectFirstTo(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  since: readonly [at: number, seq: number],
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'sent' AND (at, seq) > (?, ?) ORDER BY at, seq LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+      ...since,
+    )
+    .toArray()[0];
+}
+
 /** Whether `accountId` has a message with `other`, either way: one index seek. */
 function spokeWith(sql: SqlStorage, accountId: number, other: number): boolean {
   return (
@@ -267,6 +320,8 @@ export {
   insertSession,
   spokeBefore,
   selectAgentNow,
+  selectFirstTo,
+  selectLastFrom,
   selectSessions,
   selectActsOf,
   selectMessages,

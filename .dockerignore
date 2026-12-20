@@ -10,6 +10,7 @@ crates/**/target
 plugins/githost/test
 !scripts/backup.ts
 !scripts/backup-projects.ts
+!scripts/backup-statuses.ts
 !scripts/backup-upload.ts
 !scripts/backup-scheduled.ts
 !scripts/restore-run.ts
