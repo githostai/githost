@@ -254,6 +254,7 @@ const making = {
       makesRepos: false,
     },
     budget: null,
+    tokenId: null,
   },
   status: 403,
   answer: { type: "forbidden", message: "Only an agent makes an agent here" },

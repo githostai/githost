@@ -441,6 +441,8 @@ interface TreeMakingBody {
   /** The child's grant; null: the maker's own, whatever it is (#105). */
   readonly grant: AgentsGrant | null;
   readonly budget: number | null;
+  /** The maker's own token making it; null: none did. */
+  readonly tokenId: string | null;
 }
 
 /** POST /tree/making's answer: what the child is constructed with. */
@@ -455,6 +457,8 @@ interface TreeMaking {
   readonly chosen: AgentsChosen | null;
   /** The budget the maker spends from, which the child's comes out of, or which it spends from too. */
   readonly budgetId: number;
+  /** Where the maker's token came from, which the child's first token comes from too; null: nowhere else. */
+  readonly origin: Credential.Origin | null;
 }
 
 /**

@@ -521,7 +521,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "tree")],
     subrequests: 6,
     summary:
-      "At an agent making another, before the child's Account exists: in one transaction, the maker is live with agents: write, the child's grant (null: the maker's own) lies within any choice a person made for the maker, which the child holds too, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, the grant version it was checked against, its grant, the choice it holds and whose budget the maker spends from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
+      "At an agent making another, before the child's Account exists: in one transaction, the maker is live with agents: write, the child's grant (null: the maker's own) lies within any choice a person made for the maker, which the child holds too, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, the grant version it was checked against, its grant, the choice it holds, whose budget the maker spends from and where the token making it came from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
     rows: { read: 40, written: 10 },
   },
   {
@@ -1858,7 +1858,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here by `at` end, with the sessions they opened (the maker left the organization that owns it, or own it no longer). When they head its chain: one who left has the organization stop it, and its session is stopped on its runner from its queue; a former owner's stay. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
+      "At an agent: the tokens `memberId` made here by `at` end, and those the agent made with one of them, with the sessions they opened (the maker left the organization that owns it, or own it no longer). When they head its chain: one who left has the organization stop it, and its session is stopped on its runner from its queue; a former owner's stay. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
   },
 ];
 

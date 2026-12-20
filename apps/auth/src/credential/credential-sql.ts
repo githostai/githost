@@ -4,6 +4,7 @@
 
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0010 from "../../migrations/credential/0010-tables.sql";
+import migration0011 from "../../migrations/credential/0011-origin.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -12,11 +13,12 @@ import * as Credential from "./credential.ts";
 /** The credential aspect's migrations, spread into the Domain's list. Append only. */
 const credentialMigrations: readonly Migration[] = [
   { aspect: "credential", version: 10, name: "tables", sql: migration0010 },
+  { aspect: "credential", version: 11, name: "origin", sql: migration0011 },
 ];
 
 const TOKEN_COLUMNS =
   "accountId, tokenId, kind, name, hash, full, permissions, repositories, refs, paths, " +
-  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId";
+  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt";
 
 /** When a token ended: the earlier of its revocation and its expiry (TokenEnded's expression). */
 const ENDED =
@@ -85,7 +87,7 @@ function insertToken(
     .exec<Credential.Row>(
       "INSERT INTO Token (" +
         TOKEN_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         TOKEN_COLUMNS,
       params.accountId,
       params.tokenId,
@@ -109,6 +111,8 @@ function insertToken(
       params.appId === undefined && params.kind === "p"
         ? newTokenAppId()
         : (params.appId ?? null),
+      params.originBy ?? null,
+      params.originAt ?? null,
     )
     .one();
   return Credential.fromRow(row);
@@ -217,7 +221,10 @@ function revokeToken(
 }
 
 /** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
-/** Revoke the live personal tokens `madeBy` made for the account by `until`; their ids (TokenMadeBy). */
+/**
+ * Revoke the live personal tokens `madeBy` made for the account by `until`, and those that came from
+ * one they made by then, whoever made these; their ids (TokenMadeBy, TokenOriginBy).
+ */
 function revokeTokensMadeBy(
   sql: SqlStorage,
   accountId: number,
@@ -227,10 +234,12 @@ function revokeTokensMadeBy(
 ): readonly string[] {
   return sql
     .exec<{ tokenId: string }>(
-      "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND madeBy = ? AND kind = 'p' " +
-        "AND createdAt <= ? AND revokedAt IS NULL RETURNING tokenId",
+      "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL AND " +
+        "((madeBy = ? AND createdAt <= ?) OR (originBy = ? AND originAt <= ?)) RETURNING tokenId",
       now,
       accountId,
+      madeBy,
+      until,
       madeBy,
       until,
     )

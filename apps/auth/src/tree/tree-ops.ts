@@ -1042,7 +1042,7 @@ function parseChild(body: unknown): Agents.ChildBody {
 /** POST /tree/making's body. */
 function parseMaking(body: unknown): Agents.MakingBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { childId, budget } = body;
+  const { childId, budget, tokenId } = body;
   if (
     typeof childId !== "number" ||
     !Number.isSafeInteger(childId) ||
@@ -1054,7 +1054,9 @@ function parseMaking(body: unknown): Agents.MakingBody {
   const asked = body["grant"];
   const grant = asked === null ? null : Agents.readGrant(asked);
   if (typeof grant === "string") throw invalid(grant);
-  return { childId, grant, budget };
+  if (tokenId !== null && typeof tokenId !== "string")
+    throw invalid("tokenId: the token that makes it, or null");
+  return { childId, grant, budget, tokenId };
 }
 
 /**
@@ -1112,7 +1114,11 @@ async function startMaking(
       { amount: body.budget, again: !added },
       now,
     );
-    return { ...making, budgetId };
+    const origin =
+      body.tokenId === null
+        ? null
+        : CredentialOps.originOf(context, body.tokenId);
+    return { ...making, budgetId, origin };
   } catch (error) {
     // Refused, nothing was given: the child this recorded isn't being made.
     if (added && isFinal(error)) TreeSql.deleteChild(sql, body.childId);

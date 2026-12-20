@@ -209,7 +209,7 @@ async function postTokens(
   const now = Date.now();
   if (issued !== undefined) {
     // A new agent's first token, for its creator.
-    const { madeWith, ...first } = CredentialOps.parseIssueBody(
+    const { madeWith, origin, ...first } = CredentialOps.parseIssueBody(
       await AccountOps.readJson(request),
       now,
     );
@@ -222,6 +222,7 @@ async function postTokens(
         {
           madeBy,
           madeWith,
+          origin,
           // As its body says: whoever asked has worked it out from the token they're on.
           end: null,
           actor: AuditActs.actorOf(access),

@@ -349,6 +349,16 @@ async function answering(
   });
 }
 
+/** A grant that lets an agent make agents. */
+const MAKES_AGENTS = {
+  scopes: { agents: "write" },
+  repos: [],
+  refs: null,
+  paths: null,
+  expiresAt: null,
+  makesRepos: false,
+};
+
 const stopJob = (session: string): unknown =>
   having({ spec: having({ kind: "stop", session }) });
 
@@ -660,5 +670,154 @@ describe("an owner of an organization made a member of it", () => {
     await hear("demoted", Date.now() - 60_000);
     await settle(ACCOUNTS.org);
     expect(await verifies(other.id, token)).toBe(true);
+  });
+});
+
+describe("the tokens an agent makes with a token someone else made for it", () => {
+  /** A token's id and secret, from an answer that made it. */
+  const tokenIn = (answer: unknown, ...path: string[]) => ({
+    id: String(field(answer, ...path, "view", "tokenId")),
+    token: String(field(answer, ...path, "token")),
+  });
+
+  /** As the agent, on `token`: the token with id `tokenId` in its place by a new one. */
+  async function rotatedBy(agent: number, token: string, tokenId: string) {
+    const rotated = await call(
+      agent,
+      await ownSeal(agent, token),
+      "POST",
+      "/tokens/" + tokenId + "/rotate",
+    );
+    expect(rotated.status, JSON.stringify(rotated.body)).toBe(201);
+    return tokenIn(rotated.body);
+  }
+
+  /** Two owners, an agent the other heads, and a full token the person made for it. */
+  async function held() {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const agent = await made("org", "org-other", "stranger");
+    const replaced = await call(
+      agent.id,
+      await seal("person"),
+      "POST",
+      "/tokens/replace",
+    );
+    expect(replaced.status, JSON.stringify(replaced.body)).toBe(201);
+    return { agent: agent.id, full: tokenIn(replaced.body, "token") };
+  }
+
+  for (const lost of ["demoted", "left"] as const)
+    it(`end with that person's standing: ${lost === "left" ? "they left" : "an owner made a member"}`, async () => {
+      const { agent, full } = await held();
+      const rotated = await rotatedBy(agent, full.token, full.id);
+      const minted = await call(
+        agent,
+        await ownSeal(agent, rotated.token),
+        "POST",
+        "/tokens",
+        {
+          name: "ci",
+          full: false,
+          permissions: {},
+          repositories: "all",
+          refs: null,
+          paths: null,
+          agentsOrg: null,
+          expires: { kind: "default" },
+        },
+      );
+      expect(minted.status, JSON.stringify(minted.body)).toBe(201);
+      const fine = tokenIn(minted.body);
+      // One another owner made meanwhile is theirs.
+      const others = await call(
+        agent,
+        await seal("stranger"),
+        "POST",
+        "/tokens",
+        {
+          name: "other",
+          full: false,
+          permissions: {},
+          repositories: "all",
+          refs: null,
+          paths: null,
+          agentsOrg: null,
+          expires: { kind: "default" },
+        },
+      );
+      const kept = tokenIn(others.body);
+      for (const { token } of [rotated, fine, kept])
+        expect(await verifies(agent, token)).toBe(true);
+
+      await setMembers(
+        "org",
+        ["stranger"],
+        lost === "demoted" ? ["person"] : [],
+      );
+      await hear(lost, Date.now());
+      await settle(ACCOUNTS.org);
+      expect(await verifies(agent, rotated.token)).toBe(false);
+      expect(await verifies(agent, fine.token)).toBe(false);
+      expect(await verifies(agent, kept.token)).toBe(true);
+    });
+
+  it("end though it made them after that, before the walk reached it", async () => {
+    const { agent, full } = await held();
+    // The person's token is from well before the change, and the rotation well after it.
+    await runInDurableObject(stubAt(agent), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Token SET createdAt = createdAt - 120000 WHERE accountId = ? AND tokenId = ?",
+        agent,
+        full.id,
+      );
+    });
+    const rotated = await rotatedBy(agent, full.token, full.id);
+    await setMembers("org", ["stranger"], []);
+    await hear("left", Date.now() - 60_000);
+    await settle(ACCOUNTS.org);
+    expect(await verifies(agent, rotated.token)).toBe(false);
+  });
+
+  it("end for an agent it made with one, too", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const asOwner = await call(
+      ACCOUNTS.org,
+      await seal("stranger"),
+      "POST",
+      "/agents",
+      {
+        name: "org-maker",
+        displayName: null,
+        budget: null,
+        grant: MAKES_AGENTS,
+      },
+    );
+    expect(asOwner.status, JSON.stringify(asOwner.body)).toBe(201);
+    const maker = Number(field(asOwner.body, "agent", "accountId"));
+    const replaced = await call(
+      maker,
+      await seal("person"),
+      "POST",
+      "/tokens/replace",
+    );
+    const full = tokenIn(replaced.body, "token");
+    const child = await call(
+      ACCOUNTS.org,
+      await ownSeal(maker, full.token),
+      "POST",
+      "/agents",
+      { name: "org-made", displayName: null, budget: null, grant: null },
+    );
+    expect(child.status, JSON.stringify(child.body)).toBe(201);
+    const id = Number(field(child.body, "agent", "accountId"));
+    const first = tokenIn(child.body, "token").token;
+    expect(await verifies(id, first)).toBe(true);
+
+    await setMembers("org", ["stranger"], ["person"]);
+    await hear("demoted", Date.now());
+    await settle(ACCOUNTS.org);
+    expect(await verifies(id, first)).toBe(false);
   });
 });

@@ -1487,10 +1487,25 @@ function parseIssueBody(body: unknown, now: number): Credential.IssueBody {
     case "token":
     case "session":
     case "connector":
-      return { ...token, madeWith };
+      return { ...token, madeWith, origin: parseOrigin(body) };
     default:
       throw invalid("madeWith");
   }
+}
+
+/** A body's `origin`: {by, at}, or null. 422 when malformed. */
+function parseOrigin(body: unknown): Credential.Origin | null {
+  const origin: unknown = AccountOps.isRecord(body) ? body["origin"] : null;
+  if (origin === null) return null;
+  if (
+    !AccountOps.isRecord(origin) ||
+    typeof origin["by"] !== "number" ||
+    !Number.isSafeInteger(origin["by"]) ||
+    typeof origin["at"] !== "number" ||
+    !Number.isSafeInteger(origin["at"])
+  )
+    throw invalid("origin: {by, at} or null");
+  return { by: origin["by"], at: origin["at"] };
 }
 
 /** POST /tokens/full's body: 422 on a bad field. */
@@ -1554,17 +1569,44 @@ function viewOf(token: Credential.Val): Credential.View {
 interface CredentialGiver {
   readonly madeBy: number | null;
   readonly madeWith: Credential.MadeWith | null;
+  /** Where the token they presented came from, when it's the agent's own (originOf); null: nowhere else. */
+  readonly origin: Credential.Origin | null;
   readonly end: number | null;
   /** Who the audit log says made or ended a personal token (AccountOps.actorOf). */
   readonly actor: Audit.Actor;
 }
 
+/**
+ * Where what's made with this agent's token `tokenId` comes from: whoever made that token, and when,
+ * or where it came from in turn, so a line of any length leads to the person it began with. null for
+ * one the agent made in a session of its own, one nobody named made, or a person's.
+ */
+function originOf(
+  context: Account.Context,
+  tokenId: string,
+): Credential.Origin | null {
+  const { accountId, type } = context.entity;
+  if (type !== "Bot") return null;
+  const token = CredentialSql.select(context.sql, { accountId, tokenId });
+  if (token === undefined) return null;
+  if (token.originBy !== null && token.originAt !== null)
+    return { by: token.originBy, at: token.originAt };
+  return token.madeBy === null || token.madeBy === accountId
+    ? null
+    : { by: token.madeBy, at: token.createdAt };
+}
+
 /** The caller as a token's giver; nobody when it's no principal. */
 function giverOf(access: Account.ContextAccess): CredentialGiver {
   const principal = AccountOps.principalOf(access);
+  const credential = principal?.credential;
   return {
     madeBy: principal?.id ?? null,
-    madeWith: principal?.credential.kind ?? null,
+    madeWith: credential?.kind ?? null,
+    origin:
+      credential?.kind === "token" && AccountOps.isSelf(access)
+        ? originOf(access.context, credential.id)
+        : null,
     end: endGivenBy(access),
     actor: AuditActs.actorOf(access),
   };
@@ -1689,6 +1731,8 @@ function store(
         madeBy: params.madeBy,
         madeWith: params.madeWith,
         ownHands: params.ownHands,
+        originBy: params.origin?.by ?? null,
+        originAt: params.origin?.at ?? null,
         ...(params.appId === undefined ? {} : { appId: params.appId }),
       }),
   );
@@ -1836,6 +1880,7 @@ async function createToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
+      origin: by.origin,
       ownHands,
       expiresAt: expiryAt(context, body, now, by.end),
     },
@@ -1906,6 +1951,7 @@ async function createDeviceToken(
     {
       madeBy: context.entity.accountId,
       madeWith: "signed-in",
+      origin: null,
       end: null,
       actor: AuditActs.selfActor(context.entity),
     },
@@ -1956,6 +2002,7 @@ async function createFullToken(
     {
       madeBy: context.entity.accountId,
       madeWith: "signed-in",
+      origin: null,
       end: null,
       actor: AuditActs.selfActor(context.entity),
     },
@@ -2048,6 +2095,7 @@ async function openSessionRow(
       actor,
       madeBy: null,
       madeWith: null,
+      origin: null,
       ownHands: false,
     },
     now,
@@ -2134,7 +2182,7 @@ const CLOCKS_APART_MS = 10_000;
 /**
  * The live tokens `madeBy` made for this account by `at` end, with the sessions their sign-ins opened:
  * they left the organization that owns it (rev-authority A2b), or own it no longer. One they made
- * after, once they were back, stays. Whether an agent's grant version went up,
+ * after, once they were back, stays. A token the agent made with one of theirs ends as that one does. Whether an agent's grant version went up,
  * for the route to deliver; false when there was nothing of theirs.
  */
 function revokeMadeBy(
@@ -2204,6 +2252,7 @@ async function rotateToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
+      origin: by.origin,
       name: old.name,
       ownHands: old.ownHands,
       appId: old.appId,
@@ -2252,7 +2301,7 @@ const REPLACEMENT_TOKEN = {
   ownHands: false,
 } as const satisfies Omit<
   CredentialMint,
-  "madeBy" | "madeWith" | "expiresAt" | "actor"
+  "madeBy" | "madeWith" | "origin" | "expiresAt" | "actor"
 >;
 
 /**
@@ -2281,6 +2330,7 @@ async function replaceTokens(
         actor: by.actor,
         madeBy: by.madeBy,
         madeWith: by.madeWith,
+        origin: by.origin,
         expiresAt: by.end,
       },
       next,
@@ -2419,6 +2469,7 @@ function standsByHash(
 }
 
 export {
+  originOf,
   mintBrowserCode,
   openBrowser,
   parseBrowserCodeBody,

@@ -110,6 +110,7 @@ const making = async (
     childId,
     grant,
     budget,
+    tokenId: null,
   });
 
 const message = (answer: { body: unknown }): unknown =>
@@ -132,6 +133,7 @@ describe("POST /tree/making", () => {
       body: {
         chain: [ACCOUNTS.agent, ACCOUNTS.person],
         budgetId: ACCOUNTS.agent,
+        origin: null,
         grantVersion: 3,
         grant: NARROWER,
         chosen: null,
@@ -151,6 +153,7 @@ describe("POST /tree/making", () => {
       body: {
         chain: [ACCOUNTS.agent, ACCOUNTS.person],
         budgetId: ACCOUNTS.agent,
+        origin: null,
         grantVersion: 3,
         grant: OWN,
         chosen: CHOSEN,
@@ -162,6 +165,7 @@ describe("POST /tree/making", () => {
       body: {
         chain: [ACCOUNTS.agent, ACCOUNTS.person],
         budgetId: ACCOUNTS.agent,
+        origin: null,
         grantVersion: 3,
         grant: null,
         chosen: null,
@@ -336,7 +340,12 @@ describe("POST /tree/making", () => {
 
   it("is auth's alone, acting for the maker", async () => {
     await maker(OWN);
-    const body = { childId: CHILD, grant: NARROWER, budget: null };
+    const body = {
+      childId: CHILD,
+      grant: NARROWER,
+      budget: null,
+      tokenId: null,
+    };
     for (const seal of [
       await principalSeal("agent", "session"),
       await serviceSeal("api", "tree", { for: ACCOUNTS.agent }),

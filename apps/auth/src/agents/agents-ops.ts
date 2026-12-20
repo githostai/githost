@@ -1684,13 +1684,20 @@ async function makeOwned(
   // A person's grant is their choice (#105); an agent's child holds its maker's, if a person made one.
   let chosen = by === "person" ? choiceOf(creatorId, grant, now) : null;
   let budgetId: number | undefined;
+  let origin: Credential.Origin | null = null;
   if (by === "agent")
-    ({ chain, grantVersion, grant, chosen, budgetId } = await startMaking(
-      access,
-      creatorId,
-      { childId: held.accountId, grant: body.grant, budget: body.budget },
-      inserted,
-    ));
+    ({ chain, grantVersion, grant, chosen, budgetId, origin } =
+      await startMaking(
+        access,
+        creatorId,
+        {
+          childId: held.accountId,
+          grant: body.grant,
+          budget: body.budget,
+          tokenId: tokenUsed(access),
+        },
+        inserted,
+      ));
   const construct = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "create",
@@ -1770,6 +1777,7 @@ async function makeOwned(
         {
           ...FIRST_TOKEN,
           madeWith: CredentialOps.giverOf(access).madeWith,
+          origin,
           expires:
             lineage.tokenEnd === null
               ? { kind: "never" }
