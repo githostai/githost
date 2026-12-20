@@ -232,6 +232,14 @@ async function makeFull(title: string): Promise<Made> {
     options: [{ name: "Small", color: "BLUE", description: "" }],
   });
   await ok(P, owner, "POST", "/fields", {
+    name: "Areas",
+    dataType: "MULTI_SELECT",
+    options: [
+      { name: "Web", color: "BLUE", description: "" },
+      { name: "API", color: "GREEN", description: "" },
+    ],
+  });
+  await ok(P, owner, "POST", "/fields", {
     name: "Sprint",
     dataType: "ITERATION",
     iteration: {
@@ -269,6 +277,7 @@ async function makeFull(title: string): Promise<Made> {
         { field: "Status", value: "In Progress" },
         { field: "Notes", value: "note on " + r.name },
         { field: "Size", value: "Small" },
+        { field: "Areas", value: ["API", "Web"] },
       ],
     });
     await ok(P, owner, "PUT", `/links/${String(r.id)}`);

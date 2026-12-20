@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import migration0021 from "../../migrations/projects/0021-status-updates.sql";
+import migration0022 from "../../migrations/projects/0022-multi-select.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -18,6 +19,7 @@ const projectsMigrations: readonly Migration[] = [
     name: "status-updates",
     sql: migration0021,
   },
+  { aspect: "projects", version: 22, name: "multi-select", sql: migration0022 },
 ];
 
 // ---- the Project ----
@@ -693,7 +695,7 @@ function setOptions(
 
 /**
  * When one of `had`, a field's options or iterations before a write, is gone after it: the values
- * naming it go a page an alarm (fillOpenValues), and no read gives them meanwhile (valueGone).
+ * naming it go a page an alarm (fillOpenValues), and no read gives them meanwhile (valueReader).
  */
 function valuesStale(
   sql: SqlStorage,
@@ -703,6 +705,13 @@ function valuesStale(
   if (had.size === 0) return;
   const has = choicesOf(sql, fieldId);
   if ([...had].every((id) => has.has(id))) return;
+  // A multi-select's (migration 0022): no open_fields row, so the update below finds none.
+  sql.exec(
+    "INSERT INTO stale_options (field_id, after) " +
+      "SELECT field_id, 0 FROM fields WHERE field_id = ? AND data_type = 'MULTI_SELECT' " +
+      "ON CONFLICT (field_id) DO UPDATE SET after = 0",
+    fieldId,
+  );
   sql.exec(
     "UPDATE open_fields SET stale_after = 0 WHERE field_id = ?",
     fieldId,
@@ -713,26 +722,46 @@ function valuesStale(
 const PENDING = "state != 'filled' OR stale_after IS NOT NULL";
 
 /**
- * Whether a stored value is on its way out: its field is deleted, or the option or iteration it names
- * is. Undefined when none is, nearly always: one look at open_fields' pending index.
+ * What a stored value reads as: undefined for one on its way out, its field deleted, or the option or
+ * iteration it names; a multi-select's less the options that are. Nearly always nothing is going: one
+ * look at open_fields' pending index and at stale_options, empty.
  */
-function valueGone(
+function valueReader(
   sql: SqlStorage,
-): ((v: { field_id: number; text: string | null }) => boolean) | undefined {
+): (v: ValueRow) => Projects.ItemValue | undefined {
   const stale = sql
     .exec<{ field_id: number; state: string; stale_after: number | null }>(
-      "SELECT field_id, state, stale_after FROM open_fields WHERE " + PENDING,
+      "SELECT field_id, state, stale_after FROM open_fields WHERE " +
+        PENDING +
+        " UNION ALL SELECT field_id, 'options', after FROM stale_options",
     )
     .toArray()
     .filter((f) => f.stale_after !== null);
-  if (stale.length === 0) return undefined;
+  if (stale.length === 0) return valueOf;
   const has = new Map(
     stale.map((f) => [
       f.field_id,
-      f.state === "clearing" ? new Set<string>() : choicesOf(sql, f.field_id),
+      f.state === "clearing" ? undefined : choicesOf(sql, f.field_id),
     ]),
   );
-  return (v) => has.get(v.field_id)?.has(v.text ?? "") === false;
+  return (v) => {
+    const value = valueOf(v);
+    if (!has.has(v.field_id)) return value;
+    const choices = has.get(v.field_id);
+    if (choices === undefined) return undefined;
+    switch (value.kind) {
+      case "option":
+        return choices.has(value.optionId) ? value : undefined;
+      case "iteration":
+        return choices.has(value.iterationId) ? value : undefined;
+      case "options": {
+        const optionIds = value.optionIds.filter((id) => choices.has(id));
+        return optionIds.length === 0 ? undefined : { ...value, optionIds };
+      }
+      default:
+        return value;
+    }
+  };
 }
 
 /** The ids of a field's options or iterations, every one it holds. */
@@ -832,22 +861,31 @@ function fieldUse(sql: SqlStorage, fieldId: number): Projects.FieldUse {
   // Counted here rather than with GROUP BY, whose sort would read the rows a second time.
   let used = 0;
   const usedBy: Record<string, number> = {};
-  const gone = valueGone(sql);
-  for (const r of sql.exec<{ value: string | null }>(
-    "SELECT CASE WHEN kind IN ('option', 'iteration') THEN text END AS value FROM item_values WHERE field_id = ? LIMIT ?",
+  const read = valueReader(sql);
+  for (const r of sql.exec<ValueRow>(
+    "SELECT item_id, field_id, kind, text, number FROM item_values WHERE field_id = ? LIMIT ?",
     fieldId,
     Projects.FIELD_USE_COUNTED,
   )) {
-    if (gone?.({ field_id: fieldId, text: r.value }) === true) continue;
+    const v = read(r);
+    if (v === undefined) continue;
     used += 1;
-    if (r.value !== null) usedBy[r.value] = (usedBy[r.value] ?? 0) + 1;
+    const ids =
+      v.kind === "option"
+        ? [v.optionId]
+        : v.kind === "options"
+          ? v.optionIds
+          : v.kind === "iteration"
+            ? [v.iterationId]
+            : [];
+    for (const id of ids) usedBy[id] = (usedBy[id] ?? 0) + 1;
   }
   return { used, usedBy };
 }
 
 /**
  * A field goes, and the fields after it move up. Its values go a page an alarm (fillOpenValues), and
- * no read gives them meanwhile (valueGone).
+ * no read gives them meanwhile (valueReader).
  */
 function deleteField(sql: SqlStorage, fieldId: number): void {
   fieldsChanged(sql);
@@ -863,6 +901,7 @@ function deleteField(sql: SqlStorage, fieldId: number): void {
     row.position,
   );
   sql.exec("DELETE FROM field_options WHERE field_id = ?", fieldId);
+  sql.exec("DELETE FROM stale_options WHERE field_id = ?", fieldId);
   sql.exec("DELETE FROM field_iterations WHERE field_id = ?", fieldId);
 }
 
@@ -883,6 +922,7 @@ type ValueRow = {
   item_id: number;
   field_id: number;
   kind: Projects.ItemValue["kind"];
+  /** 'options' holds a JSON list of option ids. */
   text: string | null;
   number: number | null;
 };
@@ -897,6 +937,13 @@ const valueOf = (v: ValueRow): Projects.ItemValue => {
       return { fieldId: v.field_id, kind: "date", date: v.text ?? "" };
     case "option":
       return { fieldId: v.field_id, kind: "option", optionId: v.text ?? "" };
+    case "options":
+      // Written only by setValue and clearOptions, from a list of ids.
+      return {
+        fieldId: v.field_id,
+        kind: "options",
+        optionIds: JSON.parse(v.text ?? "[]") as string[],
+      };
     case "iteration":
       return {
         fieldId: v.field_id,
@@ -912,18 +959,20 @@ function itemsOf(
   rows: readonly ItemRow[],
 ): Projects.ItemVal[] {
   if (rows.length === 0) return [];
-  const gone = valueGone(sql);
+  const read = valueReader(sql);
   const values = sql
     .exec<ValueRow>(
       "SELECT item_id, field_id, kind, text, number FROM item_values WHERE item_id IN (SELECT value FROM json_each(?))",
       JSON.stringify(rows.map((r) => r.item_id)),
     )
-    .toArray()
-    .filter((v) => gone?.(v) !== true);
+    .toArray();
   const byItem = Map.groupBy(values, (v) => v.item_id);
   return rows.map((r) => ({
     ...itemOfRow(r),
-    values: (byItem.get(r.item_id) ?? []).map(valueOf),
+    values: (byItem.get(r.item_id) ?? []).flatMap((v) => {
+      const value = read(v);
+      return value === undefined ? [] : [value];
+    }),
   }));
 }
 
@@ -986,7 +1035,7 @@ const inOrder = (a: Projects.ItemVal, b: Projects.ItemVal): number =>
  */
 function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
   const items: Projects.ItemVal[] = [];
-  const gone = valueGone(sql);
+  const read = valueReader(sql);
   let at: { row: ItemRow; values: Projects.ItemValue[] } | undefined;
   const done = (): void => {
     if (at !== undefined)
@@ -1009,20 +1058,15 @@ function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
       done();
       at = { row: r, values: [] };
     }
-    if (
-      r.field_id !== null &&
-      r.kind !== null &&
-      gone?.({ field_id: r.field_id, text: r.text }) !== true
-    )
-      at.values.push(
-        valueOf({
-          item_id: r.item_id,
-          field_id: r.field_id,
-          kind: r.kind,
-          text: r.text,
-          number: r.number,
-        }),
-      );
+    if (r.field_id === null || r.kind === null) continue;
+    const value = read({
+      item_id: r.item_id,
+      field_id: r.field_id,
+      kind: r.kind,
+      text: r.text,
+      number: r.number,
+    });
+    if (value !== undefined) at.values.push(value);
   }
   done();
   return items;
@@ -1372,7 +1416,7 @@ function storedValue(
   stored:
     | { readonly kind: "number"; readonly number: number }
     | {
-        readonly kind: "text" | "date" | "option" | "iteration";
+        readonly kind: "text" | "date" | "option" | "options" | "iteration";
         readonly text: string;
       },
 ): Projects.ItemValue {
@@ -1483,6 +1527,12 @@ function dropGoneValues(sql: SqlStorage): void {
       "OR (kind = 'option' AND (field_id, text) NOT IN (SELECT field_id, option_id FROM field_options)) " +
       "OR (kind = 'iteration' AND (field_id, text) NOT IN (SELECT field_id, iteration_id FROM field_iterations))",
   );
+  // A multi-select's keeps the options that are here, and goes when none is.
+  sql.exec(
+    "UPDATE item_values SET text = (SELECT json_group_array(j.value) FROM json_each(item_values.text) j " +
+      "WHERE (item_values.field_id, j.value) IN (SELECT field_id, option_id FROM field_options)) WHERE kind = 'options'",
+  );
+  sql.exec("DELETE FROM item_values WHERE kind = 'options' AND text = '[]'");
 }
 
 /** Its items, archived or not: kept on its row (migration 0011's triggers), one row read. */
@@ -1910,10 +1960,11 @@ function respread(sql: SqlStorage, moving: number, at: number): void {
 /** The most items a fill, or rows a clear, takes at a time. */
 const OPEN_VALUES_PAGE = 500;
 
-/** Whether anything is left to fill or clear: at most one row read. */
+/** Whether anything is left to fill or clear: at most one row read of each. */
 const openValuesPending = (sql: SqlStorage): boolean =>
   sql.exec("SELECT 1 FROM open_fields WHERE " + PENDING + " LIMIT 1").toArray()
-    .length > 0;
+    .length > 0 ||
+  sql.exec("SELECT 1 FROM stale_options LIMIT 1").toArray().length > 0;
 
 /** A page of a deleted field's open_values deleted; whether it was a full one. */
 function clearRows(sql: SqlStorage, fieldId: number): boolean {
@@ -1967,6 +2018,50 @@ function clearValues(
 }
 
 /**
+ * A page of one multi-select field's values written again without the options it no longer has, or
+ * deleted when none is left. A value set meanwhile names only options it has.
+ */
+function clearOptions(sql: SqlStorage): void {
+  const [f] = sql
+    .exec<{ field_id: number; after: number }>(
+      "SELECT field_id, after FROM stale_options ORDER BY field_id LIMIT 1",
+    )
+    .toArray();
+  if (f === undefined) return;
+  const has = choicesOf(sql, f.field_id);
+  const rows = sql
+    .exec<{ id: number; text: string }>(
+      "SELECT rowid AS id, text FROM item_values WHERE field_id = ? AND rowid > ? ORDER BY rowid LIMIT ?",
+      f.field_id,
+      f.after,
+      OPEN_VALUES_PAGE,
+    )
+    .toArray();
+  for (const r of rows) {
+    const ids = JSON.parse(r.text) as string[];
+    const left = ids.filter((id) => has.has(id));
+    if (left.length === ids.length) continue;
+    if (left.length === 0)
+      sql.exec("DELETE FROM item_values WHERE rowid = ?", r.id);
+    else
+      sql.exec(
+        "UPDATE item_values SET text = ? WHERE rowid = ?",
+        JSON.stringify(left),
+        r.id,
+      );
+  }
+  const last = rows.at(-1)?.id;
+  if (rows.length < OPEN_VALUES_PAGE || last === undefined)
+    sql.exec("DELETE FROM stale_options WHERE field_id = ?", f.field_id);
+  else
+    sql.exec(
+      "UPDATE stale_options SET after = ? WHERE field_id = ?",
+      last,
+      f.field_id,
+    );
+}
+
+/**
  * One page of what one field has left: its open_values filled in from the items, the values naming a
  * removed option or iteration deleted, or, for a deleted field, all it had. A write between pages
  * keeps the rows already there (migration 0017's triggers), and the fill adds only those missing,
@@ -1985,7 +2080,10 @@ function fillOpenValues(sql: SqlStorage): void {
         " ORDER BY field_id LIMIT 1",
     )
     .toArray();
-  if (f === undefined) return;
+  if (f === undefined) {
+    clearOptions(sql);
+    return;
+  }
   if (f.state === "clearing") {
     // Its rows here first: a value deleted after them has none to move.
     if (clearRows(sql, f.field_id)) return;
@@ -2129,7 +2227,7 @@ function setValue(
   value:
     | { readonly kind: "number"; readonly number: number }
     | {
-        readonly kind: "text" | "date" | "option" | "iteration";
+        readonly kind: "text" | "date" | "option" | "options" | "iteration";
         readonly text: string;
       }
     | undefined,
