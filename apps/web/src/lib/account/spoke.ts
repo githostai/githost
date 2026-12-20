@@ -8,6 +8,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
+import { goalsRead } from "./tree";
 import type {
   HeldGoal,
   Spoke,
@@ -134,6 +135,29 @@ export function spokeOf(a: Row): Spoke {
   };
 }
 
+/**
+ * The page with each status's issue only where the viewer reads its repository: whoever reads an
+ * agent's statuses doesn't always read every repository they name (one read, or none).
+ */
+async function readsIssues(s: Services, page: SpokePage): Promise<SpokePage> {
+  const reads = await goalsRead(
+    s,
+    page.rows.flatMap((r) =>
+      r.said?.issue == null ? [] : [{ goal: `${r.said.issue.repo}#1` }],
+    ),
+  );
+  return {
+    ...page,
+    rows: page.rows.map((r) =>
+      r.said === null ||
+      r.said.issue === null ||
+      reads.has(r.said.issue.repo.toLowerCase())
+        ? r
+        : { ...r, said: { ...r.said, issue: null } },
+    ),
+  };
+}
+
 /** A page of what agents said; null where the read failed. A cursor refused reads from the newest. */
 export async function readSpoke(
   s: Services,
@@ -169,15 +193,18 @@ export async function readSpoke(
       return { rows: p.items.map(spokeOf), next: p.next, leftOut: [] };
     });
   try {
-    return await ask(cursor).catch((e: unknown) => {
-      if (
-        cursor !== undefined &&
-        e instanceof HttpError &&
-        (e.status === 400 || e.status === 422)
-      )
-        return ask(undefined);
-      throw e;
-    });
+    return await readsIssues(
+      s,
+      await ask(cursor).catch((e: unknown) => {
+        if (
+          cursor !== undefined &&
+          e instanceof HttpError &&
+          (e.status === 400 || e.status === 422)
+        )
+          return ask(undefined);
+        throw e;
+      }),
+    );
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) throw e;
     console.error("agents: statuses", e);
