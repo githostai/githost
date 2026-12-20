@@ -576,7 +576,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/v3/admin/accounts/:login/refused",
+    path: "/api/admin/accounts/:login/refused",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -585,7 +585,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "POST",
-    path: "/api/v3/admin/accounts/:login/refused/replay",
+    path: "/api/admin/accounts/:login/refused/replay",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -594,7 +594,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/v3/admin/accounts/:login/caps",
+    path: "/api/admin/accounts/:login/caps",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -603,7 +603,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "PUT",
-    path: "/api/v3/admin/accounts/:login/caps",
+    path: "/api/admin/accounts/:login/caps",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -612,7 +612,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/v3/admin/accounts/:login/plan",
+    path: "/api/admin/accounts/:login/plan",
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -621,7 +621,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "PUT",
-    path: "/api/v3/admin/accounts/:login/plan",
+    path: "/api/admin/accounts/:login/plan",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -630,7 +630,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/v3/admin/accounts/:login/places",
+    path: "/api/admin/accounts/:login/places",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -639,7 +639,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "PUT",
-    path: "/api/v3/admin/accounts/:login/places",
+    path: "/api/admin/accounts/:login/places",
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
@@ -648,7 +648,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/v3/admin/accounts/:login/machines",
+    path: "/api/admin/accounts/:login/machines",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -657,7 +657,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "PUT",
-    path: "/api/v3/admin/accounts/:login/machines",
+    path: "/api/admin/accounts/:login/machines",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -666,7 +666,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "PATCH",
-    path: "/api/v3/admin/users/:login/rate_limit",
+    path: "/api/admin/users/:login/rate_limit",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
@@ -675,7 +675,7 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
-    path: "/api/v3/admin/users/:login/notification-stats",
+    path: "/api/admin/users/:login/notification-stats",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:

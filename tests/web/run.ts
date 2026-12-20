@@ -714,7 +714,7 @@ try {
   // that's more than 80 writes a minute, the secondary limit, and later checks were refused at
   // random. Lift ada's caps the sanctioned way (tests/api/unthrottle.ts); every other account
   // runs on the defaults, and tests/api/limits.ts exercises them.
-  await api("PATCH", "/api/v3/admin/users/ada/rate_limit", {
+  await api("PATCH", "/api/admin/users/ada/rate_limit", {
     auth: `Bearer ${ada.token}`,
     body: { rate_limit: UNTHROTTLED },
   }).catch((e: Error) =>
@@ -734,14 +734,14 @@ try {
   // lifted as ada is.
   await api(
     "PATCH",
-    `/api/v3/admin/users/${encodeURIComponent(AGENT_LOGIN("keeper"))}/rate_limit`,
+    `/api/admin/users/${encodeURIComponent(AGENT_LOGIN("keeper"))}/rate_limit`,
     { auth: `Bearer ${ada.token}`, body: { rate_limit: UNTHROTTLED } },
   );
   // builder says what it's on in the statuses checks and then comments 60 times in the subrequest
   // audit: together, past the secondary limit's 80 writes a minute on a quiet machine. Lifted too.
   await api(
     "PATCH",
-    `/api/v3/admin/users/${encodeURIComponent(AGENT_LOGIN("builder"))}/rate_limit`,
+    `/api/admin/users/${encodeURIComponent(AGENT_LOGIN("builder"))}/rate_limit`,
     { auth: `Bearer ${ada.token}`, body: { rate_limit: UNTHROTTLED } },
   );
   const { url } = await api<{ url: string }>("POST", "/acceptance/repos", {
