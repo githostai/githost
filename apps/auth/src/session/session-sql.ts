@@ -295,30 +295,35 @@ const ACTIVITY_MS = 60_000;
 
 /**
  * What a session was doing at `at`, by its own clock: nothing changes when something newer said
- * otherwise, and since when moves only when the activity does. Whether it did. The same again within
- * ACTIVITY_MS of the last written isn't written (0 W), so `activityAt` can be that much behind.
+ * otherwise, and since when moves only when the activity does. Whether it was written. The same again within
+ * ACTIVITY_MS of the last written isn't written (0 W), so `activityAt` can be that much behind;
+ * `newest`, the latest time heard and not written, stands in for it, while it's within that minute of
+ * what's stored.
  */
 function setActivity(
   sql: SqlStorage,
   ref: Session.Ref,
   said: { readonly state: Session.Activity; readonly at: number },
   now: number,
+  newest: number | null = null,
 ): boolean {
-  const [moved] = sql
-    .exec<{ moved: number }>(
+  const written = sql
+    .exec(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
         "activity = ?1, activityAt = ?3 " +
         "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
-        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) RETURNING activitySince = ?2 AS moved",
+        "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
+        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) RETURNING accountId",
       said.state,
       now,
       said.at,
       ref.accountId,
       ref.id,
       ACTIVITY_MS,
+      newest,
     )
     .toArray();
-  return moved?.moved === 1;
+  return written.length > 0;
 }
 
 /** When the agent's last session ended, of those kept; null when none has. */

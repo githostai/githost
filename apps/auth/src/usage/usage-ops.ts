@@ -197,26 +197,14 @@ function entriesOf(
 }
 
 /**
- * When each account's session last heard from was doing something, by its own clock: what's stored can
+ * The newest time each account's session was heard doing something, by its own clock: what's stored can
  * be a minute behind (SessionSql.setActivity), and a late report must not pass for newer. Gone when the
- * object restarts, and right again at the session's next call.
+ * object restarts; SessionSql.setActivity uses it only within that minute of what's stored.
  */
 const heard = new WeakMap<
   object,
   { readonly id: string; readonly at: number }
 >();
-
-/** Whether a report of `ref` at `at` is the newest heard, and remember it if so. */
-function isNewest(
-  context: Account.Context,
-  ref: Session.Ref,
-  at: number,
-): boolean {
-  const last = heard.get(context.storage);
-  if (last !== undefined && last.id === ref.id && last.at > at) return false;
-  heard.set(context.storage, { id: ref.id, at });
-  return true;
-}
 
 /**
  * What a session is doing, from a turn or a call at `at`, in one transaction. One Claude answered,
@@ -229,8 +217,15 @@ function noteTurn(
   now: number,
 ): void {
   context.storage.transactionSync(() => {
-    if (isNewest(context, ref, turn.at))
-      SessionSql.setActivity(context.sql, ref, turn, now);
+    const last = heard.get(context.storage);
+    const newest = last?.id === ref.id ? last.at : null;
+    // Written, it's what's stored; else remembered while it's the newest heard.
+    if (
+      SessionSql.setActivity(context.sql, ref, turn, now, newest) ||
+      newest === null ||
+      turn.at > newest
+    )
+      heard.set(context.storage, { id: ref.id, at: turn.at });
     if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
   });
 }
