@@ -71,7 +71,7 @@ void test("an agent or a team nothing has a name for any more is still a sentenc
       "geo",
       listed({ ...ORBIT, who: { kind: "team", id: 9 }, before: read }, gone),
     ).sentence,
-    "mona took team 9’s Read on repository 7 away",
+    "mona took team 9's Read on repository 7 away",
   );
   strictEqual(
     rowOf(
@@ -225,7 +225,7 @@ void test("an agent suspended, retired, restored or moved is a sentence with no 
   deepStrictEqual(suspended.changes, []);
   strictEqual(
     row({ what: "stop", before: mark }).sentence,
-    "mona lifted geo/atlas’s suspension",
+    "mona lifted geo/atlas's suspension",
   );
   const state = { creator: 101, revokedAt: null, retiredAt: null };
   const retired = row({
@@ -284,6 +284,6 @@ void test("a goal's state reads in words, not as it's stored", () => {
     }),
   );
   deepStrictEqual(changes, [
-    { name: "State", before: "says it’s done", after: "working on it" },
+    { name: "State", before: "says it's done", after: "working on it" },
   ]);
 });

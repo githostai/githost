@@ -79,7 +79,7 @@ The `rows` and `system` suites fail when a use reads or writes more stored rows 
 
 ## How the TypeScript is held strict
 
-[AGENTS.md](../../AGENTS.md) has the standards and their reasons. `tsconfig.base.json` and `.oxlintrc.json` hold most of them, and `scripts/sources.ts` refuses JavaScript, a double cast and any comment that turns a check off. A few things the checker doesn't tell you:
+[AGENTS.md](../../AGENTS.md) has the standards and their reasons. `tsconfig.base.json` and `.oxlintrc.json` hold most of them, and `scripts/sources.ts` refuses JavaScript, a double cast, a curly apostrophe and any comment that turns a check off. A few things the checker doesn't tell you:
 
 - **A type guard can hide a change from it.** After a value went from `null` to `undefined`, a filter written `(t): t is number => t !== null` kept every `undefined`, and nothing complained. After a change like that, search for `is number =>` and guards like it.
 - **An export that's `undefined` when a module loads** is usually an import cycle. Put what both files need in a third.

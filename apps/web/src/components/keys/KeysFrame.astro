@@ -20,8 +20,8 @@ const me = Astro.locals.me;
 const who = !viewerCan(found.detail, "secrets:write")
   ? `Only people who can manage ${name} can see its keys.`
   : me?.kind === "agent"
-    ? `You can write to ${name}, but you weren’t given its secrets. Whoever made you can start you with a grant that includes them.`
-    : `This sign-in can’t manage ${name}’s secrets. A token made in Settings › Tokens with secrets can, or sign in yourself.`;
+    ? `You can write to ${name}, but you weren't given its secrets. Whoever made you can start you with a grant that includes them.`
+    : `This sign-in can't manage ${name}'s secrets. A token made in Settings › Tokens with secrets can, or sign in yourself.`;
 ---
 {shut ? (
   <Layout title={`Keys · ${name}`} repo={{ name, tab: "settings", detail: found.detail, openPulls: found.openPulls }}>
@@ -48,7 +48,7 @@ const who = !viewerCan(found.detail, "secrets:write")
   .key-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .key-requests { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: grid; gap: var(--space-pair); }
   .key-requests code { font-size: var(--text-meta); overflow-wrap: anywhere; }
-  /* Open, the choices say how it goes, and the line above them mustn’t say otherwise. */
+  /* Open, the choices say how it goes, and the line above them mustn't say otherwise. */
   .key-more:not([open]) .key-open, .key-more[open] .key-shut { display: none; }
   .key-more[open] { margin-block-end: var(--space-inline); }
   .key-more .key-how { margin-block-start: var(--space-parts); }

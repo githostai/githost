@@ -45,7 +45,7 @@ const counted = total === 1 ? "1 archived item" : `${total.toLocaleString("en-US
 ---
 <Layout title={`Archived items · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: "Projects", href: p.base.slice(0, p.base.lastIndexOf("/")) }, { label: project.title, href: p.base }, { label: "Archived items" }]}>
   <div class="pja stack">
-    <PageHeader title="Archived items" description={`Archived items leave ${project.title}’s views and keep their values.${can ? " Restore one to put it back where it was." : ""}`} />
+    <PageHeader title="Archived items" description={`Archived items leave ${project.title}'s views and keep their values.${can ? " Restore one to put it back where it was." : ""}`} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {p.read.unasked && <ProjectOwners action={here} reload />}
     {(total > 0 || searching) && (

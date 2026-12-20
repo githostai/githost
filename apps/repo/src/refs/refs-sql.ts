@@ -1004,6 +1004,17 @@ const movedAway = (kept: boolean): string =>
     ? "(replaced = 1 OR (ref LIKE ?2 AND old != ?3))"
     : "(ref LIKE ?2 AND old != ?3)";
 
+/** The newest ref_log row's seq, or 0 before any: one row, by the key. */
+function selectNewestSeq(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM ref_log ORDER BY seq DESC LIMIT 1",
+      )
+      .toArray()[0]?.seq ?? 0
+  );
+}
+
 /** A ref_log row a ref moved away by: its seq, the ref, the tip it left, and how. */
 interface MovedAway {
   readonly seq: number;
@@ -1014,7 +1025,8 @@ interface MovedAway {
 
 /**
  * The first `limit` ref_log rows after `seq` that moved a ref under `prefixes` away from its tip
- * (movedAwaySince's), oldest first.
+ * (movedAwaySince's), oldest first. By the key from `seq` (NOT INDEXED): with the names' ranges,
+ * SQLite otherwise walks ref_log_ref over every branch's history, however recent `seq` is.
  */
 function movedAwayRows(
   sql: SqlStorage,
@@ -1037,7 +1049,7 @@ function movedAwayRows(
       new: string;
       replaced: number;
     }>(
-      `SELECT seq, ref, old, new, replaced FROM ref_log WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT ?4`,
+      `SELECT seq, ref, old, new, replaced FROM ref_log NOT INDEXED WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT ?4`,
       seq,
       QUEUE_REFS + "%",
       ZERO_OID,
@@ -1074,7 +1086,7 @@ function movedAwaySince(
     .join(" OR ");
   const row = sql
     .exec<{ ref: string; new: string; replaced: number }>(
-      `SELECT ref, new, replaced FROM ref_log WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT 1`,
+      `SELECT ref, new, replaced FROM ref_log NOT INDEXED WHERE seq > ?1 AND ${movedAway(kept)} AND (${within}) ORDER BY seq LIMIT 1`,
       seq,
       QUEUE_REFS + "%",
       ZERO_OID,
@@ -1319,6 +1331,7 @@ export {
   selectLogSeq,
   movedAwayRows,
   movedAwaySince,
+  selectNewestSeq,
   ROOTS,
   REF_ROOTS,
   KEPT_ROOTS,

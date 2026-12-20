@@ -94,7 +94,7 @@ export function projectsSaveLimit(root: Document): void {
     const said = form.querySelector<HTMLElement>("[data-projects-most]");
     if (said !== null)
       said.textContent = over
-        ? `Save changes up to ${String(most)} projects at once. You've changed ${String(changed)}: undo ${String(changed - most)}, or save these in two goes.`
+        ? `You can change up to ${String(most)} projects at a time. You've changed ${String(changed)}: undo ${String(changed - most)}, or save these in two goes.`
         : "";
     const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
     if (save !== null) save.disabled = over;

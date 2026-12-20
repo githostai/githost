@@ -111,7 +111,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   </div>
   <Pagination label={`Pages of ${team.name}'s members`} previous={links.previous} following={links.next}>
     {members.length === 0 ? (
-      <Blankslate icon="people" title="No members yet" level={3}>{manages ? `Add ${o.login}’s members to ${team.name} below${owner ? ", then give it repositories" : ""}.` : `${team.name} has no members yet.`}</Blankslate>
+      <Blankslate icon="people" title="No members yet" level={3}>{manages ? `Add ${o.login}'s members to ${team.name} below${owner ? ", then give it repositories" : ""}.` : `${team.name} has no members yet.`}</Blankslate>
     ) : (
       <ul class="sheet ot-sheet" aria-labelledby="members-h">
         {members.map((m) => (
@@ -150,7 +150,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   <section class="set-sec" aria-labelledby="team-repos-h">
     <div class="sec-head"><h2 id="team-repos-h">Repositories {repos.items.length > 0 && <Count n={repos.more ? atLeast(repos.items.length + 1) : exactly(repos.items.length)} quiet one="repository" many="repositories" />}</h2></div>
     {repos.items.length === 0 ? (
-      <p class="set-sheet set-empty">{team.name} hasn’t been given a repository yet{owner ? ": add one below." : "."}</p>
+      <p class="set-sheet set-empty">{team.name} hasn't been given a repository yet{owner ? ": add one below." : "."}</p>
     ) : (
       <ul class="sheet ot-sheet" aria-labelledby="team-repos-h">
         {repos.items.map((r) => (
@@ -158,13 +158,13 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             <div class="ot-row ot-repo">
               <span class="ot-who"><a href={repoPath(`${o.login}/${r.name}`)}>{o.login}/{r.name}</a>{r.visibility !== "public" && <Label size="sm">{r.visibility === "private" ? "Private" : "Internal"}</Label>}</span>
               <span class="small">{r.role}</span>
-              {owner && <a class="small" href={repoSettingsPath(`${o.login}/${r.name}`, "access")} aria-label={`Change ${team.name}’s access to ${r.name}`}>Change</a>}
+              {owner && <a class="small" href={repoSettingsPath(`${o.login}/${r.name}`, "access")} aria-label={`Change ${team.name}'s access to ${r.name}`}>Change</a>}
             </div>
           </li>
         ))}
       </ul>
     )}
-    {repos.more && <p class="small">The first {repos.items.length} are listed; each repository’s Settings › Collaborators and teams says the rest.</p>}
+    {repos.more && <p class="small">The first {repos.items.length} are listed; each repository's Settings › Collaborators and teams says the rest.</p>}
   </section>
 
   {manages && (
@@ -207,7 +207,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "push"}>{p.label}</option>)}</select>
           </div>
           <Button type="submit" name="action" value="team-repo">Add repository</Button>
-          <p class="hint" id="team-repo-hint">A repository’s Settings › Collaborators and teams lists its teams, and removes one. The people on the team get this role; agents on it don’t. <AgentAccessNote /></p>
+          <p class="hint" id="team-repo-hint">A repository's Settings › Collaborators and teams lists its teams, and removes one. The people on the team get this role; agents on it don't. <AgentAccessNote /></p>
         </form>
       </section>
       <section class="set-sec" aria-labelledby="danger-h">

@@ -33,8 +33,8 @@ const what = type === "PullRequest" ? "pull request" : "issue";
     <p class="di-t">{title}</p>
     <p class="small muted di-n">
       {draft
-        ? "A draft is only in this project, so its title, text and field values are lost. This can’t be undone. To keep it out of the way instead, archive it."
-        : `${from === undefined ? "The issue or pull request stays in its repository" : `The ${what} stays in ${from}`}, as it is. Only its place and field values here are lost, and this can’t be undone.`}
+        ? "A draft is only in this project, so its title, text and field values are lost. This can't be undone. To keep it out of the way instead, archive it."
+        : `${from === undefined ? "The issue or pull request stays in its repository" : `The ${what} stays in ${from}`}, as it is. Only its place and field values here are lost, and this can't be undone.`}
     </p>
     <div class="di-acts"><button type="submit" class="btn btn-sm btn-danger"><Icon name="trash" />{draft ? "Delete draft" : "Delete from project"}</button></div>
   </form>
