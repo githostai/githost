@@ -107,9 +107,9 @@ const fromRole = next.model.role || next.effort.role;
 <style>
   .ro > summary { cursor: pointer; list-style: none; font-size: var(--text-sm); }
   .ro > summary::-webkit-details-marker { display: none; }
-  .ro-c { margin-left: var(--space-2); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+  .ro-c { margin-left: var(--space-inline); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
   .ro[open] .ro-c { display: none; }
-  .ro-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
-  .ro-name { margin-top: var(--space-3); max-width: 24rem; }
-  .ro > .hint { margin: var(--space-2) 0 0; }
+  .ro-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--space-parts); margin-top: var(--space-parts); }
+  .ro-name { margin-top: var(--space-parts); max-width: 24rem; }
+  .ro > .hint { margin: var(--space-inline) 0 0; }
 </style>
