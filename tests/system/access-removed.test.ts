@@ -243,10 +243,14 @@ void describe("access taken away holds on the next request", () => {
     };
     // The agent's own Project, with the issue on it.
     const viewer = await graphql(scout, "{ viewer { id } }", {});
+    // createProjectV2 takes an owner's node id, a person's or an organization's, and not a bot's.
+    const owner = btoa(
+      atob(String(field(viewer, "viewer", "id"))).replace(/^BOT_/, "U_"),
+    );
     const made = await graphql(
       scout,
       "mutation($o: ID!, $t: String!) { createProjectV2(input: { ownerId: $o, title: $t }) { projectV2 { id number } } }",
-      { o: field(viewer, "viewer", "id"), t: "Stops" },
+      { o: owner, t: "Stops" },
     );
     const project = field(made, "createProjectV2", "projectV2");
     await graphql(
