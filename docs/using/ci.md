@@ -122,8 +122,8 @@ steps:
   it, a workflow would be waiting for itself, and githost would refuse the deployment.
 - **A success replaces the one before it** in the same environment, which then shows as inactive and no
   longer links to the site.
-- **A job's `environment:` is accepted and ignored,** and its log says so. It records no deployment, and
-  an environment has no protection rules, such as an approval before deploying.
+- **A job's `environment:` is accepted and ignored,** and its log says so. Record a deployment from a
+  step, as above.
 
 ## Secrets and forks
 
@@ -157,7 +157,7 @@ it. Whatever is allowed:
 - its token is **read-only** unless the workflow's `permissions:` asks for more. Its secrets, and
   the keys given to **Workflows in this repository**, reach it as they reach a push's run;
 - githost lends its jobs none of a fork's commits, so the pull's head can't be checked out from this
-  repository (GitHub's `allow-unsafe-pr-checkout` isn't supported). A workflow that fetches the fork
+  repository. A workflow that fetches the fork
   itself, with `actions/checkout`'s `repository:` or a plain `git fetch`, runs a stranger's code
   with your secrets;
 - the pull's title, body and branch name (`github.event.pull_request.title`, `.body`, `.head.ref`,
@@ -247,7 +247,7 @@ even by YAML 1.1 tools that make it `true`.
   `deleted` start nothing, and a release whose tag doesn't exist yet starts nothing.
   `github.event` is the body GitHub's webhook has, assets included.
 - **Other GitHub events** (`workflow_run`, `workflow_call`, ...)
-  are accepted so existing files parse, and don't start anything yet. The workflow's page under **Actions** names the ones its file asks
+  are accepted so existing files parse, and start nothing. The workflow's page under **Actions** names the ones its file asks
   for, and says when they're all it asks for, so nothing starts it. An unknown event name is an error.
 
 #### Schedules and issues
@@ -751,7 +751,7 @@ within 6 hours fails, saying why.
   that one job. As on GitHub, a run can be re-run for 30 days after it was made, and not while its
   workflow is disabled.
 - **Delete** a run that has finished with `gh run delete <id>`, or with the [API](../api/ci.md): its logs and
-  artifacts go with it, and it can't be undone. It takes write access, as re-running does. There's no button for it yet.
+  artifacts go with it, and it can't be undone. It takes write access, as re-running does.
 - **Cancel** ends at once the jobs that haven't started. One that's running has 5 minutes for its
   `always()` steps, as on GitHub, and then its container is stopped.
 - **When an agent's act started a run**, its jobs that haven't started yet ask whether that agent may

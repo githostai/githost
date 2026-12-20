@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import { LED_SHOWN, leadWords, ledOf } from "../src/lib/home/led.ts";
+import { conditionOf } from "../src/lib/account/condition.ts";
 
 const row = (
   accountId: number,
@@ -21,7 +22,7 @@ const row = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "running", since: 1, session: "s" },
+  run: { state: "running", since: 1, session: "s", resting: null },
   goal: null,
   held: null,
   stop: null,
@@ -91,10 +92,36 @@ void test("its goal is the sentence it was set, and whether it's done; a cleared
   assert.equal(one({ goal: "geo/orbit#4" })?.goal, null);
 });
 
+void test("one running between turns is at rest, as an asleep one is, since its turn ended (githost#470)", () => {
+  const at = (more: Partial<Listing.Listed>) =>
+    conditionOf(row(1, 5, more), null);
+  assert.equal(at({}).state, "running");
+  assert.deepEqual(
+    at({ run: { state: "running", since: 1, session: "s", resting: 7 } }),
+    {
+      state: "asleep",
+      label: null,
+      why: null,
+      chosen: false,
+      since: 7,
+      session: "s",
+    },
+  );
+  // Out of budget says so, whatever its turn.
+  assert.equal(
+    at({
+      run: { state: "running", since: 1, session: "s", resting: 7 },
+      budgetSpentAt: 4,
+    }).state,
+    "exhausted",
+  );
+});
+
 void test("one that stopped says why, and whether someone chose it; one at work or not getting messages doesn't", () => {
   assert.equal(one({})?.stopped, null);
   assert.equal(
-    one({ run: { state: "unheard", since: 1, session: "s" } })?.stopped,
+    one({ run: { state: "unheard", since: 1, session: "s", resting: null } })
+      ?.stopped,
     null,
   );
   assert.deepEqual(

@@ -165,6 +165,21 @@ not expire. A revoked token can still work for up to 60 seconds,
 the time a verified credential is trusted before it's checked again. If a token has leaked and an
 agent holds it, revoke the agent as well: that takes effect on its next request (see
 [Agents](agents.md#revoke-restore-retire)).
+### Change a token, or renew it
+
+A token keeps its value when you change it, so a CI secret, a script's config or a machine that
+holds it needn't change. Under **Settings › Tokens**, **Change…** renames it, brings its end sooner,
+and for a person's fine-grained token sets its repositories and permissions. Start narrow and add a
+repository when it needs one. A widening takes the same authority as making the token: you, signed
+in, or whoever may make tokens for that account. A token can rename itself, narrow itself or end
+sooner from the API, but it never widens itself. Each change is in the account's audit log, from
+what to what, and takes hold within 60 seconds. An agent's token takes only a name and an end here:
+what an agent may do is its grant and its roles.
+
+A later end comes only by **Renew…**: the token gets a new value, shown once, with the new end, and
+the old value stops working at once. It stays one token in the list, with its name, reach and history. A token can't renew itself
+to a new end, and a full-access token is never renewed: make a new one.
+
 A clone or fetch already under way when its token is revoked, or its access taken away, can
 finish: its pack was decided when it started, and it goes on for up to 60 minutes while githost
 builds the pack.
@@ -297,9 +312,6 @@ connect the app again.
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
 Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
-
-Not yet looked through: imports, and a mirror's fetch from its source. A
-token in one of those isn't found yet.
 
 ## What a reader can be sent
 

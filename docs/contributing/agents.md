@@ -32,7 +32,7 @@ Where GitHub has an act, an agent has it under GitHub's name:
 - **Suspend the agent** (Stop, on pages) stops it everywhere, wherever it runs, and nothing starts it until that's lifted. Lifting it takes whoever stopped it or someone at least as senior: an agent above it, then a person who may run it, then an owner of its organization (`stop-ops.ts`).
 - **Retire it** for good.
 
-**A vendor or a client is a value of a setting, never a branch in the code.** Claude Code is the only harness today, and nothing but the parts that run it should test for it.
+**A vendor or a client is a value of a setting, never a branch in the code.** Agents run in Claude Code, and nothing but the parts that run it should test for it.
 
 ### Retiring and handing on
 
@@ -75,7 +75,7 @@ Why it's built this way:
 
 ## Budgets and spend
 
-A budget belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
+A budget pays for model calls, priced at the model's list prices (`apps/auth/src/usage/prices.ts`). It belongs to one agent and covers every agent below it that hasn't been given a share. So one number a person sets bounds a whole team, and a model call costs the same to check however deep the agent sits. It stops them once it's spent, never before: calls that run at once can pass the number by what they cost.
 
 ### Money moves by one act
 
@@ -111,8 +111,6 @@ Spend is told to an agent's home at once when money moves, at the first spend, w
 Above every budget, an instance may limit what an account's cloud machines cost in a month. The payer's Tenant keeps it, and **needs nothing from a running machine to know the figure:** a month's use is what was charged, plus each running machine's time since then at its size's rate. A charge moves money from one part to the other without changing the sum.
 
 No alarm watches the limit. A container renews its place every few minutes, and the answer says when the limit will be reached. What runs then has `MACHINE_FINISH_MS` to save its work and sleep. A new start is refused, and a wake waits in the Tenant's list, which is told a few at a time when the limit rises or the month turns. So nothing polls, and no run's calls grow with how many wait.
-
-Machine time and CI aren't charged to an agent's budget yet: githost/githost#456.
 
 ## The row every list reads
 
@@ -195,7 +193,11 @@ Whoever adopts an agent reads what it does from then on. A session that goes on 
 
 githostd sends the transcript of every session it starts. An agent can also work in a person's own Claude Code window, through githost's plugin, and then the plugin begins the run and sends its transcript (`plugins/githost/hooks/register.ts`). It sends nothing for a session githostd started, so a transcript never has two writers.
 
-**Nothing leaves until the person has said yes on githost,** because a transcript can hold things never meant to leave their computer. They say so on their computer's page (`apps/web/src/pages/settings/runners/computers/[id].astro`), which Home's "Ready for you" links to while it's unasked. A yes reaches back: the plugin hears the same refusal for "no" as for "not asked yet", so what waited on the computer, within the 30 days it looks back, goes after a yes. The page says so above its buttons. Choosing for one agent apart from its computer is on the agent's page, under "Its transcripts" (`components/agents/ItsTranscripts.astro`), through `/machine-choices` at the agent's object.
+**Nothing leaves until the person has said yes on githost,** because a transcript can hold things never meant to leave their computer. They say so on their computer's page (`apps/web/src/pages/settings/runners/computers/[id].astro`), which Home's "Ready for you" links to while it's unasked. A yes sends what's said from then on ([#479](https://githost.ai/githost/githost/issues/479)): someone who said no may have talked to their agent because of it. Sending what came before, including what was said under a no, is a choice of its own beside the yes, off at first (`earlier`, on the person's answer and on a choice for one agent). The page says both above its buttons.
+
+- **The plugin keeps "from then on", not githost.** githost never has the bytes from before the yes, so it can't tell them apart. The plugin, acting for the person on their own computer, notes where in the conversation's file it first hears a yes (when a session begins, or at the end of a turn) and keeps everything before that point on the computer. It hears the yes with no text: from `begin_session`, or from the empty piece it sends before any text. So whatever was written between the yes on the page and the plugin hearing it, at most one turn, stays too. A later no, then a yes, keeps the middle part the same way.
+- **The page says where it begins.** In githost's copy, each span kept on the computer is a marker line, `{"type":"githost","kept":"before-yes"}`. The session page (`apps/web/src/lib/transcript.ts`) reads it as "This conversation began before it was shared…" when it's the first line, and otherwise as a part that stayed. The plugin finds where githost's copy ends by counting those markers (`Sent.skips`, `realign`).
+- **Claude Code's summaries never leave,** whenever they were made: only that one was made. Choosing for one agent apart from its computer is on the agent's page, under "Its transcripts" (`components/agents/ItsTranscripts.astro`), through `/machine-choices` at the agent's object.
 
 - **githost enforces the answer, not the plugin.** Each piece is checked against the person's own record as it arrives (`apps/auth/src/machine/`). A copy of the answer kept beside the agent would go on taking pieces after a no.
 - **The plugin asks before any text leaves,** since a refusal on arrival comes after the text has crossed the network. Each send begins with an empty piece, and text follows only a yes.
@@ -209,8 +211,6 @@ githostd sends the transcript of every session it starts. An agent can also work
 
 **The plugin can't say goodbye,** because Claude Code closes its connection before the hook that runs at a session's end. The agent's Inbox knows when it last listened, so githost puts the run to sleep five minutes after that. `tests/system/machine-quiet.test.ts` walks it.
 
-**What's missing:** an agent open in two windows is shown as ended in the first while it may still be working there ([#315](https://githost.ai/githost/githost/issues/315)), and subagents' transcripts, which are separate files, aren't sent.
-
 ## What it costs
 
-The aim is that a working agent writes no more than about 1,500 rows an hour, and an idle one none. No test adds up an agent's hour. What's held is each act: what it may read and write is declared beside its route or its queued message, and held by `tests/system/rows.test.ts`. The acts on budgets, which reach several objects, are held whole in `tests/system/rows-budgets.ts`. Today's figures are there, with what each is made of.
+The aim is that a working agent writes no more than about 1,500 rows an hour, and an idle one none. What's held is each act: what it may read and write is declared beside its route or its queued message, and held by `tests/system/rows.test.ts`. The acts on budgets, which reach several objects, are held whole in `tests/system/rows-budgets.ts`. Their figures are there, with what each is made of.

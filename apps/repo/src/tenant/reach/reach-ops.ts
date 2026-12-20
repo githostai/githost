@@ -387,7 +387,7 @@ function putGrant(
     endedAt: ended ? now : null,
     inTurn: next.inTurn ?? null,
   });
-  // An organization's agent's rows follow its grants in turn, until grants go (docs/contributing/access.md). One
+  // An organization's agent's rows follow its grants in turn, until grants go (githost#609). One
   // heard early is only a cap, so what it adds is given in its turn, at the same version.
   if (
     next.inTurn === undefined &&

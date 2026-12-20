@@ -1591,3 +1591,47 @@ describe("a milestone's counts (migrations/issues/0028)", () => {
     ]);
   });
 });
+
+describe("the milestone picker", () => {
+  it("puts open before closed, then the soonest due, those with none last, and counts every match", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const made: [string, "open" | "closed", number | null][] = [
+        ["Later", "open", 300],
+        ["Undated", "open", null],
+        ["Soon", "open", 100],
+        ["Shipped", "closed", 50],
+        ["Also soon", "open", 100],
+        ["Other", "open", 1],
+      ];
+      for (const [title, state, due] of made) {
+        const n = IssuesOps.saveMilestone(access, owner, { title }, T0).number;
+        sql.exec(
+          "UPDATE milestones SET state = ?, due_on = ? WHERE number = ?",
+          state,
+          due,
+          n,
+        );
+      }
+      const titles = (
+        q: string,
+        state: "open" | "closed" | "all",
+        limit: number,
+      ) => {
+        const p = IssuesSql.selectMilestonePicker(sql, 1001, q, state, limit);
+        return { titles: p.items.map((m) => m.title), total: p.total };
+      };
+      return {
+        all: titles("", "all", 10),
+        first: titles("", "all", 2),
+        named: titles("SOON", "open", 10),
+      };
+    });
+    expect(out.all).toEqual({
+      titles: ["Other", "Soon", "Also soon", "Later", "Undated", "Shipped"],
+      total: 6,
+    });
+    expect(out.first).toEqual({ titles: ["Other", "Soon"], total: 6 });
+    expect(out.named).toEqual({ titles: ["Soon", "Also soon"], total: 2 });
+  });
+});

@@ -23,7 +23,11 @@ import type {
   Reach,
   Views,
 } from "@githost/repo/tenant";
-import type { ReadableAnswer, ReposAnswer } from "@githost/repo/reads";
+import type {
+  ReadableAnswer,
+  ReposAnswer,
+  WikisAnswer,
+} from "@githost/repo/reads";
 import type * as Inbox from "@githost/repo/inbox";
 import {
   INBOX_FIXTURES,
@@ -397,7 +401,7 @@ const CODESPACE_MACHINE = {
 } as const;
 
 /** A listing row with nothing said: what a test spreads its own fields over. */
-const LISTED_ROW: Listing.Listed = {
+export const LISTED_ROW: Listing.Listed = {
   accountId: 0,
   login: "",
   name: "",
@@ -409,7 +413,7 @@ const LISTED_ROW: Listing.Listed = {
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null },
+  run: { state: "none", since: null, session: null, resting: null },
   goal: null,
   held: null,
   stop: null,
@@ -441,7 +445,12 @@ function machinesListed(url: URL): Listing.Page {
       login,
       name: login === "helper" ? "Helper" : "",
       createdAt: 1_700_000_000_000,
-      run: { state: "asleep", since: 1_700_000_100_000, session: "s1" },
+      run: {
+        state: "asleep",
+        since: 1_700_000_100_000,
+        session: "s1",
+        resting: null,
+      },
       machine: { ...seen, mayOpen },
     }) satisfies Listing.Listed;
   const repo = url.searchParams.get("repo");
@@ -941,7 +950,11 @@ function readsHandler(
       },
       found: [...found, ...named].map((f) => ({
         ...f,
-        repo: { ...f.repo, archived: f.repo.repoId === ARCHIVED },
+        repo: {
+          ...f.repo,
+          archived: f.repo.repoId === ARCHIVED,
+          hasWiki: true,
+        },
       })),
     } satisfies ReadableAnswer;
   }
@@ -963,6 +976,36 @@ function readsHandler(
         ? { total: { count: repos.length, capped: false } }
         : {}),
     };
+  }
+  if (method === "GET" && url.pathname === "/reads/wikis") {
+    READS_ASKED.push(url);
+    return {
+      pages: [
+        {
+          repoId: DOCS,
+          ownerId: ORG,
+          ownerLogin: "octo-org",
+          repoName: "docs",
+          visibility: "private",
+          name: "Release Process",
+          path: "ops/Release Process.md",
+          title: "Release process",
+          titleRanges: [[0, 7]],
+          lines: [
+            {
+              text: "cut a release",
+              ranges: [[6, 13]],
+              before: true,
+              after: false,
+            },
+          ],
+          updatedAt: null,
+          updatedBy: null,
+        },
+      ],
+      more: true,
+      withheld: ["contents"],
+    } satisfies WikisAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);

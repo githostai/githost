@@ -63,8 +63,7 @@ or calls. Anything wider takes the value in the same request: a new host, header
 A new `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` starts held back to `api.anthropic.com`, for
 the calls that send messages, count tokens and list models. Agents use it and never see it. To use
 the key for something else there, such as message batches, send your own `held_back`. `null` puts the
-value into machines. One that was set before this default stays as it was: if its `held_back` is
-`null`, agents can read it until you set one.
+value into machines.
 
 `CLAUDE_CODE_OAUTH_TOKEN` is kept only at a person or an organization, and only a site administrator
 sets it.

@@ -33,7 +33,7 @@ A pull request asked for by number or id is read in one call to its repository's
 
 - the pull request as GET pull answers it, with the caller's `viewer`;
 - the first 100 submitted reviews and the first 100 conversation comments, oldest first, and at least the last 100 comments;
-- the head commit's rollup, as `GET …/commits/{sha}/rollup` answers it (docs/api/ci.md), null without `checks:read`: counts over every check run and status, and 100 contexts from the request's cursor. `statusCheckRollup`'s `state` and counts come from it, so a failing check past the first 100 makes it `FAILURE`. Its `contexts` page forward: a request's `contexts(after:)` cursor goes to the view, so `gh pr checks` reads every page within its 10. Every `contexts` in one request asks from the same cursor, and `before` isn't served;
+- the head commit's rollup, as `GET …/commits/{sha}/rollup` answers it (docs/api/ci.md), null without `checks:read`: counts over every check run and status, and 100 contexts from the request's cursor. `statusCheckRollup`'s `state` and counts come from it, so a failing check past the first 100 makes it `FAILURE`. Its `contexts` page forward: a request's `contexts(after:)` cursor goes to the view, so `gh pr checks` reads every page within its 10. Every `contexts` in one request asks from the same cursor;
 - the base branch's required status check contexts, by name: `isRequired` on a check context answers from them.
 
 `createPullRequest` from a fork (`headRepositoryId` another repository's, or a `headRefName` of `"owner:branch"`) is `POST …/pulls`' fork path, which authorizes the fork itself: it plans 10 (authorize 3 for the parent, the fork path 7), as `gh pr create -H owner:branch` sends it.
@@ -67,8 +67,8 @@ however many labels) and `replaceActorsForAssignable` (logins, an agent's as `ow
 directory read); `reopenPullRequest`, `convertPullRequestToDraft`, `markPullRequestReadyForReview`;
 `updatePullRequest` (a new `baseRefName` changes the base, with
 [what that does to approvals](pulls.md)); and `requestReviewsByLogin` (`union: false` replaces the requested set; a
-`teamSlugs` entry that is an agent's `owner/name` requests that agent, as gh sends one, and teams
-aren't served). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
+`teamSlugs` entry is an agent's `owner/name` and requests that agent, as gh sends one; any other
+slug is `UNPROCESSABLE`, and a team is requested with `POST …/pulls/{n}/requested_reviewers`). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
 fields with `... on Issue` or `... on PullRequest`.
 
 **What someone's on** is GitHub's user status, and githost's [status](statuses.md): an account's newest
@@ -94,19 +94,5 @@ gh api graphql -f query='mutation { changeUserStatus(input: {message: "Reviewing
     whatever it names.
   - **`emoji`** is one emoji or one `:shortcode:`, as `gh` and GitHub take it.
   - A person sets theirs signed in or with a full token: a fine-grained one answers 403.
-- `emojiHTML` is the emoji as you wrote it, since githost keeps no table of GitHub's shortcodes. A status
+- `emojiHTML` is the emoji as you wrote it. A status
   is never edited, so `updatedAt` is `createdAt`.
-
-**Not served here:**
-
-- an organization's list of issue types (use REST's `GET /orgs/{org}/issue-types`);
-- reactions' users (counts only);
-- a pull request's commits past the 250 its Commits tab lists, and a commit's message, dates and authors
-  anywhere but a pull request's `commits` (a review's or a merge queue entry's commit is refused, saying so);
-- creating repositories for an organization (use `POST /orgs/{org}/repos`), template repositories;
-- `projectIds` on `createIssue`, review comments by diff position (use `threads`);
-- `isRequired` for a pull request other than the one the commit was reached from;
-- check runs and statuses past a head commit's first 100 each;
-  GitHub's REST API covers `gh run …`.
-
-**Totals:** collab's list routes now also send `x-total-count` (githost's addition, the list's size), which GraphQL uses for `totalCount`.

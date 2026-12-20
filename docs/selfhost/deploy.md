@@ -466,7 +466,7 @@ quiet, until it's deployed at its own address again.
 **Saved keys and Codespaces secrets** are sealed to a key of the old instance's. Give the new one that key on its first
 deploy, before the restore, with `--saved-keys-from <the old instance's secrets folder>`. It takes that key and nothing
 else: with the old one's signing keys, the new one would accept what the old one signed. Don't if the old instance's
-secrets may have leaked; then people save their keys again. Nobody has yet used a key carried across this way.
+secrets may have leaked; then people save their keys again.
 
 The old instance isn't deleted. Once you're sure, [remove it](#removing-an-instance).
 

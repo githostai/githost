@@ -24,7 +24,7 @@ const row = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null },
+  run: { state: "none", since: null, session: null, resting: null },
   goal: null,
   held: null,
   stop: null,

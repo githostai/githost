@@ -33,8 +33,9 @@ under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 Where githost differs:
 
 - **Adding an item** takes the issue's or pull request's `id`, as on GitHub, or `owner`, `repo` and `number`.
-- **`q` on items** isn't served; a view's items are filtered by its filter. Pages go forward with
-  `after`; `before` isn't served.
+- **`q` on items** takes `is:archived`, or `-is:archived` (the default); any other `q` is 422. A view's
+  items (`…/views/{view_number}/items`) are filtered by its filter. Pages go forward with `after`;
+  `before` is 422.
 - **A view's filter** takes what a person types on GitHub:
   - free text, matched where a word starts in the title or a text field;
   - `-` to negate, `a,b` for either, and quotes;
@@ -50,9 +51,8 @@ Where githost differs:
   which part.
 
 - **Linked pull requests** are those in the issue's own repository that mention it, as the issue's page
-  lists them: at most 20, the latest first. One in another repository is left out, because the Project's
-  readers may not read it. **Reviewers** are the people asked, and those whose latest review approves or
-  asks for changes. Teams asked aren't listed.
+  lists them: at most 20, the latest first. **Reviewers** are the people asked, and those whose latest
+  review approves or asks for changes.
 
 - **Creating, changing and deleting projects** is GraphQL's, as on GitHub (below).
 - **A view** answers with githost's own settings beside GitHub's shape: `slice_by`, `field_sums`,
@@ -78,8 +78,7 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   in `orderBy`'s order (`NUMBER`, `TITLE`, `CREATED_AT` or `UPDATED_AT`), newest number first by
   default. `node(id)` takes a project's id or one of its parts'.
   A repository's list shows a private project linked there to the project's owner's people, and,
-  when another account owns it, only to that account itself. Where githost differs: on GitHub, that
-  other organization's members see it there too.
+  when another account owns it, only to that account itself.
   `resource(url)` takes an issue's or a pull request's URL.
 - `ProjectV2` has `fields`, `field(name)`, `items`, `views` and `view(number)`. A view has its
   `layout`, `filter`, `fields` (the visible ones), `groupByFields`, `verticalGroupByFields`,
@@ -129,32 +128,26 @@ What a request costs doesn't grow with the projects, items or fields it reads:
   more ends early and the next page goes on.
 - A project's views are one call, every view with the project's fields. `views` and `view(number)`
   share it.
-- A field that needs more of a project (its fields, its views, a page of its items) isn't served on
-  every project of a list. Ask for one project at a time, as gh does.
+- A field that needs more of a project (its fields, its views, a page of its items) is asked of one
+  project at a time, as gh does, not under a list of projects.
 
 Where githost differs:
 
-- `items(query:)` isn't served: a view's filter does the filtering.
-- `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused, and
-  `bodyHTML` isn't served. There's no `projects_v2_status_update` webhook.
-- Team links and a draft's assignees aren't served.
-- An iteration field's full history of completed iterations isn't listed: `completedIterations`
-  shows the last 3, plus any that an item names.
-- A project with more than 10,000 open items can't filter, sort by a field, group a table, sum or
-  chart. Those answer 422, saying how many open items it has, because they work from a copy of the
-  open items kept in memory, which is too large past that. Auto-archive stands paused, saying so on
-  the project's Workflows page. What works at any size: views in the project's own order, and a board
-  in that order whose columns are a single-select or iteration field, for someone who can read every
-  repository with an item on the project. For anyone else, that board answers 422 too.
+- `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused. Each
+  has its `body` and `bodyHTML`.
+- An iteration field's `completedIterations` shows the last 3, plus any that an item names.
+- On a project with more than 10,000 open items, filtering, sorting by a field, grouping a table, sums
+  and charts answer 422, saying how many open items it has: they work from a copy of the open items
+  kept in memory. Auto-archive stands paused, saying so on the project's Workflows page. Views in the
+  project's own order work at any size, and so does a board in that order whose columns are a
+  single-select or iteration field, for someone who can read every repository with an item on the
+  project. For anyone else, that board answers 422 too.
 - An issue's or pull request's `projectItems` (what `gh issue view` and `gh pr view` show) comes from
   its repository, which keeps the projects it's in and each item's Status. So it answers each item's
   `id`, its `project` (as a list shows one) and `fieldValueByName(name: "Status")`. The rest of an item
   there, such as its other values or `content`, is its project's, so ask the project for it. A
   private project shows there to its owner, and to the repository owner's people when the repository
-  owner owns it. Where githost differs: on GitHub, a member of a third organization also sees that
-  organization's private project there. Here it shows only to the organization itself, because
-  asking every owner would grow with the number of projects. A renamed Status option shows its new
-  name at the item's next change.
+  owner owns it. A renamed Status option shows its new name at the item's next change.
 
 ## Who may
 
@@ -172,8 +165,7 @@ Where githost differs:
 - A project's admins share it with people and agents by GraphQL `updateProjectV2Collaborators`
   (`READER`, `WRITER`, `ADMIN`, or `NONE` to take it away), at most 100 collaborators. A collaborator's
   role applies wherever it's higher than what they'd have otherwise, up to what the caller's grant and
-  token allow (below). Teams can't be collaborators, and the payload's `collaborators` answers them
-  all on one page.
+  token allow (below). The payload's `collaborators` answers them all on one page.
 - A person on a fine-grained token stands by its `organization_projects`, as on GitHub. `write` keeps
   their standing, `read` reads (an owner every project, a member where the base role reads), and without it they stand outside an organization's projects. GitHub
   has no user permission for Projects, so a fine-grained token doesn't reach a person's own projects
@@ -195,8 +187,6 @@ Where githost differs:
   - An owner that can't be asked just now is an error to try again, never a redacted item.
 - GraphQL's `totalCount` counts every item on the project, those the caller can't read too, as a
   project's own count does.
-- A fine-grained token can't change a project over REST, as for every account- or
-  organization-level write.
 
 ## Items follow their issues
 
@@ -211,8 +201,13 @@ A draft's text is the project's own.
   While a project can't be reached, the repository retries for about two minutes.
 - What changes elsewhere, and not on the issue, reaches an item at the issue's next change: a label's
   color, a milestone's title, a person's login.
-- GitHub's two default workflows run on those changes ("When your project initializes, two workflows
-  are enabled by default"): an issue closed, or a pull request merged, sets the item's Status to Done,
-  when the Status field has a Done option. It only runs when the item moves from open, so a Status
-  someone set on a closed item stays. A new item has no Status, as on GitHub. The other workflows,
-  and turning these off, aren't served.
+- GitHub's built-in workflows run on those changes. Each is on or off, with the Status option it sets,
+  and a project's admins change them on its Workflows page; a Status option the project lacks sets
+  nothing. Two are on from the start, as on GitHub: **Item closed** and **Pull request merged** set the
+  item's Status to Done. The rest start off: **Item added to project** (Todo), **Item reopened**, **Code
+  review approved**, **Code changes requested** and **Pull request linked to issue** (In Progress),
+  **Auto-close issue**, which closes an issue when its item's Status is set to its option (Done), and
+  **Auto-add sub-issues to project**, which adds an item's new sub-issues.
+- **Auto-archive** archives the items its filter matches (`is:closed updated:<@today-2w` until someone
+  changes it), looking every 6 hours and within a minute of a change. **Auto-add**, at most 20 per
+  project, adds a repository's issues and pull requests its filter matches as they open or change.

@@ -9,7 +9,8 @@
 // plus 1 for an agent's (its id by login); createToken 1, plus 1 for named repositories (repo's
 // readable read, up to MAX_READABLE of them, as the viewer may see them), and 1 for an agent's;
 // createFullToken 1; tokenAgents 2 (a page of ids, the directory's names);
-// revokeToken 1, plus 1 for an agent's; revokeTokenAgents 1 for each picked, at most AGENTS_PICKED.
+// changeToken 1, plus 1 for named repositories, and 1 for an agent's; renewToken 1, plus 1 for an
+// agent's; revokeToken 1, plus 1 for an agent's; revokeTokenAgents 1 for each picked, at most AGENTS_PICKED.
 
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as CredentialClient from "@githost/auth/credential-client";
@@ -326,6 +327,73 @@ export async function revokeToken(
       tokenId,
     );
   });
+}
+
+/** A token changed in place: only what's given changes. An end only comes earlier here. */
+export interface TokenChange {
+  readonly name?: string | undefined;
+  readonly permissions?: Partial<Record<TokenPermission, Access>> | undefined;
+  readonly repositories?: TokenForm["repositories"] | undefined;
+  readonly expiresAt?: number | undefined;
+}
+
+/**
+ * Changes the owner's token `tokenId` in place (githost#548): its secret stays where it's kept, and
+ * only what it may do, its name or an earlier end changes. The form's error for repositories it
+ * can't name (tokenRepositories); auth's own refusals throw, for the page to show.
+ */
+export async function changeToken(
+  s: Services,
+  owner: TokenOwner,
+  tokenId: string,
+  change: TokenChange,
+): Promise<{ name: string } | { formError: string }> {
+  const found =
+    change.repositories === undefined
+      ? undefined
+      : await tokenRepositories(s, change.repositories);
+  if (found !== undefined && "formError" in found) return found;
+  const view = await s.withSeal(async (on) => {
+    s.budget.spend("auth change token");
+    return CredentialClient.changeToken(
+      await accountAccess(s, on),
+      owner,
+      tokenId,
+      {
+        ...(change.name === undefined ? {} : { name: change.name }),
+        ...(change.permissions === undefined
+          ? {}
+          : { permissions: change.permissions }),
+        ...(found === undefined ? {} : { repositories: found.ids }),
+        ...(change.expiresAt === undefined
+          ? {}
+          : { expiresAt: change.expiresAt }),
+      },
+    );
+  });
+  return { name: view.name };
+}
+
+/**
+ * Renews the owner's token `tokenId` to end in `days` (null: never): a new secret, shown once, in
+ * its place, with its name, reach and history. The old secret stops working at once.
+ */
+export async function renewToken(
+  s: Services,
+  owner: TokenOwner,
+  tokenId: string,
+  days: number | null,
+): Promise<{ name: string; secret: string }> {
+  const rotated = await s.withSeal(async (on) => {
+    s.budget.spend("auth rotate token");
+    return CredentialClient.rotateToken(
+      await accountAccess(s, on),
+      owner,
+      tokenId,
+      { expires: expiryOf(days) },
+    );
+  });
+  return { name: rotated.view.name, secret: rotated.token };
 }
 
 /** The most agents one form revokes, a call each: the page lists as many. */
