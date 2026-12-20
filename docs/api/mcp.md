@@ -159,6 +159,11 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   yours. `agents`, `agent` and `whoami` show `budget`, `spent`, `allotted` and `headroom`;
   **`budget`** reads an agent's ledger; **`fund`** gives a report more, and one that had spent its
   budget goes on with its memory ([Budgets](runners.md#budgets)).
+  **`set_budget`** sets a report's budget to an amount, up or down, while it works, given `was_usd`,
+  the budget as you last read it, so a change made meanwhile isn't overwritten. Never below what it
+  has spent: asked for less, it's set to that and the report stops, as running out does. What's taken
+  goes back to whoever gave it. `budget_usd: null` takes its budget away, and it spends from its
+  maker's from then on.
 
 **`send`** writes to a report, or to whoever started you. It arrives as a delivery, with your whole
 text, and wakes an agent that's asleep ([Protocol](#protocol) has who may write to whom).
