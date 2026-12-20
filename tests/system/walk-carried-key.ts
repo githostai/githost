@@ -53,6 +53,8 @@ const sleep = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
 
 let failed = false;
+/** Whether a check has failed so far: read through a call, which the checker can't narrow. */
+const failedYet = (): boolean => failed;
 const step = (what: string, v: unknown): void => {
   const text = typeof v === "string" ? v : JSON.stringify(v, null, 2);
   console.log(`\n## ${what}\n${named(text).slice(0, 4000)}`);
@@ -235,6 +237,64 @@ try 'nothing, to the named host' https://${NAMED}/bare
 echo done
 `;
 
+/** Start `agent` on `base` to run SCRIPT in its own Bash, and answer what it printed. */
+async function runAgent(
+  base: string,
+  token: string,
+  agent: string,
+  number: unknown,
+): Promise<string> {
+  const script = Buffer.from(SCRIPT).toString("base64");
+  const started = await tool(base, token, "start_agent", {
+    agent,
+    goal: { repo: SHOP, number },
+    message: `RUN echo ${script} | base64 -d > /tmp/walk.sh; bash /tmp/walk.sh; cat /tmp/walk.out`,
+  });
+  step("start_agent", started);
+  if (!started.ok) throw new Error("the agent didn't start");
+  let out = "";
+  for (let i = 0; i < 360 && !out.includes("\ndone"); i++) {
+    await sleep(1000);
+    if (container() !== "") out = inside("cat", "/tmp/walk.out");
+  }
+  check("the agent ran the commands", out.includes("\ndone"));
+  step("what the agent saw", out);
+  return out;
+}
+
+/** The agent's machines gone, so the next start's container is the only one. */
+function removeContainers(): void {
+  const ids = execFileSync(
+    "docker",
+    ["ps", "-aq", "--filter", "name=githost-ac-"],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n")
+    .filter((x) => x !== "");
+  if (ids.length > 0)
+    execFileSync("docker", ["rm", "-f", ...ids], { stdio: "ignore" });
+}
+
+/** What `label`'s serve said about keys, egress and the named host. */
+const serveSaid = (label: string): string =>
+  readFileSync(join(work, `serve-${label}.log`), "utf8")
+    .split("\n")
+    .filter((l) =>
+      /key|egress|named\.example|intercept|refus|seal|open/i.test(l),
+    )
+    .filter((l) => !l.includes('"status":200'))
+    .slice(-60)
+    .map((l) => l.slice(0, 300))
+    .join("\n");
+
+/** What arrived since `from`, by call. */
+const gotSince =
+  (from: number) =>
+  (call: string): string =>
+    arrived.slice(from).find((x) => x.call.startsWith(call))?.auth ??
+    "nothing arrived";
+
 try {
   // ---- 1. Instance A: a key and a held-back secret, for an agent ----
   const states = ["a", "b"].map((n) => join(work, n));
@@ -284,6 +344,40 @@ try {
     },
   );
   step("on A, the key", await onA("GET", keyPath));
+  // Where it was saved first: what the walk itself needs, apart from any carrying.
+  await setSecret(
+    a.base,
+    a.admin,
+    "/api/v3/user/codespaces/secrets",
+    "ANTHROPIC_API_KEY",
+    {
+      agents: "selected",
+      selected_agent_ids: [field(agent, "id")],
+      selected_repository_ids: [
+        field(await onA("GET", `/api/v3/repos/${SHOP}`), "id"),
+      ],
+    },
+  );
+  const issuesA = await onA("GET", `/api/v3/repos/${SHOP}/issues`);
+  const firstA: unknown = Array.isArray(issuesA) ? issuesA[0] : undefined;
+  const fromA = arrived.length;
+  const outA = await runAgent(a.base, a.admin, login, field(firstA, "number"));
+  const gotA = gotSince(fromA);
+  check(
+    "on A, the saved key's host received its real value",
+    gotA("GET /one") === `Bearer ${VALUES.WALK_KEY}`,
+  );
+  check(
+    "on A, the held-back secret's host received its real value",
+    gotA("GET /allowed") === `Bearer ${VALUES.WALK_REPO}`,
+  );
+  if (!outA.includes("[200]") || failedYet())
+    step("A's serve, on keys and egress", serveSaid("a"));
+  await tool(a.base, a.admin, "suspend_agent", {
+    agent: login,
+    reason: "walked on A",
+  });
+  removeContainers();
 
   // ---- 2. A backed up, and stopped ----
   const dir = join(work, "backup");
@@ -343,29 +437,14 @@ try {
     },
   );
   const issues = await onB("GET", `/api/v3/repos/${SHOP}/issues`);
-  const firstIssue: unknown = Array.isArray(issues) ? issues[0] : undefined;
-  const number = field(firstIssue, "number");
-  const script = Buffer.from(SCRIPT).toString("base64");
-  const started = await tool(b.base, b.admin, "start_agent", {
-    agent: login,
-    goal: { repo: SHOP, number },
-    message: `RUN echo ${script} | base64 -d > /tmp/walk.sh; bash /tmp/walk.sh; cat /tmp/walk.out`,
-  });
-  step("start_agent on B", started);
-  if (!started.ok) throw new Error("the agent didn't start on B");
-  let out = "";
-  for (let i = 0; i < 360 && !out.includes("\ndone"); i++) {
-    await sleep(1000);
-    if (container() !== "") out = inside("cat", "/tmp/walk.out");
-  }
-  check("the agent ran the commands on B", out.includes("\ndone"));
-  step("what the agent saw", out);
+  const firstB: unknown = Array.isArray(issues) ? issues[0] : undefined;
+  const fromB = arrived.length;
+  const out = await runAgent(b.base, b.admin, login, field(firstB, "number"));
+  const got = gotSince(fromB);
   step(
     "what the services received",
     arrived.map((x) => `${x.host} ${x.call} ${x.auth}`).join("\n"),
   );
-  const got = (call: string): string =>
-    arrived.find((x) => x.call.startsWith(call))?.auth ?? "nothing arrived";
   check(
     "the saved key's host received its real value: B opened A's saved key",
     got("GET /one") === `Bearer ${VALUES.WALK_KEY}`,
@@ -382,6 +461,7 @@ try {
     "no value in anything the agent saw",
     Object.values(VALUES).every((v) => !out.includes(v)),
   );
+  if (failedYet()) step("B's serve, on keys and egress", serveSaid("b"));
 } catch (e) {
   failed = true;
   console.error(named(String(e instanceof Error ? e.stack : e)));
