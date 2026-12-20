@@ -9,6 +9,7 @@
 //
 // A front (mcp, api, web, git) calls a principal's route with its service claim for `inbox` on the
 // principal's seal, so each principal route says so: check:workers matches the fronts' calls to it.
+import * as MentionsSql from "./mentions/mentions-sql.ts";
 import {
   FRONTS,
   principal,
@@ -284,8 +285,17 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary: "Ack a taken delivery. Idempotent.",
     // Past the lines it ends, an ack of one told unheard marks its agent heard again and arms the
-    // judge that says so (githost#337): 2 more.
-    rows: { read: 70, written: 28 },
+    // judge that says so (githost#337): 2 more. Its items are the mentions it hears, each told to its
+    // comment's repository as "seen by": at most a line's newest PENDING_MOST, on each line.
+    rows: {
+      read: 70,
+      written: 28,
+      each: {
+        read: 4,
+        written: 5,
+        most: DELIVERY_LINES * MentionsSql.PENDING_MOST,
+      },
+    },
   },
   {
     aspect: "wake",

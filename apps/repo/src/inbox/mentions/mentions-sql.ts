@@ -27,6 +27,13 @@ interface Heard {
   readonly session: string | null;
 }
 
+/**
+ * How many of one line's mentions wait for its acknowledgment, the newest: what an acknowledgment of
+ * a delivery's lines tells repositories is at most this many for each. A thread that mentions the
+ * agent more often between two of its acknowledgments shows the older ones unseen.
+ */
+const PENDING_MOST = 20;
+
 /** A comment's event that mentioned the agent, waiting on slot `key`'s next acknowledgment. */
 function pend(sql: SqlStorage, key: string, repoId: number, seq: number): void {
   sql.exec(
@@ -34,6 +41,14 @@ function pend(sql: SqlStorage, key: string, repoId: number, seq: number): void {
     key,
     repoId,
     seq,
+  );
+  // One past the newest PENDING_MOST, and what's older than it, goes.
+  sql.exec(
+    "DELETE FROM mention_pending WHERE slot_key = ?1 AND repo_id = ?2 AND seq <= (" +
+      "SELECT seq FROM mention_pending WHERE slot_key = ?1 AND repo_id = ?2 ORDER BY seq DESC LIMIT 1 OFFSET ?3)",
+    key,
+    repoId,
+    PENDING_MOST,
   );
 }
 
@@ -117,6 +132,7 @@ const anyOut = (sql: SqlStorage): boolean =>
 
 export type { Heard };
 export {
+  PENDING_MOST,
   SEND_MARK,
   anyOut,
   deleteOut,
