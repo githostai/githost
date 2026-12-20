@@ -48,7 +48,7 @@ if (Astro.request.method === "POST") {
   const all = (k: string) => form.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
   // Past a menu's first 100 the form takes names typed, separated by commas (`assignees_text`).
   const listed = (k: string) => text(k).split(",").map((v) => v.trim().replace(/^@/, "")).filter((v) => v !== "");
-  values = { title: text("title").trim(), body: text("body"), labels: [...all("label"), text("labels")].filter((l) => l.trim() !== "").join(", "), assignees: [...all("assignee"), ...listed("assignees_text")], milestone: text("milestone"), type: text("type"), projects: [...new Set(all("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0) };
+  values = { title: text("title").trim(), body: text("body"), labels: [...all("label"), text("labels")].filter((l) => l.trim() !== "").join(", "), assignees: [...all("assignee"), ...listed("assignees_text")], milestone: text("milestone_text").trim() !== "" ? text("milestone_text").trim() : text("milestone"), type: text("type"), projects: [...new Set(all("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0) };
   if (values.title === "") error = "Give the issue a title.";
   else if (values.projects.length > MAX_ADDED_TO) error = `Choose at most ${MAX_ADDED_TO} projects.`;
   else {
@@ -124,25 +124,25 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
         {/* What the issue page's sidebar holds, chosen before it's opened (components/collab/SideChoice). */}
         {can.can_label.ok && (
           <aside class="side" aria-label="Details">
-            <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={!morePeople && people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
+            <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
               {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind saidFor={owner} /></span></label>)}
               {morePeople && (
                 <div slot="field" class="field">
-                  <label for="assignees_text" class="sr-only">Assignees</label>
+                  <label for="assignees_text" class="small">Others</label>
                   <input id="assignees_text" name="assignees_text" data-keep="assignees" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
                   <datalist id="assignees-known">{people.items.map((u) => <option value={u.login} />)}</datalist>
-                  <span class="hint" id="assignees-hint">Logins, separated by commas.</span>
+                  <span class="hint" id="assignees-hint">Anyone not in the list: logins, separated by commas.</span>
                 </div>
               )}
             </SideChoice>
-            <SideChoice id="new-labels" heading="Labels" chosen={chosenLabels} none="None yet" edit={!moreLabels && labels.items.length > 0} find={labels.items.length > 8 ? "Find a label" : undefined}>
+            <SideChoice id="new-labels" heading="Labels" chosen={chosenLabels} none="None yet" edit={labels.items.length > 0} find={labels.items.length > 8 ? "Find a label" : undefined}>
               {labels.items.map((l) => <label class="choice" data-name={l.name.toLowerCase()}><input type="checkbox" name="label" value={l.name} checked={chosenLabels.includes(l.name)} /><span class="choice-what"><IssueLabel label={l} /></span></label>)}
               {moreLabels && (
                 <div slot="field" class="field">
-                  <label for="labels" class="sr-only">Labels</label>
+                  <label for="labels" class="small">Others</label>
                   <input id="labels" name="labels" data-keep="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
                   <datalist id="labels-known">{labels.items.map((l) => <option value={l.name} />)}</datalist>
-                  <span class="hint" id="labels-hint">Names, separated by commas.</span>
+                  <span class="hint" id="labels-hint">A label not in the list: names, separated by commas.</span>
                 </div>
               )}
             </SideChoice>
@@ -155,15 +155,15 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             <SideChoice id="new-projects" heading="Projects" chosen={projects.filter((p) => values.projects.includes(p.id)).map((p) => p.title)} none="None yet" edit={projects.length > 0} find={projects.length > 8 ? "Find a project" : undefined}>
               {projects.map((p) => <label class="choice" data-name={p.title.toLowerCase()}><input type="checkbox" name="project" value={String(p.id)} checked={values.projects.includes(p.id)} /><span class="choice-what">{p.title}</span></label>)}
             </SideChoice>
-            <SideChoice id="new-milestone" heading="Milestone" chosen={milestones.items.filter((m) => String(m.number) === values.milestone).map((m) => m.title)} none="No milestone" edit={!moreMilestones && milestones.items.length > 0}>
+            <SideChoice id="new-milestone" heading="Milestone" chosen={milestones.items.filter((m) => String(m.number) === values.milestone).map((m) => m.title)} none="No milestone" edit={milestones.items.length > 0}>
               <label class="choice"><input type="radio" name="milestone" value="" checked={values.milestone === ""} />No milestone</label>
               {milestones.items.map((m) => <label class="choice"><input type="radio" name="milestone" value={String(m.number)} checked={values.milestone === String(m.number)} /><span class="choice-what">{m.title}</span></label>)}
               {moreMilestones && (
                 <div slot="field" class="field">
-                  <label for="milestone" class="sr-only">Milestone</label>
-                  <input id="milestone" name="milestone" data-keep="milestone" type="text" value={values.milestone} inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
+                  <label for="milestone" class="small">Another</label>
+                  <input id="milestone" name="milestone_text" data-keep="milestone" type="text" value={milestones.items.some((m) => String(m.number) === values.milestone) ? "" : values.milestone} inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
                   <datalist id="milestones-known">{milestones.items.map((m) => <option value={String(m.number)} label={m.title} />)}</datalist>
-                  <span class="hint" id="milestone-hint">Its number. Start typing to see suggestions.</span>
+                  <span class="hint" id="milestone-hint">One not in the list: its number.</span>
                 </div>
               )}
             </SideChoice>
