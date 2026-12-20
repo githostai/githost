@@ -17,7 +17,7 @@ A Project belongs to an organization or a person.
 1. Open your organization's **Projects** tab, or the one on your profile.
 2. Choose **New project**, name it, and choose **Create project**.
 
-It opens on a table, or on a board or roadmap if you chose one under **Start with a**. It comes with a
+Under **First view**, choose **Table**, **Board** or **Roadmap**: it opens on that view, named for it. It comes with a
 **Status** field whose options are Todo, In Progress and Done. A template brings its own views
 instead. You're ready to add work.
 

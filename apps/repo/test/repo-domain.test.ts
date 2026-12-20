@@ -20,6 +20,8 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { overDeclared, ownRowsOf, type Use } from "./rows-of.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -2694,5 +2696,143 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         })
       ).status,
     ).toBe(401);
+  });
+
+  /** The spend routes measured beside a few rows and beside `size` of each kind (#220). */
+  async function measuredSpend(size: number): Promise<Map<string, Use>> {
+    const f = fakes(new Map([[MINE, "admin"]]));
+    const { stub } = await repo("private", f);
+    await unrestricted(stub, f);
+    const today = Math.floor(Date.now() / 86_400_000);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (1, 0, 't', 11, 'owner', 'open', 1, 1)",
+      );
+      // Rules' rows, each larger than any issue's and grown on each of the last seven days, and as
+      // many agents' rows on issue 1.
+      for (let i = 0; i < size; i++) {
+        sql.exec(
+          "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES (?, ?, ?, ?, ?, 1)",
+          "mod/r" + String(i),
+          STRANGER,
+          STRANGER,
+          STRANGER_OWNER,
+          1_000_000 + i,
+        );
+        for (let d = 0; d < 7; d++)
+          sql.exec(
+            "INSERT INTO cost_days (subject, agent_id, budget_id, day, micro_usd) VALUES (?, ?, ?, ?, 1)",
+            "mod/r" + String(i),
+            STRANGER,
+            STRANGER,
+            today - d,
+          );
+        sql.exec(
+          "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', ?, ?, ?, ?, 1)",
+          STRANGER + 1 + i,
+          STRANGER + 1 + i,
+          STRANGER_OWNER,
+          1 + i,
+        );
+      }
+    });
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      act: () => Promise<{ status: number; body?: unknown }>,
+    ): Promise<void> => {
+      let status = 0;
+      let items = 0;
+      const used = await ownRowsOf(stub, async () => {
+        const answer = await act();
+        status = answer.status;
+        // A page's rows, each counted by its handler (countItems).
+        const { body } = answer;
+        const rows =
+          typeof body === "object" && body !== null && "rows" in body
+            ? body.rows
+            : undefined;
+        items = Array.isArray(rows) ? rows.length : 0;
+      });
+      out.set(name, { route, items, status, ...used });
+    };
+    const told = async (
+      path: string,
+      purpose: string,
+      body: unknown,
+    ): Promise<{ status: number }> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose, for: MINE },
+      });
+      const res = await stub.fetch("https://repo" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      await res.arrayBuffer();
+      return { status: res.status };
+    };
+    await at("a goal's spend", "POST /spend/goal", () =>
+      told("/spend/goal", "usage/goal", {
+        ownerId: OWNER,
+        chain: [],
+        budgetId: MINE,
+        issue: { number: 1 },
+        microUsd: 300,
+        at: 5,
+      }),
+    );
+    await at("a rule's spend", "POST /spend/rule", () =>
+      told("/spend/rule", "usage/cause", {
+        ownerId: OWNER,
+        budgetId: MINE,
+        kind: "mod",
+        rule: "r0",
+        microUsd: 2_000_000,
+        at: 5,
+      }),
+    );
+    await at("a budget used up", "POST /spend/spent", () =>
+      told("/spend/spent", "usage/goal", {
+        ownerId: OWNER,
+        chain: [],
+        budgetId: MINE,
+        issue: { number: 1 },
+        funded: 100,
+      }),
+    );
+    await at("the largest issues' rows", "GET /spend", () =>
+      readAs(stub, "?limit=200", OWNER),
+    );
+    await at("one issue's rows", "GET /spend", () =>
+      readAs(stub, "?number=1&limit=200", OWNER),
+    );
+    await at("the largest rules' rows", "GET /spend/rules", () =>
+      readAs(stub, "/rules?limit=200", OWNER),
+    );
+    return out;
+  }
+
+  it("holds each spend route within what it declares, beside few rows and many (#220)", async () => {
+    const small = await measuredSpend(1);
+    const large = await measuredSpend(1_000);
+    expect(
+      overDeclared(
+        OBJECT_ROUTES["RepoDomain"] ?? [],
+        OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+      ),
+    ).toEqual([]);
   });
 });

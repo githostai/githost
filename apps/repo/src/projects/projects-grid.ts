@@ -486,6 +486,7 @@ function appliedOf(
     sortBy: q.sortBy ?? view.sortBy,
     groupBy: q.groupBy ?? view.groupBy,
     verticalGroupBy: columns,
+    fieldSums: q.fieldSums ?? view.fieldSums,
   };
 }
 
@@ -562,7 +563,8 @@ function build(input: GridInput): {
   const sumIds = asked.fields.filter((id) =>
     fields.some((f) => f.fieldId === id && f.dataType === "NUMBER"),
   );
-  const summing = asked.count || sumIds.length > 0;
+  // Count alone needs nothing summed: a heading has its count whatever the sums.
+  const summing = sumIds.length > 0;
   const sumsOf = (list: Iterable<Projects.ItemVal>): Projects.Sums | null => {
     if (!summing) return null;
     let n = 0;

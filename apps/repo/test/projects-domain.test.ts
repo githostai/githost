@@ -7965,9 +7965,10 @@ describe("a view's grid", () => {
       sprint.fieldId,
       { count: 3, fields: { [String(points.fieldId)]: 8 } },
     ]);
-    expect([unsaved.view.sliceBy, unsaved.view.fieldSums.count]).toEqual([
+    // A new view counts, and sums no field (SUMS_DEFAULT); the unsaved sums leave it so.
+    expect([unsaved.view.sliceBy, unsaved.view.fieldSums]).toEqual([
       null,
-      false,
+      Projects.SUMS_DEFAULT,
     ]);
     // An unsaved field's values come with the rows, and only those asked for; the view keeps its own.
     const carried = (g: Projects.Grid) => [
