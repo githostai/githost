@@ -331,7 +331,12 @@ type UnheardRow = Pick<
   | "by"
   | "retiredMentionId"
   | "reach"
-> & { readonly repoId: number | null; readonly at: number };
+> & {
+  readonly repoId: number | null;
+  readonly at: number;
+  /** The key's bytes in hex: they compare as SQLite compares the key. */
+  readonly keyBytes: string;
+};
 
 /** Where a walk of the unheard slots stands: the last one it passed. */
 interface UnheardAfter {
@@ -342,37 +347,44 @@ interface UnheardAfter {
 /**
  * The slots past `after` holding something not yet heard, oldest first, at most `limit`. Each either
  * rang and isn't acknowledged or is still settling, so two indexes the slots have anyway find them:
- * slots_unacked is in this order, and what's settling is a few minutes' worth and the lines held.
+ * slots_unacked is in this order, and what's settling, a few minutes' worth and the lines held, is put
+ * among them here.
  */
 function unheardSlots(
   sql: SqlStorage,
   after: UnheardAfter | undefined,
   limit: number,
 ): UnheardRow[] {
-  const page = (index: string, where: string): string =>
-    "SELECT * FROM (SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
-    "retired_mention_id AS retiredMentionId, reach, at FROM slots INDEXED BY " +
-    index +
-    " WHERE " +
-    where +
-    " AND seen_facets != now_facets AND (at, key) > (?1, ?2) ORDER BY at, key LIMIT ?3)";
-  const unacked =
-    "fired IS NOT NULL AND (delivered IS NULL OR delivered != fired)";
-  return sql
+  const select =
+    "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
+    "retired_mention_id AS retiredMentionId, reach, at, hex(key) AS keyBytes FROM slots INDEXED BY ";
+  const past = " AND seen_facets != now_facets AND (at, key) > (?, ?)";
+  const from = [after?.at ?? -1, after?.key ?? ""] as const;
+  const unacked = sql
     .exec<UnheardRow>(
-      page("slots_unacked", unacked) +
-        " UNION ALL " +
-        page(
-          "slots_due",
-          "due IS NOT NULL AND (fired IS NULL OR delivered = fired)",
-        ) +
-        " ORDER BY at, key LIMIT ?3",
-      after?.at ?? -1,
-      after?.key ?? "",
+      select +
+        "slots_unacked WHERE fired IS NOT NULL AND (delivered IS NULL OR delivered != fired)" +
+        past +
+        " ORDER BY at, key LIMIT ?",
+      ...from,
       limit,
     )
     .toArray();
+  const settling = sql
+    .exec<UnheardRow>(
+      select +
+        "slots_due WHERE due IS NOT NULL AND (fired IS NULL OR delivered = fired)" +
+        past,
+      ...from,
+    )
+    .toArray();
+  return [...unacked, ...settling].toSorted(byAge).slice(0, limit);
 }
+
+/** Oldest first, and by key as SQLite orders it, so `after` never passes over a line. */
+const byAge = (a: UnheardRow, b: UnheardRow): number =>
+  a.at - b.at ||
+  (a.keyBytes < b.keyBytes ? -1 : a.keyBytes > b.keyBytes ? 1 : 0);
 
 /** The earliest pending deadline, or null. */
 function nextDue(sql: SqlStorage): number | null {

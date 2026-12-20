@@ -2563,6 +2563,41 @@ describe("threads: settling, counts and reads", () => {
     ).toEqual([3000]);
   });
 
+  it("hears a message once however often it comes, without keeping its event", async () => {
+    const name = await fresh("stranger");
+    const message = delivery(0, {
+      event: "message:aa",
+      repo: null,
+      subject: { type: "Message", id: "aa", title: "Hi.", url: "/x" },
+      reason: "message",
+      state: { v: 1, now: { message: "Hi." }, was: { message: "" } },
+    });
+    // Again while it settles, once it has, and once it's read.
+    await deliver(name, message);
+    await deliver(name, message);
+    await settle(name);
+    await deliver(name, message);
+    await settle(name);
+    const [thread, ...more] = (await threadsOf(name, "stranger")).threads;
+    expect(thread?.text).toBe("Hi.");
+    expect(more).toEqual([]);
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(thread?.threadId) + "/read",
+      as("stranger"),
+    );
+    await deliver(name, message);
+    await settle(name);
+    expect((await threadsOf(name, "stranger")).threads).toEqual([]);
+    const kept = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) =>
+        state.storage.sql.exec("SELECT event FROM seen").toArray(),
+    );
+    expect(kept).toEqual([]);
+  });
+
   it("skips to a page by number at a row a thread passed over, and lists what a cursor would", async () => {
     const name = await fresh("stranger");
     const got = await runInDurableObject(
