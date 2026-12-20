@@ -35,15 +35,26 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
     : null;
 }
 
-/** What the slot keeps written that @mentions someone, newest first (its words go once they're heard). */
-const mentionsIn = (now: string): Inbox.ReadyMention[] =>
-  Object.entries(SlotsSql.heldOf(now))
+/**
+ * What's written there that @mentions someone and the owner hasn't read, newest first. Words already read
+ * stay in the row until its next delivery (slots-ops.ts forgetWords), so they're left out here.
+ */
+function mentionsIn(row: {
+  readonly seen: string;
+  readonly now: string;
+}): Inbox.ReadyMention[] {
+  const seen = SlotsSql.heldOf(row.seen);
+  return Object.entries(SlotsSql.heldOf(row.now))
     .flatMap(([key, [value]]) => {
-      const w = key.startsWith("wrote:") ? wroteOf(key, value) : undefined;
+      const w =
+        key.startsWith("wrote:") && seen[key]?.[0] !== value
+          ? wroteOf(key, value)
+          : undefined;
       return w === undefined || w.passages.length === 0 ? [] : [w];
     })
     .sort((a, b) => b.at - a.at)
     .map((w) => ({ by: w.by, passages: w.passages }));
+}
 
 /**
  * What's ready, gone wrong first, then what asks by name, the longest waiting first within each tier;
@@ -139,7 +150,7 @@ function ready(
           repo: repoOf(r.repo),
           subject,
           reason: r.reason,
-          mentions: mentionsIn(r.now),
+          mentions: mentionsIn(r),
           ...(q.times ? { at: r.at } : {}),
         });
       }
