@@ -286,7 +286,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               <span class="hint" id="about-branch-hint">What clones check out, and what pull requests target unless they say otherwise. It must already exist.</span>
             </div>
           </div>
-          <div class="set-foot"><Button type="submit" variant="primary" name="action" value="about">Save</Button></div>
+          <div class="set-foot"><Button type="submit" name="action" value="about">Save</Button></div>
         </form>
       </section>
     )}
@@ -309,7 +309,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               <label class="choice"><input type="checkbox" name="delete_branch" checked={merging.deleteBranchOnMerge} /> Delete the head branch after merging</label>
             </fieldset>
           </div>
-          <div class="set-foot"><Button type="submit" variant="primary" name="action" value="merging">Save</Button></div>
+          <div class="set-foot"><Button type="submit" name="action" value="merging">Save</Button></div>
         </form>
       </section>
     )}
@@ -325,7 +325,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               <span class="hint" id="wiki-hint">Pages that whoever can read the repository reads, and whoever can push to it writes. Turning it off hides them and keeps them.</span>
             </div>
           </div>
-          <div class="set-foot"><Button type="submit" variant="primary" name="action" value="wiki">Save</Button></div>
+          <div class="set-foot"><Button type="submit" name="action" value="wiki">Save</Button></div>
         </form>
       </section>
     )}

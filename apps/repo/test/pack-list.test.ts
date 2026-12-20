@@ -114,6 +114,22 @@ describe("the pack list an object keeps", () => {
         }),
       ).toThrow("rolled back");
       expect(keys(c)).toEqual([pack(1)]);
+      // A Proxy around the SqlStorage, as a row counter makes, keeps no list of its own: a write
+      // through either is read through the other.
+      const wrapped = new Proxy(c.sql, {
+        get(target, key, receiver) {
+          const value: unknown = Reflect.get(target, key, receiver);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+      expect(PacksSql.select(wrapped)).toBe(PacksSql.select(c.sql));
+      list({ ...c, sql: wrapped }, 3);
+      expect(keys(c)).toEqual([pack(1), pack(3)]);
+      PacksSql.deletePack(c.sql, pack(3));
+      expect(PacksSql.select(wrapped).map((p) => p.key)).toEqual([pack(1)]);
     });
     // And a later visit reads what's stored.
     expect(await inRepo((c) => keys(c))).toEqual([pack(1)]);

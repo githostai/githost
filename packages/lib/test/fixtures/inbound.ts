@@ -68,9 +68,42 @@ const INBOUND_FIXTURES: readonly InboundFixture[] = [
     accepted: true,
   },
   {
-    name: "a wake from something that isn't a comment or review",
+    name: "a wake from something it can't name",
     queue: Inbound.WAKE_QUEUE,
     message: { ...wake, from: { ...wokeFrom, what: "issue" } },
+    accepted: false,
+  },
+  {
+    name: "a wake from an assignment, naming a review request and a message beside it, of three",
+    queue: Inbound.WAKE_QUEUE,
+    message: {
+      ...wake,
+      from: { by: ACCOUNTS.person, repoId: 7, number: 12, what: "assignment" },
+      also: [
+        { by: ACCOUNTS.person, repoId: 7, number: 13, what: "review_request" },
+        { by: ACCOUNTS.person, what: "message", id: "0123456789abcdef" },
+      ],
+      count: 3,
+    },
+    accepted: true,
+  },
+  {
+    name: "a wake from a message without its id",
+    queue: Inbound.WAKE_QUEUE,
+    message: {
+      ...wake,
+      from: { by: ACCOUNTS.person, what: "message", id: "" },
+    },
+    accepted: false,
+  },
+  {
+    name: "a wake naming more beside its first than it may",
+    queue: Inbound.WAKE_QUEUE,
+    message: {
+      ...wake,
+      from: wokeFrom,
+      also: Array.from({ length: Inbound.WAKE_ALSO + 1 }, () => wokeFrom),
+    },
     accepted: false,
   },
   {

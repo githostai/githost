@@ -45,6 +45,10 @@ pub struct Session {
     /// middle of its turn), so it may have stopped in the middle of something. Until a wake tells it.
     #[serde(default)]
     pub cut: bool,
+    /// Its newest commands all failed in Claude Code's sandbox, and it was stopped for it: what said
+    /// so. Until a wake or a start tells it again.
+    #[serde(default)]
+    pub walled: Option<String>,
     /// What it was launched with, until it answers: kept awake for it, and told again at its next
     /// wake if it never did.
     #[serde(default)]
@@ -682,6 +686,11 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// The size of a session's conversation when its newest commands were last looked at (`walled_off`).
+    walls_read: Mutex<HashMap<String, u64>>,
+    /// The condition a session's failing commands found (githostd's own sandbox check failing since it
+    /// started): said until a wake or start finds the check passing again.
+    walls_condition: Mutex<Option<String>>,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
     /// runner never sends, or its part guard); not sent again.
     transcript_refused: Mutex<std::collections::HashSet<String>>,
@@ -1570,6 +1579,8 @@ impl Runner {
             unresumable: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            walls_read: Mutex::default(),
+            walls_condition: Mutex::default(),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
@@ -1685,6 +1696,18 @@ impl Runner {
             if s.cut {
                 report = Report::waiting(Some(Cause::MachineStopped), None);
                 return None;
+            }
+            // Stopped because its commands can't run: before how its turn ended, which only says it
+            // was stopped. A message or a start tries it again; what waits for it doesn't wake it.
+            if let Some(said) = &s.walled {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::SandboxFailed.name(), "harness_said": said }),
+                );
+                let sentence = Cause::SandboxFailed.sentence();
+                report = Report::waiting(Some(Cause::SandboxFailed), None);
+                report.message = Some(sentence.to_string());
+                return Some(format!("its last turn failed: {sentence}"));
             }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
@@ -3395,6 +3418,7 @@ impl Runner {
         }
         self.check_budget(job)?;
         self.check_sandbox()?;
+        self.walls_pass_again();
         self.at_capacity()?;
         self.check_disk()?;
         let workdir = folder_for(&self.root(), &job.agent.login)?;
@@ -3423,6 +3447,7 @@ impl Runner {
             files_of: None,
             plugin: self.budget_plugin().is_ok(),
             missed: 0,
+            walled: None,
             kit: job.kit.clone().unwrap_or_default(),
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: 0,
@@ -3952,12 +3977,16 @@ impl Runner {
         )
     }
 
-    /// Apply an agent's devcontainer.json in its container, once its repository is cloned, the way
-    /// Codespaces does: the first time, its features and onCreate, updateContent and postCreate; in a
-    /// new container after that, its features again (they're in the container, not the folder); and
-    /// at each start, postStart. Its login shells get its environment and postAttach. All of it goes
-    /// to the creation log, and each phase to githost with the next report: `updated` is when a
-    /// prebuild's snapshot may be taken.
+    /// Apply an agent's devcontainer.json in its container, once its repository is cloned: its
+    /// features and onCreate, updateContent and postCreate, then at each start, postStart. Its login
+    /// shells get its environment and postAttach. All of it goes to the creation log, and each phase
+    /// to githost with the next report: `updated` is when a prebuild's snapshot may be taken.
+    ///
+    /// A new container (another `container_start`) is set up again whole, as a Codespaces rebuild
+    /// is: only the home folder came back, so what the features and commands put anywhere else, a
+    /// package `apt` installed, is gone. githostd started again in the same container goes on after
+    /// the last step done. A setup that failed isn't tried again in its container, whose log says
+    /// why, and is in the next: whatever stopped it may have passed. Meanwhile the session runs.
     fn apply_codespace(&self, s: &Session) {
         static APPLYING: Mutex<()> = Mutex::new(());
         let _one = APPLYING.lock().unwrap_or_else(PoisonError::into_inner);
@@ -3982,11 +4011,29 @@ impl Runner {
                     cs.workspace.display()
                 ));
             }
+            if cs.boot != boot {
+                // Set up again from the start, as this container's own: a restart in it goes on from
+                // where this setup stops, and a failure here isn't tried again here.
+                if cs.phase.is_some() || cs.failed.is_some() {
+                    log.line(
+                        "A new container: the setup runs again, since only the home folder was kept.",
+                    );
+                }
+                cs.phase = None;
+                cs.failed = None;
+                cs.boot = boot.clone();
+                self.save_codespace(&login, &cs);
+            }
             if cs.failed.is_some() {
-                // As in Codespaces, a creation that failed isn't tried again: its log says why.
                 return Ok(());
             }
-            if cs.phase.is_none() {
+            let done = {
+                cs.phase
+                    .as_deref()
+                    .and_then(crate::devcontainer::Phase::of_name)
+            };
+            if done < Some(crate::devcontainer::Phase::PostCreated) {
+                let done = done.map(|p| (p, cs.feature_env.clone()));
                 let mut at = |ph: crate::devcontainer::Phase, fe: &crate::devcontainer::Env| {
                     cs.phase = Some(ph.name().into());
                     cs.at = now();
@@ -4001,15 +4048,10 @@ impl Runner {
                         let _ = self.report();
                     }
                 };
-                let fe =
-                    crate::devcontainer::create(&dc, &place, &cache, &registry, &log, &mut at)?;
+                let fe = crate::devcontainer::create(
+                    &dc, &place, &cache, &registry, &log, done, &mut at,
+                )?;
                 cs.feature_env = fe;
-                cs.boot = boot.clone();
-            } else if cs.boot != boot && !dc.recovery {
-                crate::devcontainer::header(&dc, &log);
-                log.line("A new container: its features are installed again.");
-                cs.feature_env =
-                    crate::devcontainer::features(&dc, &place, &cache, &registry, &log)?;
                 cs.boot = boot.clone();
             }
             self.write_shell(&dc, &place, &cs.feature_env);
@@ -4252,6 +4294,7 @@ impl Runner {
         };
         self.check_budget(job)?;
         self.check_sandbox()?;
+        self.walls_pass_again();
         let ended_with = (self
             .state
             .lock()
@@ -4301,6 +4344,7 @@ impl Runner {
             files_of: files_of.or(job.resumes.clone()),
             plugin,
             missed: 0,
+            walled: None,
             kit: job.kit.clone().unwrap_or_default(),
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: now(),
@@ -4421,6 +4465,7 @@ impl Runner {
         }
         self.check_budget(job)?;
         self.check_sandbox()?;
+        self.walls_pass_again();
         // As its owner has it now: turned on or off since it last ran.
         s.agent.remote_control = job.agent.remote_control;
         // What it was started on, which a session taken back from githost doesn't know.
@@ -4497,6 +4542,7 @@ impl Runner {
             }
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
+                x.walled = None;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -4527,6 +4573,7 @@ impl Runner {
             // then: null would say the old session wasn't on this machine.
             self.check_budget(job)?;
             self.check_sandbox()?;
+            self.walls_pass_again();
             self.at_capacity_besides(old)?;
             self.check_disk()?;
             ended = self.end(old, Cause::Renewed, &why)?;
@@ -5136,7 +5183,10 @@ impl Runner {
                 } else {
                     false
                 };
-                if held || idle {
+                // Every command it ran failing in Claude Code's sandbox: stopped now, not left to spend
+                // its turn and its budget on commands that can't run (githost#485).
+                let walled = s.state == "running" && alive && self.walled_off(&s);
+                if held || idle || walled {
                     match self.claude.stop(&s.native, &env) {
                         Ok(()) => alive = false,
                         Err(e) => record(
@@ -5606,6 +5656,65 @@ impl Runner {
             .1 = size;
     }
 
+    /// Whether a running session's newest commands all failed because Claude Code's sandbox can't run
+    /// here: its sandbox's helper said it couldn't start, or they failed and githostd's own check of
+    /// the sandbox fails now too. Commands that failed for their own reasons (a write the sandbox
+    /// refused, as it should) are neither. Noted on the session, with what said so; the check failing
+    /// is this computer's condition too. Looked at only when its conversation has grown.
+    fn walled_off(&self, s: &Session) -> bool {
+        if s.walled.is_some() {
+            return true;
+        }
+        let Some(path) = self.transcript_path(s) else {
+            return false;
+        };
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        if self
+            .walls_read
+            .lock()
+            .unwrap()
+            .insert(s.session.clone(), size)
+            == Some(size)
+        {
+            return false;
+        }
+        let Some(w) = crate::harness::walled(&path, s.turn_from) else {
+            return false;
+        };
+        let check = self.check_sandbox();
+        let said = match (w.said, &check) {
+            (Some(said), _) => said,
+            (None, Err(e)) => e.clone(),
+            (None, Ok(())) => return false,
+        };
+        record(
+            &self.home,
+            json!({ "session": s.session, "agent": s.agent.login, "walled": said, "newest": w.newest,
+                    "check": check.as_ref().err() }),
+        );
+        if let Err(e) = &check {
+            let c = homeless(e);
+            let mut conditions = self.conditions.lock().unwrap();
+            if !conditions.contains(&c) {
+                conditions.push(c.clone());
+                *self.walls_condition.lock().unwrap() = Some(c);
+            }
+        }
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.walled = Some(said.clone());
+            }
+        });
+        true
+    }
+
+    /// The condition `walled_off` found, gone once githostd's sandbox check passes again.
+    fn walls_pass_again(&self) {
+        if let Some(c) = self.walls_condition.lock().unwrap().take() {
+            self.conditions.lock().unwrap().retain(|x| *x != c);
+        }
+    }
+
     /// Keep what the session's newest answer ran on, where its file says: the next report has it.
     fn note_ran(&self, s: &Session) {
         let Some(ran) = self
@@ -5814,6 +5923,7 @@ impl Runner {
                 files_of: None,
                 plugin: false,
                 missed: 0,
+                walled: None,
                 kit: crate::kit::Kit::default(),
                 idle_timeout_minutes: None,
                 turn_from: 0,
@@ -6890,6 +7000,114 @@ mod tests {
                 r#"POST /claude-login/lease {"generation":3}"#,
             ]
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A codespace set up in one container, then woken in another with githostd's record put back
+    /// and everything outside its home gone, as a sleep leaves it: its setup runs again, so what
+    /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
+    /// that failed on a later wake is tried again at the next, without keeping the session from starting.
+    #[test]
+    fn a_codespace_in_a_new_container_is_set_up_again() {
+        let d = std::env::temp_dir().join(format!("githostd-rebuild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (home, workspace, system) = (d.join("githostd"), d.join("work/app"), d.join("usr"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        let at = |name: &str| system.join(name).display().to_string();
+        let dc: crate::devcontainer::Devcontainer = serde_json::from_value(json!({
+            "path": ".devcontainer/devcontainer.json",
+            "commit": "0123456789abcdef",
+            // A package outside the home folder, as `apt-get install` puts one.
+            "onCreateCommand": format!("mkdir -p {0} && echo installed > {0}/pkg", system.display()),
+            "updateContentCommand": format!("echo updated >> {}", at("updates")),
+            "postCreateCommand": format!("[ ! -f {0} ] || exit 7; echo post > {1}", at("fail-post"), at("post")),
+            "postStartCommand": "true"
+        }))
+        .unwrap();
+        let login = "o/a";
+        r.save_codespace(
+            login,
+            &Codespace {
+                config: dc,
+                workspace: workspace.clone(),
+                ..Codespace::default()
+            },
+        );
+        let s: Session = serde_json::from_value(json!({
+            "session": "s1", "agent": { "login": login, "name": "a", "email": "a@x.example" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": "/w",
+            "state": "running", "started": 0
+        }))
+        .unwrap();
+        // A new container: githostd's record as saved, from another start, and nothing outside the home.
+        let new_container = |cut: Option<&str>| {
+            let mut cs = r.codespace(login).unwrap();
+            cs.boot = "another-container-start".into();
+            if let Some(phase) = cut {
+                cs.phase = Some(phase.into());
+            }
+            r.save_codespace(login, &cs);
+            let _ = std::fs::remove_dir_all(&system);
+        };
+        let phase = || r.codespace(login).unwrap().phase;
+        let failed = || r.codespace(login).unwrap().failed;
+        let read = |name: &str| std::fs::read_to_string(system.join(name)).unwrap_or_default();
+
+        r.apply_codespace(&s);
+        assert_eq!(read("pkg"), "installed\n");
+        assert_eq!(phase().as_deref(), Some("started"));
+
+        // Woken in a new container: the package is there again, and every command ran once more.
+        new_container(None);
+        r.apply_codespace(&s);
+        assert_eq!(read("pkg"), "installed\n", "after a new container");
+        assert_eq!(read("updates"), "updated\n");
+        assert_eq!(read("post"), "post\n");
+
+        // githostd started again in the same container: nothing runs again.
+        r.apply_codespace(&s);
+        assert_eq!(read("updates"), "updated\n");
+
+        // githostd stopped after onCreateCommand, and started again in the same container: it goes
+        // on from updateContentCommand, never running onCreateCommand twice.
+        let mut cs = r.codespace(login).unwrap();
+        cs.phase = Some("created".into());
+        r.save_codespace(login, &cs);
+        std::fs::remove_file(system.join("pkg")).unwrap();
+        std::fs::remove_file(system.join("post")).unwrap();
+        r.apply_codespace(&s);
+        assert_eq!(
+            (read("pkg"), read("updates"), read("post")),
+            ("".into(), "updated\nupdated\n".into(), "post\n".into())
+        );
+        assert_eq!(phase().as_deref(), Some("started"));
+
+        // A container that ended partway: the next one sets it up whole.
+        new_container(Some("created"));
+        r.apply_codespace(&s);
+        assert_eq!(
+            (read("pkg"), read("updates"), read("post")),
+            ("installed\n".into(), "updated\n".into(), "post\n".into())
+        );
+        assert_eq!(phase().as_deref(), Some("started"));
+
+        // A command that fails on a wake: the log names it, and the next new container tries again.
+        new_container(None);
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(system.join("fail-post"), "").unwrap();
+        r.apply_codespace(&s);
+        assert_eq!(failed().as_deref(), Some("postCreateCommand failed"));
+        let log = std::fs::read_to_string(r.codespace_path(login, "log")).unwrap();
+        assert!(log.contains("postCreateCommand failed"), "{log}");
+        // Not again in the same container.
+        std::fs::remove_file(system.join("fail-post")).unwrap();
+        r.apply_codespace(&s);
+        assert_eq!((failed().is_some(), read("post")), (true, "".into()));
+        new_container(None);
+        r.apply_codespace(&s);
+        assert_eq!((failed(), read("post")), (None, "post\n".into()));
         let _ = std::fs::remove_dir_all(&d);
     }
 

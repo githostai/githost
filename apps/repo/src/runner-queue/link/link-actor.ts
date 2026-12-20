@@ -82,6 +82,11 @@ const lostPolicies: Queue.Policies<LostMessage> = {
     kind: "must-not-be-lost",
     why: "A computer that dropped without a word leaves its sessions running and its jobs held: nothing else notices.",
     cost: 0,
+    // A computer back, or gone again since, reads nothing. One lost puts each running session to sleep
+    // and tells its Account (about 10 R and 5 W a session), so it's priced at the most live sessions a
+    // runner keeps (MAX_LIVE_SESSIONS, 200), all running: 2006 read and 1004 written (measured
+    // 2026-12-20), and a fifth more. A runner's capacity, 64 at most, keeps it well under that.
+    rows: { read: 2410, written: 1205 },
   },
 };
 
