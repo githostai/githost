@@ -6420,6 +6420,20 @@ describe("its items follow their issues", () => {
     expect(gone.workflows.map((w) => w.number)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9,
     ]);
+    // A deleted duplicate's number isn't given again: a form still naming 10 finds nothing.
+    const again = await ok(
+      call<Projects.FramedWorkflows>(
+        at,
+        owner,
+        "POST",
+        "/workflows/1/duplicate",
+      ),
+    );
+    expect(again.workflows.at(-1)?.number).toBe(11);
+    expect(
+      (await call(at, owner, "PATCH", "/workflows/10", { enabled: true }))
+        .status,
+    ).toBe(404);
   });
 
   it("runs its workflows as set: Item added, closed and reopened set Status, or nothing when off", async () => {

@@ -3250,13 +3250,17 @@ function setWorkflow(
 }
 
 /** A duplicate's number: the next after every workflow, GitHub's nine included. */
+// A duplicate's number: past the nine built-ins, whether or not they have rows yet, and past every
+// number ever given, kept in sqlite_sequence, so a deleted one's number (which a form or a link may
+// still name) never comes back as another workflow.
 function nextWorkflowNumber(sql: SqlStorage): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT max(coalesce(max(number), 0), ?) + 1 AS n FROM workflows",
-      Projects.WORKFLOWS.length,
-    )
-    .one().n;
+  const seq =
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'workflows'",
+      )
+      .toArray()[0]?.seq ?? 0;
+  return Math.max(seq, Projects.WORKFLOWS.length) + 1;
 }
 
 function deleteWorkflow(sql: SqlStorage, number: number): void {
