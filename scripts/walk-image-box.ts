@@ -98,6 +98,28 @@ export default async function walk(w: Walk): Promise<void> {
     (await img.evaluate("(i) => i.complete && i.naturalWidth === 1")) === true,
   );
 
+  // Its comment's ⋯ menu deletes it, after asking, in red.
+  const src = (await img.getAttribute("src")) ?? "";
+  const comment = page.locator("article.comment", { has: img });
+  await comment.locator(".comment-menu summary").click();
+  await comment.getByRole("link", { name: "Delete image" }).click();
+  const ask = page.getByRole("group", { name: /^Delete the image/ });
+  await ask.waitFor();
+  check("deleting asks first", await ask.isVisible());
+  for (const colorScheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await ask.scrollIntoViewIfNeeded();
+      await shot(`image-delete-${String(width)}-${colorScheme}`);
+    }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await ask.getByRole("button", { name: "Delete image" }).click();
+  await page.waitForURL(/done=Image/);
+  const after = await page.request.get(src);
+  check("the image is gone for good", after.status() === 404, after.status());
+
   // Something that says it's an image and isn't one: refused, in the server's words, the text kept.
   await box.fill("Another:\n");
   const again = page.waitForEvent("filechooser");

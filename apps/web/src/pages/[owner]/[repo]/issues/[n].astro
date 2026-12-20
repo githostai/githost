@@ -2,6 +2,8 @@
 // One issue: its description and conversation (comments and events in time order), reactions,
 // and the sidebar (assignees, labels, milestone). Every control shows only to someone who may use
 // it; where one is withheld, a line says why. A pull request's number redirects to its page.
+import { deletedSaid } from "../../../../lib/comment-images";
+import { deleteFrom } from "../../../../lib/repo/images";
 import { viewerCan } from "../../../../lib/can";
 import { formLeftOut } from "../../../../lib/mentions";
 import { issueEntries } from "../../../../lib/entries";
@@ -60,6 +62,12 @@ const place = { repoId: found.repoId, full: repo.name };
 let refusedDep: RefusedRelationship | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  // An image a comment shows, deleted for good from the comment's ⋯ menu (components/collab/Comment):
+  // the repository decides who may, and says why not.
+  if (form.get("action") === "delete-image") {
+    const said = await deletedSaid(await deleteFrom(s, name, String(form.get("image") ?? "")));
+    return Astro.redirect(after(here, said), 303);
+  }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");
     if (!r) return Astro.redirect(after(here, { failed: "Unknown action." }), 303);
@@ -162,6 +170,7 @@ const bodyHtml =
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
+const deleteImage = Astro.url.searchParams.get("delete-image");
 // The pull requests that named this issue, newest first (lib/linked.ts).
 const pulls = linkedPulls(name, events);
 // Whom each agent here acts for, from its account (agent_owner on what it wrote).
@@ -215,13 +224,14 @@ const open = issue.state === "open";
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={issue.user} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
+          <Comment id="issue-body" user={issue.user} images={mayChange(issue.user.login) ? { here, deleting: deleteImage } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
               <li class="tl-c" {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
-                actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
+                images={mayChange(it.c.user.login) ? { here, deleting: deleteImage } : undefined}
+                  actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
             ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} /> : null)(x.it, x.chunk))}

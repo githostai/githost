@@ -1,4 +1,6 @@
 ---
+import { deletedSaid } from "../../../../../lib/comment-images";
+import { deleteFrom } from "../../../../../lib/repo/images";
 import LineCounts from "../../../../../components/LineCounts.astro";
 import { formLeftOut } from "../../../../../lib/mentions";
 import type { CommitCheckState } from "../../../../../lib/api";
@@ -69,6 +71,12 @@ if (Astro.request.method === "POST") {
   const label = `“${String(form.get("title") ?? `pull request #${n}`)}”`;
   const named = (x: string) => (back === here ? x : x.startsWith("Merged ") ? x.replace(/^Merged /, `Merged ${label} `) : `${label}: ${x}`);
   const action = String(form.get("action") ?? "");
+  // An image a comment shows, deleted for good from the comment's ⋯ menu (components/collab/Comment):
+  // the repository decides who may, and says why not.
+  if (form.get("action") === "delete-image") {
+    const said = await deletedSaid(await deleteFrom(s, name, String(form.get("image") ?? "")));
+    return Astro.redirect(after(here, said), 303);
+  }
   try {
     const r = (await pullAction(repoPullWrites(s, place, num), form)) ?? (await issueAction(repoIssueWrites(s, place, num), form, "pull request"));
     if (!r) return Astro.redirect(after(back, { failed: named("Unknown action.") }), 303);
@@ -210,6 +218,7 @@ const people = menuList<User>(assignees.items, assignees.items.length + (assigne
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
 const deleteComment = Astro.url.searchParams.get("delete-comment");
+const deleteImage = Astro.url.searchParams.get("delete-image");
 // A submitted review's body: its author may edit it (Edit only: GitHub deletes none once submitted).
 const mayReview = (r: { user: { login: string }; state: string; body: string | null }) => me !== null && me.name === r.user.login && r.state !== "PENDING" && (r.body ?? "").trim() !== "";
 const editReview = Astro.url.searchParams.get("edit-review");
@@ -334,13 +343,14 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
-          <Comment id="issue-body" user={pull.user} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
+          <Comment id="issue-body" user={pull.user} images={mayChange(pull.user.login) ? { here, deleting: deleteImage } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1` } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x) => "more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) =>
               it.k === "comment" ? (
                 <li {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
+                  images={mayChange(it.c.user.login) ? { here, deleting: deleteImage } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete` } : undefined}
                   editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                   deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined}
