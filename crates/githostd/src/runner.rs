@@ -5381,7 +5381,8 @@ impl Runner {
             .transcript_offset
             .saturating_sub(at_base)
             .min(data.len() as u64);
-        // Bounded: a piece per 4 MiB, plus a few offset corrections from githost.
+        let mut resent = 0;
+        // Bounded: a piece per 4 MiB, plus a few offset corrections from githost and pieces sent again.
         for _ in 0..(data.len() >> 22) + 4 {
             let end = (off as usize + (4 << 20)).min(data.len());
             let fin = last && end == data.len();
@@ -5406,6 +5407,18 @@ impl Runner {
                         && have - at_base != off =>
                 {
                     off = have - at_base
+                }
+                // Scrambled on the way, and none of it kept: most likely whole the next time. Past
+                // these tries the offset stays here, and the next upload begins with it.
+                Err(Err(m)) if m.contains("the body arrived changed") => {
+                    if resent == 3 {
+                        record(
+                            &self.home,
+                            json!({ "session": s.session, "warning": format!("a piece of the transcript kept arriving changed: {m}") }),
+                        );
+                        break;
+                    }
+                    resent += 1;
                 }
                 Err(Err(m)) if m.contains("answered 413") => {
                     // Over githost's caps: it takes no more of this transcript. Say so once.

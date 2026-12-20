@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import * as Credential from "@githost/auth/credential";
 import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { contentDigest } from "@githost/lib/content-digest";
 import { call } from "./http.ts";
 
 const OWNER = 9;
@@ -371,6 +372,43 @@ describe("the runner protocol's calls", () => {
     expect(closed.status).toBe(409);
     expect(closed.body).toMatchObject({ final: true });
     expect(w.sent.at(-1)?.path).toBe("/transcripts/s-1?start=7&final=true");
+  });
+
+  it("keeps an append only when it's the one its sender hashed, and takes one that states no hash", async () => {
+    const w = fakeWorld({
+      account: account((s) =>
+        s.method === "POST" && s.path.startsWith("/transcripts/s-1?")
+          ? { status: 200, body: { bytes: 3, final: false } }
+          : undefined,
+      ),
+      runnerQueue: (s) =>
+        s.path === "/sessions/s-1/agent"
+          ? { status: 200, body: { agentId: 2 ** 40 + 5 } }
+          : undefined,
+    });
+    const append = (raw: string, digest?: string) =>
+      call(w, "PUT", "/api/runner/sessions/s-1/transcript?offset=0", {
+        auth: AUTH,
+        raw,
+        ...(digest === undefined
+          ? {}
+          : { headers: { "Content-Digest": digest } }),
+      });
+    const kept = () =>
+      w.sent.filter((s) => s.path.startsWith("/transcripts/")).length;
+    // printf 'abc' | shasum -a 256
+    const ABC =
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    expect((await append("abc", contentDigest(ABC))).status).toBe(200);
+    expect((await append("abc")).status).toBe(200);
+    expect(kept()).toBe(2);
+    const changed = await append("acb", contentDigest(ABC));
+    expect(changed.status).toBe(422);
+    // githostd sends a piece again by these words (runner.rs).
+    expect(JSON.stringify(changed.body)).toContain("the body arrived changed");
+    expect(JSON.stringify(changed.body)).toContain(ABC);
+    expect((await append("abc", "sha-256=:nothing:")).status).toBe(400);
+    expect(kept()).toBe(2);
   });
 
   it("says where its sessions find MCP, a host apart from the API's", async () => {

@@ -64,6 +64,8 @@ pub struct State {
     pub calls: Vec<(String, String, serde_json::Value)>,
     /// Transcript bytes by session.
     pub transcripts: BTreeMap<String, Vec<u8>>,
+    /// How many of the next pieces of a transcript arrive changed: refused, and none of them kept.
+    pub change_pieces: usize,
     pub finals: Vec<String>,
     pub minted: usize,
     /// Jobs handed out, by id.
@@ -418,6 +420,11 @@ fn handle(
         } else {
             serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null)
         };
+        let digest = rq
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("content-digest"))
+            .map(|h| h.value.to_string());
         let (m, cv) = &**st;
         if rest == "channel" {
             let mut g = m.lock().unwrap();
@@ -535,6 +542,20 @@ fn handle(
                     .find_map(|kv| kv.strip_prefix("offset="))
                     .and_then(|x| x.parse().ok())
                     .unwrap_or(0);
+                // Every piece states its own sha256.
+                assert_eq!(
+                    digest.as_deref(),
+                    Some(githostd::machine_door::content_digest(&body).as_str())
+                );
+                if g.change_pieces > 0 {
+                    g.change_pieces -= 1;
+                    drop(g);
+                    return json(
+                        rq,
+                        422,
+                        serde_json::json!({"type": "runner", "message": "the body arrived changed: 3 bytes hash to aa, sent as bb"}),
+                    );
+                }
                 let t = g.transcripts.entry(sid.to_string()).or_default();
                 if off != t.len() {
                     let have = t.len();
