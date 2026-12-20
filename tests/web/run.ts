@@ -8974,6 +8974,38 @@ jobs:
   );
 
   await check(
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls",
+    async () => {
+      // Its worst case: 101 images from the repository in one comment, one past what the read of
+      // which the viewer may delete asks about (lib/repo/deletable-images.ts). They're never
+      // uploaded, so none may be deleted, and the menu offers none of them.
+      const opened = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/acceptance/atlas/issues",
+        { body: { title: "Screens from the kiosk" } },
+      );
+      const many = Array.from(
+        { length: 101 },
+        (_, i) =>
+          `![Screen ${String(i + 1)}](/acceptance/atlas/images/5c1ee7a2-9b4d-4e3f-8a6c-${(0xabcdef000000 + i).toString(16)})`,
+      ).join("\n");
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${String(opened.number)}/comments`,
+        { body: { body: many } },
+      );
+      const r = await b.get(
+        `/acceptance/atlas/issues/${String(opened.number)}`,
+      );
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("Screen 101") && !r.html.includes("delete-image="),
+        "Delete image offered for an image the viewer may not delete",
+      );
+    },
+  );
+
+  await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
       const c = browser();
@@ -14250,6 +14282,27 @@ jobs:
           `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
         );
         expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+        // Every field it holds there, from the sidebar's Fields: the item with its Project's fields,
+        // and a save that changes nothing says so.
+        const fields = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields`;
+        const all = await b.get(`${fields}?item=${issueItem}`);
+        expect(
+          all.status === 200 && shows(all.html, "Fields in Tools"),
+          `${fields}: ${all.status}`,
+        );
+        inBudget(fields, all);
+        const kept = await b.post(fields, {
+          item: String(issueItem),
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          kept.status === 303 &&
+            decodeURIComponent(
+              (kept.location ?? "").replace(/\+/g, " "),
+            ).includes("Nothing changed in Tools."),
+          `${fields} POST: ${kept.status} ${kept.location ?? ""}`,
+        );
+        inBudget(fields, kept);
       }
 
       // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue

@@ -1056,6 +1056,8 @@ async function main(): Promise<void> {
       const words = "Water the ferns.";
       const told = "hasn't answered since it was last started";
       const made: string[] = [];
+      /** A notice that didn't come: the check fails for it once the rest of it has run. */
+      const unheard: string[] = [];
       const tryOne = async (
         name: string,
         budget: { readonly budget_usd?: number },
@@ -1122,32 +1124,28 @@ async function main(): Promise<void> {
           (
             await ok<{ subject: { title: string } }[]>(
               "GET",
-              "/api/v3/notifications?all=true",
+              "/api/v3/user/notices?all=true",
               webSession,
             )
           )
             .map((n) => n.subject.title)
-            .filter((t) => t.includes(told) && t.includes(name));
+            .filter((t) => t.includes(told) && t.includes(login));
         const notice = await until(
           `the notice about ${name}`,
           60,
           async () => (await notices())[0],
         ).catch(async (e: unknown) => {
-          // What the person was told instead, and what the server said as it told them.
+          // What the person was told instead.
           const all = await ok<{ subject: { title: string } }[]>(
             "GET",
-            "/api/v3/notifications?all=true",
+            "/api/v3/user/notices?all=true",
             webSession,
           );
-          const said = readFileSync(join(tmp, "serve.log"), "utf8")
-            .split("\n")
-            .filter((l) =>
-              /telling of the agent|deliver|wake-refused|unanswered/i.test(l),
-            )
-            .slice(-20);
-          throw new Error(
-            `${String(e)}; the person's notices: ${JSON.stringify(all.map((n) => n.subject.title))}; the server: ${JSON.stringify(said)}`,
+          // The check fails, and goes on: bringing it back is the runner's part, and is seen either way.
+          unheard.push(
+            `${String(e)}; the person's notices: ${JSON.stringify(all.map((n) => n.subject.title))}`,
           );
+          return undefined;
         });
         console.log(
           `     ${name}: ${JSON.stringify(said.ending)}\n     notice: ${notice}`,
@@ -1158,6 +1156,16 @@ async function main(): Promise<void> {
           return t.status === 200 && t.text.includes("done for now")
             ? t.text
             : undefined;
+        }).catch(async (e: unknown) => {
+          // How it stands on githost, and what this computer did with it, to say why it didn't answer.
+          const now = await seen();
+          const did = readFileSync(join(home, "records.jsonl"), "utf8")
+            .split("\n")
+            .filter((l) => l.includes(id) || l.includes(login))
+            .slice(-15);
+          throw new Error(
+            `${String(e)}; githost has it ${now?.state ?? "gone"} ${JSON.stringify(now?.ending ?? null)}; the computer's records: ${JSON.stringify(did)}`,
+          );
         });
         must(text.includes(words), `${name} never got its first words`);
         const after = await notices();
@@ -1193,9 +1201,12 @@ async function main(): Promise<void> {
           }),
         ),
       ]);
-      const wrong = both.flatMap((r) =>
-        r.status === "rejected" ? [String(r.reason)] : [],
-      );
+      const wrong = [
+        ...both.flatMap((r) =>
+          r.status === "rejected" ? [String(r.reason)] : [],
+        ),
+        ...unheard,
+      ];
       // Said now, in case what follows fails too.
       for (const w of wrong) console.log(`     ${w}`);
       // Retired whatever came of it: asleep, they hold the computer's places, which the next checks need.
