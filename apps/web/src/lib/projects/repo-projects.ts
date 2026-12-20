@@ -1,4 +1,4 @@
-// A repository's Projects tab, read (the wiki's How-a-Projects-page-works): its linked Projects as
+// A repository's Projects tab, read (docs/contributing/projects.md): its linked Projects as
 // GitHub's tab lists them, each one click away. Nothing else: a folder is a folder, whatever files
 // it holds (githost/githost#417).
 //
