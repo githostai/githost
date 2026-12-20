@@ -10,6 +10,9 @@ Every repository opens on its **Overview** tab. Its README leads, as on GitHub, 
 and push, who has access, the latest pushes and the open pull requests. For every commit, githost
 also keeps who pushed it, for whom, and from which session: that's [Provenance](provenance.md).
 
+A repository with no README shows its files there instead, and offers anyone who can write to it a
+README to start.
+
 ## Where the work stands
 
 The Overview shows the README as its people wrote it. Where the work stands is said by those doing

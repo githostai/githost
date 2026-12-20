@@ -11,8 +11,8 @@
 .confirm-head {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--card-pad);
+  gap: var(--space-inline);
+  padding: var(--pad-row);
   background: var(--bg-danger-subtle);
   border-bottom: 1px solid
     color-mix(in oklab, var(--border-danger) 40%, var(--border-default));
@@ -22,7 +22,7 @@
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px);
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .confirm-title {
@@ -35,8 +35,8 @@
 .confirm-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--card-pad) var(--card-pad);
+  gap: var(--gap-rows);
+  padding: var(--gap-rows) var(--pad-inline) var(--pad-inline);
 }
 .confirm-text {
   margin: 0;
@@ -47,13 +47,13 @@
 .confirm-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   margin: 0;
 }
 .confirm-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .confirm.confirm-neutral .confirm-head {
   background: var(--bg-subtle);
