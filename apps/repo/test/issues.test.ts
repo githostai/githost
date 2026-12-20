@@ -1561,10 +1561,29 @@ describe("a milestone's counts (migrations/issues/0028)", () => {
       ).number;
       sql.exec("UPDATE issues SET state = 'closed' WHERE number = ?", n);
       sql.exec("UPDATE issues SET milestone = ? WHERE number = 1", ms[1] ?? 0);
-      return { filled, kept: both() };
+      // A milestone with no row of counts (made since, so the fill had nothing for it) reads 0 and
+      // gets one with its first issue, opened in it or moved to it.
+      const empty = IssuesOps.saveMilestone(
+        access,
+        owner,
+        { title: "Empty" },
+        T0 + 1,
+      ).number;
+      ms.push(empty);
+      const none = both().at(-1);
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "First", milestone: empty }, mentions: [] },
+        T0 + 2,
+      );
+      sql.exec("UPDATE issues SET milestone = ? WHERE number = 2", empty);
+      return { filled, none, kept: both() };
     });
     for (const m of [...out.filled, ...out.kept])
       expect(m.kept).toEqual(m.counted);
+    expect(out.none).toEqual({ kept: [0, 0], counted: [0, 0] });
+    expect(out.kept.at(-1)?.counted).toEqual([2, 0]);
     expect(out.filled.map((m) => m.counted)).not.toEqual([
       [0, 0],
       [0, 0],
