@@ -1450,6 +1450,15 @@ function settleReview(
   refreshWaiting(access, row.number);
 }
 
+/** A locked conversation takes words from those who can write here. */
+function mustBeUnlocked(
+  issue: { readonly locked: number },
+  acting: Issues.Acting,
+): void {
+  if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
+    forbidden("this conversation is locked");
+}
+
 /**
  * POST /pulls/:n/reviews. With an event, the review is submitted with its comments; without, it
  * becomes the reviewer's pending review (one per person per pull). An author can't approve or
@@ -1478,6 +1487,7 @@ function submitReview(
     const { sql } = context;
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
+    mustBeUnlocked(issue, acting);
     if (row.mergedAt !== null || issue.state === "closed")
       if (create.event !== undefined && create.event !== "COMMENT")
         invalid("this pull request is closed");
@@ -1527,11 +1537,16 @@ function submitReview(
     const state = stateOfVerdict(create.event);
     if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))
       invalid(OWN_VERDICT);
-    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, as
-    // main refused it, rather than leave the pull blocked (merge-gate's verdictsCut).
+    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, rather than
+    // leave the pull blocked (merge-gate's verdictsCut). As many readers again may say what they think.
     if (
       state !== "COMMENTED" &&
-      PullsSql.verdictsFull(sql, number, acting.actor.accountId)
+      PullsSql.verdictsFull(
+        sql,
+        number,
+        acting.actor.accountId,
+        IssuesOps.atLeast(acting, "write"),
+      )
     )
       invalid(
         "at most " +
@@ -1778,6 +1793,7 @@ function submitPending(
       notFound("you have no pending review on this pull request");
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
+    mustBeUnlocked(issue, acting);
     const state = stateOfVerdict(event);
     const text = IssuesOps.checkBody(body ?? p.body);
     const comments = PullsSql.selectPendingComments(sql, p.reviewId);
@@ -1785,11 +1801,16 @@ function submitPending(
       forbidden(OUTSIDE_VERDICT);
     if (state !== "COMMENTED" && isAuthor(acting, authorOf(sql, issue, row)))
       invalid(OWN_VERDICT);
-    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, as
-    // main refused it, rather than leave the pull blocked (merge-gate's verdictsCut).
+    // The gate weighs at most MAX_VERDICTS reviewers: a new one past them comments instead, rather than
+    // leave the pull blocked (merge-gate's verdictsCut). As many readers again may say what they think.
     if (
       state !== "COMMENTED" &&
-      PullsSql.verdictsFull(sql, number, acting.actor.accountId)
+      PullsSql.verdictsFull(
+        sql,
+        number,
+        acting.actor.accountId,
+        IssuesOps.atLeast(acting, "write"),
+      )
     )
       invalid(
         "at most " +
@@ -1990,8 +2011,7 @@ function commentOnLine(
     const now = turnAt(access, number, clock);
     const row = mustPullRow(access, number);
     const issue = mustIssueRow(access, number);
-    if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-      forbidden("this conversation is locked");
+    mustBeUnlocked(issue, acting);
     if (
       comment.inReplyTo === undefined &&
       comment.commitOid !== undefined &&
@@ -2049,8 +2069,7 @@ function reactOnLine(
 ): boolean {
   const comment = mustReviewComment(access, commentId);
   const issue = mustIssueRow(access, comment.number);
-  if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-    forbidden("this conversation is locked");
+  mustBeUnlocked(issue, acting);
   return IssuesOps.react(
     access,
     acting,
@@ -2258,8 +2277,7 @@ function resolveThread(
     )
       forbidden("only the pull request's author or someone with write access");
     // A locked conversation is settled by those who write here, its author no more (main: triage).
-    if (issue.locked !== 0 && !IssuesOps.atLeast(acting, "write"))
-      forbidden("this conversation is locked");
+    mustBeUnlocked(issue, acting);
     if ((thread.resolvedAt !== null) === resolved) return;
     keep(
       access,
@@ -2781,17 +2799,12 @@ function pullAllowances(
   const write = IssuesOps.atLeast(acting, "write");
   return {
     review,
-    // A verdict (approve or request changes) is pulls:review's, which asks write (actions.ts).
+    // A reader's verdict is shown and doesn't count toward a merge (PullsSql COUNTS).
     approve: !review.allowed
       ? review
       : isAuthor(acting, author)
         ? refused("You can't approve your own pull request.", null)
-        : !write
-          ? refused(
-              "Only people with write access to the base branch can approve or request changes.",
-              null,
-            )
-          : ALLOWED,
+        : ALLOWED,
     dismiss: write
       ? ALLOWED
       : refused("Dismissing a review needs write access.", null),

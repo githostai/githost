@@ -925,11 +925,9 @@ export async function run(t: Helpers): Promise<void> {
       try {
         const lines: (string | undefined)[][] = [[], []];
         const desks = [one, two].map((s, i) => {
-          const p = deskPort(s.host);
-          return new Desk({
-            ...p,
-            status: (text) => void lines[i]?.push(text),
-          });
+          return new Desk(
+            deskPort(s.host, (text) => void lines[i]?.push(text)),
+          );
         });
         for (const s of [one, two]) {
           const c = new Courier(port(s.host));

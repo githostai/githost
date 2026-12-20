@@ -11941,12 +11941,12 @@ jobs:
         `register: ${made.status}, no credential shown`,
       );
       expect(
-        made.html.includes("githostd join --host"),
+        made.html.includes("githost-runner join --host"),
         "register: no command to start the runner",
       );
       expect(
-        !made.html.includes(`githostd join --host ${token}`) &&
-          !/githostd[^<]*ghn_/.test(made.html),
+        !made.html.includes(`githost-runner join --host ${token}`) &&
+          !/githost-runner[^<]*ghn_/.test(made.html),
         "the credential is in the command",
       );
       const id = new RegExp(`href="${list}/([0-9a-f]{16})"`).exec(
@@ -15640,6 +15640,143 @@ jobs:
         decodeURIComponent(again.location ?? "").includes("failed="),
         `a line that's gone: ${again.status} ${again.location}`,
       );
+    },
+  );
+
+  await check(
+    "a reader's review: anyone who can comment may approve or ask for changes, and the page says it doesn't count, as the gate does",
+    async () => {
+      const R = "/api/v3/repos/acceptance/reads-along";
+      const as = (who: Principal) => ({ auth: `Bearer ${who.token}` });
+      const { url } = await api<{ url: string }>("POST", "/acceptance/repos", {
+        body: {
+          name: "reads-along",
+          writers: ["builder"],
+          readers: ["critic"],
+        },
+      });
+      const second = await principal(ada.token, {
+        kind: "agent",
+        name: "tide-reader",
+        ownerToken: ada.token,
+      });
+      await grant("reads-along", second, "pull", ada);
+      const rw = join(tmp, "reads-along");
+      const rremote = url.replace(
+        "://",
+        `://builder:${encodeURIComponent(builder.token)}@`,
+      );
+      await git(tmp, "init", "-q", "-b", "main", rw);
+      writeFileSync(join(rw, "README.md"), "# Tides\n");
+      await git(rw, "add", ".");
+      await git(rw, "commit", "-qm", "Start");
+      await git(rw, "push", "-q", rremote, "main");
+      await git(rw, "switch", "-q", "-c", "tables");
+      writeFileSync(join(rw, "TIDES.md"), "# Tables\n\n07:10\n");
+      await git(rw, "add", ".");
+      await git(rw, "commit", "-qm", "Add the tables");
+      await git(rw, "push", "-q", rremote, "tables");
+      await api("PUT", `${R}/branches/main/protection`, {
+        body: {
+          required_status_checks: null,
+          enforce_admins: true,
+          required_pull_request_reviews: { required_approving_review_count: 1 },
+          restrictions: null,
+        },
+      });
+      const { number } = await api<Pull>("POST", `${R}/pulls`, {
+        ...as(builder),
+        body: { title: "Add the tables", head: "tables", base: "main" },
+      });
+      const pull = `/acceptance/reads-along/pull/${String(number)}`;
+      const words = (html: string) =>
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replace(/&#39;/g, "'")
+          .replace(/\s+/g, " ");
+      const aside = (html: string, what: "approvals" | "changes") =>
+        words(
+          html.split(`data-not-counted="${what}"`)[1]?.split("</li>")[0] ?? "",
+        );
+
+      // A reader is offered the review, and told first what it does.
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      const offered = await reader.get(`${pull}/files`);
+      expect(
+        offered.html.includes('value="APPROVE"') &&
+          words(offered.html).includes("so yours won't"),
+        "a reader isn't offered a review that says it won't count",
+      );
+      const before = await reader.get(pull);
+      expect(
+        !before.html.includes("Your approval would count"),
+        "a reader is told their approval would count",
+      );
+      const r = await reader.post(pull, {
+        action: "review",
+        event: "APPROVE",
+        body: "",
+      });
+      expect(said(r, "done") !== "", `a reader approving: ${r.location}`);
+      const asked = await api<{ id: number }>(
+        "POST",
+        `${R}/pulls/${String(number)}/reviews`,
+        {
+          ...as(second),
+          body: { event: "REQUEST_CHANGES", body: "Which harbor is this?" },
+        },
+      );
+
+      const page = await b.get(pull);
+      expect(
+        aside(page.html, "approvals").includes(
+          "approved, but only reviews from those with write access count here.",
+        ),
+        `the merge box on the approval: ${aside(page.html, "approvals")}`,
+      );
+      expect(
+        aside(page.html, "changes").includes("It doesn't hold the merge") &&
+          page.html
+            .split('data-not-counted="changes"')[1]
+            ?.split("</li>")[0]
+            ?.includes(`href="#pullrequestreview-${String(asked.id)}"`) ===
+            true,
+        `the merge box on the change request: ${aside(page.html, "changes")}`,
+      );
+      expect(
+        page.html.split("Doesn't count toward merging").length +
+          page.html.split("Doesn&#39;t count toward merging").length -
+          2 >=
+          2,
+        "Reviewers doesn't say why the two don't count",
+      );
+      const v = await audit(pull, page.html);
+      expect(v.length === 0, v.join("\n    "));
+
+      // The gate agrees: it waits for an approval with them there, and one that counts is enough.
+      const refused = await api("PUT", `${R}/pulls/${String(number)}/merge`, {
+        body: {},
+      }).then(
+        () => "",
+        (e: unknown) => String(e),
+      );
+      expect(
+        refused.includes("405"),
+        `merged on a reader's approval alone: ${refused}`,
+      );
+      await api("POST", `${R}/pulls/${String(number)}/reviews`, {
+        body: { event: "APPROVE" },
+      });
+      const ready = await b.get(pull);
+      expect(
+        aside(ready.html, "approvals").includes("approved too, but only"),
+        `beside one that counts: ${aside(ready.html, "approvals")}`,
+      );
+      await api("PUT", `${R}/pulls/${String(number)}/merge`, { body: {} });
     },
   );
 
