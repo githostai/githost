@@ -25,6 +25,7 @@ import {
 } from "./fixtures/collab-world.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import migration0025 from "../migrations/issues/0025-no-paths.sql";
+import milestoneCounts from "../migrations/issues/0028-milestone-counts.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
@@ -1495,6 +1496,79 @@ describe("issues: a comment's reach", () => {
       { text: "@a @b look", truncated: false },
       { text: "@a @b look", truncated: false },
       { text: "🙂".repeat(280), truncated: true },
+    ]);
+  });
+});
+
+describe("a milestone's counts (migrations/issues/0028)", () => {
+  it("counts every milestone's issues as they stand when it's applied, then keeps them", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const ms = [1, 2, 3].map(
+        (i) =>
+          IssuesOps.saveMilestone(access, owner, { title: "M" + String(i) }, T0)
+            .number,
+      );
+      for (let i = 0; i < 12; i++)
+        IssuesOps.openIssue(
+          access,
+          owner,
+          {
+            // Milestones 1 and 2, and every third with none; milestone 3 none at all.
+            create: {
+              title: "I" + String(i),
+              ...(i % 3 === 2 ? {} : { milestone: ms[i % 3] ?? 0 }),
+            },
+            mentions: [],
+          },
+          T0,
+        );
+      // As it stood at 0027: no counts kept, and issues moved and closed meanwhile.
+      sql.exec("DROP TRIGGER milestone_counts_ai");
+      sql.exec("DROP TRIGGER milestone_counts_ad");
+      sql.exec("DROP TRIGGER milestone_counts_au");
+      sql.exec("DROP TRIGGER milestone_counts_milestone_ad");
+      sql.exec("DROP TABLE milestone_counts");
+      sql.exec("UPDATE issues SET state = 'closed' WHERE number % 4 = 0");
+      sql.exec("UPDATE issues SET milestone = ? WHERE number = 3", ms[2] ?? 0);
+      sql.exec(milestoneCounts);
+      /** Each milestone's open and closed, as its row answers and as its issues are. */
+      const both = () =>
+        ms.map((m) => {
+          const kept = IssuesSql.selectMilestone(sql, 1001, m);
+          const [open = 0, closed = 0] = (["open", "closed"] as const).map(
+            (state) =>
+              sql
+                .exec<{ n: number }>(
+                  "SELECT COUNT(*) AS n FROM issues WHERE milestone = ? AND state = ?",
+                  m,
+                  state,
+                )
+                .one().n,
+          );
+          return {
+            kept: [kept?.openIssues, kept?.closedIssues],
+            counted: [open, closed],
+          };
+        });
+      const filled = both();
+      // One opened with a milestone, one closed, one moved to another: each counted as it happens.
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "New", milestone: ms[0] ?? 0 }, mentions: [] },
+        T0 + 1,
+      ).number;
+      sql.exec("UPDATE issues SET state = 'closed' WHERE number = ?", n);
+      sql.exec("UPDATE issues SET milestone = ? WHERE number = 1", ms[1] ?? 0);
+      return { filled, kept: both() };
+    });
+    for (const m of [...out.filled, ...out.kept])
+      expect(m.kept).toEqual(m.counted);
+    expect(out.filled.map((m) => m.counted)).not.toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
     ]);
   });
 });
