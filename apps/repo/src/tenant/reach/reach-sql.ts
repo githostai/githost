@@ -58,8 +58,8 @@ type Fact = "owner" | "member" | "direct" | "public";
 const TERMS: Readonly<Record<Fact, ReachTerm>> = {
   owner: {
     // The owner itself, or the person whose agent owns the repository, as main's can() has it. An
-    // owner's agent holds no role from ownership: it holds what it's granted (rev-authority's A-339;
-    // docs/using/agents.md).
+    // owner's agent holds no role from ownership: it holds what it's granted
+    // (docs/using/agents.md).
     sql:
       "(CASE WHEN r.owner_id = ? THEN 5" +
       " WHEN EXISTS (SELECT 1 FROM accounts bo" +
@@ -244,7 +244,7 @@ function otherLinkRank(
  * the repository (agent_made_repos) neither raises nor lowers the rank there: a chain answers for
  * an agent, it doesn't own what the agent makes (product-head), so the maker keeps what it made
  * whatever the agents above it reach. The person at the chain's root still caps it, so an agent
- * whose person leaves loses what it made too (rev-auth).
+ * whose person leaves loses what it made too.
  */
 function chainLinkRank(
   accounts: readonly number[],
@@ -1040,7 +1040,7 @@ function teamsOf(sql: SqlStorage, accountId: number): number[] {
 
 /**
  * Whether the owner term of the rule can rank any repository here for the account: it owns one, or
- * owns an agent that does. An owner's agent gets nothing from ownership (A-339). Bounded by the
+ * owns an agent that does. An owner's agent gets nothing from ownership. Bounded by the
  * account's own agents.
  */
 function ownsHere(sql: SqlStorage, accountId: number): boolean {

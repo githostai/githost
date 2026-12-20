@@ -114,8 +114,8 @@ interface QueueRetry {
 }
 
 /**
- * One policy for every type: 6 attempts from 2 s, doubling (about two minutes, as Cloudflare's own
- * alarm retries). Only unexpected failures throw, and a bug doesn't fix itself in an hour.
+ * One policy for every type: 6 attempts from 2 s, doubling (five waits, about a minute). Only
+ * unexpected failures throw, and a bug doesn't fix itself in an hour.
  */
 const QUEUE_RETRY: QueueRetry = { attempts: 6, baseMs: 2_000, capMs: 60_000 };
 

@@ -9,7 +9,9 @@ import { short } from "../lib/format";
 interface Props {
   oid: string | null | undefined;
   href?: string | undefined;
+  /** Ink, underlined only on hover: an id among facts, where a column of blue would shout. */
+  quiet?: boolean;
 }
-const { oid, href } = Astro.props;
+const { oid, href, quiet = false } = Astro.props;
 ---
-{oid ? (href ? <a class="oid mono" href={href} title={oid}>{short(oid)}</a> : <span class="oid mono" title={oid}>{short(oid)}</span>) : <span class="muted">none</span>}
+{oid ? (href ? <a class:list={["oid mono", { quiet }]} href={href} title={oid}>{short(oid)}</a> : <span class="oid mono" title={oid}>{short(oid)}</span>) : <span class="muted">none</span>}
