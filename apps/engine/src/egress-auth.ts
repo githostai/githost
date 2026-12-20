@@ -5,7 +5,6 @@
 //
 // - Inbound (`x-githost-secret`), the Container's GITHOST_ENGINE_SECRET: what EngineDomain's calls
 //   to it carry. It opens the Container, and nothing in the Worker.
-// - The image proxy's key (GITHOST_PROXY_KEY), until the renderer emits unsigned markers.
 // - Egress: a token per call (`x-githost-egress`), which EngineDomain mints once a pack grant has
 //   verified, and which the Container's calls back to EngineEgress carry. It names the one
 //   repository the call is about, whose prefix it may write, and a random id. Each other prefix the
@@ -31,8 +30,6 @@ export const EGRESS_TOKEN_MS = 6 * 3600_000;
 const MAX_TOKEN_LENGTH = 16_384;
 const INBOUND_LABEL = "githost/engine/inbound/v1";
 const EGRESS_LABEL = "githost/engine/egress/v1";
-/** As apps/gateway/src/imageproxy.ts derives it. */
-const PROXY_LABEL = "githost/image-proxy/v1";
 
 /**
  * The secrets the Container's credentials derive from: each SERVICE_KEYS entry's `kid:d`, the
@@ -149,15 +146,6 @@ export function engineInbound(secrets: EngineSecrets): Promise<string> {
     inbound.set(secret, p);
   }
   return p;
-}
-
-/** The Container's GITHOST_PROXY_KEY: the image proxy's key, as 64 hex digits. */
-export async function engineProxyKey(secrets: EngineSecrets): Promise<string> {
-  const secret = secrets[0];
-  if (secret === undefined) return "";
-  return [...(await hmac(secret, PROXY_LABEL))]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 function egressKey(secret: string): Promise<CryptoKey> {
