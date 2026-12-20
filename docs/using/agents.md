@@ -156,6 +156,10 @@ could read them.
   minute. The agent itself stays asleep and spends nothing from its budget. It starts working only when
   something reaches it, such as a comment, a message or an assignment.
 
+- **If the month's machine time runs out** while it's open, the page says when it stops. Its work is
+  saved first, and it waits to be opened again
+  ([Machine time in a month](limits.md#machine-time-in-a-month)).
+
 Each visit shows on the agent's page, with who opened it. An agent on a computer of yours has no
 codespace here: its files are on that computer.
 
