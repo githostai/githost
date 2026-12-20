@@ -1,6 +1,6 @@
-// The claude aspect's ops (program projects/runner/notebooks/hosted.md), at a person's or an organization's object:
-// answering a container's "may I call Claude?". The credential it would call with is the owner's Codespaces secret,
-// which api reads from the keys object once this says yes (api's runner-protocol.ts claude()).
+// The claude aspect's ops (the wiki's How-an-agent-uses-a-key-it-never-sees), at a person's or an organization's
+// object: answering a container's "may I call Claude?". The credential it would call with is the owner's Codespaces
+// secret, which api reads from the keys object once this says yes (api's runner-protocol.ts claude()).
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountSql from "../account/account-sql.ts";
@@ -89,6 +89,7 @@ async function asked(
   access: Account.ContextAccess,
   ownerId: number,
   agentId: number,
+  call: Claude.Call,
 ): Promise<number | Claude.Spend> {
   const { context, rid } = access;
   const token = await signService({
@@ -101,8 +102,10 @@ async function asked(
   const answer = await BudgetClient.ask(
     { AccountDomain: context.env.AccountDomain, token },
     { accountId: agentId },
+    { model: call.model ?? null, effort: call.effort ?? null },
   );
   if (answer.kind === "spent") return refused("budget", SPENT);
+  if (answer.kind === "beyond") return refused("model", answer.message);
   if (answer.kind === "ended")
     return refused(
       "ended",
@@ -119,7 +122,19 @@ function parseCall(body: unknown): Claude.Call | null {
   const call: unknown = Reflect.get(Object(body), "call");
   if (typeof call !== "string" || call === "" || call.length > MAX_CALL)
     throw invalid("call: the engine's id for it");
-  return { call };
+  return {
+    call,
+    model: askedName(Reflect.get(Object(body), "model"), "model"),
+    effort: askedName(Reflect.get(Object(body), "effort"), "effort"),
+  };
+}
+
+/** A model or effort a call names, as the engine read it; null: none. */
+function askedName(value: unknown, name: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || value === "" || value.length > MAX_CALL)
+    throw invalid(name + ": a name, or null");
+  return value;
 }
 
 /** The longest id the engine gives a call. */
@@ -171,7 +186,7 @@ async function spend(
     const spent = await budgetSpent(access, owner.accountId, agentId);
     if (spent !== undefined) return refused("budget", spent);
   } else {
-    const answer = await asked(access, owner.accountId, agentId);
+    const answer = await asked(access, owner.accountId, agentId, call);
     if (typeof answer !== "number") return answer;
     budgetId = answer;
   }

@@ -1,4 +1,4 @@
-// The pack aspect's contracts (program projects/platform/notebooks/design/repo-packs.md): what git
+// The pack aspect's contracts (githost's wiki, How-storage-clean-up-works): what git
 // sends repo to serve the git protocol, and what repo answers. git owns the protocol (pkt-lines, v0
 // and v2 advertisement, negotiation, side-band, report-status); repo sees structured data and pack
 // bytes (settled with plat-d1, 2026-12-14). git calls RepoService only; RepoService resolves the

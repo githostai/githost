@@ -161,8 +161,8 @@ because githost-runner starts the program from inside each agent's own folder. g
 plugin, which holds a session to its [budget](#budgets). To use another copy, such as one you're
 changing, set `plugin_dir` to its full path.
 Sessions load only githost's MCP server, through `--strict-mcp-config`. Setting `strict_mcp` to `false`
-hands each agent every other MCP server Claude Code would load for you, and every claude.ai connector on the
-Claude account its sessions use. A githost connector there acts as you, past the agent's own grant. It's your
+hands each agent every other MCP server Claude Code would load for you, and everything connected in claude.ai to the
+Claude account its sessions use, githost's included, which acts as you, past the agent's own grant. It's your
 computer and your choice, but leave it `true` unless you'd give every agent there what those servers reach.
 [Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has every step.
 
@@ -413,6 +413,12 @@ model the starter may not give ends `failed`, saying the same. Narrowing a grant
 agent's own sessions aren't limited by it, and the sessions of the agents it started go on with what
 they run on, through every sleep and wake. Only the next start, renew or choice the agent asks is
 held to the narrower grant.
+
+A session an agent started in githost's own container is held to that agent's grant, as it stood
+when the session started, on every call it makes to its model: a message that asks for a model or
+effort past it is refused as a `400` naming what's allowed, which ends the turn. That counts Claude
+Code's own small calls (titles, summaries) too. Where the grant leaves out the model Claude Code uses
+for them, `claude-haiku-5-5`, githost points them at the session's own model.
 
 `ran` is what its newest answer really ran on, `{"model", "effort"}`, which can differ: Claude Code runs
 an effort it doesn't know at `medium`, and one its model lacks at the next level down, and says neither.

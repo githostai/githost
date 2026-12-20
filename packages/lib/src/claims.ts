@@ -1,6 +1,6 @@
-// The claims credential: how a callee learns who is asking without a call (program
-// projects/platform/notebooks/system-design.md, "Claims on a call", which wins; design/lib.md;
-// design/secrets.md for the keys). One header carries everything a callee checks:
+// The claims credential: how a callee learns who is asking without a call (ARCHITECTURE.md,
+// "Who's asking, and what they may do", wins; githost's wiki, Secrets-variables-and-the-instance,
+// for the keys). One header carries everything a callee checks:
 //
 //   Authorization: Bearer v2.<b64url(JSON payload)>.<b64url(Ed25519 signature over "v2." + b64url(payload))>
 //   payload = { v: 2, iss, kid, sub, aud, exp, rid }
@@ -1810,7 +1810,7 @@ function stoppedPrincipal(claims: Claims): ClaimsPrincipal | undefined {
     : undefined;
 }
 
-/** What a stopped agent hears for anything but reading and saving its work (getAuthClaims, repo's can()). */
+/** What a stopped agent hears for anything but saving its work (getAuthClaims, repo's can()). */
 function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
   return new HttpError({
     status: 403,
@@ -1819,7 +1819,7 @@ function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
       stopped.by +
       " stopped you at " +
       new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z") +
-      ". You can read, and save your work to a new branch under ended/" +
+      ". You can save your work to a new branch under ended/" +
       login.toLowerCase() +
       "/ in a repository you can write to. Everything else waits until you're started again",
   });

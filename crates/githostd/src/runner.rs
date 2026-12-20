@@ -1689,7 +1689,7 @@ impl Runner {
 
     /// SIGTERM or SIGINT: stop, saving at once rather than when the jobs and the long poll are done.
     /// Cloudflare's stop for inactivity kills the container about 5 s after its SIGTERM (measured
-    /// 2026-12-15; program projects/runner/notebooks/reliability.md).
+    /// 2026-12-15; the wiki's What-we-learned-about-Cloudflare-Containers).
     pub fn stop_by_signal(&self) {
         self.stopping.store(true, Ordering::Relaxed);
         self.save();
@@ -2337,6 +2337,12 @@ impl Runner {
                     settings["env"][k] = json!(v);
                 }
             }
+        }
+        // Claude Code's small calls on a model the session may use (ANTHROPIC_SMALL_FAST_MODEL is the
+        // older name for the same thing).
+        if let Some(m) = &s.agent.small_model {
+            settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = json!(m);
+            settings["env"]["ANTHROPIC_SMALL_FAST_MODEL"] = json!(m);
         }
         let container = self.cfg.container.is_some();
         let settings = crate::kit::settings(settings, &s.kit, container);
@@ -4191,6 +4197,8 @@ impl Runner {
         // What it was started on, which a session taken back from githost doesn't know.
         s.agent.model = job.agent.model.clone().or(s.agent.model);
         s.agent.effort = job.agent.effort.clone().or(s.agent.effort);
+        // Where its small calls go, as githost says each time: the limit it's held to may differ.
+        s.agent.small_model = job.agent.small_model.clone();
         let plugin = self.resumes_with_plugin(s.plugin);
         if job.agent.budget && !plugin {
             return Err(format!(

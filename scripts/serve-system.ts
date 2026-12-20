@@ -39,10 +39,7 @@ import type { Miniflare } from "miniflare";
 import { keysIn } from "../config/keys.ts";
 // By path, as config/keys.ts imports lib: the root package doesn't depend on @githost/lib.
 import { readPrivateRing } from "../packages/lib/src/claims-sign.ts";
-import {
-  engineInbound,
-  engineProxyKey,
-} from "../apps/engine/src/egress-auth.ts";
+import { engineInbound } from "../apps/engine/src/egress-auth.ts";
 import {
   buildNative,
   buildWasm,
@@ -478,7 +475,6 @@ const secrets = readPrivateRing("SERVICE_KEYS", engineRing).map(
 const engineEnv = {
   ...process.env,
   GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-  GITHOST_PROXY_KEY: await engineProxyKey(secrets),
 };
 const engineData = join(state, "engine");
 /** The engine as a Container starts it: a fresh process. Its exit ends the serve, unless it's being restarted. */

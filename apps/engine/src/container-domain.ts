@@ -1,7 +1,8 @@
 // ContainerDomain: one Container githost runs for someone's work, named by that work. An agent's is the
-// first kind (program projects/runner/notebooks/hosted.md); its name is its runner's id, so an agent has
-// one container at most. The kind decides the image, its size, and what answers it at gateway.internal;
-// a CI job could be another (plat-md), which is why nothing here outside `agentStart` says agent.
+// first kind (the wiki's What-we-learned-about-Cloudflare-Containers); its name is its runner's id, so
+// an agent has one container at most. The kind decides the image, its size, and what answers it at
+// gateway.internal; a CI job could be another (plat-md), which is why nothing here outside `agentStart`
+// says agent.
 //
 //   POST /boot {kind, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
 //                  `container.boot`); `size` and `image` are kept, and the container's next start is them
@@ -165,7 +166,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
               githostOf(env),
               of,
               env.KEYS_PRIVATE_KEYS,
-              AgentKeys.answeredElsewhere([env.RUNNER_GATEWAY, env.CLAUDE_API]),
+              AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
             );
             const secrets = await CodespaceSecrets.forStart(
               githostOf(env),
@@ -173,7 +174,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
               env.KEYS_PRIVATE_KEYS,
             );
             // Held-back codespace secrets (MECHANISMS.md §9): a stand-in each, their hosts on the same door. Only
-            // githost's own hosts are kept from them: a person may hold their model login back toward
+            // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
             // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
             // gateway, never there).
             const heldBack =
@@ -183,7 +184,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
                     env.KEYS_PRIVATE_KEYS,
                     { kind: "agent", of },
                     secrets.held,
-                    AgentKeys.githostHosts([env.RUNNER_GATEWAY]),
+                    AgentKeys.githostHosts(env),
                   ).catch((error: unknown) => {
                     console.error("held-back secrets: left out", error);
                     return { env: {}, hosts: new Map() };

@@ -1180,7 +1180,7 @@ async function tellListing(
       await setRevoked(
         {
           reads: reads(env.directory),
-          expected: DIRECTORY_MIGRATIONS.length,
+          expected: DIRECTORY_MIGRATIONS,
         },
         entity.accountId,
         revoked,

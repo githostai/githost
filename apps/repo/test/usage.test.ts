@@ -74,20 +74,61 @@ function store(
   const { reservationId } = UsageOps.reserve(
     sql,
     { repoId, bytes, use: "push" },
-    [],
+    () => [],
     NOW,
   );
   UsageOps.settle(sql, { repoId, id, reservationId, bytes }, NOW);
 }
 
+/** Rows `run` reads through `sql`. */
+function rowsRead(sql: SqlStorage, run: (sql: SqlStorage) => void): number {
+  const cursors: { readonly rowsRead: number }[] = [];
+  const counted = new Proxy(sql, {
+    get(target, key, receiver) {
+      if (key !== "exec") return Reflect.get(target, key, receiver) as unknown;
+      return (query: string, ...bindings: unknown[]) => {
+        const cursor = target.exec(query, ...bindings);
+        cursors.push(cursor);
+        return cursor;
+      };
+    },
+  });
+  run(counted);
+  return cursors.reduce((n, c) => n + c.rowsRead, 0);
+}
+
 describe("usage", () => {
+  it("reads the largest repositories only for a refusal, and only those, however many are the same size", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      for (let repoId = 1; repoId <= 200; repoId++)
+        sql.exec(
+          "INSERT INTO usage_repos (repo_id, bytes) VALUES (?, 4096)",
+          repoId,
+        );
+      expect(
+        rowsRead(sql, (counted) => {
+          expect(UsageOps.largestRepos(counted)).toHaveLength(3);
+        }),
+      ).toBeLessThanOrEqual(4);
+      UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 1, use: "push" },
+        () => {
+          throw new Error("a push that fits reads no repository");
+        },
+        NOW,
+      );
+    });
+  });
+
   it("reserves under the limit, warning at 80%", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
       const first = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 100_000_000, use: "push" },
-        [],
+        () => [],
         NOW,
       );
       expect(first.reservationId).toMatch(ID);
@@ -95,7 +136,7 @@ describe("usage", () => {
       const second = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 750_000_000, use: "artifact" },
-        [],
+        () => [],
         NOW,
       );
       expect(second.reservationId).toMatch(ID);
@@ -115,7 +156,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 2, bytes: 150_000_000, use: "push" },
-          [],
+          () => [],
           NOW,
         ).warnings,
       ).toEqual([{ limit: "storage", level: 100 }]);
@@ -129,7 +170,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 2, bytes: 100_000_000, use: "release-asset" },
-          largest,
+          () => largest,
           NOW,
         ),
       );
@@ -165,7 +206,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 0, use: "push" },
-          [{ name: "mona/kiosk", bytes: 1_100_000_000 }],
+          () => [{ name: "mona/kiosk", bytes: 1_100_000_000 }],
           NOW,
         ),
       );
@@ -181,7 +222,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 2, bytes: 0, use: "push", repo: true },
-          [],
+          () => [],
           NOW,
         ).reservationId,
       ).toMatch(ID);
@@ -190,7 +231,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 0, use: "push", deletes: true },
-          [],
+          () => [],
           NOW,
         ).reservationId,
       ).toMatch(ID);
@@ -201,7 +242,7 @@ describe("usage", () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
       const push = (bytes: number) =>
-        UsageOps.reserve(sql, { repoId: 1, bytes, use: "push" }, [], NOW)
+        UsageOps.reserve(sql, { repoId: 1, bytes, use: "push" }, () => [], NOW)
           .notice;
       store(sql, 1, 700_000_000, "s1");
       expect(push(200_000_000)).toBeUndefined();
@@ -236,7 +277,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 50 * GB, use: "cache-entry", repo: true },
-          [],
+          () => [],
           NOW,
         ).warnings,
       ).toEqual([]);
@@ -251,7 +292,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 100 * GB, use: "push" },
-          [],
+          () => [],
           NOW,
         ).warnings,
       ).toEqual([]);
@@ -271,7 +312,7 @@ describe("usage", () => {
       const { reservationId } = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 1_000_000, use: "push" },
-        [],
+        () => [],
         NOW,
       );
       const body = { repoId: 1, id: "push-1", reservationId, bytes: 900_000 };
@@ -309,12 +350,17 @@ describe("usage", () => {
   it("releases an abandoned reservation when it expires", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
-      UsageOps.reserve(sql, { repoId: 1, bytes: GB, use: "push" }, [], NOW);
+      UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: GB, use: "push" },
+        () => [],
+        NOW,
+      );
       expect(() =>
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 200_000_000, use: "push" },
-          [],
+          () => [],
           NOW,
         ),
       ).toThrow(HttpError);
@@ -324,7 +370,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 200_000_000, use: "push" },
-          [],
+          () => [],
           later,
         ).reservationId,
       ).toMatch(ID);
@@ -336,7 +382,7 @@ describe("usage", () => {
       const { reservationId } = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 1_000, use: "push" },
-        [],
+        () => [],
         NOW,
       );
       const later = NOW + UsageOps.RESERVATION_TTL_MS + 1;
@@ -351,7 +397,12 @@ describe("usage", () => {
         expect(UsageOps.usage(sql, later).usage.storageBytes).toBe(900);
       }
       // One nothing settles is forgotten with the ids, after the keep.
-      UsageOps.reserve(sql, { repoId: 1, bytes: 1_000, use: "push" }, [], NOW);
+      UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 1_000, use: "push" },
+        () => [],
+        NOW,
+      );
       UsageOps.prune(sql, later + UsageOps.KEEP_MS);
       expect(
         sql.exec<{ n: number }>("SELECT count(*) AS n FROM reservations").one()
@@ -365,7 +416,7 @@ describe("usage", () => {
       const { reservationId } = UsageOps.reserve(
         sql,
         { repoId: 4, bytes: 0, use: "push", repo: true },
-        [],
+        () => [],
         NOW,
       );
       UsageOps.settle(
@@ -386,7 +437,7 @@ describe("usage", () => {
         const { reservationId } = UsageOps.reserve(
           sql,
           { repoId: 1, bytes: 1_000, use: "push" },
-          [],
+          () => [],
           NOW,
         );
         const b = totalChanges(sql);
@@ -411,7 +462,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 1, bytes, use: "push", counted },
-          [],
+          () => [],
           NOW,
         ).reservationId;
       const before = totalChanges(sql);
@@ -437,7 +488,7 @@ describe("usage", () => {
       const { reservationId } = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 300, use: "push" },
-        [],
+        () => [],
         NOW,
       );
       for (let i = 0; i < 2; i++)
@@ -471,7 +522,7 @@ describe("usage", () => {
         const { reservationId } = UsageOps.reserve(
           sql,
           { repoId, bytes: 0, use: "push", repo: true },
-          [],
+          () => [],
           NOW,
         );
         // Settled without `repos`: the reservation's slot counts.
@@ -486,7 +537,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 3, bytes: 0, use: "push", repo: true },
-          [],
+          () => [],
           NOW,
         ).warnings,
       ).toEqual([{ limit: "repos", level: 100 }]);
@@ -494,7 +545,7 @@ describe("usage", () => {
         UsageOps.reserve(
           sql,
           { repoId: 4, bytes: 0, use: "push", repo: true },
-          [],
+          () => [],
           NOW,
         ),
       );
@@ -611,7 +662,12 @@ describe("usage", () => {
         { repoId: 1, id: "create-1", bytes: 0, repos: 1 },
         NOW,
       );
-      UsageOps.reserve(sql, { repoId: 1, bytes: 1_000, use: "push" }, [], NOW);
+      UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 1_000, use: "push" },
+        () => [],
+        NOW,
+      );
       const answer: Usage.UsageAnswer = UsageOps.usage(sql, NOW);
       expect(answer).toEqual({
         limits: FREE,
@@ -631,7 +687,12 @@ describe("usage", () => {
   it("refuses a malformed body with 400 contract", async () => {
     await withUsage((sql) => {
       const e = thrown(() =>
-        UsageOps.reserve(sql, { repoId: 1, bytes: -1, use: "push" }, [], NOW),
+        UsageOps.reserve(
+          sql,
+          { repoId: 1, bytes: -1, use: "push" },
+          () => [],
+          NOW,
+        ),
       );
       expect(e.status).toBe(400);
       expect(e.type).toBe("contract");

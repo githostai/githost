@@ -1,9 +1,9 @@
-// The session aspect's ops (program projects/runner/notebooks/server.md: sessions, waking, roles,
-// resume; ported from the gateway's Account session methods and src/runners/sessions-routes.ts).
-// At an agent's own object: its sessions on its owner's runners, the record of what is; the runner's
-// RunnerQueue (repo) holds what githost wants there, and is told by its typed client only. At an
-// owner's object: each agent's compact state as told (PUT /session/listed), with the runner its live
-// session is on (RunnerPlacement, which pick counts).
+// The session aspect's ops (the wiki's What-a-runner-says-about-a-session and
+// How-agents-sleep-and-wake; ported from the gateway's Account session methods and
+// src/runners/sessions-routes.ts). At an agent's own object: its sessions on its owner's runners,
+// the record of what is; the runner's RunnerQueue (repo) holds what githost wants there, and is told
+// by its typed client only. At an owner's object: each agent's compact state as told (PUT
+// /session/listed), with the runner its live session is on (RunnerPlacement, which pick counts).
 //
 // Who may: start, stop, set a goal or role, and wake it (mayRun): the agent's person owner, an
 // account in its chain, or a site administrator (its own Account says so, one call, asked only when
@@ -23,6 +23,7 @@
 import * as Ending from "./ending.ts";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
+  CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
   EFFORT_SAID,
   MODEL_SAID,
@@ -438,7 +439,27 @@ function jobAgentOf(
       LedgerSql.booksOf(context).limited || chain.some((id) => isAgentId(id)),
     ...(remoteControl ? { remote_control: true as const } : {}),
     ...runsOnOf(runs),
+    ...smallModelOf(context, runs),
   };
+}
+
+/**
+ * Where its harness's own small calls go: its own model, when the limit its session is held to
+ * leaves out the one Claude Code uses for them, so githost's door doesn't refuse them (1 row).
+ */
+function smallModelOf(
+  context: Account.Context,
+  runs: Session.Val | undefined,
+): Pick<Session.JobAgent, "small_model"> {
+  if (typeof runs?.model !== "string") return {};
+  const limit = SessionSql.selectLiveLimit(
+    context.sql,
+    context.entity.accountId,
+  );
+  const models = limit?.models ?? null;
+  return models === null || models.includes(CLAUDE_CODE_SMALL_MODEL)
+    ? {}
+    : { small_model: runs.model };
 }
 
 /**
@@ -1571,6 +1592,7 @@ async function startAs(
         overflowed,
         cause,
         place: container === null ? "computer" : "codespace",
+        limit: was.limit,
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&
@@ -1776,7 +1798,11 @@ async function tellPrepare(
           ...job,
           spec: {
             ...job.spec,
-            agent: { ...job.spec.agent, ...runsOnOf(ready) },
+            agent: {
+              ...job.spec.agent,
+              ...runsOnOf(ready),
+              ...smallModelOf(context, ready),
+            },
           },
         },
       );
@@ -6651,4 +6677,5 @@ export {
   wakeCheck,
   covered,
   wakeSession,
+  smallModelOf,
 };

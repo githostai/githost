@@ -2,7 +2,7 @@
 // a queued step or another object's act does, who began it and why. An entry is written in the
 // change's transaction, or the change fails; a copy of each goes to the account's home Tenant (its
 // owner's for an agent: an organization's own for an organization's agent), where the organization
-// and the timeline read it (program projects/platform/notebooks/audit-log.md).
+// and the timeline read it (githost's wiki, How-the-audit-log-works).
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Account from "../account/account.ts";

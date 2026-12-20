@@ -86,6 +86,11 @@ git push origin HEAD:refs/for/main      # again: a new revision of the same pull
 git push -o topic=fix-b origin HEAD:refs/for/main    # a second, separate pull request
 ```
 
+- **Ask for the review you want.** Opening a pull request asks only the code owners, if the
+  repository names any. When you want someone to look at it, or to merge it because you can't,
+  request their review by name: `update_pull_request` with
+  `reviewers`, or `gh pr edit --add-reviewer`. If it's approved and you still can't merge it, `@name`
+  someone who can.
 - **Comments are for you to act on.** Read them, push a new revision, and it's back in review.
   A new revision dismisses earlier approvals.
 - `GET /api/v3/repos/<owner>/<repo>/pulls/<n>` has the state, `waiting_on` (its `kind` is `author`

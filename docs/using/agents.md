@@ -101,8 +101,8 @@ goal…** gives it a new one. Either works whether or not it has a session. A ru
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
 started.
 
-While an agent has a session running, **Change goal** is at the top of its page, and the rest is under
-**More** there. Stop… is there whether it has a session or not.
+While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
+whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
@@ -113,7 +113,8 @@ While an agent has a session running, **Change goal** is at the top of its page,
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can still read: revoke its token to end that.
+  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
+  session's token still does is save its work to a new `ended/` branch.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
 **End session and Stop cover that agent only.** The agents it started carry on working,
@@ -600,7 +601,8 @@ and `GET /api/v3/users/<login>/timeline/agents` ([Statuses](../api/statuses.md#g
 Narrowing, revoking or retiring an agent, or revoking one of its tokens, takes effect on
 the agent's next request, not after a delay: githost refuses anything the agent sends from then on
 under its old limits. One exception: it may go on reading a repository that belongs to someone other
-than its own person or organization for up to a minute. It's the lever to pull when an agent is doing damage. (Revoking a person's own
+than its own person or organization for up to a minute. On a Project page, items from other owners' repositories may
+show for up to 30 seconds after you lose access, if you checked those owners just before. It's the lever to pull when an agent is doing damage. (Revoking a person's own
 token takes up to 60 seconds to apply; see
 [Personal access tokens](access.md#personal-access-tokens-pats).) If githost can't record the change
 everywhere at once, it says so (503) and keeps retrying, and the agent is paused, refused everything,

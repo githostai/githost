@@ -26,6 +26,14 @@ interface ProjectPorts {
     ownerId: number,
     repos: readonly number[],
   ) => Promise<Projects.StandingAnswer>;
+  /**
+   * Ask the next owners of `repos` (up to MAX_OWNERS_ASKED) that have no remembered answer for the
+   * caller, and remember theirs: the directory (1) and the Tenants (1 + 3, the Project's owner fresh).
+   */
+  readonly checkOwners: (
+    ownerId: number,
+    repos: readonly number[],
+  ) => Promise<Projects.OwnersChecked>;
   /** An issue or pull request, as the caller may read it (its Repo's GET /issues/:n). */
   readonly issue: (repoId: number, number: number) => Promise<Issues.Val>;
   /**
@@ -4079,7 +4087,23 @@ export type {
   WithField,
   WithItem,
 };
+/**
+ * Check the next owners of this Project's items' repositories for the caller, so the next page shows
+ * their items as they answered (Projects.OWNER_ANSWER_MS). The caller must read the Project first: one
+ * who can't gets its 404, and asks nobody else. Nothing it's sent picks whom to ask.
+ */
+async function checkOwners(
+  ctx: ProjectContext,
+): Promise<Projects.OwnersChecked> {
+  const { project } = await allowed(ctx, "read");
+  return ctx.ports.checkOwners(
+    project.ownerId,
+    ProjectsSql.selectRepos(ctx.sql).slice(0, Projects.MAX_STANDING_REPOS),
+  );
+}
+
 export {
+  checkOwners,
   grid,
   access,
   setBaseRole,

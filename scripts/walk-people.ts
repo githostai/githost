@@ -47,11 +47,7 @@ export default async function walk(w: Walk): Promise<void> {
     { who: "tomas", team: "builders", permission: "push" },
   ];
   for (const { who, team, permission } of teams) {
-    await send("POST", "/api/principals", {
-      name: who,
-      kind: "user",
-      token: false,
-    });
+    await send("PUT", `/api/admin/accounts/${who}`, { token: false });
     await send("PUT", `/api/admin/orgs/harbor/members/${who}`, {
       role: "member",
     });

@@ -397,7 +397,7 @@ async function factsOf(
   // action checks no ref, so the owner's Tenant can't change the yes (a role here is the higher of
   // its answer and the floor, and its refs, paths and teams only narrow ref writes): it isn't
   // asked. Without this every signed-in read of a public repository, from every tenant, went
-  // through the owner's one Tenant object (program projects/platform/notebooks/choke-points.md).
+  // through the owner's one Tenant object (githost's wiki, Why-every-request-has-a-subrequest-ceiling).
   // An agent's grant still bounds it: read from its own home, where the load follows the caller.
   const owned = subject.ownerId !== null && subject.ownerId === repo.ownerId;
   if (
@@ -608,8 +608,8 @@ const heldBy = new WeakMap<object, Map<string, HeldReach>>();
  * only what a repository it couldn't reach would wait. An agent's grant narrowed at a home that
  * isn't this Tenant is the one change it isn't told of: still on its old seal, the agent reads as
  * before until the held answer expires, since both name the old version. Without holding each request
- * by a member or collaborator asked the Tenant again (program
- * projects/platform/notebooks/choke-points.md).
+ * by a member or collaborator asked the Tenant again (githost's wiki,
+ * Why-every-request-has-a-subrequest-ceiling).
  *
  * "No role" is held only where the repository's own visibility lets the caller read (`open`), so
  * a public one's many signed-in readers don't each ask; made private, it's asked again. A refusal
@@ -816,9 +816,9 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 }
 
 /**
- * An agent's ended work (program projects/runner/notebooks/server.md): when its session stops, the
- * runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create its
- * own there, never update, force or delete one, and only where it may write at all; there its
+ * An agent's ended work (the wiki's Running-agents-on-your-own-computer): when its session stops,
+ * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
+ * its own there, never update, force or delete one, and only where it may write at all; there its
  * grant's and chain's ref limits don't apply (a fine-grained token's own refs, branch protection and
  * path grants do).
  */
@@ -862,8 +862,10 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
 }
 
 /**
- * What a stopped agent may do here, as a list of what's allowed: read, and save its work to a new
- * ended/ branch (checkEnded, at each ref). Anything else is refused, whatever its role.
+ * What a stopped agent may do here, as a list of what's allowed: save its work to a new ended/
+ * branch (checkEnded, at each ref), which its runner does with its token as the session ends.
+ * Anything else is refused, whatever its role, reads included: a stop ends what its tokens can do
+ * at once, wherever they are. Saving needs no read: receive-pack's advertisement is a write.
  */
 function checkStopped(
   f: CanFacts,
@@ -871,7 +873,6 @@ function checkStopped(
   action: Action,
   params: CanParams,
 ): void {
-  if (action.endsWith(":read")) return;
   // Without a ref it's the coarse check: the push names each ref next. Work acting without a seal
   // names none after it, so for that a write without a ref is refused.
   if (
@@ -1342,8 +1343,9 @@ async function can(
  * can(), for a route that needs only the yes: it refuses exactly as can() does, but where the
  * repository's floor (public, or internal and signed in) already gives what the action needs and
  * it checks no ref, the owner's Tenant isn't asked, so every tenant's reads of a public repository
- * don't pass through one Tenant object (program projects/platform/notebooks/choke-points.md). An
- * agent's grant is still read, at its own home. 0 subrequests for a person there, 1 for an agent.
+ * don't pass through one Tenant object (githost's wiki,
+ * Why-every-request-has-a-subrequest-ceiling). An agent's grant is still read, at
+ * its own home. 0 subrequests for a person there, 1 for an agent.
  * Answers whom the read is for, no one where it's a visitor's: what a route filters by, never
  * subjectOf(access), which a credential that doesn't reach this repository would widen.
  */
@@ -1354,6 +1356,14 @@ async function allows(
 ): Promise<CanSubject> {
   return (await canAs(access, subjectOf(access), action, params, false))
     .subject;
+}
+
+/** allows(), answering the act the caller reads as: what canStill() judges it by later. */
+async function allowsAs(
+  access: Repo.ContextAccess,
+  action: Action,
+): Promise<Acts.Def> {
+  return (await canAs(access, subjectOf(access), action, {}, false)).act;
 }
 
 /**
@@ -1686,6 +1696,7 @@ export {
   actOfMaker,
   BRANCH_LOCKED,
   allows,
+  allowsAs,
   forgetRoles,
   forgetStanding,
   callerOf,

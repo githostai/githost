@@ -771,3 +771,26 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
     plain,
   );
 });
+
+void test("Check other owners posts only its op, and its outcome rides the redirect", () => {
+  // Nothing posted picks whom to ask: the Project chooses the owners.
+  assert.deepEqual(
+    writeFormOf(
+      form([
+        ["op", "check-owners"],
+        ["owner", "7"],
+      ]),
+    ),
+    { op: "check-owners" },
+  );
+  const checked: Outcome = {
+    kind: "checked",
+    item: undefined,
+    said: "Checked three more owners. 2 more to check: check again to see their items.",
+    undo: undefined,
+  };
+  assert.deepEqual(
+    outcomeOf(new URLSearchParams({ done: outcomeParam(checked) })),
+    checked,
+  );
+});

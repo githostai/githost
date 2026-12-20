@@ -314,6 +314,16 @@ async function setValues(
   ).json<Projects.FramedValuesSet>();
 }
 
+/** Check the next owners of the Project's items for the caller (POST /owners/check). */
+async function checkOwners(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<Projects.OwnersChecked> {
+  return (
+    await callProject(access, projectId, "POST", "/owners/check", {})
+  ).json<Projects.OwnersChecked>();
+}
+
 async function getItem(
   access: Projects.ProjectAccess,
   projectId: number,
@@ -926,4 +936,5 @@ export {
   patchProject as patch,
   setArchived,
   setValues,
+  checkOwners,
 };
