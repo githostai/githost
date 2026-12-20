@@ -57,11 +57,11 @@ function removedRetryMs(attempt: number): number {
 }
 
 /**
- * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner; or the
- * organization itself, once whoever added it may no longer add one there: RunnerOps.endAddedBy), or
- * the computer itself, on its own credential (POST /runner/leave, githostd's `leave`).
+ * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner), the computer
+ * itself, on its own credential (POST /runner/leave, githost-runner's `leave`), or, at an
+ * organization, the end of its adder's access there (`adder`: RunnerOps.endAddedBy).
  */
-const REVOKED_BY = ["owner", "self"] as const;
+const REVOKED_BY = ["owner", "self", "adder"] as const;
 type RunnerRevokedBy = (typeof REVOKED_BY)[number];
 
 /** A runner as its owner sees it. */

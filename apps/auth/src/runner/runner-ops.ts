@@ -551,7 +551,7 @@ function endAddedBy(
         context,
         { accountId: entity.accountId, id: runner.id },
         now,
-        "owner",
+        "adder",
       );
 }
 

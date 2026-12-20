@@ -1513,6 +1513,22 @@ describe("a computer someone added to an organization", () => {
   const works = async (token: string): Promise<boolean> =>
     (await call(ACCOUNTS.org, token, "POST", "/runner/verify")).status === 200;
 
+  /** The organization's removed computers, as its other owner lists them. */
+  const removed = async (): Promise<unknown[]> => {
+    const list = await call(
+      ACCOUNTS.org,
+      await seal("stranger"),
+      "GET",
+      "/runners",
+    );
+    const gone = field(list.body, "removed");
+    if (!Array.isArray(gone)) throw new Error(JSON.stringify(list));
+    return gone.map((r: unknown) => ({
+      id: field(r, "id"),
+      revokedBy: field(r, "revokedBy"),
+    }));
+  };
+
   /** What the organization sent computer `id`'s queue, as `method path`. */
   const sentToQueue = async (id: string): Promise<string[]> =>
     (await sentTo(env.RunnerQueueDomain, "r" + id)).map(
@@ -1528,6 +1544,7 @@ describe("a computer someone added to an organization", () => {
       expect(await sentToQueue(theirs.id)).toEqual(["POST /", "POST /revoke"]);
       expect(await works(other.token)).toBe(true);
       expect(await sentToQueue(other.id)).toEqual(["POST /"]);
+      expect(await removed()).toEqual([{ id: theirs.id, revokedBy: "adder" }]);
       // Heard again, nothing more changes.
       await hear(lost, Date.now());
       await settle(ACCOUNTS.org);
@@ -1549,6 +1566,7 @@ describe("a computer someone added to an organization", () => {
     expect(await sentToQueue(theirs.id)).toEqual(["POST /", "POST /revoke"]);
     expect(await works(other.token)).toBe(true);
     expect(await sentToQueue(other.id)).toEqual(["POST /"]);
+    expect(await removed()).toEqual([{ id: theirs.id, revokedBy: "adder" }]);
   });
 
   it("is ended only on auth's word for the person it acts for", async () => {

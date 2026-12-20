@@ -140,7 +140,7 @@ export interface RemovedRunner {
   readonly id: string;
   readonly name: string;
   readonly removedAt: number;
-  readonly by: "owner" | "self";
+  readonly by: "owner" | "self" | "adder";
 }
 
 /**
@@ -174,7 +174,9 @@ export async function runnersAndRemoved(
               name: r.name,
               removedAt: r.revokedAt,
               by:
-                r.revokedBy === "self" ? ("self" as const) : ("owner" as const),
+                r.revokedBy === "self" || r.revokedBy === "adder"
+                  ? r.revokedBy
+                  : ("owner" as const),
             },
           ],
     ),
