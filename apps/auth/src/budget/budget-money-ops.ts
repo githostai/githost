@@ -494,13 +494,7 @@ function goOnAbove(
  */
 function requireRemover(books: Ledger.Books, as: Setter, by: number): void {
   if (as === "person") return;
-  const since = books.money.findLastIndex(
-    (e) => e.agentId === books.self && e.id.startsWith(Ledger.REMOVED),
-  );
-  const own = books.money
-    .slice(since + 1)
-    .filter((e) => e.agentId === books.self);
-  if (own.some((e) => !isAgentId(e.byId ?? e.otherId ?? 0)))
+  if (books.byPerson)
     throw forbidden(
       "A person set this budget, so a person takes it away. You can lower it by what you gave",
     );

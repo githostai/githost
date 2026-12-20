@@ -2,6 +2,7 @@
 // then, and the commit or pull request that did it, where githost recorded one.
 import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
+import * as Acts from "../src/acts/acts.ts";
 import * as IssuesFinished from "../src/issues/issues-finished.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -126,6 +127,41 @@ describe("what agents finished", () => {
       expect(all(access).map((x) => [x.title, x.commitOid, x.pull])).toEqual([
         ["Its own, by a commit", "ab12".repeat(10), 9],
         ["Its own, at once", null, null],
+      ]);
+    });
+  });
+
+  it("says whose work an issue was where it was assigned to someone else and closed by hand", async () => {
+    await withCollab((access) => {
+      const sql = access.context.sql;
+      const theirs = opened(access, "Built by the other agent");
+      IssuesSql.insertAssignee(sql, theirs, OTHER_AGENT, Acts.NOBODY);
+      closed(access, theirs, T0 + 1_000);
+      const shared = opened(access, "Built by both");
+      IssuesSql.insertAssignee(sql, shared, OTHER_AGENT, Acts.NOBODY);
+      IssuesSql.insertAssignee(sql, shared, AGENT, Acts.NOBODY);
+      closed(access, shared, T0 + 2_000);
+      closed(access, opened(access, "Nobody's in particular"), T0 + 3_000);
+      const pushed = opened(access, "Closed by its commit");
+      IssuesSql.insertAssignee(sql, pushed, OTHER_AGENT, Acts.NOBODY);
+      const row = IssuesSql.selectRow(sql, pushed);
+      if (row === undefined) throw new Error("no issue");
+      IssuesOps.setState(
+        access,
+        agent,
+        row,
+        {
+          state: "closed",
+          stateReason: "completed",
+          commitOid: "cd34".repeat(10),
+        },
+        T0 + 4_000,
+      );
+      expect(all(access).map((x) => [x.title, x.for])).toEqual([
+        ["Closed by its commit", null],
+        ["Nobody's in particular", null],
+        ["Built by both", null],
+        ["Built by the other agent", OTHER_AGENT],
       ]);
     });
   });

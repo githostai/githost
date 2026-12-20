@@ -12,6 +12,11 @@ const LEDGER_PAGE = 30;
 const MAX_LEDGER_PAGE = 100;
 /** Unknown model ids a state names at most. */
 const MAX_UNPRICED = 8;
+/**
+ * The key of what a question by goal sums past the goals it names: an agent's spend on the rest of them
+ * (budget-spend-ops.ts carriedFor). No goal is called so.
+ */
+const USED_REST = "\u0000rest";
 /** The most one funding moves: a million USD, a guard against a typo. */
 const MAX_AMOUNT = 1_000_000 * 1_000_000;
 
@@ -583,6 +588,7 @@ export type {
   BudgetReaders as Readers,
 };
 export {
+  USED_REST,
   ASK_AGAIN_MS,
   IDEMPOTENCY_KEY,
   LEDGER_PAGE,

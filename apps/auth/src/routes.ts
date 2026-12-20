@@ -39,6 +39,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
+    // Served before the account's own state is read: the storage's bookmarks, no rows (spend.test.ts,
+    // "a point-in-time recovery's request").
+    rows: { read: 0, written: 0 },
     summary:
       "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served before the account's own state is read.",
   },
@@ -48,6 +51,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr/restart",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
+    // It only aborts the object, before its state is read. The pool can't watch an abort, so this is by
+    // construction (lib pitr.ts postPitrRestart).
+    rows: { read: 0, written: 0 },
     summary:
       "End this session after /pitr, so the next request opens the recovered one. The call always fails.",
   },
@@ -1754,8 +1760,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "budget")],
     subrequests: 0,
     summary:
-      "What an agent used from this budget, for that agent's own pages (auth `budget`, for that agent): summed by `by` (total, session, goal or day) and model, of `sessions` and since the day `since`, when they're given.",
-    rows: { read: 10, written: 0 },
+      "What an agent used from this budget, for that agent's own pages (auth `budget`, for that agent): summed by `by` (total, session, goal or day) and model, of `sessions` and since the day `since`, when they're given. The days still open are held; closed days are read by key from what's carried. Refused (422), since nothing carried has a day for them: by=goal with `since`, `sessions` with by=day, by=goal or `since`, and by=session without `sessions`.",
+    // At most a page of carried rows by key: 400 days and models (by day), 100 goals and the rest
+    // (by goal), or the sessions named (at most 100, each a row a model), besides a cold wake's 7.
+    rows: { read: 420, written: 0 },
   },
   {
     aspect: "budget",

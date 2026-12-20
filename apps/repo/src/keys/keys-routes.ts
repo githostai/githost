@@ -15,6 +15,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: At most MAX_ASKS asks and the agent's own, read: 123 read and 3 written with 19 open. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 155, written: 4 },
     summary:
       "The agent the claim is for asks for a key: Keys.AskBody and whose the repository is. 201 Keys.Asked; asked again, it replaces the last. 409 has-it, 422 asks-full.",
   },
@@ -24,6 +26,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: Every ask, at most MAX_ASKS: 20 read with 19. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 25, written: 0 },
     summary: "What agents have asked for, oldest first: Keys.AsksAnswer.",
   },
   {
@@ -32,6 +36,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks/:id(\\d+)",
     accepts: [MANAGE],
     subrequests: 2,
+    // Rows: The key saved or found among at most MAX_KEYS, and given: 344 read and 26 written with 98 keys. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 430, written: 33 },
     summary:
       "Answer an ask (Keys.AnswerBody): the key saved, with value, and the agent given it in one write, or the one saved already given. The payer's Tenant (1) and the agent's home (1). Keys.Answered.",
   },
@@ -41,6 +47,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks/:id(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: One ask: 3 read and 1 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 4, written: 2 },
     summary: "Decline an ask: the ask as it stood, Keys.Ask, for Repo to tell.",
   },
   {
@@ -49,6 +57,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/asks/:id(\\d+)/told",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: One ask: 3 read and 1 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 4, written: 2 },
     summary:
       "Who Repo told of an ask, [{id, login, chain}] (at most Keys.MAX_TOLD), so its answer settles their lines. 204.",
   },
@@ -58,6 +68,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/uses",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: A page of its record of use: 3 read, at any size. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 4, written: 0 },
     summary:
       "The record of use, latest first, a page of Keys.USED_PAGE (?after= from the last page): Keys.UsedAnswer.",
   },
@@ -67,6 +79,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/owner",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: Given to someone else, every giving, ask and key goes with its entry: 103,106 read and 103,007 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 129_000, written: 128_800 },
     summary:
       "At a transfer: Keys.Owner. Every use given before it ends; an older one than was heard is a no-op. 204.",
   },
@@ -76,6 +90,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: Every key and giving goes with its entry: 91,301 read and 80,818 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 114_200, written: 101_100 },
     summary: "At the repository's purge: everything here, for good. 204.",
   },
   {
@@ -84,6 +100,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: Every key (MAX_KEYS) with every giving read once for its first agents and count: 10,701 read with 100 keys of 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 13_400, written: 0 },
     summary:
       "Every key here, with the first few who may use each: Keys.Answer. Never a key.",
   },
@@ -93,6 +111,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The names of the keys there are (MAX_KEYS): 227 read and 15 written beside 99. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 285, written: 19 },
     summary: "Save a key and where it may go: Keys.SaveBody, 201 Keys.View.",
   },
   {
@@ -101,6 +121,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The key and every agent it's given to (MAX_USERS): 415 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 520, written: 0 },
     summary: "One key: Keys.View.",
   },
   {
@@ -109,6 +131,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [MANAGE],
     subrequests: 1,
+    // Rows: The key's view, as GET: 426 read and 3 written with 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 535, written: 4 },
     summary:
       "Another value, another place, or what it's for: Keys.ChangeBody. 409 key-changed when it isn't at the version named; 422 key-needed when it would go further without the key. An agent's key, changed by other than its saver or a person who administers the repository: its saver's home says whether they're above it (1), 403 not-above; a person's key by an agent, 403 sign-in-needed.",
   },
@@ -118,6 +142,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The key, each giving and its record of use, each with its audit entry: 940 read and 831 written with 100 agents; more with more use (tests/system/rows.json). A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 1_175, written: 1_040 },
     summary: "Forget the key and everyone's use of it. 204.",
   },
   {
@@ -126,6 +152,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/workflows",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The key's view besides: 432 read and 11 written with 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 540, written: 14 },
     summary:
       "Let the repository's workflows use the key: a trusted plan's CI job, from its next start. Keys.WorkflowsBody; Keys.View.",
   },
@@ -135,6 +163,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/workflows",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: One giving and its entry: 17 read and 11 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 22, written: 14 },
     summary:
       "Take it away from workflows: a running job's next use fails, and no job starts with it. 204; 404 when it wasn't given.",
   },
@@ -144,6 +174,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/mirror",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The key's view besides: 332 read and 11 written with 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 415, written: 14 },
     summary:
       "Let the repository's mirror push with the key, through the engine's key door: Keys.MirrorBody (the write alone; who gives it is its actor). Keys.View.",
   },
@@ -153,8 +185,21 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/mirror",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: One giving and its entry: 17 read and 11 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 22, written: 14 },
     summary:
       "Take it away from the mirror: its next use fails, and no push starts with it. 204; 404 when it wasn't given.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/keys/named/:name",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Rows: By its name's index: 2 read. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 3, written: 0 },
+    summary:
+      "The key named :name, as Keys.Named {number, version}, by its name's own index: for Repo's routes by name. 404 when there's none.",
   },
   {
     aspect: "keys",
@@ -162,6 +207,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/mirror/:name",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The mirror's keys, at most MAX_KEYS: 102 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 128, written: 0 },
     summary:
       "For Repo's mirror: this repository's key :name as a stand-in takes it, and who gave it to the mirror: Keys.MirrorKeyAnswer, both null unless it's given to the mirror now. Never a key.",
   },
@@ -171,6 +218,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/users/:agentId(\\d+)",
     accepts: [MANAGE],
     subrequests: 3,
+    // Rows: The key's view besides: 531 read and 12 written with 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 665, written: 15 },
     summary:
       "Let an agent use the key: Keys.GiveBody. 422 agent-stopped, agent-ended or agent-no-access when the Tenant (1) says it couldn't; for an agent's key, 403 not-saver from any other giver, unless its saver has retired and the giver may change it (the saver's home, 1), and 422 not-below when an agent gives it to one whose chain, by the Tenant, doesn't include the giver. Its home notes the repository first (1).",
   },
@@ -180,6 +229,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/users/:agentId(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: One giving and its entry: 19 read and 11 written. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 24, written: 14 },
     summary: "Take the use away: the next one fails. 204.",
   },
   {
@@ -188,6 +239,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/agents/:agentId(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The agent's keys, at most MAX_KEYS, with who gave them: 304 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 380, written: 0 },
     summary:
       "What one agent was given here and hasn't run out: Keys.Given[], at most one a key. Not whether it may use them now. For its home's list of all it has.",
   },
@@ -197,6 +250,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/held",
     accepts: [service(["engine"], "key")],
     subrequests: 1,
+    // Rows: The agent's keys, at most MAX_KEYS: 100 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 125, written: 0 },
     summary:
       "The keys this agent may use now, for its container's stand-ins: Keys.HeldAnswer. Asks the Tenant (1); a key an agent saved only while this one is below it.",
   },
@@ -211,6 +266,8 @@ const KEYS_ROUTES: readonly Route[] = [
       service(["engine"], "mirror-key"),
     ],
     subrequests: 1,
+    // Rows: MAX_USES uses at once, each a row of its record: 259 read and 32 written with 32. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 325, written: 40 },
     summary:
       "May each of these requests of an agent's (at most 32) carry its key now: Keys.UseBody to Keys.UseAnswer, in order. Asks the Tenant once (1), whose chain for the agent must include the saver of a key an agent saved. On the engine's job-key claim, a CI job's: Keys.JobUseBody, judged by the job's row here, with no call. On its mirror-key claim, the repository's mirror's: Keys.MirrorUseBody, only this repository's keys given to the mirror, with no call.",
   },
@@ -220,6 +277,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/jobs/:jobId(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The workflows' keys, at most MAX_HELD given: 240 read and 33 written with 99 given to workflows. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 300, written: 42 },
     summary:
       "As Repo's ci/pump starts a trusted plan's job: Keys.JobBody. Keys.JobAnswer: the keys given to workflows that its workflow names, less any a workflow secret of that name shadows (named in `shadowed`), at most 32. The job may use them until endsAt or DELETE. Repeating it is the same.",
   },
@@ -229,6 +288,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/jobs/:jobId(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
+    // Rows: The job's keys, at most MAX_HELD: 99 read and 33 written with 32. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 124, written: 42 },
     summary:
       "The job is over or stopped: its next use fails. 204, also when there was no such job.",
   },
@@ -308,6 +369,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/asks",
     accepts: [principal],
     subrequests: 9,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "An agent with a role here asks for a key it lacks: {name, where, why}. 201 the ask, with `reached`: the logins of those told (key-asks.md). can() (1), the keys object (1), the directory (1), canNow for at most 3 people (3), a delivery to at most 2 (2), and who was told kept (1).",
   },
@@ -317,6 +380,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/asks",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "What agents have asked for (secrets:write): Keys.AsksAnswer.",
   },
   {
@@ -325,6 +390,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/asks/:id(\\d+)",
     accepts: [principal],
     subrequests: 6,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Answer an ask (secrets:write, a person who chose to): {value?, where?, until?}. Keys.View. can() (1), the keys object (1), the owner's login (1), the agent told (1), and each person told settled (2).",
   },
@@ -334,6 +401,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/asks/:id(\\d+)",
     accepts: [principal],
     subrequests: 6,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Decline an ask (secrets:write). 204. can() (1), the keys object (1), the owner's login (1), the agent told (1), and each person told settled (2).",
   },
@@ -343,6 +412,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "The repository's keys (secrets:write): Keys.Answer.",
   },
   {
@@ -351,6 +422,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Save a key (secrets:write, a person who chose to, or an agent on its own token: keys-http.ts): {name, about?, value, where, sure?}. 201 Keys.View; nobody may use it yet.",
   },
@@ -360,6 +433,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "One key (secrets:write): Keys.View.",
   },
   {
@@ -368,6 +443,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Change a key or where it may go (secrets:write, a person who chose to; for an agent's key, its saver, those above it, or a person who administers the repository): {version, about?, value?, where?, sure?}.",
   },
@@ -377,6 +454,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "Remove a key (secrets:write). 204.",
   },
   {
@@ -385,6 +464,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/workflows",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Let the repository's workflows use a key (secrets:write, a person who chose to): {until?}. Keys.View.",
   },
@@ -394,6 +475,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/workflows",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Take a key away from the repository's workflows (secrets:write). 204.",
   },
@@ -403,6 +486,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/mirror",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Let the repository's mirror push with a key (secrets:write, a person who chose to): {}. Keys.View.",
   },
@@ -412,6 +497,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/mirror",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Take a key away from the repository's mirror (secrets:write). 204; 404 when it wasn't given.",
   },
@@ -421,6 +508,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/users/:agentId(\\d+)",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Let an agent use a key (secrets:write, a person who chose to; for an agent's key, the agent that saved it, to an agent below it, or once it has retired whoever may change it): {ownerId, until?}.",
   },
@@ -430,6 +519,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/users/:agentId(\\d+)",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "Take an agent's use of a key away (secrets:write). 204.",
   },
   {
@@ -438,6 +529,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/uses",
     accepts: [principal],
     subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Who used a key and when (secrets:write): Keys.UsedAnswer, latest first; ?after= for the next page.",
   },
@@ -447,6 +540,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/uses",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Who used a key and when, by its name (secrets:write): Keys.UsedAnswer.",
   },
@@ -456,6 +551,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "One key by its name (secrets:write): Keys.View.",
   },
   {
@@ -464,6 +561,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Save a key by its name, or change the one of that name (secrets:write, a person who chose to, or an agent on its own token: keys-http.ts): {value, or encrypted_value and key_id sealed to the repository's public key; where (a new key's place, or another); about?; sure?}. 201 Keys.View when new, else 200. A value that doesn't open is 422, and never kept.",
   },
@@ -473,6 +572,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary: "Remove a key by its name (secrets:write). 204.",
   },
   {
@@ -481,6 +582,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/workflows",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Let the repository's workflows use a key, by its name (secrets:write, a person who chose to): {until?}. Keys.View.",
   },
@@ -490,6 +593,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/workflows",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Take a key away from the repository's workflows, by its name (secrets:write). 204.",
   },
@@ -499,6 +604,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/mirror",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Let the repository's mirror push with a key, by its name (secrets:write, a person who chose to): {}. Keys.View.",
   },
@@ -508,6 +615,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/mirror",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Take a key away from the repository's mirror, by its name (secrets:write). 204; 404 when it wasn't given.",
   },
@@ -517,6 +626,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/users/:agentId(\\d+)",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Let an agent use a key, by its name (secrets:write, a person who chose to; for an agent's key, the agent that saved it, to an agent below it, or once it has retired whoever may change it): {ownerId, until?}. Keys.View.",
   },
@@ -526,6 +637,8 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     path: "/keys/named/:name/users/:agentId(\\d+)",
     accepts: [principal],
     subrequests: 3,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
     summary:
       "Take an agent's use of a key away, by its name (secrets:write). 204.",
   },
