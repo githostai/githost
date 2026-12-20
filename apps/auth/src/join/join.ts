@@ -15,6 +15,8 @@ const GROUP = 4;
 const SECRET = /^[0-9a-f]{64}$/;
 /** A join's id: the account it's at, then 128 bits. */
 const ID = /^([1-9]\d{0,14})-[0-9a-f]{32}$/;
+/** Most accounts the page's yes may let start agents on the computer. More go on its list after. */
+const MAX_OTHERS = 10;
 /** Most characters kept of what a computer calls itself and its system. */
 const MAX_SAID = 100;
 
@@ -39,6 +41,7 @@ type JoinRow = {
   addedAt: number | null;
   runnerId: string | null;
   refusedAt: number | null;
+  others: string | null;
 };
 
 /**
@@ -67,6 +70,8 @@ interface JoinView {
   readonly computer: JoinComputer | null;
   /** The runner it became, once the page said yes. */
   readonly runnerId: string | null;
+  /** How many besides whoever said yes may start agents on it, as that yes said. */
+  readonly others: number;
 }
 
 /** POST /joins: the code, shown this once. */
@@ -144,6 +149,10 @@ function stateOf(row: JoinRow, collected: boolean): JoinState {
   return collected ? "added" : "adding";
 }
 
+/** Who else the page's yes lets start agents on it. */
+const othersOf = (row: JoinRow): readonly number[] =>
+  row.others === null ? [] : (JSON.parse(row.others) as number[]);
+
 function viewOf(row: JoinRow, collected: boolean): JoinView {
   return {
     id: row.id,
@@ -161,6 +170,7 @@ function viewOf(row: JoinRow, collected: boolean): JoinView {
             answeredAt: row.answeredAt,
           },
     runnerId: row.runnerId,
+    others: othersOf(row).length,
   };
 }
 
@@ -176,10 +186,12 @@ export type {
 };
 export {
   MAX_OPEN,
+  MAX_OTHERS,
   SECRET,
   TTL_MS,
   accountOf,
   drawCode,
+  othersOf,
   plainCode,
   said,
   shownCode,

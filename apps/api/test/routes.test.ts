@@ -2900,6 +2900,38 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "GET",
+    route: "/api/admin/accounts/:login/agents-all",
+    name: "a site administrator reads an owner's agents holding all of its repositories, a giver named",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/accounts/mona/agents-all", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/admin/accounts/:login/agents/:agent/all",
+    name: "a site administrator gives an agent all of its owner's repositories back, with its giver",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "PUT",
+        "/api/admin/accounts/acceptance-agents/agents/acceptance-agents%2Fw/all",
+        {
+          auth: "Bearer " + w.accounts.admin.token,
+          body: { role: "write", giverRoot: "acceptance-agents/w" },
+        },
+      );
+      return w;
+    },
+  },
+  {
     method: "POST",
     route: "/api/admin/repos/:repo/statuses/names",
     name: "the instance's restore says what a repository's statuses name",
@@ -3836,6 +3868,71 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // An organization's Actions variables (org-variables-ops.ts).
+  ...(
+    [
+      ["GET", "", undefined],
+      [
+        "POST",
+        "",
+        {
+          name: "A",
+          value: "v",
+          visibility: "selected",
+          selected_repository_ids: [1],
+        },
+      ],
+      ["GET", "/:name", undefined],
+      ["PATCH", "/:name", { selected_repository_ids: [1] }],
+      ["DELETE", "/:name", undefined],
+      ["GET", "/:name/repositories", undefined],
+      ["PUT", "/:name/repositories", { selected_repository_ids: [1] }],
+      ["PUT", "/:name/repositories/:repository_id", undefined],
+      ["DELETE", "/:name/repositories/:repository_id", undefined],
+    ] satisfies readonly (readonly [string, string, object | undefined])[]
+  ).map(([method, suffix, body]): Case => ({
+    method,
+    route: "/api/v3/orgs/:org/actions/variables" + suffix,
+    name: "an organization's variable's call",
+    exact: false,
+    async run() {
+      const variable = {
+        name: "A",
+        value: "v",
+        visibility: "all",
+        createdAt: 0,
+        updatedAt: 0,
+      };
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/claim"
+            ? { status: 200, body: { token: "claim", by: 101 } }
+            : undefined,
+        keys: (s) =>
+          s.method !== "GET"
+            ? { status: 204, body: null }
+            : s.path.includes("/repositories")
+              ? { status: 200, body: { totalCount: 1, repoIds: [1] } }
+              : s.path.endsWith("/A")
+                ? { status: 200, body: variable }
+                : {
+                    status: 200,
+                    body: { totalCount: 1, variables: [variable] },
+                  },
+      });
+      await call(
+        w,
+        method,
+        "/api/v3/orgs/acceptance/actions/variables" +
+          suffix.replace(":name", "A").replace(":repository_id", "1"),
+        {
+          auth: "Bearer " + w.accounts.person.token,
+          ...(body === undefined ? {} : { body }),
+        },
+      );
+      return w;
+    },
+  })),
   // Which of a person's agents use their secret (codespaces-secrets-ops.ts agentsRoute): a person's level only.
   ...(
     [
@@ -5620,6 +5717,9 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos/:repo/reclaim": 6,
       "GET /api/admin/repos/:repo/check": 6,
       "PUT /api/admin/repos/:repo/grants/:login": 7,
+      // The owner, its Tenant, the names and the givers' trees.
+      "GET /api/admin/accounts/:login/agents-all": 3 + 5,
+      "PUT /api/admin/accounts/:login/agents/:agent/all": 7,
       "POST /api/admin/repos/:repo/statuses/names": 6,
       "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,

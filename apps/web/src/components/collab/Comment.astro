@@ -149,20 +149,20 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   .comment-edited { color: var(--fg-muted); }
   /* Who has heard it: each agent's name in ink (a fact about this comment), the time muted; one not
      heard yet keeps a dot, the line the reader looks for. Wraps as a run of short facts. */
-  .comment-heard { list-style: none; margin: 0; padding: var(--space-2) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-meta); color: var(--fg-muted); }
-  .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; }
+  .comment-heard { list-style: none; margin: 0; padding: var(--space-inline) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); font-size: var(--text-meta); color: var(--fg-muted); }
+  .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; }
   .comment-heard a { color: inherit; }
   .comment-heard a.heard-who { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
   .comment-heard a:hover { color: var(--fg-accent); text-decoration: underline; }
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
   .comment-heard .heard-not { color: var(--fg-default); }
   .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
-  .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-1)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
+  .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-pair)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
   .comment-head :global(.comment-menu .menu-danger) { color: var(--fg-danger); }
   .comment-head :global(.comment-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }
-  .comment-edit { display: flex; flex-direction: column; gap: var(--space-2); }
+  .comment-edit { display: flex; flex-direction: column; gap: var(--space-inline); }
   .comment-edit textarea { width: 100%; }
-  .comment-edit-acts { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  .comment-edit-acts { display: flex; justify-content: flex-end; gap: var(--space-inline); }
   .comment-verb a:hover { text-decoration: underline; color: var(--fg-default); }
   /* The head's links are 24px targets: a narrow head wraps the time under the name, and two 21px
      lines stacked put the targets too close (WCAG 2.5.8). */

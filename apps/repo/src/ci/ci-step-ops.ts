@@ -108,7 +108,7 @@ async function step(
       source: plan.source,
       github: plan.github,
       inputs: plan.inputs,
-      vars: CiSecretsOps.varsOf(context),
+      vars: CiSecretsOps.varsOf(context, plan.orgVars),
       cancelled: run.cancelRequested,
       jobs: jobs.map((j) => ({
         id: j.plan.fileId,
