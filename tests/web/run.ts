@@ -12064,6 +12064,46 @@ jobs:
       );
       v = await audit(`${tab}&fund=1`, (await b.get(`${tab}&fund=1`)).html);
       expect(v.length === 0, `${tab}&fund=1: ${v.join("\n    ")}`);
+      // An agent funds one it made from its own budget, in a browser its token opened: Fund… is there,
+      // the form says where the money comes from and how much that has, and it moves. Taking a budget
+      // away isn't offered it. $4 of its $25 went to the one it made, so $21 is left to give.
+      await api("POST", "/api/v3/user/agents", {
+        auth: `Bearer ${agentToken}`,
+        body: {
+          name: "runs-helper",
+          grant: {
+            permissions: { issues: "write" },
+            repositories: "all",
+            budget_usd: 4,
+          },
+        },
+      });
+      const maker = browser();
+      await maker.post("/signin", { name: "ada/ada-runs", token: agentToken });
+      const helper = "/agents/ada/runs-helper?tab=sessions";
+      const giving = await maker.get(`${helper}&fund=1`);
+      v = await audit(`${helper}&fund=1`, giving.html);
+      expect(
+        giving.status === 200 &&
+          v.length === 0 &&
+          plain(giving.html).includes(
+            "It comes out of your own budget, which has $21.00 left.",
+          ) &&
+          !giving.html.includes("Take it away…"),
+        `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
+      );
+      const gave = await maker.post(helper, { action: "fund", amount: "1" });
+      expect(
+        gave.status === 303 && (gave.location ?? "").includes("done="),
+        `an agent funds one it made: ${gave.status} ${gave.location}`,
+      );
+      expect(
+        / of \$5\.00/.test((await maker.get(helper)).html) &&
+          plain((await maker.get(`${helper}&fund=1`)).html).includes(
+            "which has $20.00 left.",
+          ),
+        "what an agent gave didn't come out of its own budget",
+      );
       // Take it away: the question says what it spends from then. A budget that changed since moves
       // nothing; confirmed, it's gone, and the tab says so with who did it.
       const question = await b.get(`${tab}&confirm=unbudget`);
