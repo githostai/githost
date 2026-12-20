@@ -158,7 +158,7 @@ const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(na
       <section aria-labelledby={`day-${String(i)}`}>
         <h2 id={`day-${String(i)}`} class="ags-day">{d.name}</h2>
         <ol class="said-list">
-          {d.rows.map((a) => <AgentStatus agent={a} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
+          {d.rows.map((a) => <AgentStatus agent={a} viewer={self} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
         </ol>
       </section>
     ))

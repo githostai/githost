@@ -328,10 +328,15 @@ async function getBudget(
   const books = LedgerSql.booksOf(context);
   const slots = Ledger.daySlotsOf(books, now);
   const pace = Ledger.paceOfSlots(slots.map(([, microUsd]) => microUsd));
+  // The open days are held; a page before them reads the day it's in, from the close before it.
+  const from =
+    page.before === null || page.before > books.until
+      ? books
+      : LedgerSql.booksBefore(context, page.before);
   const lines =
     page.limit === 0
       ? []
-      : Ledger.linesOf(books)
+      : Ledger.linesOf(from)
           .reverse()
           .filter((l) => page.before === null || l.at < page.before);
   // Whole instants, so the next page can start from a time.
@@ -344,7 +349,12 @@ async function getBudget(
     slots,
     lowAt: Budget.lowOf(state, pace).soon ? now : null,
     ledger,
-    next: end < lines.length ? (ledger.at(-1)?.at ?? null) : null,
+    next:
+      end < lines.length
+        ? (ledger.at(-1)?.at ?? null)
+        : from.until > 0
+          ? from.until
+          : null,
     funded: Ledger.partsOf(books)
       .filter((p) => p.microUsd !== 0)
       .map((p) => ({ by: p.by, part: p.microUsd })),
@@ -569,13 +579,8 @@ async function requireAgentFunder(
 
 /** What was left when the agent retired, given back then; null when it had no budget, or hasn't. */
 function returnedOf(context: Account.Context): number | null {
-  const close = LedgerSql.booksOf(context).money.findLast(
-    (e) =>
-      e.kind === "close" &&
-      e.agentId === context.entity.accountId &&
-      !e.id.startsWith(Ledger.REMOVED),
-  );
-  return close === undefined ? null : -close.microUsd;
+  const close = LedgerSql.booksOf(context).returned;
+  return close === null ? null : -close.microUsd;
 }
 
 /** The caller's own seal, as a front passed it on or as it came; undefined when it has none. */

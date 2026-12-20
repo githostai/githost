@@ -19,6 +19,8 @@ const STARTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "How sessions with a goal here keep their transcripts (`transcripts:`, `transcripts_days:` in .githost/config at the default branch's tip, the engine's config 1): {days, error}: 0 for none, null for the default, and why the config didn't parse, if it didn't. auth asks as it starts a session. Starts.Transcripts.",
+    // Rows: 2 R / 0 W beside one branch and beside 300 (the default branch's ref, and the engine's grant) (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "starts",
@@ -28,6 +30,8 @@ const STARTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "?role=: the guide a session in that role runs with, as the caller it acts for may read it (contents:read, 1): the role's file (in the roles folder .githost/config names, the engine's config 1), githost's own section, then AGENTS.md with its imports, at the default branch's tip (the engine's blobs ≤ 2). 422 no-role when there's no such file. Starts.Guide.",
+    // Rows: 1 R / 0 W beside one branch and beside 300, can() at the Tenant besides (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "starts",
@@ -37,6 +41,8 @@ const STARTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "?role=: whether a start may read that role's guide, as the caller it acts for (contents:read, 1), with no role's file read: the role's name, a default branch with commits, and a .githost/config that parses there (the engine's config, 1). auth asks it on the starter's seal before it records a start, and reads the guide itself from the start's queue (GET /starts/guide). 204, or 422 no-role saying why.",
+    // Rows: 1 R / 0 W beside one branch and beside 300, can() at the Tenant besides (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "starts",
@@ -46,6 +52,8 @@ const STARTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "?agent=&agentOwner=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, as the caller it acts for and the agent that starts may both read it (contents:read, 1 each): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file where the agent's owner doesn't own the repository or it's a fork, since its commands would run with the agent's access. null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
+    // Rows: 1 R / 0 W beside one branch and beside 300, and at most 4 for a named config's three engine calls (each grant reads the live packs, which pack upkeep bounds) (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "starts",

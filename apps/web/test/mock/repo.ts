@@ -3742,6 +3742,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: null,
               commitOid: null,
               pull: null,
+              for: null,
             },
             {
               isPull: false,
@@ -3752,6 +3753,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               words: "It's read **once** now.",
               commitOid: null,
               pull: 8,
+              for: null,
             },
           ],
         })
@@ -5568,9 +5570,7 @@ const secretsKept = [
   updatedBy: 101,
   version: 1,
   visibility: "selected",
-  selectedCount: 1,
   agents: i === 0 ? "selected" : "all",
-  selectedAgentsCount: i === 0 ? 1 : 0,
   ...x,
 }));
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */

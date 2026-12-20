@@ -75,7 +75,9 @@ its owners see:
   **Keep the repositories they were given directly** as you remove them. They keep the repositories they
   were given directly, and lose what came from a team.
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
-  organization, and gives it a role on a repository. Everyone in the team has that role there.
+  organization, and gives it a role on a repository. Everyone in the team has that role there. An
+  owner takes a repository away from the team with **Remove…** beside it, and everyone on the team
+  loses that role there at once.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away.
 

@@ -72,12 +72,8 @@ async function tellCause(
   // An agent's owner, whose Account says who may see its money; the Repo keeps no row without one.
   if (entity.type !== "Bot" || !(entity.ownerId > 0)) return;
   const [, repoId, kind, hook] = RULE.exec(rule) ?? [];
-  const used = Ledger.usedBy(
-    LedgerSql.booksOf(context),
-    agentId,
-    (u) => u.rule === rule,
-  );
-  if (kind === undefined || hook === undefined || used.length === 0) return;
+  const used = LedgerSql.usedOn(context, agentId, "rule", rule);
+  if (kind === undefined || hook === undefined || used === undefined) return;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "usage/cause",
@@ -93,8 +89,8 @@ async function tellCause(
       budgetId: entity.accountId,
       kind,
       rule: hook,
-      microUsd: used.reduce((sum, u) => sum + u.microUsd, 0),
-      at: Math.max(...used.map((u) => u.lastAt)),
+      microUsd: used.microUsd,
+      at: used.lastAt,
     },
   );
 }

@@ -15,7 +15,13 @@ import {
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
 import { makeWorld, send, stubOf, type AnyFixture } from "./replay.ts";
-import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
+import {
+  countRowsAt,
+  expectWithinRoute,
+  plansAt,
+  type Rows,
+  type Statement,
+} from "./rows-at.ts";
 
 /** How much more the larger world holds. */
 const MANY = {
@@ -98,7 +104,7 @@ async function rowsOf(
   f: AnyFixture,
   more: ((account: FixtureAccount) => Promise<void>) | null,
   before: ((account: FixtureAccount) => Promise<void>) | undefined,
-): Promise<Rows> {
+): Promise<Rows & { readonly statements: readonly Statement[] }> {
   await makeWorld(f);
   const account = f.account;
   if (account === null) throw new Error("not an Account's route");
@@ -112,7 +118,11 @@ async function rowsOf(
     console.log(
       "  " + String(r.read) + " R " + String(r.written) + " W  " + query,
     );
-  return { read: rows.read, written: rows.written };
+  return {
+    read: rows.read,
+    written: rows.written,
+    statements: rows.statements,
+  };
 }
 
 const revoked = CREDENTIAL_FIXTURES.anAgentSPersonOwnerRevokesTheAgentSToken;
@@ -261,4 +271,70 @@ describe("the token routes' rows, beside a few and beside many", () => {
       expectWithinRoute(f.method + " " + f.route, few);
       expectWithinRoute(f.method + " " + f.route, many);
     });
+});
+
+describe("the routes that find an account's web sessions read them by their index", () => {
+  const routes: readonly AnyFixture[] = [
+    CREDENTIAL_FIXTURES.aPersonSignsOutEverywhere,
+    AGENTS_FIXTURES.replaceTokens,
+    {
+      ...revoked,
+      name: "an agent's person owner revokes it",
+      method: "POST",
+      route: "/revoke",
+      path: "/revoke",
+      caller: personSession,
+      status: 200,
+    },
+    // A new web session sweeps the expired ones first.
+    CREDENTIAL_FIXTURES.authSSignInOpensASessionForTheAccountItResolved,
+  ];
+  for (const f of routes)
+    it(f.method + " " + f.route, async () => {
+      const { statements } = await rowsOf(
+        f,
+        (account) => fill(account, "t1"),
+        undefined,
+      );
+      const account = f.account;
+      if (account === null) throw new Error("not an Account's route");
+      const plans = (await plansAt(account, statements)).filter(({ query }) =>
+        /\bToken\b/.test(query),
+      );
+      const sessions = plans.filter(({ query }) =>
+        query.includes("kind = 's'"),
+      );
+      expect(sessions.length, "it finds web sessions").toBeGreaterThan(0);
+      for (const { query, plan } of sessions)
+        expect(plan, query).toMatch(/USING (COVERING )?INDEX TokenSession/);
+      for (const { query, plan } of plans)
+        expect(plan, query).not.toMatch(/SCAN Token\b(?! USING)/);
+    });
+});
+
+describe("the token list reads the live tokens and a page of the ended, by their indexes", () => {
+  it("reads a few rows for each token it answers with, and walks no table", async () => {
+    const list: AnyFixture = {
+      ...revoked,
+      name: "an agent's person owner lists its tokens",
+      method: "GET",
+      route: "/tokens",
+      path: "/tokens",
+      status: 200,
+    };
+    const many = await rowsOf(
+      list,
+      (account) => fill(account, "t1"),
+      undefined,
+    );
+    // Its answer: the fixture's own token, MANY.live live ones and MANY.ended ended ones, all within
+    // the cap. What it reads past them is what a cap's worth would cost, not every token kept.
+    const answered = 1 + MANY.live + MANY.ended;
+    expect(many.read).toBeLessThanOrEqual(3 * answered);
+    const plans = await plansAt("agent", many.statements);
+    const reads = plans.filter(({ query }) => /\bFROM Token\b/.test(query));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const { query, plan } of reads)
+      expect(plan, query).not.toMatch(/SCAN Token\b(?! USING)/);
+  });
 });
