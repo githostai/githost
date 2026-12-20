@@ -3,13 +3,11 @@
 import * as AgentsClient from "@githost/auth/agents-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
-import type { Listing } from "@githost/repo/tenant";
 import type { Services } from "../services/request";
 import { onTenant } from "./on-tenant";
 import type { AgentsOwner } from "./agents";
 import { goalsRead } from "./tree";
-import { causeWords } from "./cause-words";
-import type { ShownCompact } from "./people-index";
+import { conditionOf, type Condition } from "./condition.ts";
 
 /** Agents the page reads of the tree: auth's most. */
 export const TEAM_READ = 100;
@@ -19,21 +17,6 @@ export interface Said {
   readonly at: number;
   /** `owner/name#12`. */
   readonly issue: { readonly repo: string; readonly number: number } | null;
-}
-
-/** How an agent stands, in one word, and whether that's something to look at. */
-export interface Condition {
-  /** The session state StateLabel shows, or "stopped" for an agent that can't act. */
-  readonly state: ShownCompact["state"] | "stopped";
-  /** The word, where it isn't StateLabel's own. */
-  readonly label: string | null;
-  /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong or someone stopped it; null otherwise. */
-  readonly why: string | null;
-  /** Someone stopped it: a state they chose, with who and why, and nothing gone wrong. */
-  readonly chosen: boolean;
-  readonly since: number | null;
-  /** Its newest session, live or not; null for none. */
-  readonly session: string | null;
 }
 
 export interface TeamAgent {
@@ -97,63 +80,6 @@ export function tallyOf(a: TeamAgent): Tally {
   if (s.chosen) return "chosen";
   if (s.state === "stopped" || s.why !== null) return "stopped";
   return "idle";
-}
-
-/** An agent's state, with why where something's wrong or someone stopped it. */
-export function conditionOf(a: Listing.Listed): Condition {
-  const { since, session } = a.run;
-  if (a.creatorLeft)
-    return {
-      state: "stopped",
-      label: "Stopped",
-      why: "the person it worked for left the organization",
-      chosen: false,
-      since: null,
-      session,
-    };
-  // A stop that stands on it, as the owner's list keeps it (who, when, and why in their words).
-  if (a.stop !== null)
-    return {
-      state: "stopped",
-      label: "Stopped",
-      why:
-        a.stop.why.trim() === ""
-          ? `stopped by ${a.stop.by}`
-          : `stopped by ${a.stop.by}: ${a.stop.why.trim()}`,
-      chosen: true,
-      since: a.stop.at,
-      session,
-    };
-  // Said to every reader, without the figures, which go with its words.
-  const exhaustedAt = a.spend?.exhaustedAt ?? a.budgetSpentAt;
-  if (exhaustedAt !== null)
-    return {
-      state: "exhausted",
-      label: null,
-      why: "its budget is spent",
-      chosen: false,
-      since: exhaustedAt,
-      session,
-    };
-  if (a.incident !== null)
-    return {
-      state: "stopped",
-      label: "Stopped",
-      why: causeWords(a.incident.cause),
-      chosen: false,
-      since: a.incident.since,
-      session,
-    };
-  return {
-    // An ended session is no live one.
-    state: a.run.state === "ended" ? "none" : a.run.state,
-    label: null,
-    // After its name, as a sentence: "lead isn't getting messages" (agent-state.ts UNHEARD).
-    why: a.run.state === "unheard" ? "isn't getting messages" : null,
-    chosen: false,
-    since,
-    session,
-  };
 }
 
 /** Where the tree reads from: below one agent, after a cursor (null: from the top). */
