@@ -65,21 +65,21 @@ const rows = agents.flatMap((a) => {
 <style>
   /* Each agent: its mark, its name, then what it says, in ink at reading size: the line a person comes for. */
   .hl-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
-  .hl-mark { display: flex; padding-top: 0.1rem; }
+  .hl-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
   .hl-agent p { margin: 0; }
-  .hl-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); font-size: var(--text-sm); }
+  .hl-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); font-size: var(--text-sm); }
   .hl-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .hl-name:not(:hover, :focus-visible) { text-decoration-line: none; }
   .hl-for { color: var(--fg-muted); }
-  .hl-agent .hl-goal { margin-top: var(--space-1); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .hl-agent .hl-goal { margin-top: var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
-  .hl-said { margin: var(--space-1) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-  .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-1); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-stopped { color: var(--fg-attention); }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
-  .hl-agent .meta-line { margin-top: var(--space-1); }
+  .hl-agent .meta-line { margin-top: var(--space-pair); }
   /* Each separator sits before the piece it belongs to and is clipped where that starts a line (CommitWho.astro). */
-  .hl-segs { --seg-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--seg-gap); clip-path: inset(-3px); }
+  .hl-segs { --seg-gap: calc(var(--space-inline) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--seg-gap); clip-path: inset(-3px); } /* spacing: the separator's own width, which stands in this gap */
   .hl-segs > * { position: relative; min-width: 0; overflow-wrap: anywhere; }
   .hl-segs > * + *::before { content: "·"; position: absolute; right: 100%; width: var(--seg-gap); text-align: center; color: var(--fg-subtle); }
 </style>

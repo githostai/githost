@@ -120,7 +120,13 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "It is what puts a new schedule on the clock and takes a deleted one off: lost, a schedule waits for the next push to the default branch. Its receiver never throws: a failed read queues its own retry, for 6 hours.",
     // The engine's read of the workflow files.
     cost: 1,
-    rows: { read: 40, written: 5 },
+    // What it reads of each workflow file's row, asks, listeners and schedules; and it writes what
+    // changed in them, a new file's being the most.
+    rows: {
+      read: 25,
+      written: 5,
+      each: { read: 15, written: 6, most: 100 },
+    },
   },
   "ci/trigger": {
     kind: "must-not-be-lost",
