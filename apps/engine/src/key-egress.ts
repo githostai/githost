@@ -8,8 +8,10 @@
 // chooses both.
 //
 // Refused before asking, because no answer could make it safe: TRACE, which sends a key back; a change of
-// protocol; and a header, or a name in the query, by which some services let a caller name another method
-// or path. Some read that from a form's body too, which isn't looked at: the page says so.
+// protocol; and a header, or a name in the query or the body, by which some services let a caller name
+// another method or path. A form or JSON body is read first (at most BODY_READ); a multipart one is
+// looked at as it streams, and cut off where it names one, so the service gets a broken body and acts on
+// nothing.
 //
 // Subrequests: 1 with no stand-in; otherwise one question for each key, at most MAX_KEYS, and the call.
 import * as Door from "./door.ts";
@@ -72,6 +74,9 @@ const OTHERWISE_ASKED = [
   "x-http-method-override",
 ];
 
+/** Most of a form or JSON body the door reads before sending it, to look for OTHERWISE_ASKED's names. */
+const BODY_READ = 1 << 20;
+
 /** A key's value as a header can carry it whole. */
 const VALUE = /^[\x21-\x7e]+$/;
 
@@ -122,7 +127,9 @@ async function keyEgress(
   egress: KeyEgress,
 ): Promise<Response> {
   const refuse = async (status: number, why: string): Promise<Response> => {
-    await request.body?.cancel();
+    // A body read to be looked at (bodyChecked) is read already, or cancelled.
+    if (request.body !== null && !request.body.locked)
+      await request.body.cancel();
     return refused(status, why);
   };
   const url = new URL(request.url);
@@ -149,13 +156,17 @@ async function keyEgress(
           "`, which could name another call",
       );
   for (const name of url.searchParams.keys())
-    if (OTHERWISE_ASKED.includes(name.toLowerCase()))
+    if (isOtherwise(name))
       return await refuse(
         403,
         "a key can't be used with `" +
           name +
           "` in the query, which could name another call",
       );
+  // The body last: a request refused on its headers is refused before any of it is read.
+  const checked = await bodyChecked(request);
+  if (typeof checked === "string") return await refuse(403, checked);
+  const { sent, named } = checked;
   const questionOf = (key: string): KeyQuestion => ({
     key,
     host: egress.host,
@@ -187,36 +198,44 @@ async function keyEgress(
       );
     values.set(key, value);
   }
-  const answer = await Door.passOn(
-    {
-      origin: url.origin,
-      // Judged by githost, for each key.
-      calls: [[request.method, /^/]],
-      headers: [...request.headers.keys()].filter((h) => !NOT_SENT.test(h)),
-    },
-    request,
-    {
-      who: egress.who,
-      path: url.pathname,
-      search: url.search,
-      add: {
-        ...KeySwap.swapped(request.headers, egress.standIns, values),
-        // Ask for the answer plain, and `send` keeps it as the origin sent it (encodeResponseBody: "manual").
-        // Measured on Cloudflare: almost every service honors identity, so the answer arrives plain and
-        // passes through with its length — ranges, HEAD and a trickling stream kept. A service that
-        // compresses anyway: in production the edge decodes it to honor identity (plain, header stripped);
-        // locally `manual` leaves it raw with a true header, which hidden.ts undoes. Either way a
-        // content-encoding that reaches the scrubber means the body really is still compressed (something
-        // nothing could decode), never a readable answer wearing a stale label. Asking for gzip instead
-        // would make the ordinary answer the compressed one and lose the length and ranges with it.
-        "accept-encoding": "identity",
+  let answer: Response;
+  try {
+    answer = await Door.passOn(
+      {
+        origin: url.origin,
+        // Judged by githost, for each key.
+        calls: [[request.method, /^/]],
+        headers: [...request.headers.keys()].filter((h) => !NOT_SENT.test(h)),
       },
-      using: "key " + keys.join(" "),
-      // Taken out below, in one pass and without changing the answer's length.
-      hide: [],
-    },
-    egress.send,
-  );
+      sent,
+      {
+        who: egress.who,
+        path: url.pathname,
+        search: url.search,
+        add: {
+          ...KeySwap.swapped(request.headers, egress.standIns, values),
+          // Ask for the answer plain, and `send` keeps it as the origin sent it (encodeResponseBody: "manual").
+          // Measured on Cloudflare: almost every service honors identity, so the answer arrives plain and
+          // passes through with its length — ranges, HEAD and a trickling stream kept. A service that
+          // compresses anyway: in production the edge decodes it to honor identity (plain, header stripped);
+          // locally `manual` leaves it raw with a true header, which hidden.ts undoes. Either way a
+          // content-encoding that reaches the scrubber means the body really is still compressed (something
+          // nothing could decode), never a readable answer wearing a stale label. Asking for gzip instead
+          // would make the ordinary answer the compressed one and lose the length and ranges with it.
+          "accept-encoding": "identity",
+        },
+        using: "key " + keys.join(" "),
+        // Taken out below, in one pass and without changing the answer's length.
+        hide: [],
+      },
+      egress.send,
+    );
+  } catch (error) {
+    // A multipart body cut off where it named another method: the service was sent a broken body.
+    const name = named();
+    if (name !== undefined) return refused(403, otherMethod(name, "body"));
+    throw error;
+  }
   const clean = await Hidden.hidden(
     answer,
     [...values.values()].flatMap(KeySwap.formsOf),
@@ -228,6 +247,137 @@ async function keyEgress(
     502,
     "the request was sent, but the answer came compressed in a way that can't be checked for the key",
   );
+}
+
+/** Why a request naming another method by `name` is refused. */
+const otherMethod = (name: string, where: "query" | "body"): string =>
+  "a key can't be used with `" +
+  name +
+  "` in the " +
+  where +
+  ", which names another method than this request's: this key's requests are judged by the request's own";
+
+/** Whether `name` is one by which some services take another method than the request's. */
+const isOtherwise = (name: string): boolean =>
+  OTHERWISE_ASKED.includes(name.toLowerCase());
+
+/** The media type a content-type names, lowercased, without its parameters. */
+const mediaOf = (request: Request): string =>
+  (request.headers.get("content-type") ?? "")
+    .split(";")[0]
+    ?.trim()
+    .toLowerCase() ?? "";
+
+/**
+ * The request to send, its body looked at for a name that would make it another method; or why it's refused.
+ * A form or JSON body (its top-level fields) is read whole first, at most BODY_READ; a multipart one streams
+ * on through partsChecked, which cuts it off at such a name: `named` says which, once sending fails.
+ */
+async function bodyChecked(
+  request: Request,
+): Promise<
+  string | { readonly sent: Request; readonly named: () => string | undefined }
+> {
+  const none = (): undefined => undefined;
+  if (request.body === null) return { sent: request, named: none };
+  const media = mediaOf(request);
+  const form = media === "application/x-www-form-urlencoded";
+  const json = media === "application/json" || media.endsWith("+json");
+  if (form || json) {
+    const bytes = await readUpTo(request.body, BODY_READ);
+    if (bytes === undefined)
+      return "a key's request with a form or JSON body may carry at most 1 MiB of it";
+    const text = new TextDecoder().decode(bytes);
+    const names = form ? [...new URLSearchParams(text).keys()] : fieldsOf(text);
+    const found = names.find(isOtherwise);
+    if (found !== undefined) return otherMethod(found, "body");
+    return { sent: new Request(request, { body: bytes }), named: none };
+  }
+  if (media === "multipart/form-data") {
+    const parts = partsChecked();
+    return {
+      sent: new Request(request, {
+        body: request.body.pipeThrough(parts.stream),
+      }),
+      named: parts.named,
+    };
+  }
+  return { sent: request, named: none };
+}
+
+/** A JSON object's top-level names; none for anything else, which no service reads a method from. */
+function fieldsOf(text: string): string[] {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? Object.keys(value)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** All of `body` if it's at most `most` bytes; undefined (and the rest cancelled) if it's more. */
+async function readUpTo(
+  body: ReadableStream<Uint8Array>,
+  most: number,
+): Promise<Uint8Array | undefined> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > most) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
+}
+
+/** A part's name, as its Content-Disposition line gives it, quoted or not. */
+const PART_NAME =
+  /content-disposition:[^\r\n]*?;\s*name\s*=\s*(?:"([^"\r\n]*)"|([^;\s]+))[^\r\n]*\r?\n/gi;
+/** How much of the body before a chunk is kept, so a part's header line cut between chunks is still seen. */
+const LINE_KEPT = 4096;
+
+/**
+ * A multipart body passed through as it is, unless a part is named by OTHERWISE_ASKED: then it's cut off
+ * there, with `named` saying which. Its headers are read as bytes (latin1), which is all a name here needs.
+ */
+function partsChecked(): {
+  readonly stream: TransformStream;
+  readonly named: () => string | undefined;
+} {
+  let kept = "";
+  let named: string | undefined;
+  const stream = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, out) {
+      let text = kept;
+      for (let i = 0; i < chunk.length; i += 8192)
+        text += String.fromCharCode(...chunk.subarray(i, i + 8192));
+      for (const match of text.matchAll(PART_NAME)) {
+        const name = match[1] ?? match[2] ?? "";
+        if (isOtherwise(name)) {
+          named = name;
+          out.error(new Error("a part names another method"));
+          return;
+        }
+      }
+      kept = text.slice(-LINE_KEPT);
+      out.enqueue(chunk);
+    },
+  });
+  return { stream, named: () => named };
 }
 
 /**
