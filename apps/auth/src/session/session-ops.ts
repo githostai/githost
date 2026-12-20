@@ -797,7 +797,9 @@ function recordNow(context: Account.Context): void {
 /**
  * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
  * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
- * start at once if its home was told of the rest before it. Call it in the transaction of the change.
+ * start at once if its home was told of the rest before it. One check waits for each agent's session at
+ * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
+ * transaction of the change.
  */
 function activityMoved(
   context: Account.Context,
@@ -806,9 +808,9 @@ function activityMoved(
   now: number,
 ): void {
   if (activity === "idle") {
-    QueueSql.enqueue(
+    QueueSql.ensure(
       context.sql,
-      { type: "session/resting", session: ref.id, since: now },
+      { type: "session/resting", session: ref.id },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: now + Session.RESTING_TOLD_MS,
@@ -823,13 +825,15 @@ function activityMoved(
 }
 
 /**
- * A turn's end has lasted RESTING_TOLD_MS (session/resting): its home is told the session is between
- * turns, so lists say it's done for now, if nothing has moved since. The session's own page said so
- * already. A later turn, or a move of its state, makes this nothing.
+ * The check after a turn's end (session/resting): if the session is still between turns and has been
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
+ * or past it in its state, it's nothing.
  */
 function tellResting(
   context: Account.Context,
-  message: { readonly session: string; readonly since: number },
+  message: { readonly session: string },
+  now: number,
 ): void {
   context.storage.transactionSync(() => {
     const { accountId } = context.entity;
@@ -845,11 +849,20 @@ function tellResting(
       open.id !== message.session ||
       open.doing === null ||
       open.doing.activity !== "idle" ||
-      open.doing.activitySince !== message.since ||
       open.doing.activitySince < open.since
     )
       return;
-    SessionSql.setResting(context.sql, accountId, message.since);
+    const since = open.doing.activitySince;
+    const due = since + Session.RESTING_TOLD_MS;
+    if (now < due) {
+      QueueSql.ensure(
+        context.sql,
+        { type: "session/resting", session: message.session },
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      );
+      return;
+    }
+    SessionSql.setResting(context.sql, accountId, since);
     recordNow(context);
   });
 }
@@ -7149,7 +7162,7 @@ async function beginOnMachine(
       ? MachineSql.selectSessionMachine(context.sql, asked.accountId, open.id)
           ?.askedId
       : undefined) ?? MachineOps.askedOf(access, asked);
-  const transcripts = await MachineOps.askPerson(
+  const { answer: transcripts, earlier } = await MachineOps.askPerson(
     access,
     asked,
     askedId,
@@ -7220,7 +7233,7 @@ async function beginOnMachine(
     recompact(context);
     return { session: ref.id, again: false };
   });
-  return { ...begun, transcripts };
+  return { ...begun, transcripts, earlier };
 }
 
 /**

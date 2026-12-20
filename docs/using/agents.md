@@ -161,8 +161,9 @@ When an agent works in your own Claude Code window, through [githost's plugin](c
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
-A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
-nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
+says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
+you also tick **Also send earlier conversations still on this computer**. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
@@ -304,8 +305,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If nobody is signed in to
    Claude Code, it says so at the end: run `claude` and sign in, or no agent can work there.
 
-3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
-   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+3. **Add it on the page.** The page moves on by itself once the computer answers, or choose **I've run the command**.
+   It shows the computer as it describes itself, where it asked from, and the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
