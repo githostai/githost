@@ -268,14 +268,21 @@ async function listWorkflows(
   ).json<Ci.WorkflowsPage>();
 }
 
-/** `GET /ci/workflows/:id`. */
+/** `GET /ci/workflows/:id`, or `GET /ci/workflows/files/:file` by its file's name (`ci.yml`). */
 async function getWorkflow(
   access: CollabAccess,
   repoId: number,
-  workflowId: number,
+  workflow: number | string,
 ): Promise<Ci.WorkflowVal> {
   return (
-    await callRepo(access, repoId, "GET", "/ci/workflows/" + seg(workflowId))
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/ci/workflows/" +
+        (typeof workflow === "number" ? "" : "files/") +
+        seg(workflow),
+    )
   ).json<Ci.WorkflowVal>();
 }
 
@@ -410,6 +417,15 @@ async function cancelRun(
       {},
     )
   ).json<Ci.RunVal>();
+}
+
+/** `DELETE /ci/runs/:id`: a finished run and what it stored. */
+async function deleteRun(
+  access: CollabAccess,
+  repoId: number,
+  runId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "DELETE", "/ci/runs/" + seg(runId));
 }
 
 /** `POST /ci/runs/:id/approve`: a fork's run waiting for approval starts its next attempt. */
@@ -1157,6 +1173,7 @@ export {
   logStored,
   logUpload,
   cancelRun,
+  deleteRun,
   rerun,
   workflowDispatch,
   combinedStatus,

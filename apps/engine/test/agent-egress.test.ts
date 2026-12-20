@@ -67,6 +67,8 @@ const claude: Seen[] = [];
 /** What githost says to "may it spend", and what Claude's stand-in answers. */
 let spend: Answering = { status: 200, body: "{}" };
 let says: Answering = { status: 200, body: "hello" };
+/** What githost says to what a call used. */
+let takes: Answering = { status: 200, body: "answer" };
 let servers: Server[] = [];
 let mf: Miniflare;
 
@@ -169,7 +171,11 @@ async function engineOf(): Promise<Miniflare> {
 
 before(async () => {
   githostAt = await standIn(asked, (path) =>
-    path === "/api/runner/claude" ? spend : { status: 200, body: "answer" },
+    path === "/api/runner/claude"
+      ? spend
+      : path === "/api/runner/claude/used"
+        ? takes
+        : { status: 200, body: "answer" },
   );
   claudeAt = await standIn(claude, () => says);
   mf = await engineOf();
@@ -185,6 +191,7 @@ beforeEach(async () => {
   logged.length = 0;
   claude.length = 0;
   says = { status: 200, body: "hello" };
+  takes = { status: 200, body: "answer" };
   spend = await signs(KEY);
 });
 
@@ -482,6 +489,37 @@ void describe("ContainerEgress", () => {
       cacheRead: 70,
       cacheCreation1h: 0,
     });
+  });
+
+  void it("keeps what a call used while githost is away, and tells it again, numbered as it was, with the next", async () => {
+    says = {
+      status: 200,
+      body: JSON.stringify({
+        model: "claude-opus-5-5",
+        usage: { input_tokens: 3, output_tokens: 4 },
+      }),
+      type: "application/json",
+    };
+    const told = async (n: number): Promise<readonly unknown[]> => {
+      const all = (): readonly Seen[] =>
+        asked.filter((a) => a.path === "/api/runner/claude/used");
+      for (let i = 0; i < 100 && all().length < n; i++)
+        await new Promise((ok) => setTimeout(ok, 20));
+      return all().map((a): unknown => JSON.parse(a.body));
+    };
+    takes = { status: 503, body: "away" };
+    await call("POST", "/claude/v1/messages", SENT);
+    const [first] = await told(1);
+    takes = { status: 200, body: "answer" };
+    await call("POST", "/claude/v1/messages", SENT);
+    const [, again, next] = await told(3);
+    assert.deepEqual(again, first);
+    const of = (v: unknown, name: string): unknown =>
+      Reflect.get(Object(v), name);
+    assert.match(String(of(first, "stream")), /^[0-9a-f-]{36}$/);
+    assert.equal(of(next, "stream"), of(first, "stream"));
+    assert.equal(of(next, "seq"), Number(of(first, "seq")) + 1);
+    assert.notEqual(of(next, "call"), of(first, "call"));
   });
 
   void it("tells githost nothing of a call that used nothing: counting tokens, or a refusal", async () => {

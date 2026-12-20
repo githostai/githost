@@ -40,7 +40,7 @@ export async function rulesHere(
   if (s.viewerId === null) return rulesShown(hooks, [], false, new Map());
   const env = await s.env();
   // GET /spend/rules takes only the fronts' S(web, collab) on the viewer's seal, never the seal
-  // itself (as GET /spend, rev-auth on githost#51): unfiltered rows go to a page that filters them.
+  // itself (as GET /spend, githost#51): unfiltered rows go to a page that filters them.
   const read = await unlessRefused(
     s.withSeal(async (on) => {
       s.budget.spend("repo rule spend");

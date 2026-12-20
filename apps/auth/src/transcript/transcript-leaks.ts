@@ -137,7 +137,7 @@ async function answerLeaks(
     );
     grantChanged ||= ended.grantChanged;
   }
-  // Once however many batches the scan held, so the declared bound holds (rev-auth). Its home hears
+  // Once however many batches the scan held, so the declared bound holds. Its home hears
   // of the narrowed grant on the stream's own retries if not now.
   if (grantChanged) await StreamOps.deliverNow(context, rid);
   let called = 0;
@@ -162,7 +162,7 @@ async function answerLeaks(
 /**
  * Where a credential was found, in words for its holder `accountId`: the agent's own people (its chain)
  * hear which session; anyone else hears only that it was an agent's transcript, never another owner's
- * session id or that the agent is theirs (rev-auth).
+ * session id or that the agent is theirs.
  */
 function whereFor(
   chain: ReadonlySet<number>,
