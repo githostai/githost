@@ -152,7 +152,7 @@ A backup records the commit the instance runs, since a restore deploys that comm
 
 ### What a backup doesn't hold
 
-A backup holds every repository whole, those deleted that can still be undeleted among them ([below](#deleted-repositories)), its event log from before its last 90 days included (kept in R2, and put back with every id rewritten for the new instance), every Project, every status, and the accounts: people, organizations with their members, teams and issue types, agents with their grants, plans and the limits an administrator set. These are missing from it today, and a restored instance won't have them:
+A backup holds every repository whole, those deleted that can still be undeleted among them ([below](#deleted-repositories)), its event log from before its last 90 days included (kept in R2, and put back with every id rewritten for the new instance), every Project, every status, and the accounts: people, organizations with their members, teams and issue types, agents with their grants, plans and the limits an administrator set. It doesn't hold these, so a restored instance doesn't have them:
 
 - **Agents' goals, budgets and what they spent**, their transcripts, the messages between them, and the record of when their sessions ran.
 - **The audit logs a repository and a Project keep of their own.** Each of their entries is copied to the owner's audit log, which comes back, so only a page that reads the repository's or Project's own log goes without it: a key's page no longer says who last lost its use.
@@ -181,7 +181,7 @@ The order: first the accounts (users, then organizations, then agents, whose own
 
 Deploy it ([Installing](index.md)), and claim it with the login you had in the backup, so the restore finds your account already there and leaves it, and your site role, as they are. Start the restore, publish what you mean to ([below](#make-repositories-public-again)), and then [let people join again](#let-people-join-again).
 
-Nobody has a working credential after a restore, and some of what agents need isn't backed up yet. **Agents' budgets and spending, their sessions, goals and transcripts, runners, and inboxes don't come back.** So after a restore no agent runs until its owner gives it a new token. Give it a budget again too: an agent without one has no limit on what it spends.
+Nobody has a working credential after a restore. **Agents' budgets and spending, their sessions, goals and transcripts, runners, and inboxes don't come back.** So after a restore no agent runs until its owner gives it a new token. Give it a budget again too: an agent without one has no limit on what it spends.
 
 Account by account:
 
@@ -260,7 +260,7 @@ A restore never mends the instance it runs on: it passes over every account that
 
    Either way, people sign in again and agents get new tokens, as after any restore.
 
-Nobody has yet opened a saved key carried across with `--saved-keys-from`, so check that one opens before you let people back in.
+Before you let people back in, check that a saved key carried across with `--saved-keys-from` opens: use one from a workflow or an agent that's given it.
 
 ### Make repositories public again
 
@@ -283,11 +283,11 @@ curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" \
 
 After a restore only people with an invitation can join, whatever the backup's policy was. Its domains and open invitations are back. If it let more people in, `GET /api/admin/restore` says so in `joinWas`: `open` for anyone, or `domains` for anyone with an email at one of its domains. Set that again in the instance's sign-in settings ([Signing in](signin.md)) once you've looked at what came back.
 
-### Missing
+### What a restore takes in, and how it ends
 
-- **One repository, or one account, on its own.** A restore is of a whole backup. To bring back one repository, recover it with point-in-time recovery (below) within 30 days; past that there's no way yet but a whole restore onto a second instance.
-- **A page for a restore.** It's started and followed through the API only. When it ends, whoever started it gets a message.
-- **A restore a person stops.** Only its time limit (24 hours) or five stops of its Container end one early.
+- **A restore is of a whole backup,** never one repository or one account on its own. To bring back one repository within 30 days, recover it with point-in-time recovery ([On a bad day](#on-a-bad-day)). Past that, restore the whole backup onto a second instance ([In place of a damaged instance](#in-place-of-a-damaged-instance)).
+- **It's started and followed through the API** (`POST` and `GET /api/admin/restore`). When it ends, whoever started it gets a message.
+- **It ends early only at its time limit** (24 hours) or after five stops of its Container. Nobody stops one by hand.
 
 ## On a bad day
 
@@ -335,7 +335,7 @@ In order, from the least to the most drastic:
 
    4. Run the check again. It should find nothing missing. Until clean-up has gone over the pack, clones are slower, since the engine builds each one, and an older commit that only this pack holds may not open by its id. `POST /api/admin/repos/acme%2Fweb/reclaim` asks for that now. Then report what happened as a bug, and keep your `kept.pack` until its cause is fixed: the next clean-up can make the same mistake, and while it keeps what it replaces for a week again, your own copy doesn't expire.
 
-4. **One repository damaged or deleted by mistake.** Within 30 days, recover it with point-in-time recovery (next). Past that, restoring one repository on its own is missing: see [Restoring](#missing).
+4. **One repository damaged or deleted by mistake.** Within 30 days, recover it with point-in-time recovery (next). Past that, restore the whole backup onto a second instance ([In place of a damaged instance](#in-place-of-a-damaged-instance)).
 5. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
    - **SQLite Durable Objects** (repositories and accounts) can each be recovered to a moment in the last 30 days, with an administrator's token:
 
