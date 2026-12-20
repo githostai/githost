@@ -52,6 +52,13 @@ interface Who {
   login: string;
   token: string;
 }
+/** Each agent's account id, by login, as githost answered when it was made: its commits' address carries it. */
+const agentIds = new Map<string, number>();
+const idOf = (made: J): number => {
+  if (typeof made.id !== "number")
+    throw new Error(`making ${String(made.login)} answered no account id`);
+  return made.id;
+};
 
 // Only what this seed writes: demo-team keeps the instance's state beside it, in <workdir>/state.
 mkdirSync(WORK, { recursive: true });
@@ -154,9 +161,11 @@ function commit(
     writeFileSync(join(dir, p), c);
   }
   gitAt(dir, "add", "-A");
-  const email = who.login.includes("/")
-    ? `${who.login}@agents.invalid`
-    : `${who.login}@noreply.${new URL(BASE).hostname}`;
+  // The address githost gives each account (apps/repo commits-ops.ts), so a page shows who wrote it.
+  const id = agentIds.get(who.login);
+  if (id === undefined && who.login.includes("/"))
+    throw new Error(`${who.login} has no account id to commit with`);
+  const email = `${id === undefined ? "" : `${id}+`}${who.login.replace("/", ".")}@noreply.${new URL(BASE).hostname}`;
   execFileSync(GIT, ["commit", "-qm", msg], {
     cwd: dir,
     env: {
@@ -1070,10 +1079,9 @@ TEAM.forEach((m, i) =>
             display_name: m.display,
             grant,
           });
-    who.set(m.name, {
-      login: typeof made.login === "string" ? made.login : login(m.name),
-      token: String(made.token),
-    });
+    const name = typeof made.login === "string" ? made.login : login(m.name);
+    agentIds.set(name, idOf(made));
+    who.set(m.name, { login: name, token: String(made.token) });
   }),
 );
 
@@ -1780,10 +1788,9 @@ const makeCrewmate = async (
       budget_usd: budget,
     },
   });
-  who.set(name, {
-    login: typeof made.login === "string" ? made.login : login(name),
-    token: String(made.token),
-  });
+  const full = typeof made.login === "string" ? made.login : login(name);
+  agentIds.set(full, idOf(made));
+  who.set(name, { login: full, token: String(made.token) });
 };
 /** Its one piece of work: started, something said, its spend reported, and its session over. */
 const mate = (name: string, by: string, end: Member["end"]): Member => ({

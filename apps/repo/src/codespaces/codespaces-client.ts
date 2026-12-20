@@ -15,16 +15,26 @@ interface Access {
   readonly token: string;
 }
 
-async function call(
+const call = (
   access: Access,
   scope: Codespaces.Scope,
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+): Promise<DomainResponse> =>
+  callLevel(access, scope, method, "/codespaces" + path, body);
+
+/** One call to a level's keys object, whichever aspect's: `path` whole. */
+async function callLevel(
+  access: Access,
+  scope: Codespaces.Scope,
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
 ): Promise<DomainResponse> {
   const response = await fetchDomain(
     access.KeysDomain.getByName(Codespaces.scopeName(scope)),
-    "https://keys.local/codespaces" + path,
+    "https://keys.local" + path,
     {
       method,
       headers: {
@@ -280,6 +290,7 @@ const restoreSecrets = async (
   ).json<Codespaces.RestoredSecrets>();
 
 export {
+  callLevel,
   exportSecrets,
   restoreSecrets,
   addSelected,

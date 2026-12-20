@@ -6,6 +6,7 @@
 // Tenant's, on the viewer's seal (lib/account/org-settings.ts); its refusals become Flashes.
 // Subrequests: the org; a member reads a page of members (named in one directory call); an owner
 // reads members and invitations side by side, named in one call, and how many owners there are.
+import AgentAccessNote from "../../../components/AgentAccessNote.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
@@ -23,7 +24,7 @@ import { orgTabs } from "../../../lib/nav";
 import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, readOrg } from "../../../lib/account/orgs";
-import { cancelInvite, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { cancelInvite, holdersBelow, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
 const { services, me } = Astro.locals;
@@ -56,7 +57,7 @@ if (Astro.request.method === "POST") {
         return go(`${login}'s invitation is canceled.`);
       case "remove-member":
         await removeMember(services, o, login);
-        return go(`${login} is no longer a member, and has left its teams.`);
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `Any agents of theirs lost everything they were given in ${o.login}, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -75,6 +76,16 @@ const total = list !== null ? exactly(list.total) : null;
 const links = keyLinks(Astro.url, at, list === null ? null : list.next);
 const q = Astro.url.searchParams;
 const removing = owner && q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login")) : undefined;
+// Taking an agent off takes the roles of those below it too, so the question says how many.
+const below = removing?.type === "Bot" ? await holdersBelow(services, o, removing.login) : undefined;
+const alsoLose =
+  below === undefined || below.agents === 0
+    ? ""
+    : below.more
+      ? `, and so do more than ${below.agents} agents it made`
+      : below.agents === 1
+        ? ", and so does the agent it made"
+        : `, and so do the ${below.agents} agents it made`;
 // Giving up your own ownership asks first: only another owner can give it back.
 const steppingDown = owner && q.get("confirm") === "step-down" ? members?.find((m) => m.login === me?.name && m.role === "owner") : undefined;
 const canceling = owner && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
@@ -129,8 +140,10 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             </Confirm>
           )}
           {removing === m && (
-            <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm="Yes, remove them" cancel={back({})}>
-              They lose what membership gave them at once: the base permissions and their teams. Direct access to repositories stays.
+            <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? "Yes, take it off" : "Yes, remove them"} cancel={back({})}>
+              {m.type !== "Bot"
+                ? `They lose what membership gave them at once: the base permissions and their teams. Their direct access to repositories stays. Any agents of theirs, and the agents those made, lose everything they were given in ${o.login}, repositories they were added to included. Agents of ${o.login}’s that they made stop until an owner adopts them.`
+                : `It loses every role it has here${alsoLose}. You can give roles back by hand.`}
               <input slot="fields" type="hidden" name="login" value={m.login} />
             </Confirm>
           )}
@@ -167,19 +180,19 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}’s joins at once, as a member: owners are people.</p>
+        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}’s joins at once, as a member: owners are people. Joining gives an agent no access. <AgentAccessNote /></p>
       </form>
     </section>
   )}
   </div>
 </ProfileLayout>
 <style>
-  .op-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; padding: var(--space-3) var(--card-pad); }
+  .op-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: var(--gap-rows); align-items: center; padding: var(--pad-row); }
   .op-sheet > li + li { border-top: 1px solid var(--border-muted); }
-  .op-name { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: var(--text-body); }
+  .op-name { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; font-size: var(--text-body); }
   .op-name a { font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .op-name a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .op-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+  .op-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-inline); }
   .op-side form { margin: 0; }
   .op-foot { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its role: a fact about this member, in ink. The role names itself. An agent is marked by a Label. */

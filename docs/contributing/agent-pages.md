@@ -63,12 +63,24 @@ them all.
 ### What the parts say
 
 - **Why it's resting** stands beside "Done for now": what it said it was waiting for as its turn ended. A reason the page
-  doesn't know says nothing, since nothing is better than a guess.
+  doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
+  repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
+  that a private one exists. Its session and messages pages don't name them.
+- **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
+  it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
-  when and why, until it says so again or the goal is changed; and, once it's done, who called it. "Done" never stands
-  without who called it. Colleagues see none of this but that it says it's done.
+  when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
+  who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
+  and nothing once it is; a stranger sees no goal at all.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
+- **Taking its budget away** asks first, and says what it spends from then: its maker's budget, or nothing limits it. The
+  form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
+  away, and by whom. The question has this agent's own figures. What its maker has left isn't among the page's reads, so
+  it says only whose budget is next.
+- **Giving it a budget** is beside where one is taken away, for an agent with none. Both are a person's: auth has an agent
+  fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
+  the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
@@ -93,6 +105,8 @@ list of what's broken. So a row never says more than githost recorded:
   before or after. Further away, a comment is usually about something else. `update_issue` asks agents to say what's
   different as they close one.
 - **Then the commit or pull request that closed it,** where one did. With none of these, the row says only "Closed".
+- **A stranger's page names the repository on every row** once the page is about more than one, its status included: "#6"
+  alone is enough only when everything is in one place.
 - **Nothing is left out for looking too quick.** A rule that hid issues an agent opened and closed within two minutes also
   hid real fixes, and nobody reading could tell.
 

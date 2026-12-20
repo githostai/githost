@@ -28,6 +28,7 @@ const GOAL: Goal.View = {
     claim: null,
   },
   lastCall: null,
+  met: null,
   mayCall: true,
 };
 
