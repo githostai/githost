@@ -9,6 +9,7 @@ import {
   type Consumer,
   type Route,
 } from "@githost/lib/route-table";
+import { KEEP_DELIVERIES } from "./webhooks.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -39,6 +40,8 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Create a webhook (hooks:admin, else 404): Webhooks.Write with its url. 201 with Webhooks.Val; 422 past MAX_HOOKS, for a URL that isn't public http(s), a secret past MAX_SECRET or events past MAX_EVENTS. An active hook is pinged: one send.",
+    // Measured at 56 read and 19 written beside 18 hooks: the hooks are counted, at most MAX_HOOKS.
+    rows: { read: 75, written: 24 },
   },
   {
     aspect: "webhooks",
@@ -57,6 +60,8 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Change a webhook (hooks:admin, else 404): Webhooks.Write, absent fields kept, checked as on create. 200 with Webhooks.Val.",
+    // Measured at 35 read and 13 written.
+    rows: { read: 44, written: 17 },
   },
   {
     aspect: "webhooks",
@@ -66,6 +71,9 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete a webhook and its deliveries (hooks:admin, else 404). 204.",
+    // Its log goes with it, a row read and written each, at most KEEP_DELIVERIES: measured at 533
+    // read and 513 written with a full log.
+    rows: { read: KEEP_DELIVERIES + 60, written: KEEP_DELIVERIES + 30 },
   },
   {
     aspect: "webhooks",
@@ -74,6 +82,8 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     accepts: admin,
     subrequests: 2,
     summary: "Ping a webhook (hooks:admin, else 404): one send. 204.",
+    // Measured at 3 read and 1 written.
+    rows: { read: 6, written: 2 },
   },
   {
     aspect: "webhooks",
@@ -103,6 +113,8 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Send a delivery again, under its guid (hooks:admin, else 404): one send. 202; 422 when its body was cut and its event has gone.",
+    // Measured at 4 read and 1 written.
+    rows: { read: 6, written: 2 },
   },
   {
     aspect: "webhooks",
@@ -112,6 +124,8 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "For the delivery consumer: Webhooks.DeliveryMessage in, the signed request out (WebhooksOps.Prepared), or 204 when there's nothing to send. One directory read for the names the body carries; a push reads its commits from the engine in 1 or 2 more, and a workflow_run, check_suite or status its commit in 1, or 2 when a fork's pull is at it.",
+    // Measured at 4 read for a push: the hook and the event, whose payload carries what the body says.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "webhooks",
@@ -121,6 +135,9 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "For the delivery consumer: record what a delivery saw (Webhooks.DeliveryResult). 201 with its id, or 204 when the hook has gone.",
+    // Measured at 41 read and 5 written with a full log: the hook's oldest past KEEP_DELIVERIES go, and
+    // what's past its 30 days among the next few (webhooks-sql.ts TRIM_AGED).
+    rows: { read: 52, written: 7 },
   },
 ];
 

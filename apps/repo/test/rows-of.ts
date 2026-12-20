@@ -120,13 +120,15 @@ interface Declaring {
  * What's wrong with the same uses measured at two sizes, `small` and `large` by name: an answer that
  * isn't a success, a route that declares no rows, a use over its route's rows past the class's
  * `floor` (with each item's, for the items it counted), or a use that grew between the sizes by more
- * than its items account for, beyond 2 rows of slack.
+ * than its items account for, beyond 2 rows of slack, or by `capped`'s rows for a use whose route
+ * declares, as a fixed figure, what it costs at a stored cap.
  */
 export function overDeclared(
   routes: readonly Declaring[],
   floor: RowsUsed,
   small: ReadonlyMap<string, Use>,
   large: ReadonlyMap<string, Use>,
+  capped: Readonly<Record<string, RowsUsed>> = {},
 ): string[] {
   const problems: string[] = [];
   for (const [name, s] of small) {
@@ -152,9 +154,10 @@ export function overDeclared(
           `${name}: ${String(u.read)}/${String(u.written)} for ${String(u.items)} items, over ${String(rows.read)}/${String(rows.written)}, ${String(each.read)}/${String(each.written)} each, and the floor`,
         );
     const more = l.items - s.items;
+    const cap = capped[name] ?? { read: 0, written: 0 };
     if (
-      l.read - s.read > each.read * more + 2 ||
-      l.written - s.written > each.written * more + 2
+      l.read - s.read > each.read * more + cap.read + 2 ||
+      l.written - s.written > each.written * more + cap.written + 2
     )
       problems.push(
         `${name}: ${String(s.read)}/${String(s.written)} for ${String(s.items)} items beside a few, ${String(l.read)}/${String(l.written)} for ${String(l.items)} beside many`,

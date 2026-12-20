@@ -48,6 +48,10 @@ import {
   WEBHOOKS_ROUTES,
 } from "../src/webhooks/webhooks-routes.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
+import * as WebhooksOps from "../src/webhooks/webhooks-ops.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
+import * as WebhooksActor from "../src/webhooks/webhooks-actor.ts";
+import { overDeclared, rowsIn, rowsOf, type Use } from "./rows-of.ts";
 import type { Account } from "@githost/github-shapes/users";
 import * as CiOps from "../src/ci/ci-ops.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -2234,5 +2238,156 @@ describe("push bodies", () => {
     expect(at(ds[1]?.body, "deleted")).toBe(true);
     expect(at(ds[1]?.body, "head_commit")).toBe(null);
     expect(ds[1]?.asked).toEqual(["names 11,44"]);
+  });
+});
+
+describe("what the webhooks routes cost", () => {
+  /** A call as the delivery consumer makes it, on its own claim. */
+  async function consumer(
+    stub: Stub,
+    m: Webhooks.DeliveryMessage,
+    path: string,
+    body: unknown,
+  ): Promise<number> {
+    const token = await repoClaim({
+      kind: "service",
+      purpose: "hook-deliveries",
+      anonymous: true,
+    });
+    const res = await stub.fetch(
+      "https://repo/webhooks/" + String(m.webhookId) + path,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    await res.body?.cancel();
+    return res.status;
+  }
+
+  /**
+   * What each use cost, by name: beside one hook with a few deliveries logged, or (`many`) beside
+   * MAX_HOOKS - 2 others, the one measured holding KEEP_DELIVERIES.
+   */
+  async function measured(many: boolean): Promise<Map<string, Use>> {
+    const { stub, calls, repoId } = await repository();
+    const id = await hookId(stub, { url: HOOK_URL, events: ["*"] });
+    for (let i = 0; many && i < MAX_HOOKS - 3; i++)
+      await hookId(stub, { url: HOOK_URL, events: ["*"] });
+    const logged = many ? KEEP_DELIVERIES : 3;
+    const result = (webhookId: number): Webhooks.DeliveryResult => ({
+      message: {
+        repoId,
+        webhookId,
+        event: "push",
+        action: null,
+        eventSeq: null,
+        guid: "g",
+        redeliver: null,
+      },
+      attempt: 1,
+      statusCode: 200,
+      status: "OK",
+      durationMs: 1,
+      request: { headers: {}, payload: "{}" },
+      response: { headers: {}, payload: "ok" },
+    });
+    await inObject(stub, (_i: RepoDomain, state: DurableObjectState) => {
+      for (let i = 0; i < logged; i++)
+        WebhooksSql.insertDelivery(state.storage.sql, result(id), Date.now());
+    });
+    calls.sent.length = 0;
+    await recordAndDrain(stub, PUSH);
+    const m = calls.sent.find((x) => x.webhookId === id);
+    if (m === undefined) throw new Error("nothing sent");
+    const seq = m.eventSeq ?? 0;
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      act: () => Promise<number>,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = await act();
+      });
+      out.set(name, { route, items: 0, status, ...used });
+    };
+    const hook = "/webhooks/" + String(id);
+    await at("create", "POST /webhooks", async () =>
+      (await createHook(stub, { url: HOOK_URL, events: ["push"] })).status,
+    );
+    await at("change", "PATCH /webhooks/:webhook_id(\\d+)", async () =>
+      (await as(stub, OWNER, "PATCH", hook, { events: ["*"] })).status,
+    );
+    await at("ping", "POST /webhooks/:webhook_id(\\d+)/pings", async () =>
+      (await as(stub, OWNER, "POST", hook + "/pings")).status,
+    );
+    await at("prepare", "POST /webhooks/:webhook_id(\\d+)/prepare", () =>
+      consumer(stub, m, "/prepare", m),
+    );
+    await at("record", "POST /webhooks/:webhook_id(\\d+)/deliveries", () =>
+      consumer(stub, m, "/deliveries", { ...result(id), message: m }),
+    );
+    const [newest] = await deliveries(stub, id);
+    await at(
+      "redeliver",
+      "POST /webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)/attempts",
+      async () =>
+        (
+          await as(
+            stub,
+            OWNER,
+            "POST",
+            hook + "/deliveries/" + String(num(field(newest, "deliveryId"))) + "/attempts",
+          )
+        ).status,
+    );
+    const fanout = await inObject(stub, async (instance: RepoDomain, state: DurableObjectState) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("not constructed");
+      return rowsIn(state.storage.sql, () =>
+        WebhooksOps.fanout({ context, claims: undefined, iss: undefined }, seq),
+      );
+    });
+    out.set("fan-out", { route: "message webhooks/fanout", items: 0, status: 200, ...fanout });
+    await at("delete", "DELETE /webhooks/:webhook_id(\\d+)", async () =>
+      (await as(stub, OWNER, "DELETE", hook)).status,
+    );
+    return out;
+  }
+
+  it("holds each within what it declares, beside one hook and beside many with a full log", async () => {
+    const small = await measured(false);
+    const large = await measured(true);
+    const declaring = [
+      ...(OBJECT_ROUTES["RepoDomain"] ?? []),
+      {
+        method: "message",
+        path: "webhooks/fanout",
+        rows: WebhooksActor.policies["webhooks/fanout"].rows,
+      },
+    ];
+    expect(
+      overDeclared(
+        declaring,
+        OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+        {
+          // A hook's log goes with it, at most KEEP_DELIVERIES.
+          delete: { read: KEEP_DELIVERIES, written: KEEP_DELIVERIES },
+          // The hooks are read, at most MAX_HOOKS.
+          create: { read: MAX_HOOKS, written: 0 },
+          "fan-out": { read: MAX_HOOKS, written: 0 },
+          // A full log's oldest goes, and the next TRIM_AGED are looked at.
+          record: { read: 20, written: 1 },
+        },
+      ),
+    ).toEqual([]);
   });
 });
