@@ -167,10 +167,12 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
 
-For a chart of your own, choose what goes along the bottom (any
-field, such as Status or a person), how they're grouped, and a column, bar or line chart, with a filter
-like a view's. **Save changes** keeps the chart under its name for everyone, and **New chart** adds
-another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
+For a chart of your own, choose what goes along the bottom. With a field, such as Status or a person, it
+shows the items as they are now: choose how they're grouped, and a column, bar or line chart. With **Time**,
+it shows them day by day as **Burn up** does, over the range you choose. Either counts items or adds up a
+number field, such as an estimate, and takes a filter like a view's. Over time, each item counts for the
+number it has now, on every day. **Save changes** keeps the chart under its name for everyone, with its range
+and filter, **Save to new chart** keeps it beside the one you started from, and **New chart** adds another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
 Insights, without signing in.
 
 ### Filter and save

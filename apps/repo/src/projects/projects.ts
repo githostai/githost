@@ -863,11 +863,9 @@ interface FramedStatusUpdates {
 const MAX_STATUS_UPDATE_BODY = 65_536;
 const MAX_STATUS_UPDATES_PAGE = 50;
 
-/** A chart: a field across X, optionally one it's grouped by, items counted or a number field summed. */
-interface ChartVal {
-  /** Its number in the Project, from 1; 0 for the chart a Project shows before any is saved. */
-  readonly number: number;
-  readonly name: string;
+/** A chart of the items as they stand (GitHub's current charts): a field across X, optionally one it's grouped by. */
+interface FieldChart {
+  readonly kind: "field";
   readonly layout: ChartLayout;
   readonly xField: number;
   readonly groupField: number | null;
@@ -876,10 +874,41 @@ interface ChartVal {
   readonly filter: string | null;
 }
 
-/** POST /charts, PATCH /charts/:n: a chart as saved. */
-type ChartSave = Omit<ChartVal, "number">;
+/** A chart with Time across X (GitHub's historical charts): the items by state over a range, as the burn-up is. */
+interface TimeChart {
+  readonly kind: "time";
+  readonly range: BurnupRange;
+  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly from: number | null;
+  readonly to: number | null;
+  /** The number field summed, as each item has it now; null counts items. */
+  readonly sumField: number | null;
+  readonly filter: string | null;
+}
 
-/** GET /insights: one chart's read, the saved one (`chart`) or the query's unsaved changes. */
+type ChartDrawn = FieldChart | TimeChart;
+
+interface ChartNamed {
+  /** Its number in the Project, from 1; 0 for the two a Project shows unsaved (Burn up, and by Status). */
+  readonly number: number;
+  readonly name: string;
+}
+
+type ChartVal = ChartDrawn & ChartNamed;
+
+/** POST /charts: a chart as saved. */
+type ChartSave = ChartDrawn & Pick<ChartNamed, "name">;
+
+/** PATCH /charts/:n: its new name, or all of what it draws; null leaves either as it is. */
+interface ChartPatch {
+  readonly name: string | null;
+  readonly drawn: ChartDrawn | null;
+}
+
+/**
+ * GET /insights: one chart's read, the saved one (`chart`) or the query's unsaved changes. A saved
+ * chart over time answers a Burnup, unless `xField` puts a field in Time's place.
+ */
 interface InsightsQuery {
   readonly chart: number | null;
   readonly layout: ChartLayout | null;
@@ -900,7 +929,7 @@ type Insights = Framed & {
   readonly role: ProjectRole;
   readonly charts: readonly ChartVal[];
   /** The chart as drawn, the query's changes applied. */
-  readonly chart: ChartVal;
+  readonly chart: FieldChart & ChartNamed;
   readonly x: readonly Heading[];
   /** One heading for an ungrouped chart: everything. */
   readonly groups: readonly Heading[];
@@ -942,17 +971,21 @@ function itemStateOf(c: StoredContent): ItemState {
 const BURNUP_RANGES = ["2w", "1m", "3m", "max", "custom"] as const;
 type BurnupRange = (typeof BURNUP_RANGES)[number];
 
-/** GET /insights/burnup. */
+/** GET /insights/burnup: a saved chart (`chart`; null: the Project's Burn up), with the query's unsaved changes. */
 interface BurnupQuery {
-  readonly range: BurnupRange;
-  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly chart: number | null;
+  /** Null leaves the chart's, its two moments with it. */
+  readonly range: BurnupRange | null;
+  /** A custom range's, as TimeChart's are; else null. */
   readonly from: number | null;
   readonly to: number | null;
-  /** A view's filter; null: none. */
+  /** `{field: null}` counts items; null leaves the chart's. */
+  readonly sumField: { readonly field: number | null } | null;
+  /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
 }
 
-/** The items in each state at the end of one day (or week): those added by then, not since archived or deleted. */
+/** The items in each state, counted or a field of theirs summed, at the end of one day (or week): those added by then, not since archived or deleted. */
 interface BurnupPoint {
   readonly at: number;
   readonly open: number;
@@ -972,7 +1005,8 @@ const BURNUP_DAILY_DAYS = 120;
 
 type Burnup = Framed & {
   readonly role: ProjectRole;
-  readonly range: BurnupRange;
+  /** The chart as drawn, the query's changes applied. */
+  readonly chart: TimeChart & ChartNamed;
   /** The saved charts, for the list beside it. */
   readonly charts: readonly ChartVal[];
   /** Its points' spacing. */
@@ -989,7 +1023,7 @@ type Burnup = Framed & {
   readonly historyFrom: number | null;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
-  /** The filter's items now, the counts' last point. */
+  /** How many items the filter keeps now. */
   readonly total: number;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
   readonly unread: number;
@@ -1926,8 +1960,13 @@ export type {
   Contains,
   DraftAdd,
   ChartLayout,
+  ChartDrawn,
+  ChartNamed,
+  ChartPatch,
   ChartSave,
   ChartVal,
+  FieldChart,
+  TimeChart,
   StatusUpdateStatus,
   StatusUpdateVal,
   StatusUpdateSave,

@@ -10,6 +10,8 @@ import type * as RunnerQueue from "./runner-queue.ts";
 
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queue", version: 8, name: "tables", sql: migration0008 },
+  // The runner's machine column remade to hold `Queued`: an aspect of its own, since runner-queue's numbers
+  // start at 8, folded from older ones, and an object's record may hold a higher one than any file here.
   { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
 ];
 

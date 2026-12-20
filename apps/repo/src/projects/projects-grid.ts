@@ -1015,10 +1015,19 @@ function viewItems(
 /** What an insights chart is drawn from: the chart as resolved (its fields exist), every item not archived. */
 interface ChartInput {
   readonly fields: readonly Projects.FieldVal[];
-  readonly chart: Projects.ChartVal;
+  readonly chart: Projects.FieldChart;
   readonly items: readonly Projects.ItemVal[];
   readonly callerLogin: string | undefined;
   readonly now: number;
+}
+
+/** What an item adds to a chart: 1, or its number in the field summed (none: 0). */
+function amounts(sumField: number | null): (i: Projects.ItemVal) => number {
+  if (sumField === null) return () => 1;
+  return (i) => {
+    const v = valueOf(i, sumField);
+    return v?.kind === "number" ? v.number : 0;
+  };
 }
 
 /**
@@ -1044,11 +1053,7 @@ function chart(
   const xField = fieldOf(c.xField);
   const groupField = fieldOf(c.groupField);
   const sumField = fieldOf(c.sumField);
-  const amountOf = (i: Projects.ItemVal): number => {
-    if (sumField === undefined) return 1;
-    const v = valueOf(i, sumField.fieldId);
-    return v?.kind === "number" ? v.number : 0;
-  };
+  const amountOf = amounts(sumField?.fieldId ?? null);
   const keys = (
     i: Projects.ItemVal,
     f: Projects.FieldVal | undefined,
@@ -1111,6 +1116,7 @@ export type { ChartInput, GridInput };
 export {
   ALL,
   NONE,
+  amounts,
   appliedOf,
   chart,
   datesGuessed,
