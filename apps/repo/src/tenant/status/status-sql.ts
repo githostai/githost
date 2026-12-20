@@ -6,6 +6,8 @@ import migration0007 from "../../../migrations/status/0007-tables.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
+  // status.issue_path is read by nothing: a status names its issue by number. Whoever folds status next
+  // drops the column and loosens its CHECK to match, once it reads 0 stored.
   { aspect: "status", version: 7, name: "tables", sql: migration0007 },
 ];
 
