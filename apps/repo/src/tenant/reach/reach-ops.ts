@@ -115,7 +115,10 @@ function loginOf(context: Tenant.Context, accountId: number): string {
 }
 
 /** An account's login where this Tenant holds its row: undefined for one it knows only by id. */
-function heldLogin(context: Tenant.Context, accountId: number): string | undefined {
+function heldLogin(
+  context: Tenant.Context,
+  accountId: number,
+): string | undefined {
   return DirectorySql.selectAccount(context.sql, accountId)?.login;
 }
 
