@@ -1,6 +1,8 @@
 // Ready for you's rule, for Notifications as it lists what's ready from its threads and the review index
-// (isReady also the site administrator's every agent). Home reads the Inbox's own ready asks instead
-// (lib/home/ready.ts, githost#386), which Notifications is to read too.
+// (isReady also the site administrator's every agent). Home narrows it by one filter, "asked by name"
+// (githost#386): what someone meant for the reader, from the Inbox's own ready asks (lib/home/ready.ts).
+// So an agent's pull request nobody asked them about, and one they approved that waits to be merged,
+// are on Notifications alone, and only from the review index: the Inbox's asks don't carry either.
 
 import type { Listed } from "./reviews/read";
 
@@ -136,4 +138,3 @@ export function readyFor(
   if (!w.accounts.includes(viewer) && !answersFor.has(e.authorId)) return null;
   return w.kind === "merger" ? "merge" : "review";
 }
-

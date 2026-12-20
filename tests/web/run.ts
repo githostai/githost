@@ -5546,8 +5546,14 @@ jobs:
     "Home counts 'since' by itself, with nothing to press: no 'I'm caught up', on any device",
     async () => {
       const home = await b.get("/");
-      expect(!home.html.includes('action="/seen"'), "Home still offers I'm caught up");
-      expect((await b.post("/seen", { at: "1" })).status === 404, "/seen still answers");
+      expect(
+        !home.html.includes('action="/seen"'),
+        "Home still offers I'm caught up",
+      );
+      expect(
+        (await b.post("/seen", { at: "1" })).status === 404,
+        "/seen still answers",
+      );
     },
   );
 

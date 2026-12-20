@@ -41,4 +41,3 @@ export function flash(url: URL): { kind: "ok" | "bad"; text: string } | null {
   if (ok !== null && ok !== "") return { kind: "ok", text: ok };
   return null;
 }
-

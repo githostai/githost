@@ -611,7 +611,9 @@ async function visitInbox(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
 ): Promise<Inbox.VisitAnswer> {
-  return (await callInbox(access, ref, "POST", "/visit")).json<Inbox.VisitAnswer>();
+  return (
+    await callInbox(access, ref, "POST", "/visit")
+  ).json<Inbox.VisitAnswer>();
 }
 
 /** `PUT /retired` (auth `retire`): the agent is retired. Idempotent. */

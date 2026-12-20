@@ -1613,12 +1613,16 @@ describe("the Inbox's edge", () => {
         expect(ThreadsSql.visit(sql, t1 + 90 * MIN)).toBe(t1);
         // A load within the minute writes nothing.
         const before = sql
-          .exec<{ at: number }>("SELECT at FROM marks WHERE thing = 'visit:last'")
+          .exec<{ at: number }>(
+            "SELECT at FROM marks WHERE thing = 'visit:last'",
+          )
           .one().at;
         ThreadsSql.visit(sql, before + 30_000);
         expect(
           sql
-            .exec<{ at: number }>("SELECT at FROM marks WHERE thing = 'visit:last'")
+            .exec<{ at: number }>(
+              "SELECT at FROM marks WHERE thing = 'visit:last'",
+            )
             .one().at,
         ).toBe(before);
       },

@@ -72,16 +72,14 @@ export function readyOf(answer: InboxClient.ReadyAnswer): Ready {
   const all = answer.groups
     .filter((g) => !GONE_WRONG.has(g.kind))
     .flatMap((g) =>
-      g.asks.map(
-        (a): ReadyLine => ({
-          kind: g.kind,
-          title: a.subject.title,
-          number: a.subject.number ?? null,
-          repoId: a.repo?.repoId ?? g.repoId,
-          subjectType: a.subject.type,
-          path: a.subject.url,
-        }),
-      ),
+      g.asks.map((a): ReadyLine => ({
+        kind: g.kind,
+        title: a.subject.title,
+        number: a.subject.number ?? null,
+        repoId: a.repo?.repoId ?? g.repoId,
+        subjectType: a.subject.type,
+        path: a.subject.url,
+      })),
     );
   const groupsMore = answer.groups.some(
     (g) => !GONE_WRONG.has(g.kind) && g.more,

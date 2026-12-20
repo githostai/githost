@@ -107,7 +107,6 @@ const newsWords = news.length > 0 ? `${newsMore ? "more than " : ""}${plural(new
 const quiet = me !== null && !home.readyUnread && ready.length === 0 && !anyAgents && !home.agentsUnread;
 const firstRun = quiet && (await firstRunOf(services)) === true;
 const cloneCommand = `git clone ${Astro.url.protocol}//${Astro.url.host}/${me?.name ?? "<you>"}/<repository>.git`;
-const back = "/";
 
 // The answer, from what stopped the agents they answer for and what those spent. An agent's own Home,
 // or a stranger's, has neither: then it's the page's name.

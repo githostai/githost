@@ -92,21 +92,20 @@ function totalsOf(
 /** Home's reads: see the bounds above. */
 export async function readHome(s: Services): Promise<Home> {
   const teams = readsOf(s);
-  const [ready, seen, saying, totals] =
-    await Promise.all([
-      orUnread(readReady(s)),
-      orUnread(visitSince(s)),
-      // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
-      teams.then((t) => agentsSaid(s, t)),
-      // And beside the words, one call to each owner and their names: what stopped, and what they spent.
-      teams.then((t) =>
-        t.owners === null
-          ? t.unread
-            ? UNREAD
-            : null
-          : orUnread(totalsOf(s, t.owners)),
-      ),
-    ]);
+  const [ready, seen, saying, totals] = await Promise.all([
+    orUnread(readReady(s)),
+    orUnread(visitSince(s)),
+    // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
+    teams.then((t) => agentsSaid(s, t)),
+    // And beside the words, one call to each owner and their names: what stopped, and what they spent.
+    teams.then((t) =>
+      t.owners === null
+        ? t.unread
+          ? UNREAD
+          : null
+        : orUnread(totalsOf(s, t.owners)),
+    ),
+  ]);
   const told = saying.agents;
   const named = orderRepos(told);
   const answering = (await teams).owners;
