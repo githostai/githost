@@ -1164,7 +1164,7 @@ const suspendAgent: Tool = {
   name: "suspend_agent",
   title: "Suspend an agent",
   description:
-    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead. With `agents: write` on an organization you may suspend any of its agents not above you.",
+    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only save its work, to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead. With `agents: write` on an organization you may suspend any of its agents not above you.",
   inputSchema: object(
     {
       agent: AGENT,

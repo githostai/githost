@@ -653,6 +653,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "GET",
     path: "/tree",
+    // Who stopped it, when and why, for a stopped agent to say so.
+    whileStopped: true,
     accepts: [
       principal,
       service(FRONTS, "tree"),
@@ -1073,7 +1075,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 71 read and 30 written past the floor.
     rows: { read: 100, written: 40 },
     summary:
-      "Suspend the agent, with a session or without one, saying who, when and why (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1). Until it's lifted (DELETE /stop) every token of its own may read and save its work, and nothing else, and it isn't started. Its grant version and the suspension reach its home Tenant (1) first, so it bites on the agent's next request; then RunnerQueue's stop job (1) for a session it has. The agents it made stay its own.",
+      "Suspend the agent, with a session or without one, saying who, when and why (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1). Until it's lifted (DELETE /stop) every token of its own may save its work, and nothing else, and it isn't started. Its grant version and the suspension reach its home Tenant (1) first, so it bites on the agent's next request; then RunnerQueue's stop job (1) for a session it has. The agents it made stay its own.",
   },
   {
     aspect: "session",

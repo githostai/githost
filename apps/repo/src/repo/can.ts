@@ -209,7 +209,7 @@ interface CanFacts {
   readonly jobPerms: CanPerms | null;
   /** The hook acting as the repository's mods bot; null: none is. */
   readonly mods: CanMods | null;
-  /** The caller's stop, if it was stopped: it reads, and saves its work to ended/. */
+  /** The caller's stop, if it was stopped: it saves its work to ended/, and reads nothing. */
   readonly stopped: ClaimsStopped | null;
   /**
    * The caller holds a seal of its own, so a write it's let through coarsely names each ref next (a

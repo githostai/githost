@@ -87,8 +87,9 @@ interface Route {
   readonly rows?: RowCeiling | undefined;
   readonly summary: string;
   /**
-   * A stopped agent may still call it, though it isn't a GET: it only reads, saves the agent's work
-   * (can() holds that to its own new ended/ branch), or records what the agent already spent.
+   * A stopped agent may still call it, though it isn't a GET, or is one where a stop ends reading
+   * too (getAuthClaims's `stopEndsReads`): it saves the agent's work (can() holds that to its own new
+   * ended/ branch), records what it already spent, says who stopped it, or leaves the check to can().
    */
   readonly whileStopped?: true;
   /**

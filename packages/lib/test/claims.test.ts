@@ -395,7 +395,12 @@ void describe("the claims seal", () => {
       { aud: ["repo"] },
     );
     for (const bearer of [seal, nested]) {
-      const ask = async (method: string, path: string, open = false) =>
+      const ask = async (
+        method: string,
+        path: string,
+        open = false,
+        stopEndsReads = false,
+      ) =>
         await getAuthClaims(
           new Request("https://repo" + path, {
             method,
@@ -404,17 +409,21 @@ void describe("the claims seal", () => {
           {
             keys: await keys(),
             self: "repo",
+            stopEndsReads,
             ...(open
               ? { whileStopped: (m, p) => m === "POST" && p === "/git/fetch" }
               : {}),
           },
         );
       assert.notEqual(await ask("GET", "/issues"), undefined);
+      assert.notEqual(await ask("POST", "/git/fetch", true, true), undefined);
       assert.notEqual(await ask("POST", "/git/fetch", true), undefined);
       for (const refused of [
         () => ask("POST", "/issues", true),
         () => ask("POST", "/git/fetch"),
         () => ask("DELETE", "/"),
+        () => ask("GET", "/issues", true, true),
+        () => ask("HEAD", "/issues", false, true),
       ])
         await assert.rejects(
           refused,

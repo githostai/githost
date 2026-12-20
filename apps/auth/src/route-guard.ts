@@ -22,7 +22,7 @@ import {
   type Route,
 } from "./routes.ts";
 
-/** What a stopped agent may still ask of auth, beside a GET: its tables' `whileStopped` routes. */
+/** What a stopped agent may still ask of auth, reads included: its tables' `whileStopped` routes. */
 const whileStopped = whileStoppedOf([...ACCOUNT_ROUTES, ...SERVICE_ROUTES]);
 
 /** The route a request matched, and its path parameters by name (percent-decoded). */
@@ -146,6 +146,7 @@ async function readCaller(
     keys,
     self: "auth",
     whileStopped,
+    stopEndsReads: true,
   });
   return opened === undefined
     ? { kind: "anonymous" }
