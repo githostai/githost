@@ -1254,7 +1254,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
     rows: { read: 40, written: 0 },
   },
   {
