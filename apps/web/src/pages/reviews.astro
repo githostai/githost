@@ -1,8 +1,0 @@
----
-// Old URL: reviews across repositories are pull requests now.
-import { pullsPath } from "../lib/format";
-
-const s = Astro.url.searchParams.get("state") ?? "";
-const view = s === "all" ? "all" : /^(merged|closed)(,(merged|closed))*$/.test(s) ? "closed" : undefined;
-return Astro.redirect(pullsPath(view), 301);
----

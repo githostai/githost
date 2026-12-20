@@ -13,6 +13,7 @@ import type { OpenedClaims } from "@githost/lib/claims";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Timeline from "../tenant/timeline/timeline.ts";
 import type * as Inbox from "./inbox.ts";
+import type * as Handed from "./slots/handed.ts";
 
 /** A browser's PushSubscription as a device keeps it (its keys flat). */
 interface PushAddress {
@@ -118,8 +119,13 @@ interface InboxContext {
   readonly state: DurableObjectState;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
-  /** The entity row; reassigned on every init. */
+  /** The entity row, read once; its writes (made, retired) update it here too. */
   entity: Inbox.Val;
+  /**
+   * The chain and scope the agent last called with, as written (chain-sql.ts hear, hearScope), in
+   * memory only: a call that brings the same writes nothing and reads nothing for them.
+   */
+  chainHeard?: string;
   /** Set while a queue message runs (lib/queue.ts). */
   activeStream: AbortController | undefined;
   /**
@@ -132,6 +138,8 @@ interface InboxContext {
    * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
    */
   goneChecks?: number;
+  /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
+  handed?: readonly Handed.Line[];
   /** Reassigned on every init, so a test's fakes reach a cached context. */
   ports: InboxPorts;
 }

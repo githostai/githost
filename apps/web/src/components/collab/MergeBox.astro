@@ -27,6 +27,8 @@ interface Props {
   pull: Pull;
   /** Each reviewer's latest review that counts (not dismissed). */
   reviews: PullReview[];
+  /** Those that don't count, since whoever gave them can't write here: said in a line, deciding nothing. */
+  notCounted?: PullReview[];
   can: Can;
   /** What a form of this box just did, or why it didn't: said here, where it was pressed. */
   note?: { kind: "ok" | "bad"; text: string } | null;
@@ -54,7 +56,7 @@ interface Props {
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
 }
-const { repo, pull, reviews, can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
+const { repo, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
 const REF = "\u0000";
@@ -100,11 +102,15 @@ const sourceRow = (): Row => {
       : "A reported result doesn't count for this check. Push, and the workflow runs it.",
   };
 };
+// A fork's run waiting for approval (its stand-in check, action_required): the required checks
+// wait on someone approving it, not on a runner, so they're never said to be running.
+const held = checks.some((c) => c.conclusion === "action_required");
+const pendingWords = held ? "Required checks waiting for approval" : "Required checks running";
 const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : "Required checks running", names: blockerChecks(b), tail: "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : pendingWords, names: blockerChecks(b), tail: "" }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };
@@ -116,7 +122,7 @@ const shortOf = (b: Blocker): string =>
     : b.rule === "required_status_checks"
       ? blockerChecks(b).length > 0
         ? `${b.reason === "checks failing" ? "Failing" : "Waiting on"} ${names(blockerChecks(b))}`
-        : b.reason === "checks failing" ? "Required checks failing" : "Required checks running"
+        : b.reason === "checks failing" ? "Required checks failing" : pendingWords
       : b.rule === "strict"
         ? `Behind ${REF}`
         : `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}`;
@@ -129,6 +135,12 @@ const heldBy = (bs: readonly Blocker[]): string => {
 };
 const approved = reviews.filter((r) => r.state === "APPROVED");
 const changes = reviews.filter((r) => r.state === "CHANGES_REQUESTED");
+// What people without write access said: two named, the rest counted.
+const NAMED = 2;
+const aside = [
+  { asks: false, all: notCounted.filter((r) => r.state === "APPROVED") },
+  { asks: true, all: notCounted.filter((r) => r.state === "CHANGES_REQUESTED") },
+].flatMap(({ asks, all }) => (all.length === 0 ? [] : [{ asks, all, shown: all.slice(0, NAMED), more: all.length - NAMED }]));
 const conflict = pull.mergeable === false;
 // What of the rule merging now would skip: the viewer may, so it's offered, as an act of its own.
 const skips = can.ok ? (pull.merge_bypass ?? []) : [];
@@ -166,7 +178,8 @@ const failing = !conflict && checksFailing(pull);
 // line above says the same).
 // Mergeable, but not all well: a check that didn't succeed, or changes asked for, where no rule here
 // requires otherwise. GitHub says which, rather than "Ready to merge" in green over a red row.
-const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled" || c.conclusion === "action_required") || statuses.some((x) => x.state === "failure" || x.state === "error");
+// A fork's run waiting for approval hasn't run: it isn't a check that failed.
+const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changes.length ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changes.length ? "bad" : "wait";
@@ -280,6 +293,19 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
           </span>
         </div>
       </li>}
+      {aside.map(({ asks, all, shown, more }) => (
+        <li data-not-counted={asks ? "changes" : "approvals"}>
+          <span class="disc" aria-hidden="true"><Icon name={asks ? "comment" : "check"} /></span>
+          <div class="mb-row">
+            <span class="mb-row-d ink-links">
+              {shown.map((r, i) => <>{i > 0 && (more > 0 ? ", " : " and ")}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}{more > 0 && ` and ${String(more)} ${more === 1 ? "other" : "others"}`}
+              {asks
+                ? <>{" "}asked for {all.length === 1 && shown[0] ? <a href={`#pullrequestreview-${shown[0].id}`}>changes</a> : <>changes ({shown.map((r, i) => <>{i > 0 && ", "}<a href={`#pullrequestreview-${r.id}`}>{sentenceName(r.user)}'s</a></>)})</>}. {all.length === 1 ? "It doesn't" : "They don't"} hold the merge, because only reviews from those with write access count here.</>
+                : <>{" "}approved{approved.length > 0 && " too"}, but only reviews from those with write access count here.</>}
+            </span>
+          </div>
+        </li>
+      ))}
       {others.map((b) => {
         const r = rowOf(b);
         const update = updates && b.rule === "strict";

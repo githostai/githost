@@ -56,6 +56,27 @@ void describe("Ingest", () => {
     assert.equal(s.calls, 2);
   });
 
+  void it("writes only as the count crosses each step, and counts the rest in memory", () => {
+    const s = store(0);
+    const ingest = new Ingest(s);
+    const step = 1 << 20;
+    ingest.add(step / 2);
+    assert.equal(ingest.settle(step), step / 2);
+    assert.equal(s.value, 0, "half a step: not written");
+    ingest.add(step / 4);
+    assert.equal(ingest.settle(step), (3 * step) / 4);
+    assert.equal(s.value, 0);
+    ingest.add(step / 2);
+    assert.equal(ingest.settle(step), (5 * step) / 4);
+    assert.equal(s.value, (5 * step) / 4, "past a step: written");
+    // A push that crosses no further step writes nothing more.
+    ingest.add(1);
+    ingest.settle(step);
+    assert.equal(s.value, (5 * step) / 4);
+    // An eviction loses less than a step: a new object reads what was written.
+    assert.equal(new Ingest(s).settle(step), (5 * step) / 4);
+  });
+
   void it("keeps bytes added before the first read", () => {
     const s = store(100);
     const ingest = new Ingest(s);

@@ -31,6 +31,9 @@ interface ListingStop {
   readonly why: string;
 }
 
+/** As much of a message as a row carries, in characters: what a line shows. */
+const MAX_SAID = 1_200;
+
 /** Most incidents one answer names, the ones with most agents first. */
 const MAX_INCIDENTS = 20;
 
@@ -51,6 +54,8 @@ interface ListingIncidents {
     readonly agents: number;
     /** The login of the account it's about; null for a machine, or an account this Tenant lacks. */
     readonly login: string | null;
+    /** One of the agents it stopped, by its name in this Tenant (the part after the owner's). */
+    readonly agent: string | null;
   })[];
   /** All of them, those past MAX_INCIDENTS included, and the agents they stopped. */
   readonly total: { readonly incidents: number; readonly agents: number };
@@ -224,6 +229,34 @@ interface ListingRow {
   readonly readyForYou: boolean;
 }
 
+/** A message on a row: its text to MAX_SAID, and whether that cut it. */
+interface ListingMessage {
+  readonly at: number;
+  readonly text: string;
+  readonly cut: boolean;
+}
+
+/**
+ * The reader's own conversation with a row's agent, and who else reads it. Only ever the reader's:
+ * an owner of the organization outside the agent's chain has their own here, and nobody else's.
+ */
+interface ListingWithMe {
+  /**
+   * Everyone above the agent now, nearest first, as its home keeps it: who reads what it's sent. Null
+   * where its home has none yet.
+   */
+  readonly chain: readonly number[] | null;
+  /** The newest message the reader sent it, and when its session heard that; null when there's none. */
+  readonly last:
+    | (ListingMessage & {
+        /** Null while it waits, and for one taken in by something other than a session. */
+        readonly heardAt: number | null;
+      })
+    | null;
+  /** The first message it sent the reader after that one. Nothing says it's an answer to it. */
+  readonly next: ListingMessage | null;
+}
+
 /** GET /agents/listing's question. */
 interface ListingQuery {
   /**
@@ -242,6 +275,8 @@ interface ListingQuery {
   readonly creator: number | string | null;
   /** Only machines last started for this repository, by id. Machine order only. */
   readonly repo: number | null;
+  /** Each row with the reader's own conversation with it (`withMe`). */
+  readonly withMe: boolean;
   /** The previous page's `next`. */
   readonly after: string | null;
   readonly limit: number;
@@ -251,8 +286,13 @@ interface ListingQuery {
 interface ListingListed extends Omit<ListingRow, "machine"> {
   /** Its machine, its repository null for one who doesn't read the agent's statuses. */
   readonly machine: ListingMachineListed | null;
-  /** The reader doesn't read its statuses or its goal, so `status` and `held` null say nothing. */
+  /**
+   * The reader doesn't read its statuses or its goal, so `status`, `held` and `spend` null say nothing:
+   * what it spends and its budget go with its words.
+   */
   readonly statusWithheld: boolean;
+  /** When the budget it spends from ran out, to every reader: why it stopped, without the figures. */
+  readonly budgetSpentAt: number | null;
   /** It's on something the reader may not know of, so `goal` null doesn't mean it's on nothing. */
   readonly goalWithheld: boolean;
   /** An organization's agent whose chain starts from a person who's no longer a member: stopped. */
@@ -262,6 +302,8 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
    * the chain: over whoever set it, and over a call that still stands. False with no `held`.
    */
   readonly mayCall: boolean;
+  /** Absent unless it was asked for. */
+  readonly withMe?: ListingWithMe | undefined;
 }
 
 /** GET /agents/listing's answer. */
@@ -278,7 +320,7 @@ interface ListingRows {
   readonly agents: readonly ListingListed[];
 }
 
-export { MAX_INCIDENTS, MAX_PAGE };
+export { MAX_INCIDENTS, MAX_PAGE, MAX_SAID };
 export type {
   ListingChoice as Choice,
   ListingIncident as Incident,
@@ -291,6 +333,7 @@ export type {
   ListingListed as Listed,
   ListingMachine as Machine,
   ListingMachineListed as MachineListed,
+  ListingMessage as Message,
   ListingPage as Page,
   ListingQuery as Query,
   ListingRow as Row,
@@ -302,4 +345,5 @@ export type {
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStop as Stop,
+  ListingWithMe as WithMe,
 };

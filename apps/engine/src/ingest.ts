@@ -7,7 +7,8 @@
 // (durable-objects/concepts/durable-object-lifecycle, "Shutdown behavior"). The count used to be
 // read and written at every MiB of a push, so every push over 1 MiB in flight at a deploy was cut
 // ("unpacker error"). Now a stream only adds to memory, and the count is read and written at a
-// call's start, before any body streams; losing what a reset cuts short costs only a later restart.
+// call's start, before any body streams, and only as it crosses each sixteenth of the restart:
+// losing what a reset cuts short costs only a later restart.
 //
 // Kept apart from engine-domain.ts, which needs the Workers runtime, so node's tests can reach it.
 
@@ -18,8 +19,10 @@ export interface IngestStore {
 }
 
 export class Ingest {
-  /** The count as last read or written; undefined until a call's start reads it. */
+  /** The count as last read or settled; undefined until a call's start reads it. */
   #stored: number | undefined;
+  /** The count the store holds: what was read, or last written. */
+  #written = 0;
   /** Bytes streams have added since. */
   #pending = 0;
 
@@ -35,13 +38,21 @@ export class Ingest {
   }
 
   /**
-   * At a call's start, before its body streams: read the count once, write what streams have added
-   * since, → the total.
+   * At a call's start, before its body streams: read the count once, add what streams have added
+   * since, → the total. It's written only when it crosses a multiple of `step` (the Engine DO's is
+   * a sixteenth of restartAfter), not at every push: an eviction loses less than a step, which only
+   * puts the restart later by that much.
    */
-  settle(): number {
-    const stored = this.#stored ?? this.#store.get() ?? 0;
-    const total = stored + this.#pending;
-    if (this.#pending > 0) this.#store.put(total);
+  settle(step = 1): number {
+    if (this.#stored === undefined) {
+      this.#stored = this.#store.get() ?? 0;
+      this.#written = this.#stored;
+    }
+    const total = this.#stored + this.#pending;
+    if (Math.floor(total / step) > Math.floor(this.#written / step)) {
+      this.#store.put(total);
+      this.#written = total;
+    }
     this.#stored = total;
     this.#pending = 0;
     return total;
@@ -51,6 +62,7 @@ export class Ingest {
   reset(): void {
     this.#store.put(0);
     this.#stored = 0;
+    this.#written = 0;
     this.#pending = 0;
   }
 }

@@ -34,6 +34,10 @@ on:
       - "scripts/selfhost/images.ts"
       - "scripts/backup.Dockerfile"
       - "scripts/backup*.ts"
+      - "scripts/restore-run.ts"
+      - "packages/lib/src/backup-run.ts"
+      - "packages/lib/src/restore-run.ts"
+      - "packages/lib/src/content-digest.ts"
       - "scripts/env.ts"
   workflow_dispatch:
     inputs:
@@ -74,7 +78,7 @@ jobs:
           - key: agent-web
             dockerfile: crates/githostd/Dockerfile
             target: web
-          # The scheduled backup's Container (the engine Worker's BackupDomain): Node and four scripts.
+          # The scheduled backup's Container (the engine Worker's BackupDomain): Node and the scripts that back up and restore.
           - key: backup
             dockerfile: scripts/backup.Dockerfile
     env:

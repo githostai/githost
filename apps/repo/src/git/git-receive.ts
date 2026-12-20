@@ -23,6 +23,7 @@
 //
 // Interleaving: start awaits the Tenant twice. Requests run meanwhile; nothing here is read across
 // those awaits except the live packs and HEAD, read after the last one.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type {
@@ -461,43 +462,28 @@ async function openReceive(
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
-  // An older RepoService's staged push (git.ts ReceiveStart.staged): its upload made here, as then,
-  // and owned by the receive from the transaction that records both.
-  const upload =
-    req.staged && !deletes
-      ? await context.env.packs.createMultipartUpload(`packs/${key}`)
-      : undefined;
-  const recorded = (): PacksSql.Val[] =>
-    context.storage.transactionSync(() => {
-      // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
-      // pack a clone is given, so no push makes a ref reach into a hidden one.
-      const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
-      PacksSql.insertReceive(context.sql, {
-        id,
-        packKey: key,
-        reservation: held.reservationId,
-        exp,
-        sealHash: access.sealHash ?? null,
-        startedAt: now,
-        reserved,
-        listed: listed.map((p) => p.key),
-        uploadId: upload?.uploadId ?? null,
-      });
-      QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-        context.sql,
-        { type: "packs/receive-expire", id },
-        { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-      );
-      return listed;
+  const packs = context.storage.transactionSync((): PacksSql.Val[] => {
+    // Not the hidden packs (clone-carries.md, step 2): what a push builds on is then always in a
+    // pack a clone is given, so no push makes a ref reach into a hidden one.
+    const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
+    PacksSql.insertReceive(context.sql, {
+      id,
+      packKey: key,
+      reservation: held.reservationId,
+      exp,
+      sealHash: access.sealHash ?? null,
+      startedAt: now,
+      reserved,
+      listed: listed.map((p) => p.key),
+      uploadId: null,
     });
-  let packs: PacksSql.Val[];
-  try {
-    packs = recorded();
-  } catch (error) {
-    // Never owned: ended here.
-    await upload?.abort().catch(() => undefined);
-    throw error;
-  }
+    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
+      context.sql,
+      { type: "packs/receive-expire", id },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
+    );
+    return listed;
+  });
   const keys = packs.map((p) => p.key);
   const live = new Set(keys);
   const scope: GrantScope = {
@@ -536,7 +522,6 @@ async function openReceive(
     started: {
       id,
       notice: held.notice,
-      uploadId: upload?.uploadId ?? null,
       engine: {
         grant,
         scope,
@@ -1169,7 +1154,7 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
-    const links = [...keptLinks(applied, now), ...proposed.links];
+    const links = [...keptLinks(sql, applied, now), ...proposed.links];
     return {
       unpack: "ok",
       refs: [
@@ -1214,13 +1199,24 @@ const keepsWorkflows = (u: Refs.Command): boolean =>
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
  * done it to remove a secret: until when githost keeps them, that anyone who reads the repository can
  * still get them meanwhile, where they're listed, and, if they held a secret, to change it first
- * and then remove them for good (rev-auth's line). Two lines however many refs. Pure.
+ * and then remove them for good (rev-auth's line). Two lines however many refs, and none for a tip that
+ * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
+  sql: SqlStorage,
   applied: readonly Refs.Command[],
   now: number,
 ): { text: string; path: string; root?: true }[] {
-  const [first, ...more] = applied.filter(RefsSql.keeps);
+  const kept = applied.filter(RefsSql.keeps);
+  if (kept.length === 0) return [];
+  const tips = JSON.stringify([...new Set(kept.map((c) => c.old))]);
+  const shown = new Set([
+    ...RefsSql.selectRefsAt(sql, tips)
+      .filter((r) => /^refs\/(heads|tags)\//.test(r.name))
+      .map((r) => r.oid),
+    ...PullsSql.selectMergedHeads(sql, tips),
+  ]);
+  const [first, ...more] = kept.filter((c) => !shown.has(c.old));
   if (first === undefined) return [];
   const until = new Date(now + RESTORE_WINDOW_MS).toLocaleDateString("en-US", {
     day: "numeric",

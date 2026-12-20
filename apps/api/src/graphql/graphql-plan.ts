@@ -36,7 +36,7 @@ import {
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
-import { issueQuery } from "@githost/rest/search-query";
+import { accountLogin, issueQuery } from "@githost/rest/search-query";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../routes.ts";
 import {
   searchKey,
@@ -121,7 +121,9 @@ const filterLoginsOf = (filter: unknown): readonly string[] => {
   if (typeof filter !== "object" || filter === null) return [];
   const f: Readonly<Record<string, unknown>> = { ...filter };
   return [f["assignee"], f["createdBy"], f["mentioned"]].flatMap((l) =>
-    typeof l === "string" && l !== "" && l !== "*" && l !== "none" ? [l] : [],
+    typeof l === "string" && l !== "" && l !== "*" && l !== "none"
+      ? [accountLogin(l)]
+      : [],
   );
 };
 

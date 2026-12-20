@@ -1,6 +1,6 @@
 // A backup's copy in a bucket: `pnpm backup upload` puts a whole backup folder (backup.ts's
 // backupAll) into an R2 or S3 bucket, and `pnpm backup download` brings one back out for
-// restore-all. The layout, under each instance's host name (docs/selfhost/backup.md, "Keep a copy in
+// keeping elsewhere. The layout, under each instance's host name (docs/selfhost/backup.md, "Keep a copy in
 // a bucket"):
 //
 //   <host>/index.json                        the backups, newest first, each with the githost SHA
@@ -50,6 +50,7 @@ import {
   sha256OfDigest,
 } from "../packages/lib/src/content-digest.ts";
 import { projectDir, projectOfContents } from "./backup-projects.ts";
+import { statusesDir } from "./backup-statuses.ts";
 
 /** A stored object: its size, and its sha256 as hex if the bucket can say. */
 export interface Stored {
@@ -89,7 +90,7 @@ export interface IndexEntry {
 }
 
 /** Each file of a backup and where it lies in the bucket (files.json). */
-interface FileList {
+export interface FileList {
   sha: string;
   at: string;
   /** `sha256`: hex. */
@@ -676,6 +677,16 @@ const UPLOAD_WIDTH = 16;
 /** How many keys a pack may try in a week: its own, then `.2` and `.3` past copies stored damaged. */
 const PACK_KEYS = 3;
 
+/** What's wrong with the statuses a backup folder holds: none for one that has none. */
+async function statusProblems(
+  dir: string,
+  verify: (dir: string) => Promise<string[]>,
+): Promise<string[]> {
+  const at = statusesDir(dir);
+  if (!existsSync(join(at, "contents.json"))) return [];
+  return (await verify(at)).map((p) => `statuses: ${p}`);
+}
+
 /**
  * Put a whole backup folder into `target` under `host`. Every repository the backup lists as done
  * is checked with `verify` first (backup.ts's verifyExport), and nothing is sent unless all are
@@ -718,9 +729,10 @@ export async function upload(
     const p = await verify(projectDir(dir, name));
     if (p.length > 0) bad.push(`Project ${name}: ${p.join("; ")}`);
   }
+  bad.push(...(await statusProblems(dir, verify)));
   if (bad.length > 0)
     throw new Error(
-      `${bad.length} repositories or Projects don't verify, so nothing was uploaded:\n${bad.join("\n")}`,
+      `${bad.length} parts of the backup don't verify, so nothing was uploaded:\n${bad.join("\n")}`,
     );
 
   const prefix = `backups/${backup.at.replace(/[-:]|\.\d{3}/g, "")}-${sha.slice(0, 12)}`;
@@ -852,7 +864,7 @@ export async function addToIndex(
  * gives it, fetched again if it arrives changed, up to three times: its bytes. A backup made before
  * files.json gave sha256s fails here, and is read by the version of githost it records.
  */
-async function fetchListed(
+export async function fetchListed(
   target: Target,
   f: FileList["files"][number],
   file: string,
@@ -913,6 +925,19 @@ export async function download(
     throw new Error(
       `${host}/${entry.dir} has no files.json, so it can't be read back`,
     );
+  // Another backup's folder holds files this one doesn't list (a repository deleted since), which
+  // nothing here would remove, and an upload of the folder would send as this backup's.
+  const here = join(dir, "backup.json");
+  if (existsSync(here)) {
+    const was: unknown = Reflect.get(
+      Object(JSON.parse(readFileSync(here, "utf8"))),
+      "at",
+    );
+    if (was !== entry.at)
+      throw new Error(
+        `${dir} holds another backup (taken ${String(was)}), not ${entry.dir}: download into an empty folder`,
+      );
+  }
   const out = { fetched: 0, held: 0, bytes: 0 };
   await pool(list.files, 8, async (f) => {
     const file = join(dir, ...f.path.split("/"));
@@ -949,9 +974,10 @@ export async function download(
     const p = await verify(projectDir(dir, project));
     if (p.length > 0) bad.push(`Project ${project}: ${p.join("; ")}`);
   }
+  bad.push(...(await statusProblems(dir, verify)));
   if (bad.length > 0)
     throw new Error(
-      `${bad.length} repositories or Projects don't verify:\n${bad.join("\n")}`,
+      `${bad.length} parts of the backup don't verify:\n${bad.join("\n")}`,
     );
   return { entry, ...out, repositories };
 }

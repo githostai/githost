@@ -1,33 +1,14 @@
 // The said aspect's table (migrations/said). Every read is one index range, a page at most.
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/said/0001-said.sql";
-import migration0002 from "../../migrations/said/0002-assuming.sql";
-import migration0003 from "../../migrations/said/0003-answered.sql";
-import migration0004 from "../../migrations/said/0004-no-answered.sql";
-import migration0005 from "../../migrations/said/0005-assuming-in-words.sql";
-import namesMigration0001 from "../../migrations/said-names/0001-names.sql";
-import visibilityMigration0001 from "../../migrations/said-visibility/0001-visibility.sql";
-import firstMigration0001 from "../../migrations/said-first/0001-first.sql";
+import migration0005 from "../../migrations/said/0005-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
-import type * as Said from "./said.ts";
+import * as Said from "./said.ts";
 
 const migrations: readonly Migration[] = [
-  { aspect: "said", version: 1, name: "said", sql: migration0001 },
-  { aspect: "said", version: 2, name: "assuming", sql: migration0002 },
-  { aspect: "said", version: 3, name: "answered", sql: migration0003 },
-  { aspect: "said", version: 4, name: "no-answered", sql: migration0004 },
-  { aspect: "said", version: 5, name: "assuming-in-words", sql: migration0005 },
-  { aspect: "said-names", version: 1, name: "names", sql: namesMigration0001 },
-  {
-    aspect: "said-visibility",
-    version: 1,
-    name: "visibility",
-    sql: visibilityMigration0001,
-  },
-  { aspect: "said-first", version: 1, name: "first", sql: firstMigration0001 },
+  { aspect: "said", version: 5, name: "tables", sql: migration0005 },
 ];
 
 type SaidRow = {
@@ -171,6 +152,31 @@ function remove(
   );
 }
 
+/**
+ * The same of a copy a restore brought back, which has a number of its own (Said.RESTORED): the one
+ * its agent said then. One range of said_agent.
+ */
+function removeRestored(
+  sql: SqlStorage,
+  said: {
+    readonly homeId: number;
+    readonly agentId: number;
+    readonly at: number;
+  },
+  removed: Removed,
+): void {
+  sql.exec(
+    "UPDATE said SET text = '', removed_by = ?, removed_at = ? WHERE agent_id = ? AND at = ? " +
+      "AND home_id = ? AND status_id >= ? AND removed_at IS NULL",
+    removed.by,
+    removed.at,
+    said.agentId,
+    said.at,
+    said.homeId,
+    Said.RESTORED,
+  );
+}
+
 /** The index ranges an `of` reads, each a condition and what it binds. */
 function rangesOf(
   of: Said.Of,
@@ -257,4 +263,13 @@ function beforeOf(
 }
 
 export type { Kept };
-export { beforeOf, insert, list, migrations, newestSince, remove, select };
+export {
+  beforeOf,
+  insert,
+  list,
+  migrations,
+  newestSince,
+  remove,
+  removeRestored,
+  select,
+};

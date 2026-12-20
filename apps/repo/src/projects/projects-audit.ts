@@ -1,5 +1,5 @@
 // A Project's audit log (@githost/lib/audit): who holds a role on it, written by the collaborators
-// table's triggers (migrations/projects/0005-audit.sql), so no role is given, changed or taken away
+// table's triggers (migrations/projects), so no role is given, changed or taken away
 // without an entry. Each entry is copied to the owner's Tenant, where the organization's audit log
 // reads it, since deleting the Project empties this object: a page for one Tenant each time the
 // object's alarm goes off, as the keys' copier sends (keys/keys-audit.ts). The alarm is all a
@@ -14,8 +14,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/project-audit/0001-collaborators.sql";
-import migration0003 from "../../migrations/project-audit/0003-base-role.sql";
+import migration0003 from "../../migrations/project-audit/0003-tables.sql";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -65,27 +64,6 @@ function creatorAdmin(sql: SqlStorage, project: Projects.ProjectVal): void {
     sql,
     [{ person: { id: c.id, login: c.login, type: c.type }, role: "admin" }],
     project.createdAt,
-  );
-}
-
-/**
- * Migration project-audit/2: a Project made before githost#133 gets its creator as admin, as one act by
- * nobody, its entry saying why. Bounded: one row.
- */
-function creatorAdminMigration(storage: DurableObjectStorage): void {
-  const project = ProjectsSql.selectProject(storage.sql);
-  if (project === undefined) return;
-  act(
-    storage,
-    {
-      actor: { by: null, through: null, login: null },
-      ownerId: project.ownerId,
-      now: Date.now(),
-      from: { act: null, why: "project-creator" },
-    },
-    () => {
-      creatorAdmin(storage.sql, project);
-    },
   );
 }
 
@@ -169,24 +147,7 @@ async function sendCopies(
  * collaborators' triggers, then the creator made admin where it wasn't.
  */
 const projectAuditMigrations: readonly Migration[] = [
-  {
-    aspect: "project-audit",
-    version: 1,
-    name: "collaborators",
-    sql: migration0001,
-  },
-  {
-    aspect: "project-audit",
-    version: 2,
-    name: "creator-admin",
-    run: creatorAdminMigration,
-  },
-  {
-    aspect: "project-audit",
-    version: 3,
-    name: "base-role",
-    sql: migration0003,
-  },
+  { aspect: "project-audit", version: 3, name: "tables", sql: migration0003 },
 ];
 
 export {

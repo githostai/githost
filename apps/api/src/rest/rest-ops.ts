@@ -32,6 +32,7 @@ import {
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
 import { exportReader } from "../admin/instance-export.ts";
+import { restoreWriter } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { exportTokenReader } from "../admin/export-token.ts";
 import type { Bindings } from "../cloudflare.ts";
@@ -114,8 +115,8 @@ interface RestCaller {
   readonly job?: JobClaims | undefined;
   /**
    * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
-   * no principal, acting for site administrator `adminId`. Only its reads get here, and the two
-   * that serve them (export-ops.ts claimFor, org-people-ops.ts standingOf) look for it first.
+   * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
+   * that serves them (export-ops.ts claimFor) looks for it first.
    */
   readonly instanceExport?:
     | {
@@ -188,6 +189,15 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
         },
         rid: reader.req.rid,
         now: reader.req.now,
+      };
+    // A restore's request, as the administrator who started it (admin/instance-restore.ts).
+    const writer = await restoreWriter(call);
+    if (writer !== undefined)
+      return {
+        seal: writer.caller.seal,
+        principal: writer.caller.principal,
+        rid: writer.req.rid,
+        now: writer.req.now,
       };
     return await jobCaller(call, credential, meter, { ip, rid, now });
   }

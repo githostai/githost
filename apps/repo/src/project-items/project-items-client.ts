@@ -66,7 +66,7 @@ async function joinMany(
   return res.json<Projects.BatchJoinAnswer>();
 }
 
-/** `PUT /project-items/:n/:projectId`: the item's Status now; with `close`, the issue closed, as the person may. */
+/** `PUT /project-items/:n/:projectId`: the item's Status now; with `close`, the issue closed, or with `reopen` that close taken back, as the person may. */
 async function status(
   access: ProjectItemsAccess,
   repoId: number,
@@ -76,8 +76,9 @@ async function status(
     readonly itemId: number;
     readonly status: ItemStatus;
     readonly close: boolean;
+    readonly reopen: number | null;
   },
-): Promise<Projects.AutoClose | null> {
+): Promise<Projects.StatusTold> {
   const res = await fetchDomain(
     access.RepoDomain.getByName("r" + String(repoId)),
     "https://repo.local/project-items/" +
@@ -94,11 +95,12 @@ async function status(
         itemId: m.itemId,
         status: m.status,
         close: m.close,
+        reopen: m.reopen,
       }),
     },
   );
   if (!res.ok) throw await fromHttpErrorResponse(res);
-  return (await res.json<Projects.StatusTold>()).autoClose;
+  return res.json<Projects.StatusTold>();
 }
 
 /** `PUT /project-items/restored/:projectId`: a restored Project's items in the repository, on S(repo, project-restored). */
@@ -112,7 +114,6 @@ async function restored(
       readonly itemId: number;
       readonly status: ItemStatus;
     }[];
-    readonly folder: string | null;
     /** Whether one of its auto-adds that's on takes from this repository. */
     readonly autoAdd: boolean;
   },
@@ -175,46 +176,6 @@ async function projectsOf(
   return (await res.json<{ projects: readonly ProjectHolding[] }>()).projects;
 }
 
-/** `PUT` (a folder `path`) or `DELETE` (null) `/project-items/folders/:projectId`. */
-async function folder(
-  access: ProjectItemsAccess,
-  repoId: number,
-  projectId: number,
-  path: string | null,
-): Promise<void> {
-  const res = await fetchDomain(
-    access.RepoDomain.getByName("r" + String(repoId)),
-    "https://repo.local/project-items/folders/" + String(projectId),
-    path === null
-      ? { method: "DELETE", headers: formatAuthorization(access.token) }
-      : {
-          method: "PUT",
-          headers: {
-            ...formatAuthorization(access.token),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ path }),
-        },
-  );
-  if (!res.ok) throw await fromHttpErrorResponse(res);
-  await res.text();
-}
-
-/** `POST /project-items/folders/:projectId/writes`: may the person write a folder-Project's items? */
-async function writes(
-  access: ProjectItemsAccess,
-  repoId: number,
-  projectId: number,
-): Promise<void> {
-  const res = await fetchDomain(
-    access.RepoDomain.getByName("r" + String(repoId)),
-    "https://repo.local/project-items/folders/" + String(projectId) + "/writes",
-    { method: "POST", headers: formatAuthorization(access.token) },
-  );
-  if (!res.ok) throw await fromHttpErrorResponse(res);
-  await res.text();
-}
-
 /** `PUT` (on) or `DELETE` `/project-items/auto/:projectId`: the Project adds from here by itself. */
 async function autoAdd(
   access: ProjectItemsAccess,
@@ -262,7 +223,6 @@ export type {
 export {
   PROJECTS_OF_MAX,
   autoAdd,
-  folder,
   join,
   joinMany,
   leave,
@@ -270,5 +230,4 @@ export {
   projectsOf,
   restored,
   status,
-  writes,
 };

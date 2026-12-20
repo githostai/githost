@@ -23,7 +23,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_REVIEW_COMMENTS } from "./pulls.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -31,6 +30,8 @@ const COLLAB = service(FRONTS, "collab");
 const read = [anonymous, principal, job, COLLAB];
 const write = [principal, job, COLLAB];
 
+/** The most line comments one review submits at once. */
+const MAX_REVIEW_COMMENTS = 100;
 const PULLS_ROUTES: readonly Route[] = [
   {
     aspect: "pulls",
@@ -134,7 +135,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 4,
     summary:
-      "Review (pulls:review): with an event, submitted with its line comments; without, the caller's pending review. An author can't approve or request changes on their own. can() 1, then for its line comments' diff hunks a fork head's loan ≤1 and the engine ≤1. Teams it mentions are expanded (1).",
+      "Review (pulls:judge): with an event, submitted with its line comments; without, the caller's pending review. An author can't approve or request changes on their own. can() 1, then for its line comments' diff hunks a fork head's loan ≤1 and the engine ≤1. Teams it mentions are expanded (1).",
     // A line comment is an item.
     rows: {
       read: 38,
@@ -387,4 +388,4 @@ const PULLS_ROUTES: readonly Route[] = [
   },
 ];
 
-export { PULLS_ROUTES };
+export { MAX_REVIEW_COMMENTS, PULLS_ROUTES };

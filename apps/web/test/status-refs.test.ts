@@ -120,3 +120,20 @@ void test("a repository's own page shortens its own references, and no other's",
   assert.equal(shortRef("#12", "ada/maps"), "#12");
   assert.equal(shortRef("ada/maps#12", undefined), "ada/maps#12");
 });
+
+void test("a folded status lists only what the words in view name, and a #12 there keeps its repository", () => {
+  const said = {
+    text: "On #1. Later, ada/maps#2.",
+    issue: { repo: "ada/maps", number: 1 },
+  };
+  const links = new Map([
+    ["ada/maps#1", now("Draw the roads")],
+    ["ada/maps#2", now("Name the rivers")],
+  ]);
+  const short = (inView?: string) =>
+    statusLinks(said, links, inView).map((l) => l.short);
+  assert.deepEqual(short(), ["#1", "#2"]);
+  assert.deepEqual(short("On #1."), ["#1"]);
+  // Not even the one it's indexed by, where the words in view don't name it.
+  assert.deepEqual(short("Later."), []);
+});

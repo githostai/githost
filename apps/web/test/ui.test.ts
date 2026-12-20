@@ -19,7 +19,6 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext } from "playwright-core";
 import type * as Service from "@githost/auth/service";
 import { makeKeys } from "../../../config/keys.ts";
-import { MOVED, docsHref, movedTo } from "../src/lib/docs/sections.ts";
 import { startWorkers } from "../../../scripts/workers.ts";
 import {
   AGENT_SESSION,
@@ -312,6 +311,7 @@ const SIGN_IN: Service.SignInInfo = {
   join: "invite",
   providers: [],
   claimOpen: false,
+  machines: false,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -643,8 +643,14 @@ void describe("server rendering", () => {
       /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
     );
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
-    assert.match(on, /role="tab"[^>]*aria-selected="true"[^>]*>Message</);
-    assert.match(on, /role="tab"[^>]*>Comment on #3</);
+    assert.match(
+      on,
+      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>private<\/small></,
+    );
+    assert.match(
+      on,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+    );
     // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
     assert.match(
       page,
@@ -658,9 +664,10 @@ void describe("server rendering", () => {
     // Its goal is changed under it, session or not, brief and all (GoalForms).
     assert.match(page, /id="goal"[\s\S]*?Change goal…[\s\S]*?value="goal-set"/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
+    // Each name its own span, so a hyphen never breaks it: read as text.
     assert.match(
-      on,
-      /Only you and builder-1 can read this\.|Only you, builder-1[^<.]* and [^<.]+ can read this\./,
+      on.replace(/<[^>]+>/g, ""),
+      /Only you and builder-1 can read this\.|Only you, builder-1[^.]* and [^.]+ can read this\./,
     );
     assert.match(on, /value="message"[^>]*>[\s\S]*?Send/);
     assert.match(on, /name="number" value="3"/);
@@ -752,7 +759,7 @@ void describe("server rendering", () => {
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
     );
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (
@@ -1234,32 +1241,27 @@ void describe("server rendering", () => {
       assert.match(page, /No public repositories/, path);
       assert.doesNotMatch(page, /diary/, path);
     }
-    // An agent: its public face, as GET /api/v3/users/acceptance/scout answers anyone (who it is),
-    // with nothing of whose it is, its work, sessions or budget.
+    // An agent: who it is, who answers for it by its login, and its words and work in a repository that
+    // answers anyone. Nothing else it has is there or hinted at, nor the repositories that refused.
     const agent = await get("/agents/acceptance/scout");
     assert.equal(agent.status, 200, "/agents/acceptance/scout");
     const agentPage = await agent.text();
+    const main = /<main[\s\S]*<\/main>/.exec(agentPage)?.[0] ?? "";
+    assert.match(main, /<h1[^>]*>[^<]*scout</i);
     assert.match(
-      agentPage,
-      /<h1 class="profile-login"[^>]*>[^<]*scout</,
-      "/agents/acceptance/scout",
+      main,
+      /The people at <a href="\/acceptance"[^>]*>acceptance<\/a> answer for what it does/,
     );
-    assert.match(agentPage, />Agent</, "/agents/acceptance/scout");
+    assert.match(main, /Reading the header row <strong>twice<\/strong>/);
     assert.match(
-      agentPage,
-      /Sign in<\/a> to see its activity/,
-      "/agents/acceptance/scout",
+      main,
+      /href="\/acceptance\/atlas\/pull\/8"[^>]*>Time the header row</,
     );
+    assert.doesNotMatch(main, /Initial parser/);
+    assert.match(main, />acceptance\/atlas<\/a>/);
     assert.doesNotMatch(
-      agentPage,
-      /Sessions|Budget/,
-      "/agents/acceptance/scout",
-    );
-    // Whose it is stays behind sign-in, as the API leaves agent_owner out for a stranger.
-    assert.doesNotMatch(
-      agentPage,
-      /class="profile-owner"/,
-      "/agents/acceptance/scout",
+      main,
+      /diary|legacy|\bada\b|Sessions|Budget|Goal|Spent|Sign in|private/i,
     );
     // No such login, and no such agent: the not-found page.
     for (const path of [
@@ -1326,14 +1328,14 @@ void describe("server rendering", () => {
     });
     assert.equal(bad.status, 401);
     assert.match(await bad.text(), /don&#39;t match|don't match/);
-    const ok = await fetch(`${base}/signin?next=/reviews`, {
+    const ok = await fetch(`${base}/signin?next=/pulls`, {
       method: "POST",
       body: form(TOKEN),
       headers,
       redirect: "manual",
     });
     assert.equal(ok.status, 303);
-    assert.equal(ok.headers.get("location"), "/reviews");
+    assert.equal(ok.headers.get("location"), "/pulls");
     const cookie = ok.headers.get("set-cookie") ?? "";
     assert.ok(cookie.startsWith(`githost_session=${SESSION};`), cookie);
     assert.match(cookie, /HttpOnly/i);
@@ -2322,7 +2324,7 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("the Overview and /tree are served, and a root asked at a ref goes to /tree", async () => {
+  void test("the Overview and /tree are served", async () => {
     for (const p of [
       "/acceptance/atlas",
       "/acceptance/empty-repo",
@@ -2330,15 +2332,6 @@ void describe("server rendering", () => {
       "/acceptance/atlas/tree?ref=refs/heads/main&path=src",
     ])
       assert.ok((await statusAt(p)) < 400, p);
-    const res = await fetch(`${base}/acceptance/atlas?ref=v0.1`, {
-      headers: { cookie: `githost_session=${SESSION}` },
-      redirect: "manual",
-    });
-    assert.equal(res.status, 301);
-    assert.match(
-      res.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/tree/,
-    );
   });
 
   void test("an old name redirects only someone who can read the repository", async () => {
@@ -2933,24 +2926,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(one, /<td class="num muted"[^>]*>66<\/td>/);
   });
 
-  void test("Activity's old address goes on to the same page, its query kept", async () => {
-    for (const [from, to] of [
-      [
-        "log?ref=refs%2Fheads%2Fmain&before=9",
-        "activity?ref=refs%2Fheads%2Fmain&before=9",
-      ],
-      ["log", "activity"],
-      ["log/removals/3", "activity/removals/3"],
-    ] as const) {
-      const res = await fetch(`${base}/acceptance/atlas/${from}`, {
-        redirect: "manual",
-        headers: { cookie: `githost_session=${SESSION}` },
-      });
-      assert.equal(res.status, 301);
-      assert.equal(res.headers.get("location"), `/acceptance/atlas/${to}`);
-    }
-  });
-
   void test("an administrator removes a kept tip for good from the ref log, once asked", async () => {
     const at = `${base}/acceptance/atlas/activity`;
     const cookie = `githost_session=${SESSION}`;
@@ -3183,7 +3158,11 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(page, /href="\/acceptance\/atlas\/pull\/3"[^>]*>#3/);
+    // The pull's state and number are one link.
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/pull\/3"[^>]*>(?:(?!<\/a>)[\s\S])*#3/,
+    );
     // Deleted branches, from repo's kept tips: ada's old-idea, with its restore.
     const deleted = page.slice(page.indexOf("old-idea"));
     assert.ok(page.includes("old-idea"));
@@ -4918,9 +4897,12 @@ void describe("server rendering", () => {
       /\/-\/read\/transcript\?agent=ada%2Fbuilder-1&amp;session=s2/,
     );
     // Under the live log, words to it: a comment on its goal, posting back here, saying who reads it.
-    assert.match(live, /role="tab"[^>]*>Comment on #3</);
     assert.match(
       live,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+    );
+    assert.match(
+      live.replace(/<[^>]+>/g, ""),
       /Only you, builder-1 and those above it can read this\./,
     );
     assert.match(
@@ -6657,17 +6639,13 @@ void describe("docs", () => {
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,
     );
-    // A page that moved: 301 to where it went, still calling nothing.
-    for (const [old, to] of Object.entries(MOVED)) {
-      const res = await fetch(base + docsHref(old), { redirect: "manual" });
-      assert.equal(res.status, 301, old);
-      assert.equal(res.headers.get("location"), movedTo(docsHref(old)), old);
-      assert.ok(
-        res.headers.get("location")!.startsWith(docsHref(to.split("#")[0]!)),
-        old,
-      );
-      assert.equal(res.headers.get("x-githost-web-subrequests"), "0");
-    }
+    // A page's file name: 301 to the page, still calling nothing.
+    const file = await fetch(`${base}/docs/using/mods.md`, {
+      redirect: "manual",
+    });
+    assert.equal(file.status, 301);
+    assert.equal(file.headers.get("location"), "/docs/using/mods");
+    assert.equal(file.headers.get("x-githost-web-subrequests"), "0");
   });
 
   void test("every docs page has its h1, and every /docs link and #anchor in it resolves", () => {
@@ -6722,17 +6700,6 @@ void describe("docs", () => {
         )
           failures.push(`${from}: ${href} (no such anchor)`);
       }
-    }
-    // Every moved page (lib/docs/sections.ts MOVED): its old address is no page any more, and
-    // where it went (page and anchor) is.
-    for (const [old, to] of Object.entries(MOVED)) {
-      if (html.has(docsHref(old))) failures.push(`MOVED ${old}: still a page`);
-      const [page = "", hash] = to.split("#");
-      const found = ids.get(docsHref(page));
-      if (found === undefined)
-        failures.push(`MOVED ${old} → ${to} (no such page)`);
-      else if (hash !== undefined && !found.has(hash))
-        failures.push(`MOVED ${old} → ${to} (no such anchor)`);
     }
     assert.deepEqual(failures, [], `\n${failures.join("\n")}`);
   });

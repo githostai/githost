@@ -2,35 +2,11 @@
 // removed, which empties their words.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/status/0001-status.sql";
-import migration0002 from "../../../migrations/status/0002-removed.sql";
-import migration0003 from "../../../migrations/status/0003-assuming.sql";
-import migration0004 from "../../../migrations/status/0004-answered.sql";
-import migration0005 from "../../../migrations/status/0005-no-answered.sql";
-import migration0006 from "../../../migrations/status/0006-assuming-in-words.sql";
-import migration0007 from "../../../migrations/status/0007-user-status.sql";
-import copiesMigration0001 from "../../../migrations/status-copies/0001-copies.sql";
+import migration0007 from "../../../migrations/status/0007-tables.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
-  { aspect: "status", version: 1, name: "status", sql: migration0001 },
-  { aspect: "status", version: 2, name: "removed", sql: migration0002 },
-  { aspect: "status", version: 3, name: "assuming", sql: migration0003 },
-  { aspect: "status", version: 4, name: "answered", sql: migration0004 },
-  { aspect: "status", version: 5, name: "no-answered", sql: migration0005 },
-  {
-    aspect: "status",
-    version: 6,
-    name: "assuming-in-words",
-    sql: migration0006,
-  },
-  { aspect: "status", version: 7, name: "user-status", sql: migration0007 },
-  {
-    aspect: "status-copies",
-    version: 1,
-    name: "copies",
-    sql: copiesMigration0001,
-  },
+  { aspect: "status", version: 7, name: "tables", sql: migration0007 },
 ];
 
 type StatusRow = {
@@ -180,6 +156,19 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
 }
+
+/** The number of what an agent said at one moment; undefined for nothing. One range of status_agent. */
+const selectSaidAt = (
+  sql: SqlStorage,
+  said: { readonly agentId: number; readonly at: number },
+): number | undefined =>
+  sql
+    .exec<{ seq: number }>(
+      "SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+      said.agentId,
+      said.at,
+    )
+    .toArray()[0]?.seq;
 
 /** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
 function selectCopies(sql: SqlStorage, id: number): readonly number[] {
@@ -411,6 +400,7 @@ export {
   selectLatest,
   selectMadeNow,
   selectRecent,
+  selectSaidAt,
   selectNow,
   selectUser,
   clearNow as clear,

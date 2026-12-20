@@ -20,15 +20,21 @@ interface AuditBy {
 
 /** The credential: a token by its id, never its value, and an agent's session. */
 interface AuditThrough {
-  readonly kind: "signed-in" | "token" | "session" | "browser" | "connector";
+  readonly kind:
+    | "signed-in"
+    | "token"
+    | "session"
+    | "browser"
+    | "connector"
+    | "instance-restore";
+  /** A token's id; a restore's (instance-restore), so what a restore wrote can be found by its run. */
   readonly id: string | null;
   readonly session: string | null;
 }
 
 /**
  * Why an authority change happened when nobody made it directly: the audited rows of the causes table
- * (causes.ts), by the same names, and the audit log's own. An entry keeps the word it was written
- * with: ones before the table have `agent-retired` and `budget-spent`, which readers still know.
+ * (causes.ts), by the same names, and the audit log's own.
  */
 type AuditWhy =
   | AuditedCause
@@ -112,6 +118,7 @@ const THROUGH_KINDS: readonly AuditThrough["kind"][] = [
   "session",
   "browser",
   "connector",
+  "instance-restore",
 ];
 const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
@@ -351,7 +358,12 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
     by: { kind: c.kind, id: c.id, owner: c.owner, chain: c.chain },
     through: {
       kind: c.credential.kind,
-      id: c.credential.kind === "token" ? c.credential.id : null,
+      id:
+        c.credential.kind === "token"
+          ? c.credential.id
+          : c.credential.kind === "instance-restore"
+            ? c.credential.restore
+            : null,
       session: c.session,
     },
     login: c.login,
