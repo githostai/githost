@@ -1,0 +1,108 @@
+// The machine aspect's message: `machine/ask`, a computer's question about its transcripts put to its
+// person in their Inbox, or taken back (githost#481).
+//
+// The question is asked the first time one of their agents connects from a computer they haven't
+// answered for (MachineOps.askMachine), and taken back when they answer it, or when the computer is
+// dropped to make room for another (MachineSql.ensureMachine). Each is queued in the transaction that
+// changes the machine's row, so the call that asks or answers never waits on the Inbox and never fails
+// because of it.
+//
+// - await InboxClient.deliver: one delivery, to the person whose object this is.
+//
+// Must not be lost: an ask never delivered leaves the question where the person doesn't look, and a
+// withdrawal never delivered leaves an answered question asking. A delivery is idempotent by its event,
+// so a retry is one notification.
+import { HttpError } from "@githost/lib/http-error";
+import type * as Queue from "@githost/lib/queue";
+import * as InboxClient from "@githost/repo/inbox";
+import type * as Account from "../account/account.ts";
+import { signService } from "../sign.ts";
+
+interface MachineAskMessage {
+  readonly type: "machine/ask";
+  readonly machineId: string;
+  readonly name: string;
+  /** Asked (the computer is first kept, unasked), or taken back (answered, or dropped). */
+  readonly asked: boolean;
+  /** When it was asked or taken back: the event's own time. */
+  readonly at: number;
+}
+
+type MachineMessage = MachineAskMessage;
+
+const machinePolicies: Queue.Policies<MachineMessage> = {
+  "machine/ask": {
+    kind: "must-not-be-lost",
+    why: "Asks a person about a computer's transcripts where they look for what's asked of them, or takes the question back once it's answered. Lost, the question goes unseen and nothing uploads from that computer, or an answered one goes on asking. One delivery, idempotent by its event; an Inbox that's gone (404, 410) is let go.",
+    cost: 1,
+    rows: { read: 1, written: 1 },
+  },
+};
+
+/** The computer's page, where its question is answered. */
+function machinePage(origin: string, machineId: string): string {
+  return (
+    origin + "/settings/runners/computers/" + encodeURIComponent(machineId)
+  );
+}
+
+async function receiveMachineMessage(
+  access: Queue.ReceiveAccess<Account.Context>,
+  message: MachineMessage,
+): Promise<void> {
+  const { entity, env } = access.context;
+  const to = entity.accountId;
+  const token = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "deliver",
+    aud: ["repo"],
+    acting: { for: to },
+    rid: crypto.randomUUID(),
+  });
+  const facet = message.asked ? "1" : "0";
+  try {
+    await InboxClient.deliver(
+      { InboxDomain: env.InboxDomain, token },
+      { accountId: to },
+      {
+        event: message.asked
+          ? "machine/" + message.machineId + "/asked"
+          : "machine/" + message.machineId + "/answered:" + String(message.at),
+        repo: null,
+        subject: {
+          type: "TranscriptAsk",
+          id: message.machineId,
+          title: "Transcripts from " + message.name,
+          url: machinePage(env.PUBLIC_ORIGIN, message.machineId),
+        },
+        reason: null,
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: {
+          v: message.at,
+          now: { ask: facet },
+          was: { ask: message.asked ? "0" : "1" },
+        },
+        look: false,
+        admin: false,
+        at: message.at,
+      },
+    );
+  } catch (error) {
+    if (
+      error instanceof HttpError &&
+      (error.status === 404 || error.status === 410)
+    )
+      return;
+    throw error;
+  }
+}
+
+export type { MachineMessage as Message, MachineAskMessage as AskMessage };
+export {
+  machinePage,
+  machinePolicies as policies,
+  receiveMachineMessage as receive,
+};

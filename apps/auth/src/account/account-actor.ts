@@ -7,6 +7,7 @@ import * as BillingActor from "../billing/billing-actor.ts";
 import * as BudgetActor from "../budget/budget-actor.ts";
 import * as ConnectorActor from "../connector/connector-actor.ts";
 import * as GoalActor from "../goal/goal-actor.ts";
+import * as MachineActor from "../machine/machine-actor.ts";
 import * as NoticeActor from "../notice/notice-actor.ts";
 import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
@@ -24,6 +25,7 @@ type AccountMessage =
   | BudgetActor.Message
   | ConnectorActor.Message
   | GoalActor.Message
+  | MachineActor.Message
   | NoticeActor.Message
   | RunnerActor.Message
   | CredentialActor.Message
@@ -40,6 +42,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...BudgetActor.policies,
   ...ConnectorActor.policies,
   ...GoalActor.policies,
+  ...MachineActor.policies,
   ...NoticeActor.policies,
   ...RunnerActor.policies,
   ...CredentialActor.policies,
@@ -78,6 +81,8 @@ async function receiveAccountMessage(
     case "goal/message":
     case "goal/look":
       return await GoalActor.receive(access, message);
+    case "machine/ask":
+      return await MachineActor.receive(access, message);
     case "notice/page":
       return await NoticeActor.receive(access, message);
     case "runner/removed":

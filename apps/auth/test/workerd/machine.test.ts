@@ -2,7 +2,11 @@
 // (requirements §7): the agent itself begins its run there, idempotent on Claude Code's session id;
 // nothing of its transcript is taken until the person has said its machine's transcripts go to
 // githost; then the agent appends to its own run, which its owner reads and a stranger can't find.
-import { env, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
@@ -10,7 +14,14 @@ import * as Machine from "../../src/machine/machine.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
-import { makeWorld, principalSeal, runnerSeal, storeRunner } from "./replay.ts";
+import {
+  makeWorld,
+  principalSeal,
+  runnerSeal,
+  sentTo,
+  stubOf,
+  storeRunner,
+} from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
 const PERSON = ACCOUNTS.person;
@@ -84,6 +95,64 @@ async function sessionOf(
 }
 
 describe("an agent's session on a person's own machine", () => {
+  it("asks its person in their Inbox once, and takes the question back when they answer (githost#481)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const asks = async () => {
+      await runDurableObjectAlarm(stubOf("person"));
+      return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body);
+    };
+    const subject = {
+      type: "TranscriptAsk",
+      id: MACHINE.id,
+      title: "Transcripts from " + MACHINE.name,
+      url:
+        env.PUBLIC_ORIGIN +
+        "/settings/runners/computers/" +
+        encodeURIComponent(MACHINE.id),
+    };
+    await begin();
+    expect(await asks()).toMatchObject([
+      {
+        event: "machine/" + MACHINE.id + "/asked",
+        repo: null,
+        reason: null,
+        actor: null,
+        subject,
+        state: { now: { ask: "1" }, was: { ask: "0" } },
+      },
+    ]);
+    // Another conversation from the same computer asks nothing more.
+    await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60");
+    expect(await asks()).toHaveLength(1);
+    const answer = async (to: string): Promise<void> => {
+      const r = await call(
+        PERSON,
+        await person(),
+        "PUT",
+        "/machines/" + MACHINE.id,
+        {
+          answer: to,
+        },
+      );
+      expect(r.status).toBe(200);
+    };
+    await answer("githost");
+    const after = await asks();
+    expect(after).toHaveLength(2);
+    expect(after[1]).toMatchObject({
+      event: expect.stringMatching(
+        new RegExp("^machine/" + MACHINE.id + "/answered:\\d+$"),
+      ) as unknown,
+      subject,
+      state: { now: { ask: "0" }, was: { ask: "1" } },
+    });
+    // Changing their mind isn't a question: nothing more.
+    await answer("machine");
+    expect(await asks()).toHaveLength(2);
+  });
+
   it("counts an ended conversation resumed there as from when it began", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const first = await begin();

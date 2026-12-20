@@ -62,19 +62,28 @@ function listMachines(sql: SqlStorage, accountId: number): Machine.Val[] {
     );
 }
 
+/** What ensureMachine did: the machine as kept, whether it was stored just now, and what made room for it. */
+interface Ensured {
+  readonly kept: Machine.Val;
+  readonly stored: boolean;
+  /** The machine that went to make room for it, if one did. */
+  readonly evicted: Machine.Val | undefined;
+}
+
 /**
  * The first time one of the person's agents connects from a machine: it's kept, unasked (1 W, and
  * 1 more where the person already keeps MAX_MACHINES: the oldest unasked one, else the oldest,
- * goes, so machines nobody answered for never push out an answer). A machine already kept is left as it is, its name included. Returns it as kept.
+ * goes, so machines nobody answered for never push out an answer). A machine already kept is left as
+ * it is, its name included.
  */
 function ensureMachine(
   sql: SqlStorage,
   accountId: number,
   machine: Machine.Ref,
   now: number,
-): Machine.Val {
+): Ensured {
   const kept = selectMachine(sql, accountId, machine.id);
-  if (kept !== undefined) return kept;
+  if (kept !== undefined) return { kept, stored: false, evicted: undefined };
   const count =
     sql
       .exec<{ n: number }>(
@@ -82,17 +91,18 @@ function ensureMachine(
         accountId,
       )
       .toArray()[0]?.n ?? 0;
+  let evicted: Machine.Val | undefined;
   if (count >= Machine.MAX_MACHINES) {
     // The oldest unasked one, else the oldest: the last of its unasked, else the last of all, as
     // listMachines orders them.
     const all = listMachines(sql, accountId);
     const unasked = all.filter((m) => m.answer === "unasked");
-    const gone = (unasked.length > 0 ? unasked : all).at(-1);
-    if (gone !== undefined)
+    evicted = (unasked.length > 0 ? unasked : all).at(-1);
+    if (evicted !== undefined)
       sql.exec(
         "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
         accountId,
-        gone.machineId,
+        evicted.machineId,
       );
   }
   sql.exec(
@@ -104,11 +114,15 @@ function ensureMachine(
     now,
   );
   return {
-    machineId: machine.id,
-    name: machine.name,
-    answer: "unasked",
-    askedAt: now,
-    answeredAt: null,
+    kept: {
+      machineId: machine.id,
+      name: machine.name,
+      answer: "unasked",
+      askedAt: now,
+      answeredAt: null,
+    },
+    stored: true,
+    evicted,
   };
 }
 
@@ -280,6 +294,7 @@ function deleteSessionMachines(
     );
 }
 
+export type { Ensured };
 export {
   deleteSessionMachines,
   selectChoice,
