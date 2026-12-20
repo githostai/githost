@@ -196,7 +196,6 @@ const startBody = (
   runner: null,
   goal: { repo: "mona/site", number: 7 },
   message: null,
-  role: null,
   fresh: false,
   resume: false,
   ...over,
@@ -2606,6 +2605,12 @@ describe("goal and role", () => {
     expect(await guideText()).toBe("Lead it on.");
     await stopped();
     await started();
+    expect(await guideText()).toBeUndefined();
+    // Asked for none, it has none, its conversation resumed all the same.
+    await stopped();
+    await started({ role: role("lead"), resume: true });
+    await stopped();
+    await started({ role: null, resume: true });
     expect(await guideText()).toBeUndefined();
   });
 

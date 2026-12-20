@@ -10,6 +10,7 @@ import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
 import migration0031 from "../../migrations/ci/0031-org-variables.sql";
 import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
 import migration0033 from "../../migrations/ci/0033-dispatches-index.sql";
+import migration0034 from "../../migrations/ci/0034-cache-parts.sql";
 import migration0035 from "../../migrations/ci/0035-workflows-now.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -27,6 +28,7 @@ const ciMigrations: readonly Migration[] = [
     name: "dispatches-index",
     sql: migration0033,
   },
+  { aspect: "ci", version: 34, name: "cache-parts", sql: migration0034 },
   { aspect: "ci", version: 35, name: "workflows-now", sql: migration0035 },
 ];
 

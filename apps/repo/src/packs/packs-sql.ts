@@ -550,6 +550,9 @@ function setCount(sql: SqlStorage, name: string, n: number): void {
 const receiveId = (exp: number): string =>
   `r${String(exp)}-${crypto.randomUUID()}`;
 
+/** What receiveId makes, for a route or a body that names a receive (a staged file's id). */
+const RECEIVE_ID = /^r\d{13}-[0-9a-f-]{36}$/;
+
 function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   sql.exec(
     "INSERT INTO receives (id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by) " +
@@ -2474,6 +2477,7 @@ export {
   receiveReserved,
   receiveSeal,
   takeReceive,
+  RECEIVE_ID,
   receiveId,
   selectExpiredReceives,
   setStagedBlob,

@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::io::Read;
 use std::time::Duration;
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -110,11 +111,29 @@ pub struct ArtifactCreated {
     pub url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadedPart {
     pub part_number: u32,
     pub etag: String,
+    /// What was sent, for a cache entry's: githost keeps it for a restore to check by.
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<PartHash>,
+}
+
+/// A part of a cache entry's archive as it was saved.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PartHash {
+    pub size: u64,
+    /// Lowercase hex.
+    pub sha256: String,
+}
+
+impl PartHash {
+    fn of(b: &[u8]) -> PartHash {
+        use sha2::{Digest, Sha256};
+        PartHash { size: b.len() as u64, sha256: Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect() }
+    }
 }
 
 /// An artifact of a run, as the runner lists them for download.
@@ -143,6 +162,9 @@ pub struct CacheHit {
     pub size: u64,
     /// The primary key matched exactly (not a restore key's prefix).
     pub exact: bool,
+    /// What each part of its archive hashes to, in order; none for an entry saved without them.
+    #[serde(default)]
+    pub parts: Vec<PartHash>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -402,21 +424,42 @@ impl Gateway {
         Ok(l.hit)
     }
 
-    /// Stream cache entry `id`'s archive into `dest`.
-    pub fn cache_download(&self, id: u64, dest: &std::path::Path) -> Res<u64> {
-        let url = self.at(&format!("caches/{id}"));
-        self.retry("downloading the cache", || {
-            let resp = self.agent.get(&url).header("authorization", &self.bearer()).call()?;
-            let mut f = std::fs::File::create(dest).map_err(ureq::Error::Io)?;
-            std::io::copy(&mut self.pulse.reading(resp.into_body().into_reader()), &mut f).map_err(ureq::Error::Io)
-        })
+    /// The archive of the entry a lookup found, from its first byte: each part is fetched by itself and
+    /// given only once it's what was saved (githost/githost#423), or as it comes for an entry whose parts'
+    /// hashes githost hasn't. The first part is here, and checked, before this answers.
+    pub fn cache_read(self: &std::sync::Arc<Self>, hit: &CacheHit) -> Res<Box<dyn Read + Send>> {
+        if hit.parts.is_empty() {
+            let url = self.at(&format!("caches/{}", hit.id));
+            let body = self.retry("reading the cache", || Ok(self.agent.get(&url).header("authorization", &self.bearer()).call()?.into_body()))?;
+            return Ok(Box::new(self.pulse.reading(body.into_reader())));
+        }
+        let (gw, id, parts) = (self.clone(), hit.id, hit.parts.clone());
+        Ok(Box::new(Parts::new(parts.len(), move |n| {
+            let at = parts[..n].iter().map(|p| p.size).sum();
+            gw.cache_part_read(id, at, &parts[n])
+        })?))
     }
 
-    /// Cache entry `id`'s archive, as it comes.
-    pub fn cache_read(&self, id: u64) -> Res<Box<dyn std::io::Read + Send>> {
+    /// The part of entry `id` that starts at `at`, fetched again while what comes isn't what was saved.
+    fn cache_part_read(&self, id: u64, at: u64, part: &PartHash) -> Res<Vec<u8>> {
         let url = self.at(&format!("caches/{id}"));
-        let body = self.retry("reading the cache", || Ok(self.agent.get(&url).header("authorization", &self.bearer()).call()?.into_body()))?;
-        Ok(Box::new(body.into_reader()))
+        let range = format!("bytes={at}-{}", at + part.size - 1);
+        self.retry("reading a part of the cache", || {
+            let resp = self.agent.get(&url).header("authorization", &self.bearer()).header("range", &range).call()?;
+            let status = resp.status().as_u16();
+            if status != 206 {
+                return Err(ureq::Error::Other(format!("githost answered {status} to a request for a part").into()));
+            }
+            let mut b = Vec::with_capacity(part.size as usize);
+            self.pulse.reading(resp.into_body().into_reader()).take(part.size + 1).read_to_end(&mut b).map_err(ureq::Error::Io)?;
+            let got = PartHash::of(&b);
+            if got != *part {
+                return Err(ureq::Error::Other(
+                    format!("the part at {at} arrived changed: {} bytes hash to {}, saved as {} bytes, {}", got.size, got.sha256, part.size, part.sha256).into(),
+                ));
+            }
+            Ok(b)
+        })
     }
 
     /// Reserve an entry of `size` bytes in this job's own scope (refused: githost's reason).
@@ -435,11 +478,12 @@ impl Gateway {
 
     pub fn cache_part(&self, id: u64, upload_id: &str, part: u32, bytes: &[u8]) -> Res<UploadedPart> {
         let url = self.at(&format!("caches/{id}/parts/{part}"));
-        self.retry("uploading a cache part", || {
+        let sent = self.retry("uploading a cache part", || {
             self.send(self.agent.put(&url).header("x-githost-upload-id", upload_id), "application/octet-stream", bytes)?
                 .body_mut()
                 .read_json::<UploadedPart>()
-        })
+        })?;
+        Ok(UploadedPart { sent: Some(PartHash::of(bytes)), ..sent })
     }
 
     pub fn cache_complete(&self, id: u64, upload_id: &str, parts: &[UploadedPart]) -> Res<()> {
@@ -463,9 +507,145 @@ impl Gateway {
     }
 }
 
+/// How much of a part is kept back while the next one isn't here yet, and given a little at a time: GitHub's
+/// cache library drops a download that brings it nothing for five seconds.
+const KEPT_BACK: usize = 4 << 20;
+const A_LITTLE: usize = 64 << 10;
+const A_WHILE: Duration = Duration::from_secs(1);
+
+/// Whole parts as one stream, the next fetched while this one is read: two in memory at most, and the
+/// end of a third (KEPT_BACK).
+struct Parts {
+    /// Parts still to come from `next`.
+    left: usize,
+    next: std::sync::mpsc::Receiver<Res<Vec<u8>>>,
+    here: std::io::Cursor<Vec<u8>>,
+    then: Option<Vec<u8>>,
+}
+
+impl Parts {
+    /// `count` parts, part `n` (from 0) by `fetch`: the first before this returns.
+    fn new(count: usize, fetch: impl Fn(usize) -> Res<Vec<u8>> + Send + 'static) -> Res<Parts> {
+        let here = std::io::Cursor::new(fetch(0)?);
+        // No room in it, so a part is fetched only once the one before has been taken. It ends with the
+        // reader, or with the first part that can't be had.
+        let (give, next) = std::sync::mpsc::sync_channel(0);
+        std::thread::spawn(move || {
+            for n in 1..count {
+                let part = fetch(n);
+                let failed = part.is_err();
+                if give.send(part).is_err() || failed {
+                    return;
+                }
+            }
+        });
+        Ok(Parts { left: count - 1, next, here, then: None })
+    }
+}
+
+impl Read for Parts {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        loop {
+            let here = self.here.get_ref().len() - self.here.position() as usize;
+            let mut most = buf.len();
+            if here == 0 && self.then.is_some() {
+                self.here = std::io::Cursor::new(self.then.take().unwrap_or_default());
+                continue;
+            }
+            if self.left > 0 && self.then.is_none() {
+                if here > KEPT_BACK {
+                    most = most.min(here - KEPT_BACK);
+                } else {
+                    match self.next.recv_timeout(A_WHILE) {
+                        Ok(part) => {
+                            // The one after is being fetched now, so this one's room goes: only its end is kept.
+                            let end = self.here.get_ref()[self.here.position() as usize..].to_vec();
+                            self.here = std::io::Cursor::new(end);
+                            self.then = Some(part.map_err(std::io::Error::other)?);
+                            self.left -= 1;
+                            continue;
+                        }
+                        Err(Timeout) if here == 0 => continue,
+                        Err(Timeout) => most = most.min(A_LITTLE),
+                        Err(Disconnected) => return Err(std::io::Error::other("the cache's next part never came")),
+                    }
+                }
+            }
+            return self.here.read(&mut buf[..most]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An entry restored a part at a time: a part that arrives changed is fetched again, and one that
+    /// never arrives whole ends the read before any of it is given.
+    #[test]
+    fn gives_a_cache_entrys_parts_only_once_each_is_what_was_saved() {
+        let whole: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        let parts: Vec<PartHash> = whole.chunks(400).map(PartHash::of).collect();
+        let hit = |parts| CacheHit { id: 9, key: "k".into(), scope: "s".into(), size: 1000, exact: true, parts };
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let bytes = whole.clone();
+        std::thread::spawn(move || {
+            let mut changed = 0;
+            for r in server.incoming_requests() {
+                let range = r.headers().iter().find(|h| h.field.equiv("range")).map(|h| h.value.to_string()).unwrap();
+                let (a, b) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
+                let mut part = bytes[a.parse().unwrap()..=b.parse().unwrap()].to_vec();
+                // The second part, the first time each entry's is asked for, with two bytes swapped.
+                if a == "400" && changed == 0 {
+                    changed += 1;
+                    part.swap(0, 1);
+                }
+                r.respond(tiny_http::Response::from_data(part).with_status_code(206)).ok();
+            }
+        });
+        let gw = std::sync::Arc::new(Gateway::new(&base, "s", "501", 12));
+        let mut got = Vec::new();
+        gw.cache_read(&hit(parts.clone())).unwrap().read_to_end(&mut got).unwrap();
+        assert_eq!(got, whole);
+        // Kept as something else than what's there: no try can make it whole.
+        let mut wrong = parts.clone();
+        wrong[1].sha256 = "0".repeat(64);
+        let mut got = Vec::new();
+        let e = gw.cache_read(&hit(wrong)).unwrap().read_to_end(&mut got).unwrap_err().to_string();
+        assert!(e.contains("arrived changed") && e.contains(&parts[1].sha256), "{e}");
+        assert!(got.len() <= 400 && whole.starts_with(&got));
+        let mut wrong = parts;
+        wrong[0].size = 399;
+        assert!(gw.cache_read(&hit(wrong)).is_err(), "nothing is given when the first part is wrong");
+    }
+
+    #[test]
+    fn keeps_a_reader_fed_while_the_next_part_is_slow() {
+        let len = KEPT_BACK + 10;
+        let mut r = Parts::new(2, move |n| {
+            if n == 1 {
+                std::thread::sleep(A_WHILE * 3);
+            }
+            Ok(vec![n as u8; len])
+        })
+        .unwrap();
+        let (mut got, mut longest) = (0, Duration::ZERO);
+        let mut buf = vec![0; 1 << 20];
+        loop {
+            let t = std::time::Instant::now();
+            let n = r.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            assert!(buf[..n].iter().enumerate().all(|(i, b)| *b == ((got + i) / len) as u8));
+            got += n;
+            longest = longest.max(t.elapsed());
+        }
+        assert_eq!(got, 2 * len);
+        assert!(longest < A_WHILE * 2, "nothing came for {longest:?}");
+    }
 
     /// A part that arrives changed (a 502 with both hashes) is sent again, the same each time, stating its
     /// sha256, and one that never arrives whole fails saying so.

@@ -122,6 +122,20 @@ export async function projectById(
   return row === undefined ? undefined : project(row);
 }
 
+/** Projects by id, at most MAX_PROJECTS_PAGE, as a query to batch: their ids and titles. */
+export function projectTitlesQuery(
+  ids: readonly number[],
+): Query<{ id: number; title: string }[]> {
+  if (ids.length > MAX_PROJECTS_PAGE)
+    throw new Error(
+      "projectTitlesQuery takes at most " + String(MAX_PROJECTS_PAGE),
+    );
+  return {
+    sql: "SELECT id, title FROM projects WHERE id IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(ids)],
+  };
+}
+
 /** Projects by id, at most MAX_PROJECTS_PAGE; one not there is left out. One subrequest. */
 export async function projectsByIds(
   r: Reads,
