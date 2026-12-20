@@ -73,7 +73,8 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
 <style>
   .sp-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
   .sp-field { position: relative; }
-  .sp-fields { flex-basis: 100%; }
+  /* A way into a page of its own: drawn as a link, in the sidebar where names are plain. */
+  .sp-fields { flex-basis: 100%; color: var(--fg-accent); text-decoration: underline; text-underline-offset: 2px; }
   .sp-status { color: var(--fg-muted); text-decoration: none; border-radius: var(--radius-control); padding: 0 var(--space-pair) /* spacing: a control's own padding */; }
   .sp-status::after { content: " ▾"; }
   .sp-status:hover { color: var(--fg-default); background: var(--bg-subtle); }
