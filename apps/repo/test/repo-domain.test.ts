@@ -1662,6 +1662,7 @@ describe("the record of who changed whether a repository can be reached", () => 
     expect(await transfer(OWNER, 88)).toBe(200);
     await drain(stub);
     await drain(stub);
+    expect(told()).toEqual(all);
     // Handed back: the old owner dropped them when it was told the repository left.
     expect(await transfer(88, OWNER)).toBe(200);
     await drain(stub);
@@ -1673,6 +1674,39 @@ describe("the record of who changed whether a repository can be reached", () => 
     await drain(stub);
     await drain(stub);
     expect(told()).toEqual(all);
+    // A retired agent's hand-back, within one payer: the owner hears them too, at a generation the
+    // repository chose, one past the last, so the Tenant can keep its versions.
+    const handed = await stub.fetch("https://repo/transfer", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "retire", for: 99 },
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: 99,
+        to: 77,
+        toTenant: 99,
+        reason: "retire",
+      }),
+    });
+    expect(handed.status).toBe(200);
+    await drain(stub);
+    await drain(stub);
+    expect(told()).toEqual(all);
+    const generation = await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ g: number }>("SELECT generation AS g FROM repo")
+          .one().g,
+    );
+    expect(generation).toBe(5);
   });
 
   it("has the delete, the restore and the purge, and the purge waits until its owner has them", async () => {
