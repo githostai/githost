@@ -815,8 +815,8 @@ export async function readWindow(base: string, since: number): Promise<Use[]> {
     );
   const senders = batchSenders(
     rows.map((row: unknown) => {
-      const [name, trace]: readonly unknown[] = Array.isArray(row) ? row : [];
-      return { name: String(name), trace: String(trace) };
+      const cells: readonly unknown[] = Array.isArray(row) ? row : [];
+      return { name: String(cells[0]), trace: String(cells[1]) };
     }),
   );
   return uses.map((u) => ({ ...u, sentBy: senders.get(u.trace ?? "") }));
@@ -1251,7 +1251,9 @@ export function formatLeft(left: Readonly<Record<string, number>>): string {
  * trace reached; its messages that something else asked for are left out, and so is an alarm none of
  * whose messages the action asked for: background that happened to run in the window. A Workers Queue's
  * batch has a trace of its own too, and counts when what sent its message did. Errs high: a
- * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole.
+ * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole. It can
+ * err low in one way: a batch carries no name for its sender, so it's put to the nearest send before
+ * it, and one put to the wrong send is left out of the action that caused it.
  */
 export function causedUses(uses: readonly Use[]): Use[] {
   const alarmTraces = new Set(
