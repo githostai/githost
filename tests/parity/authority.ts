@@ -1132,7 +1132,7 @@ export const area: Area = {
       system: "apps/repo/src/repo/can.ts:1364",
       anchor: "function canStill(",
       status: "different",
-      how: "canStill acts by account id (never login), for the act that armed the work (acts: auto-merge's enabler, a merge queue entry's enqueuer, a fork pull's author, a push's hook comments and the issue files it closes). It asks the account's role, its grant and any stop as they stand now, and lets it do no more than the credential it armed the work with allowed, so a revocation or a narrowing holds at once.",
+      how: "canStill acts by account id (never login), for the act that armed the work (acts: auto-merge's enabler, a merge queue entry's enqueuer, a fork pull's author, a push's hook comments). It asks the account's role, its grant and any stop as they stand now, and lets it do no more than the credential it armed the work with allowed, so a revocation or a narrowing holds at once.",
       owner: "plat-actors",
     },
     {
@@ -2436,10 +2436,10 @@ export const area: Area = {
       main: "apps/gateway/src/runners/runners-routes.ts:59",
       check:
         "Register/PATCH runner: name 1-100 chars with no control characters, kind one of RUNNER_KINDS, capacity a whole number 1..64 (422 otherwise).",
-      system: "apps/auth/src/runner/runner-ops.ts:78",
-      anchor: "function parseCreateBody(body: unknown): Runner.CreateBody {",
-      status: "same",
-      how: "",
+      system: "apps/auth/src/join/join-ops.ts:167",
+      anchor: "function parseAnswer(body: unknown): Join.AnswerBody {",
+      status: "different",
+      how: "A computer is added by joining with a code, not registered: the computer's name is cleaned rather than refused (control and direction characters become spaces, spaces fold, and it is cut at 100 characters; empty is 422), every runner is local so there is no kind to send, and capacity is null or a whole number 1..64 (422 otherwise). PATCH takes capacity alone, in parseCapacityBody.",
       owner: "plat-retire",
     },
     {
@@ -4482,7 +4482,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-accounts.ts:437",
       check:
         "GET /orgs/:org/members: a non-member gets an empty list, since no membership is public.",
-      system: "packages/rest/src/orgs.ts:160",
+      system: "packages/rest/src/orgs.ts:168",
       anchor: "if (!(await standing(deps, org)).member) return emptyPage();",
       status: "same",
       how: "",
@@ -4506,7 +4506,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-accounts.ts:504",
       check:
         "GET /user/orgs (and GET /api/me/orgs, api.ts:1192) lists only the caller's own memberships, read from their own account.",
-      system: "packages/rest/src/orgs.ts:240",
+      system: "packages/rest/src/orgs.ts:248",
       anchor: "if (isAgentId(v.accountId)) return emptyPage();",
       status: "same",
       how: "",
@@ -4653,7 +4653,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-orgs.ts:168",
       check:
         "These org read routes gate on membership: GET /orgs/:org/members/:u, GET /orgs/:org/memberships/:u, GET /orgs/:org/teams/:slug, GET /orgs/:org/teams/:slug/memberships/:u (v3-orgs.ts:168-350), and GET /api/orgs/:org/teams/:slug/members.",
-      system: "packages/rest/src/orgs.ts:302",
+      system: "packages/rest/src/orgs.ts:307",
       anchor: "if (which.caller === null) throw notFound();",
       status: "different",
       how: "Ported as GET /api/v3/orgs/:org/members/:u, /memberships/:u, /teams/:slug, /teams/:slug/members and /teams/:slug/memberships/:u. Each gives an anonymous caller 401 (signedIn) and a signed-in non-member 404, as judged by the org's Tenant membersWhich (orgs.ts:281, and teamAsking at orgs.ts:339). The Tenant's own reads (members/which, teams/by-slug, teams/:id/members) refuse a non-member 404 again with requireInside. Main's legacy /api/orgs/:org/teams/:slug/members is served at its v3 path. Stronger than main in two ways: a site administrator who isn't a member is refused, where main treated one as owner, and an agent login as the target answers 404. How the caller stands is the Tenant's own answer (members/which `caller`), so an agent whose grant reads every repository and whom the org or an active member owns reads as a member does (githost#64).",
@@ -7037,7 +7037,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:615",
       check:
         "Any request (collab writes included) with Content-Length over MAX_REQUEST_BODY (100 MB) is refused 413 before it is read.",
-      system: "apps/api/src/rest/rest-ops.ts:516",
+      system: "apps/api/src/rest/rest-ops.ts:559",
       anchor: "/** @route GET /api/v3/orgs/:org/teams */",
       status: "different",
       how: "apps/api reads the JSON body without its own cap (rest-ops.ts:250), but Cloudflare's edge refuses bodies over 100 MB before the Worker runs in production (as main's limits.ts:1-5 records); main's own check existed for local serve. Same bound in production.",
@@ -7364,7 +7364,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:615",
       check:
         "Every request whose Content-Length exceeds MAX_REQUEST_BODY (100 MB, limits.ts:8) is refused 413 at the entry, in every mode.",
-      system: "apps/api/src/rest/rest-ops.ts:516",
+      system: "apps/api/src/rest/rest-ops.ts:559",
       anchor: "/** @route GET /api/v3/orgs/:org/teams */",
       status: "different",
       how: "No Worker checks it; api reads JSON bodies whole (rest-ops.ts:250 bodyOf, admin-ops.ts:144). As strong in production only because Cloudflare's edge refuses >100 MB first (main's own limits.ts:1-5 note); local serve has no cap. mcp keeps its own 4 MiB cap (separate row).",
@@ -7813,7 +7813,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3.ts:504",
       check:
         "Conditional answers are private to the caller: ETags carry cache-control private and Vary: Accept, Authorization, Cookie; conditional() tags include the caller's login (api/etag.ts:25), and a 304 is given only after authorization.",
-      system: "apps/api/src/rest/rest-ops.ts:507",
+      system: "apps/api/src/rest/rest-ops.ts:550",
       anchor: "const role = roleOf(call.url);",
       status: "different",
       how: "Every JSON answer's ETag is over the body this caller would read, made after the read was authorized and what a stranger may not read was taken out (rest-http.ts tagged), with main's Cache-Control: private and Vary. The login isn't in the tag: one that matches means the same bytes, so it tells a caller nothing they weren't just given. As strong.",
@@ -7849,7 +7849,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/index.ts:88",
       check:
         "POST /api/graphql is metered on the graphql bucket at the plan's cost in points (GitHub's way), mutations counted as writes toward the secondary limit (index.ts:188-189), refusing 403/429 with X-RateLimit-* headers.",
-      system: "apps/api/src/graphql/graphql-ops.ts:210",
+      system: "apps/api/src/graphql/graphql-ops.ts:215",
       anchor: "const meter: Meter = {",
       status: "same",
       how: "",
@@ -7861,7 +7861,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/index.ts:122",
       check:
         "A GraphQL body over 64 KiB is refused 413 before parsing, and the parser stops at 20,000 tokens (index.ts:164).",
-      system: "apps/api/src/graphql/graphql-ops.ts:147",
+      system: "apps/api/src/graphql/graphql-ops.ts:152",
       anchor: '"Query is too large"',
       status: "same",
       how: "",
@@ -7873,7 +7873,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/index.ts:168",
       check:
         "A query is validated against the static schema (graphql-js rules less OverlappingFieldsCanBeMerged) and refused before any Durable Object call.",
-      system: "apps/api/src/graphql/graphql-ops.ts:184",
+      system: "apps/api/src/graphql/graphql-ops.ts:189",
       anchor: "const invalid = validate(schema, doc, RULES);",
       status: "same",
       how: "",
@@ -7885,7 +7885,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/index.ts:210",
       check:
         "GraphQL refuses an anonymous caller 401 and a credential that doesn't verify 401 (index.ts:205).",
-      system: "apps/api/src/graphql/graphql-ops.ts:199",
+      system: "apps/api/src/graphql/graphql-ops.ts:204",
       anchor:
         'if (bearerOf(request.headers.get("authorization")) === undefined)',
       status: "same",
@@ -7898,7 +7898,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/index.ts:208",
       check:
         "A GraphQL mutation on a session cookie is refused 403 unless JSON and same-origin (crossSite).",
-      system: "apps/api/src/graphql/graphql-ops.ts:199",
+      system: "apps/api/src/graphql/graphql-ops.ts:204",
       anchor:
         'if (bearerOf(request.headers.get("authorization")) === undefined)',
       status: "different",
@@ -7911,7 +7911,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:426",
       check:
         "GraphQL query depth is at most MAX_DEPTH 12 (MAX_DEPTH_EXCEEDED).",
-      system: "apps/api/src/graphql/graphql-plan.ts:835",
+      system: "apps/api/src/graphql/graphql-plan.ts:854",
       anchor: '"MAX_DEPTH_EXCEEDED"',
       status: "same",
       how: "",
@@ -7923,7 +7923,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:433",
       check:
         "GraphQL queries are refused past MAX_NODES 100,000 possible nodes (MAX_NODE_LIMIT_EXCEEDED).",
-      system: "apps/api/src/graphql/graphql-plan.ts:846",
+      system: "apps/api/src/graphql/graphql-plan.ts:865",
       anchor: '"MAX_NODE_LIMIT_EXCEEDED"',
       status: "same",
       how: "",
@@ -7935,7 +7935,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:356",
       check:
         "Every GraphQL connection needs first or last (MISSING_PAGINATION_BOUNDARIES), each 0..100 (EXCESSIVE_PAGINATION, plan.ts:368).",
-      system: "apps/api/src/graphql/graphql-plan.ts:723",
+      system: "apps/api/src/graphql/graphql-plan.ts:742",
       anchor: '"MISSING_PAGINATION_BOUNDARIES",',
       status: "same",
       how: "",
@@ -7947,7 +7947,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:440",
       check:
         "A GraphQL request may touch at most MAX_REPOS 3 repositories, counting every repository named anywhere in arguments, node ids included (scanIds, plan.ts:161-168).",
-      system: "apps/api/src/graphql/graphql-plan.ts:849",
+      system: "apps/api/src/graphql/graphql-plan.ts:868",
       anchor: "if (repos.length > MAX_REPOS)",
       status: "same",
       how: "",
@@ -7959,7 +7959,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/plan.ts:449",
       check:
         "A GraphQL plan whose worst-case subrequests exceed MAX_PLAN 10 is refused; an unbatched source under a list is refused (plan.ts:254), and every `contexts` must share one cursor (plan.ts:300).",
-      system: "apps/api/src/graphql/graphql-plan.ts:890",
+      system: "apps/api/src/graphql/graphql-plan.ts:909",
       anchor: "if (subrequests > MAX_PLAN)",
       status: "same",
       how: "",
@@ -7971,7 +7971,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/dispatch.ts:141",
       check:
         "Every GraphQL resolver reaches data only through the v3 route handlers, each checked with can(route.action) on the repository authorized up front (authorizeAll, index.ts:192), and only repositories the plan named (resolvers.ts:121-126: metadata:read or NOT_FOUND).",
-      system: "apps/api/src/graphql/graphql-data.ts:306",
+      system: "apps/api/src/graphql/graphql-data.ts:311",
       anchor: "async open(",
       status: "different",
       how: "api authorizes nothing itself: the repositories the plan named are opened on the caller's seal (each one's Repo GET /; one it refuses answers NOT_FOUND), a repository the plan didn't name is out of scope (NOT_FOUND), and every read and write is one Domain call on the seal, so each Domain decides as it does for REST.",
@@ -7983,7 +7983,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/dispatch.ts:152",
       check:
         "GraphQL's account-level writes (createRepository) apply the v3 router's fineGrainedWrite rule to the user route they call.",
-      system: "apps/api/src/graphql/graphql-data.ts:1529",
+      system: "apps/api/src/graphql/graphql-data.ts:1559",
       anchor: "async createRepository(",
       status: "different",
       how: "createRepository is REST's createUserRepo on the caller's seal with an S(create) claim, as POST /user/repos makes it: repo's service and the Tenant decide who may create, the token's limits included.",
@@ -7995,7 +7995,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/graphql/resolvers.ts:149",
       check:
         "A GraphQL node id resolves only if its embedded repository id equals the authorized repository's current id (a reused name is another repository: NOT_FOUND).",
-      system: "apps/api/src/graphql/graphql-resolvers.ts:538",
+      system: "apps/api/src/graphql/graphql-resolvers.ts:543",
       anchor: "const scope = ctx.scopes.byId.get(n.repoId);",
       status: "different",
       how: "Stronger: a node id resolves by the repository id it carries, opened through the directory by id, and the name in it is ignored, so a reused name never reaches another repository and a renamed repository's ids still resolve.",

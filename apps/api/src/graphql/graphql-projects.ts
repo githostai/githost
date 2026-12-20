@@ -44,13 +44,20 @@ import * as ProjectsClient from "@githost/repo/projects-client";
 import * as ProjectItemsClient from "@githost/repo/project-items-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "@githost/rest/deps";
+import { Kind, type GraphQLResolveInfo, type SelectionSetNode } from "graphql";
 import { GqlFail, failing } from "./graphql-data.ts";
+import { ITEM_REPO_FIELDS } from "./graphql-sources.ts";
 
 /** What these resolvers read from the request's context (graphql-resolvers.ts GraphqlContext). */
 interface ProjectsContext {
   readonly origin: string;
   readonly viewer: Principal | null;
   readonly projects: ProjectData;
+  /**
+   * A repository as a Repository node answers it whole, as the caller reads it (graphql-resolvers.ts
+   * itemRepository, the `projectItemRepos` source): null when the caller can't read it.
+   */
+  readonly itemRepository: (repoId: number) => Promise<unknown>;
 }
 
 interface PageArgs {
@@ -383,6 +390,41 @@ class ContentRepoNode {
   }
 }
 
+/** Whether a field's selection asks for anything but `names`, through fragments and spreads. */
+function selectsBeyond(
+  info: GraphQLResolveInfo,
+  names: ReadonlySet<string>,
+): boolean {
+  const seen = new Set<string>();
+  const within = (set: SelectionSetNode | undefined): boolean =>
+    set !== undefined &&
+    set.selections.some((sel) => {
+      if (sel.kind === Kind.FIELD)
+        return sel.name.value !== "__typename" && !names.has(sel.name.value);
+      if (sel.kind === Kind.INLINE_FRAGMENT) return within(sel.selectionSet);
+      const name = sel.name.value;
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return within(info.fragments[name]?.selectionSet);
+    });
+  return info.fieldNodes.some((f) => within(f.selectionSet));
+}
+
+/**
+ * An item's repository: its names from the item's facts, with no read; asked for anything more
+ * (whether it's private, its owner, its settings), the repository itself as the caller reads it,
+ * every item's on the page read together.
+ */
+function itemRepository(
+  ctx: ProjectsContext,
+  r: RepoRef,
+  info: GraphQLResolveInfo,
+): ContentRepoNode | Promise<unknown> {
+  return selectsBeyond(info, ITEM_REPO_FIELDS)
+    ? ctx.itemRepository(r.id)
+    : new ContentRepoNode(ctx, r);
+}
+
 /** A list already in hand, as a connection (an item's labels, assignees; a Project's fields). */
 function listConnection<T>(all: readonly T[], a: PageArgs) {
   const raw = given(a.after);
@@ -569,8 +611,12 @@ class ContentNode {
   milestone() {
     return milestoneOf(this.ctx, this.f);
   }
-  repository(): ContentRepoNode {
-    return new ContentRepoNode(this.ctx, repoRefOf(this.f));
+  repository(
+    _a: unknown,
+    _c: unknown,
+    info: GraphQLResolveInfo,
+  ): ContentRepoNode | Promise<unknown> {
+    return itemRepository(this.ctx, repoRefOf(this.f), info);
   }
 }
 
@@ -624,8 +670,12 @@ class LinkedPullNode {
   isDraft(): boolean {
     return this.p.draft;
   }
-  repository(): ContentRepoNode {
-    return new ContentRepoNode(this.ctx, repoRefOf(this.of));
+  repository(
+    _a: unknown,
+    _c: unknown,
+    info: GraphQLResolveInfo,
+  ): ContentRepoNode | Promise<unknown> {
+    return itemRepository(this.ctx, repoRefOf(this.of), info);
   }
 }
 
@@ -1440,7 +1490,11 @@ class ItemNode {
           : {
               __typename: "ProjectV2ItemFieldRepositoryValue",
               field,
-              repository: new ContentRepoNode(this.ctx, repoRefOf(facts)),
+              repository: (
+                _a: unknown,
+                _c: unknown,
+                info: GraphQLResolveInfo,
+              ) => itemRepository(this.ctx, repoRefOf(facts), info),
             };
       case "LINKED_PULL_REQUESTS": {
         const linked = facts?.linkedPulls ?? [];

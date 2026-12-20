@@ -664,15 +664,20 @@ function tenantHandler(
       base: id === ORG ? "read" : null,
     } satisfies TenantAnswer;
   if (path === "GET /directory/repos") {
-    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name.
+    // The Tenant's order by name, case-insensitive; the fake's cursor is the last name. Asked
+    // `created`, all of them by creation in the direction asked, as the Tenant would put them.
     const owner = url.searchParams.get("ownerId");
     const after = url.searchParams.get("cursor") ?? "";
     const limit = Number(url.searchParams.get("limit") ?? "30");
+    const byCreated = url.searchParams.get("sort") === "created";
+    const sign = url.searchParams.get("direction") === "asc" ? 1 : -1;
     const rest = (tenantRepos.get(id) ?? [])
       .filter((r) => owner === null || r.ownerId === Number(owner))
-      .filter((r) => r.name.toLowerCase() > after)
+      .filter((r) => byCreated || r.name.toLowerCase() > after)
       .toSorted((a, b) =>
-        a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+        byCreated
+          ? sign * (a.createdAt - b.createdAt)
+          : a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
       );
     const repos = rest.slice(0, limit);
     const last = repos.at(-1);

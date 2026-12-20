@@ -44,7 +44,7 @@ function mayChange(acting: Issues.Acting): void {
     });
 }
 
-/** The issue row of `number` at an end: an issue kept here, or 404 (a file, a pull request too). */
+/** The issue row of `number` at an end: an issue kept here, or 404 (a pull request too). */
 function endRow(
   access: Repo.ContextAccess,
   number: number,
