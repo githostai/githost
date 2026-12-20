@@ -3,6 +3,7 @@
 // left unread to break the next transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
+import migration0004 from "../../migrations/repo/0004-archived-at.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -12,6 +13,7 @@ import type * as Repo from "./repo.ts";
 
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "repo", version: 4, name: "archived-at", sql: migration0004 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
@@ -32,6 +34,7 @@ type RepoRow = {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly pushedAt: number | null;
+  readonly archivedAt: number | null;
   readonly wikiOf: number | null;
   readonly wikiId: number | null;
 };
@@ -40,7 +43,7 @@ const COLUMNS =
   "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, " +
   "visibility, default_branch AS defaultBranch, state, generation, parent_id AS parentId, settings, " +
   "version, created_at AS createdAt, updated_at AS updatedAt, pushed_at AS pushedAt, " +
-  "wiki_of AS wikiOf, wiki_id AS wikiId";
+  "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId";
 
 const DEFAULT_SETTINGS: Repo.Settings = {
   hasIssues: true,
@@ -79,6 +82,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     pushedAt: row.pushedAt,
+    archivedAt: row.archivedAt,
     wikiOf: row.wikiOf,
     wikiId: row.wikiId,
   };
@@ -168,15 +172,22 @@ function updateRepo(
     ...(moved ? { publicStatuses: false } : {}),
     ...edit.settings,
   };
+  // When it was archived: kept by an edit that leaves it archived, gone once it's unarchived.
+  const archivedAt = !settings.archived
+    ? null
+    : current.settings.archived
+      ? current.archivedAt
+      : now;
   sql.exec(
     "UPDATE repo SET name = ?, description = ?, homepage = ?, visibility = ?, default_branch = ?, " +
-      "settings = ?, version = version + 1, updated_at = ?",
+      "settings = ?, archived_at = ?, version = version + 1, updated_at = ?",
     edit.name ?? current.name,
     edit.description !== undefined ? edit.description : current.description,
     edit.homepage !== undefined ? edit.homepage : current.homepage,
     edit.visibility ?? current.visibility,
     edit.defaultBranch ?? current.defaultBranch,
     JSON.stringify(settings),
+    archivedAt,
     now,
   );
   const after = selectRepo(sql);

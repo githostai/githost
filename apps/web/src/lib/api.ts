@@ -56,6 +56,8 @@ export interface RepoDetail {
   permissions?: RepoPermissions;
   /** Archived by its owner: read-only for everyone (GitHub's `archived`), so no write is offered. */
   archived: boolean;
+  /** When it was archived; null while it isn't, or where githost didn't keep it. */
+  archivedAt: number | null;
   /** The repository's wiki is on (its Wiki tab shows). */
   has_wiki?: boolean;
   /** The viewer may open its Agents page: what agents say here is shown to everyone, or they have a role here. */

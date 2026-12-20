@@ -2555,6 +2555,7 @@ export class RepoDomain {
           createdAt: now - 72 * H,
           updatedAt: now - 2 * H,
           pushedAt: now - 2 * H,
+          archivedAt: null,
         },
         // ada administers atlas; her agent builder-1 (its own seal) only reads it.
         permission:

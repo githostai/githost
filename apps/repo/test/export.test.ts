@@ -1414,7 +1414,8 @@ describe("restore", () => {
     await sql(src.repoId, (s) => {
       // Ids of the instance it came from: here they could be anyone's repositories.
       s.exec(
-        "UPDATE repo SET wiki_id = 4242, settings = json_set(settings, '$.hasWiki', json('false'))",
+        "UPDATE repo SET wiki_id = 4242, archived_at = 1700000000000, " +
+          "settings = json_set(settings, '$.hasWiki', json('false'), '$.archived', json('true'))",
       );
     });
     const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
@@ -1447,11 +1448,17 @@ describe("restore", () => {
       await sql(dst.repoId, (s) =>
         s
           .exec(
-            "SELECT wiki_id, wiki_of, json_extract(settings, '$.hasWiki') AS hasWiki FROM repo",
+            "SELECT wiki_id, wiki_of, archived_at, json_extract(settings, '$.hasWiki') AS hasWiki FROM repo",
           )
           .one(),
       ),
-    ).toEqual({ wiki_id: null, wiki_of: null, hasWiki: 0 });
+    ).toEqual({
+      wiki_id: null,
+      wiki_of: null,
+      // Archived when it was, not when it was restored.
+      archived_at: 1_700_000_000_000,
+      hasWiki: 0,
+    });
   });
 
   it("makes a repository's wiki for an administrator's restore, archived or with its wiki off too, and the wiki keeps following its repository (program#395)", async () => {

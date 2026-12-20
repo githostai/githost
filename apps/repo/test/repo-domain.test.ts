@@ -565,6 +565,31 @@ describe("Repo shell", () => {
     await other.text();
   });
 
+  it("says when it was archived: kept by other edits, gone once unarchived, new when archived again (githost#395)", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    const edit = async (change: object): Promise<number | null> => {
+      const res = await stub.fetch("https://repo/", {
+        method: "PATCH",
+        headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+        body: JSON.stringify(change),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json<Repo.Val>()).archivedAt;
+    };
+    expect(await edit({ description: "in use" })).toBeNull();
+    const before = Date.now();
+    const first = await edit({ settings: { archived: true } });
+    expect(first).toBeGreaterThanOrEqual(before);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(await edit({ description: "put down" })).toBe(first);
+    expect(await edit({ settings: { archived: true } })).toBe(first);
+    expect(await edit({ settings: { archived: false } })).toBeNull();
+    expect(await edit({ settings: { archived: true } })).toBeGreaterThan(
+      first ?? Infinity,
+    );
+  });
+
   it("refuses a seal addressed to another Worker", async () => {
     const f = fakes();
     const { stub } = await repo("private", f);
