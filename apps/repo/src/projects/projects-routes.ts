@@ -340,6 +340,43 @@ const PROJECTS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "GET",
+    path: "/status-updates",
+    accepts: READ,
+    subrequests: 4,
+    summary:
+      "Projects.FramedStatusUpdates: GitHub's ProjectV2.statusUpdates, newest first, a page (first 1..MAX_STATUS_UPDATES_PAGE, after) with the total and the caller's role. A reader's. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+    rows: { read: 52, written: 0 },
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/status-updates",
+    accepts: WRITE,
+    subrequests: 4,
+    summary:
+      "Projects.StatusUpdateSave {status, startDate, targetDate, body} (createProjectV2StatusUpdate; a writer's, as the caller) → 201 Projects.StatusUpdateVal. 422 for one that says nothing, or a start after its target. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "PATCH",
+    path: "/status-updates/:updateId(\\d+)",
+    accepts: WRITE,
+    subrequests: 4,
+    summary:
+      "Part of a Projects.StatusUpdateSave (updateProjectV2StatusUpdate; its writer's or an admin's; present and null clears a status or a date) → Projects.StatusUpdateVal. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "DELETE",
+    path: "/status-updates/:updateId(\\d+)",
+    accepts: WRITE,
+    subrequests: 4,
+    summary:
+      "A status update deleted (deleteProjectV2StatusUpdate; its writer's or an admin's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
     method: "POST",
     path: "/charts",
     accepts: WRITE,

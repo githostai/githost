@@ -55,6 +55,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   collaborators: { account_id: "account" },
   workflows: {},
   charts: {},
+  status_updates: {},
   auto_adds: { repo_id: "repo", by_id: "account" },
   auto_archive: {},
   auto_archive_kept: {},
@@ -65,6 +66,7 @@ const PEOPLE_IN: readonly string[] = [
   "SELECT creator ->> '$.id' AS id FROM project",
   "SELECT creator ->> '$.id' AS id FROM items",
   "SELECT creator ->> '$.id' AS id FROM views",
+  "SELECT creator ->> '$.id' AS id FROM status_updates",
   "SELECT facts ->> '$.author.id' AS id FROM items",
   "SELECT a.value ->> '$.id' AS id FROM items, json_each(items.facts, '$.assignees') a",
 ];

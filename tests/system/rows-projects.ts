@@ -302,7 +302,9 @@ export async function projectActions({
     },
     {
       name: "projects: updateProjectV2View, a view saved whole",
-      rows: SAVE_VIEW,
+      // §4's figure, and the Account's check of the caller's token (verify/front, 4 R) in a run where
+      // its cache has lapsed: counted by cause now, where the cheapest of three left it out.
+      rows: { read: SAVE_VIEW.read + 5, written: SAVE_VIEW.written },
       act: () => {
         flip = !flip;
         return gql(

@@ -1284,8 +1284,10 @@ async function main(): Promise<void> {
         shown += d.toString().replaceAll("\r", "");
         const questions = shown.split("[y/N]").length - 1;
         // Yes to the first question, whose agents may run here; no to running in the background.
+        // The second answer ends the input too: a Mac's `cat | script` lasts as long as it does.
         if (questions > asked) {
-          c.stdin.write(asked === 0 ? "y\n" : "\n");
+          if (asked === 0) c.stdin.write("y\n");
+          else setTimeout(() => c.stdin.end("\n"), 300);
           asked = questions;
         }
         words ||= /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(shown)?.[1] ?? "";
@@ -1304,7 +1306,6 @@ async function main(): Promise<void> {
       const late = setTimeout(() => c.kill(), 60_000);
       const code = await ended;
       clearTimeout(late);
-      c.stdin.end();
       must(code === 0, `join ended ${String(code)}: ${shown}`);
       must(shown.includes("This computer is on "), `joined: ${shown}`);
       const token = readFileSync(join(second, "runner-token"), "utf8");
