@@ -28,13 +28,15 @@ async function tenantOf(
   { caller, req }: AdminWho,
   login: string,
   purpose: "admin" | typeof INSTANCE_RESTORE,
+  /** What's kept with an agent's owner and not the agent, for the refusal: "statuses". */
+  what = "statuses",
 ) {
   const tenantId = await idOf(call, login);
   if (isAgentId(tenantId))
     throw new HttpError({
       status: 422,
       type: "invalid",
-      message: "an agent's statuses are kept with its owner's",
+      message: "an agent's " + what + " are kept with its owner's",
     });
   return {
     ref: { tenantId },
@@ -95,4 +97,4 @@ async function postAdminStatuses(
   );
 }
 
-export { getAdminStatuses, postAdminStatuses };
+export { getAdminStatuses, postAdminStatuses, tenantOf };

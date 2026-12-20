@@ -1574,7 +1574,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
-    rows: { read: 20, written: 6 },
+    // A runner's turn whose plugin hasn't reported since the session came up marks it unheard
+    // (session-ops.ts turnUnheard, #470): the session row, the agent's state, its home told and
+    // the unheard message queued, about 12 rows read and 6 written. That happens once per run, and
+    // only when the plugin can't reach githost. A person learning their agent can't hear them is
+    // worth those rows. A normal append stays within 20 read and 6 written. Measured with the mark:
+    // 32 read and 12 written, past the class floor; declared with a fifth over that.
+    rows: { read: 40, written: 15 },
   },
   {
     aspect: "budget",
@@ -1695,7 +1701,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    rows: { read: 30, written: 8 },
+    // Measured in the agents system suite: 15 written. The entry (2, with its index), the standing
+    // beside it (1), and the queued messages that tell who it concerns, 2 rows each: three there.
+    rows: { read: 30, written: 16 },
   },
   {
     aspect: "budget",

@@ -178,14 +178,14 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
         <p class="n-whole">{quote.whole}{quote.rest !== undefined && <> <a href={quote.rest}>Read the rest</a></>}</p>
       </details>
     )}
-    <p class="n-meta">
+    <p class="facts-line n-meta">
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
       {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
-      {kind === undefined && t.actor && <span class="n-dot n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
-      {t.retired_mention && <span class="n-dot">meant for {t.retired_mention.login}, since retired</span>}
-      {place !== null && <span class="n-dot n-where">{place}</span>}
-      {archived && <span class="n-dot">Repository archived</span>}
-      {at > 0 && <span class="n-dot"><Time at={at} /></span>}
+      {kind === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
+      {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired</span>}
+      {place !== null && <span class="n-where">{place}</span>}
+      {archived && <span>Repository archived</span>}
+      {at > 0 && <span><Time at={at} /></span>}
     </p>
   </div>
   <div class="n-actions">

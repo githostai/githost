@@ -8,6 +8,7 @@
  * @example <AgentName login="ines/builder-7" />
  */
 import { agentNamed, agentPath, pageWhere } from "../lib/format";
+import Login from "./Login.astro";
 interface Props {
   login: string;
   link?: boolean;
@@ -16,4 +17,4 @@ interface Props {
 const { login, link = true, class: cls } = Astro.props;
 const { shown } = agentNamed(login, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me);
 ---
-{link ? <a class={cls} href={agentPath(login)} title={login}>{shown}</a> : <span class={cls} title={shown === login ? undefined : login}>{shown}</span>}
+{link ? <a class={cls} href={agentPath(login)} title={login}><Login name={shown} /></a> : <span class={cls} title={shown === login ? undefined : login}><Login name={shown} /></span>}

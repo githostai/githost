@@ -21,6 +21,7 @@ import type * as Inbox from "../src/inbox/inbox.ts";
 import * as ChainSql from "../src/inbox/chain/chain-sql.ts";
 import * as PushOps from "../src/inbox/push/push-ops.ts";
 import * as PushSql from "../src/inbox/push/push-sql.ts";
+import * as SlotsOps from "../src/inbox/slots/slots-ops.ts";
 import * as ThreadsSql from "../src/inbox/threads/threads-sql.ts";
 import * as WatchesSql from "../src/inbox/watches/watches-sql.ts";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
@@ -33,6 +34,7 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { rowsOf } from "./rows-of.ts";
+import { INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import { armMark } from "../src/inbox/inbox-marks.ts";
@@ -1000,6 +1002,65 @@ describe("the Inbox's edge", () => {
       taken: small.taken.read,
       acked: small.acked.read,
     });
+  });
+
+  it("costs an acknowledgment as much again for each mention it hears, and hears a line's newest 20", async () => {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-9" },
+    });
+    const send = async (name: string, path: string): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    // One line that `mentions` comments named the agent in, acknowledged: its rows, and what was heard.
+    const ackOf = async (mentions: number) => {
+      const name = await fresh("agent");
+      fake.mentionsHeard = [];
+      for (let i = 0; i < mentions; i++)
+        await deliver(
+          name,
+          delivery(5, {
+            event: "r" + String(REPOS.personRepo) + "." + String(100 + i),
+            at: 1_700_000_000_000 + i,
+          }),
+        );
+      await settle(name, 2 * 60_000);
+      const taken = (await send(name, "/deliveries/take")) as {
+        delivery: { deliveryId: string };
+      };
+      const rows = await rowsOf(stubOf(name), () =>
+        send(name, "/deliveries/" + taken.delivery.deliveryId + "/ack"),
+      );
+      await settle(name, 2 * 60_000);
+      const heard = fake.mentionsHeard.flatMap((m) =>
+        m.heard.flatMap((h) =>
+          isObject(h) && typeof h.seq === "number" ? [h.seq] : [],
+        ),
+      );
+      return { rows, heard };
+    };
+    const one = await ackOf(1);
+    const six = await ackOf(6);
+    expect(one.heard).toEqual([100]);
+    expect(six.heard).toEqual([100, 101, 102, 103, 104, 105]);
+    // Past the first, each mention heard costs what the route declares for one.
+    const each = INBOX_ROUTES.find(
+      (r) => r.path === "/deliveries/:deliveryId/ack",
+    )?.rows?.each;
+    if (each === undefined) throw new Error("the ack declares nothing each");
+    expect((six.rows.written - one.rows.written) / 5).toBeLessThanOrEqual(
+      each.written,
+    );
+    expect((six.rows.read - one.rows.read) / 5).toBeLessThanOrEqual(each.read);
+    const many = await ackOf(25);
+    expect(many.heard).toEqual(Array.from({ length: 20 }, (_, i) => 105 + i));
   });
 
   it("tells a comment's repository when the agent it mentions heard it, and in which session", async () => {
@@ -6046,7 +6107,7 @@ describe("who's asking", () => {
     return first.reach;
   };
 
-  it("wakes an agent for a mention whoever wrote it, and where the agent itself can't write", async () => {
+  it("wakes an agent for a mention it's asked to look at now, whatever its writer's role it reads, and where the agent itself can't write: whether a writer asked is judged where it's written (events/record.ts)", async () => {
     for (const role of ["write", "read", null] as const) {
       fake.wakes = [];
       const name = await gone();
@@ -6175,6 +6236,30 @@ describe("who's asking", () => {
     await deliver(led, told);
     await settle(led);
     expect(asked()).toEqual({ by: beside, at: told.at });
+
+    // Its owner's mention where they can't write is only sent: it neither wakes it nor undoes a cancel.
+    fake.wakes = [];
+    const sent = await gone();
+    await deliver(
+      sent,
+      delivery(1, { event: "o1", actor: owner, reach: "send" }),
+    );
+    await settle(sent);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toEqual([]);
+    // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
+    const askedBy = (reach: "now" | "send"): Promise<unknown> =>
+      runInDurableObject(stubOf(sent), (d: InboxDomain) => {
+        const context = d.initContext();
+        if (context === undefined) throw new Error("no context");
+        return SlotsOps.addressedBy(
+          context,
+          delivery(1, { event: "o2", actor: owner, reach }),
+          "mention",
+          null,
+        );
+      });
+    expect(await askedBy("now")).toMatchObject({ by: A.person });
+    expect(await askedBy("send")).toBe(null);
   });
 
   describe("with no budget covering the agent", () => {

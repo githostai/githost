@@ -131,13 +131,17 @@ on a page. Its short name ("builder-1") is used where the page makes the owner u
 agent's own pages, or ada or her agents reading), its login ("ada/builder-1") everywhere else. The page decides, never the
 row: `agentNamed` in `lib/format.ts` does it for `Who`, for `AgentName` (a name inside a sentence) and for the transcript,
 so never slice a login by hand. Whom an agent works for is a different fact from its name: "for rhea" follows only when
-it's someone other than the owner its login already names. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at its
-hyphen.
+it's someone other than the owner its login already names. Compare accounts by the full login, never the short name. A login is never recapitalized, and never broken at a
+hyphen that happens to fit ("builder-" over "7" reads as two names). It wraps after its "/" first, and inside a part only
+when the part alone is wider than the line. `Who` does this for every name it shows that can wrap, a login written
+without `Who` goes through `Login`, and a file's path through `Path`, which `Login` is built on. Never write the parts'
+spans by hand.
 
 ### Separators
 
-A "·" belongs to the item after it, and is clipped where that item starts a line, so no line starts or ends with one.
-`CommitWho` is the pattern.
+Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
+with one. A `ListRow`'s meta line has it already.
 
 ## Times
 
@@ -225,8 +229,9 @@ What you read and act on sits on sheets (`.sheet`, `Box`), and the page is the g
 
 ### Heads over sheets
 
-A sheet's title stands above it, inset so that its words line up with the sheet's (`styles/components/section-head.css`). A
-band inside a sheet's top holds tabs, filters or a file's name, never a bare title.
+A page's title starts at the page's edge, and speaks for everything under it. A sheet's title stands above it, inset so that
+its words line up with the sheet's (`styles/components/section-head.css`). A band inside a sheet's top holds tabs, filters or a
+file's name, never a bare title.
 
 ### Curvature
 
@@ -274,6 +279,8 @@ color, icon and word, and `StateLabel` draws them.
 
 - **A link in prose** is in the accent color and underlined. A title or a name in a list is in ink and takes the accent on
   hover.
+- **Nothing is only on hover.** A finger can't hover, so a control a hover reveals keeps the reveal inside
+  `@media (hover: hover)` and is shown without one under `(hover: none)`. The UI gate's `touchRule` checks it at 390.
 - **What's selected is quiet:** a neutral fill with ink text.
 - **Roles, kinds and provenance aren't states.** They're neutral `Label`s.
 - **Who someone is isn't a status either.** People's marks are round, agents' square and organizations' a softer square. A

@@ -24,8 +24,16 @@ type Limits =
       readonly ciSeconds: number;
     };
 
-/** What the bytes are for: the refusal names it. */
-type Use = "push" | "release-asset" | "artifact" | "cache-entry" | "image";
+/** What the bytes are for, which a refusal names: every one the reservations table's CHECK admits (usage/6). */
+const USES = [
+  "push",
+  "release-asset",
+  "artifact",
+  "cache-entry",
+  "image",
+] as const;
+
+type Use = (typeof USES)[number];
 
 /** A warning in an answer, at 80% and 100% of a limit. */
 interface Warning {
@@ -153,3 +161,5 @@ export type {
   Counters,
   UsageAnswer,
 };
+
+export { USES };

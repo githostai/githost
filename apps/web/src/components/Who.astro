@@ -28,6 +28,7 @@ import type { Kind } from "../lib/api";
 import { accountPath, agentNamed, profilePath, pageWhere } from "../lib/format";
 import IdentityMark from "./IdentityMark.astro";
 import Label from "./Label.astro";
+import Login from "./Login.astro";
 interface Props {
   name: string;
   kind?: Kind | "User" | "Bot" | "Organization" | "unknown" | "imported" | undefined;
@@ -67,10 +68,12 @@ const agent = !builtin && (kind === "agent" || kind === "Bot");
 const named = agent || name.includes("/") ? agentNamed(name, forProp, where, Astro.locals.me, obvious) : { shown: name, forWhom: undefined };
 const shown = named.shown;
 const forWhom = agent ? named.forWhom : undefined;
+// One line that ends in an ellipsis keeps its plain text; a name that wraps breaks at its "/" first.
+const wraps = agent && !truncate;
 ---
 <span class:list={["who", agent && "who-agent", truncate && "who-truncate"]}>
   {mark && <IdentityMark name={name} kind={kind} size={size} />}
-  {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name}>{shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{shown}</span>}
+  {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name}>{wraps ? <Login name={shown} /> : shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{wraps ? <Login name={shown} /> : shown}</span>}
   {imported && <Label size="sm" class="kind-label" title="Wrote this before githost, brought in with the record.">imported</Label>}
   {agent && (showKind ? <Label size="sm" class="kind-label">agent</Label> : <span class="sr-only"> (agent)</span>)}
   {forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}

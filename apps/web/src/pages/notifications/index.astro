@@ -329,7 +329,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
-                    <p class="n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span class="n-dot"><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
                 </li>
@@ -338,7 +338,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {w.kind === "merge" ? READY_WORDS.merge : "has this ready for your review:"} <a class="n-title" href={w.href}>{w.title}</a></p>
-                    <p class="n-meta"><span class="n-where">{handle(w.repo)} #{w.number}</span><span class="n-dot"><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">{handle(w.repo)} #{w.number}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={w.href} size="sm" class="n-ask" aria-label={`${w.kind === "merge" ? `Open #${String(w.number)}` : "Review"}: ${w.title}`}>{w.kind === "merge" ? `Open #${String(w.number)}` : "Review"}</Button></div>
                 </li>
