@@ -316,11 +316,11 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
-    path: "/reach/members/:accountId/below",
+    path: "/reach/members/:accountId/leaving",
     accepts: [principal],
     subrequests: 1,
     summary:
-      "How many agents below an account hold anything here, counted to 100 (an org owner): those that lose it if the account leaves. An agent's makers are read from the directory where they aren't known here (≤1).",
+      "What goes with an account if it leaves (an org owner): how many agents below it hold anything here, and the repositories a person was given by name, each counted to 100. An agent's makers are read from the directory where they aren't known here (≤1).",
   },
   {
     aspect: "reach",
@@ -348,7 +348,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, or the member leaving), and their team memberships, in one transaction; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, or the member leaving), their team memberships and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     rows: { read: 33, written: 18 },
   },
   {

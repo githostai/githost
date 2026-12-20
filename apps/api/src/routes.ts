@@ -1472,7 +1472,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "204 (owners; a member for themselves; their team memberships go too): org-v3 deleteMember (≤2: one directory batch, the Tenant's DELETE /reach/members/:id; 409 for the last owner).",
+      "204 (owners; a member for themselves; their team memberships and every role they were given go too): org-v3 deleteMember (≤2: one directory batch, the Tenant's DELETE /reach/members/:id; 409 for the last owner).",
   },
   {
     aspect: "rest",
@@ -1482,6 +1482,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "As DELETE /orgs/:org/members/:username: org-v3 deleteMember (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/outside_collaborators/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204 (owners): a member leaves the organization and keeps the repositories they were given by name, and loses what a team or the base role gave: org-v3 putOutsideCollaborator (≤2: one directory batch, the Tenant's DELETE /reach/members/:id?keep=1; 403 for anyone who isn't a member, 409 for the last owner).",
   },
   {
     aspect: "rest",

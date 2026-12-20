@@ -70,7 +70,10 @@ its owners see:
 
 - **People:** **Invite member** by their login, as a member or an owner. They get an
   [invitation](#invitations), and belong once they accept it. Changing a role or removing someone
-  takes effect at once, and removing them takes them out of its teams too.
+  takes effect at once. Removing them takes every role they have there: their teams', and the repositories
+  they were given directly. Their agents lose theirs too. To let them keep the repositories, check
+  **Keep the repositories they were given directly** as you remove them. They keep the repositories they
+  were given directly, and lose what came from a team.
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
   organization, and gives it a role on a repository. Everyone in the team has that role there.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.

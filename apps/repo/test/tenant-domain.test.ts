@@ -681,11 +681,17 @@ describe("the one rule", () => {
             for (const [k, role] of m.access) {
               const [repoId, accountId] = k.split(":").map(Number);
               if (repoId === undefined || accountId === undefined) continue;
-              ReachSql.putAccess(sql, repoId, accountId, {
-                role,
-                refs: null,
-                paths: null,
-              });
+              ReachSql.putAccess(
+                sql,
+                repoId,
+                accountId,
+                {
+                  role,
+                  refs: null,
+                  paths: null,
+                },
+                Date.now(),
+              );
             }
           });
           const everyone = [...m.accounts.map((a) => a.id), 424_242];
@@ -3756,11 +3762,17 @@ describe("lists", () => {
         const sql = state.storage.sql;
         const grant = (repoId: number, who: number, role: Reach.Role): void => {
           seeded(state, () => {
-            ReachSql.putAccess(sql, repoId, who, {
-              role,
-              refs: null,
-              paths: null,
-            });
+            ReachSql.putAccess(
+              sql,
+              repoId,
+              who,
+              {
+                role,
+                refs: null,
+                paths: null,
+              },
+              Date.now(),
+            );
           });
         };
         // The stranger maintains 503, and reads four more (ids this Tenant has no row for).
@@ -3870,11 +3882,17 @@ describe("lists", () => {
               A.orgAgent,
             )
             .one();
-          ReachSql.putAccess(state.storage.sql, 503, A.orgAgent, {
-            role: "triage",
-            refs: null,
-            paths: null,
-          });
+          ReachSql.putAccess(
+            state.storage.sql,
+            503,
+            A.orgAgent,
+            {
+              role: "triage",
+              refs: null,
+              paths: null,
+            },
+            Date.now(),
+          );
         });
       },
     );
@@ -4920,11 +4938,17 @@ describe("whom a run held for approval tells", () => {
       env.TenantDomain.getByName(tenantName("org")),
       (_: TenantDomain, state) => {
         seeded(state, () => {
-          ReachSql.putAccess(state.storage.sql, REPOS.orgRepo, accountId, {
-            role,
-            refs: null,
-            paths,
-          });
+          ReachSql.putAccess(
+            state.storage.sql,
+            REPOS.orgRepo,
+            accountId,
+            {
+              role,
+              refs: null,
+              paths,
+            },
+            Date.now(),
+          );
         });
       },
     );
@@ -15461,11 +15485,17 @@ describe("a role change holds on the next read of every repository that held the
         env.TenantDomain.getByName(t()),
         (_: TenantDomain, state: DurableObjectState) => {
           seeded(state, () => {
-            ReachSql.putAccess(state.storage.sql, id, A.agent, {
-              role: "write",
-              refs: null,
-              paths: null,
-            });
+            ReachSql.putAccess(
+              state.storage.sql,
+              id,
+              A.agent,
+              {
+                role: "write",
+                refs: null,
+                paths: null,
+              },
+              Date.now(),
+            );
           });
         },
       );
@@ -16377,11 +16407,17 @@ describe("the record of who was given access", () => {
           /never deleted/,
         );
         expect(() =>
-          ReachSql.putAccess(sql, REPOS.orgRepo, A.member, {
-            role: "admin",
-            refs: null,
-            paths: null,
-          }),
+          ReachSql.putAccess(
+            sql,
+            REPOS.orgRepo,
+            A.member,
+            {
+              role: "admin",
+              refs: null,
+              paths: null,
+            },
+            Date.now(),
+          ),
         ).toThrow(/NOT NULL/);
         expect(
           ReachSql.selectAccess(sql, REPOS.orgRepo, A.member),

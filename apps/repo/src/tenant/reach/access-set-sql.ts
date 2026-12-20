@@ -331,6 +331,59 @@ function accessBelow(
     .toArray();
 }
 
+/** A person's own collaborator rows here given by `at`, at most `limit`, in repository order. */
+function accessOf(
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+  limit: number,
+): BelowRow[] {
+  return sql
+    .exec<BelowRow>(
+      "SELECT repo_id AS repoId, account_id AS accountId, role, creator_path AS creatorPath, " +
+        "given_at AS givenAt FROM access WHERE account_id = ? AND given_at <= ? ORDER BY repo_id LIMIT ?",
+      accountId,
+      at,
+      limit,
+    )
+    .toArray();
+}
+
+/** The repositories here a person was given by name, by their order, counted to `limit`: the count, and the first names. */
+function givenTo(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+  named: number,
+): { readonly n: number; readonly names: readonly string[] } {
+  const rows = sql
+    .exec<{ readonly name: string }>(
+      "SELECT r.name FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = ? " +
+        "ORDER BY a.repo_id LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray();
+  return { n: rows.length, names: rows.slice(0, named).map((r) => r.name) };
+}
+
+/** Whether a mark of `accountId`'s leaving takes what they were given here by `at` (reach-sql.ts stands). */
+function leftSince(sql: SqlStorage, accountId: number, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM withdrawals WHERE repo_id = 0 AND path = ? AND excepts = 1 AND at >= ? LIMIT 1",
+        segment(accountId),
+        at,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The person a path names alone, or null for an agent's. */
+const personAt = (path: string): number | null =>
+  path.length === SEGMENT ? (idsOf(path)[0] ?? null) : null;
+
 /** The next "all of" rows strictly below `path` after `cursorPath`, in path order, at most `limit`. */
 function allBelow(
   sql: SqlStorage,
@@ -636,15 +689,19 @@ function countHoldersBelow(
 }
 
 export {
+  accessOf,
   accessUnder,
   allUnder,
   countHoldersBelow,
   fillPaths,
+  givenTo,
   hasOtherPath,
+  leftSince,
   ownerPath,
   pathIds,
   pathTo,
   pathless,
+  personAt,
   setPaths,
   tenantsOf,
   treeRoot,

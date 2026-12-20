@@ -303,27 +303,31 @@ export async function setMember(
   return m.state === "pending" ? "invited" : "set";
 }
 
-/** How many agents below `login` lose what they were given in the org if it's removed, counted to 100. */
-export async function holdersBelow(
+/** What goes with `login` if it's removed from the org: agents below it, and repositories given to it by name. */
+export async function leaving(
   s: Services,
   org: OrgRef,
   login: string,
-): Promise<Tenant.Reach.HoldersBelow> {
+): Promise<Tenant.Reach.Leaving> {
   const id = await accountIdOf(s, login);
-  return onTenant(s, "tenant agents below", (t) =>
-    Tenant.holdersBelow(t, { tenantId: org.id }, id),
+  return onTenant(s, "tenant leaving", (t) =>
+    Tenant.leaving(t, { tenantId: org.id }, id),
   );
 }
 
-/** Removes `login` from the org, and so from its teams. */
+/**
+ * Removes `login` from the org, and so from its teams, with every role it was given there. `keep`: a
+ * person keeps the repositories they were given by name.
+ */
 export async function removeMember(
   s: Services,
   org: OrgRef,
   login: string,
+  keep: boolean,
 ): Promise<void> {
   const id = await accountIdOf(s, login);
   await onTenant(s, "tenant delete member", (t) =>
-    Tenant.deleteMember(t, { tenantId: org.id }, id),
+    Tenant.deleteMember(t, { tenantId: org.id }, id, { keep }),
   );
 }
 

@@ -414,10 +414,17 @@ interface WhichAnswer {
   readonly caller: "owner" | "member" | null;
 }
 
-/** The agents below an account that hold anything here: up to 100 counted, and whether there are more. */
-interface HoldersBelow {
+/** What goes with an account that leaves: each counted to 100, and whether there's more. */
+interface Leaving {
+  /** The agents below it that hold anything here. */
   readonly agents: number;
   readonly more: boolean;
+  /** The repositories a person was given by name, and the first of their names; none for an agent. */
+  readonly repositories: {
+    readonly count: number;
+    readonly more: boolean;
+    readonly names: readonly string[];
+  };
 }
 
 interface MemberPut {
@@ -953,7 +960,7 @@ export type {
   GrantAnswer,
   RoleGrant,
   WhichBody,
-  HoldersBelow,
+  Leaving,
   WhichAnswer,
   TeamsWhichBody,
   TeamsWhichAnswer,

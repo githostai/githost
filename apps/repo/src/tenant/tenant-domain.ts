@@ -1281,10 +1281,10 @@ class TenantDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
-      case "GET /reach/members/:accountId/below":
+      case "GET /reach/members/:accountId/leaving":
         TenantAuth.requireOwner(access, "read");
         return json(
-          await AccessSetOps.holdersBelow(context, param(params, "accountId")),
+          await AccessSetOps.leaving(context, param(params, "accountId")),
         );
       case "PUT /reach/members/:accountId": {
         const body = await readObject(request);
@@ -1330,6 +1330,7 @@ class TenantDomain extends DurableObject<Env> {
           access,
           param(params, "accountId"),
           now,
+          url.searchParams.get("keep") === "1",
         );
         // The removed account's home hears it before this answers (one call; the queue retries a
         // failure), so a cached page can't outlive the membership.

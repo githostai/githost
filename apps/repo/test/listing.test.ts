@@ -1776,11 +1776,17 @@ describe("the owner's listing row", () => {
           );
           AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
             for (const id of leads)
-              ReachSql.putAccess(sql, REPO, id, {
-                role: "write",
-                refs: null,
-                paths: null,
-              });
+              ReachSql.putAccess(
+                sql,
+                REPO,
+                id,
+                {
+                  role: "write",
+                  refs: null,
+                  paths: null,
+                },
+                Date.now(),
+              );
             for (const [i, accountId] of made.entries()) {
               MadeSql.put(sql, {
                 accountId,
@@ -1790,11 +1796,17 @@ describe("the owner's listing row", () => {
                 seenAt: 1,
               });
               if (i % 2 === 0)
-                ReachSql.putAccess(sql, REPO, accountId, {
-                  role: "write",
-                  refs: null,
-                  paths: null,
-                });
+                ReachSql.putAccess(
+                  sql,
+                  REPO,
+                  accountId,
+                  {
+                    role: "write",
+                    refs: null,
+                    paths: null,
+                  },
+                  Date.now(),
+                );
             }
           });
           const meter = metered(sql);

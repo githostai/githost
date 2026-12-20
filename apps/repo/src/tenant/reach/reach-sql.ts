@@ -56,6 +56,24 @@ function roleRank(column: string): string {
   );
 }
 
+/**
+ * Whether a collaborator row `x` (of `access`) still stands after a person left the organization: no mark
+ * of their leaving takes it (MECHANISMS.md §2). Such a mark is at the person's own path, on every
+ * repository, and takes their own rows given by then (`excepts`); one that leaves those only reaches
+ * their agents'. An agent's path is longer, so this is always true of its rows, which withdrawnCap caps.
+ * One point read, and the marks live only while the rows go.
+ */
+function stands(x: string): string {
+  return (
+    "NOT EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
+    "printf('%016x', " +
+    x +
+    ".account_id) AND pw.excepts = 1 AND pw.at >= " +
+    x +
+    ".given_at)"
+  );
+}
+
 /** One fact's term: its SQL rank where `r` is a `repos` row, and how many times it binds the account. */
 interface ReachTerm {
   readonly sql: string;
@@ -100,7 +118,9 @@ const TERMS: Readonly<Record<Fact, ReachTerm>> = {
     sql:
       "COALESCE((SELECT " +
       roleRank("a.role") +
-      " FROM access a WHERE a.repo_id = r.repo_id AND a.account_id = ?), 0)",
+      " FROM access a WHERE a.repo_id = r.repo_id AND a.account_id = ? AND " +
+      stands("a") +
+      "), 0)",
     binds: 1,
   },
   public: {
@@ -190,10 +210,18 @@ function withdrawnCap(x: string, repoMarks: boolean): string {
 
 /**
  * The rank a collaborator row `x` (of `access`) holds on `r` as withdrawal marks leave it: the one rule
- * agentRank counts and an export carries. A person's row has no path, so no mark caps it.
+ * agentRank counts and an export carries. A person's row has no path: it stands whole, or not at all.
  */
 function accessRank(x: string): string {
-  return "MIN(" + roleRank(x + ".role") + ", " + withdrawnCap(x, true) + ")";
+  return (
+    "(CASE WHEN " +
+    stands(x) +
+    " THEN MIN(" +
+    roleRank(x + ".role") +
+    ", " +
+    withdrawnCap(x, true) +
+    ") ELSE 0 END)"
+  );
 }
 
 /**
@@ -1058,12 +1086,16 @@ type AccessRow = {
 const ACCESS_COLUMNS =
   "repo_id AS repoId, account_id AS accountId, role, refs, paths";
 
-/** `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null. */
+/**
+ * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
+ * `givenAt`: past every live mark (timeAfterMarks), so one of their leaving never takes what's given since.
+ */
 function putAccess(
   sql: SqlStorage,
   repoId: number,
   accountId: number,
   grant: Reach.GrantPut,
+  givenAt: number,
   giverRoot: number | null = null,
 ): AccessRow {
   sql
@@ -1075,15 +1107,16 @@ function putAccess(
     .toArray();
   return sql
     .exec<AccessRow>(
-      "INSERT INTO access (repo_id, account_id, role, refs, paths, giver_root) VALUES (?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root) VALUES (?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role, " +
-        "refs = excluded.refs, paths = excluded.paths, giver_root = excluded.giver_root RETURNING " +
+        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root RETURNING " +
         ACCESS_COLUMNS,
       repoId,
       accountId,
       grant.role,
       grant.refs === null ? null : JSON.stringify(grant.refs),
       grant.paths === null ? null : JSON.stringify(grant.paths),
+      givenAt,
       giverRoot,
     )
     .one();
@@ -1231,7 +1264,8 @@ function selectAccess(
     .exec<AccessRow>(
       "SELECT " +
         ACCESS_COLUMNS +
-        " FROM access WHERE repo_id = ? AND account_id = ?",
+        " FROM access a WHERE repo_id = ? AND account_id = ? AND " +
+        stands("a"),
       repoId,
       accountId,
     )
@@ -1404,7 +1438,8 @@ function administrators(
           "m.account_id",
         ),
         from(
-          "FROM access a WHERE a.repo_id = ?1 AND a.role = 'admin' AND a.refs IS NULL AND a.paths IS NULL",
+          "FROM access a WHERE a.repo_id = ?1 AND a.role = 'admin' AND a.refs IS NULL AND a.paths IS NULL AND " +
+            stands("a"),
           "a.account_id",
         ),
         from(
@@ -1648,6 +1683,8 @@ function directAbove(
         " AS rank FROM access a" +
         (seen === null ? "" : " JOIN repos r ON r.repo_id = a.repo_id") +
         " WHERE a.account_id = ? AND " +
+        stands("a") +
+        " AND " +
         rank +
         " > ?" +
         (seen === null ? "" : " AND " + seen.sql + " > 0") +
@@ -1935,7 +1972,26 @@ function removeRepoInvitationOf(
     .toArray()[0]?.inviteId;
 }
 
-/** Open invitations, oldest first (≤ 100), optionally one repository's. */
+/** Take back up to `limit` of `inviteeId`'s invitations to repositories here made by `by`: their ids. */
+function removeRepoInvitationsBy(
+  sql: SqlStorage,
+  inviteeId: number,
+  by: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly inviteId: number }>(
+      "DELETE FROM invitations WHERE invite_id IN (SELECT invite_id FROM invitations " +
+        "WHERE invitee_id = ? AND kind = 'repo' AND created_at <= ? LIMIT ?) " +
+        "RETURNING invite_id AS inviteId",
+      inviteeId,
+      by,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.inviteId);
+}
+
 /** Live invitations after `after` by id, at most `limit` (on `repoId` alone, when given). */
 function listInvitations(
   sql: SqlStorage,
@@ -2538,7 +2594,14 @@ function exceptionsMissing(
     .map((r) => r.repoId);
 }
 
-export { countsAt, exceptionsMissing, heldAll, heldRows, limitsOver };
+export {
+  countsAt,
+  exceptionsMissing,
+  heldAll,
+  heldRows,
+  limitsOver,
+  removeRepoInvitationsBy,
+};
 
 /** Whether a repository is this Tenant's. */
 function repoHere(sql: SqlStorage, repoId: number): boolean {

@@ -1966,6 +1966,13 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgV3.BOUNDS.deleteMember,
     ],
     [
+      "PUT",
+      "/api/v3/orgs/:org/outside_collaborators/:username",
+      "/api/v3/orgs/acceptance/outside_collaborators/mona",
+      undefined,
+      OrgV3.BOUNDS.putOutsideCollaborator,
+    ],
+    [
       "DELETE",
       "/api/v3/orgs/:org/memberships/:username",
       "/api/v3/orgs/acceptance/memberships/mona%2Fscout",

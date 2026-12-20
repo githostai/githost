@@ -4638,12 +4638,12 @@ void describe("server rendering", () => {
       /Make owner<span class="sr-only"[^>]*>: acceptance\/scout</,
     );
     const P = "/orgs/acceptance/people";
-    // Removing someone says what their agents lose; an agent's says how many below it lose theirs too.
+    // Taking anyone off says what goes: their roles, the agents' below them, and the repositories a person may keep.
     const removing = async (login: string) =>
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
       await removing("grace"),
-      /Any agents of theirs, and the agents those made, lose everything they were given in acceptance, repositories they were added to included\. Agents of acceptance’s that they made stop until an owner adopts them/,
+      /They lose every role they have here, and so does the agent they made\. Agents of acceptance’s that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
     );
     assert.match(
       await removing("acceptance/scout"),
@@ -4659,7 +4659,7 @@ void describe("server rendering", () => {
     );
     await done(
       await post(P, { action: "remove-member", login: "grace" }),
-      /grace is no longer a member.*Any agents of theirs lost everything/,
+      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs/,
     );
     await done(
       await post(P, { action: "cancel-invite", id: "7", login: "hopper" }),
