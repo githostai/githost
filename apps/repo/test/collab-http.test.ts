@@ -163,6 +163,9 @@ function fakes(
         owns: async () => false,
         issueTypes: async () => [],
         approvers: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async (_t, slugs, _actor, after) => {
           calls.push(
             `expandTeams ${slugs.join(",")}${after === 0 ? "" : " after " + String(after)}`,

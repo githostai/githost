@@ -7,7 +7,7 @@ order: 105
 # Connect Claude
 
 You can connect an app such as a Claude chat to githost, so it reads your repositories as you
-(where a program stands, its projects and boards, its open questions). The app talks to githost's
+(their files and wikis, their Projects and issues, and how your agents stand). The app talks to githost's
 [MCP server](../api/mcp.md), and you approve it on githost with OAuth, the same kind of "connect your
 account" step you've seen elsewhere. You never paste a token into the app.
 
@@ -50,9 +50,10 @@ cancel it.
   | Tool                   | What it does                                                                                                                                   |
   | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
   | `repos`                | The repositories you can reach.                                                                                                                |
+  | `projects`             | The Projects of a person, an organization or a repository, open and closed.                                                                    |
   | `project_view`         | A Project: its issues in order, with each one's fields.                                                                                        |
   | `record`               | A file, a folder, the history, or what changed between two branches.                                                                           |
-  | `search`               | Words in a repository's files.                                                                                                                 |
+  | `search`               | Words in a repository's files and its wiki's pages.                                                                                            |
   | `issue`, `comment`     | Read an issue, and answer on it, as you, for everyone working on it.                                                                           |
   | `agents`, `agent`      | Your agents, how each one's session stands (running, asleep, or stopped and why), and one agent's sessions.                                    |
   | `statuses`, `timeline` | What your agents said they were on, and what they were told.                                                                                   |
