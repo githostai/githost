@@ -18,6 +18,7 @@ import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as ChainSql from "../src/inbox/chain/chain-sql.ts";
+import * as PushOps from "../src/inbox/push/push-ops.ts";
 import * as PushSql from "../src/inbox/push/push-sql.ts";
 import * as ThreadsSql from "../src/inbox/threads/threads-sql.ts";
 import * as WatchesSql from "../src/inbox/watches/watches-sql.ts";
@@ -33,6 +34,7 @@ import type * as Repo from "../src/repo/repo.ts";
 import { rowsOf } from "./rows-of.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
+import { armMark } from "../src/inbox/inbox-marks.ts";
 import * as RetentionOps from "../src/inbox/retention/retention-ops.ts";
 import {
   DEVICES_FULL_MESSAGE,
@@ -3668,6 +3670,61 @@ describe("push: devices, the allowlist, quiet hours", () => {
       "https://push.example.test/loud",
       "https://push.example.test/quiet",
     ]);
+  });
+
+  it("sends what a drain cut off between two pushes had left, and not what it had sent", async () => {
+    const name = await fresh("stranger");
+    await (await put(name, "p", "https://push.example.test/p")).text();
+    const at = now();
+    const sent: string[] = [];
+    const left = await runInDurableObject(
+      stubOf(name),
+      async (d: InboxDomain) => {
+        const context = d.context;
+        if (context === undefined) throw new Error("the Inbox isn't open");
+        const { sql } = context;
+        for (const key of ["a", "b", "c"])
+          PushSql.queuePush(
+            sql,
+            "p",
+            null,
+            { key, title: key, body: key, url: "/", threadId: 1, at },
+            at,
+            at + 3_600_000,
+          );
+        const message: PushOps.DrainMessage = { type: "push/drain", bit: 1 };
+        armMark(sql, PushSql.DRAIN_MARK, at, message.bit, message);
+        const drainWith = (send: Ctx.Ports["push"]["send"]): Promise<void> =>
+          PushOps.drain(
+            {
+              context: {
+                ...context,
+                ports: { ...context.ports, now: () => at, push: { send } },
+              },
+            },
+            message,
+          );
+        // The object stops while the second push is on its way: nothing after that send happens.
+        await new Promise<void>((cutOff) => {
+          void drainWith((_, push) => {
+            if (push.key === "b") {
+              cutOff();
+              return new Promise(() => {});
+            }
+            sent.push(push.key);
+            return Promise.resolve({ kind: "sent" });
+          });
+        });
+        // The queue runs the same message again.
+        await drainWith((_, push) => {
+          sent.push(push.key);
+          return Promise.resolve({ kind: "sent" });
+        });
+        return PushSql.nextPushDue(sql);
+      },
+    );
+    expect(sent).toEqual(["a", "b", "c"]);
+    expect(left).toBeNull();
   });
 
   it("sends no push for what was read before the drain, and removes a device that's gone", async () => {
