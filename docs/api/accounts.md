@@ -445,10 +445,10 @@ can do nothing there. Its creator rejoining doesn't lift the stop.
 
 ### When an owner becomes a member
 
-An owner may make tokens for any of the org's agents; a member, only for agents they made or that are
-below one they made. So when an owner is made a member, the tokens they made for the org's other agents
-end, typically within seconds. No agent stops, and those they head keep their tokens. Owning the org
-again doesn't bring the ended tokens back.
+An owner may make tokens for any of the org's agents; a member gets only the first token of an agent
+they make. So when an owner is made a member, the tokens they made for the org's agents end, typically
+within seconds, except on agents they started, or that those agents made, which keep theirs. No agent
+stops. Owning the org again doesn't bring the ended tokens back.
 
 ### Adopting an agent
 
