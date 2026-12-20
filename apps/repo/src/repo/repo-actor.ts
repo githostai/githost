@@ -17,6 +17,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ImportsOps from "../imports/imports-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as SiteAdmins from "../notify/site-admins.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { BEACON_MAX_AGE_S } from "./beacon-port.ts";
 import type * as Repo from "./repo.ts";
@@ -71,6 +72,107 @@ const sagaBackoff = (failures: number): number =>
 /** How long the delete waits for the stream to ack its `deleted` event before looking again. */
 const DRAIN_POLL_MS = 5_000;
 
+/** How long a waiting purge goes before it looks again: a tenth of how long it has waited, at most an hour. */
+const purgePoll = (since: number, now: number): number =>
+  // Whole milliseconds: the queue's times are integers, and it refuses any other.
+  Math.min(
+    SAGA_MAX_MS,
+    Math.max(DRAIN_POLL_MS, Math.floor((now - since) / 10)),
+  );
+
+const DAY_MS = 24 * 3600_000;
+/** Site administrators hear that a purge is waiting once it has for this long, and then each TELL_AGAIN_MS. */
+const TELL_AFTER_MS = DAY_MS;
+const TELL_AGAIN_MS = 7 * DAY_MS;
+
+/** What a purge waits for, said to a site administrator: `account` is whose the repository was. */
+type Waiting = (account: string) => string;
+
+const ON_CHANGES: Waiting = () =>
+  "githost is still sending out its last changes";
+const ON_AUDIT: Waiting = (account) =>
+  `githost is still saving its audit log to ${account}`;
+const ON_SECRETS: Waiting = (account) =>
+  `githost is still saving its secrets' audit log to ${account}`;
+const ON_BASES: Waiting = () =>
+  "githost is still telling the repositories its pull requests are open in";
+const ON_FAILURE: Waiting = () => "the last try failed. githost keeps trying";
+
+/** The purge's one line in a site administrator's notifications, as `title` says it now. */
+function tellOfPurge(
+  context: Repo.Context,
+  who: SiteAdmins.SiteAdmins,
+  title: (name: string) => string,
+  now: number,
+): void {
+  const repo = context.entity;
+  const id = `delete-waits:${String(repo.repoId)}`;
+  // The number too: the name may be another repository's by now, and the logs go by the number.
+  const name = `${SiteAdmins.nameFor(repo, who)} (repository ${String(repo.repoId)})`;
+  SiteAdmins.tell(
+    context,
+    who,
+    {
+      event: `${id}:${String(now)}`,
+      id,
+      title: title(name),
+      url: "/docs/selfhost/retention#when-a-deletion-doesnt-finish",
+    },
+    now,
+  );
+}
+
+/**
+ * Tell the site administrators that this purge has waited more than a day, on `what`: it waits as long as
+ * it must (its audit log's copies are the only ones left once it's gone), so somebody has to know.
+ * A failed read of who they are is logged, and the next try tells them. At most one subrequest.
+ */
+async function tellWaiting(
+  context: Repo.Context,
+  job: RepoSql.Deletion,
+  what: Waiting,
+  now: number,
+): Promise<void> {
+  const since = job.purgedAt;
+  if (since === null || now - since < TELL_AFTER_MS) return;
+  if (job.toldAt !== null && now - job.toldAt < TELL_AGAIN_MS) return;
+  let who: SiteAdmins.SiteAdmins;
+  try {
+    who = await context.ports.directory.siteAdmins(context.entity.ownerId);
+  } catch (error) {
+    console.error("repo/delete: site administrators unread:", error);
+    return;
+  }
+  const days = Math.floor((now - since) / DAY_MS);
+  const waited = days === 1 ? "a day" : String(days) + " days";
+  const account =
+    who.owner === null ? "its owner's account" : `${who.owner}'s account`;
+  context.storage.transactionSync(() => {
+    RepoSql.setDeletionTold(context.sql, now);
+    tellOfPurge(
+      context,
+      who,
+      (name) =>
+        `${name} still isn't deleted for good after ${waited}: ${what(account)}.`,
+      now,
+    );
+  });
+}
+
+/** Site administrators heard that it was waiting: the same line now says it's done. One subrequest. */
+async function tellDone(context: Repo.Context, now: number): Promise<void> {
+  const who = await context.ports.directory.siteAdmins(context.entity.ownerId);
+  context.storage.transactionSync(() => {
+    RepoSql.setDeletionTold(context.sql, null);
+    tellOfPurge(
+      context,
+      who,
+      (name) => `${name} has now been deleted for good.`,
+      now,
+    );
+  });
+}
+
 const describe = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
 
@@ -89,6 +191,12 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       { type: "repo/delete" },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() + delayMs },
     );
+  };
+  /** Look again later, since the purge waits for `what`. */
+  const waits = async (what: Waiting): Promise<void> => {
+    const now = Date.now();
+    again(purgePoll(job.purgedAt ?? now, now));
+    await tellWaiting(context, job, what, now);
   };
   const repo = context.entity;
   try {
@@ -116,7 +224,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     if (job.purgedAt === null) return;
     if (!job.purgeDrained) {
       if (!ReplicationOps.drained(context)) {
-        again(DRAIN_POLL_MS);
+        await waits(ON_CHANGES);
         return;
       }
       RepoSql.markDeletionPart(context.sql, "purge_drained");
@@ -124,7 +232,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     if (!job.unlisted) {
       // The audit log goes with this object: first every copy of it reaches the owner's Tenant.
       if (!AuditSql.drained(context.sql)) {
-        again(DRAIN_POLL_MS);
+        await waits(ON_AUDIT);
         return;
       }
       // Its storage stops counting here, with the purge and not the 15 minutes later its packs go.
@@ -135,7 +243,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
         gone: true,
       });
       if (!(await KeysTold.tellPurged(context, job.cause))) {
-        again(DRAIN_POLL_MS);
+        await waits(ON_SECRETS);
         return;
       }
       await context.ports.tenant.unlist(repo.tenantId, job.repoId, job.cause);
@@ -157,7 +265,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     if (!PacksActor.purged(context)) {
       // The bases its pulls head from borrow its packs first (forks/head-gone, which may be held).
       if (ForksOps.telling(context)) {
-        again(DRAIN_POLL_MS);
+        await waits(ON_BASES);
         return;
       }
       const step = await PacksActor.purgeStep(
@@ -170,12 +278,17 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
         return;
       }
     }
+    if (job.toldAt !== null) await tellDone(context, Date.now());
+    // The wipe waits for that to arrive (deletionDone).
+    if (!ReplicationOps.drained(context))
+      again(purgePoll(job.purgedAt, Date.now()));
   } catch (error) {
     const failures = RepoSql.failDeletion(context.sql, describe(error));
     console.warn(
       `repo/delete r${String(job.repoId)}: ${describe(error)} (failure ${String(failures)})`,
     );
     again(sagaBackoff(failures));
+    await tellWaiting(context, job, ON_FAILURE, Date.now());
     return;
   }
   // Part 6, the wipe, is the Domain's, after the drain: it deletes everything, the queue included,
@@ -256,7 +369,10 @@ function deletionDone(context: Repo.Context): boolean {
     job.purgeDrained &&
     job.unlisted &&
     job.released &&
-    PacksActor.purged(context)
+    PacksActor.purged(context) &&
+    // Site administrators who heard that it was waiting hear that it's done first (tellDone).
+    job.toldAt === null &&
+    ReplicationOps.drained(context)
   );
 }
 
@@ -394,8 +510,8 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3).",
-    cost: 9,
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3). One that waited a day reads who the site administrators are (1).",
+    cost: 10,
   },
   "repo/purge": {
     kind: "must-not-be-lost",

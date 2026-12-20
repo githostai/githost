@@ -1801,7 +1801,7 @@ impl Runner<'_> {
     }
 }
 
-fn base64(b: &[u8]) -> String {
+pub(crate) fn base64(b: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     b.chunks(3)
         .flat_map(|c| {

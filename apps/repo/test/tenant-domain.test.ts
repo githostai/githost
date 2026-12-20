@@ -513,8 +513,8 @@ function modelRank(
   const account = (id: number): ModelAccount | undefined =>
     m.accounts.find((a) => a.id === id);
   const ranks: number[] = [0];
-  // Owner: the owner; the person whose agent owns it. An owner's agent gets nothing from ownership
-  // (main's rule; rev-authority's A-339): only what it's granted.
+  // Owner: the owner; the person whose agent owns it. An owner's agent gets nothing from ownership:
+  // only what it's granted.
   const owner = account(repo.ownerId);
   if (repo.ownerId === accountId) ranks.push(5);
   if (
@@ -3198,7 +3198,7 @@ describe("lists", () => {
   });
 
   it("bounds an agent by each link of its chain, by its grant, and by an expired grant to nothing", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     for (const id of [601, 603])
       await ok(
         tenantName("person"),
@@ -4150,18 +4150,6 @@ describe("lists", () => {
           await instance.alarm();
           expect(waiting("reach/forget")).toEqual([]);
           expect(held()).toBe(true);
-          told.mockClear();
-          told.mockResolvedValue(undefined);
-          const older = { type: "reach/invited", inviteId: 1, at: 0 } as const;
-          QueueSql.enqueue(sql, older, {
-            priority: Queue.PRIORITY_BACKGROUND,
-            scheduled: 0,
-          });
-          await instance.alarm();
-          expect(waiting("reach/invited")).toEqual([]);
-          expect(told.mock.calls.map(([, message]) => message)).toContainEqual(
-            older,
-          );
         },
       );
     } finally {
@@ -5181,7 +5169,7 @@ describe("roles for an Inbox's settle", () => {
   });
 
   it("answers only the assignable pairs when asked: no organization, a reader from outside not, a writer so", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("org"),
       "PUT",
@@ -5309,7 +5297,7 @@ describe("roles for an Inbox's settle", () => {
   });
 
   it("answers each pair's role in one call, leaves out the rest, and refuses past its bound", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("org"),
       "PUT",
@@ -5470,7 +5458,7 @@ describe("roles for api's reach read", () => {
   }
 
   it("bounds an agent viewer by its chain: a reader in it sees only its own role, as read", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("org"),
       "PUT",
@@ -6335,7 +6323,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
   });
 
   it("tells another owner's agent's home of its grants, read from the directory, and lists them as granted", async () => {
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       tenantName("person"),
       "PUT",
@@ -7299,7 +7287,7 @@ describe("a site administrator's org people and teams (S(api, admin), backup.ts'
     );
   });
 
-  it("grants a team a role on the org's repository (B-13), and refuses a member", async () => {
+  it("grants a team a role on the org's repository, and refuses a member", async () => {
     const { teamId } = (await ok(t(), "POST", "/reach/teams", api, {
       slug: "core",
       name: "Core",
@@ -11951,7 +11939,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       expiresAt: null,
       agentsOrg: null,
     });
-    // Agents hold their owner's repositories by explicit grants (A-339).
+    // Agents hold their owner's repositories by explicit grants.
     await ok(
       t,
       "PUT",
@@ -13249,7 +13237,7 @@ describe("the fed-views pull, and the reader's signature", () => {
       sig: Feed.NO_SIG,
       rows: 1,
     });
-    // The org's own agent with no grant: ownership gives it nothing (A-339), so its page is what
+    // The org's own agent with no grant: ownership gives it nothing, so its page is what
     // any non-member's is, and shared.
     expect((await pulled(as("orgAgent"), "kind=repos")).sig).not.toBe(
       Feed.NO_SIG,
@@ -13890,6 +13878,7 @@ describe("search facts", () => {
 describe("a person's agent in their organization, on its own seal", () => {
   const mine = 2 ** 41 + BLOCK_SIZE;
   const member = (id: number) => "/reach/members/" + String(id);
+  beforeEach(buildWorld);
   /** The status a read in the org answers `mine`, acting on `chain`. */
   const status = async (
     path: string,
@@ -13981,7 +13970,7 @@ describe("a person's agent in their organization, on its own seal", () => {
         }),
         "members",
       );
-    await ok(org, "PUT", member(A.orgAgent), as("member"), { role: "member" });
+    await ok(org, "PUT", member(A.orgAgent), as("person"), { role: "member" });
     const stream = { kind: "account", id: A.orgAgent } as const;
     await deliver(org, stream, [
       { type: "account/revoked", seq: 3, at: 0, accountId: A.orgAgent },

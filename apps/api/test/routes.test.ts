@@ -983,6 +983,7 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   ["GET", R_ + "/actions/runs/:run_id", PIN_ + "/actions/runs/8", undefined],
+  ["DELETE", R_ + "/actions/runs/:run_id", PIN_ + "/actions/runs/8", undefined],
   [
     "GET",
     R_ + "/actions/runs/:run_id/jobs",
@@ -3659,6 +3660,10 @@ const CASES: readonly Case[] = [
     exact: true,
     async run() {
       const w = fakeWorld({
+        account: (s) =>
+          s.path === "/stop/standing"
+            ? { status: 200, body: { may: true } }
+            : undefined,
         keys: () => ({
           status: 200,
           body: { answers: [{ may: false, message: "no" }] },
@@ -5202,6 +5207,7 @@ describe("each route's subrequest bound", () => {
       "GET /actions/workflows/:workflow_id/runs": 3 + Actions.BOUNDS.listRuns,
       "GET /actions/runs": 3 + Actions.BOUNDS.listRuns,
       "GET /actions/runs/:run_id": 3 + Actions.BOUNDS.getRun,
+      "DELETE /actions/runs/:run_id": 3 + Actions.BOUNDS.deleteRun,
       "GET /actions/runs/:run_id/jobs": 3 + Actions.BOUNDS.listRunJobs,
       "GET /actions/runs/:run_id/attempts/:attempt_number/jobs":
         3 + Actions.BOUNDS.listRunJobs,
@@ -5669,7 +5675,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
       "GET /api/runner/keys": 10,
-      "POST /api/runner/keys/use": 1,
+      "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
       ...Object.fromEntries(

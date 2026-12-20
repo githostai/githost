@@ -200,7 +200,7 @@ async function planFetch(
       CoverOps.covered(sql, packs, head.wants, now),
     );
     // A tail is built from exactly the packs the engine's build of this clone would read
-    // (packsFor, as `grant`), by the same walk: it can send nothing that build wouldn't (rev-auth).
+    // (packsFor, as `grant`), by the same walk: it can send nothing that build wouldn't.
     const served = c;
     if (served !== undefined) {
       clonePath(

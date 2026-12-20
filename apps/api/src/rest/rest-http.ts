@@ -1,5 +1,5 @@
 // REST v3's HTTP (GitHub's shapes, pagination and headers live only in
-// api): a page request read from `?cursor=&per_page=`, a page answered with GitHub's Link header,
+// api): a page request read from `?after=&page=&per_page=`, a page answered with GitHub's Link header,
 // a repository's ETag and If-None-Match, a renamed repository's 301. @githost/rest answers values
 // and opaque cursors; only this module turns them into URLs and headers.
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
@@ -58,27 +58,48 @@ function wholeNumber(
 }
 
 /**
- * The page a request asks: `cursor` (a page's own Link gives it), or GitHub's `page` number, and
+ * The parameter a list's cursor goes by: `after`, as GitHub's issue list has it, or `cursor` where
+ * GitHub's own API says that (webhook deliveries).
+ */
+type CursorParam = "after" | "cursor";
+
+/**
+ * The page a request asks: a cursor (a page's own Link gives it), or GitHub's `page` number, and
  * `per_page`. The list passes over the pages before a numbered one in the object that owns it, so it
  * costs no more calls, and refuses a number it can't count to (page.ts spanOf, limitOf). A cursor
- * says where its page starts by itself, so a number beside one is left unread.
+ * says where its page starts by itself, so a number beside one only counts the pages (nextUrl).
  */
-function pageQueryOf(url: URL): PageQuery {
+function pageQueryOf(url: URL, by: CursorParam = "after"): PageQuery {
   const p = url.searchParams;
   // GitHub answers a larger per_page with its most, 100, rather than refusing it.
   const asked = wholeNumber(p, "per_page");
   const limit = asked === undefined ? undefined : Math.min(asked, MAX_LIMIT);
-  const cursor = p.get("cursor") ?? undefined;
-  return cursor === undefined
-    ? { limit, page: wholeNumber(p, "page") }
-    : { cursor, limit };
+  const page = wholeNumber(p, "page");
+  const cursor = p.get(by) ?? undefined;
+  return cursor === undefined ? { limit, page } : { cursor, limit };
 }
 
-/** The URL of the page after this one: the request's own, its cursor replaced. */
-function nextUrl(origin: string, url: URL, next: string): string {
+/**
+ * The URL of the page after this one: the request's own, with the cursor to resume at and, as
+ * GitHub's issue list has it, the page's number. The cursor decides what comes back; the number is
+ * for a client that reads only it (go-github's NextPage), which would take a link without one for
+ * the last page. A list that can't count refuses that client's next request (page.ts limitOf), so it
+ * hears there's more. A request with a cursor and no number is on a page we can't number.
+ *
+ * A `cursor` list is as GitHub's: no number, since go-github reads that name by itself.
+ */
+function nextUrl(
+  origin: string,
+  url: URL,
+  next: string,
+  by: CursorParam,
+): string {
   const u = new URL(url.pathname + url.search, origin);
-  u.searchParams.delete("page");
-  u.searchParams.set("cursor", next);
+  const p = u.searchParams;
+  const page = wholeNumber(p, "page") ?? (p.has(by) ? undefined : 1);
+  p.delete("page");
+  p.set(by, next);
+  if (by === "after" && page !== undefined) p.set("page", String(page + 1));
   return u.toString();
 }
 
@@ -86,8 +107,13 @@ function nextUrl(origin: string, url: URL, next: string): string {
  * A page as GitHub answers a list: the items, and `Link: <…>; rel="next"` unless it's the last. What
  * the caller's token or grant kept out of it is in `X-Githost-Withheld`, as the body is a bare list.
  */
-function pageResponse<T>(origin: string, url: URL, page: Page<T>): Response {
-  const response = linkedResponse(origin, url, page.items, page.next);
+function pageResponse<T>(
+  origin: string,
+  url: URL,
+  page: Page<T>,
+  by: CursorParam = "after",
+): Response {
+  const response = linkedResponse(origin, url, page.items, page.next, by);
   if (page.withheld !== undefined && page.withheld.length > 0)
     response.headers.set("X-Githost-Withheld", page.withheld.join(", "));
   return response;
@@ -102,13 +128,14 @@ function linkedResponse(
   url: URL,
   body: unknown,
   next: string | null,
+  by: CursorParam = "after",
 ): Response {
   return json(
     body,
     200,
     next === null
       ? {}
-      : { Link: "<" + nextUrl(origin, url, next) + '>; rel="next"' },
+      : { Link: "<" + nextUrl(origin, url, next, by) + '>; rel="next"' },
   );
 }
 

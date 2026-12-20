@@ -426,6 +426,37 @@ describe("a workflow_dispatch", () => {
   });
 });
 
+describe("a workflow asked for by its file's name", () => {
+  it("is found though the list's first page doesn't hold it, in one call to the Repo", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    const at = PIN + "/actions/workflows/";
+    const one = await call(w, "GET", at + "past-the-page.yml", { auth });
+    expect(one.status).toBe(200);
+    expect(one.body).toMatchObject({
+      path: ".github/workflows/past-the-page.yml",
+    });
+    expect(
+      w.sent.filter((s) => s.to === "repo").map((s) => [s.method, s.path]),
+    ).toEqual([["GET", "/ci/workflows/files/past-the-page.yml"]]);
+    const runs = await call(w, "GET", at + "past-the-page.yml/runs", { auth });
+    expect(runs.status).toBe(200);
+    expect(runs.body).toMatchObject({ workflow_runs: [{ id: 8 }] });
+  });
+
+  it("answers GitHub's 404 for a file that's no workflow here, its runs too", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    for (const file of ["none.yml", "none.yml/runs", "README.md", "ci"]) {
+      const r = await call(w, "GET", PIN + "/actions/workflows/" + file, {
+        auth,
+      });
+      expect(r.status, file).toBe(404);
+      expect(r.body, file).toMatchObject({ message: "Not Found" });
+    }
+  });
+});
+
 describe("a workflow turned on or off", () => {
   it("tells the Repo which, and answers 204", async () => {
     const w = fakeWorld();

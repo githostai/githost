@@ -1,5 +1,5 @@
-// Adding a computer with a code (src/join/; the wiki's How-a-persons-computer-runs-agents, "Joining with a
-// code"), at the account it will belong to: the page makes the code, the computer answers it with a secret,
+// Adding a computer with a code (src/join/; docs/contributing/runners.md, "Joining a
+// computer"), at the account it will belong to: the page makes the code, the computer answers it with a secret,
 // both sides say yes, and the computer collects its credential. A code, a join or a secret that doesn't work
 // is one 404 and writes nothing; who may add the computer is asked again as it collects.
 import { runInDurableObject } from "cloudflare:test";
