@@ -161,7 +161,7 @@ const isOid = (o: string): boolean => /^[0-9a-f]{40}$/.test(o);
 /**
  * Bring reclaim's roots up to date for a job about to start that walks every root (a scan, a
  * rewrite, a check): from what changed, never by reading every root
- * (githost's wiki, How-storage-clean-up-works).
+ * (docs/contributing/git.md, Reclaiming what nothing reaches).
  *
  * 1. Each table the root queries read logs its changes (pack_roots_changed, by trigger), but for a
  *    branch or tag moved, which ref_log has already (PacksSql.selectChanged). They're folded into pack_roots a page at a time: each id logged is asked of the root queries (an index
@@ -514,8 +514,8 @@ async function noteRootsSent(
  * The table is kept between jobs, not cleared: the roots that are gone leave it, the new ones join
  * it, and the rest are only read. Cleared and copied whole, every job wrote each root twice over,
  * with its index entry (about 18,000 rows a job on githost/githost, and a job every 20 s); brought up
- * to date, a job writes as many rows as roots changed since the last (githost's wiki,
- * How-storage-clean-up-works). Reading every root once a job stays: the roots object
+ * to date, a job writes as many rows as roots changed since the last (docs/contributing/git.md,
+ * Reclaiming what nothing reaches). Reading every root once a job stays: the roots object
  * the engine walks from names them all.
  *
  * One copy at a time for an object: a caller that finds one of the same `queries` under way joins

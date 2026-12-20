@@ -2,7 +2,7 @@
 // answers 503 with Retry-After and a `claims-*` type (lib claims.ts `changeover`, "retry shortly").
 // It ends on its own within minutes, so it's never an error to show a person: a page's call waits it
 // out once (lib/grant.ts), and a page still refused says githost is updating and reloads itself
-// (pages/500.astro). See githost's wiki, Deploying-githost.
+// (pages/500.astro). See docs/contributing/requests.md, Adding a field to a seal.
 
 import type { HttpError } from "@githost/lib/http-error";
 

@@ -192,6 +192,23 @@ function selectListed(
   return { total: listed.length, rows, looked: looked.length };
 }
 
+/** Run `runId`'s artifacts that are listed (ready or expired), at most `limit`. */
+function selectOfRun(
+  sql: SqlStorage,
+  runId: number,
+  limit: number,
+): ArtifactRow[] {
+  return sql
+    .exec<ArtifactRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM ci_artifacts WHERE run_id = ? AND state IN ('ready', 'expired') LIMIT ?",
+      runId,
+      limit,
+    )
+    .toArray();
+}
+
 /** Uploading or ready artifacts past their expiry, oldest first, at most `limit`. */
 function selectDue(sql: SqlStorage, now: number, limit: number): ArtifactRow[] {
   return sql
@@ -308,6 +325,7 @@ export {
   selectDue,
   selectListed,
   selectNextExpiry,
+  selectOfRun,
   selectReadyNamed,
   setState,
   setUploadId,

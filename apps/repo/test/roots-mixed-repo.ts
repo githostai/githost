@@ -1,5 +1,5 @@
-// The roots log's mixed versions, on the Repo live before it (githost's wiki,
-// How-storage-clean-up-works: mixed versions are covered by tests, not by a walk).
+// The roots log's mixed versions, on the Repo live before it (docs/contributing/git.md,
+// Reclaiming what nothing reaches: mixed versions are covered by tests, not by a walk).
 // scripts/roots-mixed.ts copies
 // this file into that tree's test folder and calls it from its own reclaim.test.ts, with its own
 // helpers, so the code that runs is the live Repo's. It isn't run against this tree's Repo, whose
