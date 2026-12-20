@@ -7,12 +7,12 @@ const LONG =
   "src/integrations/legacy-billing/region-lookup/resolve-billing-region-from-postal-address.ts";
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check, seed } = w;
+  const { page, base, shot, check } = w;
   page.setDefaultTimeout(20_000);
-  const pull = seed.pulls["listing"];
-  if (pull === undefined)
-    throw new Error("the seed has no listing pull request");
-  await page.goto(`${base}/harbor/host/pull/${String(pull)}/files`);
+  // A commit's page folds each file under its head (components/Diff.astro); the newest has files.
+  await page.goto(`${base}/harbor/host/commits`);
+  const first = page.locator('a[href*="/harbor/host/commit/"]').first();
+  await page.goto(new URL((await first.getAttribute("href")) ?? "", base).href);
   for (const colorScheme of ["light", "dark"] as const)
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -30,7 +30,7 @@ export default async function walk(w: Walk): Promise<void> {
         gap >= 0 && gap < 16,
         gap,
       );
-      await page.locator(".file").first().scrollIntoViewIfNeeded();
+      await page.locator(".fd-head").first().scrollIntoViewIfNeeded();
       await shot(`diff-path-${String(width)}-${colorScheme}`);
     }
 }
