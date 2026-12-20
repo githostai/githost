@@ -1285,8 +1285,9 @@ function partedOf(
 }
 
 /**
- * What `cover` stored is garbage: its pack, or built as a flight, each of its parts (every part a
- * flight may have, when it never said how many). In the caller's transaction.
+ * What `cover` stored is garbage: its pack, or built as a flight, its parts (every part a flight may
+ * have, when it never said how many), in one row that collect takes apart (PacksSql.garbageParts).
+ * In the caller's transaction.
  */
 function garbage(
   sql: SqlStorage,
@@ -1294,13 +1295,14 @@ function garbage(
   why: string,
   now: number,
 ): void {
-  if (cover.flightSize === null) {
-    PacksSql.insertGarbage(sql, cover.key, why, now);
-    return;
-  }
-  const parts = cover.parts ?? PARTS_MAX;
-  for (let n = 0; n < parts; n++)
-    PacksSql.insertGarbage(sql, `${cover.key}/${String(n)}`, why, now);
+  PacksSql.insertGarbage(
+    sql,
+    cover.flightSize === null
+      ? cover.key
+      : PacksSql.garbageParts(cover.key, cover.parts ?? PARTS_MAX),
+    why,
+    now,
+  );
 }
 
 /** Cover `cover` failed: what it may have stored is garbage. In the caller's transaction. */
