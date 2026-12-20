@@ -830,9 +830,9 @@ describe("leaving the organization", () => {
     await leaves(MEMBER);
     // Before any page of the old rows has gone.
     await ok(
-      await service("repo", "made-copy").then(() => owner()),
+      await owner(),
       "PUT",
-      `/reach/access?repoId=${String(R1)}&accountId=${String(MEMBER)}`,
+      `/reach/access/${String(R1)}/${String(MEMBER)}`,
       { role: "read", refs: null, paths: null },
     );
     for (const when of ["at once", "after"]) {

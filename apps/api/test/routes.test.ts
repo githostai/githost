@@ -3875,6 +3875,71 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // An organization's Actions variables (org-variables-ops.ts).
+  ...(
+    [
+      ["GET", "", undefined],
+      [
+        "POST",
+        "",
+        {
+          name: "A",
+          value: "v",
+          visibility: "selected",
+          selected_repository_ids: [1],
+        },
+      ],
+      ["GET", "/:name", undefined],
+      ["PATCH", "/:name", { selected_repository_ids: [1] }],
+      ["DELETE", "/:name", undefined],
+      ["GET", "/:name/repositories", undefined],
+      ["PUT", "/:name/repositories", { selected_repository_ids: [1] }],
+      ["PUT", "/:name/repositories/:repository_id", undefined],
+      ["DELETE", "/:name/repositories/:repository_id", undefined],
+    ] satisfies readonly (readonly [string, string, object | undefined])[]
+  ).map(([method, suffix, body]): Case => ({
+    method,
+    route: "/api/v3/orgs/:org/actions/variables" + suffix,
+    name: "an organization's variable's call",
+    exact: false,
+    async run() {
+      const variable = {
+        name: "A",
+        value: "v",
+        visibility: "all",
+        createdAt: 0,
+        updatedAt: 0,
+      };
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/claim"
+            ? { status: 200, body: { token: "claim", by: 101 } }
+            : undefined,
+        keys: (s) =>
+          s.method !== "GET"
+            ? { status: 204, body: null }
+            : s.path.includes("/repositories")
+              ? { status: 200, body: { totalCount: 1, repoIds: [1] } }
+              : s.path.endsWith("/A")
+                ? { status: 200, body: variable }
+                : {
+                    status: 200,
+                    body: { totalCount: 1, variables: [variable] },
+                  },
+      });
+      await call(
+        w,
+        method,
+        "/api/v3/orgs/acceptance/actions/variables" +
+          suffix.replace(":name", "A").replace(":repository_id", "1"),
+        {
+          auth: "Bearer " + w.accounts.person.token,
+          ...(body === undefined ? {} : { body }),
+        },
+      );
+      return w;
+    },
+  })),
   // Which of a person's agents use their secret (codespaces-secrets-ops.ts agentsRoute): a person's level only.
   ...(
     [

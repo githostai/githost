@@ -321,6 +321,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "What goes with an account if it leaves (an org owner): how many agents below it hold anything here, and the repositories a person was given by name, each counted to 100. An agent's makers are read from the directory where they aren't known here (≤1).",
+    // The caller's standing, two index seeks for each agent counted (101 at most), and the same for each repository.
+    rows: { read: 440, written: 0 },
   },
   {
     aspect: "reach",

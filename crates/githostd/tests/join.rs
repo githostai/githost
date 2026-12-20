@@ -42,7 +42,7 @@ impl Githost {
                 let (status, answer) = match path.as_str() {
                     "/api/runner/join" if body["code"] == "7QK2M4XD9TWH" => (
                         200,
-                        json!({ "join": "j1", "account": "ada\u{1b}[2K",
+                        json!({ "join": "j1", "account": "ada\u{1b}[2K", "account_type": "Organization",
                                 "words": ["amber", "otter", "field"], "expires_in": 60 }),
                     ),
                     "/api/runner/join/answer" => (204, Value::Null),
@@ -212,6 +212,11 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     (ok, shown)
 }
 
+/// What was shown, without where its lines end.
+fn unwrapped(said: &str) -> String {
+    said.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn nothing_changed(c: &Computer) {
     assert!(!c.home().join("runner-token").exists());
     assert!(!c.home().join("config.json").exists());
@@ -269,13 +274,28 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
             said.contains(g.url.strip_prefix("http://").unwrap()),
             "{said}"
         );
+        // What a yes would change, the person's own file included, and how to undo it.
+        for change in [
+            "It makes ~/.githost-runner",
+            "~/claude/.claude.json it marks the agents' folders as trusted",
+            "`githost-runner leave` takes both back",
+        ] {
+            assert!(unwrapped(&said).contains(change), "{change}: {said}");
+        }
         assert!(
             said.contains("nothing on this computer has changed"),
             "{said}"
         );
     }
+    let mut untrusting = c.join(&g.url, "7QK2-M4XD-9TWH");
+    untrusting.arg("--no-trust");
+    let (_, said) = at_a_terminal(untrusting, "n");
+    assert!(
+        said.contains("It makes") && !said.contains("trusted"),
+        "{said}"
+    );
     let answers = g.calls("/api/runner/join/answer");
-    assert_eq!(answers.len(), 3);
+    assert_eq!(answers.len(), 4);
     assert!(answers.iter().all(|a| a["yes"] == false), "{answers:?}");
     assert!(g.calls("/api/runner/join/collect").is_empty());
     nothing_changed(&c);
@@ -304,6 +324,26 @@ fn the_pages_no_changes_nothing_here() {
     assert!(!ok, "{said}");
     assert!(said.contains("the page said no"), "{said}");
     nothing_changed(&c);
+}
+
+#[test]
+fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("signed-out"));
+    std::fs::write(
+        c.0.join("bin/claude"),
+        "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n\
+         echo '2.9999.0 (Claude Code)'\n",
+    )
+    .unwrap();
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(ok && c.home().join("runner-token").exists(), "{said}");
+    assert!(
+        unwrapped(&said).contains("nobody is signed in to Claude Code on this computer"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -352,6 +392,9 @@ fn both_yeses_and_it_has_joined() {
     let cfg: Value =
         serde_json::from_slice(&std::fs::read(c.home().join("config.json")).unwrap()).unwrap();
     assert_eq!((&cfg["host"], &cfg["capacity"]), (&json!(g.url), &json!(4)));
+    assert_eq!(cfg["organization"], true, "{cfg}");
+    // The stand-in says nothing of a sign-in, which isn't a no.
+    assert!(!said.contains("signed in to Claude Code"), "{said}");
 
     // Again, with another code: refused before githost hears of it.
     let before = g.calls.lock().unwrap().len();

@@ -198,6 +198,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     forksCount:
       ForksSql.selectForkCount(sql) +
       (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
+    subscribersCount: SubscriptionsSql.count(sql),
     inside: answer.inside,
     ...(viewer !== null && SubscriptionsSql.selectAt(sql, viewer) !== undefined
       ? { subscribed: true }

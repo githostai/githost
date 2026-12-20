@@ -62,7 +62,7 @@ const linked = Astro.locals.me !== null;
      line has its separator left of the box, where it's clipped (clip-path, not overflow: an inline
      box with overflow loses its text's baseline in Safari). So no line starts or ends with one. Its
      words share one baseline, the mark's letter too. */
-  .cw { --cw-gap: calc(var(--space-2) * 2 + 0.35em); display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--cw-gap); min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); clip-path: inset(-3px); }
+  .cw { --cw-gap: calc(var(--space-2) * 2 + 0.35em); display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--cw-gap); min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
   .cw > * { position: relative; }
   .cw > *::before { content: "·"; position: absolute; right: 100%; width: var(--cw-gap); text-align: center; color: var(--fg-subtle); }
   /* The author is the shared Who: its mark, name and whom an agent acts for. */

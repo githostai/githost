@@ -83,7 +83,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 24rem;
-    gap: var(--space-6);
+    gap: var(--gap-section);
     align-items: start;
   }
   .rp-sheet {
@@ -96,7 +96,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   }
   .rp-end {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     border: 1px solid var(--border-surface); border-radius: var(--radius-container);
     background: var(--bg-canvas);
     font-size: var(--text-sm);
@@ -105,9 +105,9 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-row {
     display: grid;
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     align-items: start;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
   }
   .rp-row + .rp-row {
     border-top: 1px solid var(--border-muted);
@@ -117,19 +117,19 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   }
   .rp-icon {
     color: var(--fg-muted);
-    padding-top: 3px;
+    padding-top: 3px; /* spacing: sets it on the line beside it by eye */
   }
   .rp-body {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   .rp-title {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
+    gap: var(--space-pair) var(--space-inline);
     font-size: var(--text-body);
   }
   .rp-title a {
@@ -168,12 +168,12 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-side {
     font-size: var(--text-meta);
     white-space: nowrap;
-    padding-top: 2px;
+    padding-top: 2px; /* spacing: sets it on the line beside it by eye */
   }
   .rp-open {
     display: inline-flex;
     align-items: baseline;
-    gap: var(--space-1);
+    gap: var(--space-pair);
     min-height: 24px;
     color: var(--fg-default);
     text-decoration: none;
@@ -188,7 +188,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-recent {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .rp-recent-head {
     display: flex;
@@ -203,7 +203,6 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
-  /* The side feed is narrow: the time goes under the sentence. */
   @media (max-width: 63.24rem) {
     .rp {
       grid-template-columns: minmax(0, 1fr);
@@ -212,7 +211,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   @media (max-width: 33.99rem) {
     .rp-row {
       grid-template-columns: 1.25rem minmax(0, 1fr);
-      padding: var(--space-3) var(--space-4);
+      padding: var(--pad-row);
     }
     .rp-side {
       grid-column: 2;
