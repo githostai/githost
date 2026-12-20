@@ -423,6 +423,14 @@ export default async function project(t: GhCtx) {
       const orgs = Array.from({ length: 12 }, (_, i) =>
         `own${String(i)}-${R}`.toLowerCase(),
       );
+      // One person may make ten organizations: their signed-in session, an administrator's, raises it.
+      if (t.ownerSession !== null)
+        await t.repoAdmin(
+          { ...owner, token: t.ownerSession },
+          "PUT",
+          `/api/v3/admin/accounts/${login}/caps`,
+          { organizations: 100 },
+        );
       for (const org of orgs) {
         await call("/admin/organizations", { login: org });
         await call(`/orgs/${org}/repos`, { name: "work", private: true });
