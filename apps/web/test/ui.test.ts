@@ -766,14 +766,15 @@ void describe("server rendering", () => {
       const scout = await (await get(`/agents/acceptance/scout${path}`)).text();
       assert.doesNotMatch(scout, /hopper\/diary|keeper/, path);
       assert.doesNotMatch(scout, /<select id="start-role"(?![^>]* disabled)/);
-      // Its model line, where the form has one, says what it last ran on, and not that a role gave it.
-      assert.doesNotMatch(scout, /from its role/);
-      // Whoever may start it is told it keeps one, with neither named.
-      if (path !== "")
+      // Whoever may start it is told it keeps one, with neither named. Its model line says what it last
+      // ran on, and not that a role gave it.
+      if (path !== "") {
         assert.match(
           scout,
           /It keeps the role it has, from a repository you can’t read\./,
         );
+        assert.match(scout, /data-ro-said[^>]*>Sonnet 5\.5, high effort</);
+      }
       assert.doesNotMatch(scout, /<span data-ro-role(?![^>]* hidden)/);
     }
     assert.match(start, /name="program"[^>]*value="acceptance\/atlas"/);
