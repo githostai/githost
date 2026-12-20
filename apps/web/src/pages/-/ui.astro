@@ -532,17 +532,17 @@ const iconNames = Object.keys(ICONS) as IconName[];
   .bl::after { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: color-mix(in oklab, var(--fg-danger) 55%, transparent); pointer-events: none; }
   .ui { display: flex; flex-direction: column; gap: var(--space-8); }
   .ui > section { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--border-default); }
-  .ui-lede { margin: calc(-1 * var(--space-3)) 0 0; color: var(--fg-muted); }
+  .ui-lede { margin: calc(-1 * var(--space-parts)) 0 0; color: var(--fg-muted); }
   .ui-plain { display: flex; flex-direction: column; gap: var(--space-inline); }
   .ui-plain h3 { font-size: var(--text-sm); }
-  .ui-toc ul { list-style: none; margin: 0 0 var(--space-5); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); }
+  .ui-toc ul { list-style: none; margin: 0 0 var(--space-5); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); }
   .ui-toc a { display: inline-flex; min-height: 24px; align-items: center; }
   .swatches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--space-inline) var(--gap-rows); width: 100%; }
   .swatches li { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; }
   .swatch { width: 2rem; height: 2rem; border: 1px solid var(--border-default); flex-shrink: 0; }
   .ui-scale, .spaces, .ui-matrix, .ui-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
   .ui-scale li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--gap-rows); }
-  .spaces li { display: flex; align-items: center; gap: var(--space-3); }
+  .spaces li { display: flex; align-items: center; gap: var(--space-parts); }
   .space { display: inline-block; height: 0.75rem; background: var(--fg-accent); border-radius: 2px; /* spacing: a drawn bar of the scale, not a corner */ }
   .radius { display: inline-flex; align-items: center; justify-content: center; width: 9rem; height: 4rem; border: 1px solid var(--border-control); background: var(--bg-subtle); }
   .radius.card { background: var(--bg-canvas); border-color: var(--border-default); box-shadow: var(--shadow-card); }

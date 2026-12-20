@@ -171,14 +171,14 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
      equal answers side by side, each named by its effect, then the note and the act. */
   /* Yours: a firmer edge than the conversation's sheets, and a head on the selected tone. */
   .review-form { position: relative; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
-  .rf-head { padding: var(--gap-rows) var(--pad-inline) var(--space-3); margin-bottom: var(--space-3); background: var(--bg-subtle); border-bottom: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-pair); }
+  .rf-head { padding: var(--gap-rows) var(--pad-inline) var(--space-parts); margin-bottom: var(--space-parts); background: var(--bg-subtle); border-bottom: 1px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-pair); }
   .rf-title { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); letter-spacing: -0.012em; }
   .rf-on { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); margin-left: var(--space-pair); letter-spacing: 0; }
   .rf-head:last-child { margin-bottom: 0; border-bottom: 0; }
   .rf-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .rf-form { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--space-pair) var(--pad-inline) var(--pad-inline); }
-  .rf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-3); border: 0; padding: 0; margin: 0; min-width: 0; }
-  .rf-choice { --tone: var(--fg-default); --tint: var(--bg-neutral); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon name" "icon what"; column-gap: var(--space-3); row-gap: 2px; align-items: start; align-content: start; padding: var(--space-3) var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); cursor: pointer; font-weight: var(--fw-normal); transition: border-color 120ms, background-color 120ms; }
+  .rf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-parts); border: 0; padding: 0; margin: 0; min-width: 0; }
+  .rf-choice { --tone: var(--fg-default); --tint: var(--bg-neutral); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "icon name" "icon what"; column-gap: var(--space-parts); row-gap: 2px; align-items: start; align-content: start; padding: var(--space-3) var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); cursor: pointer; font-weight: var(--fw-normal); transition: border-color 120ms, background-color 120ms; }
   .rf-approve { --tone: var(--fg-success); --tint: var(--bg-success-subtle); }
   .rf-feedback { --tone: var(--fg-accent); --tint: var(--bg-accent-subtle); }
   .rf-ask { --tone: var(--fg-default); --tint: var(--bg-neutral); }
@@ -228,7 +228,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   /* Folded: your approval of this head stands, so the sheet is one quiet row, and "Review again" (a
      link-style summary at the row's right) opens the rest of it below the row. */
   .rf-folded { box-shadow: none; }
-  .rf-fold { display: flex; align-items: center; gap: var(--space-3); padding: var(--pad-row); padding-right: calc(var(--pad-inline) + 8rem); min-height: 3.5rem; }
+  .rf-fold { display: flex; align-items: center; gap: var(--space-parts); padding: var(--pad-row); padding-right: calc(var(--pad-inline) + 8rem); min-height: 3.5rem; }
   .rf-fold-icon { flex: none; color: var(--fg-on-emphasis); background: var(--bg-success-emphasis); }
   .rf-fold-t { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); min-width: 0; overflow-wrap: anywhere; }
   .rf-fold-t a { font-size: var(--text-meta); }
@@ -244,7 +244,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     .rf-choices { grid-template-columns: minmax(0, 1fr); }
     /* Narrow: the summary drops under the sentence, in line with it. */
     .rf-fold { padding-right: var(--pad-inline); padding-bottom: 0; }
-    .rf-again-s { position: static; width: fit-content; margin: 0 var(--pad-inline) var(--space-inline) calc(var(--pad-inline) + 2rem + var(--space-3) - var(--space-pair)); }
+    .rf-again-s { position: static; width: fit-content; margin: 0 var(--pad-inline) var(--space-inline) calc(var(--pad-inline) + 2rem + var(--space-parts) - var(--space-pair)); }
   }
   @media (forced-colors: active) {
     .rf-choice:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }

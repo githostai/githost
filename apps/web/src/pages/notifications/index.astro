@@ -521,7 +521,7 @@ const self = here();
   .nt-waiting {
     display: grid;
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-pair) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     align-items: start;
     padding: var(--pad-row);
     border-top: 1px solid var(--border-muted);
@@ -612,7 +612,7 @@ const self = here();
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-pair) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     min-height: 2.75rem;
     padding: var(--pad-row);
     cursor: pointer;
@@ -659,7 +659,7 @@ const self = here();
     }
     .nt-nav {
       position: static;
-      gap: var(--space-3);
+      gap: var(--space-parts);
     }
     /* The row scrolls in itself. Positioned, so each count's hidden " unread" (.sr-only, absolute)
        is placed and clipped in it: unpositioned, they sat past the page's edge, out of the row's
@@ -677,7 +677,7 @@ const self = here();
       border: 1px solid var(--border-control);
       border-radius: var(--radius-control);
       background: var(--bg-canvas);
-      padding-inline: var(--space-3);
+      padding-inline: var(--space-3) /* spacing: a control's own padding */;
     }
     .nt-nav-h {
       padding: 0;

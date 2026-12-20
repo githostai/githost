@@ -59,7 +59,7 @@
 .state {
   border-radius: var(--radius-full);
   padding-block: 0.125rem;
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-3) /* spacing: a control's own padding */;
   font-size: var(--text-sm);
   font-weight: var(--fw-medium);
   border-color: transparent;

@@ -230,9 +230,9 @@ const crumbs = path
   .project-head { margin-bottom: var(--space-5); }
   /* New since your last visit: a quiet label over the new changes, and a rule above the earlier ones. */
   .since { margin: 0 0 var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .since.earlier { margin-top: var(--gap-rows); padding-top: var(--space-3); border-top: 1px solid var(--border-muted); color: var(--fg-muted); }
-  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
-  .pad { padding: var(--space-3) var(--pad-inline) 0; margin: 0; }
+  .since.earlier { margin-top: var(--gap-rows); padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); color: var(--fg-muted); }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); }
+  .pad { padding: var(--space-parts) var(--pad-inline) 0; margin: 0; }
   .status-body { padding: var(--pad-sheet); overflow-wrap: anywhere; margin: 0; white-space: normal; }
   /* The status document's own headings sit under the page's "Status": section labels at the body's
      size, not titles that outrank it (nested() gives them their outline level). */
@@ -260,25 +260,25 @@ const crumbs = path
   .projects, .notes { list-style: none; padding: 0; }
   .project { display: block; }
   .p-name :global(.dir-icon) { color: var(--fg-muted); }
-  .people { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); }
+  .people { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); }
   .p-status { margin: var(--space-pair) 0 0; }
   .p-plan { margin: var(--space-pair) 0 0; }
   .p-last { margin: var(--space-pair) 0 0; overflow-wrap: anywhere; }
   /* The file icon is the row's gutter, centered on the title's first line. An SVG's baseline in a
      grid differs between engines (WebKit puts it 9px off), so the icon hangs from the line's top. */
-  .note { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-3); align-items: start; }
+  .note { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-parts); align-items: start; }
   /* Outranks the one-line row's centered lead (styles/components/box.css): a note runs to two lines or more. */
   li.note.box-row > :global(.octicon:first-child) { align-self: start; margin-block-start: calc((1lh - 16px) / 2); }
   /* Feed rows: the mark is a gutter; who and what on the first line, time and place hanging under the who. */
   .note-main { min-width: 0; }
   .note-title { font-weight: 600; }
   .path { overflow-wrap: anywhere; }
-  .rec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+  .rec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); }
   .rec-list li { overflow-wrap: anywhere; }
   .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .p-status.clamp { -webkit-line-clamp: 2; line-clamp: 2; }
   .more > summary { cursor: pointer; color: var(--fg-muted); padding-block: var(--space-pair); }
-  .more > .rec-list { margin-top: var(--space-3); }
+  .more > .rec-list { margin-top: var(--space-parts); }
   .box-pad { padding: var(--pad-sheet); }
   .more-body { margin-top: var(--gap-rows); }
   /* Nothing for the side: the page is one column. */

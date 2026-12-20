@@ -112,7 +112,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     margin-bottom: var(--space-inline);
   }
   .act-sub {
-    margin: 2px 0 var(--space-3);
+    margin: 2px 0 var(--space-parts);
     font-size: var(--text-meta);
     color: var(--fg-muted);
   }
@@ -127,7 +127,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .act-who li {
     display: grid;
     grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     align-items: baseline;
     padding: var(--space-pair) 0;
   }
@@ -162,7 +162,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     font-size: var(--text-sm);
     line-height: 28px;
   }

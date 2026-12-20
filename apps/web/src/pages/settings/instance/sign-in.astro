@@ -292,7 +292,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
   .join-choice {
     display: flex;
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     cursor: pointer;
   }
   .join-choice > span {
@@ -309,7 +309,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
     color: var(--fg-muted);
   }
   .join-detail {
-    margin: var(--space-3) 0 0 calc(13px + var(--space-3));
+    margin: var(--space-parts) 0 0 calc(13px + var(--space-parts));
   }
   /* A mode's details show only while it's chosen (without :has(), they always show). */
   @supports selector(:has(*)) {

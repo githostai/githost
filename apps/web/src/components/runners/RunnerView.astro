@@ -202,10 +202,10 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 <style>
   .rv-sum { padding: var(--pad-sheet); }
   .rv-left { display: block; margin-top: var(--space-inline); }
-  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-3); }
+  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-parts); }
   .rv-cap-hint { grid-column: 1 / -1; margin: 0; }
   /* A row of words on one baseline (not .set-row, which stacks its parts on a phone). */
-  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-3); padding: var(--pad-row); }
+  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding: var(--pad-row); }
   .rv-cap :global(.btn) { justify-self: start; }
   .rv-allowed { align-items: center; }
   .rv-off { margin-left: auto; }

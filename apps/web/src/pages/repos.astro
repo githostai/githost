@@ -105,7 +105,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-row {
     display: grid;
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-pair) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     align-items: start;
     padding: var(--pad-sheet);
   }
@@ -188,7 +188,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   .rp-recent {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .rp-recent-head {
     display: flex;

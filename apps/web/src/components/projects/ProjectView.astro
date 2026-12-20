@@ -133,7 +133,7 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
 <style>
   .pj-view { min-width: 0; }
   .pj-sliced { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; gap: var(--gap-rows); }
-  @media (max-width: 719.98px) { .pj-sliced { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); } }
+  @media (max-width: 719.98px) { .pj-sliced { grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); } }
   .pj-head { display: grid; gap: var(--space-pair); }
   .pj-head-acts { display: flex; flex: none; align-items: center; gap: var(--space-inline); }
   .pj-head-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-inline); min-width: 0; }

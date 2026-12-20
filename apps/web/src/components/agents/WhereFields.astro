@@ -28,7 +28,7 @@ const { choices, chosen, headed = false } = Astro.props;
 <style>
   .wf { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
   .wf > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: 600; }
-  .wf-choice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-container); cursor: pointer; }
+  .wf-choice { display: flex; gap: var(--space-parts); align-items: flex-start; padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); cursor: pointer; }
   .wf-choice:has(input:checked) { border-color: var(--border-current); }
   .wf-choice > input { margin-top: 0.2em; }
   .wf-choice > span { display: grid; gap: var(--space-pair); min-width: 0; }

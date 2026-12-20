@@ -176,7 +176,7 @@ const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(na
   /* A head over the sheet starts where its rows do: past its border, at its inset. On a phone the sheet meets the screen's edges, and the page's own padding is that inset. */
   @media (min-width: 40.0625rem) { .ags-day { padding-inline-start: calc(var(--pad-inline) + 1px); } }
   .ags-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .ags-failed { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-start; padding: var(--space-5); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .ags-failed { display: flex; flex-wrap: wrap; gap: var(--space-parts); align-items: flex-start; padding: var(--space-5); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .ags-failed > :global(.octicon) { margin-top: 4px; color: var(--fg-attention); }
   .ags-failed > div { flex: 1; min-width: 12rem; }
   .ags-failed h2 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }

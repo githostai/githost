@@ -130,7 +130,7 @@ const swatch = line ? "line" : "rect";
     margin: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
+    gap: var(--space-parts);
     font-size: var(--text-xs);
     color: var(--fg-muted);
   }
@@ -184,7 +184,7 @@ const swatch = line ? "line" : "rect";
   .ic-end { position: absolute; padding-left: 4px; color: var(--fg-default); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* One tooltip per X value: the values lead, the series' names follow, each keyed by a stroke. */
-  .ic-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 8rem; max-width: 16rem; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
+  .ic-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 8rem; max-width: 16rem; padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
   .ic-tip-mid .ic-tip { left: 50%; transform: translateX(-50%); }
   .ic-tip-start .ic-tip { left: 0; }
   .ic-tip-end .ic-tip { right: 0; }

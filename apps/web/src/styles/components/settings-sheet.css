@@ -4,7 +4,7 @@
 .set-sec {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-parts);
 }
 .set-sec > h2,
 .set-sec > h3,
@@ -17,7 +17,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   flex-wrap: wrap;
 }
 .set-sub {
@@ -153,7 +153,7 @@
 .set-who {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   min-width: 0;
 }
 /* A choice's box starts at the sheet's inset, as text does (no UA start margin). */
@@ -224,7 +224,7 @@ a.set-name:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   padding: var(--pad-sheet);
   border-top: 1px solid var(--border-default);
   background: var(--bg-subtle);
@@ -278,7 +278,7 @@ a.set-name:hover {
   }
   /* Controls line up under the name, not under the mark. */
   .set-row:has(> .set-who) > .set-row-side {
-    margin-left: calc(32px + var(--space-3));
+    margin-left: calc(32px + var(--space-parts));
     flex-wrap: wrap;
   }
 }

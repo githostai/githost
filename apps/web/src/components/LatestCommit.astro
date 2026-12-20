@@ -38,7 +38,7 @@ const msg = subject(c.message);
   .lc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .lc-subj { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 24px; line-height: 24px; }
   .lc-subj:hover { color: var(--fg-accent); text-decoration: underline; }
-  .lc-side { display: flex; align-items: baseline; gap: var(--space-3); flex: none; font-size: var(--text-sm); }
+  .lc-side { display: flex; align-items: baseline; gap: var(--space-parts); flex: none; font-size: var(--text-sm); }
   .lc-hist { display: inline-flex; align-items: baseline; gap: var(--space-pair); min-height: 24px; color: var(--fg-default); text-decoration: none; }
   .lc-hist > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
   .lc-hist:hover { color: var(--fg-accent); }
@@ -46,7 +46,7 @@ const msg = subject(c.message);
   @media (max-width: 40rem) { .lc { flex-direction: column; align-items: stretch; gap: var(--space-inline); } .lc-side { justify-content: space-between; } }
   /* Folded: the subject (who and when are a tap away, on the commit) and History, on one line. */
   @media (max-width: 40rem) {
-    .lc.fold { flex-direction: row; align-items: baseline; gap: var(--space-3); padding-block: var(--space-inline); }
+    .lc.fold { flex-direction: row; align-items: baseline; gap: var(--space-parts); padding-block: var(--space-inline); }
     /* Who and the id are other components' elements, which this file's scope doesn't reach. */
     .lc.fold .lc-main > :global(:not(.lc-subj)), .lc.fold .lc-side > :global(:not(.lc-hist)) { display: none; }
   }

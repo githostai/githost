@@ -137,7 +137,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   .ch-verified { display: inline-flex; align-items: baseline; gap: 2px; color: var(--fg-success); font-weight: var(--fw-normal); }
   .ch-card dd :global(a:not(.link)) { color: var(--fg-default); text-decoration: none; } /* global: reaches into the links components draw in the card's facts; waits for a variant (#392) */
   .ch-card dd :global(a:hover) { color: var(--fg-accent); text-decoration: underline; } /* global: reaches into the links components draw in the card's facts; waits for a variant (#392) */
-  .ch-ids { margin: 0; display: grid; grid-template-columns: auto auto; gap: var(--space-pair) var(--space-3); font-size: var(--text-meta); align-content: start; }
+  .ch-ids { margin: 0; display: grid; grid-template-columns: auto auto; gap: var(--space-pair) var(--space-parts); font-size: var(--text-meta); align-content: start; }
   .ch-ids > div { display: contents; }
   .ch-ids dt { color: var(--fg-muted); }
   .ch-ids dd { margin: 0; }

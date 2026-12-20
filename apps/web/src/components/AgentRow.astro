@@ -75,7 +75,7 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   {(agent.revoked === true || reach !== null) && <p class="agent-reach">{agent.revoked ? "No token works until it's restored" : reach}</p>}
 </li>
 <style>
-  .agent { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 9rem; gap: var(--space-pair) var(--space-3); align-items: start; padding: var(--pad-sheet); }
+  .agent { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 9rem; gap: var(--space-pair) var(--space-parts); align-items: start; padding: var(--pad-sheet); }
   .agent + :global(.agent) { border-top: 1px solid var(--border-muted); }
   .agent p { margin: 0; }
   .agent-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -87,7 +87,7 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   .agent-state { text-decoration: none; }
   .agent-words { font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; text-wrap: pretty; }
   .agent-none { font-size: var(--text-sm); color: var(--fg-muted); }
-  .agent-open { display: flex; flex-direction: column; margin-block: var(--space-inline); padding: var(--space-inline) var(--space-3); border-radius: var(--radius-control); background: var(--bg-subtle); font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; }
+  .agent-open { display: flex; flex-direction: column; margin-block: var(--space-inline); padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border-radius: var(--radius-control); background: var(--bg-subtle); font-size: var(--text-body); line-height: var(--lh-normal); overflow-wrap: anywhere; }
   .agent-open a { font-weight: var(--fw-medium); }
   .agent-open span, .agent-open summary { font-size: var(--text-meta); color: var(--fg-muted); }
   .agent-open summary { min-height: 24px; width: fit-content; cursor: pointer; }

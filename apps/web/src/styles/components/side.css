@@ -13,7 +13,7 @@
 .side-h .count-quiet { font-size: inherit; }
 .side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); font-size: var(--text-sm); }
 /* Roomy: items of two lines (a linked pull request and its meta). */
-.side-list.roomy { gap: var(--space-3); }
+.side-list.roomy { gap: var(--space-parts); }
 /* A name and its state, apart (reviewers and their verdicts). */
 .side-pair { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-pair); align-items: baseline; }
 .side-labels { display: flex; flex-wrap: wrap; gap: var(--space-pair); margin: 0; }

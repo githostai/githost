@@ -282,6 +282,6 @@ const mobile = (d: PushDevice) => /iphone|ipad|android|phone|pixel|galaxy/i.test
   .dev-check { display: flex; gap: var(--space-inline); align-items: center; }
   .dev-times { display: flex; gap: var(--space-inline); align-items: center; flex-wrap: wrap; }
   .dev-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; }
-  :global(.device-on) { display: grid; gap: var(--space-3); justify-items: start; } /* global: an island's markup, which carries no scope (ThisDevice's form) */
+  :global(.device-on) { display: grid; gap: var(--space-parts); justify-items: start; } /* global: an island's markup, which carries no scope (ThisDevice's form) */
   :global(.device-on .field) { width: min(100%, 20rem); } /* global: an island's markup, which carries no scope (ThisDevice's form) */
 </style>

@@ -5,8 +5,8 @@
 .bpick-btn { max-width: 16rem; }
 .bpick-cur { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-xs); }
 .bpick-panel { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: 0; overflow: hidden; }
-.bpick-title { margin: 0; padding: var(--space-3) var(--gap-rows) var(--space-inline); font-weight: var(--fw-semibold); }
-.bpick-find { padding: 0 var(--space-3) var(--space-inline); border-bottom: 1px solid var(--border-muted); }
+.bpick-title { margin: 0; padding: var(--space-parts) var(--gap-rows) var(--space-inline); font-weight: var(--fw-semibold); }
+.bpick-find { padding: 0 var(--space-parts) var(--space-inline); border-bottom: 1px solid var(--border-muted); }
 .bpick-find[hidden] { display: none; }
 .bpick-q { min-height: var(--control-sm, 1.75rem); font-size: var(--text-sm); }
 .bpick-lists { max-height: min(22rem, 60vh); overflow-y: auto; padding: var(--space-pair) 0 var(--space-inline); }

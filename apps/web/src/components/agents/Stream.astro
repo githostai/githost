@@ -204,9 +204,9 @@ for (const e of stream.entries) {
   </ol>
 </section>
 <style>
-  .sx-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+  .sx-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   /* On the edge the page's other section heads keep (section-head.css insets a head over a sheet). */
-  .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+  .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-parts); flex-wrap: wrap; }
   .sx-head h2 { margin: 0; font-size: var(--text-md); }
   /* A fact: in ink, with the dot that marks it on each note. */
   .sx-unheard { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
@@ -223,7 +223,7 @@ for (const e of stream.entries) {
 
   .sx-card { min-width: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overflow: hidden; }
   /* Who and what on the left, wrapping in itself; when, on the right, never pushed to a line of its own. */
-  .sx-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
+  .sx-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-parts); padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-bottom: 1px solid var(--border-muted); background: var(--bg-subtle); }
   .sx-card-head strong { font-weight: var(--fw-semibold); }
   .sx-said .sx-card-head { background: var(--bg-canvas); }
   .sx-when { font-size: var(--text-meta); color: var(--fg-muted); white-space: nowrap; }
@@ -233,7 +233,7 @@ for (const e of stream.entries) {
   .sx-words { padding: var(--pad-row); }
   .sx-words .sx-text { padding: 0; white-space: normal; }
   /* Whole, never clamped: what an agent's work rests on is in its own words, often at the end. */
-  .sx-heard { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-3); font-size: var(--text-meta); color: var(--fg-default); }
+  .sx-heard { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); color: var(--fg-default); }
   .sx-heard :global(svg) { color: var(--fg-success); }
   .sx-heard.is-not { font-weight: var(--fw-medium); }
 
@@ -254,7 +254,7 @@ for (const e of stream.entries) {
     .sx-item, .sx-ev { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-inline); }
     .sx-mark :global(.mark) { width: 28px; height: 28px; }
   }
-  .sx-earlier { padding: 0 var(--pad-inline) var(--space-3); font-size: var(--text-sm); }
+  .sx-earlier { padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-sm); }
   .sx-earlier summary { cursor: pointer; color: var(--fg-muted); }
   .sx-earlier-list { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
 </style>

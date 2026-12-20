@@ -336,14 +336,14 @@ const DEEP = deepStills();
     gap: var(--gap-rows);
     padding: 1.5rem var(--b-pad);
   }
-  .front-brand { padding-inline: var(--space-pair); display: inline-flex; align-items: center; gap: var(--space-3); color: var(--fg-default); text-decoration: none; }
+  .front-brand { padding-inline: var(--space-pair); display: inline-flex; align-items: center; gap: var(--space-parts); color: var(--fg-default); text-decoration: none; }
   .front-lockup :global(svg) { display: block; height: 1.75rem; width: auto; } /* global: the front page's own art: the brand lockup drawn at its size */
   .front-lockup.on-dark { display: none; }
   @media (prefers-color-scheme: dark) {
     .front-lockup.on-light { display: none; }
     .front-lockup.on-dark { display: block; }
   }
-  .front-instance { padding-left: var(--space-3); border-left: 1px solid var(--b-line); font-size: var(--text-md); font-weight: var(--fw-medium); }
+  .front-instance { padding-left: var(--space-parts); border-left: 1px solid var(--b-line); font-size: var(--text-md); font-weight: var(--fw-medium); }
   .front-nav ul { display: flex; align-items: center; gap: var(--gap-section); margin: 0; padding: 0; list-style: none; }
   .front-nav nav a { white-space: nowrap; display: inline-flex; align-items: center; min-height: 1.5rem; color: var(--fg-default); font-size: var(--text-md); font-weight: var(--fw-medium); text-decoration: none; }
   /* An account's door, not another page to read: outlined, and quieter than the hero's button. */
@@ -384,7 +384,7 @@ const DEEP = deepStills();
   .hero-sub { margin: clamp(1.25rem, 2.5vw, 2rem) 0 0; max-width: 34rem; font-size: clamp(1.125rem, 1rem + 0.45vw, 1.375rem); line-height: 1.45; color: var(--fg-muted); text-wrap: pretty; }
   .hero-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin-top: 2rem; }
   .link-brand { color: var(--fg-default); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
-  .hero-note { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .hero-note { margin: var(--space-parts) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .deep { position: absolute; inset: 0; z-index: -2; overflow: hidden; }
   .deep-far, .deep-near { position: absolute; inset: 0; will-change: transform; }
   .deep-far :global(svg), .deep-near :global(svg) { /* global: the front page's own art (its scene's svg, drawn by a component) */
@@ -559,7 +559,7 @@ const DEEP = deepStills();
     /* A phone has no room for three; the hero's "Read the docs" is the way to the docs. */
     .nav-docs { display: none; }
     /* With Pricing too, a 390 phone is 2px short at the wider gap. */
-    .front-nav ul:has(a[href="/pricing"]) { gap: var(--space-3); }
+    .front-nav ul:has(a[href="/pricing"]) { gap: var(--space-parts); }
     /* What githost does: the icon beside its title, so nine areas don't run to nine screens. */
     .does-grid a { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.625rem; align-items: center; padding: 1rem 1.25rem 1.125rem; }
     .does-grid h3 { margin: 0; font-size: 1.125rem; }

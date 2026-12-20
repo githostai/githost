@@ -106,7 +106,7 @@
    bottom border (overlapping it, as the repository tabs' bar sits on theirs), the item's full
    width. No background, current or hovered. Hover: a --border-default bar in the same place. */
 .sections {
-  margin-left: var(--space-3);
+  margin-left: var(--space-parts);
   min-width: 0;
   align-self: stretch;
 }
@@ -257,7 +257,7 @@ summary.avatar-btn {
    select's chevron (components.css). */
 .has-caret {
   gap: var(--space-inline);
-  padding-right: var(--space-3);
+  padding-right: var(--space-3) /* spacing: a control's own padding */;
 }
 
 /* Search: a field at md and up; an icon link below. */
@@ -620,7 +620,7 @@ html:has(.drawer[open]) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-inline) var(--space-3);
+  padding: 0 var(--space-inline) var(--space-parts);
 }
 .nav-list {
   list-style: none;
@@ -633,7 +633,7 @@ html:has(.drawer[open]) {
   align-items: center;
   gap: var(--space-inline);
   min-height: 2.75rem;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) /* spacing: a control's own padding */;
   border-radius: var(--radius-control);
   color: var(--fg-default);
   font-weight: var(--fw-medium);
@@ -732,7 +732,7 @@ html:has(.drawer[open]) {
    banner (design-director, 2026-12-11). Here, not in a scoped <style>: scoping would stamp an
    attribute on every element of the header. */
 .repo-forked {
-  margin: calc(-1 * var(--space-inline)) 0 var(--space-3);
+  margin: calc(-1 * var(--space-inline)) 0 var(--space-parts);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
@@ -741,7 +741,7 @@ html:has(.drawer[open]) {
   display: flex;
   gap: var(--space-inline);
   align-items: baseline;
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-parts);
   color: var(--fg-attention);
 }
 /* Rows of text beside labels and counts sit on one baseline, so the row reads as one line
@@ -779,8 +779,8 @@ html:has(.drawer[open]) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-inline) var(--space-3);
-  margin-bottom: var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
+  margin-bottom: var(--space-parts);
 }
 .repo-title {
   display: flex;
@@ -931,14 +931,14 @@ main:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-inline) var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
   margin-bottom: var(--gap-rows);
 }
 .page-header-title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-inline) var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -980,7 +980,7 @@ main:focus {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-pair) var(--gap-rows);
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-parts);
 }
 
 /* ---- Footer */

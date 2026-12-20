@@ -192,7 +192,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
     align-items: baseline;
     gap: var(--space-inline);
     min-height: 2.5rem;
-    padding: var(--space-inline) var(--space-3);
+    padding: var(--space-inline) var(--space-parts);
     cursor: pointer;
     background: transparent;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
@@ -212,7 +212,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   .job-log details[open] > summary .step-name { font-weight: var(--fw-medium); }
   .job-log .step-time { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg-muted); font-size: var(--text-meta); }
   .job-log .state-icon { padding: 0; border: 0; background: none; }
-  .job-log .step-empty { margin: 0; padding: var(--space-inline) var(--space-3); }
+  .job-log .step-empty { margin: 0; padding: var(--space-inline) var(--space-parts); }
   /* No vertical cap: the page scrolls (a nested scroller is a trap on phones). Long lines wrap
      on wide screens and scroll sideways on narrow ones, where wrapping breaks code frames. */
   .job-log .step-body { overflow-x: auto; }
@@ -222,7 +222,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   .job-log .step-body:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -2px; }
   .job-log table.log td { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* The lines keep off the sheet's right edge and its bottom, as its other rows do. */
-  .job-log table.log td:last-child { padding-right: var(--space-3); }
+  .job-log table.log td:last-child { padding-right: var(--space-parts); }
   .job-log table.log tr:last-child td { padding-bottom: var(--space-inline); }
   @media (max-width: 37.49rem) {
     .job-log table.log td { white-space: pre; overflow-wrap: normal; }

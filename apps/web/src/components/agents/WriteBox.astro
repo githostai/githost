@@ -148,8 +148,8 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   .write-box {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--pad-inline) var(--pad-inline);
+    gap: var(--space-parts);
+    padding: var(--space-parts) var(--pad-inline) var(--pad-inline);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);
     background: var(--bg-canvas);
@@ -169,9 +169,9 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   }
   .write-tab:hover { color: var(--fg-default); }
   .write-tab[aria-selected="true"] { color: var(--fg-default); font-weight: var(--fw-semibold); border-bottom-color: var(--fg-accent); }
-  .write-box-form { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; }
+  .write-box-form { display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; }
   .write-only { border: 0; margin: 0; padding: 0; min-width: 0; }
-  .write-fields { display: flex; flex-direction: column; gap: var(--space-3); }
+  .write-fields { display: flex; flex-direction: column; gap: var(--space-parts); }
   [data-for][hidden] { display: none !important; }
   /* Above its stream, the box stays two rows tall until it's written in, so the stream starts on
      the first screen of a phone. */
@@ -185,12 +185,12 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   @media (hover: hover) and (pointer: fine) {
     .write-keys { display: inline; }
   }
-  .write-box-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-inline) var(--space-3); }
+  .write-box-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-inline) var(--space-parts); }
   .write-when { flex: 1; min-width: 10rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .write-cancel { min-height: 32px; padding: 0 var(--space-inline); border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
   .write-cancel:hover { color: var(--fg-default); text-decoration: underline; }
   .write-tab small { font-size: inherit; font-weight: var(--fw-normal, 400); color: var(--fg-muted); }
-  .write-failed { margin: 0; padding: var(--space-inline) var(--space-3); border-radius: var(--radius-control); background: var(--bg-attention-subtle); font-size: var(--text-sm); }
+  .write-failed { margin: 0; padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-control); background: var(--bg-attention-subtle); font-size: var(--text-sm); }
   .write-box.is-in-row { padding: var(--space-inline) 0.875rem 0.875rem; border-color: var(--border-control); box-shadow: none; }
   @container status (max-width: 42rem) {
     .is-in-row .write-tab { min-height: 44px; display: inline-flex; align-items: center; gap: 0.35em; }

@@ -87,12 +87,12 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
   .as p { margin: 0; overflow-wrap: anywhere; }
   .as-login, .as-when, .as-n { color: var(--fg-muted); font-size: var(--text-sm); }
   .as-who a { color: var(--fg-default); }
-  .as-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+  .as-part { display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
   .as h2 { margin: 0; font-size: var(--text-md); }
   .as-said, .as-done { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .as-said { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--pad-inline); }
+  .as-said { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--pad-inline); }
   .as-done, .as-repos { list-style: none; margin: 0; padding: 0; }
-  .as-done li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); padding: var(--pad-row); }
+  .as-done li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-parts); padding: var(--pad-row); }
   .as-done li + li { border-top: 1px solid var(--border-muted); }
   .as-done li > :global(svg) { margin-top: 0.2em; color: var(--fg-done); }
   .as-done a { overflow-wrap: anywhere; }

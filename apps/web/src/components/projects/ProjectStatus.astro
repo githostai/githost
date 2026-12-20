@@ -123,21 +123,21 @@ const dates = (u: StatusUpdateVal) =>
 <style>
   .psu { max-width: 60rem; }
   .psu-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .psu-form { display: grid; gap: var(--space-3); padding: var(--space-3) var(--gap-rows); }
+  .psu-form { display: grid; gap: var(--space-parts); padding: var(--space-3) var(--gap-rows); }
   .psu-row .psu-form { padding: 0; }
   .psu-form-h { margin: 0; font-size: var(--text-body); }
   .psu-acts { display: flex; justify-content: flex-end; gap: var(--space-inline); }
   .psu-count { margin: 0 0 var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
-  .psu-rows { display: grid; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+  .psu-rows { display: grid; gap: var(--space-parts); list-style: none; margin: 0; padding: 0; }
   .psu-row { padding: var(--space-3) var(--gap-rows); scroll-margin-top: var(--space-6); }
   .psu-row article { display: grid; gap: var(--space-inline); }
-  .psu-row-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-3); min-height: 28px; }
+  .psu-row-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-parts); min-height: 28px; }
   .psu-dates { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   .psu-own { display: inline-flex; gap: var(--space-pair); margin-inline-start: auto; }
   .psu-body { overflow-wrap: anywhere; }
   .psu-body > :global(:last-child) { margin-bottom: 0; }
   .psu-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin: 0; }
-  .psu-ask { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-3); }
+  .psu-ask { width: min(20rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-parts); }
   .psu-ask form { display: grid; gap: var(--space-inline); margin: 0; }
   .psu-ask p { margin: 0; }
   .psu-ask-h { font-weight: var(--fw-semibold); }

@@ -161,7 +161,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     font-weight: 600;
     line-height: 1.25;
     text-wrap: balance;
-    margin: 0 0 var(--space-3);
+    margin: 0 0 var(--space-parts);
   }
   .cl-body {
     font-size: 1.0625rem;
@@ -169,7 +169,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     max-width: 36em;
   }
   .cl-body :global(p) { /* global: rendered Markdown, which carries no scope (an entry's body) */
-    margin: 0 0 var(--space-3);
+    margin: 0 0 var(--space-parts);
   }
   .cl-muted {
     color: var(--fg-muted);
@@ -252,7 +252,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
       align-items: baseline;
       gap: var(--space-pair);
       margin-inline: calc(-1 * var(--page-pad));
-      padding: var(--space-3) var(--page-pad);
+      padding: var(--space-parts) var(--page-pad);
       margin-bottom: var(--space-5);
       background: var(--bg-page);
       border-bottom: 1px solid var(--border-default);

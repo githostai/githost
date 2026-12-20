@@ -442,7 +442,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   /* "Bypass the rule and merge" shows once its checkbox is ticked, so the two read in order: a
      deliberate choice, then the act. Without :has() it shows, and the required box still holds it. */
   form:has(input[name="bypass"]:not(:checked)) .mb-go:has(.btn-danger) { display: none; }
-  .merge-box { border: 1px solid var(--border-surface); border-radius: var(--radius-container); padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-3); background: var(--bg-canvas); }
+  .merge-box { border: 1px solid var(--border-surface); border-radius: var(--radius-container); padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-parts); background: var(--bg-canvas); }
   .merge-box.merged { border-color: var(--fg-done); }
   .merge-box p { margin: 0; }
   /* An open pull request's merge box is the page's second subject: a tinted head in the verdict's
@@ -454,8 +454,8 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .mb-open .mb-title { font-size: var(--text-lg); letter-spacing: -0.014em; color: var(--fg-default); }
   .mb-sub { color: var(--fg-muted); font-size: var(--text-sm); }
   .mb-open > .mb-checks { padding: var(--space-inline) 0; gap: 0; }
-  .mb-open > .mb-checks > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-3); align-items: start; padding: var(--space-inline) var(--pad-inline); }
-  .mb-open > .mb-checks > li.mb-checkrow { display: block; margin-top: var(--space-inline); padding-top: var(--space-3); border-top: 1px solid var(--border-muted); }
+  .mb-open > .mb-checks > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-parts); align-items: start; padding: var(--space-inline) var(--pad-inline); }
+  .mb-open > .mb-checks > li.mb-checkrow { display: block; margin-top: var(--space-inline); padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
   /* A row with its own act (a draft's "Ready for review"): the button at the row's end; on a phone, under its words. */
   .mb-open > .mb-checks > li.has-act { grid-template-columns: 1.75rem minmax(0, 1fr) auto; }
   .mb-open > .mb-checks > li.has-act > .row-act { align-self: center; }
@@ -469,7 +469,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   /* Which commit the rows below are about: the merge group (it decides landing), then this head. */
   .mb-open > .mb-checks > li.mb-subh { display: flex; gap: var(--space-inline); align-items: baseline; padding-bottom: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .mb-open > .mb-checks > li.mb-subh + li { padding-top: var(--space-pair); }
-  .mb-open > .mb-checks > li.mb-subh:not(:first-child) { margin-top: var(--space-inline); padding-top: var(--space-3); border-top: 1px solid var(--border-muted); }
+  .mb-open > .mb-checks > li.mb-subh:not(:first-child) { margin-top: var(--space-inline); padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
   .mb-subh-t { font-weight: var(--fw-medium); color: var(--fg-default); }
   .mb-row-t { font-weight: var(--fw-medium); color: var(--fg-default); font-size: var(--text-sm); }
   .mb-row-d { color: var(--fg-muted); font-size: var(--text-meta); overflow-wrap: anywhere; }
@@ -507,7 +507,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .mb-msg { padding-top: var(--space-inline); }
   /* The icon keeps its 16px on a phone: a flex item shrinks with a long sentence beside it. */
   .mb-why > :global(.octicon), .mb-why-inline > :global(.octicon) { flex: none; width: 16px; height: 16px; }
-  .mb-why { display: flex; gap: var(--space-inline); align-items: flex-start; color: var(--fg-muted); font-size: var(--text-meta); border-top: 1px solid var(--border-muted); padding-top: var(--space-3); }
+  .mb-why { display: flex; gap: var(--space-inline); align-items: flex-start; color: var(--fg-muted); font-size: var(--text-meta); border-top: 1px solid var(--border-muted); padding-top: var(--space-parts); }
   .mb-queue { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
   .mb-queue .hint { flex-basis: 100%; margin: 0; }
   .mb-why-inline { display: flex; gap: var(--space-inline); align-items: flex-start; color: var(--fg-muted); font-size: var(--text-meta); margin: 0; }

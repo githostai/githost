@@ -70,11 +70,11 @@ const errorsId = "pj-filter-errors";
   )}
 </div>
 <style>
-  .pj-bar { display: grid; gap: var(--space-3); min-width: 0; }
+  .pj-bar { display: grid; gap: var(--space-parts); min-width: 0; }
   .pj-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
   .pj-filter { display: flex; flex: 1 1 24rem; gap: var(--space-inline); min-width: 0; margin: 0; }
   .pj-filter-box { position: relative; display: flex; flex: 1; min-width: 0; }
-  .pj-filter-box .input { flex: 1; min-width: 0; padding-inline-start: calc(var(--space-3) + 16px + var(--space-inline)); }
+  .pj-filter-box .input { flex: 1; min-width: 0; padding-inline-start: calc(var(--space-3) + 16px + var(--space-inline)) /* spacing: a field's own padding, past the icon drawn in it */; }
   .pj-filter-box :global(.pj-filter-i) { position: absolute; inset-inline-start: var(--space-3); top: 50%; translate: 0 -50%; color: var(--fg-muted); pointer-events: none; }
   .pj-shown, .pj-unsaved { margin: 0; white-space: nowrap; }
   .pj-unsaved { display: inline-flex; align-items: center; gap: var(--space-inline); }

@@ -184,7 +184,7 @@ const seen = new Set<string>();
 
   /* The gutter. Per change, the pusher's mark, the subject and one line of provenance; a recency
      tone on its edge. The gutter is one cell spanning the change's lines, so nothing repeats. */
-  table.v-gutter td.bl-gut { vertical-align: top; width: 24rem; min-width: 24rem; max-width: 24rem; padding: 0 var(--space-3); font-family: var(--font-sans); white-space: normal; background: var(--bg-canvas); }
+  table.v-gutter td.bl-gut { vertical-align: top; width: 24rem; min-width: 24rem; max-width: 24rem; padding: 0 var(--space-parts); font-family: var(--font-sans); white-space: normal; background: var(--bg-canvas); }
   table.v-gutter .who-in { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: var(--space-inline); align-items: start; }
   table.v-gutter .bl-mark { padding-top: 2px; line-height: 0; }
   table.v-gutter .bl-text { display: flex; flex-direction: column; min-width: 0; font-size: var(--text-sm); }
@@ -197,7 +197,7 @@ const seen = new Set<string>();
   table.v-gutter td.age-3 { background: color-mix(in oklab, var(--fg-accent) 70%, var(--border-muted)); }
   table.v-gutter td.age-4 { background: var(--fg-accent); }
   table.v-gutter tbody.hunk-group + tbody.hunk-group { border-top: 1px solid var(--border-muted); }
-  table.v-gutter td.ln { padding-left: var(--space-3); }
+  table.v-gutter td.ln { padding-left: var(--space-parts); }
 
   @media (max-width: 40rem) {
     table.v-gutter td.bl-gut { width: 9rem; min-width: 9rem; max-width: 9rem; }

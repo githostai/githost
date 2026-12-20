@@ -141,11 +141,11 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 <style>
   .rl-gone { color: var(--fg-muted); }
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .rl-head-end { display: flex; align-items: center; gap: var(--space-3); }
+  .rl-head-end { display: flex; align-items: center; gap: var(--space-parts); }
   .rl-made p, .set-body > p { margin: 0; }
   /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
   .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-inline); }
-  .rl-cmd { flex: 1; margin: 0; padding: var(--space-inline) var(--space-3); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rl-cmd { flex: 1; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   /* The code is read and typed whole: it never breaks across lines. */
   .rl-code { white-space: nowrap; font-weight: var(--fw-semibold); }
   .rl-hint { font-size: var(--text-sm); color: var(--fg-muted); }

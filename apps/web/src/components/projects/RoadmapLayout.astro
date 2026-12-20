@@ -418,13 +418,13 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-unset-h { margin: 0; font-weight: var(--fw-semibold); }
   .rm-unset > p.small { margin: var(--space-pair) 0 0; }
   .rm-unset-f { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); margin-top: var(--space-inline); }
-  .rm-newfield { display: flex; align-items: end; gap: var(--space-inline); padding: var(--space-inline) var(--space-3); border-top: 1px solid var(--border-default); }
+  .rm-newfield { display: flex; align-items: end; gap: var(--space-inline); padding: var(--space-inline) var(--space-parts); border-top: 1px solid var(--border-default); }
   .rm-newfield label { display: grid; flex: 1; gap: var(--space-pair); min-width: 0; }
   .rm-newfield input { width: 100%; }
   .rm-newiter { border-top: 1px solid var(--border-default); }
   .rm-unset-f label { display: grid; gap: var(--space-pair); }
   .rm-unset-f input { width: 14rem; max-width: 100%; }
-  .rm-unset { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-subtle); }
+  .rm-unset { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-subtle); }
 
   /* One sheet: the titles stick at the left, the ruler at the top, and the timeline scrolls under both. */
   .rm-frame { overflow: auto; max-block-size: max(28rem, calc(100dvh - 14rem)); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); overscroll-behavior-x: contain; }
@@ -436,7 +436,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-wrap[data-more~="end"]::after, .rm-wrap[data-more~="start"]::before { opacity: 1; }
   .rm-sheet { position: relative; width: calc(var(--title) + var(--days) * var(--day)); }
   .rm-ruler { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: var(--title) 1fr; background: var(--bg-subtle); border-block-end: 1px solid var(--border-default); }
-  .rm-corner { position: sticky; left: 0; z-index: 2; display: flex; align-items: flex-end; padding: 0 var(--space-3) 6px; background: var(--bg-subtle); border-inline-end: 1px solid var(--border-default); }
+  .rm-corner { position: sticky; left: 0; z-index: 2; display: flex; align-items: flex-end; padding: 0 var(--space-parts) 6px; background: var(--bg-subtle); border-inline-end: 1px solid var(--border-default); }
   .rm-corner-t { font-weight: var(--fw-medium); color: var(--fg-muted); }
   .rm-scale { position: relative; height: var(--ruler); }
   /* The ruler's height: the months, the days, then flags and Today; with iterations, a line for their names too. */
@@ -472,7 +472,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   /* Rows: the title cell sticks at the left over the lines; the track holds the bar. */
   .rm-rows { list-style: none; margin: 0; padding: 0; }
   .rm-row { position: relative; display: grid; grid-template-columns: var(--title) 1fr; min-height: var(--row); }
-  .rm-t { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-inline); min-width: 0; padding: 0 var(--space-inline) 0 var(--space-3); background: var(--bg-canvas); border-inline-end: 1px solid var(--border-default); font-size: var(--text-sm); }
+  .rm-t { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-inline); min-width: 0; padding: 0 var(--space-inline) 0 var(--space-parts); background: var(--bg-canvas); border-inline-end: 1px solid var(--border-default); font-size: var(--text-sm); }
   .rm-rows > .rm-row + .rm-row .rm-t, .rm-rows > .rm-row + .rm-row .rm-track { border-block-start: 1px solid color-mix(in srgb, var(--border-default) 50%, transparent); }
   /* The words of a row (a title and its number, a group's name and count) share a baseline; the row centers them as one. */
   .rm-tt { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }
@@ -510,7 +510,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-gspan.rm-cut-s { border-inline-start-color: transparent; }
   .rm-gspan.rm-cut-e { border-inline-end-color: transparent; }
   .rm-gspan-t { position: sticky; left: calc(var(--title) + var(--space-2)); padding: 0 var(--space-inline); font-size: var(--text-xs); line-height: 14px; white-space: nowrap; color: var(--fg-muted); }
-  .rm-more { margin: 0; padding: var(--space-pair) var(--space-3); }
+  .rm-more { margin: 0; padding: var(--space-pair) var(--space-parts); }
 
   /* A bar: a sheet, as a card is, with the item's state as a thin rule at its start. */
   .rm-bar { position: absolute; top: 5px; height: 26px; left: calc(var(--s) * var(--day)); width: max(calc(var(--n) * var(--day)), 10px); box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border-control, var(--border-default)); border-radius: var(--radius-control); background: var(--bg-canvas); box-shadow: var(--shadow-card); color: var(--fg-default); font-size: var(--text-meta); text-decoration: none; cursor: pointer; overflow: clip; touch-action: pan-y; }
@@ -565,7 +565,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
 
   /* The dates popover, centered where anchor positioning isn't set up for it. */
   .rm-pop { margin: auto; padding: 0; width: 20rem; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-overlay); color: var(--fg-default); box-shadow: var(--shadow-overlay); }
-  .rm-pop-in { display: grid; gap: var(--space-3); padding: var(--space-3); }
+  .rm-pop-in { display: grid; gap: var(--space-parts); padding: var(--space-parts); }
   .rm-pop-h { margin: 0; font-weight: var(--fw-semibold); font-size: var(--text-sm); }
   .rm-pop-h a { color: var(--fg-default); }
   .rm-pop-f { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-inline); }
@@ -577,7 +577,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-agenda { display: none; }
   @media (max-width: 719.98px) {
     .rm-frame, .rm-wrap, .rm-head { display: none; }
-    .rm-agenda { display: grid; gap: var(--space-3); }
+    .rm-agenda { display: grid; gap: var(--space-parts); }
     /* A sheet from the bottom edge, the page dimmed behind it. */
     .rm-pop { position: fixed; inset: auto 0 0 0; width: 100%; max-width: none; box-sizing: border-box; margin: 0; border-radius: var(--radius-container) var(--radius-container) 0 0; border-inline: 0; border-block-end: 0; padding-block-end: env(safe-area-inset-bottom); }
     .rm-pop::backdrop { background: rgb(0 0 0 / 0.35); }

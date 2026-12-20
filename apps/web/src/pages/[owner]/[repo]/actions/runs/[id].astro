@@ -321,7 +321,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   [data-asking] .run-reload { display: none; }
   .run-actions form { display: inline; }
   .artifacts { list-style: none; margin-bottom: 0; padding: 0 var(--pad-inline); }
-  .artifacts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-3); padding-block: var(--space-3); }
+  .artifacts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding-block: var(--space-parts); }
   .artifacts li + li { border-top: 1px solid var(--border-muted); }
   .artifacts li > :global(svg) { align-self: center; color: var(--fg-muted); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .artifacts .num { font-variant-numeric: tabular-nums; }
@@ -340,7 +340,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   .run-workflow:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
   /* For agents: the run's ids, quieter, after the jobs. */
   .for-agents { padding: var(--gap-rows) var(--head-inset) 0; border-top: 1px solid var(--border-muted); }
-  .for-agents h2 { margin: 0 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
+  .for-agents h2 { margin: 0 0 var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .jc-state { display: inline-flex; flex: none; color: var(--fg-muted); }
   .jc-success .jc-state { color: var(--fg-success); }
   .jc-danger .jc-state { color: var(--fg-danger); }
@@ -395,7 +395,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-pair) var(--space-inline);
-    padding: var(--space-inline) var(--space-3);
+    padding: var(--space-inline) var(--space-parts);
     background: var(--bg-canvas);
     border: 1px solid var(--border-surface);
     border-radius: var(--radius-container);

@@ -40,11 +40,11 @@ const lines = content.split("\n").length;
   .pt-box { border: 1px solid var(--border-default); border-radius: var(--radius-container); overflow: hidden; background: var(--bg-canvas); }
   .pt-tabs { display: flex; gap: var(--space-pair); padding: var(--space-inline); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   .pt-tabs[hidden] { display: none; }
-  .pt-tab { font: inherit; font-size: var(--text-sm); padding: var(--space-pair) var(--space-3); border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; min-height: var(--control-sm); }
+  .pt-tab { font: inherit; font-size: var(--text-sm); padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */; border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; min-height: var(--control-sm); }
   .pt-tab[aria-pressed="true"] { background: var(--bg-canvas); border-color: var(--border-default); color: var(--fg-default); font-weight: var(--fw-semibold); }
   .pt-tab:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -1px; }
   /* No box of its own inside the box. */
-  .pt-text { display: block; border: 0; border-radius: 0; padding: var(--space-3); min-height: 18rem; }
+  .pt-text { display: block; border: 0; border-radius: 0; padding: var(--space-parts); min-height: 18rem; }
   .pt-text.mono { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; tab-size: 4; }
   .pt-text[wrap="off"] { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
   .pt-text:focus-visible { outline-offset: -2px; }

@@ -135,7 +135,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-cancels[open] > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
   .gf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); }
   .gf-form label { color: var(--fg-default); }
-  .gf-form textarea { width: 100%; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); resize: vertical; }
+  .gf-form textarea { width: 100%; padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); resize: vertical; }
   .gf-send { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   @media (max-width: 40rem) {
     .gf-acts :global(.btn), .gf-set :global(.btn) { min-height: 44px; }

@@ -192,9 +192,9 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   }
 </script>
 <style>
-  .on { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); padding: var(--space-3) var(--pad-inline) var(--gap-rows); display: flex; flex-direction: column; gap: var(--space-inline); }
+  .on { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); padding: var(--space-parts) var(--pad-inline) var(--gap-rows); display: flex; flex-direction: column; gap: var(--space-inline); }
   /* The heading and the state on one line, the state never pushed under a short heading. */
-  .on-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .on-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); flex-wrap: wrap; }
   .on-head h2 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   .on-state { margin: 0; display: inline-flex; align-items: center; gap: var(--space-inline); flex-wrap: wrap; }
   .on-state-link { text-decoration: none; }
@@ -214,7 +214,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
   .on-heard.ran-on { color: var(--fg-attention); }
   /* The words its status replaced: gray, so the change shows. */
   .on-before { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
-  .on-box { margin-top: var(--space-inline); padding-top: var(--space-3); border-top: 1px solid var(--border-muted); }
+  .on-box { margin-top: var(--space-inline); padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
   .on-next { margin: var(--space-pair) 0 0; display: flex; align-items: center; gap: var(--space-inline); flex-wrap: wrap; }
   .on-remote { font-size: var(--text-meta); color: var(--fg-muted); }
   @media (max-width: 47.99rem) { .on-text { font-size: var(--text-body); } }

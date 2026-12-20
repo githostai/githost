@@ -118,7 +118,7 @@ const summary =
   </div>
 </figure>
 <style>
-  .bu { --bu-surface: var(--bg-canvas); margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); font-size: var(--text-xs); color: var(--fg-muted); }
+  .bu { --bu-surface: var(--bg-canvas); margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); font-size: var(--text-xs); color: var(--fg-muted); }
   .bu-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); color: var(--fg-default); font-size: var(--text-sm); }
   .bu-legend li { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .bu-key { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 2px; background: var(--c); }
@@ -141,7 +141,7 @@ const summary =
   .bu-x { position: relative; height: 1.5rem; }
   .bu-xlabel { position: absolute; top: var(--space-1); transform: translateX(-50%); white-space: nowrap; }
   .bu-xlabel:last-child { transform: translateX(-100%); }
-  .bu-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 9rem; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
+  .bu-tip { position: absolute; z-index: 2; top: var(--space-2); display: none; min-width: 9rem; padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay); box-shadow: var(--shadow-overlay); color: var(--fg-default); font-size: var(--text-sm); text-align: left; pointer-events: none; }
   .bu-tip-mid .bu-tip { left: 50%; transform: translateX(-50%); }
   .bu-tip-start .bu-tip { left: 50%; }
   .bu-tip-end .bu-tip { right: 50%; }

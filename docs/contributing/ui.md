@@ -485,7 +485,9 @@ box that stops more than 96px short of its column with nothing beside it. A cent
 alone (an error page) and a box in a `narrow` page are exempt.
 
 **Spacing.** Every padding, margin and gap is one of the levels in `tokens.css`: `--space-pair` (an
-icon and its own word), `--space-inline` (between things in a line), `--pad-row` (inside a row, which
+icon and its own word), `--space-inline` (between things in a line), `--space-parts` (between the
+parts of one thing: a row's lead, words and side, a small form's fields, a heading and what it
+introduces; and inside a compact box, such as a code block), `--pad-row` (inside a row, which
 centers its content), `--pad-sheet` (a sheet's head, body and foot), `--gap-rows` (between items in a
 stack, 0 when rows are ruled), `--gap-section` (between sections); `--pad-inline` is the one inset
 they share. Components own no outer margin: the parent stack spaces them. Control anatomy (a

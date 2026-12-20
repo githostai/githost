@@ -19,7 +19,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-inline) var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
   padding: var(--pad-row);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
@@ -45,7 +45,7 @@
 .box-row {
   display: flex;
   align-items: baseline;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   padding: var(--pad-row);
   border-top: 1px solid var(--border-muted);
 }

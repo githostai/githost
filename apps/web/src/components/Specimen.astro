@@ -43,14 +43,14 @@ const dark = hrefs(suffix(html, scope ? `-${scope}-dark` : "-dark"), scope ? `-$
 </figure>
 <style>
   .specimen { margin: 0; display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
-  .specimen-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-3); }
+  .specimen-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); }
   .specimen-name { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .specimen-note { font-size: var(--text-meta); color: var(--fg-muted); }
   .specimen-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--border-default); }
   .specimen-wide .specimen-pair { grid-template-columns: minmax(0, 1fr); }
   /* Each pane is the page's ground in its own scheme: the tokens resolve there, and text that
      only inherits its color takes it from here, not from the page around it. */
-  .specimen-pane { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--gap-section) var(--space-5) var(--space-5); background: var(--bg-page); color: var(--fg-default); }
+  .specimen-pane { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-parts); padding: var(--gap-section) var(--space-5) var(--space-5); background: var(--bg-page); color: var(--fg-default); }
   .specimen-pane[data-scheme="light"] { color-scheme: light; }
   .specimen-pane[data-scheme="dark"] { color-scheme: dark; }
   .specimen-pane + .specimen-pane { border-left: 1px solid var(--border-default); }

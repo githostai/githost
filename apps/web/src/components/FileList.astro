@@ -81,7 +81,7 @@ const where = path === "" ? refName(ref) : `${path} at ${refName(ref)}`;
   .files .box-row { align-items: baseline; padding-block: var(--space-inline); }
   /* With each entry's last commit: name, headline, age in three columns that line up row to row;
      the headline is cut with an ellipsis, and a phone drops it. */
-  .files:has(.last-at) .box-row { display: grid; grid-template-columns: 16px minmax(8rem, 16rem) minmax(0, 1fr) auto; column-gap: var(--space-3); }
+  .files:has(.last-at) .box-row { display: grid; grid-template-columns: 16px minmax(8rem, 16rem) minmax(0, 1fr) auto; column-gap: var(--space-parts); }
   .files:has(.last-at) .box-row:not(:has(.last-at)) > .box-row-main { grid-column: 2 / -1; }
   .last-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); }
   .last-msg a { color: var(--fg-muted); text-decoration: none; }

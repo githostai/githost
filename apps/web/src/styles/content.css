@@ -55,7 +55,7 @@
 .run-list {
   list-style: none;
   margin: var(--space-pair) 0 0;
-  padding: 0 0 0 var(--space-3);
+  padding: 0 0 0 var(--space-parts);
   border-left: 2px solid var(--border-default);
   display: flex;
   flex-direction: column;
@@ -65,12 +65,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-parts);
 }
 .feedbar {
   justify-content: space-between;
   /* Its own room below: the feed's .list sets margin 0, which overrides .stack's. */
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-parts);
 }
 
 /* ---- The activity feed (islands/ActivityFeed.tsx): one sheet, a row per act, read like the
@@ -86,8 +86,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-inline) var(--space-3) var(--space-inline) var(--pad-inline);
+  gap: var(--space-parts);
+  padding: var(--space-inline) var(--space-parts) var(--space-inline) var(--pad-inline);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
   font-size: var(--text-meta);
@@ -119,7 +119,7 @@
 .fe {
   display: grid;
   grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-parts);
   align-items: start;
   padding: var(--pad-row);
   border-top: 1px solid var(--border-muted);
@@ -182,7 +182,7 @@
 /* What someone wrote: their words at reading color, set off by a rule, never muted. */
 .fe-quote {
   margin-top: var(--space-pair) !important;
-  padding-left: var(--space-3);
+  padding-left: var(--space-parts);
   border-left: 2px solid var(--border-default);
   font-size: var(--text-sm);
   line-height: 1.45;
@@ -273,7 +273,7 @@ pre.message {
 }
 pre.cmd {
   margin: 0;
-  padding: var(--space-inline) var(--space-3);
+  padding: var(--space-inline) var(--space-parts);
   background: var(--bg-subtle);
   border: 1px solid var(--border-surface);
   border-radius: var(--radius-container);
@@ -312,7 +312,7 @@ pre.cmd {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-inline) var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
   padding: var(--space-inline) var(--gap-rows);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
@@ -517,7 +517,7 @@ table.code tr.note td {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   background: var(--bg-canvas);
-  padding: var(--space-inline) var(--space-3);
+  padding: var(--space-inline) var(--space-parts);
   border-top: 1px solid var(--border-default);
   border-bottom: 1px solid var(--border-default);
 }
@@ -525,7 +525,7 @@ table.code tr.note td {
 /* ---- Timeline */
 .timeline {
   list-style: none;
-  margin: 0 0 0 var(--space-3);
+  margin: 0 0 0 var(--space-parts);
   padding: 0;
   border-left: 2px solid var(--border-default);
 }
@@ -611,7 +611,7 @@ table.code tr.note td {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-pair) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     padding: var(--pad-row);
     border-bottom: 1px solid var(--border-muted);
   }
@@ -760,7 +760,7 @@ table.code tr.note td {
   overflow-wrap: normal;
 }
 .markdown :is(th, td) {
-  padding: var(--space-pair) var(--space-3);
+  padding: var(--space-pair) var(--space-parts);
   border: 1px solid var(--border-default);
 }
 /* A cell keeps its code spans whole, so a table too wide for the column scrolls in its frame
@@ -792,7 +792,7 @@ table.code tr.note td {
 /* A page's list of statuses is a list itself: one in a status still starts with a solid dot. */
 .markdown.status-md > ul { list-style-type: disc; }
 .markdown.status-md > :is(ul, ol) > li > ul { list-style-type: circle; }
-.markdown.status-md pre { padding: var(--space-3); }
+.markdown.status-md pre { padding: var(--space-parts); }
 /* The same status as one run: in a dense list's row, or folded until its Show all (the next
    element) is open. Blocks follow one another in the line, with a dot between list items and table rows. */
 .markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {

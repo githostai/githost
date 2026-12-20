@@ -51,7 +51,7 @@ select {
   background: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  padding: var(--space-pair) var(--space-3);
+  padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */;
   min-height: var(--control-md);
   width: 100%;
 }
@@ -88,14 +88,14 @@ select {
   text-overflow: ellipsis;
 }
 select[multiple] {
-  padding-right: var(--space-3);
+  padding-right: var(--space-3) /* spacing: a control's own padding */;
   background-image: none;
 }
 @media (forced-colors: active) {
   select {
     appearance: auto;
     background-image: none;
-    padding-right: var(--space-3);
+    padding-right: var(--space-3) /* spacing: a control's own padding */;
   }
 }
 :is(input, textarea, select)::placeholder {
@@ -307,7 +307,7 @@ dl.facts dd {
 dl.summary {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-7);
+  gap: var(--space-parts) var(--space-7);
   margin: 0;
 }
 dl.summary > div {
@@ -349,7 +349,7 @@ dl.summary dd::before {
     display: grid;
     grid-template-columns: 6.5rem minmax(0, 1fr);
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
 }
 

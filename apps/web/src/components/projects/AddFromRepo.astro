@@ -93,16 +93,16 @@ const stateHref = (state: string): string => {
 </Layout>
 <style>
   .pjr { max-width: 60rem; }
-  .pjr-find { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline) var(--space-3); }
+  .pjr-find { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline) var(--space-parts); }
   .pjr-l { display: grid; gap: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .pjr-q { flex: 1 1 14rem; }
-  .pjr-recent { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); margin: 0; padding: 0; list-style: none; }
+  .pjr-recent { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); margin: 0; padding: 0; list-style: none; }
   .pjr-recent a { display: inline-flex; align-items: center; min-height: 32px; }
   .pjr-pick fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
   .pjr-pick legend { margin-bottom: var(--space-inline); font-weight: var(--fw-semibold); }
   .pjr-rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-card, var(--radius-control)); }
   .pjr-rows li + li { border-top: 1px solid var(--border-default); }
-  .pjr-rows label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); padding: var(--space-inline) var(--space-3); cursor: pointer; overflow-wrap: anywhere; }
+  .pjr-rows label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); cursor: pointer; overflow-wrap: anywhere; }
   .pjr-rows label:hover { background: var(--bg-hover); }
   .pjr-is label { cursor: default; }
   .pjr-is label:hover { background: none; }
@@ -112,14 +112,14 @@ const stateHref = (state: string): string => {
   .pjr-rows label > :global(.pj-state) { align-self: center; }
   /* Open, Closed and All: a segmented choice above the list, plainly something to change. */
   .pjr-states { display: flex; justify-self: start; width: fit-content; border: 1px solid var(--border-default); border-radius: var(--radius-control); overflow: hidden; }
-  .pjr-states a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); color: var(--fg-default); text-decoration: none; font-size: var(--text-sm); }
+  .pjr-states a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3) /* spacing: a control's own padding */; color: var(--fg-default); text-decoration: none; font-size: var(--text-sm); }
   .pjr-states a + a { border-inline-start: 1px solid var(--border-default); }
   .pjr-states a:hover { background: var(--bg-hover); }
   .pjr-states a[aria-current="page"] { background: var(--bg-subtle); font-weight: var(--fw-semibold); }
   @media (pointer: coarse) { .pjr-states a { min-height: 44px; } }
   .pjr-t { flex: 1; min-width: 0; }
   /* The button stays in reach while a long list scrolls, with nothing behind it but the list. */
-  .pjr-go { position: sticky; bottom: var(--space-3); margin-top: var(--space-3); pointer-events: none; }
+  .pjr-go { position: sticky; bottom: var(--space-3); margin-top: var(--space-parts); pointer-events: none; }
   .pjr-go > :global(*) { pointer-events: auto; }
   @media (pointer: coarse) { .pjr-rows label, .pjr-recent a { min-height: 44px; align-items: center; } }
 </style>

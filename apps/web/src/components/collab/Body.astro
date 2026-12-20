@@ -68,9 +68,9 @@ const repo = Astro.params.repo;
   .body-text { display: flex; flex-direction: column; gap: var(--space-inline); }
   .body-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .body-empty { margin: 0; }
-  .code-block { margin: 0; padding: var(--space-inline) var(--space-3); background: var(--bg-inset); border-radius: var(--radius-container); overflow-x: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
+  .code-block { margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border-radius: var(--radius-container); overflow-x: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
   .suggestion { margin: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); overflow: hidden; }
-  .suggestion figcaption { padding: var(--space-pair) var(--space-3); background: var(--bg-subtle); border-bottom: 1px solid var(--border-default); }
+  .suggestion figcaption { padding: var(--space-pair) var(--space-parts); background: var(--bg-subtle); border-bottom: 1px solid var(--border-default); }
   .suggestion table.code { width: 100%; font-family: var(--font-mono); font-size: var(--text-xs); }
   .body-text .suggestion table.code td { font-family: var(--font-mono); font-size: var(--text-xs); }
   .body-text .suggestion table.code td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }

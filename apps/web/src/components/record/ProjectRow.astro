@@ -48,12 +48,12 @@ const extra = Math.max(0, p.authors.length - 2);
 </li>
 <style>
   .project { display: block; }
-  .p-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .p-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); flex-wrap: wrap; }
   .p-name { font-weight: 600; }
   /* The icon's middle on the name's cap-height middle, as the system's leading icons (styles/components/box.css). */
   .p-name :global(.octicon) { margin-right: var(--space-inline); position: relative; top: calc((16px - 1cap) / 2); }
   .p-name :global(.dir-icon) { color: var(--fg-muted); }
-  .people { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-3); }
+  .people { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); }
   .extra { display: none; }
   .p-status { margin: var(--space-pair) 0 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .p-plan { margin: var(--space-pair) 0 0; }

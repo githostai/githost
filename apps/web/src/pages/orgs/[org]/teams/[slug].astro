@@ -231,7 +231,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   .ot-back { margin: 0; padding-inline: var(--head-inset); }
   .ot-back a { color: var(--fg-muted); text-decoration: none; }
   .ot-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-inline) var(--pad-inline); min-height: 2.75rem; }
+  .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: center; padding: var(--space-inline) var(--pad-inline); min-height: 2.75rem; }
   /* A repository has no mark: its name leads. */
   .ot-row.ot-repo { grid-template-columns: minmax(0, 1fr) auto auto; }
   .ot-acts { display: flex; gap: var(--space-inline); align-items: center; }

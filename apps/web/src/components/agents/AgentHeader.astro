@@ -273,7 +273,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-line a, .ah-uses a { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */
-  .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3); }
+  .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-parts); }
   .ah-spend { text-align: right; min-width: 7rem; }
   .ah-spend p { margin: 0; }
   .ah-usd { font-size: var(--text-lg); font-variant-numeric: tabular-nums; color: var(--fg-default); }
@@ -290,14 +290,14 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   /* What it may use, at More's foot: quiet lines, each with its one act on the right. */
   .ah-uses-h { margin: 0 0 var(--space-pair); padding: 0 var(--space-inline); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   .ah-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-pair) var(--space-inline); font-size: var(--text-sm); }
+  .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); padding: var(--space-pair) var(--space-inline); font-size: var(--text-sm); }
   .ah-key-what { min-width: 0; overflow-wrap: anywhere; }
   .ah-key-when { color: var(--fg-muted); }
   .ah-key-none { color: var(--fg-muted); }
   .ah-key-act { flex-shrink: 0; }
   :global(.ah-more-panel) { max-width: min(24rem, calc(100vw - 2 * var(--space-4))); }
   @media (max-width: 47.99rem) {
-    .ah-top { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); }
+    .ah-top { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-parts); }
     .ah-top :global(.ah-mark) { --size: 40px !important; }
     .ah-name { font-size: var(--text-xl); }
     /* Its money under its names, its acts across the whole width below. */

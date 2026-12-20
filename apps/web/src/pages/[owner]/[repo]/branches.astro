@@ -288,7 +288,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
 </Layout>
 <style>
   /* Home's section rhythm (.ov-sec): the head, its line, then the sheet, 12px apart. */
-  .deleted { margin-block-start: var(--gap-section); display: flex; flex-direction: column; gap: var(--space-3); }
+  .deleted { margin-block-start: var(--gap-section); display: flex; flex-direction: column; gap: var(--space-parts); }
   /* The meta line's parts wrap whole; each "·" belongs to the part after it and is clipped where that
      part starts a line (CommitWho's pattern: clip-path, never overflow, for Safari's baseline). */
   .dmeta { --dm-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dm-gap); clip-path: inset(-3px); }
@@ -330,7 +330,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
     .name .ref { max-inline-size: 100%; }
     .name .ref-t { white-space: normal; overflow-wrap: anywhere; }
   }
-  .br-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-3); }
+  .br-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .br-tools > .br-filter { flex: 1 1 14rem; }
   .br-tools > :global(.br-new) { margin-inline-start: auto; } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the New branch button) */
   .br-del { display: contents; }

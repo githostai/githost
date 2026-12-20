@@ -10,7 +10,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-inline);
-  padding: var(--space-inline) var(--space-inline) 0 var(--space-3);
+  padding: var(--space-inline) var(--space-inline) 0 var(--space-parts);
 }
 .outline-head h2 {
   margin: 0;
@@ -21,7 +21,7 @@
   display: block;
   width: calc(100% - 2 * var(--space-3));
   min-height: var(--control-sm);
-  margin: var(--space-inline) var(--space-3) 0;
+  margin: var(--space-inline) var(--space-parts) 0;
 }
 .outline-list,
 .outline-list ol {
@@ -30,7 +30,7 @@
   padding: 0;
 }
 .outline-list {
-  padding: var(--space-inline) var(--space-inline) var(--space-3);
+  padding: var(--space-inline) var(--space-inline) var(--space-parts);
 }
 /* Each level in by a step; a 24px target at the least (WCAG 2.5.8). */
 .outline-list ol {
@@ -70,7 +70,7 @@
 }
 .outline-none:not(.sr-only) {
   margin: 0;
-  padding: 0 var(--space-3) var(--space-3);
+  padding: 0 var(--space-parts) var(--space-parts);
 }
 .outline-btn-icon {
   width: var(--control-sm);

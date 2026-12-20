@@ -86,21 +86,21 @@ if (Astro.request.method === "POST") {
   .no { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
   .no-sheet { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .no-sheet input[aria-invalid="true"] { border-color: var(--border-danger); }
-  .no-base { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-inline) var(--space-3); }
+  .no-base { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-inline) var(--space-parts); }
   .no-base legend { padding: 0; margin-bottom: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .no-base-hint { grid-column: 1 / -1; margin: 0 0 var(--space-pair); }
-  .no-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-inline); align-items: start; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); cursor: pointer; }
+  .no-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-inline); align-items: start; padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); cursor: pointer; }
   .no-choice:has(input:checked) { border-color: var(--fg-default); background: var(--bg-subtle); }
   .no-choice input { margin: 3px 0 0; }
   .no-choice-h { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .no-choice-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
-  .no-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .no-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-parts); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   .no-owner { flex: 1 1 16rem; display: flex; align-items: center; gap: var(--space-inline); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .no-owner > :global(svg) { flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .no-owner strong { font-weight: var(--fw-medium); color: var(--fg-default); }
   /* What comes after creating: the few steps that make it useful, so the form isn't a dead end. */
-  .no-next h2 { margin: 0 0 var(--space-3); font-size: var(--text-md); }
-  .no-next ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); color: var(--fg-default); }
+  .no-next h2 { margin: 0 0 var(--space-parts); font-size: var(--text-md); }
+  .no-next ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); font-size: var(--text-sm); color: var(--fg-default); }
   .no-next li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-inline); }
   .no-step { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); font-size: var(--text-xs); font-weight: var(--fw-medium); }
   .no-next strong { font-weight: var(--fw-medium); }

@@ -47,7 +47,7 @@
 .confirm-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   margin: 0;
 }
 .confirm-acts {

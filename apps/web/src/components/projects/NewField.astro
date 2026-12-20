@@ -85,6 +85,6 @@ const ownerHref = project.ownerType === "Organization" ? orgPath(project.ownerLo
   /* What a kind needs, shown once it's the one chosen. */
   .pfn-part { display: none; }
   form:has([value="SINGLE_SELECT"]:checked) .pfn-options { display: grid; }
-  form:has([value="ITERATION"]:checked) .pfn-iteration { display: grid; grid-template-columns: minmax(0, 12rem) 7rem; gap: var(--space-inline) var(--space-3); }
+  form:has([value="ITERATION"]:checked) .pfn-iteration { display: grid; grid-template-columns: minmax(0, 12rem) 7rem; gap: var(--space-inline) var(--space-parts); }
   .pfn-iteration .hint { grid-column: 1 / -1; }
 </style>

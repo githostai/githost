@@ -107,7 +107,7 @@ const here = links.find((l) => l.key === current);
     display: inline-flex;
     align-items: center;
     gap: var(--space-inline);
-    margin-bottom: var(--space-3);
+    margin-bottom: var(--space-parts);
     color: var(--fg-default);
     font-size: var(--text-lg);
     font-weight: var(--fw-semibold);
@@ -204,7 +204,7 @@ const here = links.find((l) => l.key === current);
       align-items: center;
       gap: var(--space-inline);
       min-height: 2.75rem;
-      padding: 0 var(--space-3);
+      padding: 0 var(--space-3) /* spacing: a control's own padding */;
       font-size: var(--text-sm);
       font-weight: var(--fw-medium);
       cursor: pointer;
@@ -236,7 +236,7 @@ const here = links.find((l) => l.key === current);
     }
     .settings-pick .settings-nav-group {
       margin-top: var(--space-inline);
-      padding-top: var(--space-3);
+      padding-top: var(--space-parts);
     }
     .settings-pick ul {
       list-style: none;

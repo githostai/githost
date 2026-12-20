@@ -87,14 +87,14 @@ const brief = goal.body === null ? null : readmeHtml(goal.body);
     max-width: 72ch;
     max-height: 24rem;
     overflow: auto;
-    padding: var(--space-3);
+    padding: var(--space-parts);
     border: 1px solid var(--border-muted);
     border-radius: var(--radius-container);
     overflow-wrap: anywhere;
     color: var(--fg-default);
   }
   /* Its headings are the brief's own, under the page's: no louder than its words. */
-  .goal-body :global(:is(h2, h3, h4, h5, h6)) { margin: var(--space-3) 0 var(--space-inline); font-size: var(--text-sm); }
+  .goal-body :global(:is(h2, h3, h4, h5, h6)) { margin: var(--space-parts) 0 var(--space-inline); font-size: var(--text-sm); }
   .goal-body :global(> :first-child) { margin-top: 0; }
   .goal-body :global(> :last-child) { margin-bottom: 0; }
 </style>

@@ -25,7 +25,7 @@ const { budget, fund } = Astro.props;
   {fund !== null && <div><Button size="sm" variant="primary" href={fund}>Fund…</Button></div>}
 </section>
 <style>
-  .spent { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--gap-rows) var(--pad-inline) var(--pad-inline); }
+  .spent { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline) var(--pad-inline); }
   .spent h2 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .spent p { margin: 0; max-width: 65ch; }
 </style>

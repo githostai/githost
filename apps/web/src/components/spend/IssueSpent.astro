@@ -42,7 +42,7 @@ const who = shares.length === 0 ? null : await people(s, shares.map((x) => x.age
 )}
 <style>
   /* Amounts at the right edge, in tabular figures, so they read down as a column. */
-  .is-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .is-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-parts); min-width: 0; }
   .is-amount { flex: none; font-variant-numeric: tabular-nums; font-weight: normal; color: var(--fg-muted); font-size: var(--text-sm); }
   /* The heading's room for an Edit button (side.css) would push the total off the amounts' edge. */
   .side-h.is-row { padding-right: 0; }

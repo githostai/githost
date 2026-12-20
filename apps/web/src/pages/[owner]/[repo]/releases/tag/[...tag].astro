@@ -103,7 +103,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
   </div>
 </Layout>
 <style>
-  .rel-meta { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-3); align-items: baseline; }
+  .rel-meta { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); align-items: baseline; }
   /* An icon in the line centers on its text's cap height. */
   .rel-meta :global(.octicon) { vertical-align: calc((1cap - 16px) / 2); } /* global: an icon this page draws (Icon's svg carries no scope), in running text */
   .rel-body { overflow-wrap: anywhere; }

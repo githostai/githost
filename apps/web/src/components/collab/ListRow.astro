@@ -60,7 +60,7 @@ const s: { icon: IconName; tone: string; word: string } =
 <style>
   /* Each row is a subgrid of the sheet's list (ListSheet), so the "why" and side columns line up
      from row to row and scan as columns: state, what and who, whose move, people and talk. */
-  .lr { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: var(--gap-rows); align-items: baseline; padding: var(--space-3) 0; border-top: 1px solid var(--border-muted); }
+  .lr { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: var(--gap-rows); align-items: baseline; padding: var(--space-parts) 0; border-top: 1px solid var(--border-muted); }
   .lr:first-child { border-top: 0; }
   .lr:hover { background: color-mix(in oklab, var(--bg-subtle) 70%, transparent); }
   /* The disc is the library's (Disc lg); only its place in the row is here, and the queue page's
@@ -100,7 +100,7 @@ const s: { icon: IconName; tone: string; word: string } =
   .lr-why-merger > :global(svg), .lr-why-ok > :global(svg) { color: var(--fg-success); }
   .lr-why-bad > :global(svg) { color: var(--fg-danger); }
   .lr-why-mine { font-weight: var(--fw-medium); }
-  .lr-side { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-3); padding-right: var(--pad-inline); }
+  .lr-side { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-parts); padding-right: var(--pad-inline); }
   .lr-side > :global(.people) { align-self: center; } /* a box among words: centered on them */
   .lr-why { grid-column: 3; }
   .lr-side { grid-column: 4; }

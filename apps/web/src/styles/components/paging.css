@@ -17,7 +17,7 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--control-md);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) /* spacing: a control's own padding */;
   color: var(--fg-muted);
 }
 
@@ -163,7 +163,7 @@ tr.more-row > td {
 }
 .more-rail > .more-in {
   position: relative;
-  padding: var(--space-inline) var(--space-3);
+  padding: var(--space-inline) var(--space-parts);
   border: 1px dashed var(--border-default);
   border-radius: var(--radius-container);
   background: var(--bg-canvas);

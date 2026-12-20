@@ -111,7 +111,7 @@ const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).tri
   .profile-id {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .profile-names {
     display: flex;
@@ -170,7 +170,7 @@ const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).tri
     }
     .profile-card {
       padding: var(--gap-rows);
-      gap: var(--space-3);
+      gap: var(--space-parts);
     }
     /* The mark beside the names, its top with the name's: a long description below them doesn't
        pull it down to its middle (design-head). */

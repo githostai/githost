@@ -54,10 +54,10 @@ const { listed, more } = folders;
 )}
 <style>
   .pf { margin-top: var(--gap-section); }
-  .pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding-inline: var(--head-inset); }
+  .pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); padding-inline: var(--head-inset); }
   .pf-head :is(h2, p) { margin: 0; }
   .pf .box { list-style: none; margin-block-end: 0; padding: 0; }
-  .pf-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-3); align-items: start; }
+  .pf-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-parts); align-items: start; }
   /* Outranks the one-line row's centered lead (styles/components/box.css): the icon hangs on the name's line. */
   li.pf-row.box-row > :global(.octicon:first-child) { align-self: start; margin-block-start: calc((1lh - 16px) / 2); }
   .pf-main { min-width: 0; overflow-wrap: anywhere; }

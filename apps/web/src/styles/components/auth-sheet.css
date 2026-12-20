@@ -93,7 +93,7 @@
 .auth-or {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   margin: 0;
   font-size: var(--text-meta);
   color: var(--fg-muted);

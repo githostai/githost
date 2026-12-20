@@ -148,7 +148,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-write { position: absolute; top: -6px; right: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-control); color: var(--fg-muted); }
   .sr-write:is(:hover, [aria-expanded="true"]) { background: var(--bg-hover); color: var(--fg-default); }
   .sr-writes > :is(.sr-steer, .sr-box) { margin-right: -44px; }
-  .sr-box { max-width: 40rem; margin-top: var(--space-3); }
+  .sr-box { max-width: 40rem; margin-top: var(--space-parts); }
   /* With the box open, the box says who can read it: once. */
   .sr-said:has(.sr-box) :global(.st-who) { display: none; }
   .sr-start { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); }
@@ -165,13 +165,13 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-none { font-size: var(--text-body); line-height: var(--lh-normal); }
   .sr-none a, .sr-why a { color: var(--fg-agent); font-weight: var(--fw-semibold); }
   .sr-chosen { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .sr-fault { display: flex; gap: 0.625rem; align-items: flex-start; max-width: 40rem; margin-top: var(--space-3); padding: 0.625rem var(--space-3); border-radius: var(--radius-control); background: var(--bg-danger-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); }
+  .sr-fault { display: flex; gap: 0.625rem; align-items: flex-start; max-width: 40rem; margin-top: var(--space-parts); padding: 0.625rem var(--space-parts); border-radius: var(--radius-control); background: var(--bg-danger-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); }
   .sr-fault > :global(.octicon) { flex: none; margin-top: 3px; color: var(--fg-danger); }
   .sr-wait { background: var(--bg-attention-subtle); }
   .sr-wait > :global(.octicon) { color: var(--fg-attention); }
   .sr-why { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sr-why strong { font-weight: var(--fw-semibold); }
-  .sr-act { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap; }
+  .sr-act { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap; }
   .sr-act:hover { background: var(--bg-hover); }
   .sr-links { min-width: 0; }
   .said-row:has(.sr-all[open]) .sr-folded, .said-row:not(:has(.sr-all[open])) .sr-opened { display: none; }

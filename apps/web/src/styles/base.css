@@ -182,7 +182,7 @@ hr {
   left: var(--space-2);
   top: -3rem;
   z-index: var(--z-skip);
-  padding: var(--space-inline) var(--space-3);
+  padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */;
   background: var(--bg-accent-emphasis);
   color: var(--fg-on-emphasis);
   border-radius: var(--radius-control);
@@ -222,7 +222,7 @@ hr {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-inline) var(--space-3);
+  gap: var(--space-inline) var(--space-parts);
 }
 /* A row of labels or text of different sizes: one baseline. */
 .row.baseline {
