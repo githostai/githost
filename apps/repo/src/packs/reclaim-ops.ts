@@ -1254,7 +1254,7 @@ function swapRewrite(
   }
   // Asked to keep apart what only kept roots reach, by an engine that didn't (one from before
   // it): the output may hold it, so it's marked until a scan says otherwise.
-  const unsplit = collect?.kept !== undefined && value.kept === undefined;
+  const unsplit = collect.kept !== undefined && value.kept === undefined;
   if (value.objects > 0) {
     PacksSql.replaceInPlace(sql, pick, value, kept !== null);
     if (unsplit) {
