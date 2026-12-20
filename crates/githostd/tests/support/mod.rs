@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 pub fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -196,7 +196,7 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .tokens
             .insert(login.into(), token.into());
     }
@@ -206,26 +206,26 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .too_large
             .insert(format!("{name}.git"));
     }
 
     /// Refuse the next `asks` for `name`'s refs to push, saying to wait.
     pub fn refs_wait(&self, name: &str, asks: usize) {
-        let mut g = self.state.0.lock().unwrap();
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
         g.waits.insert(format!("{name}.git/info/refs"), asks);
     }
 
     /// Advertise as usual, then refuse the next `asks` pushes to `name` in their reports.
     pub fn pushes_wait(&self, name: &str, asks: usize) {
-        let mut g = self.state.0.lock().unwrap();
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
         g.waits.insert(format!("{name}.git/git-receive-pack"), asks);
     }
 
     /// Pushes to `name` still to refuse.
     pub fn waits_left(&self, name: &str) -> usize {
-        let g = self.state.0.lock().unwrap();
+        let g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
         g.waits[&format!("{name}.git/git-receive-pack")]
     }
 
@@ -234,7 +234,7 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .holds
             .insert(format!("{name}.git"));
     }
@@ -243,7 +243,7 @@ impl Fake {
     pub fn release(&self, name: &str) {
         let (m, cv) = &*self.state;
         m.lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
             .holds
             .remove(&format!("{name}.git"));
         cv.notify_all();
@@ -251,13 +251,17 @@ impl Fake {
 
     /// Git requests waiting on a hold now.
     pub fn held(&self) -> usize {
-        self.state.0.lock().unwrap().held
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .held
     }
 
     /// Hold every read of a saved pack made while `folder` is there, until `None`.
     pub fn hold_disk(&self, folder: Option<PathBuf>) {
         let (m, cv) = &*self.state;
-        m.lock().unwrap_or_else(|e| e.into_inner()).disk_hold = folder;
+        m.lock().unwrap_or_else(PoisonError::into_inner).disk_hold = folder;
         cv.notify_all();
     }
 
@@ -265,11 +269,14 @@ impl Fake {
     pub fn wait_held(&self, secs: u64) {
         let (m, cv) = &*self.state;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         while g.held == 0 {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             assert!(!left.is_zero(), "no git request reached the hold");
-            g = cv.wait_timeout(g, left).unwrap().0;
+            g = cv
+                .wait_timeout(g, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 
@@ -279,7 +286,10 @@ impl Fake {
             job["agent"]["budget"] = serde_json::json!(false);
         }
         let (m, cv) = &*self.state;
-        m.lock().unwrap().jobs.push_back(job);
+        m.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .jobs
+            .push_back(job);
         cv.notify_all();
     }
 
@@ -287,7 +297,7 @@ impl Fake {
         self.state
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .calls
             .iter()
             .filter(|c| c.1.starts_with(path_prefix))
@@ -318,7 +328,7 @@ impl Fake {
     ) -> (String, String, serde_json::Value) {
         let (m, cv) = &*self.state;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             if let Some(c) = g.calls.iter().find(|c| pred(c)) {
                 return c.clone();
@@ -329,7 +339,10 @@ impl Fake {
                 "timed out waiting for a call; calls so far: {:#?}",
                 g.calls
             );
-            g = cv.wait_timeout(g, left).unwrap().0;
+            g = cv
+                .wait_timeout(g, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
     }
 }
@@ -431,7 +444,10 @@ fn handle(
             .iter()
             .find(|h| h.field.equiv("User-Agent"))
             .map_or_else(|| "(none)".to_string(), |h| h.value.to_string());
-        st.0.lock().unwrap().user_agents.insert(said);
+        st.0.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .user_agents
+            .insert(said);
     }
     let mut body = Vec::new();
     // An upgrade's body is the whole connection, which ends only when the socket does.
@@ -443,7 +459,7 @@ fn handle(
         if bearer(&rq).as_deref() != Some(runner_token) {
             return json(rq, 401, serde_json::json!({"error": "runner token"}));
         }
-        let g = st.0.lock().unwrap();
+        let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
         let mcp_url = g.mcp_url.clone().unwrap_or_else(|| MCP_URL.into());
         drop(g);
@@ -469,7 +485,7 @@ fn handle(
             .map(|h| h.value.to_string());
         let (m, cv) = &**st;
         if rest == "channel" {
-            let mut g = m.lock().unwrap();
+            let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(jobs) = g.sockets.pop_front() else {
                 drop(g);
                 return json(rq, 404, serde_json::json!({"error": "no channel"}));
@@ -480,16 +496,16 @@ fn handle(
             cv.notify_all();
             drop(g);
             return socket(rq, jobs, || {
-                let mut g = m.lock().unwrap();
+                let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
                 while g.close < n {
-                    g = cv.wait(g).unwrap();
+                    g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
             });
         }
         if rest == "jobs/take" {
             let wait = v["wait"].as_u64().unwrap_or(0).min(5);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
-            let mut g = m.lock().unwrap();
+            let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
             g.calls.push((method.clone(), path.clone(), v.clone()));
             g.taking += 1;
             cv.notify_all();
@@ -509,10 +525,13 @@ fn handle(
                     drop(g);
                     return json(rq, 200, serde_json::json!({"job": null}));
                 }
-                g = cv.wait_timeout(g, left).unwrap().0;
+                g = cv
+                    .wait_timeout(g, left)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
             }
         }
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         let acked = rest
             .strip_prefix("jobs/")
             .and_then(|r| r.strip_suffix("/ack"));
@@ -640,7 +659,7 @@ fn handle(
             h.map(|h| h.value.to_string())
         };
         let (m, cv) = &**st;
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         let version = g.disk.get(name).map(|(_, v)| *v);
         match method.as_str() {
             "GET" if name.is_empty() => {
@@ -651,7 +670,7 @@ fn handle(
             "GET" => {
                 while name.starts_with("pack-") && g.disk_hold.as_ref().is_some_and(|p| p.exists())
                 {
-                    g = cv.wait(g).unwrap();
+                    g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
                 let Some((b, v)) = g.disk.get(name).cloned() else {
                     drop(g);
@@ -700,7 +719,10 @@ fn handle(
         }
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
         let (m, cv) = &**st;
-        m.lock().unwrap().calls.push((method, path.clone(), v));
+        m.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .calls
+            .push((method, path.clone(), v));
         cv.notify_all();
         return json(rq, 200, serde_json::json!({"recorded": 1}));
     }
@@ -712,7 +734,14 @@ fn handle(
         let _ = rq.respond(tiny_http::Response::empty(401).with_header(h));
         return;
     };
-    if st.0.lock().unwrap().tokens.get(&login) != Some(&pass) {
+    if st
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tokens
+        .get(&login)
+        != Some(&pass)
+    {
         return respond(rq, 401, "text/plain", b"bad credentials".to_vec());
     }
     let (repo, op) = match path.find(".git/") {
@@ -725,12 +754,12 @@ fn handle(
     }
     {
         let (m, cv) = &**st;
-        let mut g = m.lock().unwrap();
+        let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         if g.holds.contains(repo) {
             g.held += 1;
             cv.notify_all();
             while g.holds.contains(repo) {
-                g = cv.wait(g).unwrap();
+                g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
             }
             g.held -= 1;
         }
@@ -741,7 +770,13 @@ fn handle(
         op.to_string()
     };
     let wait = service == "git-receive-pack"
-        && match st.0.lock().unwrap().waits.get_mut(&format!("{repo}/{op}")) {
+        && match st
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waits
+            .get_mut(&format!("{repo}/{op}"))
+        {
             Some(left) if *left > 0 => {
                 *left -= 1;
                 true
@@ -750,7 +785,11 @@ fn handle(
         };
     if wait {
         let why = "a deploy is changing over";
-        let wait = st.0.lock().unwrap().wait_secs.unwrap_or(1);
+        let wait =
+            st.0.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .wait_secs
+                .unwrap_or(1);
         if op == "info/refs" {
             let again = tiny_http::Header::from_bytes("Retry-After", wait.to_string()).unwrap();
             let _ = rq.respond(
@@ -769,10 +808,24 @@ fn handle(
             report.into_bytes(),
         );
     }
-    if op == "git-receive-pack" && st.0.lock().unwrap().too_large.contains(repo) {
+    if op == "git-receive-pack"
+        && st
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .too_large
+            .contains(repo)
+    {
         return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
     }
-    if service == "git-receive-pack" && st.0.lock().unwrap().read_only.contains(&login) {
+    if service == "git-receive-pack"
+        && st
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read_only
+            .contains(&login)
+    {
         return respond(
             rq,
             403,

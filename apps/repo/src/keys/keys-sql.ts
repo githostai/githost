@@ -259,22 +259,32 @@ function selectUsesOf(
     .map(fromUserRow);
 }
 
-/** Each key's first `most` agents, with how many it has in all. */
+/**
+ * Each key's first `most` agents, by when they were given it, with how many it has in all. Every giving
+ * is read once, in its key's order, and sorted here: two window functions over them read each about six
+ * times (61,007 rows at 100 keys of 100 agents, keys-domain.test.ts), this reads 10,000.
+ */
 function selectFirstUsers(
   sql: SqlStorage,
   most: number,
 ): readonly (Keys.UserVal & { readonly count: number })[] {
-  return sql
-    .exec<UserRow & { readonly count: number }>(
-      "SELECT * FROM (SELECT " +
-        USER_COLUMNS +
-        ", COUNT(*) OVER (PARTITION BY number) AS count, ROW_NUMBER() OVER " +
-        "(PARTITION BY number ORDER BY given_at, agent_id) AS place FROM keys_users) " +
-        "WHERE place <= ? ORDER BY number, place",
-      most,
-    )
-    .toArray()
-    .map((row) => ({ ...fromUserRow(row), count: row.count }));
+  const byKey = new Map<number, Keys.UserVal[]>();
+  for (const row of sql
+    .exec<UserRow>("SELECT " + USER_COLUMNS + " FROM keys_users ORDER BY number")
+    .toArray()) {
+    const user = fromUserRow(row);
+    const given = byKey.get(user.number);
+    if (given === undefined) byKey.set(user.number, [user]);
+    else given.push(user);
+  }
+  return [...byKey.values()].flatMap((given) =>
+    given
+      .sort((a, b) =>
+        a.givenAt === b.givenAt ? a.agentId - b.agentId : a.givenAt - b.givenAt,
+      )
+      .slice(0, most)
+      .map((user) => ({ ...user, count: given.length })),
+  );
 }
 
 /** The use of a key `agentId` was given by a person. */

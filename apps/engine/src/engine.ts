@@ -2210,6 +2210,9 @@ export interface ListRequest extends Granted {
    */
   area?: "search" | "flights" | undefined;
 }
+/** The most objects one list page holds: a step of the repository's orphan sweep reads one. */
+export const LIST_PAGE = 1000;
+
 export interface ListPage {
   objects: { key: string; uploaded: number; size: number }[];
   cursor: string | null;

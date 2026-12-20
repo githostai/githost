@@ -13,18 +13,21 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import * as KeyPlace from "@githost/lib/key-place";
 import { KNOWN_KEYS } from "@githost/lib/known-keys";
+import type { Route, RowCeiling } from "@githost/lib/route-table";
 import { STANDARD_NAMES } from "@githost/lib/secret-names";
 import { openBox } from "@githost/lib/sealed-box";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import { sealValue } from "../src/ci/secret-seal.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
-import type * as Keys from "../src/keys/keys.ts";
+import * as Keys from "../src/keys/keys.ts";
 import type { KeysDomain } from "../src/keys/keys-domain.ts";
+import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "../src/keys/keys-routes.ts";
+import { OBJECT_ROWS } from "../src/routes.ts";
 import { handleRepoService } from "../src/service.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
-import { ownRowsOf } from "./rows-of.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const OWNER = 4701;
@@ -3849,11 +3852,15 @@ describe("rows at two sizes", () => {
     readonly status: number;
   }
 
-  /** A repository with `size` keys, agents given the first, uses of it and asks; then each route, counted. */
-  async function measured(size: number): Promise<Map<string, Used>> {
+  /**
+   * A repository with `size` keys, each given to `size` agents (some real, the rest written in directly),
+   * `size` uses and asks up to their cap.
+   */
+  async function filled(size: number) {
     const repoId = await makeRepo();
     const agents: Agent[] = [];
-    for (let i = 0; i < size; i++) agents.push(await makeAgent(repoId));
+    const real = Math.min(size, Keys.MAX_ASKS);
+    for (let i = 0; i < real; i++) agents.push(await makeAgent(repoId));
     const [first] = agents;
     if (first === undefined) throw new Error("no agent");
     const keys: Keys.View[] = [];
@@ -3863,9 +3870,43 @@ describe("rows at two sizes", () => {
     if (key === undefined) throw new Error("no key");
     for (const a of agents) await ok(give(repoId, key, a));
     for (const k of keys.slice(1)) await ok(give(repoId, k, first));
+    // The rest of each key's `size` agents, copied from the first's giving: the key to the routes' cost is
+    // how many there are, not who.
+    await runInDurableObject(
+      keysOf(repoId),
+      (_held: unknown, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: actorFor(OWNER), now: Date.now(), homes: [OWNER] },
+          () => {
+            for (let j = 0; j < size - 1; j++)
+              state.storage.sql.exec(
+                "INSERT INTO keys_users SELECT number, ?, from_id, owner_id, given_by, given_at + ?, until, " +
+                  "may_pass_on FROM keys_users WHERE agent_id = ? AND (number <> ? OR ? < ?)",
+                2 ** 40 + 9000 + j,
+                j + 1,
+                first.id,
+                key.number,
+                j,
+                size - real,
+              );
+            // Every other key given to the workflows and the mirror, as many as a job and a mirror can be given.
+            for (const table of ["keys_workflows", "keys_mirror"])
+              state.storage.sql.exec(
+                "INSERT INTO " +
+                  table +
+                  " (number, given_by, given_at) SELECT number, ?, ? FROM keys_saved WHERE number <> ?",
+                OWNER,
+                Date.now(),
+                key.number,
+              );
+          },
+        );
+      },
+    );
     for (let i = 0; i < size; i++) await use(key, first);
     const asks: number[] = [];
-    for (const a of agents.slice(0, Math.min(size, 20 - 2)))
+    for (const a of agents.slice(0, Math.min(size, Keys.MAX_ASKS - 1)))
       asks.push(
         (
           await ok(
@@ -3886,6 +3927,12 @@ describe("rows at two sizes", () => {
     await settleRepo(repoId);
     await sendKeys(repoId);
 
+    return { repoId, agents, first, key, asks };
+  }
+
+  /** Each route, counted, on a repository `filled` to `size`. */
+  async function measured(size: number): Promise<Map<string, Used>> {
+    const { repoId, agents, first, key, asks } = await filled(size);
     const out = new Map<string, Used>();
     const at = async (key: string, act: () => Promise<{ status: number }>) => {
       let status = 0;
@@ -3918,13 +3965,6 @@ describe("rows at two sizes", () => {
       asPerson(repoId, "GET", named + "/uses"),
     );
     await at("GET /keys/asks", () => asPerson(repoId, "GET", "/keys/asks"));
-    await at("POST /keys", () =>
-      asPerson(repoId, "POST", "/keys", {
-        name: "NEW_TOKEN",
-        value: VALUE,
-        where: WHERE,
-      }),
-    );
     await at("PUT /keys/:number(\\d+)", () =>
       asPerson(repoId, "PUT", n, { version: key.version, about: "Changed" }),
     );
@@ -3958,16 +3998,10 @@ describe("rows at two sizes", () => {
       );
     }
     const [ask, declined] = asks;
-    await at("PUT /keys/asks/:id(\\d+)", () =>
-      asPerson(repoId, "PUT", "/keys/asks/" + String(ask), {
-        value: VALUE,
-        where: WHERE,
-      }),
-    );
     await at("DELETE /keys/asks/:id(\\d+)", () =>
       asPerson(repoId, "DELETE", "/keys/asks/" + String(declined)),
     );
-    const asker = agents[Math.min(size, 20 - 2)] ?? last;
+    const asker = agents[Math.min(size, Keys.MAX_ASKS - 1)] ?? last;
     let open = 0;
     await at("POST /keys/asks", async () => {
       const asked = await asPerson<Keys.Ask>(
@@ -3984,7 +4018,9 @@ describe("rows at two sizes", () => {
     // The keys object's own callers: the engine, Repo's pump and mirror, a Tenant, a transfer.
     await at("KEYS POST /use", async () =>
       call(keysOf(repoId), await engine("key"), "POST", "/use", {
-        uses: [useOf(key)],
+        uses: Array.from({ length: Keys.MAX_USES }, (_, i) =>
+          useOf(key, { path: "/sites/" + String(i) }),
+        ),
       }),
     );
     await at("KEYS GET /held", async () =>
@@ -4022,19 +4058,42 @@ describe("rows at two sizes", () => {
         { told: [{ id: OWNER, login: "p" + String(OWNER), chain: false }] },
       ),
     );
-    await at("KEYS PUT /owner", async () =>
-      call(keysOf(repoId), await fromRepo(), "PUT", "/owner", {
-        tenantId: OWNER,
-        generation: 0,
-      }),
-    );
     await at("DELETE /keys/:number(\\d+)", () => asPerson(repoId, "DELETE", n));
     await at("DELETE /keys/named/:name", () =>
       asPerson(repoId, "DELETE", "/keys/named/SITE_TOKEN_1"),
     );
+    // Saved where two keys were deleted, so that each saves at the cap.
+    await at("POST /keys", () =>
+      asPerson(repoId, "POST", "/keys", {
+        name: "NEW_TOKEN",
+        value: VALUE,
+        where: WHERE,
+      }),
+    );
+    await at("PUT /keys/asks/:id(\\d+)", () =>
+      asPerson(repoId, "PUT", "/keys/asks/" + String(ask), {
+        value: VALUE,
+        where: WHERE,
+      }),
+    );
     await at("KEYS GET /keys/named/:name", async () =>
       call(keysOf(repoId), await fromRepo(), "GET", "/keys/named/NEW_TOKEN"),
     );
+    // Another repository, the same, given to someone else: all but its record of use goes.
+    const moved = await filled(size);
+    const owner = await fromRepo();
+    out.set("KEYS PUT /owner", {
+      repo: { read: 0, written: 0 },
+      keys: await ownRowsOf(keysOf(moved.repoId), () =>
+        ok(
+          call(keysOf(moved.repoId), owner, "PUT", "/owner", {
+            tenantId: OWNER + 1,
+            generation: 1,
+          }),
+        ),
+      ),
+      status: 204,
+    });
     // The repository deleted: its queue purges the keys once their audit log's copies have gone out.
     await sendKeys(repoId);
     await ok(asPerson(repoId, "DELETE", "/"));
@@ -4046,30 +4105,185 @@ describe("rows at two sizes", () => {
     return out;
   }
 
-  it("prints what each costs", { timeout: 600_000 }, async () => {
-    const small = await measured(2);
-    const large = await measured(30);
-    const lines: string[] = [];
-    for (const [k, s] of small) {
-      const l = large.get(k);
-      lines.push(
-        [
-          k,
-          s.status,
-          l?.status,
-          "repo",
-          s.repo.read,
-          s.repo.written,
-          l?.repo.read,
-          l?.repo.written,
-          "keys",
-          s.keys.read,
-          s.keys.written,
-          l?.keys.read,
-          l?.keys.written,
-        ].join("\t"),
-      );
-    }
-    expect(lines).toEqual([]);
+  const declaredOn = (routes: readonly Route[], route: string): RowCeiling => {
+    const found = routes.find((r) => r.method + " " + r.path === route)?.rows;
+    expect(found, route + " declares its rows").toBeDefined();
+    return found ?? { read: 0, written: 0 };
+  };
+  const floorOf = (domain: string) =>
+    OBJECT_ROWS[domain]?.request ?? { read: 0, written: 0 };
+  /** `used` within what `ceilings` declare together, each beside its object's floor. */
+  function within(
+    route: string,
+    used: { readonly read: number; readonly written: number },
+    ceilings: readonly { readonly rows: RowCeiling; readonly domain: string }[],
+  ): void {
+    const sum = (k: "read" | "written") =>
+      ceilings.reduce((t, c) => t + c.rows[k] + floorOf(c.domain)[k], 0);
+    expect(used.read, route + " read").toBeLessThanOrEqual(sum("read"));
+    expect(used.written, route + " written").toBeLessThanOrEqual(
+      sum("written"),
+    );
+  }
+
+  it(
+    "each stays within what it declares, with a few keys and agents and with as many as a repository keeps",
+    { timeout: 600_000 },
+    async () => {
+      for (const size of [3, Keys.MAX_KEYS]) {
+        const used = await measured(size);
+        expect(used.size).toBe(36);
+        for (const [route, { repo, keys, status }] of used) {
+          expect(status, route).toBeLessThan(300);
+          if (route.startsWith("KEYS ")) {
+            const own = route.slice("KEYS ".length);
+            within(route, keys, [
+              { rows: declaredOn(KEYS_ROUTES, own), domain: "KeysDomain" },
+            ]);
+            continue;
+          }
+          within(route, repo, [
+            { rows: declaredOn(REPO_KEYS_ROUTES, route), domain: "RepoDomain" },
+          ]);
+          // What Repo asks of the keys object: the same route, the asks at /asks; by name, the key's
+          // number by its name first.
+          const named = route.includes("/keys/named/:name");
+          const called = route
+            .replace("/keys/asks", "/asks")
+            .replace("/keys/named/:name", "/keys/:number(\\d+)");
+          within(route + " (keys)", keys, [
+            { rows: declaredOn(KEYS_ROUTES, called), domain: "KeysDomain" },
+            ...(named
+              ? [
+                  {
+                    rows: declaredOn(KEYS_ROUTES, "GET /keys/named/:name"),
+                    domain: "KeysDomain",
+                  },
+                ]
+              : []),
+          ]);
+        }
+      }
+    },
+  );
+});
+
+describe("what a backup's export and restore of keys read and write, small and at their caps (githost#220)", () => {
+  const claim = (purpose: string) =>
+    testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose, for: OWNER },
+    });
+  const write = {
+    tenantId: OWNER,
+    generation: 0,
+    actor: actorFor(OWNER),
+  };
+  const DECLARED = new Map(
+    KEYS_ROUTES.map((r) => [r.method + " " + r.path, r.rows]),
+  );
+  /** A route's rows, measured: within what it declares. */
+  function within(
+    route: string,
+    used: { readonly read: number; readonly written: number },
+  ): void {
+    const declared = DECLARED.get(route);
+    expect(declared, route + " declares its rows").toBeDefined();
+    expect(used.read, route + " read").toBeLessThanOrEqual(declared?.read ?? 0);
+    expect(used.written, route + " written").toBeLessThanOrEqual(
+      declared?.written ?? 0,
+    );
+  }
+  /** `keys` keys like `template`, numbered from 1; `given` givings to agents of the first keys, 100 a key at most. */
+  function exportOf(
+    template: Keys.ExportedKey<number>,
+    keys: number,
+    given: number,
+  ) {
+    return {
+      keys: Array.from({ length: keys }, (_, i) => ({
+        ...template,
+        number: i + 1,
+        name: "KEY_" + String(i + 1),
+        workflows: null,
+      })),
+      users: Array.from(
+        { length: given },
+        (_, i): Keys.ExportedUser<number> => ({
+          number: Math.floor(i / Keys.MAX_USERS) + 1,
+          agent: 2 ** 40 + 9000 + (i % Keys.MAX_USERS),
+          from: null,
+          owner: OWNER,
+          givenBy: OWNER,
+          givenAt: 1_797_000_000_000 + i,
+          until: null,
+          mayPassOn: false,
+        }),
+      ),
+      used: Array.from({ length: given }, (_, i): Keys.ExportedUse<number> => ({
+        number: (i % keys) + 1,
+        by: { kind: "job", id: 1 + i },
+        hour: 1_797_000_000_000 - (1_797_000_000_000 % 3_600_000),
+        host: HOST,
+        call: "deploy",
+        sent: 1,
+        refused: 0,
+        lastAt: 1_797_000_000_000,
+        lastSentAt: 1_797_000_000_000,
+        why: null,
+      })),
+    };
+  }
+  async function measured(keys: number, given: number) {
+    const source = await makeRepo();
+    await save(source);
+    const exportToken = await claim("keys-export");
+    const [template] = (
+      await ok(
+        call<Keys.ExportedKeys<number>>(
+          keysOf(source),
+          exportToken,
+          "GET",
+          "/export/keys",
+        ),
+      )
+    ).keys;
+    if (template === undefined) throw new Error("no key to copy");
+    const out = exportOf(template, keys, given);
+    const into = await makeRepo();
+    const stub = keysOf(into) as DurableObjectStub;
+    const token = await claim("keys-restore");
+    const post = (path: string, body: unknown) =>
+      ownRowsOf(stub, () => ok(call(stub, token, "POST", path, body)));
+    const get = (path: string) =>
+      ownRowsOf(stub, () => ok(call(stub, exportToken, "GET", path)));
+    const restoreKeys = await post("/restore/keys", {
+      ...write,
+      source,
+      keys: out.keys,
+    });
+    const restoreUsers = await post("/restore/users", {
+      ...write,
+      users: out.users,
+    });
+    const restoreUsed = await post("/restore/used", { used: out.used });
+    return {
+      "POST /restore/keys": restoreKeys,
+      "POST /restore/users": restoreUsers,
+      "POST /restore/used": restoreUsed,
+      "GET /export/keys": await get("/export/keys"),
+      "GET /export/users": await get("/export/users"),
+      "GET /export/used": await get("/export/used"),
+    };
+  }
+
+  it("each stays within what it declares with a few keys, and with the most keys, givings and use a page holds", async () => {
+    const few = await measured(10, 50);
+    // MAX_KEYS keys; a full page of givings, MAX_USERS to each of its keys; a full page of use.
+    const most = await measured(Keys.MAX_KEYS, Keys.EXPORT_PAGE);
+    console.log("keys backup rows: " + JSON.stringify({ few, most }));
+    for (const [route, used] of Object.entries(few)) within(route, used);
+    for (const [route, used] of Object.entries(most)) within(route, used);
   });
 });
