@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
-import { LED_SHOWN, ledOf } from "../src/lib/home/led.ts";
+import { LED_SHOWN, leadWords, ledOf } from "../src/lib/home/led.ts";
 
 const row = (
   accountId: number,
@@ -103,4 +103,26 @@ void test("one that stopped says why, and whether someone chose it; one at work 
     chosen: false,
     since: 4,
   });
+});
+
+void test("an agent's words on Home are their first paragraph, never cut where they lead into a list", () => {
+  assert.equal(
+    leadWords("Three of five done.\n\nThe other two wait on a review."),
+    "Three of five done.",
+  );
+  assert.equal(
+    leadWords(
+      "Done with the read. Here's what's left:\n\n- the docs\n- the test",
+    ),
+    "Done with the read.",
+  );
+  // Nothing before the colon to stand on its own: as written.
+  assert.equal(
+    leadWords("Before and after:\n\n```\n1,204\n96\n```"),
+    "Before and after:",
+  );
+  assert.equal(
+    leadWords("  One line, and no more.  "),
+    "One line, and no more.",
+  );
 });

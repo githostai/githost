@@ -7,7 +7,7 @@
  *
  * @example <LedAgents agents={led} goals={orders.length === 0} me={me} who={home.who} />
  */
-import type { LedAgent } from "../../lib/home/led";
+import { leadWords, type LedAgent } from "../../lib/home/led";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
 import { accountPath, agentShown, issuePath, ownerObvious } from "../../lib/format";
@@ -54,7 +54,7 @@ const rows = agents.flatMap((a) => {
           <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
           <>
-            <div class="hl-said ink-links"><StatusText text={r.said.text} home={r.said.issue?.repo ?? null} /></div>
+            <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
             <p class="meta-line hl-segs ink-links"><span><Time at={r.said.at} /></span>{r.said.issue !== null && !names(r.said.text, r.said.issue) && <span>on <a href={issueHref(r.said.issue)}>#{r.said.issue.number} in {r.said.issue.repo}</a></span>}</p>
           </>
         )}

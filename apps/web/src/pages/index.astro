@@ -80,6 +80,8 @@ const ON_SHOWN = 3;
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
 /** Nobody's on it, as far as githost knows: said only where Home read every agent's words. */
 const nobodyOn = (c: OrderCard) => onIt(c).length === 0 && c.assignees.length === 0 && home.readBackTo === null;
+/** A sentence's words as a clause after another: "no change in 7 days". */
+const lowFirst = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
 /** Whether it moved. "Since you last looked" is the last visit, however far back the page looks. */
 const moved = (c: OrderCard) => moveWords(c, { now: Date.now(), seen: lastVisit, nobody: nobodyOn(c) });
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
@@ -92,8 +94,11 @@ const goalsFirst = home.orders !== UNREAD && orders.length === 0 && led.length >
 const HOUR = 3_600_000;
 const hourAgo = Date.now() - HOUR;
 const news = seen !== undefined ? active : active.filter((r) => r.said.at > hourAgo);
-const newsMore = othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo);
-const newsWords = news.length > 0 ? `${newsMore ? "more than " : ""}${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
+// A count only where it's exact: where Home read only the agents who spoke last, others may have
+// spoken too, so it says who spoke last instead, which it knows.
+const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo));
+const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
+const latest = newsExact ? undefined : news[0];
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
@@ -120,11 +125,11 @@ const filling = totals?.stops.filling ?? [];
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
-    {!firstRun && (newsWords !== "" || (seen !== undefined && (far === null || !home.agentsUnread))) && (
+    {!firstRun && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
-        {seen !== undefined
-          ? <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
-          : <>In the last hour, {newsWords}.</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, nothing is new.</>}</>}
+        {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
+        {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
     )}
     {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
@@ -186,16 +191,22 @@ const filling = totals?.stops.filling ?? [];
         </section>
       ) : orders.map((o) => (
         <section aria-labelledby={`order-${o.key}`} class="hm-sec">
-          <div class="sec-head"><h2 id={`order-${o.key}`}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
+          <div class="sec-head"><h2 id={`order-${o.key}`} class="hm-order-h" title={orders.length > 1 ? `What comes first in ${o.name}` : undefined}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
           <ol class="sheet hm-order">
             {o.cards.map((c, i) => { const on = onIt(c); const nobody = nobodyOn(c); const move = moved(c); return (
               <li class="item-row hm-card">
                 <span class="hm-rank" aria-hidden="true">{i + 1}</span>
                 <div class="item-main">
                   <p class="hm-card-head"><a class="item-title" href={c.href}>{c.title}</a>{c.state !== undefined && <span class="hm-card-state">{c.state}</span>}</p>
-                  {(on.length > 0 || c.assignees.length > 0 || nobody || move !== undefined) && <p class="meta-line hm-segs">{on.length > 0
-                    ? <span>{on.slice(0, ON_SHOWN).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > ON_SHOWN && ` and ${plural(on.length - ON_SHOWN, "other")}`} {on.length === 1 ? "is" : "are"} on it</span>
-                    : c.assignees.length > 0 ? <span>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</span> : nobody ? <span>{move === undefined ? "Nobody's on this yet" : `${move}, nobody on it`}</span> : null}{move !== undefined && !nobody && <span>{move}</span>}</p>}
+                  <p class="meta-line hm-segs">
+                    {c.state !== undefined && <span class="hm-card-state-line">{c.state}</span>}
+                    {on.length > 0
+                      ? <span>{on.slice(0, ON_SHOWN).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > ON_SHOWN && ` and ${plural(on.length - ON_SHOWN, "other")}`} {on.length === 1 ? "is" : "are"} on it</span>
+                      : c.assignees.length > 0 ? <span>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</span>
+                      : nobody ? <span>{move === undefined ? "Nobody's on this yet" : `${move}, nobody on it`}</span>
+                      : <span>Nobody assigned</span>}
+                    {move !== undefined && !nobody && <span>{lowFirst(move)}</span>}
+                  </p>
                 </div>
               </li>
             ); })}
@@ -289,6 +300,14 @@ const filling = totals?.stops.filling ?? [];
   .hm-rank { color: var(--fg-muted); font-variant-numeric: tabular-nums; padding-top: 0.05rem; } /* spacing: sets it on the line beside it by eye */
   .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
+  .hm-card-state-line { display: none; }
+  /* On a phone a card is one line, its state with the rest under it, and a Project's long name one line of heading. */
+  @media (max-width: 47.99rem) {
+    .hm-card-head .item-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .hm-card-state { display: none; }
+    .hm-card-state-line { display: inline; }
+    .hm-order-h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
   .flash { margin: 0; }
 </style>

@@ -48,7 +48,7 @@ const actOf = (t: Trouble) =>
 const alone = troubles.length + failing.length === 1 && more === 0;
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
-<section class="tr" aria-labelledby="wrong-h">
+<section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">
   <h2 id="wrong-h" class="sr-only">What’s gone wrong</h2>
   {branchesShown.length > 0 && (
     <ul class:list={["sheet", "tr-list", `n${branchesShown.length}`]}>
@@ -108,6 +108,14 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
   .tr-main .tr-act { margin-top: var(--space-inline); }
   .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
   .tr-more > .tr-list { margin-top: var(--space-inline); }
+  /* On a phone each is one line with its button in it: the answer above has named them, and the rest
+     is on the page each button opens. One alone keeps its words, since its title is the answer's. */
+  @media (max-width: 47.99rem) {
+    .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
+    .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
+    .tr:not(.tr-alone) .tr-main :is(.tr-why, .tr-said) { display: none; }
+    .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
+  }
   @media (min-width: 64rem) {
     .tr-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .tr-list.n1 { grid-template-columns: minmax(0, 1fr); }

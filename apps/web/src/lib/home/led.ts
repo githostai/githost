@@ -4,6 +4,26 @@ import type { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 
+/**
+ * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
+ * mid-thought. One that only leads into what follows ("Who has what:") is cut back to its last
+ * sentence before that; with none, it stands as written. The rest is on the agent's page.
+ */
+export function leadWords(text: string): string {
+  const first =
+    text
+      .trim()
+      .split(/\n\s*\n/)[0]
+      ?.trim() ?? "";
+  if (!first.endsWith(":")) return first;
+  const end = Math.max(
+    first.lastIndexOf(". "),
+    first.lastIndexOf("? "),
+    first.lastIndexOf("! "),
+  );
+  return end < 0 ? first : first.slice(0, end + 1);
+}
+
 /** The agents Home shows of those the viewer leads: the rest are on the Agents page. */
 export const LED_SHOWN = 6;
 
