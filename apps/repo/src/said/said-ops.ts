@@ -62,7 +62,6 @@ async function keep(
     const named = def.first === null ? def.issue : null;
     if (
       named !== null &&
-      "number" in named &&
       IssuesSql.selectRow(context.sql, named.number) !== undefined
     )
       IssuesSql.subscribe(
@@ -245,32 +244,15 @@ async function remove(
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
-/** `GET /statuses/issues`, once the caller may read them. A path is the number the file there became. */
-function issues(
+/** `GET /statuses/issues`, once the caller may read them. */
+const issues = (
   { context: { sql } }: Repo.ContextAccess,
   numbers: readonly number[],
-  paths: readonly string[],
-): Said.IssueNow[] {
-  const became = new Map(
-    paths.flatMap((path) => {
-      const at = IssuesSql.selectPathNumber(sql, path);
-      return at === undefined ? [] : [[path, at] as const];
-    }),
-  );
-  const titles = new Map(
-    IssuesSql.selectTitles(sql, [
-      ...new Set([...numbers, ...became.values()]),
-    ]).map(({ number, ...now }) => [number, now]),
-  );
-  const named = (issue: Said.Issue, number: number | undefined) => {
-    const now = number === undefined ? undefined : titles.get(number);
-    return now === undefined ? [] : [{ issue, ...now }];
-  };
-  return [
-    ...numbers.flatMap((number) => named({ number }, number)),
-    ...paths.flatMap((path) => named({ path }, became.get(path))),
-  ];
-}
+): Said.IssueNow[] =>
+  IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
+    issue: { number },
+    ...now,
+  }));
 
 export {
   get,

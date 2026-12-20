@@ -1027,13 +1027,8 @@ async function named(
   const token = asks.size === 0 ? "" : await sealFor(env, reader, "named");
   const issueOf = (i: number) => {
     const r = refs[i];
-    return r === undefined
-      ? []
-      : ["number" in r ? { number: r.number } : { path: r.path }];
+    return r === undefined ? [] : [{ number: r.number }];
   };
-  const keyOfIssue = (
-    x: { readonly number: number } | { readonly path: string },
-  ) => ("number" in x ? "#" + String(x.number) : x.path);
   const answers = await Promise.all(
     [...asks].map(async ([repoId, ask], n): Promise<Reads.NamedAnswer> => {
       const unread = ask.refs.map((ref) => ({ ref, repo: ask.repo }));
@@ -1046,12 +1041,12 @@ async function named(
               repoId,
               ask.refs.flatMap(issueOf),
             )
-          ).map((x) => [keyOfIssue(x.issue), x]),
+          ).map((x) => [x.issue.number, x]),
         );
         return {
           found: ask.refs.flatMap((ref) =>
-            issueOf(ref).flatMap((issue) => {
-              const x = now.get(keyOfIssue(issue));
+            issueOf(ref).flatMap(({ number }) => {
+              const x = now.get(number);
               return x === undefined
                 ? []
                 : [
@@ -1097,20 +1092,18 @@ function namedBodyOf(v: unknown): Reads.NamedBody {
       const owner = get("owner");
       const name = get("name");
       const number = get("number");
-      const path = get("path");
       if (
         typeof owner !== "string" ||
         typeof name !== "string" ||
         owner === "" ||
         name === ""
       )
-        return contract("each reference is {owner, name, number or path}");
-      if (typeof path === "string" && path !== "") return { owner, name, path };
+        return contract("each reference is {owner, name, number}");
       return typeof number === "number" &&
         Number.isSafeInteger(number) &&
         number > 0
         ? { owner, name, number }
-        : contract("each reference is {owner, name, number or path}");
+        : contract("each reference is {owner, name, number}");
     }),
   };
 }

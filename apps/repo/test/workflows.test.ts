@@ -1294,7 +1294,7 @@ const HAPPENINGS: readonly (readonly [
     ...each("jobs", "job", WEBHOOK_EVENTS.workflow_job),
     ...each("suites", "suite", WEBHOOK_EVENTS.check_suite),
     ...each("checks", "check", WEBHOOK_EVENTS.check_run),
-    ["budget.spent", "budget", { issue: 1, path: null, title: "Fix it" }],
+    ["budget.spent", "budget", { issue: 1, title: "Fix it" }],
     ...each(
       "issues",
       "label",
