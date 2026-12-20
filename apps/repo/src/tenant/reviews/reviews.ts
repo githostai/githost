@@ -324,8 +324,9 @@ interface ReviewsAnswer {
    */
   readonly withheld?: readonly string[] | undefined;
   /**
-   * One person's open pull requests newest first read at most MAX_COUNT of them, and they're on
-   * more: the order covers those read, as search's cap does. Absent otherwise.
+   * The page stopped short with more to read: one person's open pull requests newest first read at
+   * most MAX_COUNT of them, or a search's walk of the order reached its bound (#489) before the page
+   * was full. The cursor goes on from where it stopped. Absent otherwise.
    */
   readonly incomplete?: true | undefined;
 }

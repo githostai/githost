@@ -203,7 +203,9 @@ async function check(name: string, fn: () => void | Promise<void>) {
 }
 /** Whether a page shows `text`, in its markup or as read: a name set as code inside a sentence still reads as the sentence. */
 function shows(html: string, text: string): boolean {
-  return html.includes(text) || html.replace(/<[^>]+>/g, "").includes(text);
+  // A straight apostrophe in an expression is written &#39;, so the text is read as it reads.
+  const read = html.replace(/<[^>]+>/g, "").replaceAll("&#39;", "'");
+  return html.includes(text) || read.includes(text);
 }
 function expect(c: boolean, msg: string): asserts c {
   if (!c) throw new Error(msg);
@@ -1418,7 +1420,7 @@ jobs:
       "/-/ui",
       [
         "Component library",
-        "Yes, revoke access",
+        "Revoke builder-7's access",
         "migration-planner-for-legacy-billing-v2",
         "agents/…/billing-regions",
         "not planned",
@@ -4916,7 +4918,7 @@ jobs:
       const ask = await b.get("/una?confirm=cut-off");
       expect(
         /<form[^>]*action="\/una"/.test(ask.html) &&
-          ask.html.includes("Yes, sign una out"),
+          ask.html.includes("Sign una out everywhere"),
         "the sign-out confirmation doesn't post to /una",
       );
       const cutOff = await b.post("/una", { action: "cut-off" });
@@ -8901,6 +8903,22 @@ jobs:
   );
 
   await check(
+    "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls",
+    async () => {
+      // Its worst case: a person named and an issue referred to, so each of its reads is made.
+      const r = await b.post("/acceptance/atlas/preview", {
+        text: `Seen by @ada too, see #${String(issueN)}. **Twice** now.`,
+      });
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("<strong>Twice</strong>"),
+        "the Markdown isn't drawn",
+      );
+      expect(!/<html|<header/.test(r.html), "the preview is a whole page");
+    },
+  );
+
+  await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
       const c = browser();
@@ -9582,7 +9600,7 @@ jobs:
       )?.[1];
       expect(id !== undefined, "no Revoke for the token");
       const c = await b.get(`/settings/tokens?confirm=revoke&id=${id}`);
-      expect(c.html.includes("Yes, revoke it"), "no confirmation");
+      expect(c.html.includes("Revoke “e2e-reader”"), "no confirmation");
       const gone = await b.post("/settings/tokens", { action: "revoke", id });
       expect(
         gone.status === 303 && gone.location!.includes("done="),
@@ -10331,7 +10349,7 @@ jobs:
         );
       }
       const c = await b.get(`${page}?confirm=remove&login=ada%2Fada-bot`);
-      expect(c.html.includes("Yes, remove access"), "no confirmation");
+      expect(c.html.includes("Remove ada/ada-bot</button>"), "no confirmation");
       const rm = await b.post(page, { action: "remove", login: "ada/ada-bot" });
       expect(
         rm.status === 303 && rm.location!.includes("done="),
@@ -10990,7 +11008,7 @@ jobs:
       const asking = await b.get(
         `${peoplePage}?confirm=remove-member&login=hale`,
       );
-      expect(asking.html.includes("Yes, remove them"), "no confirmation");
+      expect(asking.html.includes("Remove hale</button>"), "no confirmation");
       v = await audit(peoplePage, asking.html);
       expect(v.length === 0, v.join("\n    "));
       ok(
@@ -11041,7 +11059,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Yes, remove them"),
+        ).html.includes("Remove ada</button>"),
         "no team-member confirmation",
       );
       ok(
@@ -11053,7 +11071,7 @@ jobs:
       );
       expect(
         (await b.get(`${tp}?confirm=delete-team`)).html.includes(
-          "Yes, delete the team",
+          "Delete the reviewers team</button>",
         ),
         "no team deletion confirmation",
       );
@@ -11319,7 +11337,7 @@ jobs:
       expect(
         (
           await b.get(`${manage}?confirm=revoke&login=guild%2Fguild-triage`)
-        ).html.includes("Yes, revoke it"),
+        ).html.includes("Revoke guild/guild-triage</button>"),
         "no revoke confirmation",
       );
       const rv = await b.post(manage, {
@@ -15789,6 +15807,14 @@ jobs:
       // a rewrite counts as the page asked for, so it is asked for by its own path).
       await at("/agents/everyone", [], async () => {
         await b.get("/agents/everyone?everyone=1");
+      });
+      // The agents one person made, the same way.
+      await at("/agents/made-by", [], async () => {
+        const made = await b.get("/agents/made-by?everyone=1&by=ada");
+        expect(
+          made.status === 200 && made.html.includes("/agents/ada/ada-bot"),
+          `the agents ada made: ${made.status}`,
+        );
       });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {

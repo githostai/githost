@@ -197,6 +197,44 @@ async function repository(
   ];
 }
 
+/**
+ * What differs in whether a repository was deleted, by its two exports' manifests: deleted in both, by the
+ * same person, with the time it had left less what passed between them, or there in both. One undeleted
+ * there since the restore differs, and says so.
+ */
+function deletion(here: string, there: string): string[] {
+  interface Told {
+    readonly exported_at: string;
+    readonly deleted?: {
+      readonly by: string | null;
+      readonly left_ms: number;
+    } | null;
+  }
+  // A wiki's folder says nothing of it: it's as its repository is.
+  const told = (repo: string): Told | undefined => {
+    const file = join(repo, "manifest.json");
+    return existsSync(file) ? (json(file) as Told) : undefined;
+  };
+  const [was, is] = [told(here), told(there)];
+  const [a, b] = [was?.deleted ?? null, is?.deleted ?? null];
+  if (a === null)
+    return b === null ? [] : ["it's deleted, and wasn't in the backup"];
+  if (b === null) return ["it isn't deleted, and was in the backup"];
+  const passed =
+    Date.parse(is?.exported_at ?? "") - Date.parse(was?.exported_at ?? "");
+  const used = a.left_ms - b.left_ms;
+  return [
+    ...(a.by === b.by
+      ? []
+      : [`deleted by ${b.by ?? "nobody"}, not ${a.by ?? "nobody"}`]),
+    ...(used >= 0 && used <= passed
+      ? []
+      : [
+          `it can be undeleted for ${String(b.left_ms)} ms more, and had ${String(a.left_ms)} ms left ${String(passed)} ms earlier`,
+        ]),
+  ];
+}
+
 /** Everything in `dir`'s backup against `copy`'s, both as `pnpm backup backup` writes them. */
 async function compareBackups(
   dir: string,
@@ -250,7 +288,10 @@ async function compareBackups(
     const found =
       there === undefined
         ? ["not there"]
-        : await repository(here, join(copy, ...there.split("/")), want);
+        : [
+            ...(await repository(here, join(copy, ...there.split("/")), want)),
+            ...deletion(here, join(copy, ...there.split("/"))),
+          ];
     differs.push(...found.map((f) => `${name}: ${f}`));
   }
   const held = new Set(repositories.map((n) => n.toLowerCase()));

@@ -242,6 +242,7 @@ describe("an administrator's instance lists (GET /api/admin/repos, /export/accou
         full_name: "acceptance/pin",
         id: 501,
         createdAt: 1,
+        deletedAt: null,
       },
     ]);
     expect(w.sent.map((s) => [s.method, s.path])).toEqual([
@@ -274,6 +275,19 @@ describe("an administrator's instance lists (GET /api/admin/repos, /export/accou
       row("mona/gone", 2 ** 40 + 1026, "Bot"),
       row("mona/scout", 2 ** 40 + 1025, "Bot"),
       row("octo-org", 3, "Organization"),
+    ]);
+  });
+
+  it("lists one deleted that can still be undeleted, and since when", async () => {
+    const w = fakeWorld({
+      repos: [{ id: 777, owner_id: 1, name: "gone", deleted_at: 5 }],
+    });
+    const repos = await call(w, "GET", "/api/admin/repos", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(repos.body).toMatchObject([
+      { full_name: "acceptance/pin", deletedAt: null },
+      { full_name: "acceptance/gone", id: 777, deletedAt: 5 },
     ]);
   });
 
@@ -1713,6 +1727,9 @@ describe("an account as a backup carries it", () => {
           lastUsedAt: 2,
         },
       ],
+      // What an administrator set for her: no cap, and jobs at once.
+      limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
+      issueTypes: null,
     });
   });
 

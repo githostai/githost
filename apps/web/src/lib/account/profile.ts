@@ -1567,14 +1567,25 @@ interface FeedRead {
 }
 
 /**
- * Sign the person `login` out everywhere, as an administrator (or the person): auth ends their
+ * Sign the person `accountId` out everywhere, as themselves or an administrator: their tokens, web
+ * sessions (the one that asks too, when it's theirs) and connected apps end, and their agents keep
+ * working. Each stops within a minute. One subrequest, at their Account.
+ */
+export async function signOutEverywhere(
+  s: Services,
+  accountId: number,
+): Promise<void> {
+  await onAccount(s, "auth end credentials", (x) =>
+    CredentialClient.endCredentials(x, { accountId }),
+  );
+}
+
+/**
+ * Sign the person `login` out everywhere, as an administrator: auth ends their
  * tokens, web sessions and connected apps; their agents keep working. auth's refusal throws
  * (HttpError). Bounds, in subrequests: 2 (the directory's login, then their Account).
  */
-export async function personCutOff(
-  s: Services,
-  login: string,
-): Promise<number> {
+export async function personCutOff(s: Services, login: string): Promise<void> {
   s.budget.spend("directory account by login");
   const a = await accountByLogin(await s.directory(), login);
   if (a === undefined || a.type !== "User")
@@ -1583,10 +1594,7 @@ export async function personCutOff(
       type: "not-found",
       message: "no such person",
     });
-  const r = await onAccount(s, "auth end credentials", (x) =>
-    CredentialClient.endCredentials(x, { accountId: a.id }),
-  );
-  return r.ended;
+  await signOutEverywhere(s, a.id);
 }
 
 /** What the agent's page asks of it, each one call at its Account. */

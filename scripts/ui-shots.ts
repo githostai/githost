@@ -607,8 +607,14 @@ try {
   if (list.some((s) => s.id === "home")) await waitForSpend(seed.token);
   let bad = 0;
   for (const s of list) {
+    // Signed in, and with a form's outcome stamped as the browser has it (stampFor).
+    const outcome = carried(new URL(BASE + s.path));
+    const cookies = [
+      ...(s.auth === false ? [] : [viewerCookie]),
+      ...(outcome === null ? [] : [`${FLASH_COOKIE}=${await stamp(outcome)}`]),
+    ];
     const res = await fetch(BASE + s.path, {
-      headers: s.auth === false ? {} : { cookie: viewerCookie },
+      headers: cookies.length === 0 ? {} : { cookie: cookies.join("; ") },
       redirect: "manual",
     });
     const want = s.status ?? 200;

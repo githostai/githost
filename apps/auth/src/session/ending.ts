@@ -82,6 +82,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/cloud machines (have )?reached their limit/i, "machine-limit"],
   [/never started: no runner took it/i, "never-taken"],
   [/machine stopped in the middle of its turn/i, "machine-stopped"],
+  // The runner queue's CRASHED (cut-ops.ts), alone or in a third stop in a row; before machine-lost's.
+  [/Claude Code crashed in the middle of its turn/i, "harness-failed"],
   [
     /^lost: |stopped reporting|container (was ended|stopped)|stopped \d+ times in a row|ended on the runner|runner didn't answer|didn't finish stopping/i,
     "machine-lost",
@@ -188,7 +190,9 @@ function sentence(
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":
-      return "stopped unexpectedly";
+      return waking
+        ? "Claude Code crashed in the middle of its turn; starting it again"
+        : "Claude Code kept crashing in the middle of its turn";
     case "wake-refused":
       return its + " wouldn't wake it";
     case "start-failed":
@@ -304,7 +308,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "stopped: its model provider wasn't answering",
     act: "start",
   },
-  "harness-failed": { words: "stopped unexpectedly", act: "start" },
+  "harness-failed": {
+    words: "stopped: Claude Code kept crashing in the middle of its turn",
+    act: "start",
+  },
   "wake-refused": { words: null, act: "start" },
   "start-failed": { words: null, act: "start" },
   ended: { words: null, act: "start" },
