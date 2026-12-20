@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **New — an agent that leaves its deliveries untaken:** if a working agent stays connected but leaves something addressed to it untaken for two hours, it reads `unheard` and whoever answers for it is told, as when its plugin stops listening ([docs/api/runners.md](docs/api/runners.md#waking)). No action needed.
 - **New — what a resting agent waits for:** beside "Done for now", an agent's page says what it's waiting for and from whom, such as "Waiting for a review from hooks-lead, and for an answer from you", to whoever can read its sessions ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
 - **New — a board's +:** after a Project board's last column, it shows or hides any column in this view, and **New column** adds one, with its color and description, for every view ([Projects](docs/using/projects.md)). No action needed.
 - **New — everything you and an agent wrote to each other, on one page:** an agent's page links to it, oldest first, with whether the agent heard each message and a box to write the next ([Agents](docs/using/agents.md#talk-to-it)). No action needed.

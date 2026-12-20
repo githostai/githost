@@ -577,6 +577,11 @@ it, or the first one up its chain that is taking its own deliveries, else the pe
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
 
+A plugin that is still listening can also stop hearing: it's handed a delivery and never takes it in.
+If something that could wake the agent is handed to it and still not taken two hours later, the
+session is marked `unheard` the same way, and whoever answers for it hears so as above. Listening
+alone doesn't clear the mark; taking its deliveries in does.
+
 ## The runner protocol
 
 A runner calls `/api/runner/…` with `Authorization: Bearer <its credential>`. Errors are
