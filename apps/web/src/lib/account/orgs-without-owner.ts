@@ -3,8 +3,9 @@
 // decides whether its link shows), and whether an organization has an owner who can act is its
 // Tenant's, which refuses to name another where one can.
 //
-// The directory's copy of who owns what is told by each Tenant when it wakes, and one nobody uses may
-// not wake by itself, which is the kind this looks for. So while some haven't told, each look asks a few.
+// The directory's copy of who owns what is told by each Tenant, from its queue, so a new organization
+// is missing from it until its Tenant has told, and longer when that write fails. So while some
+// haven't told, each look asks a few.
 //
 // A person's page warns before an administrator revokes them (githost/githost#295): which organizations
 // they own alone, read the same way, and the revoke's own answer names those it left with none.

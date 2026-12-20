@@ -137,8 +137,8 @@ export function avatarMenu(me: Me): MenuLink[] {
 /** What a repository tab can know about its repository when deciding to show itself. */
 export interface RepoTabContext {
   name: string;
-  role: string | null;
-  permissions?: RepoPermissions | null | undefined;
+  /** What the viewer may do; undefined where the repository wasn't read. */
+  permissions?: RepoPermissions | undefined;
   openPulls?: number | null | undefined;
   openIssues?: number | null | undefined;
   /** The repository's wiki is on (GitHub's `has_wiki`, on by default). Unknown shows the tab. */
@@ -168,9 +168,8 @@ export interface RepoTab {
 }
 
 /**
- * The repository tabs, in order. Code: files (with the README), branches, commits, compare and Activity. Pull requests:
- * today's reviews. Issues and Actions: registered for collab and ci, who enable them when their
- * pages land. Settings: the read-only settings page, for administrators.
+ * The repository tabs, in order. Code: files (with the README), branches, commits, compare and Activity. Settings
+ * shows to whoever may change them.
  */
 export const REPO_TABS: readonly RepoTab[] = [
   /** The repository's front page: what it is, how to start with it, who has access, what happened
@@ -329,9 +328,9 @@ export const CODE_VIEWS: readonly {
 
 /**
  * The UI's top-level path segments (pages/<segment>). `/<login>` and `/<owner>/<repo>` share the
- * root with them and static routes win, so none of these may be a login: each must be in the
- * gateway's RESERVED (apps/gateway/src/accounts/names.ts), and test/routes.test.ts checks both
- * ways. Adding a top-level page? Add it here, and tell plat-accounts to reserve it. (`-`, for
+ * root with them and static routes win, so none of these may be a login: each must be in
+ * auth's RESERVED (apps/auth/src/account/names.ts), and test/routes.test.ts checks both
+ * ways. Adding a top-level page? Add it here and there. (`-`, for
  * /-/ui, can't be a login anyway: logins start with a letter or digit.)
  */
 export const TOP_LEVEL = [
@@ -356,7 +355,6 @@ export const TOP_LEVEL = [
   "repos",
   "new",
   "search",
-  "seen",
   "settings",
   "signin",
   "users",
@@ -612,7 +610,7 @@ export function repoSettingsNav(
       href: repoSettingsPath(repo, "security_analysis"),
       enabled: detail === undefined || viewerCan(detail, "members:admin"),
     },
-    // GitHub's "Secrets and variables" (MECHANISMS.md §9): the API decides who may, as it does for Actions.
+    // GitHub's "Secrets and variables": the API decides who may, as it does for Actions.
     {
       key: "secrets-actions",
       label: "Actions",

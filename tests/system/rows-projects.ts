@@ -337,6 +337,50 @@ export async function projectActions({
       },
     },
     {
+      // Deleted at the end, so the next run posts the Project's first again.
+      name: "projects: a status update posted and changed by MCP, read there and by GraphQL, then deleted",
+      // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling.
+      rows: { read: 128, written: 9 },
+      act: async () => {
+        const posted = await tool(me, "project_save_status_update", {
+          ...at,
+          status: "AT_RISK",
+          target: "2027-01-15",
+          body: "The ferry slip is **late**.",
+        });
+        const update = field(posted, "update", "update");
+        await tool(me, "project_save_status_update", {
+          ...at,
+          update,
+          status: "ON_TRACK",
+        });
+        const listed = await tool(me, "project_status_updates", at);
+        const read = await gql(
+          `{node(id:"${projectId}"){... on ProjectV2{statusUpdates(first:5){totalCount nodes{id status targetDate body}}}}}`,
+          "node",
+          "statusUpdates",
+        );
+        const [first] = list(field(read, "nodes"));
+        const said = [
+          field(listed, "total"),
+          field(read, "totalCount"),
+          field(first, "status"),
+          field(first, "targetDate"),
+          field(first, "body"),
+        ].join("|");
+        if (said !== "1|1|ON_TRACK|2027-01-15|The ferry slip is **late**.")
+          throw new Error("status update: " + said);
+        const id = String(field(first, "id"));
+        const gone = await gql(
+          `mutation{deleteProjectV2StatusUpdate(input:{statusUpdateId:"${id}"}){deletedStatusUpdateId}}`,
+          "deleteProjectV2StatusUpdate",
+          "deletedStatusUpdateId",
+        );
+        if (gone !== id) throw new Error("not deleted: " + String(gone));
+        return read;
+      },
+    },
+    {
       name: "projects: REST GET views",
       rows: LIST,
       act: () => rest("GET", views, me.token),

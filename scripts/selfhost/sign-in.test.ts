@@ -4,8 +4,11 @@ import {
   askSignIn,
   checkSealed,
   checkSignedIn,
+  pickRepo,
   toolAnswer,
   type Checked,
+  type SealedPorts,
+  type ToolAnswer,
 } from "./sign-in.ts";
 
 const pass: Checked = {
@@ -72,29 +75,90 @@ void describe("toolAnswer", () => {
   });
 });
 
+/** Ports that answer `tools` by name and `git` by repository URL, and say what was asked. */
+function ports(
+  tools: (name: string, args: Record<string, unknown>) => ToolAnswer,
+  git: (url: string) => boolean = () => true,
+) {
+  const asked: string[] = [];
+  const sealed: SealedPorts = {
+    tool: (_h, _t, name, args) => {
+      asked.push([name, args["repo"]].filter(Boolean).join(" "));
+      return Promise.resolve(tools(name, args));
+    },
+    lsRemote: (url) => {
+      asked.push(`git ${url}`);
+      return Promise.resolve({ ok: git(url), detail: git(url) ? "" : "401" });
+    },
+  };
+  return { asked, sealed };
+}
+const yes: ToolAnswer = { ok: true, text: "{}" };
+const listing = (...names: string[]): ToolAnswer => ({
+  ok: true,
+  text: JSON.stringify({
+    repositories: names.map((full_name) => ({ full_name })),
+  }),
+});
+
+void describe("pickRepo", () => {
+  void it("takes the token's first repository that reads both ways", async () => {
+    const p = ports(
+      (name, args) =>
+        name === "repos"
+          ? listing("ada/empty", "ada/nogit", "ada/code", "ada/later")
+          : args["repo"] === "ada/empty"
+            ? { ok: false, detail: "404" }
+            : yes,
+      (url) => !url.endsWith("/nogit"),
+    );
+    assert.deepEqual(await pickRepo("h", "t", p.sealed), { repo: "ada/code" });
+    assert.ok(!p.asked.includes("list_tree ada/later"));
+  });
+  void it("says why there's none, rather than failing", async () => {
+    const none = ports(() => listing());
+    assert.deepEqual(await pickRepo("h", "t", none.sealed), {
+      why: "the account has no repository",
+    });
+    const refused = ports((name) =>
+      name === "repos" ? listing("ada/empty") : { ok: false, detail: "404" },
+    );
+    assert.deepEqual(await pickRepo("h", "t", refused.sealed), {
+      why: "MCP list_tree ada/empty: 404",
+    });
+    const unlisted = ports(() => ({ ok: false, detail: "HTTP 500" }));
+    assert.deepEqual(await pickRepo("h", "t", unlisted.sealed), {
+      why: "MCP repos: HTTP 500",
+    });
+  });
+});
+
 void describe("checkSealed", () => {
   void it("names the first sealed call refused", async () => {
-    const refusedRead = await checkSealed("h", "t", {
-      tool: (_h, _t, name) =>
-        Promise.resolve(
-          name === "read_file"
-            ? { ok: false, detail: "The seal's signature doesn't verify" }
-            : { ok: true, text: "{}" },
-        ),
-      lsRemote: () => Promise.resolve({ ok: true, detail: "" }),
-    });
+    const read = ports((name) =>
+      name === "list_tree"
+        ? { ok: false, detail: "The seal's signature doesn't verify" }
+        : yes,
+    );
+    const refusedRead = await checkSealed("h", "t", "ada/code", read.sealed);
     assert.deepEqual(
       [refusedRead.ok, refusedRead.name],
-      [false, "MCP read_file githost/program"],
+      [false, "MCP list_tree ada/code"],
     );
-    const refusedGit = await checkSealed("h", "t", {
-      tool: () => Promise.resolve({ ok: true, text: "{}" }),
-      lsRemote: () => Promise.resolve({ ok: false, detail: "401" }),
-    });
+    const git = ports(
+      () => yes,
+      () => false,
+    );
+    const refusedGit = await checkSealed("h", "t", "ada/code", git.sealed);
     assert.deepEqual(
       [refusedGit.ok, refusedGit.name],
-      [false, "git ls-remote githost/program"],
+      [false, "git ls-remote ada/code"],
     );
+  });
+  void it("with no repository to read, asks whoami alone", async () => {
+    const p = ports(() => yes);
+    assert.equal((await checkSealed("h", "t", undefined, p.sealed)).ok, true);
+    assert.deepEqual(p.asked, ["whoami"]);
   });
 });
 
@@ -105,7 +169,7 @@ void describe("checkSignedIn", () => {
     Promise.resolve({ name, ok: false, detail: "HTTP 401" });
   void it("asks the sealed call only once sign-in answers", async () => {
     const asked: string[] = [];
-    const c = await checkSignedIn("h", "t", {
+    const c = await checkSignedIn("h", "t", "ada/code", {
       user: () => {
         asked.push("user");
         return bad("GET /api/v3/user");
@@ -119,7 +183,7 @@ void describe("checkSignedIn", () => {
     assert.equal(c.name, "GET /api/v3/user");
   });
   void it("fails on a refused seal when sign-in holds", async () => {
-    const c = await checkSignedIn("h", "t", {
+    const c = await checkSignedIn("h", "t", "ada/code", {
       user: () => ok("GET /api/v3/user"),
       sealed: () => bad("MCP whoami"),
     });

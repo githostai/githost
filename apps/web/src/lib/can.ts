@@ -1,16 +1,15 @@
 // What the signed-in viewer may do in a repository, for deciding which controls to show. The
-// gateway enforces every action again (can() in apps/gateway/src/auth); this only keeps the UI
+// Repo enforces every action again (can() in apps/repo/src/repo/can.ts); this only keeps the UI
 // from offering what will be refused. Pages never compare roles themselves: they ask here.
 //
-// Reads the repository's `permissions` ({admin, maintain, push, triage, pull}, GitHub's shape)
-// when the API sends it, and falls back to today's `role` otherwise.
+// Reads the repository's `permissions` ({admin, maintain, push, triage, pull}, GitHub's shape).
 //
 // Repository-level abilities only. Whether the viewer may act on one issue or pull request
 // (edit it, close it as its author, merge despite a check) is the API's answer on the object:
 // collab sends `viewer: { can_*, reasons }` on issues and PRs. Use that, not this, for those.
 import type { RepoPermissions } from "./api";
 
-/** Actions as in platform's model, the ones the UI gates. */
+/** The Repo's actions, the ones the UI gates. */
 export type RepoAction =
   | "metadata:read"
   | "contents:read"
@@ -28,7 +27,7 @@ export type RepoAction =
   | "settings:write"
   | "rules:admin"
   | "members:admin"
-  /** Delete the repository (and, later, rename, transfer, change visibility). */
+  /** Rename, transfer or delete the repository, or change its visibility. */
   | "administration:write";
 
 type Level = keyof RepoPermissions;
@@ -69,70 +68,28 @@ const READ_ONLY_WHEN_ARCHIVED: ReadonlySet<RepoAction> = new Set<RepoAction>([
   "secrets:write",
 ]);
 
-/** Today's roles (reader / writer / admin) and the model's (read … admin), as permissions. */
-const ORDER: Level[] = ["pull", "triage", "push", "maintain", "admin"];
-const ROLE_LEVEL: Record<string, Level> = {
-  reader: "pull",
-  read: "pull",
-  triage: "triage",
-  writer: "push",
-  write: "push",
-  maintain: "maintain",
-  admin: "admin",
-};
-
-export function permissionsOf(repo: {
-  permissions?: RepoPermissions | null | undefined;
-  role?: string | null | undefined;
-}): RepoPermissions {
-  if (repo.permissions !== undefined && repo.permissions !== null)
-    return repo.permissions;
-  const level =
-    repo.role !== undefined && repo.role !== null && repo.role !== ""
-      ? ROLE_LEVEL[repo.role]
-      : undefined;
-  const n = level !== undefined ? ORDER.indexOf(level) : -1;
-  return {
-    pull: n >= 0,
-    triage: n >= 1,
-    push: n >= 2,
-    maintain: n >= 3,
-    admin: n >= 4,
-  };
-}
-
 /**
- * Whether to offer `action` to the viewer in `repo` (a RepoDetail, a RepoSummary, or the
- * repository header's context). For ref-specific pushes, also check the ref's `viewerCanPush`.
+ * Whether to offer `action` to the viewer in `repo` (a RepoDetail, or the repository header's
+ * context, whose permissions are undefined where the repository wasn't read: nothing is offered).
  *
  * @example {viewerCan(repo, "pulls:merge") && <Button variant="primary">Merge</Button>}
  */
 export function viewerCan(
   repo: {
-    permissions?: RepoPermissions | null | undefined;
-    role?: string | null;
+    permissions?: RepoPermissions | undefined;
     archived?: boolean | undefined;
   },
   action: RepoAction,
 ): boolean {
   if (repo.archived === true && READ_ONLY_WHEN_ARCHIVED.has(action))
     return false;
-  return permissionsOf(repo)[NEEDS[action]];
+  return repo.permissions?.[NEEDS[action]] === true;
 }
 
-/** Whether the viewer may push to this ref directly: the ref's own answer when given. */
+/** Whether to offer the viewer a push straight to a branch: never to a protected one. */
 export function viewerCanPushRef(
-  repo: {
-    permissions?: RepoPermissions | null | undefined;
-    role?: string | null;
-    archived?: boolean | undefined;
-  },
-  ref: {
-    protected?: boolean | undefined;
-    viewerCanPush?: boolean | undefined;
-  },
+  repo: Parameters<typeof viewerCan>[0],
+  ref: { protected: boolean },
 ): boolean {
-  if (repo.archived === true) return false;
-  if (typeof ref.viewerCanPush === "boolean") return ref.viewerCanPush;
-  return ref.protected !== true && viewerCan(repo, "contents:write");
+  return !ref.protected && viewerCan(repo, "contents:write");
 }

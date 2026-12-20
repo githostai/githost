@@ -18,6 +18,7 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
+import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -361,6 +362,54 @@ describe("a Project", () => {
           )
         ).page.rows.map((i) => [i.itemId, i.content]),
       );
+    // Filtered, the item that wasn't checked is in no row, so the answer itself says it may be partial,
+    // whether or not the item would match.
+    const filtered = async (filter: string) => {
+      const g = await ok(
+        call<Projects.Grid>(
+          P,
+          owner,
+          "GET",
+          "/views/1/grid?filter=" + encodeURIComponent(filter),
+        ),
+      );
+      return {
+        unasked: g.unasked,
+        items: g.groups.flatMap((x) =>
+          x.cells.flatMap((c) => c.rows.map((i) => i.itemId)),
+        ),
+      };
+    };
+    const searched = async (query: string) => {
+      const a = await ok(
+        call<Projects.FramedArchive>(
+          P,
+          owner,
+          "GET",
+          "/archive?query=" + encodeURIComponent(query),
+        ),
+      );
+      return { unasked: a.unasked, items: a.page.rows.map((i) => i.itemId) };
+    };
+    const archive = async (archived: boolean) =>
+      ok(
+        call(P, owner, "POST", "/archive", {
+          items: [...shown.keys()],
+          archived,
+        }),
+      );
+    expect(await filtered("p4803")).toEqual({ unasked: true, items: [] });
+    expect(await filtered("nothing-like-it")).toEqual({
+      unasked: true,
+      items: [],
+    });
+    // A search of the archive says so the same.
+    await archive(true);
+    expect(await searched("p4803")).toEqual({ unasked: true, items: [] });
+    expect(await searched("nothing-like-it")).toEqual({
+      unasked: true,
+      items: [],
+    });
     // Checking the other owners asks the next ones, three at most, and the next page shows what they
     // said, remembered for this caller's credential alone. Someone who can't read the Project asks no one.
     expect(
@@ -372,9 +421,18 @@ describe("a Project", () => {
         call<Projects.OwnersChecked>(P, owner, "POST", "/owners/check", {}),
       ),
     ).toEqual({ left: 0 });
+    expect(await searched("p4803")).toEqual({
+      unasked: false,
+      items: [stranger],
+    });
+    await archive(false);
     expect((await rows(owner)).get(stranger)).toMatchObject({
       type: "Issue",
       facts: { title: "From p4803" },
+    });
+    expect(await filtered("p4803")).toEqual({
+      unasked: false,
+      items: [stranger],
     });
     // Someone who reads the Project and not the organization's repository sees it redacted, as before.
     await ok(
@@ -1174,6 +1232,110 @@ describe("a Project", () => {
         })
       ).status,
     ).toBe(403);
+  });
+});
+
+describe("a private Project", () => {
+  it("is a 404 to whoever can't read it, whatever they ask", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "POST", "/drafts", { title: "One" }));
+    const answer = (at: typeof P, token: string | undefined, path: string) =>
+      call<{ message: string }>(at, token, "GET", path);
+    const none = projectOf(p.id + 1_000_000);
+    const asked = async (path: string, why: string) => {
+      const read = await answer(P, owner, path);
+      expect([path, read.status]).toEqual([path, 422]);
+      expect(read.body.message).toContain(why);
+      for (const token of [stranger, undefined]) {
+        const missing = await answer(none, token, path);
+        expect(missing.status).toBe(404);
+        expect([path, await answer(P, token, path)]).toEqual([path, missing]);
+      }
+    };
+    const cell = "group=all&column=all&after=nope";
+    for (const path of [
+      "/items?after=nope",
+      "/views/1/items?after=nope",
+      "/archive?after=nope",
+      "/archive?query=one&after=nope",
+      "/views/1/grid?" + cell,
+    ])
+      await asked(path, "isn't a cursor");
+    // Past the most items its copy holds, as its row counts them.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE project SET items_open = ?",
+        Projects.MAX_COPIED_ITEMS + 1,
+      );
+    });
+    for (const path of [
+      "/views/1/grid?filter=one",
+      "/views/1/grid?layout=board",
+      "/views/1/export",
+      "/views/1/roadmap",
+      "/insights",
+      "/insights/burnup",
+    ])
+      await asked(path, "open items");
+    const title = (
+      await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))
+    ).fields.find((x) => x.name === "Title");
+    await ok(
+      call(P, owner, "PATCH", "/views/1", {
+        sortBy: [{ fieldId: title?.fieldId, direction: "asc" }],
+      }),
+    );
+    await asked("/views/1/items", "open items");
+  });
+
+  it("is a 404 to whoever can't read it, however the request is made", async () => {
+    const owner = await sealOf(OWNER);
+    const stranger = await sealOf(STRANGER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Quiet");
+    const P = projectOf(p.id);
+    const none = projectOf(p.id + 1_000_000);
+    const query =
+      "?" +
+      "first after archived items repoId numbers query sortBy perCell group column layout sliceBy fieldSums slice groupBy groups from to markers chart xField filter range texts drafts"
+        .split(" ")
+        .map((k) => k + "=%00")
+        .join("&");
+    // Every route a person calls, its ids real, its query and body nothing it takes.
+    const open = PROJECTS_ROUTES.filter(
+      (r) => r.accepts.includes(principal) && r.path !== "/",
+    );
+    expect(open.length).toBeGreaterThan(50);
+    const refused: string[] = [];
+    for (const r of open) {
+      const path = r.path.replace(/:\w+\(\\d\+\)/g, "1") + query;
+      const body = r.method === "GET" ? undefined : { nothing: ["like it"] };
+      const ask = (at: typeof P, token: string | undefined) =>
+        call(at, token, r.method, path, body);
+      const key = r.method + " " + r.path;
+      for (const token of r.accepts.includes(anonymous)
+        ? [stranger, undefined]
+        : [stranger])
+        expect([key, await ask(P, token)]).toEqual([
+          key,
+          await ask(none, token),
+        ]);
+      const { status } = await ask(P, owner);
+      if (status === 400 || status === 422) refused.push(key);
+    }
+    // Its owner hears what was wrong with those that parse anything.
+    expect(refused.length).toBeGreaterThan(30);
+    // So too its own path, and a delete.
+    for (const [method, body] of [
+      ["PATCH", { title: 5 }],
+      ["DELETE", undefined],
+    ] as const)
+      expect(await call(P, stranger, method, "/", body)).toEqual(
+        await call(none, stranger, method, "/", body),
+      );
+    expect((await call(P, owner, "PATCH", "/", { title: 5 })).status).toBe(400);
   });
 });
 
@@ -2573,6 +2735,88 @@ describe("its items follow their issues", () => {
         )
         .toArray(),
     );
+
+  it("costs what its routes declare to be told an issue closed, which sets its Status, and nothing written when told the same again", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Told");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const issue = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "Closes",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number: issue.number,
+      }),
+    );
+    const { fieldVals } = await ok(
+      call<Projects.ProjectView>(P, owner, "GET", "/"),
+    );
+    const status = fieldVals.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id;
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+        values: [
+          { fieldId: status?.fieldId, value: { optionId: option("Todo") } },
+        ],
+      }),
+    );
+    const told = {
+      repoId: repo.id,
+      repo: repo.name,
+      extras: {
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
+      },
+    };
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const tell = (val: object) =>
+      ok(
+        call<Projects.FactsAnswer>(P, repoSeal, "PUT", "/items/facts", {
+          ...told,
+          issue: val,
+        }),
+      );
+    await ok(
+      call(R, owner, "PATCH", "/issues/" + String(issue.number), {
+        state: "closed",
+      }),
+    );
+    const closed = await ok(
+      call<object>(R, owner, "GET", "/issues/" + String(issue.number)),
+    );
+    let answer: Projects.FactsAnswer | undefined;
+    // Closed, the item's copy changes and the workflow sets its Status: the most this writes.
+    const changing = await rowsOf(P, async () => {
+      answer = await tell(closed);
+    });
+    expect(answer?.status?.optionId).toBe(option("Done"));
+    const same = await rowsOf(P, () => tell(closed));
+    const fields = await rowsOf(P, () => ok(call(P, owner, "GET", "/fields")));
+    // 40 read and 7 written, 26 and none, and 11 read: more for an item with more values.
+    const most = declared(PROJECTS_ROUTES, "PUT", "/items/facts");
+    expect(changing.read).toBeLessThanOrEqual(most.read);
+    expect(changing.written).toBeLessThanOrEqual(most.written);
+    expect(changing.written).toBeGreaterThan(0);
+    expect(same.written).toBe(0);
+    expect(fields.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/fields").read,
+    );
+    expect(fields.written).toBe(0);
+  });
 
   it("adds a repository's issues in one batch, each with the column's Status, and says which were here or unread", async () => {
     const owner = await sealOf(OWNER);
@@ -4995,6 +5239,177 @@ describe("its items follow their issues", () => {
     );
     await runDurableObjectAlarm(repoOf(repo.id));
     expect(await statusOf()).toEqual(holds("In Progress"));
+  });
+
+  it("says when a card last moved: its Status really changed, or its issue closed or reopened, and nothing else", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Moves");
+    const P = projectOf(p.id);
+    const repo = await makeRepo(OWNER);
+    const { fields } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const status = fields.find((f) => f.name === "Status");
+    const fieldId = status?.fieldId ?? 0;
+    const option = (name: string) => ({
+      optionId: status?.options.find((o) => o.name === name)?.id ?? "",
+    });
+    const workflow = (number: number, patch: object) =>
+      ok(call(P, owner, "PATCH", "/workflows/" + String(number), patch));
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Wire it",
+        body: "",
+      }),
+    );
+    // The Status an item is added with is where it starts, not a move.
+    await workflow(1, { enabled: true, optionId: option("Todo").optionId });
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    expect(item.movedAt).toBeNull();
+    const { item: other } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Other",
+      }),
+    );
+    expect(other.movedAt).toBeNull();
+
+    // Read by its id and in the page of items Home reads.
+    const movedAt = async (): Promise<number | null> => {
+      const one = await ok(
+        call<Projects.FramedItem>(
+          P,
+          owner,
+          "GET",
+          "/items/" + String(item.itemId),
+        ),
+      );
+      const list = await ok(
+        call<Projects.FramedItems>(P, owner, "GET", "/items"),
+      );
+      const shown = list.page.rows.find((r) => r.itemId === item.itemId);
+      expect(shown?.movedAt).toBe(one.item.movedAt);
+      return one.item.movedAt;
+    };
+    let last: number | null = null;
+    const moves = async (what: () => Promise<unknown>): Promise<void> => {
+      await scheduler.wait(2);
+      const from = Date.now();
+      await what();
+      const now = await movedAt();
+      expect(now).toBeGreaterThanOrEqual(from);
+      last = now;
+    };
+    const stays = async (what: () => Promise<unknown>): Promise<void> => {
+      await scheduler.wait(2);
+      await what();
+      expect(await movedAt()).toBe(last);
+    };
+    const patch = (body: object) =>
+      ok(call(P, owner, "PATCH", "/items/" + String(item.itemId), body));
+    const set = (value: object | null) =>
+      patch({ values: [{ fieldId, value }] });
+    const issue = async (state: "open" | "closed", reason?: string) => {
+      await ok(
+        call(repoOf(repo.id), owner, "PATCH", "/issues/" + String(number), {
+          state,
+          ...(reason === undefined ? {} : { state_reason: reason }),
+        }),
+      );
+      await runDurableObjectAlarm(repoOf(repo.id));
+    };
+
+    await stays(() => set(option("Todo")));
+    await moves(() => set(option("In Progress")));
+    await stays(() => set(option("In Progress")));
+    await moves(() => set(null));
+    await stays(() => set(null));
+    const paste = (value: object | null, was: object | null) =>
+      ok(
+        call(P, owner, "POST", "/items/values", {
+          fieldId,
+          sets: [{ itemId: item.itemId, value, was }],
+        }),
+      );
+    await moves(() => paste(option("Todo"), null));
+
+    // Another field, its place, the archive and its title aren't moves.
+    const { field: words } = await ok(
+      call<Projects.FramedField>(P, owner, "POST", "/fields", {
+        name: "Words",
+        dataType: "TEXT",
+      }),
+    );
+    await stays(() =>
+      patch({ values: [{ fieldId: words.fieldId, value: { text: "a" } }] }),
+    );
+    await stays(() => patch({ position: { after: other.itemId } }));
+    await stays(() =>
+      patch({ archived: true }).then(() => patch({ archived: false })),
+    );
+    await stays(async () => {
+      await ok(
+        call(repoOf(repo.id), owner, "PATCH", "/issues/" + String(number), {
+          title: "Wire it up",
+        }),
+      );
+      await runDurableObjectAlarm(repoOf(repo.id));
+    });
+
+    // Closing and reopening are, with no workflow to set a Status; one way of being closed for
+    // another isn't.
+    await workflow(3, { enabled: false });
+    await moves(() => issue("closed"));
+    await stays(() => issue("closed", "not_planned"));
+    await moves(() => issue("open"));
+    // A workflow's Status moves it as a person's does, by the same news.
+    await workflow(3, { enabled: true });
+    await moves(() => issue("closed"));
+
+    // Deleting the option it holds takes its Status away, and nobody moved the work.
+    await set(option("Todo"));
+    last = await movedAt();
+    await stays(async () => {
+      await ok(
+        call(P, owner, "PATCH", "/fields/" + String(fieldId), {
+          options: status?.options.filter((o) => o.name !== "Todo"),
+        }),
+      );
+      await runDurableObjectAlarm(P);
+      const { item: now } = await ok(
+        call<Projects.FramedItem>(
+          P,
+          owner,
+          "GET",
+          "/items/" + String(item.itemId),
+        ),
+      );
+      expect(now.values.some((v) => v.fieldId === fieldId)).toBe(false);
+    });
+
+    // Someone who reads the Project and not the issue's repository isn't told when.
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: MEMBER, login: "p4802", type: "User", role: "read" },
+        ],
+      }),
+    );
+    const { item: hidden } = await ok(
+      call<Projects.FramedItem>(
+        P,
+        await sealOf(MEMBER),
+        "GET",
+        "/items/" + String(item.itemId),
+      ),
+    );
+    expect([hidden.content.type, hidden.movedAt]).toEqual(["Redacted", null]);
   });
 
   it("lists who has a role to its admins only, and sets what an organization's members get, audited", async () => {

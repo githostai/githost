@@ -1,4 +1,4 @@
-// How a session started, in people's words (program#393, design-head's wording): the one phrasing the agent page's
+// How a session started, in people's words (program#393): the one phrasing the agent page's
 // header, its Sessions list and the session page all use, so the three say it the same way.
 //
 //   by hand, or by its lead:  "Started by mona"

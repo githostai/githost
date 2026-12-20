@@ -1,7 +1,7 @@
 // Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
 // takes these only from a person signed in themselves, never on a token, and for an organization only from
-// its owners (the wiki's How-a-persons-computer-runs-agents, "Joining with a code").
+// its owners (docs/contributing/runners.md, "Joining a computer").
 //
 // Bounds, in subrequests: each call 1 (auth).
 
@@ -59,7 +59,7 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** Installing githost-runner, and taking it off again (runner-download's release). */
+/** Installing githost-runner, and taking it off again. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
 export const UNINSTALL =
   "githost-runner leave && brew uninstall githost-runner";
