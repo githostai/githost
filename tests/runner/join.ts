@@ -1,5 +1,5 @@
-// Adding a computer with a code, for the walks and seeds that need one (the wiki's
-// How-a-persons-computer-runs-agents, "Joining with a code"). A person signed in themselves makes the
+// Adding a computer with a code, for the walks and seeds that need one
+// (docs/contributing/runners.md, "Joining a computer"). A person signed in themselves makes the
 // code on their runners page (or an organization's), the computer answers it and its person says yes, the
 // page says yes to the words it shows, and the computer collects its credential: the five calls
 // `githost-runner join` and a person at the page make, over HTTP. A token can't make a code, so this

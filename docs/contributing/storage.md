@@ -127,6 +127,25 @@ Each D1 database has one writer, and its migrations are numbered `.sql` files, r
 
 Each database's first file makes the tables it starts with. A new change is the next number, appended to the database's list (`packages/directory/src/schema.ts`, or `SIGNIN_MIGRATIONS` in auth's `signin-d1.ts`). A write's schema guard (`packages/directory/src/d1.ts` `write`) refuses ("upgrading") while the database hasn't recorded the list's last file, so code deployed ahead of a migration that failed can't write into the wrong shape.
 
+## R2
+
+Packs, archives, logs, artifacts and release files are objects in one bucket, and transcripts have another. Two kinds of leftover cost money without showing up anywhere: an object no row names, and a multipart upload nobody finished.
+
+**Every multipart upload has an owner that ends it.** If you add one, record its id as soon as R2 gives it, abort it at once if it can't be recorded, and queue whatever ends it when nobody comes back.
+
+| Upload                                                                           | What ends one left open                                                                                                       |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| The engine's: packs, archives, search segments, logs ZIPs, a clone's large parts | The repository's `EngineDomain`, once the token that could finish it has expired (`apps/engine/src/uploads.ts`)               |
+| A push's                                                                         | The request itself when a write fails, or the receive's expiry when the client went away (`packs/packs-actor.ts`)             |
+| An import's                                                                      | `imports/expire`                                                                                                              |
+| A restore's, at most 8 open                                                      | The restore, when it commits, expires, is dropped or is replaced (`export/restore-ops.ts`)                                    |
+| A CI artifact's or cache entry's                                                 | `ci/abandon-artifact`, once no claim of the job could finish it, or `ci/abandon-cache`, six hours after it began              |
+| A release file's                                                                 | Nothing of ours. `releases/expire-upload` removes the row, and the parts are left to the bucket's rule for unfinished uploads |
+
+**The bucket's [lifecycle rules](../selfhost/deploy.md#the-packs-buckets-rules) are the backstop, not the plan.** They catch an abort that R2 refused, a delete that failed, and what a deleted repository left. A new folder whose objects are only useful for a while needs a rule of its own, in `scripts/selfhost-system.ts`.
+
+**A fetch's pack is streamed and not stored, except a whole clone's past 1 MiB.** Its parts stay under `flights/` while anyone is reading them and ten minutes more, so that identical clones share one build (`crates/engine/src/flight.rs`). A later clone deletes them. If the engine restarts first, the rule on `flights/` takes them within a day.
+
 ## Durable Object classes
 
 Cloudflare records each Worker's Durable Object classes. Deleting a class removes its namespace and every object's data permanently, with no trash, so a class is deleted only once nothing reads it and its data has moved or a backup holds it. Renaming a class keeps its data. Cloudflare doesn't roll a Worker back across a class's lifecycle change, one more reason the way back is a backup.
