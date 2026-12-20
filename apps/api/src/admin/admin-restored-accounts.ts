@@ -13,7 +13,8 @@
 //   (auth refuses anyone else, 403), so an administrator never holds one.
 // - An agent: made at its owner's Account (a person or an organization here, 422 otherwise) by POST
 //   /agents/restore with S(api, admin): `restore {creator, grant}` rebuilds it no wider than it was, its
-//   creator by login and its grant to come empty until PUT /api/admin/accounts/:name/grant sets it. Its
+//   creator by login and its grant to come empty until PUT /api/admin/accounts/:name/grant sets it, and
+//   `restore.stopped`, a stop that stood on it, made with it as it was (#197). Its
 //   first token is answered once, unless `token: false` or the caller is the instance's restore
 //   (instance-restore.ts), which never gets one.
 // - With `placeholder: true`, a retired agent of an organization that a backup's history names and its
@@ -87,10 +88,15 @@ async function readBody(
   return isRecord(v) ? v : fail(400, "body must be a JSON object");
 }
 
-/** A restore's `{creator, grant}` (main's restoreTree): only null or absent grant says none. */
+/**
+ * A restore's `{creator, grant, stopped}` (main's restoreTree): only null or absent grant says none.
+ * `stopped` is the stop that stood on it, as GET /api/admin/accounts/:name exports it (its time an
+ * ISO string); auth checks the rest of its shape (422).
+ */
 function rebuildOf(v: unknown): {
   readonly creator: string | null;
   readonly grant: "pending" | "empty" | null;
+  readonly stopped: Agents.RestoredStop | null;
 } {
   const r = isRecord(v) ? v : {};
   const creator = r["creator"];
@@ -103,7 +109,26 @@ function rebuildOf(v: unknown): {
         : grant === undefined || grant === null
           ? null
           : "pending",
+    stopped: stoppedOf(r["stopped"]),
   };
+}
+
+/** An exported stop: {by, at: ISO, rank, why}, or none. 400 when it isn't one. */
+function stoppedOf(v: unknown): Agents.RestoredStop | null {
+  if (v === undefined || v === null) return null;
+  const shape =
+    "restore.stopped must be null or {by, at: an ISO 8601 time, rank: agent, person or owner, why}";
+  if (!isRecord(v)) return fail(400, shape);
+  const { by, at, rank, why } = v;
+  const ms = typeof at === "string" ? Date.parse(at) : Number.NaN;
+  if (
+    typeof by !== "string" ||
+    Number.isNaN(ms) ||
+    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
+    typeof why !== "string"
+  )
+    return fail(400, shape);
+  return { by, at: ms, rank, why };
 }
 
 /** auth's 422 for a login or agent name taken, as main's 409. */
@@ -232,6 +257,8 @@ async function restoreAccount(
     grant: rebuild.grant,
     // Never a restore's, whatever it asks: a run makes accounts, and no credential.
     token: v["token"] !== false && !isRestoreCaller(caller),
+    // Made stopped, in the transaction that makes it, so it's never here unstopped (#197).
+    stopped: rebuild.stopped,
   };
   const made = await restoreOwnedAgent(
     {

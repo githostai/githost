@@ -169,6 +169,15 @@ function putStop(
 }
 
 /**
+ * A restored agent's stop, as the backup had it, in the transaction that constructs it (under its
+ * construction's act), before its first grant is recorded: so it's never there unstopped.
+ */
+function construct(context: Account.Context, mark: Stop.Mark): void {
+  StopSql.putMark(context.sql, context.entity.accountId, mark);
+  auditStop(context, null, mark);
+}
+
+/**
  * Lift the stop that stands, from a start (`sessionId`, the session it starts) or a lift (''). True
  * when one stood. Call it under an act (AuditActs), in the transaction that raises the grant version.
  */
@@ -286,6 +295,7 @@ function requireSameStop(
 }
 
 export {
+  construct,
   factOf,
   homeFactOf,
   lift,
