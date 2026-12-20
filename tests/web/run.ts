@@ -10575,7 +10575,10 @@ jobs:
         expect(v.length === 0, v.join("\n    "));
       };
       const text = (html: string) =>
-        html.replace(/<[^>]+>/g, " ").replaceAll("&#39;", "'").replace(/\s+/g, " ");
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
       const empty = await get(list);
       expect(
         empty.status === 200 && empty.html.includes("No keys yet."),
