@@ -8484,13 +8484,38 @@ describe("the feed and reviews, as a reader sees them", () => {
       const res = await put(list);
       return [res.status, await res.json()];
     };
+    const none = { speakers: 0, repositories: 0 };
     expect(await restored(statuses.slice(0, 2))).toEqual([
       200,
-      { restored: 2 },
+      { restored: 2, unfound: none },
     ]);
-    // A page whose answer was lost, sent again with what follows: nothing twice.
-    expect(await restored(statuses)).toEqual([200, { restored: 4 }]);
-    expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
+    // A page whose answer was lost, sent again with what follows: nothing twice. What it names that
+    // isn't here is said (#475): acme/nobody, and pump-other, who isn't this owner's.
+    expect(await restored(statuses)).toEqual([
+      200,
+      { restored: 4, unfound: { speakers: 2, repositories: 0 } },
+    ]);
+    expect(await restored(statuses)).toEqual([
+      200,
+      { restored: 0, unfound: none },
+    ]);
+    // A repository by a name nobody here has is counted once, however many times it's named.
+    const lost = { repoId: 13, name: "mona/lost" };
+    expect(
+      await restored([
+        {
+          ...plain,
+          id: 14,
+          at: 140,
+          text: "Lost",
+          issue: { repository: lost, repo: "mona/lost", number: 1, path: null },
+          copies: [lost],
+        },
+      ]),
+    ).toEqual([
+      200,
+      { restored: 1, unfound: { speakers: 0, repositories: 1 } },
+    ]);
 
     const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
     const elsewhere = { repoId: 2 ** 40 + 12, name: null };
