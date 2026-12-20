@@ -3,7 +3,7 @@
 // doesn't parse is reported (FilterError) and left out; the rest still applies, as GitHub marks a bad
 // part and still shows results.
 //
-// Served: free text (each word in the title), `-` to negate, `a,b` for either, quoted values;
+// Served: free text (each word where a word starts, in the title or a text field), `-` to negate, `a,b` for either, quoted values;
 // `is:open|closed|merged|draft|issue|pr`; `reason:completed|"not planned"|duplicate|reopened`;
 // `assignee:`, `author:` and `reviewers:` (`@me` the caller); `label:`, `repo:`, `milestone:`,
 // `type:`, `parent-issue:`; `updated:` and `created:` with `>`, `<`, `>=`, `<=`, `a..b` and `@today`
@@ -79,6 +79,22 @@ type Match = (item: Projects.ItemVal) => boolean;
 const DAY = 86_400_000;
 
 const lc = (s: string): string => s.toLowerCase();
+
+/**
+ * A free word as GitHub matches it: where a word starts in the text, case aside, so `log` finds
+ * "Fix the login page" and not "catalog". A `*` in it stands for any run of characters.
+ */
+function wordStart(w: string): (s: string) => boolean {
+  const re = new RegExp(
+    "(?:^|[^\\p{L}\\p{N}])" +
+      w
+        .split("*")
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*"),
+    "iu",
+  );
+  return (s) => re.test(s);
+}
 
 /** A `*` pattern as a test of a whole string, case aside; undefined when `v` has no `*`. */
 function glob(v: string): ((s: string) => boolean) | undefined {
@@ -637,8 +653,19 @@ function termMatch(
     match: t.negate ? (i) => !m(i) : m,
   });
   if (t.kind === "word") {
-    const w = t.word;
-    return neg((i) => lc(titleOf(i)).includes(w));
+    // As GitHub's: a word matches where a word starts, in the title or in any text field.
+    const at = wordStart(t.word);
+    const texts = scope.fields
+      .filter((f) => f.dataType === "TEXT")
+      .map((f) => f.fieldId);
+    return neg(
+      (i) =>
+        at(titleOf(i)) ||
+        texts.some((id) => {
+          const val = valueOf(i, id);
+          return val?.kind === "text" && at(val.text);
+        }),
+    );
   }
   if (t.name === "has" || t.name === "no") {
     const fs: Projects.FieldVal[] = [];
