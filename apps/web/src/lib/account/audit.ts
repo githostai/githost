@@ -9,6 +9,7 @@
 // Bounds, in subrequests: auditOf 1 (the Tenant).
 
 import { modelLabel } from "@githost/lib/agent-model";
+import { RESTORED_ORIGIN } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import * as Tenant from "@githost/repo/tenant";
 import { moment } from "../format.ts";
@@ -42,6 +43,8 @@ export interface AuditRow {
   readonly sentence: string;
   /** What moved, field by field, in words: the entry keeps its whole state, the page shows the part that moved. */
   readonly changes: readonly AuditChange[];
+  /** Put back from a backup by a restore of the instance, rather than written here. */
+  readonly restored: boolean;
 }
 
 /** One field that moved: its name and both sides in words ("—" where it wasn't there). */
@@ -453,6 +456,7 @@ export function rowOf(
   const row = {
     seq: l.seq,
     at: e.at,
+    restored: l.origin === RESTORED_ORIGIN,
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
     what: e.what,

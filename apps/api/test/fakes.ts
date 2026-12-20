@@ -3,6 +3,7 @@
 // D1 and the two limiters. Each records the calls it receives, so a test counts subrequests and reads
 // what was sent. Every fake callee opens the claim it was sent with lib's committed test keys and
 // refuses one its real route wouldn't take, so the claims api signs are the ones production carries.
+import type * as WaitingBackup from "@githost/repo/waiting-backup";
 import { env } from "cloudflare:workers";
 import type * as Account from "@githost/auth/account";
 import type * as Agents from "@githost/auth/agents";
@@ -68,7 +69,6 @@ import type * as Forks from "@githost/repo/forks";
 import type * as ImportsClient from "@githost/repo/imports-client";
 import type * as Reads from "@githost/repo/reads";
 import type * as Commits from "@githost/repo/commits";
-import type * as RecordPage from "@githost/repo/record";
 import type * as Said from "@githost/repo/said";
 import type * as Subscriptions from "@githost/repo/subscriptions";
 import type * as Webhooks from "@githost/repo/webhooks";
@@ -1034,37 +1034,52 @@ function fakePitr(s: Sent): Answer | undefined {
   };
 }
 
-/** An administrator's reads of an account: mona (101) and her agent scout. */
+/** An administrator's reads of an account: mona (101), her agent scout, and octo-org (3). */
 function fakeAdminAccount(s: Sent): Answer | undefined {
   const id = Number(s.name.replace(/^\D+/, ""));
   const agent = id === SCOUT_ID;
-  const account: Account.Val = agent
-    ? {
-        accountId: id,
-        login: "mona/scout",
-        type: "Bot",
-        ownerId: 101,
-        name: "Scout",
-        bio: "",
-        siteAdmin: false,
-        createdAt: 5,
-        revokedAt: null,
-        retiredAt: null,
-        placeholder: false,
-      }
-    : {
-        accountId: 101,
-        login: "mona",
-        type: "User",
-        ownerId: null,
-        name: "Mona",
-        bio: "octo",
-        siteAdmin: true,
-        createdAt: 1,
-        revokedAt: null,
-        retiredAt: null,
-        placeholder: false,
-      };
+  const account: Account.Val =
+    id === 3
+      ? {
+          accountId: 3,
+          login: "octo-org",
+          type: "Organization",
+          ownerId: null,
+          name: "",
+          bio: "",
+          siteAdmin: false,
+          createdAt: 2,
+          revokedAt: null,
+          retiredAt: null,
+          placeholder: false,
+        }
+      : agent
+        ? {
+            accountId: id,
+            login: "mona/scout",
+            type: "Bot",
+            ownerId: 101,
+            name: "Scout",
+            bio: "",
+            siteAdmin: false,
+            createdAt: 5,
+            revokedAt: null,
+            retiredAt: null,
+            placeholder: false,
+          }
+        : {
+            accountId: 101,
+            login: "mona",
+            type: "User",
+            ownerId: null,
+            name: "Mona",
+            bio: "octo",
+            siteAdmin: true,
+            createdAt: 1,
+            revokedAt: null,
+            retiredAt: null,
+            placeholder: false,
+          };
   // GET /whoami: the account as GET / gives it, and an agent's current session (s-1).
   if (s.method === "GET" && s.path === "/whoami")
     return {
@@ -2482,7 +2497,7 @@ async function fakeTenant(
         filling: false,
       },
     };
-  // The owner's listing rows (MECHANISMS.md §1): scout, made by mona, nothing known of its run yet.
+  // The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads): scout, made by mona, nothing known of its run yet.
   if (s.method === "GET" && s.path.startsWith("/agents/listing?"))
     return {
       status: 200,
@@ -2735,6 +2750,38 @@ async function fakeTenant(
       };
     return { status: 204, body: null };
   }
+  // Who was invited, to an organization or a repository, and who made the repository, for a backup:
+  // scout by mona, and one the directory doesn't name; a restore's put back.
+  if (/^\/reach\/waiting(\?.*)?$/.test(s.path))
+    return s.method === "POST"
+      ? {
+          status: 200,
+          body: { restored: 1 } satisfies WaitingBackup.WaitingRestored,
+        }
+      : {
+          status: 200,
+          body: {
+            invitations: [SCOUT_ID, 9999].map((inviteeId) => ({
+              inviteeId,
+              role: "write",
+              refs: null,
+              paths: ["docs/"],
+              invitedBy: 101,
+              createdAt: 1,
+              expiresAt: 2,
+            })),
+            next: null,
+          } satisfies WaitingBackup.WaitingPage,
+        };
+  if (/^\/reach\/repos\/\d+\/makers$/.test(s.path))
+    return s.method === "POST"
+      ? { status: 204, body: null }
+      : {
+          status: 200,
+          body: {
+            agentIds: [SCOUT_ID, 2 ** 40 + 999_999],
+          } satisfies WaitingBackup.Makers,
+        };
   // The agents shut out of a repository, for its export: scout and one the directory doesn't name.
   if (
     s.method === "GET" &&
@@ -3035,7 +3082,6 @@ const REPO_VIEW: Repo.View = {
   protectedRefs: [],
   openPulls: 0,
   inside: false,
-  record: false,
   usage: null,
 };
 
@@ -3084,55 +3130,6 @@ function editedRepo(asked: unknown): Repo.Val {
   };
 }
 
-/** A record page as the Repo object answers it: one branch listed of two, one project. */
-const RECORD_COMMIT: RecordPage.Commit = {
-  sha: "a".repeat(40),
-  subject: "Plan the header",
-  at: Date.UTC(2026, 11, 3),
-  author: { accountId: 101, name: "Mona" },
-};
-const RECORD_SUMMARY: RecordPage.Summary = {
-  pending: false,
-  computedAt: Date.UTC(2026, 11, 3),
-  config: {
-    status: ["STATUS.md"],
-    plan: ["PLAN.md"],
-    include: [],
-    exclude: [],
-    branch: "project/{name}",
-  },
-  ref: "refs/heads/main",
-  builtFrom: "a".repeat(40),
-  configError: null,
-  configWarnings: [],
-  status: null,
-  plan: null,
-  projectsTruncated: false,
-  notes: [],
-  branches: [
-    {
-      name: "refs/heads/wrap",
-      sha: "a".repeat(40),
-      ahead: 1,
-      behind: 0,
-      capped: false,
-      aheadCapped: false,
-      behindCapped: false,
-      last: RECORD_COMMIT,
-    },
-  ],
-  branchesTotal: 2,
-  branchesTruncated: true,
-  activity: [{ ...RECORD_COMMIT, branch: "refs/heads/main", project: "" }],
-  project: null,
-  projects: [],
-  projectsTotal: 0,
-  projectActivity: [],
-  activityMore: false,
-  workers: [],
-};
-
-/** The Repo's projects list: the root and one project below it, a page with more past it. */
 /** A check's answer as repo's GET /packs/check/:id gives it once the check has ended. */
 const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
   objects: 7,
@@ -3150,6 +3147,12 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
 const PLACES_STATE: Places.State = {
   job: { places: 20, taken: 3, waiting: 1 },
   session: { places: 20, taken: 0, waiting: 0 },
+};
+/** What someone set at an account's home, as its Tenant answers a backup. */
+export const SETTINGS = {
+  base: null,
+  issueTypes: null,
+  limits: { jobs: 40, sessions: null, machineMicros: null },
 };
 /** What a payer's cloud machines cost, as its Tenant answers it. */
 const MACHINES_STATE: MachineTime.State = {
@@ -3187,43 +3190,6 @@ const RECLAIM_STATE: ReclaimState = {
   cap: 4 * 2 ** 30,
   error: null,
   why: "next rewrites r7/1700000000000-a.pack: it holds unreachable bytes",
-};
-
-const RECORD_PROJECTS: RecordPage.ProjectList = {
-  projects: [
-    {
-      path: "",
-      name: "pin",
-      title: null,
-      parent: null,
-      statusPath: "STATUS.md",
-      statusLine: null,
-      statusBranch: null,
-      plan: null,
-      last: RECORD_COMMIT,
-      authors: [],
-      branch: null,
-      below: 1,
-    },
-    {
-      path: "web",
-      name: "web",
-      title: null,
-      parent: "",
-      statusPath: "web/STATUS.md",
-      statusLine: "Shipping the header.",
-      statusBranch: null,
-      plan: null,
-      last: null,
-      authors: [{ accountId: 101, name: "Mona" }],
-      branch: null,
-      below: 0,
-    },
-  ],
-  next: "web",
-  truncated: false,
-  workers: [],
-  pending: false,
 };
 
 /** A Repo object: `GET /` (anyone; the seal's as it came) and the acceptance log. */
@@ -3349,16 +3315,6 @@ async function fakeRepo(
         title: "Write the plan",
       } satisfies Issues.Val,
     };
-  if (
-    s.method === "GET" &&
-    (s.path === "/record" || s.path.startsWith("/record?"))
-  )
-    return { status: 200, body: RECORD_SUMMARY };
-  if (
-    s.method === "GET" &&
-    (s.path === "/record/projects" || s.path.startsWith("/record/projects?"))
-  )
-    return { status: 200, body: RECORD_PROJECTS };
   if (s.method === "POST" && s.path === "/pulls")
     return { status: 201, body: COLLAB_FIXTURES.anAgentOpensAPull.answer };
   // An administrator's read of reclaim's state: what repo's route answers.
@@ -4211,7 +4167,7 @@ function fakeCi(s: Sent): Answer | undefined {
     if (s.path === "/ci/artifacts/12") return { status: 200, body: one };
     return {
       status: 200,
-      body: { total: 1, artifacts: [one] } satisfies Awaited<
+      body: { total: 1, artifacts: [one], next: null } satisfies Awaited<
         ReturnType<typeof listArtifacts>
       >,
     };
@@ -5091,6 +5047,8 @@ interface FakeRepoRow {
   readonly name: string;
   /** Its parent's id, for a repository's wiki. */
   readonly wiki_of?: number | undefined;
+  /** When it was deleted, for one that can still be undeleted: only a backup's queries find it. */
+  readonly deleted_at?: number | undefined;
 }
 
 function directoryRows(
@@ -5099,7 +5057,10 @@ function directoryRows(
   extra: readonly FakeRepoRow[] = [],
   siteAdmins: readonly number[] = [...SITE_ADMINS],
 ): unknown[] {
-  const repos: readonly FakeRepoRow[] = [...DIRECTORY.repos, ...extra];
+  const repos = [...DIRECTORY.repos, ...extra].filter(
+    (r: FakeRepoRow) =>
+      r.deleted_at === undefined || sql.includes("IN ('ready', 'deleted')"),
+  ) as readonly FakeRepoRow[];
   const lc = (x: unknown) => (typeof x === "string" ? x.toLowerCase() : "");
   // Every agent's block is the acceptance owner's (501).
   if (sql.includes("FROM id_blocks WHERE b IN"))
@@ -5254,6 +5215,7 @@ function directoryRows(
         owner: DIRECTORY.accounts.find((a) => a.id === r.owner_id)?.login ?? "",
         name: r.name,
         created_at: 1,
+        deleted_at: r.deleted_at ?? null,
       }));
   }
   // Organizations with no owner who can act (org-owners.ts): one, while another hasn't told its owners.
@@ -5675,21 +5637,27 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
             sent,
             async (s) =>
               options.tenant?.(s) ??
-              (s.path === "/places"
-                ? { status: 200, body: PLACES_STATE }
-                : s.path === "/usage/machines"
-                  ? { status: 200, body: MACHINES_STATE }
-                  : s.path === "/reach/roles"
-                    ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                    : s.path.startsWith("/reach/mentioned?")
-                      ? await fakeTenantMentioned(
-                          s,
-                          options.reach ?? REACH_DEFAULT,
-                        )
-                      : ((options.orgReads === true
-                          ? await fakeOrgReach(s)
-                          : undefined) ??
-                        (await fakeTenant(s, grantFailures, options.granted)))),
+              (s.path === "/settings/backup"
+                ? { status: 200, body: SETTINGS }
+                : s.path === "/places"
+                  ? { status: 200, body: PLACES_STATE }
+                  : s.path === "/usage/machines"
+                    ? { status: 200, body: MACHINES_STATE }
+                    : s.path === "/reach/roles"
+                      ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
+                      : s.path.startsWith("/reach/mentioned?")
+                        ? await fakeTenantMentioned(
+                            s,
+                            options.reach ?? REACH_DEFAULT,
+                          )
+                        : ((options.orgReads === true
+                            ? await fakeOrgReach(s)
+                            : undefined) ??
+                          (await fakeTenant(
+                            s,
+                            grantFailures,
+                            options.granted,
+                          )))),
           ),
       },
       RepoDomain: {

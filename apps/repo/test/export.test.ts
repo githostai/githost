@@ -11,6 +11,7 @@ import type {
 } from "@cloudflare/workers-types";
 import type { Principal } from "@githost/lib/claims";
 import { type Migration, Schema } from "@githost/lib/migrate";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { describe, expect, it } from "vitest";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -446,7 +447,12 @@ describe("RepoService /export", () => {
       format: 2,
       repo: { full_name: "acme/" + r.name, visibility: "private" },
       packs: [{ key: "{key}/1-x.pack", r2: pack, bytes: 4, objects: 3 }],
-      prefixes: ["ci/{key}/logs/", "releases/{id}/", "{key}/events/"],
+      prefixes: [
+        "ci/{key}/logs/",
+        "releases/{id}/",
+        "images/{id}/",
+        "{key}/events/",
+      ],
     });
     expect(m.tables[0]?.name).toBe("people");
     expect(m.tables.find((t) => t.name === "refs")?.rows).toBe(2);
@@ -901,6 +907,8 @@ describe("RepoService /export", () => {
     await env.packs.put("packs/" + key + "/1-x.pack", "PACK");
     await env.packs.put("ci/" + key + "/logs/5", "a log");
     await env.packs.put("ci/" + key + "/logs-zip/5/1", "derived");
+    const image = crypto.randomUUID();
+    await env.packs.put("images/" + String(r.repoId) + "/" + image, "IMG");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     expect(
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=0`)),
@@ -913,14 +921,21 @@ describe("RepoService /export", () => {
     ).toEqual({ objects: [], cursor: null });
     expect(
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=2`)),
+    ).toEqual({
+      objects: [{ path: "images/{id}/" + image, size: 3 }],
+      cursor: null,
+    });
+    expect(
+      await body(await call(r.name, "GET", `/${m.id}/objects?prefix=3`)),
     ).toEqual({ objects: [], cursor: null });
     expect(
-      (await call(r.name, "GET", `/${m.id}/objects?prefix=3`)).status,
+      (await call(r.name, "GET", `/${m.id}/objects?prefix=4`)).status,
     ).toBe(400);
     const object = (path: string): Promise<Response> =>
       call(r.name, "GET", `/${m.id}/object?path=${encodeURIComponent(path)}`);
     expect(await (await object("packs/{key}/1-x.pack")).text()).toBe("PACK");
     expect(await (await object("ci/{key}/logs/5")).text()).toBe("a log");
+    expect(await (await object("images/{id}/" + image)).text()).toBe("IMG");
     for (const outside of [
       "packs/{key}/other.pack",
       "ci/{key}/logs/",
@@ -2266,6 +2281,141 @@ describe("restore", () => {
     });
   });
 
+  it.each([15, 16])(
+    "restores an export made at record/%i, with a row in each record table it kept, without them",
+    async (at) => {
+      const src = await repository("private");
+      const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+      type Page = { columns: string[]; rows: unknown[][] };
+      const pages = new Map<string, Page>();
+      for (const { name } of made.tables)
+        pages.set(
+          name,
+          await body<Page>(
+            await call(src.name, "GET", `/${made.id}/tables/${name}`),
+          ),
+        );
+      // The same export as a githost at record/`at` wrote it, a row in each, with the ids in their JSON.
+      const history: Page = {
+        columns: [
+          "seq",
+          "subject",
+          "sha",
+          "at",
+          "author",
+          "changed",
+          "body",
+          "comments",
+          "created",
+        ],
+        rows: [
+          [
+            1,
+            "issues/one.md",
+            A,
+            1,
+            JSON.stringify({ accountId: OWNER_ID, name: "scout" }),
+            "{}",
+            1,
+            "[]",
+            1,
+          ],
+        ],
+      };
+      const commentIds: Page = {
+        columns: ["id", "path", "reach"],
+        rows: [
+          [
+            7,
+            "issues/one/1-scout.md",
+            JSON.stringify({ [String(OWNER_ID)]: "now" }),
+          ],
+        ],
+      };
+      const kept = new Map<
+        string,
+        { page: Page; ids: Record<string, "account"> }
+      >([
+        ["record_history", { page: history, ids: {} }],
+        ["record_comment_ids", { page: commentIds, ids: {} }],
+        [
+          "record_renames",
+          {
+            page: {
+              columns: ["old_path", "new_path", "sha", "at"],
+              rows: [["issues/one.md", "issues/two.md", A, 1]],
+            },
+            ids: {},
+          },
+        ],
+        [
+          "record_assigned",
+          {
+            page: {
+              columns: ["path", "assignee", "assigned_by", "act"],
+              rows: [["issues/one.md", "scout", OWNER_ID, 0]],
+            },
+            ids: { assigned_by: "account" },
+          },
+        ],
+        [
+          "record_workers",
+          {
+            page: { columns: ["account_id", "seen_at"], rows: [[OWNER_ID, 1]] },
+            ids: { account_id: "account" },
+          },
+        ],
+      ]);
+      for (const [name, { page }] of kept) pages.set(name, page);
+      const m: Manifest = {
+        ...made,
+        migrations: made.migrations.filter((k) => {
+          const [aspect, version] = k.split("/");
+          return (
+            aspect !== "record-dropped" &&
+            (aspect !== "record" || Number(version) <= at)
+          );
+        }),
+        tables: [
+          ...made.tables,
+          ...[...kept].map(([name, { page, ids }]) => ({
+            name,
+            columns: page.columns,
+            rows: page.rows.length,
+            ids,
+          })),
+        ],
+      };
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      expect(
+        await sql(dst.repoId, (s) => ({
+          left: s
+            .exec(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'record\\_%' ESCAPE '\\'",
+            )
+            .toArray(),
+          applied: s
+            .exec<{ version: number }>(
+              "SELECT version FROM _migrations WHERE aspect IN ('record', 'record-dropped') ORDER BY aspect, version",
+            )
+            .toArray()
+            .map((r) => r.version),
+        })),
+      ).toEqual({ left: [], applied: [15, 16, 1] });
+    },
+  );
+
   it("leaves every table as a new repository has it", async () => {
     const schema = (repoId: number): Promise<unknown[]> =>
       sql(repoId, (s) =>
@@ -2942,6 +3092,258 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
       expect(last.rows).toBeGreaterThanOrEqual(EVENTS + LOG + PUSHES);
     },
   );
+});
+
+describe("a deleted repository that can still be undeleted (githost#197)", () => {
+  const DAY = 86_400_000;
+
+  /** api's S(api, admin) for a site administrator with no role here: a backup's. */
+  const backup = async (
+    name: string,
+    method: string,
+    path: string,
+  ): Promise<Response> =>
+    handleRepoService(
+      new Request("https://repo/export/acme/" + name + path, {
+        method,
+        headers: {
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "api",
+              key: TEST_KEYS.apiPrivate,
+              sub: { kind: "service", purpose: "admin", for: OTHER_ID },
+            })),
+        },
+      }),
+      env,
+    );
+
+  /** One of acme's, deleted by acme ten days ago, in the directory too. */
+  const deleted = async (): Promise<{ name: string; repoId: number }> => {
+    const r = await repository("private");
+    const gone = await domain(r.repoId).fetch("https://repo/", {
+      method: "DELETE",
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: OWNER,
+          })),
+      },
+    });
+    expect(gone.status, await gone.text()).toBe(204);
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "UPDATE repo_deletion SET started_at = started_at - ?, restorable_until = restorable_until - ?, marked = 1, drained = 1, uncounted = 1",
+        10 * DAY,
+        10 * DAY,
+      );
+    });
+    await env.directory
+      .prepare("UPDATE repos SET state = 'deleted' WHERE id = ?")
+      .bind(r.repoId)
+      .run();
+    return r;
+  };
+
+  /** `src`'s backup committed into a new repository that a restore made, and held. */
+  const heldCopy = async (src: {
+    name: string;
+  }): Promise<{ name: string; repoId: number; id: string; m: Manifest }> => {
+    const m = await body<Manifest>(await backup(src.name, "POST", ""), 201);
+    const dst = await repository("private", OTHER_ID);
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const { name } of m.tables) {
+      const page: { columns: string[]; rows: unknown[][] } = await body(
+        await backup(src.name, "GET", `/${m.id}/tables/${name}?after=0`),
+      );
+      if (page.rows.length > 0)
+        await body(
+          await restore(dst.name, "POST", `/${id}/tables/${name}`, page),
+        );
+    }
+    for (;;) {
+      const { done } = await body<{ done: boolean }>(
+        await restore(dst.name, "POST", `/${id}/commit`),
+      );
+      if (done) return { ...dst, id, m };
+    }
+  };
+
+  const read = async (repoId: number): Promise<number> => {
+    const r = await domain(repoId).fetch("https://repo/issues?state=all");
+    await r.body?.cancel();
+    return r.status;
+  };
+  const deletion = (repoId: number) =>
+    sql(repoId, (s) => ({
+      state: s.exec<{ state: string }>("SELECT state FROM repo").one().state,
+      rows: s
+        .exec<{ started_at: number; restorable_until: number; by_id: number }>(
+          "SELECT started_at, restorable_until, by_id FROM repo_deletion",
+        )
+        .toArray(),
+    }));
+
+  it("is a backup's to export, with when, by whom and how long it has left, and nobody else's", async () => {
+    const src = await deleted();
+    expect((await call(src.name, "POST", "")).status).toBe(404);
+    const m = await body<Manifest>(await backup(src.name, "POST", ""), 201);
+    expect(m.deleted?.by).toBe("acme");
+    expect(m.deleted?.by_id).toBe(OWNER_ID);
+    const left = m.deleted?.left_ms ?? 0;
+    expect(left).toBeGreaterThan(RESTORE_WINDOW_MS - 10 * DAY - 600_000);
+    expect(left).toBeLessThanOrEqual(RESTORE_WINDOW_MS - 10 * DAY);
+    // One that's there says so.
+    const there = await repository("private");
+    expect(
+      (await body<Manifest>(await backup(there.name, "POST", ""), 201)).deleted,
+    ).toBe(null);
+    // Being deleted for good, it's no one's.
+    const purged = await domain(src.repoId).fetch("https://repo/purge", {
+      method: "POST",
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: OWNER,
+          })),
+      },
+    });
+    expect(purged.status, await purged.text()).toBe(202);
+    expect((await backup(src.name, "POST", "")).status).toBe(404);
+  });
+
+  it("comes back shut to everyone until it's marked deleted, then with the time it had left, and tells its owner's lists when it's undeleted", async () => {
+    const src = await deleted();
+    const dst = await heldCopy(src);
+    expect(await read(dst.repoId)).toBe(503);
+    expect((await deletion(dst.repoId)).rows).toEqual([]);
+    // The bytes it brought stay reserved, and nothing has been told of it.
+    expect(await queued(dst.repoId, "replication/retell")).toBe(0);
+
+    const before = Date.now();
+    const mark = () => restore(dst.name, "POST", `/${dst.id}/deleted`);
+    expect((await mark()).status).toBe(204);
+    const now = await deletion(dst.repoId);
+    expect(now.state).toBe("deleted");
+    const [row] = now.rows;
+    if (row === undefined) throw new Error("no deletion");
+    const left = dst.m.deleted?.left_ms ?? 0;
+    expect(row.by_id).toBe(OWNER_ID);
+    expect(row.restorable_until - before - left).toBeGreaterThanOrEqual(0);
+    expect(row.restorable_until - before - left).toBeLessThan(60_000);
+    expect(row.restorable_until - row.started_at).toBe(RESTORE_WINDOW_MS);
+    expect(await read(dst.repoId)).toBe(404);
+    // Asked again, once the directory hides it too, it changes nothing.
+    await env.directory
+      .prepare("UPDATE repos SET state = 'deleted' WHERE id = ?")
+      .bind(dst.repoId)
+      .run();
+    expect((await mark()).status).toBe(204);
+    expect(await deletion(dst.repoId)).toEqual(now);
+    // And once its restore has ended, as it does when its time is up: its first answer may be lost.
+    await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("not constructed");
+      RestoreSql.drop(context.sql);
+    });
+    expect((await mark()).status).toBe(204);
+    expect(await deletion(dst.repoId)).toEqual(now);
+
+    // Undeleted, once the deletion's own parts are done, as they are in seconds.
+    await sql(dst.repoId, (s) => {
+      s.exec("UPDATE repo_deletion SET marked = 1, drained = 1, uncounted = 1");
+    });
+    const back = await domain(dst.repoId).fetch("https://repo/restore", {
+      method: "POST",
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: OWNER,
+          })),
+      },
+    });
+    expect(back.status, await back.text()).toBe(200);
+    expect(await queued(dst.repoId, "replication/retell")).toBe(1);
+  });
+
+  it("refuses to mark one the backup has there, and one not committed yet", async () => {
+    const there = await repository("private");
+    const dst = await repository("private", OTHER_ID);
+    await payer(dst.repoId);
+    const m = await body<Manifest>(await backup(there.name, "POST", ""), 201);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    expect((await restore(dst.name, "POST", `/${id}/deleted`)).status).toBe(
+      409,
+    );
+    const src = await deleted();
+    const gone = await body<Manifest>(await backup(src.name, "POST", ""), 201);
+    const other = await repository("private", OTHER_ID);
+    const begun = await body<{ id: string }>(
+      await restore(other.name, "POST", "", { manifest: gone }),
+      201,
+    );
+    expect(
+      (await restore(other.name, "POST", `/${begun.id}/deleted`)).status,
+    ).toBe(409);
+  });
+
+  it("is deleted for good when its restore stops before marking it", async () => {
+    const dst = await heldCopy(await deleted());
+    await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("not constructed");
+      RestoreSql.hold(context.sql, dst.id, 1);
+    });
+    for (let alarms = 0; (await read(dst.repoId)) === 503; alarms++) {
+      expect(alarms).toBeLessThan(20);
+      await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) =>
+        instance.alarm(),
+      );
+    }
+    // Never live, and nobody may undelete it: who may read it was never known to be settled.
+    const { state, rows } = await deletion(dst.repoId);
+    expect(state).not.toBe("live");
+    expect(
+      rows.map((r) => [r.restorable_until <= Date.now(), r.by_id]),
+    ).toEqual([[true, null]]);
+    expect(
+      (await restore(dst.name, "POST", `/${dst.id}/deleted`)).status,
+    ).not.toBe(204);
+    // Nor may its owner undelete it, once its window's parts are done and before its purge has run.
+    await sql(dst.repoId, (s) => {
+      s.exec("UPDATE repo_deletion SET marked = 1, drained = 1, uncounted = 1");
+    });
+    const back = await domain(dst.repoId).fetch("https://repo/restore", {
+      method: "POST",
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: OWNER,
+          })),
+      },
+    });
+    expect(back.status, await back.text()).toBe(404);
+  });
 });
 
 describe("restore: the event log past its window (githost#197)", () => {

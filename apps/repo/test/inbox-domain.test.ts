@@ -33,6 +33,7 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { rowsOf } from "./rows-of.ts";
+import { INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import { armMark } from "../src/inbox/inbox-marks.ts";
@@ -920,6 +921,145 @@ describe("the Inbox's edge", () => {
       ["Hello from elsewhere.", A.stranger],
       ["Note to self.", A.person],
     ]);
+  });
+
+  it("reads as many rows to deliver, take and acknowledge, however many lines it has heard or left unheard", async () => {
+    /** The rows each step reads with `heard` lines read long ago and `waiting` rung and unacknowledged. */
+    const costOf = async (heard: number, waiting: number) => {
+      const name = await fresh("agent");
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("agent"), session: "s-1" },
+      });
+      const send = async (path: string): Promise<unknown> => {
+        const res = await stubOf(name).fetch("https://inbox.local" + path, {
+          method: "POST",
+          headers: { Authorization: "Bearer " + seal },
+        });
+        expect(res.status, path).toBeLessThan(300);
+        const text = await res.text();
+        return text === "" ? null : JSON.parse(text);
+      };
+      // One real line, settled, whose rows the rest are copied from: the oldest, so a take finds it first.
+      await deliver(name, delivery(1, { event: "first", at: 1 }));
+      await settle(name, 2 * 60_000);
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        const copy = (n: number, prefix: string, read: boolean): void => {
+          sql
+            .exec(
+              "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+                "INSERT INTO slots (key, repo_id, repo, subject, reason, seen_facets, now_facets, said_facets, actor, by, " +
+                "fired, delivered, rings, change, at, updated_at) " +
+                "SELECT ? || n, repo_id, repo, subject, reason, now_facets, now_facets, said_facets, actor, by, " +
+                "fired, iif(?, fired, NULL), rings, change, at + n, updated_at FROM slots, i WHERE key NOT LIKE '%|x%' RETURNING key",
+              n,
+              String(REPOS.personRepo) + "|Issue|x" + prefix,
+              read ? 1 : 0,
+            )
+            .toArray();
+          sql
+            .exec(
+              "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, updated_at, actor) " +
+                "SELECT s.key, s.repo_id, s.repo, s.subject, s.reason, ?, s.at, s.actor FROM slots s " +
+                "WHERE s.key LIKE ? RETURNING key",
+              read ? 0 : 1,
+              String(REPOS.personRepo) + "|Issue|x" + prefix + "%",
+            )
+            .toArray();
+        };
+        copy(heard, "h", true);
+        copy(waiting, "w", false);
+      });
+      const delivered = await rowsOf(stubOf(name), () =>
+        deliver(name, delivery(9, { event: "later", at: 3 })),
+      );
+      let id = "";
+      const taken = await rowsOf(stubOf(name), async () => {
+        const got = (await send("/deliveries/take")) as {
+          deliveryId: string;
+        };
+        id = got.deliveryId;
+      });
+      // Its lines are remembered while it runs; restarted, it has only the id to go by.
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      const acked = await rowsOf(stubOf(name), () =>
+        send("/deliveries/" + id + "/ack"),
+      );
+      return { delivered, taken, acked };
+    };
+    // Both past what a take counts (two deliveries' worth), so both hand over and count as many.
+    const small = await costOf(100, 100);
+    const large = await costOf(2_000, 1_000);
+    expect({
+      delivered: large.delivered.read,
+      taken: large.taken.read,
+      acked: large.acked.read,
+    }).toEqual({
+      delivered: small.delivered.read,
+      taken: small.taken.read,
+      acked: small.acked.read,
+    });
+  });
+
+  it("costs an acknowledgment as much again for each mention it hears, and hears a line's newest 20", async () => {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-9" },
+    });
+    const send = async (name: string, path: string): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    // One line that `mentions` comments named the agent in, acknowledged: its rows, and what was heard.
+    const ackOf = async (mentions: number) => {
+      const name = await fresh("agent");
+      fake.mentionsHeard = [];
+      for (let i = 0; i < mentions; i++)
+        await deliver(
+          name,
+          delivery(5, {
+            event: "r" + String(REPOS.personRepo) + "." + String(100 + i),
+            at: 1_700_000_000_000 + i,
+          }),
+        );
+      await settle(name, 2 * 60_000);
+      const taken = (await send(name, "/deliveries/take")) as {
+        delivery: { deliveryId: string };
+      };
+      const rows = await rowsOf(stubOf(name), () =>
+        send(name, "/deliveries/" + taken.delivery.deliveryId + "/ack"),
+      );
+      await settle(name, 2 * 60_000);
+      const heard = fake.mentionsHeard.flatMap((m) =>
+        m.heard.flatMap((h) =>
+          isObject(h) && typeof h.seq === "number" ? [h.seq] : [],
+        ),
+      );
+      return { rows, heard };
+    };
+    const one = await ackOf(1);
+    const six = await ackOf(6);
+    expect(one.heard).toEqual([100]);
+    expect(six.heard).toEqual([100, 101, 102, 103, 104, 105]);
+    // Past the first, each mention heard costs what the route declares for one.
+    const each = INBOX_ROUTES.find(
+      (r) => r.path === "/deliveries/:deliveryId/ack",
+    )?.rows?.each;
+    if (each === undefined) throw new Error("the ack declares nothing each");
+    expect((six.rows.written - one.rows.written) / 5).toBeLessThanOrEqual(
+      each.written,
+    );
+    expect((six.rows.read - one.rows.read) / 5).toBeLessThanOrEqual(each.read);
+    const many = await ackOf(25);
+    expect(many.heard).toEqual(Array.from({ length: 20 }, (_, i) => 105 + i));
   });
 
   it("tells a comment's repository when the agent it mentions heard it, and in which session", async () => {
@@ -2539,6 +2679,58 @@ describe("threads: settling, counts and reads", () => {
     expect(await slots()).toEqual(["d00001"]);
   });
 
+  it("forgets old slots by the page: a turn reads no more from an Inbox that holds twice as many", async () => {
+    const costOf = async (slots: number): Promise<number> => {
+      const name = await fresh("stranger");
+      const start = now();
+      await deliver(name, delivery(1, { event: "arms" }));
+      await settle(name);
+      fake.skew += RetentionOps.KEEP_MS + 3_600_000;
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) " +
+              "SELECT printf('a%05d', n), '{}', 'mention', '{}', '{}', 1, iif(n <= 10, ?, ?) FROM i RETURNING key",
+            slots,
+            start,
+            now(),
+          )
+          .toArray();
+        sql
+          .exec(
+            "INSERT INTO asks (key, pending) SELECT key, '[]' FROM slots WHERE key LIKE 'a%' RETURNING key",
+          )
+          .toArray();
+      });
+      const one = async (): Promise<void> => {
+        await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
+          const context = d.context;
+          if (context === undefined) throw new Error("the Inbox isn't open");
+          await RetentionOps.prune(
+            { context },
+            { type: "retention/prune", bit: 1 },
+          );
+        });
+      };
+      const { read } = await rowsOf(stubOf(name), one);
+      const asks = await runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT COUNT(*) AS n FROM asks")
+            .one().n,
+      );
+      expect(asks).toBe(slots - 10);
+      return read;
+    };
+    const page = RetentionOps.PRUNE_PAGE;
+    const once = await costOf(page + 500);
+    expect(await costOf(2 * (page + 500))).toBe(once);
+    expect(once).toBeLessThanOrEqual(page + 150);
+  });
+
   it("marks read up to a time, in one repository only when it names one", async () => {
     const name = await fresh("stranger");
     const other: Inbox.RepoRef = { ...personRepo, repoId: 601 };
@@ -3519,6 +3711,74 @@ describe("threads: settling, counts and reads", () => {
     expect((await threadsOf(name, "stranger")).threads).toHaveLength(2);
   });
 
+  it("settles a folded line when its cause is over, and makes none where there wasn't one (githost#229)", async () => {
+    const name = await fresh("stranger");
+    const lost = (agent: number) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event: "lost:" + String(agent) }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:1000",
+          title:
+            "studio went offline: agent-" + String(agent) + " stopped with it",
+          url: "/agents/stranger/agent-" + String(agent),
+          many: {
+            title: "studio went offline: {n} of your agents stopped with it",
+            url: "/agents",
+          },
+        },
+        reason: "account",
+        actor: { accountId: agent, kind: "Bot", ownerId: null },
+      });
+    const back = (id: string, event: string) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id,
+          title: "studio is back online",
+          url: "/settings/runners/r1",
+        },
+        reason: "account",
+        actor: null,
+        settled: true,
+      });
+    await lost(2 ** 40 + 1);
+    await lost(2 ** 40 + 2);
+    expect(await unread(name, "stranger")).toBe(1);
+    await back("runner-lost:r1:1000", "back:r1:2000");
+    expect(await unread(name, "stranger")).toBe(0);
+    // Read, so no longer gone wrong, and saying what's so now.
+    expect(
+      (await threadsOf(name, "stranger", "?all=true")).threads,
+    ).toMatchObject([
+      {
+        unread: false,
+        subject: {
+          title: "studio is back online",
+          url: "/settings/runners/r1",
+        },
+      },
+    ]);
+    // A computer back whose going stopped nobody: no line is made.
+    await back("runner-lost:r1:3000", "back:r1:4000");
+    expect(
+      (await threadsOf(name, "stranger", "?all=true")).threads,
+    ).toHaveLength(1);
+    // Settling is for a folded account notice alone.
+    const refused = await call(name, "POST", "/deliver", auth("deliver"), {
+      ...delivery(0, { event: "back:x" }),
+      repo: null,
+      subject: { type: "AccountNotice", title: "x", url: "/x" },
+      reason: "account",
+      actor: null,
+      settled: true,
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("refuses a delivery sealed for another account, and takes one sealed for its own (repo's key asks)", async () => {
     const name = await fresh("stranger");
     const forPerson = await call(
@@ -3869,6 +4129,50 @@ describe("push: devices, the allowlist, quiet hours", () => {
       "https://push.example.test/loud",
       "https://push.example.test/quiet",
     ]);
+  });
+
+  it("reads a push's own thread before it goes, and none of the others the Inbox keeps", async () => {
+    const costOf = async (threads: number): Promise<number> => {
+      const name = await fresh("stranger");
+      await (await put(name, "p", "https://push.example.test/p")).text();
+      const at = now();
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO threads (thread_id, key, subject, reason, unread, updated_at) " +
+              "SELECT n, 't' || n, '{}', 'mention', n = 1, n FROM i RETURNING key",
+            threads,
+          )
+          .toArray();
+        for (const threadId of [1, 2])
+          PushSql.queuePush(
+            sql,
+            "p",
+            null,
+            {
+              key: "t" + String(threadId),
+              title: "Issue " + String(threadId),
+              body: "",
+              url: "/",
+              threadId,
+              at,
+            },
+            at,
+            at + 3_600_000,
+          );
+        const message: PushOps.DrainMessage = { type: "push/drain", bit: 1 };
+        armMark(sql, PushSql.DRAIN_MARK, at, message.bit, message);
+      });
+      fake.pushes = [];
+      const { read } = await rowsOf(stubOf(name), () => runQueue(name));
+      // The second was read before it went.
+      expect(fake.pushes.map((p) => p.push.title)).toEqual(["Issue 1"]);
+      return read;
+    };
+    const few = await costOf(100);
+    expect(await costOf(2_000)).toBe(few);
   });
 
   it("sends what a drain cut off between two pushes had left, and not what it had sent", async () => {
@@ -7778,7 +8082,7 @@ describe("what's ready (GET /ready)", () => {
       Array.from({ length: 17 }, (_, i) => 9001 + i),
     );
     expect(got.more).toBe(true);
-    // MECHANISMS.md's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
+    // The design's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
     // ask's own writes, against main before asks (rows read / written): a review request delivered
     // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
     // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.

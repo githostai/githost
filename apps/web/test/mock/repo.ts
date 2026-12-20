@@ -2430,7 +2430,7 @@ export class RepoDomain {
     // githost's runner. A PUT that loses the rest of main's rule (its reviews, its bypass team) is
     // refused, so a page that writes back only what it changed fails; nothing is kept.
     // atlas's roles: one whose file names a model, one that names nothing, and one that can't be read.
-    if (request.method === "GET" && url.pathname === "/record/roles")
+    if (request.method === "GET" && url.pathname === "/starts/roles")
       return json({
         folder: "roles",
         commit: oid(0xa1),
@@ -4036,11 +4036,21 @@ const TENANTS: Record<
         updatedAt: now,
       });
     }
-    if (
-      method === "GET" &&
-      url.pathname === `/reach/members/${String(SCOUT)}/below`
-    )
-      return json({ agents: 3, more: false });
+    const goes = /^\/reach\/members\/(\d+)\/leaving$/.exec(url.pathname);
+    if (method === "GET" && goes !== null)
+      return json(
+        goes[1] === String(SCOUT)
+          ? {
+              agents: 3,
+              more: false,
+              repositories: { count: 0, more: false, names: [] },
+            }
+          : {
+              agents: 1,
+              more: false,
+              repositories: { count: 3, more: false, names: ["atlas", "site"] },
+            },
+      );
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");

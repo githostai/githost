@@ -33,6 +33,14 @@ export function issueTypesOf(s: Services, orgId: number): Promise<IssueType[]> {
   );
 }
 
+/** The types an issue can be given: the enabled ones, oldest first; none for a person's repository. */
+export async function typesToSet(
+  s: Services,
+  ownerId: number,
+): Promise<IssueType[]> {
+  return (await issueTypesOf(s, ownerId)).filter((t) => t.isEnabled);
+}
+
 /** A form's type, as GitHub's body has it; a 422 saying what's wrong. */
 function saveOf(form: FormData, enabled: boolean): Tenant.IssueTypes.Save {
   const description = formText(form, "description").trim();

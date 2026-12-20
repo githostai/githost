@@ -331,7 +331,7 @@ describe("an agent's codespace (program#394)", () => {
       };
     });
     console.info("codespace transition rows at the Account", rows);
-    // MECHANISMS.md §8: a transition is at most 5 read and 2 written for the machine, and its event to its home
+    // docs/contributing/runners.md: a transition is at most 5 read and 2 written for the machine, and its event to its home
     // what §6 says one costs (its log row, and the one coalesced stream message: ≤ 10 R, ≤ 5 W while none is
     // pending). The same state again reads its row and writes nothing.
     const own = {

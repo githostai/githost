@@ -52,8 +52,7 @@ export interface Action {
   readonly act: () => Promise<unknown>;
   /**
    * What the action may cost whole, every object it reaches and the work it leaves queued
-   * (rows.ts ActionCost; rows.test.ts holds it): the design's figure (projects/architecture
-   * MECHANISMS.md) where the action meets it, or else what it costs today and a margin.
+   * (rows.ts ActionCost; rows.test.ts holds it): the design's figure (its `design`, below) where the action meets it, or else what it costs today and a margin.
    */
   readonly rows?: RowCeiling;
   /** The design's figure, where the action costs more today: listed every run, not held. */
@@ -428,7 +427,7 @@ export async function startWorld(): Promise<World> {
     ])
       await rest(
         "PATCH",
-        `/api/v3/admin/users/${encodeURIComponent(login)}/rate_limit`,
+        `/api/admin/users/${encodeURIComponent(login)}/rate_limit`,
         person,
         { rate_limit: UNTHROTTLED },
       );
@@ -575,7 +574,7 @@ export async function startWorld(): Promise<World> {
     // an open pull request, and 3,250 R and 310 W to the base of the 48, nearly all of it each pull
     // request's merge computed again, about 53 R apiece, which the base walk is to bring down (what
     // brought each down, and what's left: githost/githost#220).
-    // MECHANISMS.md §5, "What a push writes, row by row", designs 110 R and 30 W, or 190 R and 47 W
+    // The design, "What a push writes, row by row", has 110 R and 30 W, or 190 R and 47 W
     // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
     // writer's home isn't the repository's.
     // Each cut to what a push writes lowers `rows` with it.
@@ -636,7 +635,6 @@ export async function startWorld(): Promise<World> {
       },
       { name: "git ls-remote", act: () => git(copy, "ls-remote", "origin") },
       { name: "whoami", act: () => tool(writer, "whoami", {}) },
-      { name: "record", act: () => tool(writer, "record", { repo }) },
       {
         name: "read_file",
         act: () => tool(writer, "read_file", { repo, path: "README.md" }),
@@ -780,7 +778,7 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
-        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time. MECHANISMS.md's sum
+        // docs/contributing/agents.md#the-goal: the plugin's check, resting on something new each time. The design's sum
         // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         name: "a turn's end, the agent resting with its goal unmet",
         rows: { read: 60, written: 1 },

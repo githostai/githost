@@ -213,10 +213,11 @@ organization's computers. So:
   computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
-A start that resumes a stopped session goes on with its conversation on the machine that has it. In
-another place it begins a new conversation, with the same goal and role, and what the last one hadn't
-pushed stays where it was. Each session says where it ran, and when it's on githost because your
-computer was offline or full.
+A start that resumes a stopped session goes on with its conversation on the machine that has it. While
+that computer is offline, and another computer you've let it use is on and has room, it starts on that
+one instead, unless you chose the first computer for it. In another place it begins a new conversation,
+with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
+computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
 
@@ -319,6 +320,20 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
+   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
+   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
+   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
+   a start says so.
+
+   **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
+   made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
+   "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
+   online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
+   laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
+   restarted or changed networks. **Settings › Where agents run** always says which computers are connected, and since when.
+
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
 service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
@@ -408,6 +423,8 @@ computer, where each begins a new conversation.
   stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
+  If it can't start yet because as many of its owner's agents are running as may at once, it says
+  **Waiting**, and why: it starts by itself when one of the others finishes or is stopped.
   Below, under
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
@@ -492,10 +509,18 @@ Take it away at any time: the agents it made stay, and what's running keeps runn
 stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
 you don't want that.
 
-**What it may do** on an agent's page says its grant in sentences: what it can read and change, where,
-the branches and folders its writes are kept to, and whether it makes repositories and agents. Whoever
-may read the grant sees it: you, an owner of its organization and the agents above it. To anyone else
-the page says nothing about it.
+**What it may do** on an agent's page says where it works and what it can change there, and whether it
+starts agents, each with the limits on it. **Everything it can and can't do**, under them, says the whole
+grant. Whoever may read the grant sees it: you, an owner of its organization and the agents above it. To
+anyone else the page says nothing about it.
+
+**Change…** there, beside whether it starts agents, lets it or stops it. It's for you, or an owner of its
+organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
+page, nothing is saved and the page says what it is now.
+
+Where it works has no **Change…** yet. A person's agent gets its role on each repository from that
+repository's **Settings › Access**, like anyone else. The list of repositories in its grant, and all of
+what an organization's own agent may do, is changed through the API (below), and the page says so.
 
 From the API:
 
@@ -505,7 +530,7 @@ curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/age
   "grant": {"permissions": {"contents": "read"}, "repositories": ["maya/field-notes"]}}'
 ```
 
-You can change an agent's grant later, wider or narrower. Read it first, and send back the version you
+You can change the rest of an agent's grant later, wider or narrower, from the API. Read it first, and send back the version you
 read, so you don't undo someone else's change:
 
 ```sh

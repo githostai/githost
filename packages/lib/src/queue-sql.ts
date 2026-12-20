@@ -1,5 +1,5 @@
 // A Domain's actor queue: its DO SQL (the owner's backend-sql), and what the object holds of it in
-// memory (MECHANISMS.md §0, rule 6).
+// memory (the wiki's What-githost-may-cost, rules 2 and 6).
 //
 // One row waits per message, its type and payload: the table's key. A trigger while one like it
 // waits joins it and writes nothing, unless it moves it earlier, raises its priority, or (enqueue)

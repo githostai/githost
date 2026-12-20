@@ -27,7 +27,19 @@ export interface AgentState {
   readonly session: string | null;
   /** The one act beside it: start it again, fund it, or nothing (githost wakes it itself). */
   readonly next: "restart" | "fund" | "wait" | "none";
+  /**
+   * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
+   * stopping), and githost gave up waking it: a person starts it, by a press, never by opening its page,
+   * where each look would set it off again and show Working in place of what happened.
+   */
+  readonly keptFailing?: true;
 }
+
+/** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
+const KEPT_FAILING: ReadonlySet<string> = new Set([
+  "harness-failed",
+  "machine-stopped",
+]);
 
 export interface AgentStateFacts {
   readonly compact: Compact;
@@ -79,6 +91,13 @@ const AGAINST: Readonly<
 };
 
 const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Why a session that's waiting for a place isn't working yet (`AgentSession.queued`), a sentence without its
+ * full stop, as the header's card and its session's page both say it.
+ */
+export const WAITS_FOR_PLACE =
+  "It's waiting for a place: as many of its owner's agents are running as may at once. It starts by itself when one of them finishes or is stopped";
 
 /**
  * An agent's header's state and word for its current session's state alone, as its conversation follows
@@ -162,6 +181,18 @@ export function agentState(f: AgentStateFacts): AgentState {
         compact.state === "unheard")
         ? "Working"
         : undefined;
+    // Waiting for a place among its owner's agents running at once: not working yet, and nothing it did.
+    if (!out && newest?.id === compact.session && newest.queued)
+      return {
+        state: "starting",
+        label: "Waiting",
+        at: compact.since,
+        live: true,
+        by: null,
+        why: WAITS_FOR_PLACE,
+        session: compact.session,
+        next: "none",
+      };
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
     const against =
@@ -178,6 +209,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         until: against.until,
         session: compact.session,
         next: against.next,
+        ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
+          ? { keptFailing: true as const }
+          : {}),
       };
     const closed =
       !out &&

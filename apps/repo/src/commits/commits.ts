@@ -62,6 +62,11 @@ interface Committed {
         readonly link: { readonly text: string; readonly path: string } | null;
       }
     | undefined;
+  /**
+   * Where it put a register.ts in place whose hooks start named agents, a line for each start that
+   * would be refused now, as a push's `remote:` lines say it (pushhooks-startable.ts): absent when none.
+   */
+  readonly starts?: readonly string[] | undefined;
 }
 
 /** A file that changed since the caller read it: its blob now (null: no file there now). */

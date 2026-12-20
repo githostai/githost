@@ -1,4 +1,4 @@
-// Watches (apps/repo/src/watches/, docs/api/record.md "Watches"), end to end through
+// Watches (apps/repo/src/watches/, docs/api/overlaps.md "Watches"), end to end through
 // real git pushes and server-side commits on a real serve: an agent watches AGENTS.md, another
 // agent's push rings it once (reason `watch`, one thread per watch), later pushes only widen that
 // thread, its own push never rings it, reading the thread re-arms it, a watch on a branch hears
@@ -324,8 +324,6 @@ export async function run(t: Helpers) {
       };
       const card = (state: string, rank: string) =>
         `---\nstate: ${state}\nrank: ${rank}\n---\n# Card\n`;
-      nput(".githost/config", "status: STATUS.md\n");
-      nput("STATUS.md", "# Status\n");
       nput("notes/1.md", card("todo", "a0"));
       nput("notes/2.md", card("todo", "a1"));
       await git(nw, "add", ".");

@@ -149,6 +149,20 @@ export function withNewSigningKeys(keys: KeySet, fresh: KeySet): KeySet {
 }
 
 /**
+ * `keys` with what opens people's saved keys from `other`'s, both halves, so an instance a backup of `other`'s
+ * is restored onto can open them. Only that: with `other`'s signing keys, it would accept what `other` signed.
+ */
+export function withSavedKeysOf(keys: KeySet, other: KeySet): KeySet {
+  const { KEYS_PRIVATE_KEYS, KEYS_PUBLIC_KEYS } = other.shared;
+  if (KEYS_PRIVATE_KEYS === undefined || KEYS_PUBLIC_KEYS === undefined)
+    throw new Error("that instance has no key for what people saved");
+  return {
+    ...keys,
+    shared: { ...keys.shared, KEYS_PRIVATE_KEYS, KEYS_PUBLIC_KEYS },
+  };
+}
+
+/**
  * The keys kept in `file`, made there the first time (readable by its owner alone). Refuses a file
  * from before a key was added: what it's missing can't be told from what was lost.
  */

@@ -1,4 +1,4 @@
--- The owner's listing row (MECHANISMS.md §1, "Reading agents as a team"): one row per agent this
+-- The owner's listing row (docs/contributing/agents.md#the-row-every-list-reads): one row per agent this
 -- Tenant is home to, which the agents pages, GET /user/agents and GET /orgs/:org/agents read. Each
 -- column is a copy of a fact that arrives here anyway: the agent's account stream (created, chain,
 -- grant's stop, run, spend, retired) and this Tenant's own statuses. Written on change only.
@@ -54,7 +54,7 @@ CREATE TABLE agent_listing (
   changed_at INTEGER NOT NULL,
   -- Suspended for a cause its owner can undo (a stop, a spent budget): what ready_for_you reads.
   ready INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),
-  -- What stopped agents that nobody chose, counted by cause (MECHANISMS.md "Home", read 1).
+  -- What stopped agents that nobody chose, counted by cause (the wiki's What-the-main-pages-read, read 1).
   --
   -- Each agent's row keeps what stopped it, as its own Account said (account/run's stopped): the cause,
   -- the one thing that would put it right ('account:<id>' or 'runner:<id>'), since when, and until when.
@@ -63,13 +63,13 @@ CREATE TABLE agent_listing (
   incident_about TEXT,
   incident_since INTEGER,
   incident_until INTEGER,
-  -- What the owner's agents spent, by quarter hour, over each subtree (MECHANISMS.md "Home", read 2).
+  -- What the owner's agents spent, by quarter hour, over each subtree (the wiki's What-the-main-pages-read, read 2).
   --
   -- Each listing row keeps the last running total of the agent's own spending it heard (account/spend's
   -- own), and what it has heard since that a step hasn't yet added up.
   spend_own INTEGER,
   spend_pending INTEGER NOT NULL DEFAULT 0,
-  -- What the owner's agents spent, as one row an agent (MECHANISMS.md "Home", read 2): its listing row
+  -- What the owner's agents spent, as one row an agent (the wiki's What-the-main-pages-read, read 2): its listing row
   -- keeps the last nine UTC days of what it and everyone below it spent, by quarter hour, and their sum.
   -- The days end with spend_through; the spend step rolls a row forward as it adds to it, and rolls those
   -- it didn't add to once the day has turned. A row is read and written as one however many numbers it
@@ -97,7 +97,7 @@ CREATE TABLE agent_listing (
   -- Each agent's machine on its owner's listing row (program#394: a codespace, in GitHub's terms), as its
   -- Account told it (account/machine): GET /user/codespaces and a repository's codespaces read these, and
   -- no agent or container is asked. Written as it changes, a start's size and repository and each
-  -- transition githostd reports (MECHANISMS.md §8), never moving changed_at.
+  -- transition githostd reports (docs/contributing/runners.md), never moving changed_at.
   --
   -- machine_size null: it has no machine (never ran in githost's container, or its last start was on a
   -- computer), and no codespace lists it.

@@ -6,7 +6,7 @@ import AuthSheet from "../components/AuthSheet.astro";
 import Button from "../components/Button.astro";
 import Flash from "../components/Flash.astro";
 import ProviderButton from "../components/ProviderButton.astro";
-import { errorText, noSignInInfo, safeNext } from "../lib/signin";
+import { CHECK_AGENTS, SIGNED_OUT, errorText, noSignInInfo, safeNext } from "../lib/signin";
 import { ANON_PERIOD_S } from "../lib/services/identity";
 import { signInWithToken } from "../lib/services/token-signin";
 import { COPY } from "../lib/brand-copy";
@@ -81,6 +81,10 @@ const place = back === undefined ? undefined : placeOf(back, new Set(TOP_LEVEL))
 // Sent here because a session ended (the middleware's `again`): say so, plainly, and that it's
 // nothing they did. Only the words change, so a crafted link can't do more than say "again".
 const again = Astro.url.searchParams.get("again") === "1" && !joining;
+// They signed themselves out everywhere (Settings › Sign-in methods), so this is where they land:
+// what ended, and that their agents are next. Only after that press: an outcome no redirect of
+// githost's stamped is taken off the address before this page sees it (lib/flash.ts).
+const everywhere = Astro.url.searchParams.get("done") === SIGNED_OUT && !joining;
 ---
 {me !== null ? (
 <AuthSheet title={Astro.url.searchParams.get("join") === "1" ? "You already have an account" : "You're already signed in"} pageTitle="Signed in">
@@ -94,11 +98,11 @@ const again = Astro.url.searchParams.get("again") === "1" && !joining;
 </AuthSheet>
 ) : (
 <AuthSheet
-  title={joining ? "Create your account" : again ? "Sign in again" : `Sign in to ${instance}`}
+  title={joining ? "Create your account" : everywhere ? "You're signed out everywhere" : again ? "Sign in again" : `Sign in to ${instance}`}
   pageTitle={joining ? "Create your account" : "Sign in"}
-  sub={joining ? `Continue with ${providers.length === 1 ? providers[0]!.name : "a provider"}: your account on ${instance} is made the first time you sign in.` : again ? `Your session on ${instance} ended, so you've been signed out.` : COPY.tagline}
+  sub={joining ? `Continue with ${providers.length === 1 ? providers[0]!.name : "a provider"}: your account on ${instance} is made the first time you sign in.` : everywhere ? "Your tokens, web sessions and connected apps end within a minute. Your agents keep working." : again ? `Your session on ${instance} ended, so you've been signed out.` : COPY.tagline}
 >
-  {again ? <p class="auth-back">Sign in and you'll go straight back to <strong>{place ?? (back === undefined ? "Home" : "where you were")}</strong>.</p> : place !== undefined && <p class="auth-back">Sign in to continue to <strong>{place}</strong>.</p>}
+  {everywhere ? <p class="auth-back">Sign in and you'll go to <strong>{next === CHECK_AGENTS ? "your agents" : (place ?? "Home")}</strong>{next === CHECK_AGENTS && ", to revoke any you didn't make and check the tokens of those you keep"}.</p> : again ? <p class="auth-back">Sign in and you'll go straight back to <strong>{place ?? (back === undefined ? "Home" : "where you were")}</strong>.</p> : place !== undefined && <p class="auth-back">Sign in to continue to <strong>{place}</strong>.</p>}
   {error && <div id="signin-error"><Flash variant="danger" title="Couldn't sign in." focus>{error}</Flash></div>}
   {providers.length > 0 && (
     <ul class="auth-providers" aria-label="Sign in with">

@@ -147,13 +147,13 @@ const QUIET_MS = 90 * 86_400_000;
               )}
             </div>
             {target === a && confirm === "revoke" && !a.revoked && (
-              <Confirm level={3} id="revoke" title={`Revoke ${a.login}?`} action={back} value="revoke" confirm="Yes, revoke it" cancel={back}>
+              <Confirm level={3} id="revoke" neutral title={`Revoke ${a.login}?`} action={back} value="revoke" confirm={`Revoke ${a.login}`} cancel={back}>
                 Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running. Any agents it made are revoked with it, each restored on its own. Its account, grants and history stay.
                 <input slot="fields" type="hidden" name="login" value={a.login} />
               </Confirm>
             )}
             {target === a && confirm === "restore" && a.revoked && (
-              <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm="Restore it" cancel={back} neutral>
+              <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm={`Restore ${a.login}`} cancel={back} neutral>
                 Its grants work again with the new token it gets now, shown once. Its old tokens and sessions stay ended.
                 <input slot="fields" type="hidden" name="login" value={a.login} />
               </Confirm>

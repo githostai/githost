@@ -1,4 +1,4 @@
-// When a base moves (merge-walk.ts; MECHANISMS.md §5): an open pull request the move can't have changed
+// When a base moves (merge-walk.ts; docs/contributing/pull-requests.md#when-a-base-moves): an open pull request the move can't have changed
 // keeps its answer with nothing written for it, and every other one is computed again. Each case that
 // must be checked is here beside one like it that's left alone, so a rule that goes takes a test with it.
 import type { SqlStorage } from "@cloudflare/workers-types";

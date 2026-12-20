@@ -53,6 +53,12 @@ function requireExportClaims(opened: OpenedClaims | undefined): void {
   );
 }
 
+/** Whether the caller is the operator's backup (API_ADMIN), which alone exports a deleted repository. */
+const isBackup = (opened: OpenedClaims | undefined): boolean =>
+  opened?.iss === "api" &&
+  opened.claims.kind === "service" &&
+  opened.claims.purpose === API_ADMIN.purpose;
+
 /** The export format. Main's was 1; this instance reads and writes only 2. */
 const EXPORT_FORMAT = 2;
 /** Most bytes of rows one page carries. */
@@ -137,6 +143,25 @@ interface ExportManifest extends ExportSnapshot {
     readonly visibility: string;
     readonly default_branch: string;
   };
+  /**
+   * That it was deleted and could still be undeleted, read with its rows: a restore puts it back so, with
+   * the time it had left. Null for one that was there; for a wiki too, which is as its repository is.
+   * Absent from a backup made before this, which had no deleted ones.
+   */
+  readonly deleted?: ExportDeleted | null;
+}
+
+/** When a repository was deleted, by whom, and how long it could still be undeleted. */
+interface ExportDeleted {
+  readonly at: string;
+  /** Who deleted it, by login; null for nobody (its owner's retirement) or an account gone since. */
+  readonly by: string | null;
+  /**
+   * The same by the source's id, which the restore's own people map turns into the target's: absent
+   * from a backup made before it was kept, which is taken as nobody.
+   */
+  readonly by_id?: number | null | undefined;
+  readonly left_ms: number;
 }
 
 /** Whether a snapshot's manifest is a repository's. */
@@ -191,6 +216,7 @@ function objectKey(
 }
 
 export type {
+  ExportDeleted as Deleted,
   ExportManifest as Manifest,
   ExportPack as Pack,
   ExportPage as Page,
@@ -215,6 +241,7 @@ export {
   PEOPLE_PAGE,
   SEQUENCES,
   fillPath,
+  isBackup,
   isRepositoryManifest,
   objectKey,
 };
