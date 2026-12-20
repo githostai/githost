@@ -70,7 +70,12 @@ const PULLS_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A pull request (Pulls.Val): its issue part, sessions, its auto-merge, and whether its base merges through a queue (its entry once the queue lands). An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
-    rows: { read: 20, written: 0 },
+    // `each`: an auto-merge or queue place put down, its timeline event, versions and whom it tells.
+    rows: {
+      read: 20,
+      written: 0,
+      each: { read: 60, written: 14, most: 2 },
+    },
   },
   {
     aspect: "pulls",

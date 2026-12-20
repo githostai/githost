@@ -4,18 +4,16 @@
 // Without `--confirm <prefix>` it only lists them. All the instance's data goes with it, and nothing
 // brings it back except a backup, so the confirmation names the prefix again.
 //
-// Two instances can share an account, and one prefix can begin another's (`gh` and `gh-test`).
-// So a name under `<prefix>-` is this instance's when it is this release's (instanceNames), or when
-// it is no other prefix's name for the same thing: a name that only an older release made goes too
-// (a queue since folded into another, say). A name that is a longer prefix's own (`gh-test-web`,
-// `gh-test-packs`) is listed and left in place.
+// It deletes only the names a deploy makes (instanceNames), so nothing it doesn't know can go. Any other
+// name under `<prefix>-` is listed and left in place: another instance's, whose prefix begins with this
+// one's (`gh-test-web` beside `gh`), or something the account has under that name.
 //
 // The container images stay: they're the account's, shared by every instance in it.
 import { RESOURCES } from "../../config/all-resources.ts";
 import { WORKERS } from "../../config/workers.ts";
 import { said, type CfResult } from "./cf.ts";
 
-/** Everything a deploy of this release makes for `prefix`, by kind. */
+/** Everything a deploy makes for `prefix`, by kind. */
 export interface Names {
   Worker: string[];
   "container application": string[];
@@ -26,24 +24,6 @@ export interface Names {
   "API token": string[];
 }
 export type Kind = keyof Names;
-
-/**
- * Is `name`, under `prefix-`, another instance's: this release's name for the same kind of thing
- * under a longer prefix (`walk-test-web` for `walk`)? Not when it's `prefix`'s own.
- */
-export function anothers(prefix: string, kind: Kind, name: string): boolean {
-  if (
-    !name.startsWith(`${prefix}-`) ||
-    instanceNames(prefix)[kind].includes(name)
-  )
-    return false;
-  const rest = name.slice(prefix.length + 1).split("-");
-  for (let i = 1; i < rest.length; i++) {
-    const longer = `${prefix}-${rest.slice(0, i).join("-")}`;
-    if (instanceNames(longer)[kind].includes(name)) return true;
-  }
-  return false;
-}
 
 /**
  * The account's buckets (R2Resource.account: the backups'), which outlive every instance: removing one
@@ -70,7 +50,11 @@ export function instanceNames(prefix: string): Names {
     ),
   );
   return {
-    Worker: WORKERS.map((w) => `${prefix}-${w.role}`).sort(),
+    // The last is a trial's sign-in provider (scripts/trial/up.ts), which comes down with its instance.
+    Worker: [
+      ...WORKERS.map((w) => `${prefix}-${w.role}`),
+      `${prefix}-signin`,
+    ].sort(),
     "container application": uniq(
       all.flatMap((r) => r.containers.map((c) => rn(c.name))),
     ),
@@ -213,9 +197,9 @@ export interface RemovePorts {
 }
 
 export interface Removal {
-  /** This release's names still there afterwards (all of them, when only listing). */
+  /** The instance's names still there afterwards (all of them, when only listing). */
   left: string[];
-  /** Names starting with `<prefix>-` that aren't this release's: listed, left in place. */
+  /** Other names starting with `<prefix>-`: listed, left in place. */
   others: string[];
   /** Kinds the token couldn't list (an optional listing refused), each with why: neither read nor removed. */
   unread: string[];
@@ -232,13 +216,13 @@ export async function removeInstance(
   const find = async (k: Kind) => {
     const rows = await listAll(run, listings[k]);
     return {
-      ours: rows.filter(
+      ours: rows.filter((r) => names[k].includes(r.name)),
+      others: rows.filter(
         (r) =>
-          !(k === "bucket" && ACCOUNT_BUCKETS.has(r.name)) &&
-          (names[k].includes(r.name) ||
-            (r.name.startsWith(`${prefix}-`) && !anothers(prefix, k, r.name))),
+          r.name.startsWith(`${prefix}-`) &&
+          !names[k].includes(r.name) &&
+          !(k === "bucket" && ACCOUNT_BUCKETS.has(r.name)),
       ),
-      others: rows.filter((r) => anothers(prefix, k, r.name)),
     };
   };
 

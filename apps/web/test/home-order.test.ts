@@ -89,6 +89,7 @@ function framed(
       },
     ],
     page: { rows, total: rows.length, after },
+    unasked: false,
   };
 }
 

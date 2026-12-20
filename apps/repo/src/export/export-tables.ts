@@ -385,6 +385,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Pulls: marks and derived.
   pulls_sweep:
     "the retention sweep's mark: restore arms it for the versions and tombstones it restores",
+  pull_review_counts:
+    "derived: kept by triggers on reviews and review_comments as the rows are restored",
   review_verdicts: "derived: rebuilt from reviews with pulls/0006's query",
 
   // Merge: computed facts, marks, and the queue (work in flight).
