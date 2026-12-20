@@ -58,6 +58,7 @@ interface Told {
   readonly access?: string;
   readonly statuses?: number;
   readonly claimer?: string;
+  readonly join?: string;
 }
 
 const PACK = "packs/{key}/1-x.pack";
@@ -76,7 +77,7 @@ function backup(name: string, told: Told = {}): string {
   put(
     "accounts.jsonl",
     lines(
-      { format: 1, signin: { join: "closed" } },
+      { format: 1, signin: { join: told.join ?? "open" } },
       { id, login: "mona", type: "User", teams: [] },
       {
         id: id + 1,
@@ -146,11 +147,17 @@ function backup(name: string, told: Told = {}): string {
 
 const was = backup("was");
 
-void test("says nothing differs when the copy has it all, under its own ids and beside its own claimer", async () => {
+void test("says nothing differs when the copy has it all, under its own ids and beside its own claimer, not yet open to join", async () => {
   // More rows than the backup had: a restore writes some of its own.
   const r = await compareBackups(
     was,
-    backup("same", { id: 50, issues: 3, statuses: 5, claimer: "claimer" }),
+    backup("same", {
+      id: 50,
+      issues: 3,
+      statuses: 5,
+      claimer: "claimer",
+      join: "invite",
+    }),
   );
   assert.deepEqual(r, {
     accounts: 2,
@@ -173,6 +180,7 @@ void test("says each thing the copy lost or has otherwise", async () => {
       grant: "*",
       access: "admin",
       statuses: 3,
+      join: "domains",
     }),
   );
   const [git, ...rest] = [...r.differs].sort((a, b) =>
@@ -181,6 +189,7 @@ void test("says each thing the copy lost or has otherwise", async () => {
   // main names a commit no pack has.
   assert.match(git ?? "", /^mona\/web: git fsck: /);
   assert.deepEqual(rest, [
+    "signing in: join differs",
     "mona/scout: grant differs",
     `mona/web: refs/heads/main is ${other}, not ${oid}`,
     "mona/web: refs/heads/new wasn't in the backup",

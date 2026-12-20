@@ -1156,7 +1156,10 @@ export async function exportRestoreCheck({
       problems.push(
         `sign-in: the export's invites lack the used one (${JSON.stringify(was)})`,
       );
-    if (JSON.stringify(was) !== JSON.stringify(is))
+    // Joining stays by invitation, and the restore says what it was.
+    if (r.joinWas !== "domains")
+      problems.push(`sign-in: joining was ${String(r.joinWas)}, not by domain`);
+    if (JSON.stringify({ ...was, join: "invite" }) !== JSON.stringify(is))
       problems.push(
         `sign-in settings differ:\n    was   ${JSON.stringify(was)}\n    is    ${JSON.stringify(is)}`,
       );

@@ -63,6 +63,7 @@ import {
 } from "./backup-statuses.ts";
 import { env } from "./env.ts";
 import type {
+  JoinWas,
   RestoreCounts,
   RestoreFailure,
   RestoreLater,
@@ -1609,20 +1610,20 @@ export const INTERFACE_OWN: ReadonlySet<string> = new Set([
  * and an administrator gives agents new tokens. Returns {made, existing, failed}.
  */
 /**
- * The instance's sign-in settings and invites from the head of `file` (accounts.jsonl): its name, who
- * may join and the invitations outstanding. Last in a restore (restoreAll), after the repositories,
- * Projects and grants, so an instance that was open to joining opens only once what it holds is back;
- * the repositories stay private until the administrator makes them public again. After the accounts'
- * identities too, which would use the invitations up again. Never the claim: the instance has its own.
+ * The instance's sign-in settings and invites from the head of `file` (accounts.jsonl): its name, its
+ * domains and the invitations outstanding. Joining stays by invitation, whatever the backup had:
+ * nobody has looked at what came back yet, and a second instance may never be meant to open. Answers
+ * who could join before, when that was more, for the administrator to set again. After the accounts'
+ * identities, which would use the invitations up again. Never the claim: the instance has its own.
  */
 export async function restoreSignin(
   c: Client,
   file: string,
-): Promise<AccountFailure[]> {
+): Promise<{ failed: AccountFailure[]; joinWas?: JoinWas }> {
   const first = readFileSync(file, "utf8").split("\n", 1)[0] ?? "{}";
   const s = (JSON.parse(first) as { signin?: Signin }).signin;
   const failed: AccountFailure[] = [];
-  if (s === undefined) return failed;
+  if (s === undefined) return { failed };
   const login = "(sign-in settings)";
   const step = async (what: string, f: () => Promise<unknown>) => {
     try {
@@ -1637,7 +1638,7 @@ export async function restoreSignin(
   await step("join policy", () =>
     c.json("PUT", "/api/admin/signin", {
       body: {
-        join: s.join,
+        join: "invite",
         domains: s.domains,
         verifiedEmail: s.verifiedEmail,
       },
@@ -1647,7 +1648,9 @@ export async function restoreSignin(
     await step(`invite ${i.email}`, () =>
       c.json("POST", "/api/admin/signin/invites", { body: i }),
     );
-  return failed;
+  return s.join === "open" || s.join === "domains"
+    ? { failed, joinWas: s.join }
+    : { failed };
 }
 
 /**
@@ -2588,16 +2591,18 @@ export async function restoreAll(
     if (m !== null && (JSON.parse(m) as Manifest).repo.visibility === "public")
       wasPublicWhole.push(name);
   }
-  // Who may join, last: an instance that was open opens once what it holds is back (restoreSignin).
-  const signinFailures = hasAccounts
-    ? (await restoreSignin(c, accountsFile)).map((f) =>
-        fail(`${f.login}: ${f.step}`, f.error),
-      )
-    : [];
+  // The sign-in settings, last, joining left by invitation (restoreSignin).
+  const signin = hasAccounts
+    ? await restoreSignin(c, accountsFile)
+    : { failed: [] };
+  const signinFailures = signin.failed.map((f) =>
+    fail(`${f.login}: ${f.step}`, f.error),
+  );
   await say({
     counts,
     failed: [...grantFailures, ...signinFailures],
     wasPublic: wasPublicWhole,
+    joinWas: signin.joinWas,
   });
   return { counts, failed, wasPublic: wasPublicWhole };
 }

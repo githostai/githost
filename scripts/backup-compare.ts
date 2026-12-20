@@ -225,7 +225,9 @@ async function compareBackups(
   const a = accountsOf(dir);
   const b = accountsOf(copy);
   for (const field of fieldsOf(a.signin, b.signin))
-    differs.push(`signing in: ${field} differs`);
+    // A restore leaves joining by invitation, for the administrator to open (backup.ts restoreSignin).
+    if (field !== "join" || b.signin["join"] !== "invite")
+      differs.push(`signing in: ${field} differs`);
   for (const [login, account] of a.accounts) {
     const there = b.accounts.get(login);
     if (there === undefined) differs.push(`${login}: not there`);

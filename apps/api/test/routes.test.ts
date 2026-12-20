@@ -2828,7 +2828,13 @@ const CASES: readonly Case[] = [
       const w = fakeWorld({
         engine: () => ({
           status: 200,
-          body: { running: null, last: null, failed: [], wasPublic: [] },
+          body: {
+            running: null,
+            last: null,
+            failed: [],
+            wasPublic: [],
+            joinWas: null,
+          },
         }),
       });
       await call(w, "GET", "/api/admin/restore", {

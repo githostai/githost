@@ -175,11 +175,11 @@ What the restore trusts is the bucket. The checksums show a file arrived as the 
 
 `GET /api/admin/restore` shows how it's going, in counts: the step it's on (`accounts`, `retired`, `repositories`, `grants`, `done`), accounts made and already there, repositories back and failed of how many, and the bytes read. It names what failed, with the error, and when it ends, how it ended. The instance's administration page shows the same while it runs. A repository's rows go in a bounded step at a time, however large it is, and until the last step the repository answers nothing else (503). If its Container stops before it's done (a deploy, a lost machine), the engine starts it again, up to five times, and it goes on from where it was: whatever is back is passed over, a repository whose rows had begun to go in goes on from the next step, and one still being sent is begun again. If the restore ends while a repository's rows are going in, that repository is emptied again, a step at a time, within a day. When it ends, the administrator who started it gets a message from it, in their inbox. A backup of 68 repositories and 4 GB takes about an hour. The counts move when a repository finishes, so a large one can look stalled for many minutes.
 
-The order: first the accounts (users, then organizations, then agents, whose owners must exist by then, then members, teams, sign-in identities and revocations). They're made through the same calls an administrator would use, so events, the cross-repository lists and owners' agent lists all follow. Then the retired agents the repositories' rows name (below), then each repository under its own name, with the agents that were shut out of it and its collaborators and team grants, by login and slug, then each wiki into its repository, then each Project under its own number (its items follow the repositories that came back), then agents' grants, and last the instance's name, join policy and invites, set to the backup's. An instance that was open to joining opens only once everything it holds is back, and its repositories are still private until you make them public again (below). An account whose login is already taken is left as it is, and so is any repository that isn't empty. The acceptance interface's own accounts (`acceptance`, `acceptance-agents` and its agents) and the repositories and Projects they own are its fixtures, which a new instance makes for itself: they're left out and counted.
+The order: first the accounts (users, then organizations, then agents, whose owners must exist by then, then members, teams, sign-in identities and revocations). They're made through the same calls an administrator would use, so events, the cross-repository lists and owners' agent lists all follow. Then the retired agents the repositories' rows name (below), then each repository under its own name, with the agents that were shut out of it and its collaborators and team grants, by login and slug, then each wiki into its repository, then each Project under its own number (its items follow the repositories that came back), then agents' grants, and last the instance's name, the domains in its join policy and its invites, set to the backup's. Only people with an invitation can join, and every repository is private, until you open them again (below). An account whose login is already taken is left as it is, and so is any repository that isn't empty. The acceptance interface's own accounts (`acceptance`, `acceptance-agents` and its agents) and the repositories and Projects they own are its fixtures, which a new instance makes for itself: they're left out and counted.
 
 ### A brand-new instance
 
-Deploy it ([Installing](index.md)), and claim it with the login you had in the backup, so the restore finds your account already there and leaves it, and your site role, as they are. Keep joining closed. Start the restore, publish what you mean to ([below](#make-repositories-public-again)), and then let people in.
+Deploy it ([Installing](index.md)), and claim it with the login you had in the backup, so the restore finds your account already there and leaves it, and your site role, as they are. Start the restore, publish what you mean to ([below](#make-repositories-public-again)), and then [let people join again](#let-people-join-again).
 
 Nobody has a working credential after a restore, and some of what agents need isn't backed up yet. **Agents' budgets and spending, their sessions, goals and transcripts, runners, and inboxes don't come back.** So after a restore no agent runs until its owner gives it a new token. Give it a budget again too: an agent without one has no limit on what it spends.
 
@@ -230,11 +230,14 @@ curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" \
 - A wiki is public when its repository is.
 - A repository that was internal to its organization comes back private too, and isn't in the list.
 
+### Let people join again
+
+After a restore only people with an invitation can join, whatever the backup's policy was. Its domains and open invitations are back. If it let more people in, `GET /api/admin/restore` says so in `joinWas`: `open` for anyone, or `domains` for anyone with an email at one of its domains. Set that again in the instance's sign-in settings ([Signing in](signin.md)) once you've looked at what came back.
+
 ### Missing
 
 - **When accounts were made.** Every account shows the day of the restore.
 - **Some statuses on a repository.** One whose words hold something like `owner/name` besides its own repository isn't shown there after a restore. Its agent's owner still has it.
-- **Joining left closed.** A restore puts back the backup's join policy, so an instance that was open is open again as soon as the restore ends.
 - **One repository, or one account, on its own.** A restore is of a whole backup. To bring back one repository, recover it with point-in-time recovery (below) within 30 days; past that there's no way yet but a whole restore onto a second instance.
 - **A restore a person stops.** Only its time limit (24 hours) or five stops of its Container end one early.
 
@@ -308,7 +311,7 @@ In order, from the least to the most drastic:
 
 githost's tests prove that an export is consistent and whole, and that a restore brings back everything it holds, on the same instance and on a second one (`tests/backup/`, and the export tests). githost.ai's own backup has been restored whole onto a second instance too. Every repository passed `git fsck` with its refs where they were, and every agent had the grant it had before.
 
-**Rehearse a restore on a second instance**, not on yours. In the same Cloudflare account it can read your instance's backups from the bucket as they are: give your instance's name as `host`. It holds everything your instance does, so keep joining closed, close it again as soon as the restore ends, and take the instance down when you've looked.
+**Rehearse a restore on a second instance**, not on yours. In the same Cloudflare account it can read your instance's backups from the bucket as they are: give your instance's name as `host`. It holds everything your instance does, so leave joining closed, and take the instance down when you've looked.
 
 To check that everything came back, back up the second instance too, then compare the two folders:
 
