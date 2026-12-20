@@ -105,7 +105,11 @@ async function tryDelivery(
     );
   } catch (error) {
     // The home is on a later run of the stream: this object's storage went back to before it began.
-    if (error instanceof HttpError && error.type === "stream-superseded")
+    // Or it took a newer grant, sent before this run began, after it was asked which one it held.
+    if (
+      error instanceof HttpError &&
+      (error.type === "stream-superseded" || error.type === "grant-held")
+    )
       askStartOver(context, before.epoch, 0, Date.now());
     // Its status, type and message in the line itself (errorText): a log that keeps an Error beside
     // a string keeps only its stack, which says where but never what (githost/lead's stalled stream).

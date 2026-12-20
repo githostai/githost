@@ -1521,6 +1521,12 @@ function applyBatch(
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
     if (epoch > here.epoch) {
+      if (batch.stream.kind === "account")
+        RecoveredOps.checkGrant(
+          context,
+          batch.stream,
+          batch.events.map((e) => e.event),
+        );
       IngestSql.clearLatest(context.sql, batch.stream);
       IngestSql.setAckedSeq(context.sql, batch.stream, 0);
       if (batch.stream.kind === "account")

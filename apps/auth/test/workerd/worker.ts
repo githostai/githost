@@ -115,6 +115,16 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { type: "stream-superseded", message: "An older run" },
           { status: 410 },
         );
+      // A grant that arrived late (`lateGrant`, a version) is held by then: refused, once.
+      const late = await this.ctx.storage.get<number>("lateGrant");
+      if (epoch > held && late !== undefined) {
+        await this.ctx.storage.delete("lateGrant");
+        await this.ctx.storage.put("grantVersion", late);
+        return Response.json(
+          { type: "grant-held", message: "A newer grant is held" },
+          { status: 409 },
+        );
+      }
       if (epoch > held) {
         await this.ctx.storage.put("epoch:" + String(id), epoch);
         await this.ctx.storage.put(key, 0);

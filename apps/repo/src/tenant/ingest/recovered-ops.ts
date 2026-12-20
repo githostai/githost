@@ -8,6 +8,7 @@
 // Tenant itself took away as it retired (its place among members and teams, the repositories it
 // made) isn't the account's to give back: a person does.
 import { isAgentId } from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
@@ -16,6 +17,34 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import * as IngestSql from "./ingest-sql.ts";
 import type * as Ingest from "./ingest.ts";
+
+/**
+ * Refuse a first batch whose grant isn't newer than the one held: one sent before the stream started
+ * over arrived after its account asked which version is held. Nothing of it is applied, and the
+ * account asks again and starts over past that one (409 `grant-held`).
+ */
+function checkGrant(
+  context: Tenant.Context,
+  stream: Ingest.StreamRef,
+  events: readonly (Ingest.StreamEvent | null)[],
+): void {
+  const said = events.findLast((e) => e?.type === "account/grant");
+  if (said?.type !== "account/grant") return;
+  const held = ReachSql.selectGrant(context.sql, stream.id);
+  // One denied here isn't known to its account by version (startedOver).
+  if (held === undefined || storedGrant(held.limits) === undefined) return;
+  if (said.version > held.version) return;
+  throw new HttpError({
+    status: 409,
+    type: "grant-held",
+    message:
+      "This stream starts over with the grant's version " +
+      String(said.version) +
+      ", and version " +
+      String(held.version) +
+      " is held here",
+  });
+}
 
 /**
  * `stream`, an account's, has started over: in its first batch's transaction, before its events.
@@ -48,4 +77,4 @@ function startedOver(
   }
 }
 
-export { startedOver };
+export { checkGrant, startedOver };

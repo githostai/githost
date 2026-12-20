@@ -484,6 +484,27 @@ describe("the Account stream, started over", () => {
     expect(await heldEvents()).toBe(0);
   });
 
+  it("asks again when a grant sent before the recovery reaches the home after it was asked", async () => {
+    await makeWorld(f);
+    const back = await moment();
+    expect(await narrow(0)).toBe(200);
+    await back();
+    await onTenant("grantVersion", 0);
+    await onTenant("lateGrant", 1);
+    expect(await ended(Date.now())).toBe(503);
+    const first = (await deliveries()).at(-1);
+    expect(first?.events[2]).toMatchObject({ version: 1 });
+    await startOverNow();
+    const last = (await deliveries()).at(-1);
+    expect(last?.epoch).toBeGreaterThan(first?.epoch ?? 0);
+    expect(last?.events[2]).toMatchObject({
+      type: "account/grant",
+      version: 2,
+      grant: { repos: "all" },
+    });
+    expect(await heldEvents()).toBe(0);
+  });
+
   it("takes the moment of the recovery, and nothing else", async () => {
     await makeWorld(f);
     expect(await ended(0)).toBe(422);

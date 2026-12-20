@@ -1468,6 +1468,96 @@ describe("the owner's listing row", () => {
     expect([now.row, now.retiredAt]).toEqual([undefined, 50]);
   });
 
+  it("shows an agent revoked since as not revoked once its account starts over from before, with its grant", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: Ingest.AccountGrantEvent["grant"],
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 10 + seq,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    const base: readonly Ingest.StreamEvent[] = [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 1,
+        accountId: AGENT,
+        chain: [A.person],
+      },
+    ];
+    const held = (): Promise<unknown> =>
+      within((sql) => {
+        const g = ReachSql.selectGrant(sql, AGENT);
+        return {
+          version: g?.version,
+          limits: g?.limits,
+          listed: ListingSql.select(sql, AGENT)?.revokedAt,
+          directory: sql
+            .exec<{ revokedAt: number | null }>(
+              "SELECT revoked_at AS revokedAt FROM accounts WHERE account_id = ?",
+              AGENT,
+            )
+            .one().revokedAt,
+        };
+      });
+    await deliver(AGENT, [...base, grant(3, 1, null)]);
+    await deliver(AGENT, [
+      { type: "account/revoked", seq: 4, at: 14, accountId: AGENT },
+      grant(5, 2, {
+        scopes: {},
+        repos: [],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      }),
+    ]);
+    const revoked = await held();
+    expect(revoked).toMatchObject({
+      version: 2,
+      listed: expect.any(Number) as number,
+      directory: expect.any(Number) as number,
+    });
+
+    // Its account read version 1 before the revoke arrived: refused whole, so it asks again.
+    const raced = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT, epoch: 1_000 },
+        events: [...base, grant(3, 2, null)],
+      },
+    );
+    expect(raced.status).toBe(409);
+    expect(await raced.json()).toMatchObject({ type: "grant-held" });
+    expect(await held()).toEqual(revoked);
+
+    await deliver(AGENT, [...base, grant(3, 3, null)], 2_000);
+    expect(await held()).toEqual({
+      version: 3,
+      limits: null,
+      listed: null,
+      directory: null,
+    });
+  });
+
   it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
     const grant = (
       seq: number,

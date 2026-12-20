@@ -25,7 +25,8 @@ interface StreamRef {
   /**
    * Which run of the stream this is: a repository's transfer generation, or when an account's stream
    * last started over, in ms (auth's start-over-ops.ts). Absent: 0. A newer one restarts the stream
-   * here at seq 1, and an older one is answered 410 `stream-superseded`.
+   * here at seq 1, and an older one is answered 410 `stream-superseded`. An
+   * account's newer one whose grant is no newer than the one held is answered 409 `grant-held`.
    */
   readonly epoch?: number | undefined;
 }
