@@ -166,7 +166,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
   await ask.getByRole("button", { name: "Delete image" }).click();
   await page.waitForURL(/done=Image/);
-  const after = await page.request.get(src);
+  const after = await page.request.get(new URL(src, page.url()).href);
   check("the image is gone for good", after.status() === 404, after.status());
 
   // Something that says it's an image and isn't one: refused, in the server's words, the text kept.
