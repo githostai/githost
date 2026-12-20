@@ -750,9 +750,16 @@ export function editPath(repo: string, branch: string, path: string): string {
   return `${repoPath(repo)}/edit?${new URLSearchParams({ ref: branch, path })}`;
 }
 /** "Add file" › "Create new file": the editor on a new file in the folder `dir` at `branch`. */
-export function addFilePath(repo: string, branch: string, dir = ""): string {
+export function addFilePath(
+  repo: string,
+  branch: string,
+  dir = "",
+  /** The name the editor opens with. */
+  filename = "",
+): string {
   const q = new URLSearchParams({ ref: branch, new: "1" });
   if (dir !== "") q.set("path", dir);
+  if (filename !== "") q.set("filename", filename);
   return `${repoPath(repo)}/edit?${q}`;
 }
 /** "Add file" › "Upload files" into the folder `dir` at `branch`. */
