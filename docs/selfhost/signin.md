@@ -1,7 +1,7 @@
 ---
 title: Sign-in
 description: "Letting users sign in with GitHub, Google or your organization's OpenID Connect provider."
-order: 2
+order: 3
 ---
 
 # Sign-in
