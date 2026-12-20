@@ -47,7 +47,7 @@ const MIGRATIONS = join(import.meta.dirname, "..", "migrations", "directory");
 function fresh(): { d1: SqliteD1; w: Writer } {
   const d1 = new SqliteD1();
   d1.migrate(MIGRATIONS);
-  return { d1, w: { reads: reads(d1), expected: DIRECTORY_MIGRATIONS.length } };
+  return { d1, w: { reads: reads(d1), expected: DIRECTORY_MIGRATIONS } };
 }
 
 const count = (d1: SqliteD1, sql: string): number => {

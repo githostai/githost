@@ -327,6 +327,11 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
   .pj-set-s { width: auto; min-width: 9rem; max-width: 14rem; min-height: 28px; padding-block: 0; padding-inline-start: var(--space-2); border-color: transparent; background-color: transparent; }
   .pj-row:hover .pj-set-s, .pj-set-s:hover { border-color: var(--border-control); background-color: var(--bg-canvas); }
   @media (pointer: coarse) { .pj-set-s { min-height: 44px; } }
+  /* A row with no value is an empty cell, as on GitHub: "No Status" down the column would drown the
+     rows that have one. It names the group and the column, and the cell says it on hover and focus
+     (a screen reader hears it always). Its list keeps its own color. */
+  .pj-row:not(:hover) .pj-set-s:has(> option[value=""]:checked):not(:focus, :hover) { color: transparent; background-image: none; }
+  .pj-set-s option { color: var(--fg-default); }
   /* A text, number or date cell reads as its value until it's hovered or focused. */
   .pj-set-i { width: 100%; min-width: 7rem; max-width: 14rem; min-height: 28px; padding-block: 0; border-color: transparent; background-color: transparent; }
   .pj-set-i:not(:focus) { text-overflow: ellipsis; }

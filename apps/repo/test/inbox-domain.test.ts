@@ -3956,6 +3956,33 @@ describe("the agents' channel and the wake", () => {
     ws.close(1000, "done");
   });
 
+  it("judges an agent gone when it stops listening, though what it was handed waits hours for its own look", async () => {
+    fake.roles.set(
+      String(REPOS.personRepo) + ":" + String(A.stranger),
+      "write",
+    );
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await deliver(name, delivery(1, { event: "g1" }));
+    await settle(name);
+    await until(() => frames.length >= 2);
+    const ready = frames[1];
+    if (ready?.kind !== "ready") throw new Error("not ready");
+    // Taken in, so nothing waits; the look its handing armed stays queued two hours on.
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + ready.delivery.deliveryId + "/ack",
+      as("agent"),
+    );
+    ws.close(1000, "done");
+    await until(async () => (await openSockets(name)) === 0);
+    fake.wakes = [];
+    await settle(name, 20 * 60_000);
+    expect(fake.wakes.map((m) => m.kind)).toEqual(["gone"]);
+  });
+
   it("says nothing of an agent that acknowledges what it's handed, however long it listens", async () => {
     fake.roles.set(
       String(REPOS.personRepo) + ":" + String(A.stranger),
@@ -6873,5 +6900,289 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
     const later = await send(leadInbox, seal, "an hour on");
     expect(later.status).toBe(201);
     await later.text();
+  });
+});
+
+describe("what's ready (GET /ready)", () => {
+  beforeEach(() => {
+    fake = freshFake();
+  });
+
+  /** A delivery on issue `n` in repository `repoId` (public), its facets `now` at version `v`. */
+  const on = (
+    repoId: number,
+    n: number,
+    v: number,
+    reason: Inbox.Reason,
+    now: Record<string, string>,
+    was: Record<string, string> = {},
+  ): Inbox.Delivery =>
+    delivery(n, {
+      event: "e-" + String(repoId) + "-" + String(n) + "-" + String(v),
+      reason,
+      repo: { ...personRepo, repoId },
+      subject: {
+        type: "PullRequest",
+        number: n,
+        title: "Pull " + String(n),
+        url: "/repos/" + String(repoId) + "/pulls/" + String(n),
+      },
+      state: { v, now, was },
+      at: 1_700_000_000_000 + v,
+    });
+
+  const ready = async (name: string, query = ""): Promise<Inbox.ReadyAnswer> =>
+    (await ok(
+      name,
+      "GET",
+      "/ready" + query,
+      as("person"),
+    )) as Inbox.ReadyAnswer;
+
+  const kinds = (a: Inbox.ReadyAnswer): string[] =>
+    a.groups.flatMap((g) =>
+      g.asks.map((x) => x.kind + ":" + String(x.subject.number ?? "-")),
+    );
+
+  it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await deliver(
+      name,
+      on(REPOS.personRepo, 2, 11, "mention", { mention: "c-1" }),
+    );
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        3,
+        12,
+        "subscribed",
+        { comments: "1" },
+        { comments: "0" },
+      ),
+    );
+    await deliver(
+      name,
+      on(REPOS.personRepo, 4, 13, "approval_requested", {
+        "approval:.github/workflows/ci.yml": "waiting",
+      }),
+    );
+    await deliver(
+      name,
+      delivery(9, {
+        event: "notice-9",
+        reason: "account",
+        repo: null,
+        actor: null,
+        subject: {
+          type: "AccountNotice",
+          title: "An agent stopped",
+          url: "/agents/a",
+        },
+      }),
+    );
+    await settle(name);
+    const got = await ready(name);
+    expect(kinds(got)).toEqual([
+      "failed:-",
+      "review:1",
+      "mention:2",
+      "approval:4",
+    ]);
+    expect(got.more).toBe(false);
+    // Only what was asked of them by name, as Home asks.
+    expect(kinds(await ready(name, "?kinds=review,mention"))).toEqual([
+      "review:1",
+      "mention:2",
+    ]);
+    // No age unless asked for.
+    expect(got.groups[1]?.asks[0]?.at).toBeUndefined();
+    expect((await ready(name, "?times=1")).groups[1]?.asks[0]?.at).toBeTypeOf(
+      "number",
+    );
+  });
+
+  it("keeps a review request read, drops a mention read, and brings back only what's asked after Done", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await deliver(
+      name,
+      on(REPOS.personRepo, 2, 11, "mention", { mention: "c-1" }),
+    );
+    await settle(name);
+    const threads = (await threadsOf(name, "person", "?all=true")).threads;
+    const of = (n: number) =>
+      threads.find((t) => t.subject.number === n)?.threadId ?? 0;
+    for (const n of [1, 2])
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(of(n)) + "/read",
+        as("person"),
+      );
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    await ok(name, "POST", "/threads/" + String(of(1)) + "/done", as("person"));
+    expect(kinds(await ready(name))).toEqual([]);
+    // A comment isn't asking again; a new request is.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        20,
+        "subscribed",
+        { comments: "2" },
+        { comments: "1" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        30,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    // Their own review answers it: the look a review gives them says so (notify-record's stateOf).
+    await deliver(name, {
+      ...on(
+        REPOS.personRepo,
+        1,
+        35,
+        "review_requested",
+        { review: "0" },
+        { review: "1" },
+      ),
+      look: true,
+    });
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        36,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    // Closing it ends the ask; nobody has to read it.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        40,
+        "subscribed",
+        { state: "closed" },
+        { state: "open" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual([]);
+  });
+
+  it("holds 3 of a kind in one repository and 20 in all, reading what it shows however many wait", async () => {
+    const name = await fresh("person");
+    // 30 review requests in one repository, and one mention in each of 30 others.
+    for (let n = 1; n <= 30; n++)
+      await deliver(
+        name,
+        on(
+          REPOS.personRepo,
+          n,
+          100 + n,
+          "review_requested",
+          { review: "1" },
+          { review: "0" },
+        ),
+      );
+    for (let r = 1; r <= 30; r++)
+      await deliver(
+        name,
+        on(9000 + r, 1, 200 + r, "mention", { mention: "c-" + String(r) }),
+      );
+    await settle(name);
+    const got = await ready(name);
+    const [reviews, ...mentions] = got.groups;
+    // The longest waiting three, and a word that there are more.
+    expect(reviews?.asks.map((a) => a.subject.number)).toEqual([1, 2, 3]);
+    expect(reviews?.more).toBe(true);
+    expect(mentions.length).toBe(17);
+    expect(mentions.map((g) => g.repoId)).toEqual(
+      Array.from({ length: 17 }, (_, i) => 9001 + i),
+    );
+    expect(got.more).toBe(true);
+    // MECHANISMS.md's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
+    // ask's own writes, against main before asks (rows read / written): a review request delivered
+    // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
+    // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.
+    const used = await rowsOf(stubOf(name), () => ready(name));
+    expect(used.read).toBeLessThanOrEqual(60);
+    expect(used.written).toBe(0);
+    // A smaller page reads less.
+    expect(kinds(await ready(name, "?limit=4"))).toEqual([
+      "review:1",
+      "review:2",
+      "review:3",
+      "mention:1",
+    ]);
+  });
+
+  it("reads the live asks by their index, with no sort or scan", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(REPOS.personRepo, 2, 11, "mention", { mention: "c-1" }),
+    );
+    await settle(name);
+    const plans = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) =>
+        [
+          "SELECT repo_id AS repoId FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND held = 0 AND repo_id > 1 ORDER BY repo_id LIMIT 1",
+          "SELECT key FROM slots INDEXED BY slots_ask WHERE ask = 'mention' AND held = 0 AND repo_id IS 501 ORDER BY ask_at LIMIT 4",
+        ].map((q) =>
+          state.storage.sql
+            .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + q)
+            .toArray()
+            .map((r) => r.detail),
+        ),
+    );
+    for (const plan of plans) {
+      expect(plan.join(" ")).toContain("INDEX slots_ask");
+      expect(plan.join(" ")).not.toContain("TEMP B-TREE");
+    }
   });
 });

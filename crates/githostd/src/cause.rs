@@ -1,8 +1,8 @@
-//! What githostd says about a session, typed (program projects/runner/plans/agent-life.md, and
-//! platform's projects/platform/plans/agent-life.md for the causes table): GitHub's run `status`
-//! (`waiting` for asleep, never a conclusion), its `conclusion` once `completed`, a `cause` from
-//! githost's one table of causes, `until` with a limit, and a `message` for people, only beside a
-//! cause or a conclusion.
+//! What githostd says about a session, typed (the wiki's What-a-runner-says-about-a-session, and
+//! Why-an-agent-stopped-and-who-hears for the causes table): GitHub's run `status` (`waiting` for
+//! asleep, never a conclusion), its `conclusion` once `completed`, a `cause` from githost's one
+//! table of causes, `until` with a limit, and a `message` for people, only beside a cause or a
+//! conclusion.
 //!
 //! The harness's own signals are mapped to these at githostd's edge (harness.rs): no field a
 //! program reads names a vendor or quotes one. `message` may quote the harness; nothing matches it.

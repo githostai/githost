@@ -1,6 +1,5 @@
 /**
- * A Project's roadmap view, as a model (projects/design/roadmap-ux/ROADMAP-VS-GITHUB.md on the program
- * repository): GitHub's roadmap layout over a view's read. Each item is a bar from its start field to its
+ * A Project's roadmap view, as a model (githost/program#111): GitHub's roadmap layout over a view's read. Each item is a bar from its start field to its
  * target field (each a date or an iteration), in the view's groups and order. Markers are the view's:
  * iterations, milestones and item dates. Everything here is pure: RoadmapLayout draws it.
  *

@@ -4,10 +4,12 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/overlaps/0003-tables.sql";
+import migration0004 from "../../migrations/overlaps/0004-no-backfill.sql";
 import * as Overlaps from "./overlaps.ts";
 
 const overlapsMigrations: readonly Migration[] = [
   { aspect: "overlaps", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "overlaps", version: 4, name: "no-backfill", sql: migration0004 },
 ];
 
 type RowSql = {
@@ -319,25 +321,8 @@ function releasePull(
   return [...row.listed];
 }
 
-/** Whether the backfill was queued, or never needed. One read. */
-function backfilled(sql: SqlStorage): boolean {
-  return (
-    sql.exec("SELECT 1 FROM overlaps_backfill WHERE one = 1").toArray().length >
-    0
-  );
-}
-
-function setBackfilled(sql: SqlStorage, at: number): void {
-  sql.exec(
-    "INSERT INTO overlaps_backfill (one, at) VALUES (1, ?) ON CONFLICT (one) DO NOTHING",
-    at,
-  );
-}
-
 export {
   overlapsMigrations as migrations,
-  backfilled,
-  setBackfilled,
   selectByPull,
   putMeasure,
   selectBranch,

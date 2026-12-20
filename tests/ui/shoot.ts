@@ -30,8 +30,7 @@ export interface Comparison {
 }
 
 // pixelmatch's per-pixel color threshold and how many differing pixels a page may have. Exact:
-// with text unsmoothed and the seed frozen, repeated runs differ by 0 pixels (program repo,
-// projects/design/notebooks/gate.md), and pixelmatch's default 0.1 let a light fill
+// with text unsmoothed and the seed frozen, repeated runs differ by 0 pixels, and pixelmatch's default 0.1 let a light fill
 // (rgb(221,221,238) on rgb(246,247,249)) through. Anti-aliased pixels (icons) are still ignored.
 export const THRESHOLD = 0;
 export const MAX_DIFF_PIXELS = 0;
