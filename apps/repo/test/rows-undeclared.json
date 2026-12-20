@@ -349,7 +349,6 @@
   "RepoDomain message ci/prune",
   "RepoDomain message ci/pump",
   "RepoDomain message ci/schedule",
-  "RepoDomain message ci/step",
   "RepoDomain message ci/trigger",
   "RepoDomain message forks/adopt",
   "RepoDomain message forks/copy-head",
