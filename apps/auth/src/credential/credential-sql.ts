@@ -217,20 +217,22 @@ function revokeToken(
 }
 
 /** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
-/** Revoke the live personal tokens `madeBy` made for the account; their ids (TokenMadeBy). */
+/** Revoke the live personal tokens `madeBy` made for the account by `until`; their ids (TokenMadeBy). */
 function revokeTokensMadeBy(
   sql: SqlStorage,
   accountId: number,
   madeBy: number,
+  until: number,
   now: number,
 ): readonly string[] {
   return sql
     .exec<{ tokenId: string }>(
       "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND madeBy = ? AND kind = 'p' " +
-        "AND revokedAt IS NULL RETURNING tokenId",
+        "AND createdAt <= ? AND revokedAt IS NULL RETURNING tokenId",
       now,
       accountId,
       madeBy,
+      until,
     )
     .toArray()
     .map((r) => r.tokenId);

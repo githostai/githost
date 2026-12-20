@@ -708,14 +708,22 @@ function decodeChosen(text: string): AgentsChosen {
   return { by, at, grant };
 }
 
-/** POST /agents/member-left: who left the organization, and when (its Tenant's clock). */
+/** What became of someone's standing in an organization: they left it, or an owner became a member. */
+type AgentsStandingLost = "left" | "demoted";
+
+/** POST /agents/member-left: who lost which standing, and when (the organization's Tenant's clock). */
 interface AgentsMemberLeftBody {
   readonly memberId: number;
   readonly at: number;
+  readonly lost: AgentsStandingLost;
 }
+
+const isStandingLost = (v: unknown): v is AgentsStandingLost =>
+  v === "left" || v === "demoted";
 
 export type {
   AgentsMemberLeftBody as MemberLeftBody,
+  AgentsStandingLost as StandingLost,
   AgentsKey as Key,
   AgentsGrant as Grant,
   AgentsChosen as Chosen,
@@ -758,6 +766,7 @@ export type {
   TreeListedMarked as ListedMarked,
 };
 export {
+  isStandingLost,
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,

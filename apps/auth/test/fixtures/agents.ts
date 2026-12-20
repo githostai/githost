@@ -437,7 +437,7 @@ const memberLeft = {
     purpose: "member-left",
     for: "person",
   },
-  body: { memberId: ACCOUNTS.person, at: 1_000 },
+  body: { memberId: ACCOUNTS.person, at: 1_000, lost: "left" },
   status: 204,
   answer: null,
   match: [],

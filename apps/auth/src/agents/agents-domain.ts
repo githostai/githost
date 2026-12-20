@@ -3,6 +3,7 @@
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
+import * as Agents from "./agents.ts";
 import * as AgentsOps from "./agents-ops.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
 
@@ -120,7 +121,7 @@ async function putListed(
   return AccountOps.json(await AgentsOps.markListed(access, mark));
 }
 
-/** POST /agents/member-left `{memberId, at}`: a member left this organization (agents-left-ops.ts). */
+/** POST /agents/member-left `{memberId, at, lost}`: a member left, or an owner became one (agents-left-ops.ts). */
 async function postMemberLeft(
   access: Account.ContextAccess,
   request: Request,
@@ -130,19 +131,22 @@ async function postMemberLeft(
     ? body["memberId"]
     : undefined;
   const at: unknown = AccountOps.isRecord(body) ? body["at"] : undefined;
+  const lost: unknown = AccountOps.isRecord(body) ? body["lost"] : undefined;
   if (
     typeof memberId !== "number" ||
     !Number.isSafeInteger(memberId) ||
     memberId <= 0 ||
     typeof at !== "number" ||
-    !Number.isSafeInteger(at)
+    !Number.isSafeInteger(at) ||
+    !Agents.isStandingLost(lost)
   )
     throw new HttpError({
       status: 422,
       type: "invalid",
-      message: "memberId and at: an account id and a time",
+      message:
+        "memberId, at and lost: an account id, a time, and left or demoted",
     });
-  AgentsLeftOps.memberLeft(access.context, memberId, at, Date.now());
+  AgentsLeftOps.memberLeft(access.context, { memberId, at, lost }, Date.now());
   return new Response(null, { status: 204 });
 }
 

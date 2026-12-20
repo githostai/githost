@@ -13,6 +13,9 @@
 // org"): the organization's agents they head are stopped by it, as an owner's suspension stops one,
 // from the member-left walk, until an owner adopts them.
 //
+// An owner of the organization is made a member (docs/api/accounts.md, "When an owner becomes a
+// member"): the tokens they made for agents they don't head end, and every agent goes on running.
+//
 // Revoking one of the person's own tokens leaves their agents working, by design: an agent holds
 // tokens of its own (docs/using/access.md).
 import {
@@ -100,14 +103,15 @@ async function makeAgent(
   return (await made(owner, name)).id;
 }
 
-/** The person makes an agent at `owner`: its id and its first token. */
+/** The person, or someone else there, makes an agent at `owner`: its id and its first token. */
 async function made(
   owner: "person" | "org",
   name: string,
+  by: FixtureAccount = "person",
 ): Promise<{ id: number; token: string }> {
   const answer = await call(
     ACCOUNTS[owner],
-    await seal("person"),
+    await seal(by),
     "POST",
     "/agents",
     {
@@ -134,6 +138,46 @@ async function ownSeal(id: number, token: string): Promise<string> {
   });
   expect(verified.status, JSON.stringify(verified.body)).toBe(200);
   return String(field(verified.body, "seal"));
+}
+
+/** The person makes agent `id` another token: its secret. */
+async function mintedBy(id: number): Promise<string> {
+  const minted = await call(id, await seal("person"), "POST", "/tokens", {
+    name: "ci",
+    full: false,
+    permissions: {},
+    repositories: "all",
+    refs: null,
+    paths: null,
+    agentsOrg: null,
+    expires: { kind: "default" },
+  });
+  expect(minted.status, JSON.stringify(minted.body)).toBe(201);
+  return String(field(minted.body, "token"));
+}
+
+/** The organization's Account hears that the person left it, or owns it no longer, as of `at`. */
+async function hear(lost: "left" | "demoted", at: number): Promise<void> {
+  const heard = await call(
+    ACCOUNTS.org,
+    await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+    "POST",
+    "/agents/member-left",
+    { memberId: ACCOUNTS.person, at, lost },
+  );
+  expect(heard.status, JSON.stringify(heard.body)).toBe(204);
+}
+
+/** The keys of the notices the organization's owners have of agents that stopped. */
+async function stoppedNotices(): Promise<number> {
+  return await runInDurableObject(
+    stubAt(ACCOUNTS.org),
+    (_i, state) =>
+      state.storage.sql
+        .exec("SELECT * FROM Notice")
+        .toArray()
+        .filter((row) => JSON.stringify(row).includes("creator-left:")).length,
+  );
 }
 
 /** The person starts `agent`'s session where its owner's pick puts it: its id and runner. */
@@ -428,14 +472,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
   /** The member-left walk at the organization, for the person, run to its end. */
   async function leave(agents: readonly number[]): Promise<void> {
     await setMembers("org", ["stranger"], []);
-    const left = await call(
-      ACCOUNTS.org,
-      await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
-      "POST",
-      "/agents/member-left",
-      { memberId: ACCOUNTS.person, at: Date.now() },
-    );
-    expect(left.status, JSON.stringify(left.body)).toBe(204);
+    await hear("left", Date.now());
     await settle(ACCOUNTS.org);
     for (const agent of agents) await settle(agent);
   }
@@ -516,7 +553,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
       await serviceSeal("auth", "member-left", { for: ACCOUNTS.stranger }),
       "POST",
       "/agents/member-left",
-      { memberId: ACCOUNTS.stranger, at: Date.now() },
+      { memberId: ACCOUNTS.stranger, at: Date.now(), lost: "left" },
     );
     expect(left.status).toBe(204);
     await settle(ACCOUNTS.org);
@@ -535,16 +572,6 @@ describe("an organization's agent whose creator leaves the organization", () => 
     const second = await made("org", "org-second");
     const [low, high] =
       first.id < second.id ? [first, second] : [second, first];
-    const hear = async (at: number): Promise<void> => {
-      const left = await call(
-        ACCOUNTS.org,
-        await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
-        "POST",
-        "/agents/member-left",
-        { memberId: ACCOUNTS.person, at },
-      );
-      expect(left.status, JSON.stringify(left.body)).toBe(204);
-    };
     const at = Date.now();
     let rejoinedToken = "";
     let calls = 0;
@@ -554,33 +581,84 @@ describe("an organization's agent whose creator leaves the organization", () => 
       // The first agent has answered. They rejoin, make a token there, and leave again; and the
       // second agent doesn't answer this time.
       await setMembers("org", ["person", "stranger"], []);
-      const minted = await call(
-        low.id,
-        await seal("person"),
-        "POST",
-        "/tokens",
-        {
-          name: "ci",
-          full: false,
-          permissions: {},
-          repositories: "all",
-          refs: null,
-          paths: null,
-          agentsOrg: null,
-          expires: { kind: "default" },
-        },
-      );
-      rejoinedToken = String(field(minted.body, "token"));
+      rejoinedToken = await mintedBy(low.id);
       expect(await verifies(low.id, rejoinedToken)).toBe(true);
       await setMembers("org", ["stranger"], []);
-      await hear(at + 1);
+      await hear("left", at + 1);
       return new Response(null, { status: 503 });
     });
     await setMembers("org", ["stranger"], []);
-    await hear(at);
+    await hear("left", at);
     await settle(ACCOUNTS.org);
     expect(calls).toBeGreaterThan(2);
     expect(await verifies(low.id, rejoinedToken)).toBe(false);
     expect(await verifies(high.id, high.token)).toBe(false);
+  });
+});
+
+describe("an owner of an organization made a member of it", () => {
+  /** Two owners, an agent the person heads and one the other heads, each running, with the person's tokens. */
+  async function twoAgents() {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    await keeps(ACCOUNTS.org);
+    const own = await made("org", "org-own");
+    const other = await made("org", "org-other", "stranger");
+    const ownSession = await startSession(own.id);
+    const otherSession = await startSession(other.id);
+    await running(own.id, ownSession);
+    await running(other.id, otherSession);
+    const token = await mintedBy(other.id);
+    expect(await verifies(other.id, token)).toBe(true);
+    return { own, other, token };
+  }
+
+  it("keeps the agents they head and their tokens, and loses the tokens they made for others", async () => {
+    const { own, other, token } = await twoAgents();
+    await setMembers("org", ["stranger"], ["person"]);
+    await hear("demoted", Date.now());
+    await settle(ACCOUNTS.org);
+    await settle(own.id);
+    await settle(other.id);
+
+    expect(await verifies(other.id, token)).toBe(false);
+    expect(await verifies(other.id, other.token)).toBe(true);
+    expect(await verifies(own.id, own.token)).toBe(true);
+    expect(await newest(own.id)).toMatchObject({ state: "running" });
+    expect(await newest(other.id)).toMatchObject({ state: "running" });
+    expect(await stoppedNotices()).toBe(0);
+  });
+
+  it("then leaves, while the walk for that runs: their agents stop and the owners are told", async () => {
+    const { own, other, token } = await twoAgents();
+    await setMembers("org", ["stranger"], ["person"]);
+    const at = Date.now();
+    let calls = 0;
+    await answering(ACCOUNTS.org, async (_request, send) => {
+      calls += 1;
+      if (calls === 1) {
+        await setMembers("org", ["stranger"], []);
+        await hear("left", at + 1);
+      }
+      return await send();
+    });
+    await hear("demoted", at);
+    await settle(ACCOUNTS.org);
+    await settle(own.id);
+    await settle(other.id);
+
+    expect(await verifies(other.id, token)).toBe(false);
+    expect(await verifies(own.id, own.token)).toBe(false);
+    expect(await newest(own.id)).toMatchObject({ state: "stopping" });
+    expect(await newest(other.id)).toMatchObject({ state: "running" });
+    expect(await stoppedNotices()).toBe(1);
+  });
+
+  it("keeps a token they made once they owned it again", async () => {
+    const { other, token } = await twoAgents();
+    // Made an owner again before the walk reached the agent: what they made since is theirs to make.
+    await hear("demoted", Date.now() - 60_000);
+    await settle(ACCOUNTS.org);
+    expect(await verifies(other.id, token)).toBe(true);
   });
 });

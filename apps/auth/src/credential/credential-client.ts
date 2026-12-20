@@ -2,6 +2,7 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
+import type * as Agents from "../agents/agents.ts";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -198,14 +199,14 @@ async function createFullToken(
   return response.json<Credential.TokenCreated>();
 }
 
-/** `POST /tokens/made-by`: end the tokens `memberId` made here (`S(auth, member-left)`). */
+/** `POST /tokens/made-by`: end the tokens `memberId` made here by `at` (`S(auth, member-left)`). */
 async function revokeTokensMadeBy(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  memberId: number,
+  body: Agents.MemberLeftBody,
 ): Promise<void> {
   await Client.callAccount(access, ref, "POST", "/tokens/made-by", {
-    json: { memberId },
+    json: body,
   });
 }
 

@@ -1454,7 +1454,11 @@ describe("a member who left an organization", () => {
           })),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ memberId: ACCOUNTS.person, at: Date.now() }),
+      body: JSON.stringify({
+        memberId: ACCOUNTS.person,
+        at: Date.now(),
+        lost: "left",
+      }),
     });
     expect(left.status).toBe(204);
     expect(await verifies(id, first)).toBe(true);
@@ -1484,7 +1488,7 @@ describe("an organization's agents whose creator leaves", () => {
           (await serviceSeal("auth", "member-left", { for: ACCOUNTS.person })),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ memberId: ACCOUNTS.person, at }),
+      body: JSON.stringify({ memberId: ACCOUNTS.person, at, lost: "left" }),
     });
     expect(left.status).toBe(204);
     await runDurableObjectAlarm(stubOf("org"));

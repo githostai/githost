@@ -1792,7 +1792,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 0,
     summary:
-      "At an organization: a member left (the githost-member-left consumer). The tokens they made for its agents end on its queue, a page of agents a step (agents/member-left, 1 each), and the first step tells its owners which agents stopped (1, the directory's name for who left).",
+      "At an organization: a member left, or an owner became a member (the githost-member-left consumer). The tokens they made for its agents end on its queue, a page of agents a step (agents/member-left or agents/owner-demoted, 1 each); for a leaving, the first step tells its owners which agents stopped (1, the directory's name for who left).",
     rows: { read: 10, written: 6 },
   },
   {
@@ -1858,7 +1858,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
+      "At an agent: the tokens `memberId` made here by `at` end, with the sessions they opened (the maker left the organization that owns it, or own it no longer). When they head its chain: one who left has the organization stop it, and its session is stopped on its runner from its queue; a former owner's stay. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
   },
 ];
 
@@ -1905,7 +1905,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A member left an organization: its Account starts the walk that ends the tokens they made for its agents.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents.",
   },
   {
     queue: "githost-mod-start",

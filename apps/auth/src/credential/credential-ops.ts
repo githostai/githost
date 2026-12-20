@@ -2126,21 +2126,42 @@ function revokeToken(
 }
 
 /**
- * The live tokens `madeBy` made for this account end, with the sessions their sign-ins opened: they
- * left the organization that owns it (rev-authority A2b). Whether an agent's grant version went up,
+ * How far past a change of standing, by its Tenant's clock, a token made here may read by this
+ * object's clock and still have been made before it: 10 s. One made so soon after ends too.
+ */
+const CLOCKS_APART_MS = 10_000;
+
+/**
+ * The live tokens `madeBy` made for this account by `at` end, with the sessions their sign-ins opened:
+ * they left the organization that owns it (rev-authority A2b), or own it no longer. One they made
+ * after, once they were back, stays. Whether an agent's grant version went up,
  * for the route to deliver; false when there was nothing of theirs.
  */
 function revokeMadeBy(
   context: Account.Context,
-  madeBy: number,
+  { memberId: madeBy, at, lost }: Agents.MemberLeftBody,
   now: number,
 ): boolean {
   const { sql, entity } = context;
-  // Nobody's act: it follows from their leaving, which the organization's log has.
+  // Nobody's act: it follows from their change of standing, which the organization's log has.
   const ended = AuditActs.act(
     context,
-    { actor: Audit.NOBODY, now, from: { act: null, why: "maker-left" } },
-    () => CredentialSql.revokeTokensMadeBy(sql, entity.accountId, madeBy, now),
+    {
+      actor: Audit.NOBODY,
+      now,
+      from: {
+        act: null,
+        why: lost === "left" ? "maker-left" : "maker-demoted",
+      },
+    },
+    () =>
+      CredentialSql.revokeTokensMadeBy(
+        sql,
+        entity.accountId,
+        madeBy,
+        at + CLOCKS_APART_MS,
+        now,
+      ),
   );
   if (ended.length === 0) return false;
   for (const tokenId of ended)

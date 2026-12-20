@@ -4,6 +4,11 @@
 // at the time of each call (AccountOps.isChainMember); this ends the credentials they took with them,
 // and the same call stops each agent they head, with its session (SessionOps.stopCreatorLeft). Those
 // agents can do nothing there any more, so its owners are told which stopped, once.
+//
+// An owner made a member has a walk of the same shape and a cursor of its own (OwnerDemoted): the
+// tokens they made for agents they don't head end, since a member couldn't make them. Nothing stops
+// and nobody is told: the agents they head are still theirs to run. The two walks never take each
+// other's place, so someone demoted and then removed has both, each whole.
 import { reads } from "@githost/directory/d1";
 import { accountsByIds } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
@@ -13,6 +18,7 @@ import type * as Account from "../account/account.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import { signService } from "../sign.ts";
+import type * as Agents from "./agents.ts";
 import * as AgentsSql from "./agents-sql.ts";
 
 /** Agents a step asks: each one call. */
@@ -27,27 +33,33 @@ const STOPPED_NAMED = 3;
 /** After a failed call, the step is tried again this much later: 30 s. */
 const MEMBER_LEFT_RETRY_MS = 30_000;
 
+const STEP = {
+  left: "agents/member-left",
+  demoted: "agents/owner-demoted",
+} as const satisfies Record<Agents.StandingLost, string>;
+
 function queueStep(
   context: Account.Context,
+  lost: Agents.StandingLost,
   memberId: number,
   scheduled: number,
 ): void {
   QueueSql.enqueue(
     context.sql,
-    { type: "agents/member-left", memberId },
+    { type: STEP[lost], memberId },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled },
   );
 }
 
 /**
- * POST /agents/member-left: `memberId` left this organization at `at` (the githost-member-left
- * consumer, under `S(auth, member-left)`). The walk starts, or starts again for a newer leaving;
- * an older or repeated message changes nothing. No call: the walk runs on the queue.
+ * POST /agents/member-left: at `at`, `memberId` left this organization, or went from an owner of it to
+ * a member (the githost-member-left consumer, under `S(auth, member-left)`). The walk starts, or
+ * starts again for a newer change of that kind; an older or repeated message changes nothing. No call:
+ * the walk runs on the queue.
  */
 function memberLeft(
   context: Account.Context,
-  memberId: number,
-  at: number,
+  { memberId, at, lost }: Agents.MemberLeftBody,
   now: number,
 ): void {
   if (context.entity.type !== "Organization")
@@ -57,8 +69,8 @@ function memberLeft(
       message: "Only an organization's members leave it",
     });
   context.storage.transactionSync(() => {
-    if (AgentsSql.putMemberLeft(context.sql, memberId, at))
-      queueStep(context, memberId, now);
+    if (AgentsSql.putMemberLeft(context.sql, lost, memberId, at))
+      queueStep(context, lost, memberId, now);
   });
 }
 
@@ -109,20 +121,24 @@ async function noticeStopped(
 }
 
 /**
- * One step: the first tells the owners what stopped (noticeStopped, 1). Then up to MEMBER_LEFT_PAGE
+ * One step: a leaving's first tells the owners what stopped (noticeStopped, 1). Then up to MEMBER_LEFT_PAGE
  * agents past the cursor have the member's tokens revoked, in order; the cursor moves past each that
  * answered. A failure stops the step there and tries again later; a full page queues the next at
  * once; a short one ends the walk. Never throws.
  */
-async function step(context: Account.Context, memberId: number): Promise<void> {
-  const walk = AgentsSql.selectMemberLeft(context.sql, memberId);
+async function step(
+  context: Account.Context,
+  lost: Agents.StandingLost,
+  memberId: number,
+): Promise<void> {
+  const walk = AgentsSql.selectMemberLeft(context.sql, lost, memberId);
   if (walk === undefined) return;
-  if (walk.after === 0) {
+  if (lost === "left" && walk.after === 0) {
     try {
       await noticeStopped(context, memberId, walk.at);
     } catch (error) {
       console.error("member-left: the owners' notice", memberId, error);
-      queueStep(context, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
+      queueStep(context, lost, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
       return;
     }
   }
@@ -144,24 +160,25 @@ async function step(context: Account.Context, memberId: number): Promise<void> {
       await CredentialClient.revokeTokensMadeBy(
         { AccountDomain: context.env.AccountDomain, token },
         { accountId },
-        memberId,
+        { memberId, at: walk.at, lost },
       );
     } catch (error) {
       console.error("member-left: an agent didn't answer", accountId, error);
-      AgentsSql.advanceMemberLeft(context.sql, memberId, walk.at, after);
-      queueStep(context, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
+      AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
+      queueStep(context, lost, memberId, Date.now() + MEMBER_LEFT_RETRY_MS);
       return;
     }
     after = accountId;
   }
-  // A newer leaving heard during the calls restarted the walk: leave its cursor alone.
-  if (AgentsSql.selectMemberLeft(context.sql, memberId)?.at !== walk.at) return;
+  // A newer one heard during the calls restarted the walk: leave its cursor alone.
+  if (AgentsSql.selectMemberLeft(context.sql, lost, memberId)?.at !== walk.at)
+    return;
   if (ids.length < MEMBER_LEFT_PAGE) {
-    AgentsSql.deleteMemberLeft(context.sql, memberId);
+    AgentsSql.deleteMemberLeft(context.sql, lost, memberId);
     return;
   }
-  AgentsSql.advanceMemberLeft(context.sql, memberId, walk.at, after);
-  queueStep(context, memberId, Date.now());
+  AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
+  queueStep(context, lost, memberId, Date.now());
 }
 
 export { MEMBER_LEFT_COST, memberLeft, step };

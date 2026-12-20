@@ -274,12 +274,12 @@ const CALLS = {
     return CredentialClient.postLeaked(access, ref, f.body);
   },
   "POST /tokens/made-by": (
-    f: Fixture<{ readonly memberId: number }, unknown>,
+    f: Fixture<Agents.MemberLeftBody, unknown>,
     sent: Sent[],
   ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.revokeTokensMadeBy(access, ref, f.body.memberId);
+    return CredentialClient.revokeTokensMadeBy(access, ref, f.body);
   },
   "POST /notices/usage": (
     f: Fixture<Inbound.UsageNoticeMessage, unknown>,
