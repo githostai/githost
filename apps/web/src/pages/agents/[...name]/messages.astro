@@ -92,11 +92,11 @@ const note = flash(Astro.url);
   .ex-when { font-size: var(--text-meta); white-space: nowrap; }
   .ex-words { padding: var(--space-3) var(--card-pad); min-width: 0; overflow-wrap: anywhere; }
   .ex-heard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0; padding: 0 var(--card-pad) var(--space-3); font-size: var(--text-meta); }
-  .ex-heard :global(svg) { color: var(--fg-success); }
+  .ex-heard :global(svg) { color: var(--fg-success); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ex-heard.is-not { font-weight: var(--fw-medium); }
   .ex-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
   @media (max-width: 47.99rem) {
     .ex-item { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-2); }
-    .ex-mark :global(.mark) { width: 28px; height: 28px; }
+    .ex-mark :global(.mark) { width: 28px; height: 28px; } /* global: a smaller mark at this page's own breakpoint, which a size prop can't say */
   }
 </style>

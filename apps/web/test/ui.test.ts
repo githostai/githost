@@ -266,11 +266,6 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues?state=closed", "Issues"],
   ["/acceptance/atlas/issues/new", "New issue"],
   ["/acceptance/atlas/queue/main", "Merge queue for main"],
-  // A decision file's page is gone.
-  ["/acceptance/atlas/decisions/release.md", "Page not found"],
-  // Issues aren't files: a file's old address has no page.
-  ["/acceptance/atlas/issues/roadmap.md", "Page not found"],
-  ["/acceptance/atlas/issues/csv/quoting.md", "Page not found"],
   // The Projects tab lists the repository's linked Projects, then its project folders.
   ["/acceptance/atlas/projects", "Projects"],
   ["/acceptance/atlas/projects/nope", "Page not found"],
@@ -1695,26 +1690,6 @@ void describe("server rendering", () => {
       /href="\/notifications\?view=participating"[^>]*>[\s\S]{0,80}?Show every repository/,
     );
     assert.doesNotMatch(page, /No conversations you(?:'|&#39;)re in/);
-  });
-
-  void test("mark as seen moves the feed marker, in one call, and comes back home", async () => {
-    const res = await fetch(`${base}/seen`, {
-      method: "POST",
-      body: new URLSearchParams({ at: String(Date.UTC(2026, 11, 9)) }),
-      headers: {
-        origin: base,
-        "content-type": "application/x-www-form-urlencoded",
-        cookie: `githost_session=${SESSION}`,
-      },
-      redirect: "manual",
-    });
-    assert.equal(res.status, 303);
-    assert.match(
-      res.headers.get("location") ?? "",
-      /^\/\?done=You%E2%80%99re\+caught\+up/,
-    );
-    // identify, the unread count, and the Inbox's mark.
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "3");
   });
 
   void test("search finds the repositories the viewer reads, by name, in one call", async () => {

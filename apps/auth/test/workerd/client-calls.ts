@@ -36,6 +36,7 @@ import type * as Session from "../../src/session/session.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalClient from "../../src/goal/goal-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
+import * as StopClient from "../../src/stop/stop-client.ts";
 import type * as Machine from "../../src/machine/machine.ts";
 import * as MachineClient from "../../src/machine/machine-client.ts";
 import {
@@ -819,6 +820,8 @@ const CALLS = {
   },
   "GET /session/ends": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getEnds(account(f, sent), refOf(f)),
+  "GET /stop/standing": (f: AnyFixture, sent: Sent[]) =>
+    StopClient.keyStanding(account(f, sent), refOf(f)),
   "POST /session/limited": (
     f: Fixture<{ readonly endsAt: number }, unknown>,
     sent: Sent[],

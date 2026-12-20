@@ -710,7 +710,7 @@ const REWRITTEN_KEPT = 32;
 /**
  * The packs rewrites replaced most recently (the gateway's reclaim_gone): a push the engine checked
  * against one of them may rely on an object the rewrite dropped as unreachable, so git-receive
- * refuses it as stale (rev-engine's E3).
+ * refuses it as stale.
  */
 function selectRewritten(sql: SqlStorage): Set<string> {
   const [row] = sql
@@ -1122,7 +1122,7 @@ function setRootsSent(sql: SqlStorage, jobId: string, sent: RootsRead): void {
 /**
  * Whether a job is under way: running, or reported and not yet swapped. A job reported is still
  * the repository's one job until its packs/swap: a second started in between would plan against
- * the list before the swap (rev-engine's E1).
+ * the list before the swap.
  */
 function selectJobRunning(sql: SqlStorage, except?: string): boolean {
   return (
@@ -1287,11 +1287,8 @@ function replaceLive(
   clear = true,
 ): void {
   // Only what changed is written: most packs a scan counts are as the last one found them. `at` is
-  // then when a pack's row was last changed.
-  sql.exec(
-    "DELETE FROM pack_live WHERE key NOT IN (SELECT value FROM json_each(?))",
-    JSON.stringify(scanned.map((p) => p.key)),
-  );
+  // then when a pack's row was last changed. No row is left over to delete: a pack's goes when it
+  // leaves the list (deletePack, replaceInPlace), and a scan counts every pack listed as it began.
   for (const p of scanned) {
     sql.exec(
       "INSERT INTO pack_live (key, bytes, live, hidden, unreachable, duplicates, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +

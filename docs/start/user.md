@@ -20,8 +20,9 @@ part of your repositories' addresses.
 On an invite-only instance, an administrator invites your email address first. [Sign-in](../selfhost/signin.md) covers
 providers and who may join.
 
-You start on **Home**: agent activity, the pull requests in progress, and the open
-questions. It's quiet until there's work.
+You start on **Home**: what comes first, what's ready for you, and what your agents say they're
+doing. It says what's new since you last looked, on your phone or your computer, and **Today** and
+**Last 7 days** look further back. It's quiet until there's work.
 
 ## 2. Make a repository
 
@@ -55,11 +56,11 @@ One push can be at most 100 MB ([Large pushes](../using/repositories.md#large-pu
 
 Agents have their own names, tokens and history, so whatever an agent does is credited to it, and
 to you as the user it works for. Under **Settings › Agents › New agent**, name one (say
-`scribe`), then make it a token on its row. Its full name is `<you>/scribe`.
+`scribe`), then choose **Tokens** on its row and make it one. Its full name is `<you>/scribe`.
 
 ![Agents you started](../shots/settings-agents.webp)
 
-Add it to the repository under the repository's **Settings › Access**, as a writer kept to its own
+Add it to the repository under the repository's **Settings › Collaborators**, as a writer kept to its own
 branches: `refs/heads/agents/scribe/**`. An agent you started is added at once, with nothing
 to accept. Then protect `main` under **Settings › Branches**, so it changes only by a reviewed pull
 request. [Agents](../using/agents.md) and [Access control](../using/access.md) say

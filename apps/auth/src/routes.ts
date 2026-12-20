@@ -79,10 +79,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "account",
     method: "PATCH",
     path: "/",
-    accepts: [principal],
-    subrequests: 2,
+    accepts: [principal, service(["mcp"], "profile")],
+    subrequests: 4,
     summary:
-      "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). A new name's `account/profile` fact goes to the Tenant (1).",
+      "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). An agent's is its bio alone: the agent itself, in a session too, an owner of its organization (1), or whoever may set its goal (SessionOps.requireMayRun, 3). A new name's `account/profile` fact goes to the Tenant (1).",
   },
   {
     aspect: "account",
@@ -446,7 +446,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     ],
     subrequests: 4,
     summary:
-      "Revoke this account and the agents it made: an agent's person owner, an owner of its organization (its Tenant says so, 1) or a site administrator (whose own Account says so, 1), or auth's cascade for the agent's creator. An owner of its organization may use a token with agents: write for it when the agent's grant fits inside the token. Its credentials end at once, and its session is stopped on its runner from the agent's queue (session/stop); an agent's grant version reaches its home Tenant (1) and the listing (the owner's, or the directory's for a person) hears it (1) before this answers. A person's then says which organizations it leaves with no owner who can act (the directory, 1), and refuses nothing for it. The `tree/step` saga tells the listing again if that failed, and revokes the children, 8 a run.",
+      "Revoke this account and the agents it made: an agent's person owner, an owner of its organization (its Tenant says so, 1) or a site administrator (whose own Account says so, 1), or auth's cascade for the agent's creator. An owner of its organization may use a token with agents: write for it when the agent's grant fits inside the token. Its credentials end at once, and its session is stopped on its runner from the agent's queue (session/stop); an agent's grant version reaches its home Tenant (1) and the listing (the owner's, or the directory's for a person) hears it (1) before this answers. A person's then says which organizations it leaves with no owner who can act (the directory, 1), and refuses nothing for it. The `tree/step` saga tells the listing again if that failed, and revokes the children, 8 a run. 422 `organization` for an organization, changing nothing.",
   },
   {
     aspect: "tree",
@@ -969,6 +969,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Lift the agent's suspension, starting no session: whoever suspended it, or someone level with them or above (403 stopped), as StopOps.requireMayLift judges it (2). It reaches its home Tenant (1) before this answers.",
   },
   {
+    aspect: "stop",
+    method: "GET",
+    path: "/stop/standing",
+    accepts: [service(["engine"], "key")],
+    subrequests: 0,
+    summary:
+      "Whether this agent may use its saved keys now, as its own account has it: not revoked, retired or stopped (Stop.KeyStanding). Asked by api before every batch of keyed requests its container makes (POST /api/runner/keys/use), on the engine's claim for this agent alone, so a stop holds from its next request whatever its home has heard.",
+    rows: { read: 3, written: 0 },
+  },
+  {
     aspect: "goal",
     method: "GET",
     path: "/goal",
@@ -1343,7 +1353,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 10,
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
-    rows: { read: 60, written: 17 },
+    // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
+    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to let go of
+    // those past them. Knowing which without the walk takes a count or a number kept for each: something
+    // more to keep right, and a row written, which costs what a thousand read do.
+    rows: { read: 340, written: 20 },
   },
   {
     aspect: "session",
@@ -1687,8 +1701,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 8,
     summary:
-      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    rows: { read: 30, written: 10 },
+      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
+    rows: { read: 40, written: 16 },
   },
   {
     aspect: "budget",

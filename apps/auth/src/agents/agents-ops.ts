@@ -963,7 +963,7 @@ function sealGrantVersion(
  * An agent's own seal at its own Account carries the grant version auth sealed. One older than
  * the agent's version now (its grant narrowed, its token revoked, it stopped since) is 401
  * `grant-stale`, as at its home Tenant: a front's cached seal ends at the change here too, and
- * fetches a fresh one once (rev-authority A4). Read from this object's own row: no call.
+ * fetches a fresh one once. Read from this object's own row: no call.
  * Its seal acting at another Account (a parent at its child's) isn't compared: a grant narrows
  * repository reach, not control over the agent's own children, a revoke cascades to them, and
  * what's left is the front's seal cache, its documented minute; asking would cost a call each.
@@ -1016,25 +1016,26 @@ async function stoppedOf(
   ownerId: number,
   chain: readonly number[],
 ): Promise<Agents.Stopped | null> {
-  // The stop its creator's leaving put says so, as the organization's agents list does.
-  if (StopOps.isCreatorLeft(access.context))
-    return { reason: "creator_left", orgId: ownerId };
   const mark = StopOps.markOf(access.context);
-  if (mark !== undefined)
-    return {
-      reason: "stopped",
+  if (mark !== undefined) {
+    const stop = {
       at: mark.at,
       by: mark.by.login,
       rank: mark.by.rank,
       why: mark.why,
     };
+    // The stop its creator's leaving put says so, as the organization's agents list does.
+    return StopOps.isCreatorLeft(access.context)
+      ? { reason: "creator_left", orgId: ownerId, stop }
+      : { reason: "stopped", ...stop };
+  }
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
   if (head === undefined || head === ownerId) return null;
   const members = await membersAmong(access, ownerId, [head]);
   return members.includes(head)
     ? null
-    : { reason: "creator_left", orgId: ownerId };
+    : { reason: "creator_left", orgId: ownerId, stop: null };
 }
 
 /**
@@ -1888,7 +1889,10 @@ function parseRestoredStop(value: unknown): Agents.RestoredStop | null {
  * (where it stands in the restored chain says who may lift it, StopOps.compare); anyone else's is the
  * restoring administrator's, whose act this is. A person here with the same login is never taken
  * for them: who may lift a person's or an owner's stop is judged by rank alone, so their id would
- * only put a stranger's name in the audit log.
+ * only put a stranger's name in the audit log. The stop an organization put as the agent's creator left
+ * is this organization's again, so an adopt lifts it (StopOps.isCreatorLeft). One put before the
+ * organization was renamed names its old login, so it's the administrator's: an owner lifts it by
+ * starting the agent again, not by adopting it.
  */
 function restoredStop(
   context: Account.Context,
@@ -1903,10 +1907,20 @@ function restoredStop(
     stopped.by.slice(0, slash).toLowerCase() === owner.login.toLowerCase()
       ? AgentsSql.selectLiveByName(context.sql, stopped.by.slice(slash + 1))
       : undefined;
+  const byOrg =
+    owner.type === "Organization" &&
+    stopped.rank === "owner" &&
+    stopped.why === Stop.CREATOR_LEFT_WHY &&
+    stopped.by.toLowerCase() === owner.login.toLowerCase();
   return {
     at: stopped.at,
     by: {
-      id: agent?.made === true ? agent.accountId : adminId,
+      id:
+        agent?.made === true
+          ? agent.accountId
+          : byOrg
+            ? owner.accountId
+            : adminId,
       login: stopped.by,
       rank: stopped.rank,
     },
@@ -2057,7 +2071,7 @@ function parsePlaceholderBody(
 }
 
 /**
- * Who may make a placeholder here (rev-auth): an owner of the organization (its Tenant says, 1) on a
+ * Who may make a placeholder here: an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
  * under the deputy rules: its person still an owner (1), and its own grant with agents: write that
  * hasn't ended (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
@@ -2123,7 +2137,7 @@ async function requirePlaceholderMaker(
 }
 
 /**
- * POST /agents/placeholders, at an organization (product-head's import, rev-auth's conditions): an
+ * POST /agents/placeholders, at an organization: an
  * agent `org/name` for an identity from before githost, made already retired, so history can name
  * it. It has no credential, no session, no budget and the empty grant, and every path that could
  * revive or empower an agent refuses it, as it does any retired agent. A name a real agent has or

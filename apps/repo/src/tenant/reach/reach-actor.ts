@@ -1,6 +1,6 @@
 // The reach aspect's queued work: filling and refreshing members' logins (reach-logins-ops.ts),
 // one bounded step at a time behind member_logins_state's mark; and telling auth a member left, so
-// the credentials they made for the organization's agents end (rev-authority A2b); and an invitation's
+// the credentials they made for the organization's agents end; and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts).
 import { MAX_LOOKUP } from "@githost/directory/read";
 import type {

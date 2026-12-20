@@ -314,7 +314,7 @@ describe("MergePath", () => {
     ]);
   });
 
-  it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves (A-473)", async () => {
+  it("judges the merged tip by the push hooks as a push by the merger: a refusal is 422 hooks, nothing moves", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => ({
         ok: true,
@@ -1772,7 +1772,7 @@ describe("MergePath", () => {
         };
       });
     expect((await attempt("write")).tip).toBe(C);
-    // Narrowed since (A-91): nothing lands, and auto-merge is off, disabled as GitHub says it when
+    // Narrowed since: nothing lands, and auto-merge is off, disabled as GitHub says it when
     // whoever turned it on loses write, not refused.
     expect(await attempt("read")).toEqual({
       tip: A,

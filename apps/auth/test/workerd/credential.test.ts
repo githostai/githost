@@ -424,7 +424,7 @@ describe("verify through the service scope", () => {
     expect(await response.json<unknown>()).toEqual(Credential.BAD_CREDENTIALS);
   });
 
-  // A-615, end to end: git caches the seal verify answers and charges each later request on it
+  // End to end: git caches the seal verify answers and charges each later request on it
   // through POST /service/rate/charge. auth opens that seal, so it must be addressed to auth.
   // git's verify asks for ["repo", "auth"] (apps/git/src/deps.ts); a seal for repo alone is
   // refused 401, which git reads as a credential that no longer stands. That was main at
@@ -688,6 +688,24 @@ describe("a fine-grained token", () => {
     expect(
       await asToken("person", "admin", "session", "POST", "/tokens", fine),
     ).toBe(201);
+  });
+
+  it("an agent in a session writes its bio, and changes no name", async () => {
+    await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
+    expect((await construct("agent")).status).toBe(201);
+    const patch = async (body: unknown): Promise<Response> =>
+      await stubOf("agent").fetch("https://auth/", {
+        method: "PATCH",
+        headers: {
+          Authorization:
+            "Bearer " + (await principalSeal("agent", "session", false, "s1")),
+        },
+        body: JSON.stringify(body),
+      });
+    const bio = await patch({ bio: "Keeps clones fast." });
+    expect(bio.status).toBe(200);
+    expect(await bio.json()).toMatchObject({ bio: "Keeps clones fast." });
+    expect((await patch({ name: "Someone" })).status).toBe(422);
   });
 
   it("lists no tokens and changes no profile; a full one does", async () => {

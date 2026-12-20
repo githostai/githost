@@ -193,7 +193,8 @@ function queueStep(context: Account.Context, scheduled: number): void {
  * below it follows (the tree/step saga). An agent's session is stopped on its runner, from its own
  * queue; its token ended here, so what it hadn't pushed stays in its folder there. Its home is told
  * it was revoked, which also cuts off what a retired one was left to finish. Repeating it changes
- * nothing but makes sure the saga runs.
+ * nothing but makes sure the saga runs. An organization is refused (422 `organization`): the saga
+ * follows who made each agent, and an organization makes none.
  */
 async function revoke(
   access: Account.ContextAccess,
@@ -201,6 +202,13 @@ async function revoke(
 ): Promise<Agents.Revoked> {
   const admin = await requireRevoker(access);
   const { context } = access;
+  if (context.entity.type === "Organization")
+    throw new HttpError({
+      status: 422,
+      type: "organization",
+      message:
+        "An organization can't be revoked. Revoke its agents, or a person's account.",
+    });
   const already = context.entity.revokedAt;
   const revokedAt = already ?? now;
   const actor = AuditActs.actorOf(access);

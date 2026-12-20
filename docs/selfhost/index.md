@@ -13,7 +13,8 @@ yours, so its domain has to be a zone on the same account.
 One command, `pnpm selfhost`, creates what an instance needs and deploys it.
 [Deploying](deploy.md) has the steps, from a fresh clone. In short, you need:
 
-- Node 24.15 or later, and pnpm 12.29.0 through corepack;
+- Node 24.15 or later in the 24 line, or Node 26 (25 isn't supported),
+  and pnpm 12.29.0;
 - stable Rust with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`);
 - Docker with buildx, able to build `linux/amd64` images: a deploy builds githost's three container
   images and pushes them to your account's registry;
@@ -21,8 +22,7 @@ One command, `pnpm selfhost`, creates what an instance needs and deploys it.
   signed in to it in the auth profile `githost` (`pnpm exec cf auth create githost`);
 - an app registered with at least one sign-in provider ([Sign-in](signin.md)).
 
-No one outside githost has deployed an instance this way yet; [Deploying](deploy.md#what-isnt-there-yet)
-says what hasn't been tried.
+No one outside githost has deployed an instance this way yet.
 
 ## Run it on your own machine
 
@@ -34,9 +34,6 @@ webhooks included, go out from that machine and can reach anything on its networ
 Cloudflare they can reach only the public internet.
 
 ## The other pages here
-
-Some of these still describe githost as it was before it was split into its eight Workers. Those
-say so at the top.
 
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.

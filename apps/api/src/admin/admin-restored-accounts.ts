@@ -1,5 +1,5 @@
-// A site administrator puts back the people and agents a backup carries (scripts/backup.ts's restore;
-// program tests/parity/backup.ts B-23). An organization's is admin-orgs.ts's.
+// A site administrator puts back the people and agents a backup carries (scripts/backup.ts's restore).
+// An organization's is admin-orgs.ts's.
 //
 //   PUT /api/admin/accounts/:name {admin?, fullName?, bio?, token?, restore?, placeholder?}
 //     → 201 {name, kind, admin, id, type, owner, token, restore?, message?}

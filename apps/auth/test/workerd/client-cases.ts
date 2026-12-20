@@ -932,6 +932,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.ends,
     call: (sent) => CALLS["GET /session/ends"](SessionF.ends, sent),
   },
+  keyStanding: {
+    f: SessionF.keyStanding,
+    call: (sent) => CALLS["GET /stop/standing"](SessionF.keyStanding, sent),
+  },
   sessionToken: {
     f: SessionF.sessionToken,
     call: (sent) => CALLS["GET /session/token"](SessionF.sessionToken, sent),

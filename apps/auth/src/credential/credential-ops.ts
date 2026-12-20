@@ -369,7 +369,7 @@ async function verify(
 /**
  * Who a token's seal is addressed to: as asked, but an `instance_export` token's only to api, where
  * exportReader takes it, and to auth, which api's charge of a cached seal presents it at. So mcp,
- * git, repo and the rest never take it (rev-auth). A front other than api asking is the one 401.
+ * git, repo and the rest never take it. A front other than api asking is the one 401.
  */
 function audienceOf(
   token: Credential.Val,
@@ -2183,8 +2183,9 @@ const CLOCKS_APART_MS = 10_000;
 
 /**
  * The live tokens `madeBy` made for this account by `at` end, with the sessions their sign-ins opened:
- * they left the organization that owns it (rev-authority A2b), or own it no longer. One they made
- * after, once they were back, stays. A token the agent made with one of theirs ends as that one does. Whether an agent's grant version went up,
+ * they left the organization that owns it, or own it no longer. One they made after, once they were
+ * back, stays. A token the agent made with one of theirs ends as that one does. Whether an agent's
+ * grant version went up,
  * for the route to deliver; false when there was nothing of theirs.
  */
 function revokeMadeBy(

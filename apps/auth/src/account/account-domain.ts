@@ -55,6 +55,7 @@ import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
 import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
@@ -64,7 +65,6 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
-import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
@@ -502,6 +502,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
+      case "GET /stop/standing":
+        return Response.json(StopOps.keyStanding(access));
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
       case "GET /goal":
@@ -906,15 +908,31 @@ class AccountDomain extends DurableObject<Env> {
     );
   }
 
-  /** The account itself changes its profile. */
+  /**
+   * The account itself changes its profile. An agent's is its bio alone, what it's for: the agent
+   * itself, in a session too, since a bio gives nothing to anyone; an owner of its organization; or
+   * whoever may set its goal. Its name isn't changed here: one can pass for somebody else's.
+   */
   async patchAccount(
     access: Account.ContextAccess,
     request: Request,
   ): Promise<Response> {
-    await AccountOps.requireProfileEditor(access);
+    if (access.context.entity.type !== "Bot")
+      await AccountOps.requireProfileEditor(access);
+    else {
+      AccountOps.requireFullCredential(access);
+      if (!AccountOps.isSelf(access) && !(await AccountOps.isOrgOwner(access)))
+        await SessionOps.requireMayRun(access, "change the bio of", Date.now());
+    }
     const change = AccountOps.parseProfileChange(
       await AccountOps.readJson(request),
     );
+    if (access.context.entity.type === "Bot" && change.name !== undefined)
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message: "An agent's name can't be changed here. Its bio can",
+      });
     const context = this.initContext();
     if (context === undefined) throw notFound();
     const entity = AccountOps.setProfile(context, change);

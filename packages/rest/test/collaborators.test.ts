@@ -16,6 +16,7 @@ import { BOUNDS as USER_BOUNDS } from "../src/users.ts";
 import { BOUNDS as REPO_BOUNDS } from "../src/repos.ts";
 import { invitationId } from "@githost/github-shapes/invitations";
 import {
+  AGENT,
   MONA,
   ORG,
   ORIGIN,
@@ -372,6 +373,20 @@ void describe("repositories and profiles", () => {
     assert.deepEqual([u.login, u.name, u.bio], ["mona", "Mona L.", "Lists."]);
     within(counts, USER_BOUNDS.updateViewer, 2);
     await assert.rejects(updateViewer(deps, { blog: "x" }), status(422));
+  });
+
+  void it("an agent changes its own bio, and never its name", async () => {
+    const { deps, counts } = world({ accountId: AGENT });
+    const u = await updateViewer(deps, { bio: "Keeps clones fast." });
+    assert.deepEqual(
+      [u.login, u.type, u.bio],
+      ["mona/scout", "Bot", "Keeps clones fast."],
+    );
+    within(counts, USER_BOUNDS.updateViewer, 2);
+    await assert.rejects(
+      updateViewer(deps, { name: "Mona", bio: "x" }),
+      status(422),
+    );
   });
 
   void it("promotes a person to site administrator on the caller's seal; an org is refused", async () => {

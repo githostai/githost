@@ -1546,7 +1546,7 @@ describe("reclaim", () => {
     });
   });
 
-  // rev-engine's E1: a rewrite leaves to an older pack what it holds; a repack that merged that
+  // A rewrite leaves to an older pack what it holds; a repack that merged that
   // older pack while the pick was still listed left out what the pick held. Both swapped, the
   // object was in no pack. Two ways in: a rewrite kept to collect again (a lost start, a moved root)
   // while a repack ran, and a job reported but not yet swapped, which counted as not running.
@@ -2595,11 +2595,7 @@ describe("reclaim", () => {
       expect(rewriteOf(started[1]).pack).toBe(p0);
       // As swapRepack says of a merge that took p1 in.
       ReclaimOps.noteMerged(c.sql);
-      PacksSql.replaceLive(
-        c.sql,
-        [{ key: p0, bytes: 1000, live: 900, unreachable: 100, duplicates: 0 }],
-        Date.now(),
-      );
+      PacksSql.deletePack(c.sql, p1);
       await finish(c, started, rewritten(started));
       expect(started.map((r) => r.job.kind)).toEqual([
         "scan",

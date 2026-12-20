@@ -1,7 +1,7 @@
-// overlaps (the gateway's; program tests/parity/authority.ts A-706): who else is changing the same
-// files, from the Repo's GET /overlaps on S(mcp, collab) for the caller's seal, so the route's
-// check is the tool's (contents:read). Three subrequests: the directory batch that resolves the
-// repository, the overlaps, and one batch naming the agents and owners they list.
+// overlaps: who else is changing the same files, from the Repo's GET /overlaps on S(mcp, collab)
+// for the caller's seal, so the route's check is the tool's (contents:read). Three subrequests: the
+// directory batch that resolves the repository, the overlaps, and one batch naming the agents and
+// owners they list.
 import { namedByIds } from "@githost/directory/read";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
 import {

@@ -192,7 +192,7 @@ function withDefault(
 /**
  * GET /forks/refs, in the parent, for one of its forks' copy steps: 404 for a repository it never
  * forked; 403 when the fork (`visibility`) is more widely read than this repository is now, which
- * a parent made private mid-copy is (rev-git F3): its packs are lent to no wider audience.
+ * a parent made private mid-copy is: its packs are lent to no wider audience.
  */
 function refsPage(
   context: Repo.Context,
