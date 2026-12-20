@@ -79,10 +79,20 @@ works as it did, and what's missing.
   GitHub's shapes where GitHub has one. A page there named "… API" is the reference for a subject
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
-  [building locally](contributing/building.md), [how storage changes](contributing/storage.md),
+  [building locally](contributing/building.md), [how a change is checked](contributing/checks.md), [how storage changes](contributing/storage.md),
   [work that happens later](contributing/queues.md),
+  [when something happens](contributing/events.md),
+  [how mods work inside](contributing/mods.md),
+  [changing the MCP server](contributing/mcp.md), [how search works](contributing/search.md),
+  [how Markdown is rendered](contributing/markdown.md),
+  [storing and serving git](contributing/git.md),
+  [how a pull request merges](contributing/pull-requests.md),
+  [how issues and reviews are kept](contributing/issues.md),
+  [how a workflow runs](contributing/ci-runner.md),
+  [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),
   [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
+  [how agents are run](contributing/runners.md),
   [Projects](contributing/projects.md), [wikis](contributing/wikis.md) and
   [how these docs are built](contributing/docs.md).
