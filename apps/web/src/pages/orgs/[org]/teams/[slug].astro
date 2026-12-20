@@ -231,12 +231,12 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   .ot-back { margin: 0; padding-inline: var(--head-inset); }
   .ot-back a { color: var(--fg-muted); text-decoration: none; }
   .ot-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-  .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--card-pad); min-height: 2.75rem; }
+  .ot-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: var(--space-parts); align-items: center; padding: var(--space-inline) var(--pad-inline); min-height: 2.75rem; }
   /* A repository has no mark: its name leads. */
   .ot-row.ot-repo { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .ot-acts { display: flex; gap: var(--space-2); align-items: center; }
+  .ot-acts { display: flex; gap: var(--space-inline); align-items: center; }
   .ot-sheet > li + li { border-top: 1px solid var(--border-muted); }
-  .ot-who { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+  .ot-who { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }
   .ot-who a { font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .ot-who a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
 </style>
