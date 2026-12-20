@@ -62,8 +62,15 @@ pub struct Config {
     pub tick_secs: u64,
     /// Seconds between full reports to githost.
     pub report_secs: u64,
-    /// Seconds after a wake by which the session's MCP must have asked for its token.
+    /// Seconds by which a session's MCP must have asked for its token, from its launch or, where it
+    /// was told something, from when it asks its model.
     pub wake_check_secs: u64,
+    /// How long a session started or woken with something to do may go without asking its model, from
+    /// when it was told or last wrote to its conversation, before it's stopped and told again. Twice
+    /// this the second time, if what it was told isn't in its conversation yet.
+    pub begin_secs: u64,
+    /// The longest that may take, however much it writes there.
+    pub begin_most_secs: u64,
     /// A running session whose harness says it isn't working, and whose transcript has been quiet
     /// this long, is stopped and becomes asleep (its conversation kept; a wake resumes it). 0
     /// leaves it to the harness, which ends a finished background session after an hour.
@@ -129,6 +136,8 @@ impl Default for Config {
             tick_secs: 15,
             report_secs: 240,
             wake_check_secs: 60,
+            begin_secs: 180,
+            begin_most_secs: 600,
             idle_sleep_secs: 300,
             container: None,
         }

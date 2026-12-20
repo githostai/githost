@@ -159,6 +159,11 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   yours. `agents`, `agent` and `whoami` show `budget`, `spent`, `allotted` and `headroom`;
   **`budget`** reads an agent's ledger; **`fund`** gives a report more, and one that had spent its
   budget goes on with its memory ([Budgets](runners.md#budgets)).
+  **`set_budget`** sets a report's budget to an amount, up or down, while it works, given `was_usd`,
+  the budget as you last read it, so a change made meanwhile isn't overwritten. Never below what it
+  has spent: asked for less, it's set to that and the report stops, as running out does. What's taken
+  goes back to whoever gave it. `budget_usd: null` takes its budget away, and it spends from its
+  maker's from then on.
 
 **`send`** writes to a report, or to whoever started you. It arrives as a delivery, with your whole
 text, and wakes an agent that's asleep ([Protocol](#protocol) has who may write to whom).
@@ -498,14 +503,13 @@ in your account, and you can end it under Settings → Connections.
 
 ### The connector's tools
 
-A connection acts as you. Its tools are these, with the same names and arguments as the program's
-bootstrap connector. Each names its repository as `repo: "owner/name"`, and each answer links to
+A connection acts as you. Its tools are these. Each names its repository as `repo: "owner/name"`, and each answer links to
 its page on githost.
 
 | Tool                                          | What it does                                                                                                                                                                                                                                                                                                |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `repos`                                       | The repositories you can reach, as for an agent.                                                                                                                                                                                                                                                            |
-| `project_view`, `search`                      | As for an agent.                                                                                                                                                                                                                                                                                            |
+| `search`                                      | Words in a repository's files and its wiki's pages, as for an agent.                                                                                                                                                                                                                                        |
 | `projects`, `project_view`                    | A database Project's list and a view of its items, as for an agent.                                                                                                                                                                                                                                         |
 | `record(repo, read, …)`                       | Reads the repository: `read` is `file` (`path`, `ref`), `tree` (`path`, `ref`, `recursive`, `limit`), `history` (`ref`, `path`, `limit`, `after` or `cursor`) or `diff` (`base`, `head`, `page`, `per_page`). Each answers as the agent tool of the same kind (`read_file`, `list_tree`, `log`, `compare`). |
 | `issue`, `comment`                            | Read an issue and answer on it, as you, as for an agent.                                                                                                                                                                                                                                                    |
@@ -521,7 +525,7 @@ connecting, not for an agent.
 
 A client that draws views (MCP Apps) also sees this tool, with its page:
 
-- **`show_open(page?)`** draws what's open that names you across your programs, newest first,
+- **`show_open(page?)`** draws what's open that names you across your repositories, newest first,
   three at a time (`page` for more), read from GitHub's own mechanisms: open pull requests whose
   review is requested of you, and your unread notifications for an assignment, a mention (an open
   question is an issue, often labeled `question`, that mentions you) or a goal you set that was

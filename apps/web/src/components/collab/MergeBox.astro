@@ -356,11 +356,11 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
             <ul class="also-list">
               {alsoShown.map((o) => (
                 <li>
-                  <p class="meta-line">
+                  <p class="meta-line facts-line">
                     {o.agent !== null ? <Who name={o.agent.login} kind={o.agent.type === "Bot" ? "agent" : "user"} size={16} forWhom={o.on_behalf_of?.login} /> : <span>Someone</span>}
-                    {o.branch && <><span aria-hidden="true">·</span><a class="mono" href={treePath(repo, o.branch)}>{o.branch}</a></>}
-                    {o.pull_request && <><span aria-hidden="true">·</span><a href={o.pull_request.html_url}>#{o.pull_request.number}</a></>}
-                    <span aria-hidden="true">·</span><span>pushed <Time at={ms(o.pushed_at)} /></span>
+                    {o.branch && <a class="mono" href={treePath(repo, o.branch)}>{o.branch}</a>}
+                    {o.pull_request && <a href={o.pull_request.html_url}>#{o.pull_request.number}</a>}
+                    <span>pushed <Time at={ms(o.pushed_at)} /></span>
                   </p>
                   <p class="also-paths">
                     {o.paths.slice(0, 3).map((x) => <code>{x}</code>)}

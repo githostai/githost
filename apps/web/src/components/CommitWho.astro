@@ -42,7 +42,7 @@ const pushedTitle = pushedAt !== null ? `Pushed ${moment(pushedAt)}: recorded by
 // Profiles need an account: signed out, names are text.
 const linked = Astro.locals.me !== null;
 ---
-<span class:list={["cw", cls]}>
+<span class:list={["facts-line", "cw", cls]}>
   <span class="cw-who" title={by || !pusher ? `${c.author.email}: the author the commit names` : pushedTitle}>
     <Who name={author} kind={pusher === author ? kind : undefined} link={pusher === author} forWhom={pusher === author ? owner : undefined} size={size} />
   </span>
@@ -58,13 +58,7 @@ const linked = Astro.locals.me !== null;
   {session && sessionUrl && <Session url={sessionUrl} commit={c.oid} />}
 </span>
 <style>
-  /* Each separator belongs to the item after it and sits in the gap before it; an item that starts a
-     line has its separator left of the box, where it's clipped (clip-path, not overflow: an inline
-     box with overflow loses its text's baseline in Safari). So no line starts or ends with one. Its
-     words share one baseline, the mark's letter too. */
-  .cw { --cw-gap: calc(var(--space-2) * 2 + 0.35em); display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--cw-gap); min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
-  .cw > * { position: relative; }
-  .cw > *::before { content: "·"; position: absolute; right: 100%; width: var(--cw-gap); text-align: center; color: var(--fg-subtle); }
+  .cw { display: inline-flex; min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   /* The author is the shared Who: its mark, name and whom an agent acts for. */
   .cw-who { display: inline-flex; min-width: 0; line-height: 1.5rem; /* a 24px line, as tall as the session link, so every row in a list is one height */ }
   /* The author is ink whether or not the host saw it push: a name, not meta. */
