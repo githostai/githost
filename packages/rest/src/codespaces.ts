@@ -81,19 +81,18 @@ export function agentIdOf(name: string): number | undefined {
 
 /**
  * The state GitHub would say: the machine's as last told, except where its agent's session already says
- * more (asked to start or stop, or at work), as one is told a moment before the other. A machine whose
- * state was never told (its agent last started before githost kept it) goes by its session alone.
+ * more (asked to start or stop, or at work), as one is told a moment before the other.
  */
 export function stateOf(
   session: { readonly state: string },
-  machine: MachineState | null,
+  machine: MachineState,
 ): MachineState {
   if (session.state === "stopping") return "ShuttingDown";
   if (machine === "Available") return machine;
   if (session.state === "starting") return "Starting";
   if (session.state === "running" || session.state === "unheard")
     return machine === "ShuttingDown" ? machine : "Available";
-  return machine ?? "Shutdown";
+  return machine;
 }
 
 /** A codespace as the shape takes it, from a listing row or one agent's read. */
@@ -104,8 +103,8 @@ interface CodespaceFacts {
   readonly session: { readonly state: string; readonly since: number | null };
   readonly machine: {
     readonly size: AgentSize;
-    readonly state: MachineState | null;
-    readonly since: number | null;
+    readonly state: MachineState;
+    readonly since: number;
     readonly idleMinutes: number | null;
   };
   readonly activitySince: number | null;
@@ -131,11 +130,7 @@ export function codespaceShape(
     name: agentName,
   });
   const url = origin + "/api/v3/user/codespaces/" + name;
-  const touched = Math.max(
-    c.createdAt,
-    c.session.since ?? 0,
-    c.machine.since ?? 0,
-  );
+  const touched = Math.max(c.createdAt, c.session.since ?? 0, c.machine.since);
   return {
     id: c.agentId,
     name,
@@ -168,7 +163,7 @@ export function codespaceShape(
     url,
     git_status: {},
     location: null,
-    // GitHub's null where there's none to say: never told, or a machine that idleness never shuts (0).
+    // GitHub's null where there's none to say: its githostd hasn't reported yet, or idleness never shuts it (0).
     idle_timeout_minutes:
       c.machine.idleMinutes === 0 ? null : c.machine.idleMinutes,
     web_url:

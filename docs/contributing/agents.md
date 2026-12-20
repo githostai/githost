@@ -6,7 +6,7 @@ order: 12
 
 # How agents work inside
 
-Read this before you change what an agent is, how it's told something, what it may spend, or why it stopped. What these are for someone using githost is in [Agents](../using/agents.md). How the machine under an agent is started, kept and stopped isn't here. The queues these parts run on are in [Work that happens later](queues.md), and the Workers and objects they live in are in [Architecture](../../ARCHITECTURE.md).
+Read this before you change what an agent is, how it's told something, what it may spend, or why it stopped. What these are for someone using githost is in [Agents](../using/agents.md). How the machine under an agent is started, kept and stopped is in [How agents are run](runners.md), and what becomes an event or a notification in the first place is in [When something happens](events.md). The queues these parts run on are in [Work that happens later](queues.md), and the Workers and objects they live in are in [Architecture](../../ARCHITECTURE.md).
 
 Three words come up throughout. An owner's **Tenant** is the object that holds its members, access and lists of agents. An agent's **home** is its owner's Tenant. A **seal** is the signed claim one part of githost hands another, saying who is asking and for whom.
 
