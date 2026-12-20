@@ -58,6 +58,8 @@ function holdOf(b: Record<string, unknown>): CodespacesClaude.LoginHold {
               "put.expiresAt",
             ),
           },
+    read: b["read"] === true,
+    noting: b["noting"] === true,
   };
 }
 

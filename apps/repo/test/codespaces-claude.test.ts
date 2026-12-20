@@ -110,12 +110,14 @@ const hold = (
   generation: number,
   put: { box: string; expiresAt: number } | null = null,
   boot = BOOT_1,
+  more: { readonly read?: true; readonly noting?: true } = {},
 ) =>
   claude<CodespacesClaude.LoginHeld>(name, "/login/hold", {
     agentId: AGENT,
     boot,
     generation,
     put,
+    ...more,
   });
 
 const opened = (id: number, name: string, box: string) =>
@@ -273,6 +275,14 @@ describe("the login's lease", () => {
       expiresAt: 2_000,
     });
     expect(kept.body).toMatchObject({ kind: "held", kept: true });
+    expect(kept.body).not.toHaveProperty("box");
+    // Asked for, what's kept now comes with the renewal.
+    expect(
+      (await hold(p.name, 1, null, BOOT_1, { read: true })).body,
+    ).toMatchObject({
+      kind: "held",
+      box: "b1.refreshed",
+    });
     const older = await hold(p.name, 1, { box: "b1.older", expiresAt: 1_000 });
     expect(older.body).toMatchObject({ kind: "held", kept: false });
     const meta = await call<{ version: number }>(
@@ -286,6 +296,34 @@ describe("the login's lease", () => {
     expect(
       (await hold(p.name, 1, { box: "b1.x", expiresAt: 9_000 }, BOOT_2)).body,
     ).toEqual({ kind: "lost" });
+  });
+
+  it("leaves a login set anew for its holder when something is only noted of the one before", async () => {
+    const p = await person();
+    await p.set(LOGIN, "v1");
+    await ask(p.name, BOOT_1);
+    const note = { box: "b1.noted", expiresAt: 2_000 };
+    await p.set(LOGIN, "v2");
+    expect(
+      (await hold(p.name, 1, note, BOOT_1, { noting: true })).body,
+    ).toMatchObject({ kind: "held", kept: false });
+    // Its own next renewal is still given the new one.
+    const next = (await hold(p.name, 1)).body;
+    expect(next).toMatchObject({ kind: "reseeded", generation: 2 });
+    if (next.kind !== "reseeded") throw new Error("not reseeded");
+    expect(await opened(p.id, LOGIN, next.box)).toBe("v2");
+    // Of the one it is, a note is kept.
+    expect(
+      (await hold(p.name, 2, note, BOOT_1, { noting: true })).body,
+    ).toMatchObject({ kind: "held", kept: true });
+    // Never over a pair written back since, whatever it says of when it expires.
+    expect(
+      (
+        await hold(p.name, 2, { box: "b1.late", expiresAt: 9_000 }, BOOT_1, {
+          noting: true,
+        })
+      ).body,
+    ).toMatchObject({ kind: "held", kept: false });
   });
 
   it("gives a login set anew to the holder once, as reseeded, and never takes its old chain back", async () => {
