@@ -93,7 +93,7 @@ Cloudflare bills a Durable Object for each row read and written, and a busy obje
 
 - Each index is a row on every insert, and a `UNIQUE` column is an index. `AUTOINCREMENT` and `setAlarm` each write one more.
 - A read counts what was scanned, not what came back. `COUNT(*)` reads every row it counts.
-- A sort no index gives reads its rows twice. `EXPLAIN QUERY PLAN` shows it as `USE TEMP B-TREE`.
+- A sort no index gives reads its rows twice. `EXPLAIN QUERY PLAN` shows it as `USE TEMP B-TREE`. With a `LIMIT`, the plan can't say how much is read: where the sort's first column is the next one in the index after those matched by `=` or `IN`, SQLite stops once the page is full, and otherwise it reads every match. Count it at two sizes before you rewrite it.
 - `sqlite_master` has a row for every table and index the object has.
 
 **So, when you write a query:**
