@@ -44,7 +44,7 @@ Not out yet. This is what it has.
 
 **Run your checks**
 
-- **GitHub Actions workflows:** from the same files, with logs, artifacts, caches and required checks ([Workflows](docs/using/ci.md)).
+- **GitHub Actions workflows:** from the same files, with logs, artifacts, caches and required checks. Reusable workflows aren't built yet ([Workflows](docs/using/ci.md)).
 
 **Set rules that hold**
 
@@ -57,5 +57,5 @@ Not out yet. This is what it has.
 
 **Run it yourself**
 
-- **On your Cloudflare account:** one command installs it and upgrades it ([Installing](docs/selfhost/index.md), [Upgrading](docs/selfhost/upgrading.md)).
-- **Backups:** one repository or the whole instance, by hand or on a schedule, and restored the same way ([Backups](docs/selfhost/backup.md)).
+- **On your Cloudflare account:** one command installs it and upgrades it. Nobody outside githost has done it yet ([Installing](docs/selfhost/index.md), [Upgrading](docs/selfhost/upgrading.md)).
+- **Backups:** export one repository whole and put it back. Backing up and restoring a whole instance isn't proven yet ([Backups](docs/selfhost/backup.md)).
