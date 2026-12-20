@@ -117,19 +117,25 @@ export async function snapshot({
     }
     return { status: r.status, json };
   }
-  /** The body of a GET that must succeed (else the status, recorded so a compare shows it). */
-  async function body(path: string, token?: string): Promise<unknown> {
-    const r = await get(path, token);
-    return r.status === 200 ? r.json : { __status: r.status, __body: r.json };
-  }
-  /** The body of a GET whose refusal is a fault: refused on both sides, it would compare as equal. */
+  /** Each read that was refused: one is a fault, and the snapshot fails at its end naming them all. */
+  const refusals: string[] = [];
+  /**
+   * The body of a GET, which must succeed: a refusal kept as the answer compares as equal when the
+   * copy's is refused too, and then says nothing of what either holds.
+   */
   async function must(path: string, token: string): Promise<unknown> {
     const r = await get(path, token);
-    if (r.status !== 200)
-      throw new Error(
-        `snapshot: GET ${path} -> ${String(r.status)} ${JSON.stringify(r.json)}`,
-      );
-    return r.json;
+    if (r.status === 200) return r.json;
+    refusals.push(
+      `GET ${path} -> ${String(r.status)} ${JSON.stringify(r.json)}`,
+    );
+    return null;
+  }
+  /** What a file's read answers: its bytes' hash, which must be there. */
+  async function bytes(url: string, token: string): Promise<unknown> {
+    const r = await get(url, token, { raw: true });
+    if (r.status !== 200) refusals.push(`GET ${url} -> ${String(r.status)}`);
+    return { sha256: r.sha256, bytes: r.bytes };
   }
   const status = async (path: string, token?: string) =>
     (await get(path, token)).status;
@@ -145,11 +151,10 @@ export async function snapshot({
   // ---- Principals: each token-bearing one, as itself; and as everyone sees it ----
   for (const [name, p] of Object.entries(P)) {
     const e: Rec = (s.principals[name] = {});
-    if (p.revoked !== true) e.user = await body("/api/v3/user", p.token);
-    e.me = p.revoked === true ? undefined : await body("/api/me", p.token);
-    e.public = await body(`/api/v3/users/${encodeURIComponent(p.name)}`);
+    if (p.revoked !== true) e.user = await must("/api/v3/user", p.token);
+    e.public = await must(`/api/v3/users/${encodeURIComponent(p.name)}`, admin);
     if (p.fineGrained !== undefined)
-      e.fineGrainedUser = await body("/api/v3/user", p.fineGrained.token);
+      e.fineGrainedUser = await must("/api/v3/user", p.fineGrained.token);
   }
   // Refusals: the revoked principal's token, and the rotated one's old token (401 both, and stays so).
   s.refused.revoked = await status("/api/v3/user", principal("gone").token);
@@ -164,11 +169,10 @@ export async function snapshot({
     work,
   );
   // Tokens: bot-b's, listed by its owner.
-  s.tokens["hal/bot-b"] = await body(
+  s.tokens["hal/bot-b"] = await must(
     "/api/v3/users/hal%2Fbot-b/tokens",
     principal("hal").token,
   );
-  s.tokens.hal = await body("/api/v3/user/tokens", principal("hal").token);
 
   // ---- The organization ----
   if (m.org !== null) {
@@ -199,153 +203,161 @@ export async function snapshot({
   }
 
   // ---- Repositories ----
-  // git and reads as bot-b: with its stored fine-grained token where the seed could make one, else
-  // with its own (the system makes no fine-grained token through its API yet).
+  // Git as bot-b, with its stored fine-grained token where the seed could make one, else with its own
+  // (the system makes no fine-grained token through its API yet). The API as someone who can read all
+  // of the repository: ada, whom the seed made upa's admin, and hal for his organization's svc. Never
+  // the administrator's token, which has no role in either.
   const botb = principal("hal/bot-b");
-  const reader = {
+  const puller = {
     name: "hal/bot-b",
     token: botb.fineGrained?.token ?? botb.token,
   };
   for (const [key, repo] of Object.entries(m.repos)) {
-    const R = `/api/repos/${repo.api}`,
-      V = repo.v3;
+    const V = repo.v3;
+    const reader = principal(key === "svc" ? "hal" : "ada");
+    const read = (path: string): Promise<unknown> =>
+      must(V + path, reader.token);
+    /**
+     * Each of `rows` read further, by where it stands in its list: a restored row keeps its place,
+     * and has the copy's own id.
+     */
+    const each = async (
+      rows: unknown,
+      further: (row: { id: number }) => Promise<unknown>,
+    ): Promise<Rec> => {
+      const out: Rec = {};
+      for (const [i, row] of list<{ id: number }>(rows)
+        .sort((x, y) => x.id - y.id)
+        .entries())
+        out[String(i)] = await further(row);
+      return out;
+    };
     const r: Rec = (s.repos[key] = {});
-    r.git = gitState(base, repo.git, reader, join(work, `snap-${key}`));
-    if (repo.full.startsWith("acceptance/"))
-      r.acceptanceLog = await body(`/acceptance/repos/${repo.name}/log`);
-    r.log = await body(`${R}/log?limit=200`);
-    r.repo = await body(R);
-    r.v3 = await body(V);
-    r.v3AsReader = await body(V, reader.token);
-    r.refs = await body(`${R}/refs`);
-    r.commits = await body(`${R}/commits?ref=main&limit=100`);
-    r.branches = await body(`${R}/branches?per_page=100`);
-    r.collaborators = await body(
-      `${V}/collaborators?affiliation=direct&per_page=100`,
-    ); // direct grants, as v0.1 listed them (4c-people: all adds every source)
-    if (!repo.full.startsWith("acceptance/"))
-      r.teams = await body(`${V}/teams`); // acceptance repositories have no teams (404)
-    r.tags = await body(`${V}/tags?per_page=100`);
-    r.tagRefs = await body(`${V}/git/refs/tags`);
+    r.git = gitState(
+      base,
+      repo.git,
+      key === "svc" ? reader : puller,
+      join(work, `snap-${key}`),
+    );
+    r.v3 = await read("");
+    r.refs = await read("/git/refs?per_page=100");
+    r.commits = await read("/commits?sha=main&per_page=100");
+    r.branches = await read("/branches?per_page=100");
+    // Direct grants (`all` adds every source), which only those who can push may list.
+    r.collaborators = await read(
+      "/collaborators?affiliation=direct&per_page=100",
+    );
+    if (!repo.full.startsWith("acceptance/")) r.teams = await read("/teams"); // acceptance repositories have no teams (404)
+    r.tags = await read("/tags?per_page=100");
+    const tagRefs = await read("/git/matching-refs/tags");
     const tagObjects: Rec = {};
     r.tagObjects = tagObjects;
     for (const t of list<{
       ref: string;
       object?: { type: string; sha: string };
-    }>(r.tagRefs))
+    }>(tagRefs))
       if (t.object?.type === "tag")
-        tagObjects[t.ref] = await body(`${V}/git/tags/${t.object.sha}`);
+        tagObjects[t.ref] = await read(`/git/tags/${t.object.sha}`);
     const protection: Rec = {};
     r.protection = protection;
     for (const b of m.protection?.[key] ?? []) {
-      protection[b] = await body(`${V}/branches/${b}/protection`);
-      protection[`${b} rules`] = await body(`${V}/rules/branches/${b}`);
+      protection[b] = await read(`/branches/${b}/protection`);
+      protection[`${b} rules`] = await read(`/rules/branches/${b}`);
     }
-    // Collab: labels, milestones, issues (pulls included), comments, reactions, timelines.
-    r.labels = await body(`${R}/labels?per_page=100`);
-    r.milestones = await body(`${R}/milestones?state=all&per_page=100`);
-    r.issues = await body(`${R}/issues?state=all&per_page=100`);
-    const issue: Record<string, Rec> = {};
-    r.issue = issue;
-    for (const i of list<{ number: number }>(r.issues)) {
-      const x: Rec = (issue[i.number] = {});
-      x.one = await body(`${R}/issues/${i.number}`);
-      x.comments = await body(`${R}/issues/${i.number}/comments?per_page=100`);
-      x.reactions = await body(
-        `${R}/issues/${i.number}/reactions?per_page=100`,
-      );
-      x.events = await body(`${R}/issues/${i.number}/events?per_page=100`);
-      const commentReactions: Rec = {};
-      x.commentReactions = commentReactions;
-      for (const c of list<{ id: number }>(x.comments))
-        commentReactions[c.id] = await body(
-          `${R}/issues/comments/${c.id}/reactions`,
-        );
-    }
+    // Labels, milestones, issues (pulls included), comments, reactions, timelines.
+    r.labels = await read("/labels?per_page=100");
+    r.milestones = await read("/milestones?state=all&per_page=100");
     // A pull's mergeability and size are computed when it is read alone and stored; lists show what was
-    // last computed. So read each pull first, then the list, which then shows stored values on any serve.
-    const pulls = await body(`${R}/pulls?state=all&per_page=100`);
+    // last computed. So read each pull first, then the lists, which then show stored values.
     const pull: Record<string, Rec> = {};
     r.pull = pull;
-    for (const p of list<{ number: number }>(pulls)) {
-      const x: Rec = (pull[p.number] = {});
-      x.one = await body(`${R}/pulls/${p.number}`);
-      x.reviews = await body(`${R}/pulls/${p.number}/reviews?per_page=100`);
-      x.comments = await body(`${R}/pulls/${p.number}/comments?per_page=100`);
-      x.threads = await body(`${R}/pulls/${p.number}/threads?per_page=100`);
-      x.requestedReviewers = await body(
-        `${R}/pulls/${p.number}/requested_reviewers`,
+    for (const { number } of list<{ number: number }>(
+      await read("/pulls?state=all&per_page=100"),
+    )) {
+      const P = `/pulls/${String(number)}`;
+      const x: Rec = (pull[number] = {});
+      x.one = await read(P);
+      x.reviews = await read(`${P}/reviews?per_page=100`);
+      x.comments = await read(`${P}/comments?per_page=100`);
+      x.threads = await read(`${P}/threads?per_page=100`);
+      x.requestedReviewers = await read(`${P}/requested_reviewers`);
+      x.merged = await status(`${V}${P}/merge`, reader.token); // 204 merged, 404 not
+      x.commits = await read(`${P}/commits?per_page=100`);
+      x.files = await read(`${P}/files?per_page=100`);
+      x.reviewComments = await each(x.reviews, (rv) =>
+        read(`${P}/reviews/${String(rv.id)}/comments`),
       );
-      x.merged = await status(`${R}/pulls/${p.number}/merge`); // 204 merged, 404 not
-      x.commits = await body(`${R}/pulls/${p.number}/commits?per_page=100`);
-      x.files = await body(`${R}/pulls/${p.number}/files?per_page=100`);
-      const reviewComments: Rec = {};
-      x.reviewComments = reviewComments;
-      for (const rv of list<{ id: number }>(x.reviews))
-        reviewComments[rv.id] = await body(
-          `${R}/pulls/${p.number}/reviews/${rv.id}/comments`,
-        );
     }
-    r.pulls = await body(`${R}/pulls?state=all&per_page=100`);
+    r.pulls = await read("/pulls?state=all&per_page=100");
+    r.issues = await read("/issues?state=all&per_page=100");
+    const issue: Record<string, Rec> = {};
+    r.issue = issue;
+    for (const { number } of list<{ number: number }>(r.issues)) {
+      const I = `/issues/${String(number)}`;
+      const x: Rec = (issue[number] = {});
+      x.one = await read(I);
+      x.comments = await read(`${I}/comments?per_page=100`);
+      x.reactions = await read(`${I}/reactions?per_page=100`);
+      x.events = await read(`${I}/events?per_page=100`);
+      x.timeline = await read(`${I}/timeline?per_page=100`);
+      x.commentReactions = await each(x.comments, (c) =>
+        read(`/issues/comments/${String(c.id)}/reactions`),
+      );
+    }
     // Releases and their assets' bytes (the published asset through its download URL).
-    r.releases = await body(`${V}/releases?per_page=100`);
-    const release: Record<
-      string,
-      { one: unknown; assets: unknown; bytes: Rec }
-    > = {};
-    r.release = release;
-    for (const rel of list<{ id: number }>(r.releases)) {
-      const bytes: Rec = {};
-      const x = (release[rel.id] = {
-        one: await body(`${V}/releases/${rel.id}`),
-        assets: await body(`${V}/releases/${rel.id}/assets`),
-        bytes,
-      });
+    r.releases = await read("/releases?per_page=100");
+    r.release = await each(r.releases, async (rel) => {
+      const assets = await read(`/releases/${String(rel.id)}/assets`);
+      const held: Rec = {};
       for (const a of list<{ name: string; browser_download_url: string }>(
-        x.assets,
+        assets,
       ))
-        x.bytes[a.name] = await get(a.browser_download_url, admin, {
-          raw: true,
-        });
-    }
+        held[a.name] = await bytes(a.browser_download_url, reader.token);
+      return {
+        one: await read(`/releases/${String(rel.id)}`),
+        assets,
+        bytes: held,
+      };
+    });
     // CI on the seeded sha(s): check runs (and annotations), statuses, suites, workflow runs, jobs, logs.
     const ci = m.ci?.[key];
     if (ci !== undefined) {
       const rci: Rec = {};
       r.ci = rci;
-      for (const sha of new Set([ci.sha, ci.runSha].filter(Boolean))) {
-        const c: Rec = (rci[sha as string] = {});
-        c.checkRuns = await body(
-          `${V}/commits/${sha}/check-runs?filter=all&per_page=100`,
-        );
-        c.statuses = await body(`${V}/commits/${sha}/statuses?per_page=100`);
-        c.status = await body(`${V}/commits/${sha}/status`);
-        c.suites = await body(`${V}/commits/${sha}/check-suites`);
-        const annotations: Rec = {};
-        c.annotations = annotations;
-        for (const cr of (
-          c.checkRuns as { check_runs?: { id: number }[] } | null
-        )?.check_runs ?? [])
-          annotations[cr.id] = await body(
-            `${V}/check-runs/${cr.id}/annotations`,
-          );
-        c.runs = await body(`${V}/actions/runs?head_sha=${sha}&per_page=100`);
+      for (const sha of new Set(
+        [ci.sha, ci.runSha].filter((x) => x !== undefined),
+      )) {
+        const C = `/commits/${sha}`;
+        const checkRuns = (await read(`${C}/check-runs?per_page=100`)) as {
+          check_runs: unknown[];
+        } | null;
+        rci[sha] = {
+          checkRuns,
+          statuses: await read(`${C}/statuses?per_page=100`),
+          status: await read(`${C}/status`),
+          suites: await read(`${C}/check-suites`),
+          annotations: await each(checkRuns?.check_runs, (cr) =>
+            read(`/check-runs/${String(cr.id)}/annotations`),
+          ),
+          runs: await read(`/actions/runs?head_sha=${sha}&per_page=100`),
+        };
       }
-      const run: Rec = {};
-      rci.run = run;
-      for (const id of ci.workflowRuns) {
-        const x = (run[id] = {
-          one: await body(`${V}/actions/runs/${id}`),
-          jobs: await body(`${V}/actions/runs/${id}/jobs?filter=all`),
-          logs: {} as Rec,
-        });
-        for (const j of (x.jobs as { jobs?: { id: number }[] } | null)?.jobs ??
-          [])
-          x.logs[j.id] = await get(`${V}/actions/jobs/${j.id}/logs`, admin, {
-            raw: true,
-          });
-      }
-      rci.workflows = await body(`${V}/actions/workflows`);
+      rci.run = await each(
+        ci.workflowRuns.map((id) => ({ id })),
+        async ({ id }) => {
+          const jobs = (await read(`/actions/runs/${String(id)}/jobs`)) as {
+            jobs: unknown[];
+          } | null;
+          return {
+            one: await read(`/actions/runs/${String(id)}`),
+            jobs,
+            logs: await each(jobs?.jobs, (j) =>
+              bytes(`${V}/actions/jobs/${String(j.id)}/logs`, reader.token),
+            ),
+          };
+        },
+      );
+      rci.workflows = await read("/actions/workflows");
     }
     // Saved keys, as upa's admin ada reads them: never a value or a box. Agents by count, since a
     // view names them by id, which another instance doesn't share.
@@ -354,7 +366,7 @@ export async function snapshot({
       const keys: Rec = {};
       r.keys = keys;
       for (const name of keyNames) {
-        const k = (await body(
+        const k = (await must(
           `/api/repos/${repo.full}/keys/${encodeURIComponent(name)}`,
           principal("ada").token,
         )) as {
@@ -364,14 +376,14 @@ export async function snapshot({
           users?: unknown[];
           workflows?: unknown;
           restored?: unknown;
-        };
+        } | null;
         keys[name] = {
-          name: k.name,
-          about: k.about,
-          where: k.where,
-          agents: Array.isArray(k.users) ? k.users.length : null,
-          workflows: k.workflows !== null && k.workflows !== undefined,
-          restored: k.restored,
+          name: k?.name,
+          about: k?.about,
+          where: k?.where,
+          agents: Array.isArray(k?.users) ? k.users.length : null,
+          workflows: k?.workflows !== null && k?.workflows !== undefined,
+          restored: k?.restored,
         };
       }
     }
@@ -381,23 +393,18 @@ export async function snapshot({
       const secrets: Rec = {};
       r.secrets = secrets;
       for (const name of secretNames)
-        secrets[name] = await body(
+        secrets[name] = await must(
           `${V}/codespaces/secrets/${name}`,
           principal("ada").token,
         );
     }
-    const hooks = m.hooks?.[key];
-    if (hooks !== undefined) {
-      r.hooks = await body(`${V}/hooks`);
-      const hook: Rec = {};
-      r.hook = hook;
-      for (const id of hooks)
-        hook[id] = {
-          one: await body(`${V}/hooks/${id}`),
-          config: await body(`${V}/hooks/${id}/config`),
-        };
-    }
+    // Its webhooks, which a restore brings back switched off and so as rows of their own (DIFFERS).
+    if (m.hooks?.[key] !== undefined) r.hooks = await read("/hooks");
   }
+  if (refusals.length > 0)
+    throw new Error(
+      `snapshot: ${String(refusals.length)} reads refused:\n  ${refusals.join("\n  ")}`,
+    );
   return canonical(normalize(s, base)) as Snapshot;
 }
 
