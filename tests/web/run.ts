@@ -8181,7 +8181,9 @@ jobs:
         (x) => x.html.includes("Required check"),
         "pulls list",
       );
-      const row = list.html.split("Say what it is")[1]?.split("</li>")[0] ?? "";
+      // The row from its title on (a ticking checkbox before it names it too).
+      const row =
+        list.html.split("Say what it is").at(-1)?.split("</li>")[0] ?? "";
       expect(
         /Required check <a href="\/acceptance\/gated\/runs\/\d+"[^>]*>gate<\/a> failing/.test(
           row,
