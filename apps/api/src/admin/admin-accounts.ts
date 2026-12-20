@@ -39,7 +39,7 @@
 // so it counts only for a person who is the agent's owner or in its chain as the restore rebuilt it
 // (its Account's GET /tree). Any other (null, gone, no person, a stranger by that name) is attributed
 // to the agent's owner when that's a person, else to the administrator restoring it, so a choice is
-// never lost to no ceiling (rev-auth). Its grant's end may have passed. Subrequests: the caller's
+// never lost to no ceiling. Its grant's end may have passed. Subrequests: the caller's
 // (CALLER_CALLS), auth's site-admin (1), the agent and the chooser on the directory's primary (1),
 // both grants' repositories in one batch (≤1), the agent's GET /tree when a chooser is found (≤1),
 // its Account's PUT /grant (1).

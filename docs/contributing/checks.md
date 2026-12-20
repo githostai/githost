@@ -8,40 +8,51 @@ order: 21
 
 Read this before you land a change, write a test, or change what either runs.
 
-**A change gets a small check before it lands. Every suite runs on `main` afterward.** Running everything first was tried. It took about an hour of machine time, and `main` moved several times meanwhile, so a change that had passed had to be checked again. So the question before landing is "is this change sound by itself?", and "does everything still work together?" is asked of `main`, by a run nobody waits for. The price is that `main` can be red for a while, and it's worth it only while someone reads those runs and fixes what they find.
+**A change gets a small check before it lands. The suites are run on `main` afterward.** Running everything first was tried. It took about an hour of machine time, and `main` moved several times meanwhile, so a change that had passed had to be checked again. So the question before landing is "is this change sound by itself?", and "does everything still work together?" is asked of `main`, by a run nobody waits for. The price is that `main` can be red for a while, and it's worth it only while someone reads those runs and fixes what they find.
 
 ## Before it lands
 
-`node scripts/check.ts` (`pnpm gate:quick` runs the same, after the source scans) compares your branch with `origin/main`. `--list` says what it would run.
+`node scripts/check.ts` (or `pnpm gate:quick`) compares what you have, uncommitted and new files included, with `origin/main`. Fetch first, or set `GATE_BASE`: it refuses a change of hundreds of files, since that usually means an old base. `--list` says what it would run, and `--no-tests` leaves the tests out.
 
-- **Format and lint** of the files you touched, and **types** of their packages and of those that import them.
+**If `main` is already failing something your change meets, fix or list that first.** Most failed runs on a busy evening were that, and not the change.
+
+- **The source scans and the format** of the files you touched, **lint** of everything, since a changed type can break a file nobody touched, and the **types** of the packages you touched and of those that import them.
 - **The tests nearest your change** (`scripts/bearing.ts`): the test files that import what you changed, or if none do, those that import what imports it. Also those named for its part of the code, since they often reach it over HTTP and import none of it: `apps/repo/src/merge/` has `merge.test.ts`.
 - **Only the named ones, for a file that's near everything.** Past `SHARED` test files, being near says little, and the output says it did this. Every Worker's tests reach every file in it through its entry, so following imports to the end would run most of them for any change.
-- **More where a miss would cost the most.** A change to `apps/repo` brings the alarm budgets and the list of tables an export accounts for, a migration brings the queries run on the real schema, and `crates/` brings clippy and the crate's own tests. A change to docs brings the tests that hold docs to the routes and tools they name.
+- **More where a miss would cost the most.** A change to `apps/repo` brings the alarm budgets and the list of tables an export accounts for, a migration brings the queries run on the real schema, and `crates/` brings clippy and the crate's own tests. A change to config, to a route table or to what imports the directory brings `config/check.ts`, which holds each route's calls under the limit that only production enforces. Every change runs the test that holds the docs to the routes they name, because removing a route breaks a page nobody touched.
 
-`node scripts/gate.ts --preflight` runs the source scans alone, in seconds. Run it before any plain push: one cast in a test, pushed without it, once stopped everyone's landings for 40 minutes.
+`node scripts/gate.ts --preflight` runs only the scans and the format, in seconds. Run it before any plain push: one cast in a test, pushed without it, once stopped everyone's landings for 40 minutes. It also refuses a path from your own machine.
 
 ## What it can't see
 
+- **A test that serves githost, even one you just changed.** Anything in `tests/api`, `tests/web`, `tests/ui` or `tests/system` that does is checked for types and never run.
+- **The web pages your change reaches.** A pull request runs their checks and `check.ts` doesn't, so a plain push to `main` hasn't had them.
+- **What keeps agents to their own files on someone's computer.** It's in no suite, since a sandbox can't start inside another. Before you merge a change to `crates/githostd/src/walls.rs`, to how githostd starts a session or to the plugin's hooks, run `.github/workflows/walls.yml` on your branch.
 - **A test that reaches your change over HTTP** without importing it or being named for it.
-- **Anything only a running githost shows.** The API, web, sign-in and billing suites each serve one.
 - **Two changes that each pass and break each other** through a third file.
 
 When your change is mainly about one of these, run that suite: `node scripts/gate.ts --only billing`. And use what you built. No check here says whether a page is any good.
 
 ## Where the rest runs
 
+The workflows ask for this on a githost. GitHub, where the public mirror is, skips them.
+
 | When                       | What                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------- |
-| A pull request             | The check above (`.github/workflows/gate.yml`)                                                |
+| A pull request             | The check above, and the web checks for the pages it reaches (`gate.yml`)                     |
 | A group in the merge queue | Types, lint and format of the merged result, which two good changes most often break together |
 | A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
-| Each night                 | Every suite                                                                                   |
-| Before a deploy            | Every suite, on the exact commit being deployed and not on `main`'s tip                       |
+| Each night                 | Every suite (`gate.ts --all`)                                                                 |
+
+Before githost.ai is deployed, the program runs every suite on the exact commit it deploys, and not on `main`'s tip.
 
 - **A test runs only if a suite in `scripts/gate.ts` takes it.** Two deploys went out on the word of a run that had left out 32 of the 34 files in `tests/system`. Give a suite a whole folder, not a list of files.
-- **A web page's checks are found by page.** `tests/web/pages.json` says which checks request each page, and `gate.ts --plan` runs those your change reaches by imports. A change to `apps/auth/src` runs all of them, because any rule there can refuse any signed-in page, and no import shows it. Two rules hold only in a whole run: that every page is requested, and that no page's calls grow with what's stored.
+- **A web page's checks are found by page.** `tests/web/pages.json` says which checks request each page, and `gate.ts --plan` picks those your change reaches by imports. A change to `apps/auth/src` runs all of them, because any rule there can refuse any signed-in page, and no import shows it. Two rules hold only in a whole run: that every page is requested, and that no page's calls grow with what's stored.
 - **Read a failure before you blame the change.** It may be a test of the old behavior, which goes to whoever changed it, or a fault in what deploys, which holds the deploy. A run refused before any test starts says nothing about the commit.
+
+## When a use costs too many rows
+
+The `rows` and `system` suites fail when a use reads or writes more stored rows than its ceiling ([what rows cost](storage.md#declaring-and-measuring-them)). Fix the use. If it's right that it costs more, raise its ceiling, with the reason beside it. `tests/system/rows-over.json` lists the uses already known to be over, each with why. It's a list to shorten, not somewhere to put a new one.
 
 ## Writing a test that holds up
 
@@ -52,7 +63,8 @@ When your change is mainly about one of these, run that suite: `node scripts/gat
 - **What you set on a Durable Object is gone when it idles.** The runtime unloads it, and it comes back with the Worker's real ports and clock, so the test sees work undone and no error. Pass the test's ports on every request, as `apps/repo/test/inbox-domain.test.ts` does.
 - **SQL in a string typechecks whatever it says.** After a merge that touches a `*-sql.ts` file, run that aspect's tests.
 - **A fake server on tiny_http should answer `connection: close`.** It ties a thread to each open connection, so a client that keeps them open can leave a new one waiting for seconds.
-- **`cargo test --workspace` stops at the first crate that fails.** `--no-fail-fast` shows them all.
+- **`cargo test --workspace` stops at the first crate that fails.** `--no-fail-fast` shows them all. The `cargo` suite doesn't pass it, so a red there may hide others.
+- **Importing `scripts/gate.ts` runs the gate,** so put a function you want to test in a file of its own.
 
 ## How the TypeScript is held strict
 
@@ -62,4 +74,4 @@ When your change is mainly about one of these, run that suite: `node scripts/gat
 - **An export that's `undefined` when a module loads** is usually an import cycle. Put what both files need in a third.
 - **When a value is certain by construction,** use a function that throws and says what went wrong, not `!`.
 - **`packages/lib` imports nothing from a Worker.** A Worker passes in what lib needs.
-- **Types for Workers are imported, not ambient,** but Vitest's plugin expects globals. Each Worker's tests carry `vitest-globals.d.ts` and `env.d.ts` to supply just those.
+- **Types for Workers are imported, not ambient,** but Vitest's plugin expects globals. `packages/lib/src/vitest-globals.d.ts` supplies just those, and each Worker's tests name it in `types`.

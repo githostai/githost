@@ -372,8 +372,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return Response.json({ stopping: asked === "stopping" });
     }
     if (!MachineDoor.isMachineOp(op)) throw new Error("unreachable");
-    // Into the door: a machine holding a person's own (user-level) codespace secrets opens only for that person (rev-auth,
-    // rule 3 on #394): whose they are is what this start opened (SECRETS_OF, set before the container ran),
+    // Into the door: a machine holding a person's own (user-level) codespace secrets opens only for that person
+    // (#394): whose they are is what this start opened (SECRETS_OF, set before the container ran),
     // and who's calling is auth's word, carried by repo (MachineDoor.BY_HEADER). Not a number: refused.
     if (
       !MachineDoor.mayOpenHolding(

@@ -305,6 +305,11 @@
       "written": 12,
       "why": "measured 160 R / 9 W a use in the system suites, over its ceiling of 30 / 12 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
+    "RepoDomain message wiki/index": {
+      "read": 27,
+      "written": 27,
+      "why": "measured 22 R / 22 W in the rows suite, over its ceiling of 20 / 26 (2026-12-20): a step costs by the pages it changes; decisions-out is giving it a ceiling by the page"
+    },
     "RunnerQueueDomain POST /jobs": {
       "read": 40,
       "written": 15,
