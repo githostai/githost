@@ -773,8 +773,8 @@ function setProfile(
 }
 
 /**
- * May the caller change this profile? The account itself, on a full credential and never a session's
- * token; or, for an
+ * May the caller change this profile, a person's or an organization's? The account itself, on a full
+ * credential and never a session's token; or, for an
  * organization, one of its owners (its Tenant says, 1), whose description (bio) and name it is.
  */
 async function requireProfileEditor(
