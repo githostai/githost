@@ -56,6 +56,23 @@ const service = (iss: "auth" | "repo", purpose: string): Promise<string> =>
     key: iss === "auth" ? TEST_KEYS.authPrivate : TEST_KEYS.repoPrivate,
     sub: { kind: "service", purpose, anonymous: true },
   });
+/** The member themselves, signed in. */
+const member = (): Promise<string> =>
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      kind: "user",
+      id: 7102,
+      login: "hubot",
+      owner: null,
+      chain: [],
+      token: null,
+      credential: { kind: "signed-in" },
+      session: null,
+      grantVersion: null,
+    },
+  });
 const owner = (): Promise<string> => {
   const sub: Principal = {
     kind: "user",
@@ -728,9 +745,9 @@ describe("leaving the organization", () => {
     );
   const leaving = async (id: number): Promise<unknown> =>
     ok(await owner(), "GET", `/reach/members/${String(id)}/leaving`);
-  const invited = (id: number, at: number): Promise<void> =>
+  const invited = (id: number, at: number, repoId = R3): Promise<void> =>
     put(
-      `INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) VALUES (${String(id)}, 'repo', ${String(R3)}, ${String(MEMBER)}, 'write', ${String(PERSON)}, ${String(at)}, ${String(Date.now() + 10 ** 9)})`,
+      `INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) VALUES (${String(id)}, 'repo', ${String(repoId)}, ${String(MEMBER)}, 'write', ${String(PERSON)}, ${String(at)}, ${String(Date.now() + 10 ** 9)})`,
     );
 
   it("takes everything they and their agents were given here, from the next request, and nothing of the organization's own", async () => {
@@ -829,14 +846,11 @@ describe("leaving the organization", () => {
   it("gives back what an owner gives them again, while what they had is still going", async () => {
     await leaves(MEMBER);
     // Before any page of the old rows has gone.
-    await ok(
-      await owner(),
-      "PUT",
-      `/reach/access/${String(R1)}/${String(MEMBER)}`,
-      { role: "read", refs: null, paths: null },
-    );
+    // An owner asks again, and they accept: a person comes back to a repository by invitation.
+    await invited(504, Date.now(), R1);
+    await ok(await member(), "POST", "/reach/invitations/504/accept");
     for (const when of ["at once", "after"]) {
-      expect(await held(MEMBER, R1), when).toBe("read");
+      expect(await held(MEMBER, R1), when).toBe("write");
       expect(await held(MEMBER, R2), when).toBe(null);
       if (when === "at once") await drain();
     }
