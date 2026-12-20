@@ -778,7 +778,9 @@ describe("issues: every change can be undone", () => {
     expect(out.refused).toBe(403);
     expect(out.a).toEqual(["bug"]);
     expect(out.b).toEqual(["bug"]);
-    expect(out.bumped).toBe(true);
+    // Brought back without touching the issues carrying it: their answers show it again, so their
+    // ETags (the answer's digest) change, at a cost that doesn't grow with them.
+    expect(out.bumped).toBe(false);
   });
 
   it("restores a removed set of labels and a deleted milestone", async () => {
