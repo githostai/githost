@@ -780,6 +780,7 @@ class InboxDomain extends DurableObject<Env> {
     switch (key) {
       case "POST /forwarded/deliveries": {
         const deliveries = HeirOps.deliveriesOf(body);
+        countItems(deliveries.length);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, deliveries);
         else HeirOps.take(context, deliveries);
@@ -908,16 +909,7 @@ class InboxDomain extends DurableObject<Env> {
         );
       case "POST /threads/read": {
         const body = ThreadsOps.readBodyOf(await readObject(request));
-        context.storage.transactionSync(() => {
-          const keys = ThreadsSql.readUpTo(
-            sql,
-            body.lastReadAt,
-            body.repoId,
-            now,
-            access.scope,
-          );
-          SlotsOps.readSubjects(context, keys, now);
-        });
+        ThreadsOps.readUpTo(context, body, now, access.scope);
         return noContent();
       }
       case "POST /threads/:threadId/read": {

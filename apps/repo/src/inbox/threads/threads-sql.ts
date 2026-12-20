@@ -635,26 +635,32 @@ function readThread(
   return t.key;
 }
 
-/** Read everything updated up to `lastReadAt` (in one repository, or all). The keys read. */
+/**
+ * Read what's unread and updated up to `lastReadAt` (in one repository, or all), at most `limit` of
+ * it, found through threads_unread. The keys read.
+ */
 function readUpTo(
   sql: SqlStorage,
   lastReadAt: number,
   repoId: number | null,
   now: number,
   scope: Inbox.Scope | null,
+  limit: number,
 ): string[] {
   const scoped = scopeTerm(scope);
   return sql
     .exec<{ key: string }>(
-      "UPDATE threads SET unread = 0, last_read_at = ? " +
+      "UPDATE threads SET unread = 0, last_read_at = ? WHERE thread_id IN (" +
+        "SELECT thread_id FROM threads INDEXED BY threads_unread " +
         "WHERE unread = 1 AND done = 0 AND updated_at <= ? AND (? IS NULL OR repo_id = ?) AND " +
         scoped.sql +
-        " RETURNING key",
+        " LIMIT ?) RETURNING key",
       now,
       lastReadAt,
       repoId,
       repoId,
       ...scoped.args,
+      limit,
     )
     .toArray()
     .map((r) => r.key);

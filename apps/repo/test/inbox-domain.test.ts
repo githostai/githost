@@ -8280,8 +8280,38 @@ describe("what each of the Inbox's uses costs", () => {
       quiet: null,
       renews: null,
     });
+  // The message GET /messages/:messageId reads, sent in its `before`.
+  let messageId = "";
   const USES: readonly Use[] = [
     { key: "GET /", run: (n) => ok(n, "GET", "/", as("stranger")) },
+    {
+      key: "DELETE /",
+      run: (n) => ok(n, "DELETE", "/", auth("delete")),
+    },
+    {
+      key: "POST /",
+      before: (n) => ok(n, "DELETE", "/", auth("delete")),
+      run: (n) =>
+        ok(n, "POST", "/", auth("construct"), { accountId: A.stranger }),
+    },
+    {
+      key: "POST /held",
+      run: (n) => ok(n, "POST", "/held", repoSvc("forward")),
+    },
+    {
+      key: "GET /messages/:messageId",
+      before: async (n) => {
+        const sent = await ok(n, "POST", "/messages", as("person"), {
+          text: "A word.",
+          repoId: null,
+        });
+        messageId =
+          isObject(sent) && typeof sent.messageId === "string"
+            ? sent.messageId
+            : "";
+      },
+      run: (n) => ok(n, "GET", "/messages/" + messageId, as("person")),
+    },
     { key: "GET /stats", run: (n) => ok(n, "GET", "/stats", as("stranger")) },
     {
       key: "GET /subscriptions",
