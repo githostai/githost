@@ -286,7 +286,7 @@ async function seedRestoreCases(
     `/api/v3/repos/hal/${CASES}/issues`,
     { body: { title: "What an agent said" } },
   );
-  const says = await hal.json<{ token: string }>(
+  const says = await hal.json<{ login: string; token: string }>(
     "POST",
     "/api/v3/user/agents",
     {
@@ -299,15 +299,21 @@ async function seedRestoreCases(
       },
     },
   );
-  // Which repositories an agent reads is its owner's list's to say, which hears of its grant in a moment.
+  // Its owner's repositories are its own only where it's given a role (reach-ops.ts made): its token's
+  // grant limits what it does there, and gives it nothing.
+  const added = await hal.req(
+    "PUT",
+    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(says.login)}`,
+    { body: { permission: "push" }, ok: [201, 204] },
+  );
+  await added.arrayBuffer();
+  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
   const t0 = Date.now();
-  while (
-    !(await callTool(admin.base, says.token, "repos", {})).includes(
-      `hal/${CASES}`,
-    )
-  ) {
+  for (;;) {
+    const its = await callTool(admin.base, says.token, "repos", {});
+    if (its.includes(`hal/${CASES}`)) break;
     if (Date.now() - t0 > 15_000)
-      throw new Error("bot-says can't read its repository after 15 s");
+      throw new Error(`bot-says can't read its repository after 15 s: ${its}`);
     await new Promise((d) => setTimeout(d, 250));
   }
   for (const beside of Object.values(SAYS)) {
