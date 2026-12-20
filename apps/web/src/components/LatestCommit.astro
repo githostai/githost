@@ -47,6 +47,7 @@ const msg = subject(c.message);
   /* Folded: the subject (who and when are a tap away, on the commit) and History, on one line. */
   @media (max-width: 40rem) {
     .lc.fold { flex-direction: row; align-items: baseline; gap: var(--space-3); padding-block: var(--space-2); }
-    .lc.fold .lc-main > :not(.lc-subj), .lc.fold .lc-side > :not(.lc-hist) { display: none; }
+    /* Who and the id are other components' elements, which this file's scope doesn't reach. */
+    .lc.fold .lc-main > :global(:not(.lc-subj)), .lc.fold .lc-side > :global(:not(.lc-hist)) { display: none; }
   }
 </style>
