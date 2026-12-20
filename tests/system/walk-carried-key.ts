@@ -436,6 +436,12 @@ try {
       ],
     },
   );
+  // Stopped on A before its backup, it comes back stopped (#197): its owner lifts that first.
+  const lifted = await tool(b.base, b.admin, "unsuspend_agent", {
+    agent: login,
+  });
+  check("the agent came back stopped, and its owner lifted it", lifted.ok);
+  if (!lifted.ok) step("unsuspend_agent", lifted);
   const issues = await onB("GET", `/api/v3/repos/${SHOP}/issues`);
   const firstB: unknown = Array.isArray(issues) ? issues[0] : undefined;
   const fromB = arrived.length;
