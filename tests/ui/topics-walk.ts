@@ -87,7 +87,8 @@ try {
   const link = await api<{ url: string }>(
     "POST",
     "/api/admin/signin/links",
-    mara.token,
+    // Made in a session she signed in to, never on a token.
+    mara.session,
     { login: "ole" },
   );
   const ole = await signInByLink(BASE, link.url, "ole", "ole");
