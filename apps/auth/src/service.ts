@@ -70,6 +70,12 @@ async function route(request: Request, env: Env): Promise<Response> {
         request,
         rid,
       );
+    case "POST /service/accounts/ids-above":
+      return await AccountService.postIdsAbove(
+        access.directory,
+        caller,
+        request,
+      );
     case "POST /service/acceptance/agents":
       return await AgentsService.postAcceptanceAgent(
         env,

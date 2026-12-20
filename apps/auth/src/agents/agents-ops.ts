@@ -1391,6 +1391,8 @@ interface Maker extends Lineage {
   readonly restored?: true | undefined;
   /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
   readonly createdAt?: number | undefined;
+  /** A restore's: its ids on the instances the backup came from (githost#197). Absent: none. */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1788,6 +1790,7 @@ async function makeOwned(
       ownerId: owner.accountId,
       name: body.name,
       makerId: creatorId,
+      formerIds: lineage.formerIds,
     },
     lineage.createdAt ?? now,
   );
@@ -1865,7 +1868,16 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token, stopped, createdAt } = body;
+  const {
+    name,
+    displayName,
+    creator,
+    grant,
+    token,
+    stopped,
+    createdAt,
+    formerIds,
+  } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1888,8 +1900,18 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     (!isId(createdAt) || createdAt > Date.now())
   )
     throw invalid("createdAt: null or a time in ms, not ahead");
+  if (
+    formerIds !== undefined &&
+    !(
+      Array.isArray(formerIds) &&
+      formerIds.length <= 100 &&
+      formerIds.every((x) => isId(x))
+    )
+  )
+    throw invalid("formerIds: at most 100 agent ids");
   return {
     createdAt: createdAt ?? null,
+    formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
     name,
     displayName,
     creator: creator === "" ? null : creator,
@@ -2061,6 +2083,9 @@ async function restoreOwned(
       tokenEnd: null,
       restored: true,
       ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
+      ...(body.formerIds === undefined || body.formerIds.length === 0
+        ? {}
+        : { formerIds: body.formerIds }),
       ...(body.stopped === null
         ? {}
         : {

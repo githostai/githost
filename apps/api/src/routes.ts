@@ -332,6 +332,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/ids-above",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "{account, agent}: the highest person or organization id and agent id a backup carries, former ids included, so every account made from now on gets a higher one (githost#197). The instance's restore alone (403 for anyone else, a site administrator's token included), before any account: auth's POST /service/accounts/ids-above on the caller's seal (1). 204; the same again changes nothing; 422 malformed.",
+  },
+  {
+    aspect: "admin",
     method: "PUT",
     path: "/api/admin/accounts/:name",
     accepts: [raw],
