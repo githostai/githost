@@ -34,8 +34,9 @@ import {
   statusesDir,
   statusOwners,
 } from "../../scripts/backup-statuses.ts";
+import { comparedWhole } from "./compared.ts";
 import { makeProject, projectFacts } from "./project.ts";
-import { compare, snapshot } from "./snapshot.ts";
+import { compare, snapshot, withoutItsId } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { signInByLink } from "../signin/claim.ts";
 import { restoreLocally, restoreSession } from "./restore-local.ts";
@@ -57,21 +58,16 @@ interface AccountLine {
 }
 
 /**
- * What legitimately differs in a restored copy, beside its name: its own repository id,
- * and its webhooks (switched off by a restore; their secrets stay behind).
+ * What legitimately differs in a restored copy, beside its name and its ids (withoutItsId): its
+ * webhooks come back switched off, as rows of their own.
  * Not here on purpose: CI runs in flight. A restore starts no run (the export leaves out
  * ci_dispatches), so one that was queued or in progress comes back completed and `cancelled`,
  * saying so (CiStore.restored; apps/gateway/test/ci-restored.test.ts), and its waiting_for_runner
  * goes from an object to null. The seed's run always completes before a seed is cached
  * (run.ts), so this compare never meets one; if it does, the difference should show.
  */
-// Ids name the repository by its id (node ids too, api/graphql/ids.ts, as GraphQL's always did), so
-// a repository restored as a new one answers new ids: they differ, the rest must not.
 const DIFFERS = [
-  /\.id$/,
-  /\.node_id$/,
-  /\.check_suite_node_id$/,
-  /^repos\.upa\.(hooks|hook)\b/,
+  /^repos\.upa\.hooks\.\d+\.active$/,
   // A saved key comes back still sealed, and says so (program#364): restoredKeys checks it.
   /^repos\.upa\.keys\.[^.]+\.restored$/,
 ];
@@ -99,40 +95,16 @@ function aimed(
   return { ...rest, principals, repos };
 }
 
-/** A copy's snapshot of upa, its own name and URLs read as the original's. */
+/** A copy's snapshot of upa, without its own ids, its name and URLs read as the original's. */
 function asOriginal(snap: Snapshot, name: string): Record<string, unknown> {
+  const { upa } = snap.repos;
+  if (upa === undefined) throw new Error("a snapshot without upa");
   return JSON.parse(
-    JSON.stringify(snap.repos.upa).replace(
+    JSON.stringify(withoutItsId(upa)).replace(
       new RegExp(`\\b${name}\\b`, "g"),
       "upa",
     ),
   ) as Record<string, unknown>;
-}
-
-/** Lists of accounts come in account-id order, and another instance has its own ids: order by login. */
-function byLogin(snap: Record<string, unknown>): Record<string, unknown> {
-  const out = JSON.parse(JSON.stringify(snap)) as Record<string, unknown>;
-  // Matched by login, not by the instance's ids (which DIFFERS ignores anyway).
-  for (const k of ["collaborators", "assignees"]) {
-    const list = out[k];
-    if (Array.isArray(list))
-      out[k] = (list as { id: unknown; node_id: unknown; login?: unknown }[])
-        .map(
-          ({
-            id: _id,
-            node_id: _nodeId,
-            ...rest
-          }: {
-            id: unknown;
-            node_id: unknown;
-            login?: unknown;
-          }) => rest,
-        )
-        .sort((a: { login?: unknown }, b: { login?: unknown }) =>
-          String(a.login).localeCompare(String(b.login)),
-        );
-  }
-  return out;
 }
 
 /** `s` up to its first `sep` (all of it when there's none). */
@@ -158,13 +130,16 @@ function restoredKeys(
   );
 }
 
+/** What differs between an original and its copy: lost or changed in the copy, or only in it. */
 function differences(
   want: Record<string, unknown>,
   got: Record<string, unknown>,
 ): string[] {
-  want = byLogin(want);
-  got = byLogin(got);
-  return compare({ repos: { upa: want } }, { repos: { upa: got } }).filter(
+  const [was, is] = [{ repos: { upa: want } }, { repos: { upa: got } }];
+  const added = compare(is, was)
+    .filter((d) => /^[^ ]*: (missing|had \d+ elements)/.test(d))
+    .map((d) => d.replace(/: (missing|had)/, ": only in the copy, $1"));
+  return [...compare(was, is), ...added].filter(
     (d) => !DIFFERS.some((re) => re.test(upTo(d, ":"))),
   );
 }
@@ -823,14 +798,15 @@ export async function exportRestoreCheck({
   // administrator's own token is refused there. The whole-instance restore below is another instance's.
   const restorer = (await restoreSession({ base, admin, engineKeys })).client;
   const one = aimed(manifest, "upa");
-  const want = (
+  const want = asOriginal(
     await snapshot({
       base,
       admin,
       manifest: one,
       work: join(work, "snap-original"),
-    })
-  ).repos.upa;
+    }),
+    "upa",
+  );
   const dir = join(work, "export-upa");
   const t0 = Date.now();
   const contents = await exportRepo(c, "acceptance/upa", dir);
@@ -898,7 +874,6 @@ export async function exportRestoreCheck({
     manifest: aimed(manifest, "upa-copy"),
     work: join(work, "snap-copy"),
   });
-  if (want === undefined) throw new Error("the original's snapshot has no upa");
   for (const d of differences(want, asOriginal(same, "upa-copy")))
     problems.push(`restored on the same instance: ${d}`);
   problems.push(
@@ -1270,6 +1245,12 @@ export async function exportRestoreCheck({
         problems.push(
           `accounts: ${a.login} differs:\n    was   ${strip(a)}\n    is    ${strip(theirs.get(a.login)!)}`,
         );
+
+    // Both instances' backups, as an operator compares them after a restore: the wiki that never was
+    // one is the only thing that isn't there.
+    problems.push(
+      ...(await comparedWhole(o, all, work, [`${named}: not there`])),
+    );
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.

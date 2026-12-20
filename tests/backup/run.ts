@@ -37,10 +37,12 @@ const log = (s: string): void => {
 };
 const { serve, cleanup } = instances({ work, root, log, acceptance: TOKEN });
 const failures: string[] = [];
+/** How many differences one check names. */
+const SHOWN = 300;
 function check(what: string, diffs: string[]): void {
   if (diffs.length > 0) {
     failures.push(
-      `${what}:\n  ${diffs.slice(0, 40).join("\n  ")}${diffs.length > 40 ? `\n  … and ${String(diffs.length - 40)} more` : ""}`,
+      `${what}:\n  ${diffs.slice(0, SHOWN).join("\n  ")}${diffs.length > SHOWN ? `\n  … and ${String(diffs.length - SHOWN)} more` : ""}`,
     );
     log(`FAIL ${what} (${String(diffs.length)})`);
   } else log(`ok   ${what}`);

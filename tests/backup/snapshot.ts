@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Manifest } from "./seed.ts";
+import { pairOf } from "../../packages/github-shapes/src/ids.ts";
 import { fetchSaying } from "../../scripts/backup.ts";
 
 /** A JSON object whose fields aren't named: the snapshot's structure is the API's, read as unknown. */
@@ -31,8 +32,7 @@ export interface Snapshot {
 /** One difference-rule: see RULES. */
 interface Rule {
   re: RegExp;
-  kind: "ignore" | "gte" | "becomes" | "graphqlId" | "login" | "filled";
-  to?: (v: unknown) => unknown;
+  kind: "ignore" | "gte";
   why: string;
 }
 
@@ -593,10 +593,9 @@ function canonical(v: unknown): unknown {
 }
 
 // The volatile fields: what legitimately differs between two reads of the same stored state. Each is
-// matched against the difference's path (`repos.upa.pull.4.one.mergeable_state`); keep this minimal,
-// every entry is something an upgrade could lose without the test noticing.
-//   ignore: not compared;  gte: `after` may be greater (ISO times and counters only grow);
-//   login: a login `before` is an object `after` with that login.
+// matched against the difference's path (`repos.upa.releases.3.assets.1.download_count`); keep this
+// minimal, every entry is something a restore could lose without the test noticing.
+//   ignore: not compared;  gte: `after` may be greater (counters only grow).
 export const RULES: Rule[] = [
   // The snapshot itself downloads each asset once, which counts.
   {
@@ -604,88 +603,67 @@ export const RULES: Rule[] = [
     kind: "gte",
     why: "the previous snapshot's own download counts",
   },
-  // The snapshot authenticates with the stored tokens, which stamps them.
-  {
-    re: /^tokens\..*\.last_used_at$/,
-    kind: "gte",
-    why: "the previous snapshot's own use of the token",
-  },
   // A webhook to a dead URL keeps retrying on its schedule (1 min, 5 min, …): its last answer moves.
   {
-    re: /^repos\.[^.]+\.(hooks\.[^.]+|hook\.[^.]+\.one)\.last_response\./,
+    re: /^repos\.[^.]+\.hooks\.[^.]+\.last_response$/,
     kind: "ignore",
     why: "dead-URL delivery retries move it",
   },
-  // Since 0.1.0, refs/reviews/<n> is internal, no longer
-  // advertised to git or listed by the refs API (export still carries it); a pull request's head
-  // is shown as refs/pull/<n>/head, and the log row's reason as pull_request.
-  {
-    re: /^repos\.[^.]+\.(git\.(lsRemote|refs|revParse)\.refs\/reviews\/\d+|refs\[name=refs\/reviews\/\d+\])$/,
-    kind: "ignore",
-    why: "refs/reviews/* is internal since 0.1.0",
-  },
-  {
-    re: /^repos\.[^.]+\.(log\.\d+\.ref|pull\.\d+\.one\.source|pulls\.\d+\.source)$/,
-    kind: "becomes",
-    to: (v) => String(v).replace(/^refs\/reviews\/(\d+)$/, "refs/pull/$1/head"),
-    why: "pull request heads are named refs/pull/<n>/head since 0.1.0",
-  },
-  // collab queue polish (80a42ddb): a merged pull request keeps its commit count in the list,
-  // where 0.1.0 answered null once it merged.
-  {
-    re: /^repos\.[^.]+\.pulls?\.\d+(\.one)?\.commits$/,
-    kind: "filled",
-    why: "a merged pull request keeps its commit count since queue polish 80a42ddb (was null)",
-  },
-  // v0.3.1 (agent-owner): `agent_owner` is {login, type} everywhere; v0.3.0 gave most a bare login.
-  {
-    re: /\.agent_owner$/,
-    kind: "login",
-    why: "agent_owner is {login, type} since v0.3.1 (was the login)",
-  },
-  // collab/check-source: githost's runner answers as GitHub Actions' app id, 15368 (it was 0), so a
-  // required check's app_id 15368 names the check runs a workflow job made. Reported ones keep 0.
-  {
-    re: /^repos\.[^.]+\.ci\.[0-9a-f]+\.(checkRuns\.check_runs|suites\.check_suites)\.\d+\.app\.id$/,
-    kind: "becomes",
-    to: (v) => (v === 0 ? 15368 : v),
-    why: "the runner's app id is GitHub Actions' 15368 since collab/check-source (was 0)",
-  },
-  {
-    re: /\.(node_id|check_suite_node_id)$/,
-    kind: "graphqlId",
-    why: "REST node_id is GraphQL's id (api/graphql/ids.ts: <type>_<base64url of repo id:owner/name:key>) since collab/node-ids (was an opaque base64 GraphQL couldn't resolve)",
-  },
-  // collab/rulesets: a branch's rule is a ruleset with an id stable for its pattern (a hash of
-  // it), which rules/branches names; it answered 0 before rulesets were readable.
-  {
-    re: /^repos\.[^.]+\.protection\..*\.ruleset_id$/,
-    kind: "ignore",
-    why: "rules/branches' ruleset_id names the branch's ruleset since collab/rulesets (was 0)",
-  },
-  // users-and-agents: a person's kind is "user" (it was "human"), stored rows included (each DO's
-  // "kinds" migration). A "human" this code still sends matches `before` and passes here: run.ts
-  // refuses it with humanKinds(), forward only (the baseline, rolled back to, still says "human").
-  {
-    re: /kind$/i,
-    kind: "becomes",
-    to: (v) => (v === "human" ? "user" : v),
-    why: 'a person\'s kind is "user" since users-and-agents (was "human")',
-  },
-  // users-and-agents: a person's page is /<login> (issues' JSON said /agents/<login>, which redirects).
-  {
-    re: /\.html_url$/,
-    kind: "becomes",
-    to: (v) => String(v).replace(/\/agents\/([^/?#]+)$/, "/$1"),
-    why: "a user's html_url is /<login> since users-and-agents (was /agents/<login>)",
-  },
-  {
-    re: /^repos\.[^.]+\.log\.\d+\.reason$/,
-    kind: "becomes",
-    to: (v) => (v === "review" ? "pull_request" : v),
-    why: "the log's reason review is pull_request since 0.1.0",
-  },
 ];
+
+/** A node id's payload (github-shapes' ids.ts) whose object is in repository `repoId`: what follows the id. */
+function nodeIn(s: string, repoId: number): string | undefined {
+  const [, prefix, payload] = /^([A-Z]+)_([A-Za-z0-9_-]+)$/.exec(s) ?? [];
+  if (prefix === undefined || payload === undefined) return undefined;
+  const said = Buffer.from(payload, "base64url").toString("utf8");
+  const its = `${String(repoId)}:`;
+  return said.startsWith(its)
+    ? `<${prefix} ${said.slice(its.length)}>`
+    : undefined;
+}
+
+/**
+ * A repository's snapshot as any copy of it would answer it, so that a list is matched by what its
+ * rows are. A restored repository has an id of its own, which its issues' and rulesets' ids (pairId)
+ * and its node ids hold: each is written by what it names within the repository. An account's or a
+ * team's id is its instance's, so only its login or slug is kept.
+ */
+export function withoutItsId(repo: Rec): Rec {
+  const repoId = (repo.v3 as { id?: unknown } | null)?.id;
+  if (typeof repoId !== "number")
+    throw new Error("snapshot: a repository without its id");
+  const paired = (n: number): string | undefined => {
+    const pair = pairOf(n);
+    return pair?.scope === repoId
+      ? `<number ${String(pair.number)}>`
+      : undefined;
+  };
+  const walk = (v: unknown, key: string): unknown => {
+    if (Array.isArray(v)) return v.map((x) => walk(x, key));
+    if (isRec(v)) {
+      const named = typeof v.login === "string" || typeof v.slug === "string";
+      return Object.fromEntries(
+        Object.entries(v)
+          .filter(([k]) => !(named && (k === "id" || k === "node_id")))
+          .map(([k, x]) => [k, walk(x, k)]),
+      );
+    }
+    if (typeof v === "number")
+      return v === repoId && /(^|_)id$/.test(key)
+        ? "<repository>"
+        : (paired(v) ?? v);
+    if (typeof v === "string")
+      return (
+        nodeIn(v, repoId) ??
+        v.replace(
+          /(?<![0-9a-f])\d{7,16}(?![0-9a-f])/g,
+          (n) => paired(Number(n)) ?? n,
+        )
+      );
+    return v;
+  };
+  return walk(repo, "") as Rec;
+}
 
 /** The paths of every kind field (`kind`, `author_kind`, `byKind`, …) that still says "human". */
 export function humanKinds(v: unknown, path = ""): string[] {
@@ -760,31 +738,12 @@ export function compare(
       return;
     }
     if (a === b) return;
-    if (r?.kind === "becomes" && b === r.to!(a)) return;
-    if (
-      r?.kind === "graphqlId" &&
-      typeof a === "string" &&
-      !/^[A-Z]+_/.test(a) &&
-      typeof b === "string" &&
-      /^[A-Z]+_[A-Za-z0-9_-]+$/.test(b)
-    )
-      return;
-    if (
-      r?.kind === "login" &&
-      typeof a === "string" &&
-      typeof b === "object" &&
-      b !== null &&
-      (b as { login?: unknown }).login === a
-    )
-      return;
     if (
       r?.kind === "gte" &&
       b !== null &&
       b !== undefined &&
       (a === null || cmp(b, a) >= 0)
     )
-      return;
-    if (r?.kind === "filled" && a === null && b !== null && b !== undefined)
       return;
     out.push(`${path}: ${show(a)} → ${show(b)}`);
   }
