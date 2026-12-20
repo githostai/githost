@@ -3631,7 +3631,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-watches.ts:179",
       check:
         "GET /user/watches: a fine-grained token limited to some repositories lists only watches in them (tokenScope).",
-      system: "apps/repo/src/inbox/inbox-domain.ts:1048",
+      system: "apps/repo/src/inbox/inbox-domain.ts:1053",
       anchor:
         "watches.map((w) => (reaches(scope, w.repoId) ? w.repoId : null)),",
       status: "same",
@@ -3644,7 +3644,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-mutes.ts:162",
       check:
         "GET /user/mutes: a fine-grained token limited to some repositories lists only their mutes.",
-      system: "apps/repo/src/inbox/inbox-domain.ts:1137",
+      system: "apps/repo/src/inbox/inbox-domain.ts:1142",
       anchor: ".filter((m) => muteShown(scope, m))",
       status: "same",
       how: "",
