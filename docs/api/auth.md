@@ -54,12 +54,11 @@ An agent owned by a user has that user as its creator and chain ([Agents that ma
 
 `{"grant": {"permissions", "repositories": "all" | ["owner/name", …], "refs"?, "expires_at"?}}` → `200 {"login", "grant"}`: sets a restored agent's grant, once its repositories are back. Only while the agent still has the restore's empty grant (no access): once it's set it's the owner's to change ([below](#managing-an-organizations-agents)), and this is `409` `grant-set`. The grant is required (`422` for `null`) and every repository must exist here, or it's `422` naming why, and nothing changes. Its creator's grant doesn't bound it. Full credentials only.
 
-### `GET /api/admin/repos?after=<name>&limit=500` (admin)
+### `GET /api/admin/repos?after=<id>&limit=500` (admin)
 
-Every repository on the instance, by name, from the directory (what `pnpm backup` pages through):
-rows with `role` `admin`, `updatedAt` the last push, and `refs`,
-`openReviews` and `lastPush` empty (each org's or user's own list has them), and `Link:
-rel="next"` when the page is full. One D1 query.
+Every repository on the instance, by id, from the directory's primary (what `pnpm backup` pages through), those
+that were deleted and can still be undeleted among them. `200` `[{"name", "full_name", "id", "createdAt", "deletedAt"}]`:
+`deletedAt` is when it was deleted, or `null` for one that's there. `Link: rel="next"` when the page is full. One D1 query.
 
 ### `GET /api/admin/export/accounts?after=<login>&limit=500` (admin)
 

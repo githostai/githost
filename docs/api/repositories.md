@@ -71,7 +71,7 @@ Each protected pattern has a branch protection rule (below), written with
 
 A whole repository, out and back in bounded pieces. `pnpm backup` drives these, and [Backups](../selfhost/backup.md) describes the format and what a restore keeps.
 
-- `POST …/export` → `201` manifest: `{format, id, repo, exported_at, migrations, r2_layout, tables: [{name, columns, rows}], packs: [{key, r2, bytes, objects}], prefixes, not_exported}`. The repository's tables are snapshotted in one transaction, and the snapshot is kept for 30 minutes after its last read (of the manifest, a page or the keys), so a client that dies mid-export frees the repository by itself.
+- `POST …/export` → `201` manifest: `{format, id, repo, deleted, exported_at, migrations, r2_layout, tables: [{name, columns, rows}], packs: [{key, r2, bytes, objects}], prefixes, not_exported}`. The repository's tables are snapshotted in one transaction, and the snapshot is kept for 30 minutes after its last read (of the manifest, a page or the keys), so a client that dies mid-export frees the repository by itself. `deleted` is `null`, except in a site administrator's backup of a repository that was deleted and can still be undeleted: `{at, by, left_ms}`, when and by whom, and how long it had left. To anyone else that repository answers `404`.
 - `GET …/export/:id/tables/:table?after=<n>` → `{columns, rows, next}`, at most 4 MiB of rows. Pass `next` as `after` until it's `null`.
 - `GET …/export/:id/objects?prefix=<i>&cursor=` → `{objects: [{path, size}], cursor}`, the R2 objects under `prefixes[i]`, 1,000 at a time.
 - `GET …/export/:id/object?path=<path>` → the bytes of a pack (`packs/{key}/…`) or an object.
@@ -85,6 +85,7 @@ A whole repository, out and back in bounded pieces. `pnpm backup` drives these, 
 - `POST …/restore/:id/tables/:table` `{columns, rows}` → `{staged}`, at most 8 MiB per request.
 - `PUT …/restore/:id/object?path=` with the bytes (at most 64 MiB), or in parts: `POST …/restore/:id/uploads?path=` → `{upload, partSize}`, then `PUT …/uploads/:upload/parts/:n?path=` → `{partNumber, etag}`, then `POST …/uploads/:upload/complete?path=` `{parts}`.
 - `POST …/restore/:id/commit` → `{rows}`. Replaces the repository's tables with the export's in one transaction.
+- `POST …/restore/:id/deleted` → `204`. For a repository the backup has as deleted: deletes it again, with the time it had left. From its commit until then it answers `503` to everyone, and one that isn't marked within a day is emptied. Asking again changes nothing. 409 if the backup doesn't have it as deleted.
 - `POST …/restore/publish` → `{visibility}`. After the commit, makes the repository public if the export says it was. 409 if it wasn't, if its owner made the repository rather than the restore, or if anyone has acted in it since. 422 for a fork or a wiki.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)

@@ -178,6 +178,30 @@ describe("export", () => {
     expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
   });
 
+  it("says who had access to a deleted repository to a backup alone, and tells the Tenant it's deleted", async () => {
+    const world = () =>
+      fakeWorld({
+        repos: [{ id: 777, owner_id: 1, name: "gone", deleted_at: 5 }],
+      });
+    const at = (name: string) =>
+      `/api/repos/acceptance/${name}/export/${ID}/collaborators`;
+    const w = world();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const name of ["gone", "pin"])
+      await call(w, "GET", at(name), { auth });
+    expect(
+      w.sent
+        .filter((s) => s.to === "tenant")
+        .map((s) => s.path.includes("deleted=true")),
+    ).toEqual([true, false]);
+    const p = world();
+    const person = "Bearer " + p.accounts.person.token;
+    expect((await call(p, "GET", at("gone"), { auth: person })).status).toBe(
+      404,
+    );
+    expect(p.sent.filter((s) => s.to === "tenant")).toEqual([]);
+  });
+
   it("takes a site administrator's export on S(api, admin) acting for them, and anyone else's on their own seal; a restore on their own token is refused", async () => {
     const w = fakeWorld();
     const admin = "Bearer " + w.accounts.admin.token;

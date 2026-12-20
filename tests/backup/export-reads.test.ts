@@ -204,6 +204,7 @@ void test("every request a whole backup makes is one the scheduled backup's seal
       done: ["acme/pin"],
       failed: [],
       gone: ["acme/gone"],
+      deleted: [],
       projects: ["mona/1"],
       statuses: { owners: 1, statuses: 1 },
       // The fake's pack isn't one git wrote.

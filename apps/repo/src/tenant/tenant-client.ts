@@ -1981,22 +1981,28 @@ async function listTenantTeamRepos(
   ).json<Reach.TeamReposAnswer>();
 }
 
+/** Which page of who has access, and whether it's of a deleted repository. */
+const accessPageOf = (q: Reach.AccessPageQuery | undefined): string =>
+  query({
+    after: q?.after ?? null,
+    limit: q?.limit ?? null,
+    skip: q === undefined ? null : skipOf(q),
+    deleted: q?.deleted === true ? "true" : null,
+  });
+
 /** `GET /reach/repos/:repoId/teams` (a repository maintainer): a page by team id. */
 async function listTenantRepoTeams(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repoId: number,
-  q?: Reach.PageQuery,
+  q?: Reach.AccessPageQuery,
 ): Promise<Reach.RepoTeamsAnswer> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/reach/repos/" +
-        seg(repoId) +
-        "/teams" +
-        (q === undefined ? "" : pageOf(q)),
+      "/reach/repos/" + seg(repoId) + "/teams" + accessPageOf(q),
     )
   ).json<Reach.RepoTeamsAnswer>();
 }
@@ -2006,17 +2012,14 @@ async function listTenantGrants(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repoId: number,
-  q?: Reach.PageQuery,
+  q?: Reach.AccessPageQuery,
 ): Promise<Reach.GrantsAnswer> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/reach/repos/" +
-        seg(repoId) +
-        "/grants" +
-        query({ after: q?.after ?? null, limit: q?.limit ?? null }),
+      "/reach/repos/" + seg(repoId) + "/grants" + accessPageOf(q),
     )
   ).json<Reach.GrantsAnswer>();
 }
@@ -2026,17 +2029,14 @@ async function listTenantShutOut(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repoId: number,
-  q?: Reach.PageQuery,
+  q?: Reach.AccessPageQuery,
 ): Promise<Reach.ShutOutAnswer> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/reach/repos/" +
-        seg(repoId) +
-        "/shut-out" +
-        query({ after: q?.after ?? null, limit: q?.limit ?? null }),
+      "/reach/repos/" + seg(repoId) + "/shut-out" + accessPageOf(q),
     )
   ).json<Reach.ShutOutAnswer>();
 }
@@ -2080,13 +2080,15 @@ async function listWaiting(
   ref: Tenant.Ref,
   repoId: number | null,
   after: number,
+  deleted = false,
 ): Promise<WaitingBackup.WaitingPage> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/reach/waiting" + query({ repoId, after }),
+      "/reach/waiting" +
+        query({ repoId, after, deleted: deleted ? "true" : null }),
     )
   ).json<WaitingBackup.WaitingPage>();
 }
@@ -2110,9 +2112,15 @@ async function listMakers(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repoId: number,
+  deleted = false,
 ): Promise<WaitingBackup.Makers> {
   return (
-    await callTenant(access, ref, "GET", makersOf(repoId))
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      makersOf(repoId) + query({ deleted: deleted ? "true" : null }),
+    )
   ).json<WaitingBackup.Makers>();
 }
 

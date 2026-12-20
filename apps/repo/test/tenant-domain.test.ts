@@ -7183,6 +7183,44 @@ describe("a repository's grants read for its export", () => {
     expect((await call(t, "GET", shut, as("stranger"))).status).toBe(404);
   });
 
+  it("tells a backup who had access to a deleted repository, which has left the listing, and nobody else; one missing otherwise is refused", async () => {
+    const t = tenantName("org");
+    const shut = "/reach/repos/" + repo + "/shut-out";
+    const grant = { role: "read", refs: null, paths: null };
+    const restored = "/reach/restore/" + repo + "/";
+    await ok(t, "PUT", restored + String(A.stranger), api, grant);
+    await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_: unknown, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM repos WHERE repo_id = ?",
+          Number(repo),
+        );
+      },
+    );
+    const status = async (path: string, who: Caller): Promise<number> => {
+      const r = await call(t, "GET", path, who);
+      await r.text();
+      return r.status;
+    };
+    const makers = "/reach/repos/" + repo + "/makers";
+    const waiting = "/reach/waiting?repoId=" + repo;
+    for (const path of [teams, grants, shut]) {
+      expect(await status(path, api)).toBe(404);
+      expect(await status(path + "?deleted=true", as("person"))).toBe(404);
+      expect(await status(path + "?deleted=true", api)).toBe(200);
+    }
+    // Read through api alone, which a person can't call.
+    for (const path of [makers + "?", waiting + "&"]) {
+      expect(await status(path.slice(0, -1), api)).toBe(404);
+      expect(await status(path + "deleted=true", as("person"))).toBe(401);
+      expect(await status(path + "deleted=true", api)).toBe(200);
+    }
+    expect(await ok(t, "GET", grants + "?deleted=true", api)).toMatchObject({
+      grants: [{ accountId: A.stranger, role: "read" }],
+    });
+  });
+
   it("answers api asking for its caller, with that caller's role", async () => {
     const t = tenantName("org");
     const shut = "/reach/repos/" + repo + "/shut-out";

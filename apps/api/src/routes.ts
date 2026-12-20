@@ -101,7 +101,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "?limit (≤500)&after (an id): every ready repository on the instance, by id, from the directory's primary (1), after the caller and auth's GET /service/site-admin (1). 200 [{name, full_name, id, createdAt}], a full page linking the next.",
+      "?limit (≤500)&after (an id): every repository on the instance, those deleted that can still be undeleted among them, by id, from the directory's primary (1), after the caller and auth's GET /service/site-admin (1). 200 [{name, full_name, id, createdAt, deletedAt}], deletedAt null for one that's there, a full page linking the next.",
   },
   {
     aspect: "admin",
@@ -4131,6 +4131,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). The staged rows made the repository's in one transaction, the bytes stored reserved at its payer first: RepoService (1), the Repo and one Tenant call there. 403 over a limit; 409 the repository isn't empty any more.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/repos/:owner/:repo/restore/:id/deleted",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The instance's own restore alone, on S(api, instance-restore) (403 restore-only for anyone else). One the backup has as deleted, deleted again with the time it had left, after its commit, which holds it shut until this: RepoService (1), the directory and the Repo there. 204, and again when asked again; 409 the backup has it there, the restore isn't committed, or it ended.",
   },
   {
     aspect: "rest",

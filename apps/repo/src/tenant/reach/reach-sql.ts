@@ -1307,8 +1307,12 @@ function listAccess(
       "SELECT a.repo_id AS repoId, a.account_id AS accountId, a.role, a.refs, a.paths, " +
         "a.giver_root AS giverRoot, " +
         accessRank("a") +
-        " AS rank FROM access a JOIN repos r ON r.repo_id = a.repo_id" +
+        // `r` names the repository for the withdrawal marks, by id: a deleted one has left `repos`,
+        // while its grants stay for a backup until it's purged.
+        " AS rank FROM access a JOIN (SELECT ? AS repo_id) r ON r.repo_id = a.repo_id" +
+        // The equality too, so the planner seeks the access index rather than driving from `r`.
         " WHERE a.repo_id = ? AND a.account_id > ? ORDER BY a.account_id LIMIT ?",
+      repoId,
       repoId,
       after,
       limit,

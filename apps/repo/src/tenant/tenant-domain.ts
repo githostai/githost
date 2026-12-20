@@ -107,6 +107,7 @@ import * as Status from "./status/status.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import {
   contract,
+  deletedParam,
   idSegment,
   intParam,
   isIds,
@@ -1581,12 +1582,15 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /reach/repos/:repoId/teams": {
         const repoId = param(params, "repoId");
-        if (DirectorySql.selectRepo(context.sql, repoId) === undefined)
-          return notFound();
         // Its maintainers read which teams it has (they manage its people's page), as admins do; and
-        // a site administrator's backup.
-        if (!TenantAuth.isSiteAdmin(access))
-          TenantAuth.requireRepoMaintainer(access, repoId);
+        // a site administrator's backup, of a deleted one too (ReachOps.grants).
+        const backup = TenantAuth.isSiteAdmin(access);
+        if (
+          !(backup && deletedParam(url)) &&
+          DirectorySql.selectRepo(context.sql, repoId) === undefined
+        )
+          return notFound();
+        if (!backup) TenantAuth.requireRepoMaintainer(access, repoId);
         const limit = limitParam(url, PAGE);
         const teams = ReachSql.repoTeams(
           context.sql,
@@ -1610,6 +1614,7 @@ class TenantDomain extends DurableObject<Env> {
             param(params, "repoId"),
             intParam(url, "after", 0),
             limitParam(url, PAGE),
+            deletedParam(url),
           ),
         );
       case "GET /reach/repos/:repoId/shut-out":
@@ -1619,6 +1624,7 @@ class TenantDomain extends DurableObject<Env> {
             param(params, "repoId"),
             intParam(url, "after", 0),
             limitParam(url, PAGE),
+            deletedParam(url),
           ),
         );
       case "GET /reach/waiting":
@@ -1631,6 +1637,7 @@ class TenantDomain extends DurableObject<Env> {
                 : null,
               after: intParam(url, "after", 0),
               limit: limitParam(url, PAGE),
+              deleted: deletedParam(url),
             },
             now,
           ),
@@ -1644,7 +1651,13 @@ class TenantDomain extends DurableObject<Env> {
           ),
         );
       case "GET /reach/repos/:repoId/makers":
-        return json(WaitingBackupOps.makers(access, param(params, "repoId")));
+        return json(
+          WaitingBackupOps.makers(
+            access,
+            param(params, "repoId"),
+            deletedParam(url),
+          ),
+        );
       case "POST /reach/repos/:repoId/makers":
         WaitingBackupOps.restoreMakers(
           access,

@@ -46,6 +46,7 @@ void test("every request restoreAll and restore-run.ts make is a restore's", () 
     ["POST", `${R}/restore/r1/tables/issues`],
     ["POST", `${R}/restore/r1/keys/users`],
     ["POST", `${R}/restore/r1/commit`],
+    ["POST", `${R}/restore/r1/deleted`],
     ["PUT", "/api/admin/repos/acme%2Fweb/grants/ada"],
     ["PUT", "/api/admin/orgs/acme/teams/core/repos/web"],
     ["POST", "/api/admin/repos/acme%2Fweb/makers"],

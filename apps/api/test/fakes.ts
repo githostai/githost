@@ -5129,6 +5129,8 @@ interface FakeRepoRow {
   readonly name: string;
   /** Its parent's id, for a repository's wiki. */
   readonly wiki_of?: number | undefined;
+  /** When it was deleted, for one that can still be undeleted: only a backup's queries find it. */
+  readonly deleted_at?: number | undefined;
 }
 
 function directoryRows(
@@ -5137,7 +5139,10 @@ function directoryRows(
   extra: readonly FakeRepoRow[] = [],
   siteAdmins: readonly number[] = [...SITE_ADMINS],
 ): unknown[] {
-  const repos: readonly FakeRepoRow[] = [...DIRECTORY.repos, ...extra];
+  const repos = [...DIRECTORY.repos, ...extra].filter(
+    (r: FakeRepoRow) =>
+      r.deleted_at === undefined || sql.includes("IN ('ready', 'deleted')"),
+  ) as readonly FakeRepoRow[];
   const lc = (x: unknown) => (typeof x === "string" ? x.toLowerCase() : "");
   // Every agent's block is the acceptance owner's (501).
   if (sql.includes("FROM id_blocks WHERE b IN"))
@@ -5292,6 +5297,7 @@ function directoryRows(
         owner: DIRECTORY.accounts.find((a) => a.id === r.owner_id)?.login ?? "",
         name: r.name,
         created_at: 1,
+        deleted_at: r.deleted_at ?? null,
       }));
   }
   // Organizations with no owner who can act (org-owners.ts): one, while another hasn't told its owners.

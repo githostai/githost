@@ -120,6 +120,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
     new RegExp("^" + RESTORE + "/" + ID + "/keys/(keys|users|used|secrets)$"),
   ],
   ["POST", new RegExp("^" + RESTORE + "/" + ID + "/commit$")],
+  // One the backup has as deleted, deleted again once all that names it is back.
+  ["POST", new RegExp("^" + RESTORE + "/" + ID + "/deleted$")],
   // Its grants and teams.
   ["PUT", new RegExp("^/api/admin/repos/" + REPO + "/grants/" + NAME + "$")],
   [

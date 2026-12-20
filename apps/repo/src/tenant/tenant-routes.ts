@@ -563,7 +563,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of the teams granted a repository, by team id (?after, ?limit ≤100), with their roles and next (a repository maintainer, or a site administrator's backup through api).",
+      "A page of the teams granted a repository, by team id (?after, ?limit ≤100), with their roles and next (a repository maintainer, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
   },
   {
     aspect: "reach",
@@ -573,7 +573,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of a repository's direct grants as they hold now, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths, giverRoot}], next}, a row a live withdrawal takes left out and one it caps at its cap, for its export (a repository admin, or a site administrator's backup through api).",
+      "A page of a repository's direct grants as they hold now, by account id (?after, ?limit ≤100): {grants: [{accountId, role, refs, paths, giverRoot}], next}, a row a live withdrawal takes left out and one it caps at its cap, for its export (a repository admin, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
   },
   {
     aspect: "reach",
@@ -583,7 +583,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "A page of the agents shut out of a repository, by account id (?after, ?limit ≤100): {accountIds, next}, for its export (a repository admin, or a site administrator's backup through api).",
+      "A page of the agents shut out of a repository, by account id (?after, ?limit ≤100): {accountIds, next}, for its export (a repository admin, or a site administrator's backup through api, which says ?deleted=true of one the directory has as deleted).",
   },
   {
     aspect: "reach",
@@ -593,7 +593,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "The instance's backup: a page of the invitations nobody has answered and that haven't lapsed, oldest first (?after, ?limit ≤100): {invitations: [{inviteeId, role, refs, paths, invitedBy, createdAt, expiresAt}], next}. ?repoId= a repository's (its admin, or a site administrator's backup); without it the organization's (a site administrator's backup alone).",
+      "The instance's backup: a page of the invitations nobody has answered and that haven't lapsed, oldest first (?after, ?limit ≤100): {invitations: [{inviteeId, role, refs, paths, invitedBy, createdAt, expiresAt}], next}. ?repoId= a repository's (its admin, or a site administrator's backup, which says ?deleted=true of one the directory has as deleted); without it the organization's (a site administrator's backup alone).",
     // Walked by id past the lapsed ones and other places' until the page is full: 1,000 can wait here.
     rows: { read: 2500, written: 0 },
   },
@@ -614,7 +614,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "The instance's backup: {agentIds}, the owner's agents that made the repository (≤100), which reach it besides what their grants name (a repository admin, or a site administrator's backup).",
+      "The instance's backup: {agentIds}, the owner's agents that made the repository (≤100), which reach it besides what their grants name (a repository admin, or a site administrator's backup, which says ?deleted=true of one the directory has as deleted).",
     rows: { read: 220, written: 0 },
   },
   {

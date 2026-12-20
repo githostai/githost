@@ -28,7 +28,7 @@ import {
   agentsByIdsQuery,
   batch,
   isAgentId,
-  reposByIdsQuery,
+  restorableReposByIdsQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Caps } from "@githost/lib/ratelimit";
@@ -251,7 +251,7 @@ async function getAdminAccount(
   const [accounts, agents, repoRows] = await batch(reads(call.env.directory), [
     accountsByIdsQuery(ids.filter((id) => !isAgentId(id))),
     agentsByIdsQuery(ids.filter(isAgentId)),
-    reposByIdsQuery(repoIds),
+    restorableReposByIdsQuery(repoIds),
   ] as const);
   const logins = new Map<number, string>([
     ...accounts.map((x): [number, string] => [x.id, x.login]),
@@ -262,7 +262,8 @@ async function getAdminAccount(
   /** A grant in the names its restore reads back (PUT /api/admin/accounts/:login/grant). */
   const named = (g: Agents.Grant) => ({
     permissions: g.scopes,
-    // By name; one gone since is left out (its id would name nothing on another instance).
+    // By name, one deleted and still restorable too: its grant is whole again if it's undeleted. One
+    // gone for good is left out (its id would name nothing on another instance).
     repositories:
       g.repos === "all"
         ? ("all" as const)

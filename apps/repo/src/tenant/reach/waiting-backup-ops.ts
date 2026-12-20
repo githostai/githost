@@ -45,6 +45,21 @@ function requireRepo({ sql }: Tenant.Context, repoId: number): void {
     });
 }
 
+/**
+ * A repository's admin, or a site administrator's backup. The backup reads a `deleted` one's too, where
+ * the directory says it is: it has left the listing here, while its invitations and makers stay until
+ * it's purged (removeRepo, MadeRepos), for whoever undeletes it. One missing otherwise is refused.
+ */
+function requireRepoOrBackup(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  deleted: boolean,
+): void {
+  if (deleted && TenantAuth.isSiteAdmin(access)) return;
+  requireRepo(access.context, repoId);
+  TenantAuth.requireRepoAdminOrSite(access, repoId);
+}
+
 /** `GET /reach/waiting`: the organization's, or a repository's with `repoId`, that haven't lapsed. */
 function waiting(
   access: Tenant.ContextAccess,
@@ -52,6 +67,7 @@ function waiting(
     readonly repoId: number | null;
     readonly after: number;
     readonly limit: number;
+    readonly deleted: boolean;
   },
   now: number,
 ): WaitingBackup.WaitingPage {
@@ -61,10 +77,7 @@ function waiting(
       TenantAuth.forbidden(
         "Only a site administrator's backup reads an organization's invitations here",
       );
-  } else {
-    requireRepo(context, q.repoId);
-    TenantAuth.requireRepoAdminOrSite(access, q.repoId);
-  }
+  } else requireRepoOrBackup(access, q.repoId, q.deleted);
   const rows = ReachSql.listInvitations(
     context.sql,
     q.repoId,
@@ -220,10 +233,10 @@ async function restoreWaiting(
 function makers(
   access: Tenant.ContextAccess,
   repoId: number,
+  deleted: boolean,
 ): WaitingBackup.Makers {
   const { context } = access;
-  requireRepo(context, repoId);
-  TenantAuth.requireRepoAdminOrSite(access, repoId);
+  requireRepoOrBackup(access, repoId, deleted);
   return {
     agentIds: WaitingBackupSql.selectMakers(
       context.sql,
