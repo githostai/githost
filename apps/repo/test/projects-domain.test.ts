@@ -6336,6 +6336,92 @@ describe("its items follow their issues", () => {
     );
   });
 
+  it("duplicates a workflow with a filter of its own, and the narrower one's Status stays (#553)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Filtered workflows");
+    const repo = await makeRepo(OWNER);
+    const at = projectOf(p.id);
+    const listed = await ok(
+      call<Projects.FramedWorkflows>(at, owner, "GET", "/workflows"),
+    );
+    const status = listed.fields.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id ?? "";
+    await ok(
+      call(at, owner, "PATCH", "/workflows/1", {
+        enabled: true,
+        optionId: option("Todo"),
+      }),
+    );
+    const copied = await ok(
+      call<Projects.FramedWorkflows>(
+        at,
+        owner,
+        "POST",
+        "/workflows/1/duplicate",
+      ),
+    );
+    const copy = copied.workflows.at(-1);
+    expect(copy).toMatchObject({
+      number: 10,
+      kind: "item_added",
+      name: "Item added to project (copy)",
+      enabled: false,
+      optionId: option("Todo"),
+      filter: null,
+      builtIn: false,
+    });
+    await ok(
+      call(at, owner, "PATCH", "/workflows/10", {
+        enabled: true,
+        optionId: option("In Progress"),
+        filter: 'label:"needs review"',
+        name: "Needs review added",
+      }),
+    );
+    const add = async (title: string, labels: string[]): Promise<unknown> => {
+      const opened = await ok(
+        call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+          title,
+          body: "",
+          labels,
+        }),
+      );
+      const { item } = await ok(
+        call<Projects.FramedItem>(at, owner, "POST", "/items", {
+          repoId: repo.id,
+          owner: "p4801",
+          repo: repo.name,
+          number: opened.number,
+        }),
+      );
+      return item.values.find((v) => v.fieldId === status?.fieldId);
+    };
+    const holds = (name: string) => ({
+      fieldId: status?.fieldId,
+      kind: "option",
+      optionId: option(name),
+    });
+    expect(await add("Reviewed", ["needs review"])).toEqual(
+      holds("In Progress"),
+    );
+    expect(await add("Plain", [])).toEqual(holds("Todo"));
+    // GitHub's own keep their names and stay; a workflow's filter names nobody as @me.
+    for (const [path, method, body] of [
+      ["/workflows/1", "PATCH", { name: "Mine" }],
+      ["/workflows/1", "DELETE", undefined],
+      ["/workflows/10", "PATCH", { filter: "assignee:@me" }],
+      ["/workflows/9/duplicate", "POST", undefined],
+    ] as const)
+      expect((await call(at, owner, method, path, body)).status).toBe(422);
+    const gone = await ok(
+      call<Projects.FramedWorkflows>(at, owner, "DELETE", "/workflows/10"),
+    );
+    expect(gone.workflows.map((w) => w.number)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9,
+    ]);
+  });
+
   it("runs its workflows as set: Item added, closed and reopened set Status, or nothing when off", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Workflows");

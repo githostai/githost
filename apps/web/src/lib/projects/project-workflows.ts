@@ -154,6 +154,25 @@ export async function workflowsWrite(
     return back("failed", "Nothing was changed.");
   const option = str("option");
   try {
+    // A workflow duplicated (GitHub's Duplicate workflow) lands on its copy; one deleted, on the list.
+    if ((op === "duplicate" || op === "delete-workflow") && NUMBER.test(n)) {
+      const before = Number(n);
+      const now = await onProject(s, "project workflow", (a) =>
+        op === "duplicate"
+          ? ProjectsClient.duplicateWorkflow(a, found.id, before)
+          : ProjectsClient.deleteWorkflow(a, found.id, before),
+      );
+      if (op === "delete-workflow")
+        return back("done", "Deleted the workflow.");
+      const made = now.workflows.at(-1);
+      return made === undefined
+        ? back("done", "Duplicated.")
+        : back(
+            "done",
+            `Made ${made.name}. It's off: give it a filter and a status, then turn it on.`,
+            `workflow-${String(made.number)}`,
+          );
+    }
     if (op !== "") {
       const did = await automation(s, found.id, op, str);
       return "text" in did
@@ -164,6 +183,8 @@ export async function workflowsWrite(
       ProjectsClient.patchWorkflow(a, found.id, Number(n), {
         enabled,
         optionId: option === "" ? null : option,
+        filter: form.has("filter") ? str("filter") : null,
+        name: form.has("name") ? str("name") : null,
       }),
     );
     const w = now.workflows.find((x) => x.number === Number(n));
@@ -193,7 +214,7 @@ export async function workflowsWrite(
       e.status === 403
         ? "Only the Project's admins can change its workflows."
         : `That didn't work: ${e.message}.`,
-      op === ""
+      op === "" || op === "duplicate" || op === "delete-workflow"
         ? `workflow-${n}`
         : op === "archive"
           ? "auto-archive"

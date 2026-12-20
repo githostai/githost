@@ -760,15 +760,30 @@ interface WorkflowVal {
   readonly name: string;
   readonly enabled: boolean;
   readonly optionId: string | null;
+  /** The items it runs for, in a view's filter language; null for every item. */
+  readonly filter: string | null;
+  /** One of GitHub's nine (numbers 1 to 9), which can't be renamed or deleted; else a duplicate. */
+  readonly builtIn: boolean;
   /** When someone last changed it; null for GitHub's default, unchanged. */
   readonly updatedAt: number | null;
 }
 
-/** PATCH /workflows/:number: turned on or off, and the Status option it sets; null leaves either as it is. */
+/**
+ * PATCH /workflows/:number: turned on or off, the Status option it sets, its filter ("" for none) and
+ * a duplicate's name; null leaves each as it is.
+ */
 interface WorkflowPatch {
   readonly enabled: boolean | null;
   readonly optionId: string | null;
+  readonly filter: string | null;
+  readonly name: string | null;
 }
+
+/** The most workflows a Project keeps, GitHub's nine and their duplicates. */
+const MAX_WORKFLOWS = 50;
+
+/** The longest name a duplicate takes. */
+const MAX_WORKFLOW_NAME = 256;
 
 /** GitHub's auto-archive: items its filter matches are archived, checked every ARCHIVE_EVERY. */
 interface AutoArchiveVal {
@@ -1216,7 +1231,10 @@ interface ProjectTemplate {
   readonly fields: readonly TemplateField[];
   readonly views: readonly TemplateView[];
   readonly workflows: readonly {
+    readonly number: number;
     readonly kind: WorkflowKind;
+    readonly name: string;
+    readonly filter: string | null;
     readonly enabled: boolean;
     readonly optionId: string | null;
   }[];
@@ -2165,6 +2183,8 @@ export {
   BURNUP_DAILY_DAYS,
   tooLarge,
   WORKFLOWS,
+  MAX_WORKFLOWS,
+  MAX_WORKFLOW_NAME,
   ARCHIVE_EVERY,
   ARCHIVE_SOON,
   AUTO_ARCHIVE_DEFAULT,
