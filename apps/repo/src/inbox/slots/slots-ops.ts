@@ -110,7 +110,9 @@ const settlePolicy: Queue.TypePolicy = {
     "no later cause for days. Scheduled: it runs at the earliest slot's deadline. A failed readability " +
     "check is recorded on the slots' own rows, with a backoff, and never thrown.",
   cost: 1 + 1 + SETTLE_ROLE_CALLS,
-  rows: { read: 130, written: 47 },
+  // A turn of SETTLE_TURN lines, each a thread written (3, with its indexes) and its slot fired
+  // (1): measured with the api suite at a full turn, 233 read and 202 written.
+  rows: { read: 260, written: 230 },
 };
 
 /**

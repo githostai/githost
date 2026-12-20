@@ -8299,7 +8299,7 @@ describe("what each of the Inbox's uses costs", () => {
           "PUT",
           "/mutes/repo/" + String(REPOS.personRepo),
           as("stranger"),
-          {},
+          { label: "muted", until: null },
         ),
       run: (n) =>
         ok(n, "GET", "/mutes/repo/" + String(REPOS.personRepo), as("stranger")),

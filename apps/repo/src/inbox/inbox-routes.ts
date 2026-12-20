@@ -74,7 +74,10 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox.",
-    rows: { read: 10, written: 6 },
+    // A subject new to the Inbox: its slot and its two indexes (4), its event remembered as seen (2),
+    // and the settle that will tell it queued (4); its mention waiting to be heard (1), retention
+    // armed (1), and two old seen events forgotten. Measured with the api suite: 17 read, 13 written.
+    rows: { read: 20, written: 14 },
   },
   {
     aspect: "inbox",
@@ -151,7 +154,9 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
-    rows: { read: 10, written: 0 },
+    // An agent's credential whose chain or scope has changed since it last called rewrites the
+    // chain's one row first (chain-sql.ts), as any of its calls does: 2 written.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "threads",
