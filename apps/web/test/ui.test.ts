@@ -19,7 +19,6 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext } from "playwright-core";
 import type * as Service from "@githost/auth/service";
 import { makeKeys } from "../../../config/keys.ts";
-import { MOVED, docsHref, movedTo } from "../src/lib/docs/sections.ts";
 import { startWorkers } from "../../../scripts/workers.ts";
 import {
   AGENT_SESSION,
@@ -1322,14 +1321,14 @@ void describe("server rendering", () => {
     });
     assert.equal(bad.status, 401);
     assert.match(await bad.text(), /don&#39;t match|don't match/);
-    const ok = await fetch(`${base}/signin?next=/reviews`, {
+    const ok = await fetch(`${base}/signin?next=/pulls`, {
       method: "POST",
       body: form(TOKEN),
       headers,
       redirect: "manual",
     });
     assert.equal(ok.status, 303);
-    assert.equal(ok.headers.get("location"), "/reviews");
+    assert.equal(ok.headers.get("location"), "/pulls");
     const cookie = ok.headers.get("set-cookie") ?? "";
     assert.ok(cookie.startsWith(`githost_session=${SESSION};`), cookie);
     assert.match(cookie, /HttpOnly/i);
@@ -2318,7 +2317,7 @@ void describe("server rendering", () => {
     );
   });
 
-  void test("the Overview and /tree are served, and a root asked at a ref goes to /tree", async () => {
+  void test("the Overview and /tree are served", async () => {
     for (const p of [
       "/acceptance/atlas",
       "/acceptance/empty-repo",
@@ -2326,15 +2325,6 @@ void describe("server rendering", () => {
       "/acceptance/atlas/tree?ref=refs/heads/main&path=src",
     ])
       assert.ok((await statusAt(p)) < 400, p);
-    const res = await fetch(`${base}/acceptance/atlas?ref=v0.1`, {
-      headers: { cookie: `githost_session=${SESSION}` },
-      redirect: "manual",
-    });
-    assert.equal(res.status, 301);
-    assert.match(
-      res.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/tree/,
-    );
   });
 
   void test("an old name redirects only someone who can read the repository", async () => {
@@ -2927,24 +2917,6 @@ void describe("server rendering", () => {
     ).text();
     assert.match(one, /<td class="num muted"[^>]*>64<\/td>/);
     assert.doesNotMatch(one, /<td class="num muted"[^>]*>66<\/td>/);
-  });
-
-  void test("Activity's old address goes on to the same page, its query kept", async () => {
-    for (const [from, to] of [
-      [
-        "log?ref=refs%2Fheads%2Fmain&before=9",
-        "activity?ref=refs%2Fheads%2Fmain&before=9",
-      ],
-      ["log", "activity"],
-      ["log/removals/3", "activity/removals/3"],
-    ] as const) {
-      const res = await fetch(`${base}/acceptance/atlas/${from}`, {
-        redirect: "manual",
-        headers: { cookie: `githost_session=${SESSION}` },
-      });
-      assert.equal(res.status, 301);
-      assert.equal(res.headers.get("location"), `/acceptance/atlas/${to}`);
-    }
   });
 
   void test("an administrator removes a kept tip for good from the ref log, once asked", async () => {
@@ -6653,17 +6625,13 @@ void describe("docs", () => {
       await miss.text(),
       /No docs page at this address[\s\S]*value="using rotate a token"/,
     );
-    // A page that moved: 301 to where it went, still calling nothing.
-    for (const [old, to] of Object.entries(MOVED)) {
-      const res = await fetch(base + docsHref(old), { redirect: "manual" });
-      assert.equal(res.status, 301, old);
-      assert.equal(res.headers.get("location"), movedTo(docsHref(old)), old);
-      assert.ok(
-        res.headers.get("location")!.startsWith(docsHref(to.split("#")[0]!)),
-        old,
-      );
-      assert.equal(res.headers.get("x-githost-web-subrequests"), "0");
-    }
+    // A page's file name: 301 to the page, still calling nothing.
+    const file = await fetch(`${base}/docs/using/mods.md`, {
+      redirect: "manual",
+    });
+    assert.equal(file.status, 301);
+    assert.equal(file.headers.get("location"), "/docs/using/mods");
+    assert.equal(file.headers.get("x-githost-web-subrequests"), "0");
   });
 
   void test("every docs page has its h1, and every /docs link and #anchor in it resolves", () => {
@@ -6718,17 +6686,6 @@ void describe("docs", () => {
         )
           failures.push(`${from}: ${href} (no such anchor)`);
       }
-    }
-    // Every moved page (lib/docs/sections.ts MOVED): its old address is no page any more, and
-    // where it went (page and anchor) is.
-    for (const [old, to] of Object.entries(MOVED)) {
-      if (html.has(docsHref(old))) failures.push(`MOVED ${old}: still a page`);
-      const [page = "", hash] = to.split("#");
-      const found = ids.get(docsHref(page));
-      if (found === undefined)
-        failures.push(`MOVED ${old} → ${to} (no such page)`);
-      else if (hash !== undefined && !found.has(hash))
-        failures.push(`MOVED ${old} → ${to} (no such anchor)`);
     }
     assert.deepEqual(failures, [], `\n${failures.join("\n")}`);
   });

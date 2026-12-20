@@ -288,7 +288,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/forks/routes.ts:119",
       check: "Only an org's owners create repositories or forks in it.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2449",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2477",
       anchor:
         "function mayCreate(context: Tenant.Context, accountId: number): boolean {",
       status: "same",
@@ -766,7 +766,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:1901",
       check:
         "POST /api/repos: only a site admin, the owner itself, or an owner of the owning org may create under `owner`.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2435",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2463",
       anchor:
         "const member = ReachSql.selectMember(context.sql, id) !== undefined;",
       status: "same",
@@ -971,7 +971,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/tokens.ts:53",
       check:
         "A token's permissions may name only TOKEN_PERMISSIONS, each read or write.",
-      system: "apps/auth/src/agents/agents.ts:563",
+      system: "apps/auth/src/agents/agents.ts:570",
       anchor:
         'if (!names.has(name) || (level !== "read" && level !== "write"))',
       status: "same",
@@ -997,7 +997,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/tokens.ts:82",
       check:
         "A token's refs: at most 20 patterns, each at most 256 bytes, with no control characters or lone surrogates (so the seal stays within MAX_SEAL_BYTES).",
-      system: "apps/auth/src/agents/agents.ts:494",
+      system: "apps/auth/src/agents/agents.ts:501",
       anchor:
         "function readRefs(value: unknown, field: string): string[] | string {",
       status: "same",
@@ -1010,7 +1010,7 @@ export const area: Area = {
       main: "apps/gateway/src/auth/paths.ts:20",
       check:
         "A token's (and grant's) paths: 1 to 64 entries, each 1-400 UTF-8 bytes, no leading slash, no wildcards, no control characters or lone surrogates, no empty, . or .. segment (api/tokens.ts:39-43).",
-      system: "apps/auth/src/agents/agents.ts:537",
+      system: "apps/auth/src/agents/agents.ts:544",
       anchor: "function pathWhy(e: string): string | null {",
       status: "same",
       how: "",
@@ -1438,7 +1438,7 @@ export const area: Area = {
       main: "apps/gateway/src/signin/api.ts:56",
       check:
         "GET /api/instance (/api/signin) from outside is limited per client address (AnonLimiter), since it reads D1.",
-      system: "apps/api/src/rest/instance-ops.ts:33",
+      system: "apps/api/src/rest/instance-ops.ts:42",
       anchor: "!(await chargeAddress(",
       status: "same",
       how: "api's GET /api/instance (and /api/signin) charges the client address's limit (AnonLimiter) before it asks auth, 429 with Retry-After past it, failing closed (chargeAddress), whoever asks. The web's sign-in pages read auth's sign-in info themselves: a stranger's GET of one (/signin, /join/*) is charged to the same limit (apps/web/src/middleware.ts signInRead), and signed in, to the account's web bucket at verify.",
@@ -1998,7 +1998,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/agents.ts:294",
       check:
         "GET /user/agents and /orgs/:org/agents page at most 100 per page (paging, v3.ts per_page cap) and answer empty past MAX_AGENTS rows of offset.",
-      system: "apps/auth/src/agents/agents-ops.ts:2223",
+      system: "apps/auth/src/agents/agents-ops.ts:2227",
       anchor:
         "if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE)",
       status: "same",
@@ -2339,7 +2339,7 @@ export const area: Area = {
       main: "apps/gateway/src/api.ts:2045",
       check:
         "GET /api/agents[?org=] and /api/agents/:name: a non-admin sees only the principals of their own home tenant or an org they are a member of (404 otherwise), with shared repositories narrowed by a fine-grained token's list; only a site administrator gets the whole directory (page ≤500, else ≤100).",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2249",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2277",
       anchor:
         "* with `next` to follow; each row reads two index ranges of at most USERS_REPOS + 1. No calls.",
       status: "different",
@@ -3413,7 +3413,7 @@ export const area: Area = {
       main: "apps/gateway/src/tenant.ts:2545",
       check:
         "people() (collaborators list): each source pages its own index query, about (sources+5) x n rows looked at, bounded by n.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:1766",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:1777",
       anchor: 'String(k.accountId) + "." + k.login;',
       status: "different",
       how: "people reads within one PEOPLE_WINDOW of 1,000 logins (reach-ops.ts:728) and at most PEOPLE_TEAMS 20 team sources per person: bounded per call.",
@@ -3823,7 +3823,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:743",
       check:
         "GET /repos/:o/:r/invitations requires can(members:admin): admin role and a fine-grained token's administration:write.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2677",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2705",
       anchor: '"administration",',
       status: "same",
       how: "",
@@ -3859,7 +3859,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:401",
       check:
         "Org membership invitations (inviteMemberOrAdd): agents owned by the inviter or the org are made members at once; everyone else, people included, is invited and must accept (threat review H6).",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2564",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2592",
       anchor:
         "* one directory read), so `invited` reaches the agent's home and its person sees it there.",
       status: "different",
@@ -3933,7 +3933,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-repos.ts:395",
       check:
         "GET collaborators is trimmed to direct grants and owners (no org/team sources, no chain limits) for an org-owned repo unless the caller is a site admin, an org member, or passes can(contents:write) (write role AND a token/grant with contents:write).",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:1826",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:1837",
       anchor:
         'TenantAuth.refusalWithin(access, reader, repoId, "contents", "write") ===',
       status: "same",
@@ -4592,7 +4592,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-orgs.ts:625",
       check:
         "POST /orgs/:org/repos: only org owners (and site admins) create repositories in an org; members and the org's agents are refused.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2435",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2463",
       anchor:
         "const member = ReachSql.selectMember(context.sql, id) !== undefined;",
       status: "same",
@@ -7025,7 +7025,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:613",
       check:
         "Every JSON API request, collab routes included, runs under an enforced subrequest budget in every mode (production too): past it the request throws instead of fanning out.",
-      system: "apps/api/src/service.ts:2683",
+      system: "apps/api/src/service.ts:2694",
       anchor: "env = budgeted(env, new Budget(apiMaxSubrequests()));",
       status: "same",
       how: "Every api request, REST, GraphQL, collab and admin routes alike, runs on bindings that count each call leaving the Worker (@githost/lib/subrequest-budget): Durable Object and service calls, D1 statements and batches, and rate limiter calls. The call past the most any route declares (apiMaxSubrequests) throws instead of being made, in every mode, production included. mcp does the same (apps/mcp/src/service.ts:85, mcpMaxSubrequests), and web counts its own (apps/web/src/lib/budget.ts). Each route is also held to its own declared bound by routes.test.",
@@ -7435,7 +7435,7 @@ export const area: Area = {
       main: "apps/gateway/src/index.ts:661",
       check:
         "Every successful JSON answer under /api/ to a request with no (readable) credential is scrubbed by forStranger (auth/strangers.ts): agent_owner, on_behalf_of, delegated_by, a user's creator/chain removed, a repository's grants/teams nulled — one rule for every route, so a new route can't forget it.",
-      system: "apps/api/src/service.ts:2696",
+      system: "apps/api/src/service.ts:2707",
       anchor: "await answerStranger(",
       status: "same",
       how: "",
@@ -7630,7 +7630,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:759",
       check:
         "Answering one's own invitations — PATCH/DELETE /user/repository_invitations/:id and /users/:u/… (:759-784), PATCH/DELETE /user/memberships/orgs/:org and /users/:u/… (:814-844) — refuse a fine-grained token.",
-      system: "apps/repo/src/tenant/reach/reach-ops.ts:2895",
+      system: "apps/repo/src/tenant/reach/reach-ops.ts:2923",
       anchor:
         "return (await agentsAnswered(access, p, [inviteeId])).agents.has(inviteeId);",
       status: "same",
@@ -8275,7 +8275,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:2909",
       check:
         "MCP `issues / issue` acts as the caller through GET /api/repos/:repo/conversations (and one conversation, tools.ts:2858), so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/issue-tools.ts:382",
+      system: "apps/mcp/src/tools/issue-tools.ts:428",
       anchor: 'name: "issues",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
@@ -8287,7 +8287,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:2957",
       check:
         "MCP `open_issue` acts as the caller through POST /api/repos/:repo/conversations, so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/issue-tools.ts:733",
+      system: "apps/mcp/src/tools/issue-tools.ts:777",
       anchor: 'name: "open_issue",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",
@@ -8299,7 +8299,7 @@ export const area: Area = {
       main: "apps/gateway/src/mcp/tools.ts:3057",
       check:
         "MCP `comment / edit_comment / delete_comment` acts as the caller through POST/PATCH/DELETE …/conversations/:subject/entries (tools.ts:3110, :3153), so that route's authorization (credential kind, token narrowing, role, visibility) applies to the tool.",
-      system: "apps/mcp/src/tools/issue-tools.ts:1227",
+      system: "apps/mcp/src/tools/issue-tools.ts:1271",
       anchor: 'name: "comment",',
       status: "different",
       how: "Calls the Domain directly with S(mcp, purpose) on the caller's seal (apps/mcp/src/transport/transport-ops.ts:266-331) instead of main's in-process route; that Domain's checks stand in for the route's, and their parity is audited in the owning slice. The tool adds no authorization of its own in either system.",

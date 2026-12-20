@@ -3247,7 +3247,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/dispatchtoken.ts:1",
     check:
       "the runner holds only a per-dispatch HMAC token (its repository and dispatch), never INTERNAL_SECRET; its own door takes a per-dispatch derived secret.",
-    system: "apps/engine/src/index.ts:85",
+    system: "apps/engine/src/index.ts:90",
     anchor: "mint: (job) => mintReportClaims(this.env.SERVICE_KEYS, job),",
     status: "same",
     how: "[G-ci-104] Stronger: the container holds nothing that opens githost. JobEgress adds a claim for that one job, good for a minute, to each of its calls on the way out; the runner's own door takes a secret derived for that job.",
@@ -4063,7 +4063,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/api/v3-orgs.ts:625",
     check: "POST /orgs/:org/repos: org owners only (members 403, others 404)",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:2389",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:2417",
     anchor:
       "* at MAX_ASSIGNABLE_IDS kept or MAX_ASSIGNABLE_SCANNED ranked, with candidates left. The reader must",
     status: "same",
@@ -4075,7 +4075,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/api/v3-accounts.ts:159",
     check: "Create in an org as site admin (standing = owner for siteAdmin)",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:2386",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:2414",
     anchor:
       "* `GET /reach/assignable`: who an issue or pull request here may be assigned to, as GitHub has it:",
     status: "different",
@@ -4606,7 +4606,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1898",
     check:
       "Legacy POST /api/repos: name validRepoName 400; owner must be self, site admin, or org owner 403.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:2452",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:2480",
     anchor:
       'return ReachSql.selectMember(context.sql, accountId)?.role === "owner";',
     status: "different",
