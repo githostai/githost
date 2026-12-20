@@ -623,7 +623,7 @@ async function routeIssues(
         tell.open === null
           ? IssuesDepsAway.dropAway(
               access,
-              "told",
+              { told: tell.actor },
               number(),
               tell.side,
               tell.other,
@@ -758,7 +758,9 @@ async function routeIssues(
       return json(IssuesOps.mustIssue(access, number()));
     }
     case "DELETE /issues/:number(\\d+)/sub-issue-link": {
-      const { end, other } = Parse.parseSubLinkDrop(await readBody(request));
+      const { end, other, actor } = Parse.parseSubLinkDrop(
+        await readBody(request),
+      );
       if (IssuesSql.selectRow(sql, number()) === undefined)
         throw new HttpError({
           status: 404,
@@ -766,11 +768,17 @@ async function routeIssues(
           message: "issue " + String(number()) + " not found",
         });
       if (end === "sub")
-        IssuesSubs.dropParentElsewhere(access, "told", number(), other, now);
+        IssuesSubs.dropParentElsewhere(
+          access,
+          { told: actor },
+          number(),
+          other,
+          now,
+        );
       else
         IssuesSubs.removeSubIssueElsewhere(
           access,
-          "told",
+          { told: actor },
           number(),
           other,
           now,

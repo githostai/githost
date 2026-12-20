@@ -16,7 +16,7 @@ import OnCard from "../../components/agents/OnCard.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
-import { headerOf } from "../../lib/account/agent-header";
+import { headerOf, waitsFor } from "../../lib/account/agent-header";
 import { fundedRecently, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
@@ -47,7 +47,7 @@ import GoalLine from "../../components/agents/GoalLine.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, codespacePath, issuePath, loginParam, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { flash, load } from "../../lib/page";
@@ -447,7 +447,7 @@ const st: AgentState = head?.state ?? { state: "none", label: undefined, at: nul
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
-const waits = halt !== null ? `${short} reads it when it's started again.` : st.state === "exhausted" ? `${short} reads it once it's funded.` : st.unheard !== undefined ? `${short} isn't getting messages now, so it waits.` : null;
+const waits = head === null ? null : waitsFor(head);
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
 // Its pull requests, open then merged (lib/account/agent-pulls.ts). Its work below leaves out what
 // these say.
@@ -581,14 +581,14 @@ const haltRunner = live === undefined ? null : (() => {
       {on !== null && (
         <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} inCard />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} inCard />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
           that failed, never an agent with nothing to say (githost#135); refused to anyone else, they
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
-      {on === null && mayWrite && <WriteBox to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} />}
+      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} />}
       {asks.length > 0 && (
         <section aria-labelledby="asks-h" class="pf-sec">
           <div class="pf-head"><h2 id="asks-h">Said to you</h2><span class="pf-sub">in comments, newest first</span></div>

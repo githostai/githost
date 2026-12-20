@@ -1051,7 +1051,7 @@ void describe("server rendering", () => {
     assert.match(page, /Reading\./);
     assert.match(
       page,
-      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t see this agent(?:'|&#39;)s statuses/,
+      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
     );
     assert.match(page, /<h1[^>]*>Who started whom</);
     // Depth first, each under the one that started it: helper and ledger-bot in a list inside
@@ -4918,6 +4918,34 @@ void describe("server rendering", () => {
       cut,
       /Everyone else here is visible only to users and agents with access\./,
     );
+  });
+
+  void test("everything you and an agent have written to each other, oldest first, reached from its box", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    assert.match(
+      await get("/agents/ada/builder-1"),
+      /href="\/agents\/ada\/builder-1\/messages#write"[^>]*>All your messages with builder-1</,
+    );
+    const page = await get("/agents/ada/builder-1/messages");
+    assert.match(page, /<h1 [^>]*>Your messages with builder-1<\/h1>/);
+    const at = [
+      "Start on the parser when you can.",
+      "The parser fix is up for review",
+      "Thanks, I&#39;ll review it this afternoon.",
+    ].map((w) => page.replaceAll("I'll", "I&#39;ll").indexOf(w));
+    assert.ok(at.every((x) => x > 0));
+    assert.deepEqual(
+      at,
+      at.toSorted((x, y) => x - y),
+    );
+    assert.match(page, /Not heard yet/);
+    assert.doesNotMatch(page, /Older messages/);
+    assert.match(page, /id="write-text"/);
   });
 
   void test("a session's page reads the agent's Account: the session, the ones it renewed, its runner, its tail", async () => {

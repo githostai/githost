@@ -3,7 +3,6 @@
  * the record summary's (docs/api/record.md "The record summary"): computed by the engine after ref
  * updates, read in one bounded request (lib/repo/record-summary.ts).
  */
-import { issueSlug } from "@githost/lib/record-page";
 import { repoPath } from "./format";
 
 export type Who = {
@@ -91,9 +90,6 @@ export type RecordActivity = Commit & { branch: string; project: string };
 
 const segs = (path: string) =>
   path.split("/").map(encodeURIComponent).join("/");
-/** An issue file's page under Issues, less a root issues/ folder. */
-export const issueFilePath = (repo: string, path: string) =>
-  `${repoPath(repo)}/issues/${segs(issueSlug(path))}`;
 /** The Projects tab: the repository's linked Projects (GitHub's Projects v2). */
 export const projectsPath = (repo: string) => `${repoPath(repo)}/projects`;
 /** The record summary of the root (`GET …/record`) or of a project (`?project=<path>`): docs/api/record.md "The record summary". */

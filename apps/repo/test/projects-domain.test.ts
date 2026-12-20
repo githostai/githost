@@ -2361,7 +2361,10 @@ describe("its items follow their issues", () => {
         "/items/" + String(done.item.itemId),
         {
           values: done.before.values,
-          expect: done.item.updatedAt,
+          // As the web's Undo: what the move set must still hold, whatever else changed.
+          holds: [
+            { fieldId: status?.fieldId, value: { optionId: option("Done") } },
+          ],
           reopen: Projects.contentFacts(done.item.content)?.closedAt,
         },
       );
@@ -2419,9 +2422,16 @@ describe("its items follow their issues", () => {
         title: "Ship it twice",
       }),
     );
+    // Its repository tells the Project of the rename before Undo is pressed, as it would.
+    await runDurableObjectAlarm(R);
     expect((await ok(undo(again))).reopened).toBe("changed");
     expect((await read(u.number)).state).toBe("closed");
     expect(await statusNow(u.itemId)).toBe(option("Todo"));
+    // Moved again meanwhile, Undo is refused, and the later move stands.
+    const later = await set(owner, u.itemId, "Done");
+    await set(owner, u.itemId, "In Progress");
+    expect((await undo(later)).status).toBe(409);
+    expect(await statusNow(u.itemId)).toBe(option("In Progress"));
 
     // Someone who writes the Project, and only reads the repository.
     await ok(

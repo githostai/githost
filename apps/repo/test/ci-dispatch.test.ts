@@ -331,12 +331,7 @@ describe("ci/dispatch", () => {
         if (context === undefined) throw new Error("not constructed");
         const repoId = context.entity.repoId;
         const pull = (headRepoId: number): number => {
-          const number = IssuesSql.allocateNumber(
-            state.storage.sql,
-            "pull",
-            null,
-            1,
-          );
+          const number = IssuesSql.allocateNumber(state.storage.sql, "pull", 1);
           IssuesSql.insert(state.storage.sql, {
             repoId,
             number,
@@ -618,7 +613,7 @@ describe("ci/dispatch", () => {
         const context = instance.initContext();
         if (context === undefined) throw new Error("not constructed");
         return state.storage.transactionSync(() => {
-          const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+          const n = IssuesSql.allocateNumber(sql, "pull", 1);
           IssuesSql.insert(sql, {
             repoId: w.repoId,
             number: n,
@@ -829,7 +824,7 @@ describe("ci/dispatch", () => {
         const context = instance.initContext();
         if (context === undefined) throw new Error("not constructed");
         state.storage.transactionSync(() => {
-          const n = IssuesSql.allocateNumber(sql, "pull", null, 1);
+          const n = IssuesSql.allocateNumber(sql, "pull", 1);
           IssuesSql.insert(sql, {
             repoId: w.repoId,
             number: n,

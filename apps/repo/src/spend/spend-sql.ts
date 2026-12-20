@@ -128,10 +128,7 @@ function putSpent(
 const COLUMNS =
   "subject, agent_id AS agentId, budget_id AS budgetId, owner_id AS ownerId, micro_usd AS microUsd, at";
 
-/**
- * The `limit` largest rows of issues here, or of rules, largest first (the primary key breaks ties).
- * A ":path" row, kept for an issue file that never had a number, is neither's.
- */
+/** The `limit` largest rows of issues here, or of rules, largest first (the primary key breaks ties). */
 function selectTop(
   sql: SqlStorage,
   of: "issues" | "rules",
@@ -140,7 +137,7 @@ function selectTop(
   return sql
     .exec<CostRow>(
       `SELECT ${COLUMNS} FROM costs WHERE micro_usd > 0 AND substr(subject, 1, 1) ` +
-        (of === "issues" ? "= '#'" : "NOT IN ('#', ':')") +
+        (of === "issues" ? "= '#'" : "!= '#'") +
         " ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
       limit,
     )

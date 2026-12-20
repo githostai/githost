@@ -534,9 +534,10 @@ try {
           .map((m) => `${m.path} ${m.key}`)
           .join("\n"),
     );
+    // Asleep within seconds, its container may have ended already: then nothing more ran either.
     check(
       "and the agent ran nothing more",
-      inside("cat", "/tmp/after").includes("No such file"),
+      !inside("cat", "/tmp/after").includes("after\n"),
     );
     // Long enough for githost to notice, if it does, that the agent can't make its calls any more.
     await sleep(120_000);

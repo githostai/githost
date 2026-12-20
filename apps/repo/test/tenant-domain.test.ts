@@ -7845,6 +7845,20 @@ describe("the feed and reviews, as a reader sees them", () => {
       )
       .bind(scout, A.person)
       .run();
+    await ownedBy(scout, A.person);
+    // Another owner's agent, which a backup's login can come to name after a rename.
+    const other = AGENT_IDS + 98 * BLOCK_SIZE + 1;
+    await env.directory.batch([
+      env.directory.prepare(
+        "INSERT OR IGNORE INTO accounts (id, login, login_lc, type, created_at) VALUES (9777, 'pump-org', 'pump-org', 'Organization', 1)",
+      ),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, 9777, 'pump-other', 'pump-other', 1)",
+        )
+        .bind(other),
+    ]);
+    await ownedBy(other, 9777);
     await deliver(home, { kind: "account", id: scout }, [
       {
         type: "account/created",
@@ -7855,6 +7869,13 @@ describe("the feed and reviews, as a reader sees them", () => {
         kind: "Bot",
         ownerId: A.person,
         name: "pump-scout",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 0,
+        accountId: scout,
+        chain: [A.person],
       },
     ]);
     const kiosk = { repoId: 9, name: "mona/kiosk" };
@@ -7905,6 +7926,14 @@ describe("the feed and reviews, as a reader sees them", () => {
         clearedAt: 95,
         scope: { kind: "org", org: "nowhere" },
       },
+      // Not this owner's agent: the ghost's, and nobody's to make.
+      {
+        ...plain,
+        id: 10,
+        at: 100,
+        by: "pump-org/pump-other",
+        text: "Elsewhere",
+      },
       { ...plain, id: 12, at: 120, text: "Testing the pump" },
     ];
     const put = (list: unknown) =>
@@ -7918,7 +7947,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       { restored: 2 },
     ]);
     // A page whose answer was lost, sent again with what follows: nothing twice.
-    expect(await restored(statuses)).toEqual([200, { restored: 3 }]);
+    expect(await restored(statuses)).toEqual([200, { restored: 4 }]);
     expect(await restored(statuses)).toEqual([200, { restored: 0 }]);
 
     const here = { repoId: REPOS.personRepo, name: "mona/kiosk" };
@@ -7935,15 +7964,16 @@ describe("the feed and reviews, as a reader sees them", () => {
           issue: { ...statuses[1]?.issue, repository: elsewhere },
           copies: [here],
         },
-        { ...statuses[2], by: null },
+        { ...statuses[2], by: null, creator: null },
         { ...statuses[3], scope: { kind: "org", org: null } },
-        statuses[4],
+        { ...statuses[4], by: null, creator: null },
+        statuses[5],
       ],
       next: null,
     });
     expect(
       await ok(home, "GET", "/statuses/backup?after=9", ADMIN),
-    ).toMatchObject({ statuses: [{ id: 12 }], next: null });
+    ).toMatchObject({ statuses: [{ id: 10 }, { id: 12 }], next: null });
 
     // Its owner's lists show where it stands now, and what's said next comes after.
     expect(
@@ -7987,6 +8017,23 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(refused.status).toBe(401);
       await refused.text();
     }
+    // What an agent said at one moment is one seek, however much it said since.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        const plan = state.storage.sql
+          .exec<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+            scout,
+            30,
+          )
+          .toArray()
+          .map((r) => r.detail)
+          .join("; ");
+        expect(plan).toContain("status_said_at");
+        expect(plan).not.toContain("TEMP B-TREE");
+      },
+    );
     const odd = await put([{ ...plain, id: 20, at: 1 }]);
     expect(odd.status).toBe(422);
     await odd.text();
