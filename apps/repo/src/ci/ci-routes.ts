@@ -980,6 +980,15 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Cancel a run (actions:write): its runner stops at its next job report ({cancel: true}), and a re-run still waiting to start is dropped. 202 Ci.RunVal with cancelRequested; 409 for a finished run.",
   },
+  {
+    aspect: "ci",
+    method: "DELETE",
+    path: "/ci/runs/:id(\\d+)",
+    accepts: jobWrite,
+    subrequests: 1,
+    summary:
+      "Delete a finished run (actions:write): gone from the API at once and in the audit log, its artifacts, logs and summaries deleted in the queue (ci/drop-run). Its check runs stay at their commit. 204; 403 for a run still going or about to run again; 404 for none.",
+  },
 ];
 
 export { CI_ROUTES, CI_SERVICE_ROUTES };
