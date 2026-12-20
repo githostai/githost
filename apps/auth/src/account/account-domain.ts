@@ -17,7 +17,7 @@ import type {
   AlarmInvocationInfo,
   DurableObjectState,
 } from "@cloudflare/workers-types";
-import { reads, type Reads } from "@githost/directory/d1";
+import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 import { importIssuerKeys } from "@githost/lib/claims";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { HttpError } from "@githost/lib/http-error";
@@ -143,9 +143,13 @@ const notFound = (): HttpError =>
  * The subrequests one alarm's drain may make: the larger of its routes' and its messages' fixed
  * costs, so its costliest message runs. A step of a whole transcript's assembly
  * (Transcript.WHOLE_COST) reads more parts than any request does (program#390). Fixed either way.
+ * Each message is its own unit, so its cost includes its Reads' one found() retry (d1.ts).
  */
 function alarmSubrequests(): number {
-  return Math.max(maxSubrequests(), QueueOps.maxCost(AccountActor.policies));
+  return Math.max(
+    maxSubrequests(),
+    QueueOps.maxCost(AccountActor.policies, FOUND_RETRIES),
+  );
 }
 
 /** A route the port hasn't reached yet: its contract stands, its body comes. */
@@ -194,7 +198,7 @@ class AccountDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "account:" + context.selfName,
         receive: async (access, message) => {
-          left -= AccountActor.policies[message.type].cost;
+          left -= AccountActor.policies[message.type].cost + FOUND_RETRIES;
           // Each message is a unit of work: its own Reads of each database, made as it starts.
           await AccountActor.receive(
             {
@@ -208,6 +212,7 @@ class AccountDomain extends DurableObject<Env> {
           );
         },
         policies: AccountActor.policies,
+        perMessage: FOUND_RETRIES,
         budgetLeft: () => left,
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),

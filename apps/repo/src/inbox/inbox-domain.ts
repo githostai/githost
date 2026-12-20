@@ -97,7 +97,7 @@ import * as SubscriptionsSql from "./subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
-import { reads, type Reads } from "@githost/directory/d1";
+import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 
 /** How long a watch that answers once counts as waiting, as an unanswered mention does (tenant/waiting). */
 const WAITS_MS = 24 * 3600_000;
@@ -425,6 +425,8 @@ class InboxDomain extends DurableObject<Env> {
               { context: unitOf(access.context, reads(this.env.directory)) },
               message,
             ),
+          // Each message is also charged its Reads' one found() retry (d1.ts).
+          FOUND_RETRIES,
         ),
         policies: InboxActor.policies,
         now: context.ports.now,

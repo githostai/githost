@@ -144,28 +144,34 @@ const SERVICE_ROUTES: readonly Route[] = [
  * its queue holds; the rest waits for the next alarm. Each budget covers its Domain's costliest
  * message type (test/alarms.test.ts), or that message would never run.
  */
+// Each message an alarm runs is its own unit of work, with its own directory Reads, so each is also
+// charged that Reads' one found() retry (FOUND_RETRIES, drainBudget's perMessage).
 const ALARM_BUDGETS = {
   /**
    * Its costliest message is the merge queue's landing, merge-queue/land (35): MergePath's prepare
    * for each of at most MAX_LAND_TOGETHER (5) entries landing together (merge-queue-ops.ts
-   * LAND_SUBREQUESTS), none of it growing with the queue. Then merge/auto; the rest
-   * wait for the next alarm.
+   * LAND_SUBREQUESTS), none of it growing with the queue, and its found() retry. Then merge/auto;
+   * the rest wait for the next alarm.
    */
-  RepoDomain: 35,
-  /** reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1). */
-  TenantDomain: 5,
+  RepoDomain: 35 + FOUND_RETRIES,
+  /**
+   * reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1),
+   * each with its found() retry.
+   */
+  TenantDomain: 5 + 2 * FOUND_RETRIES,
   /**
    * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
    * messages (1 each or none), so what an ask leads to is sent by the same alarm.
    */
   RunnerQueueDomain: 8,
-  /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
-  InboxDomain: 10,
+  /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts), each with its found() retry. */
+  InboxDomain: 10 + 3 * FOUND_RETRIES,
   /**
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, auto-archive's
-   * counts 1, and a restore given up (projects-restore.ts) 1.
+   * counts 1, and a restore given up (projects-restore.ts) 1, and the found() retry of the alarm's
+   * one Reads (it has no queue: the whole alarm is one unit).
    */
-  ProjectDomain: 3,
+  ProjectDomain: 3 + FOUND_RETRIES,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** The Beacon entrypoint's own invocation, on a miss: the directory's name lookup and RepoDomain's read. */

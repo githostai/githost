@@ -110,7 +110,7 @@ import * as RepoActor from "./repo-actor.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import * as AgentWorkOps from "../agent-work/agent-work-ops.ts";
 import * as Messages from "./repo-messages.ts";
-import { reads, type Reads } from "@githost/directory/d1";
+import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
 import * as MembersOps from "./members-ops.ts";
@@ -384,6 +384,8 @@ class RepoDomain extends DurableObject<Env> {
               },
               message,
             ),
+          // Each message is also charged its Reads' one found() retry (d1.ts).
+          FOUND_RETRIES,
         ),
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>

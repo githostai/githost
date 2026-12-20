@@ -15,7 +15,7 @@
 //   local read; the answer is assembled from rows read before the await and the version after.
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
 import { DurableObject } from "cloudflare:workers";
-import { isAgentId } from "@githost/directory/read";
+import { FOUND_RETRIES, isAgentId } from "@githost/directory/read";
 import type {
   AlarmInvocationInfo,
   DurableObjectState,
@@ -773,6 +773,8 @@ class TenantDomain extends DurableObject<Env> {
               { context: unitOf(access.context, reads(this.env.directory)) },
               message,
             ),
+          // Each message is also charged its Reads' one found() retry (d1.ts).
+          FOUND_RETRIES,
         ),
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>
