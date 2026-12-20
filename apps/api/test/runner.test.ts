@@ -2,7 +2,7 @@
 // owner's Account and refused or shed before anything else, each call on to the runner's queue or
 // the agent's Account on the runner's seal, main's wire on the way back, and the input checked and
 // bounded before it crosses.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Credential from "@githost/auth/credential";
 import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { call } from "./http.ts";
@@ -168,6 +168,82 @@ describe("the runner protocol's calls", () => {
       notes: ["a", "b", "c"],
     });
     expect(kept).not.toContainEqual(expect.objectContaining({ repo: "o/r50" }));
+  });
+
+  it("passes on a save that failed and what a renewal ended, and logs a report's warnings", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === `/jobs/${JOB}/ack`
+          ? {
+              status: 200,
+              body: { job: { id: JOB, kind: "stop", state: "done" } },
+            }
+          : s.path === "/report"
+            ? { status: 200, body: { stop: [], unknown: [] } }
+            : undefined,
+    });
+    const acked = async (body: unknown): Promise<unknown> => {
+      const r = await call(w, "POST", `/api/runner/jobs/${JOB}/ack`, {
+        auth: AUTH,
+        body,
+      });
+      expect(r.status).toBe(200);
+      return w.sent.findLast((s) => s.path === `/jobs/${JOB}/ack`)?.body;
+    };
+    expect(
+      await acked({ ok: true, saved: false, save_failed: "f".repeat(600) }),
+    ).toMatchObject({ saved: false, save_failed: "f".repeat(500) });
+    expect(
+      await acked({ ok: false, ended: { ok: true, kept: [{ repo: "r" }] } }),
+    ).toMatchObject({ ended: { kind: "ended", kept: [{ repo: "r" }] } });
+    expect(await acked({ ok: false, ended: null })).toMatchObject({
+      ended: { kind: "not-here" },
+    });
+    expect(await acked({ ok: false, ended: { ok: false } })).not.toHaveProperty(
+      "ended",
+    );
+    const warned = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const r = await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: { sessions: [], folders: [], warnings: ["a save failed", 7] },
+    });
+    expect(r.status).toBe(200);
+    expect(warned.mock.calls.map((c): unknown => c[1])).toEqual([
+      ["a save failed"],
+    ]);
+    warned.mockRestore();
+  });
+
+  it("passes on whether a session's Remote Control link is live", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === "/report"
+          ? { status: 200, body: { stop: [], unknown: [] } }
+          : undefined,
+    });
+    const link = { live: false, since: 1_000, cause: "disconnected" };
+    const r = await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: {
+        sessions: [
+          {
+            session: "s-1",
+            agent: "ann",
+            state: "running",
+            remote_control_link: link,
+          },
+        ],
+        folders: [],
+      },
+    });
+    expect(r.status).toBe(200);
+    expect(w.sent.find((s) => s.path === "/report")?.body).toMatchObject({
+      sessions: [{ remote_control_link: link }],
+    });
   });
 
   it("names the repository a kept branch went to, from the URL its runner pushed to", async () => {
