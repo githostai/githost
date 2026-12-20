@@ -776,6 +776,62 @@ describe("gh's recorded GraphQL texts", () => {
     });
 });
 
+describe("a Project's items whose repositories' owners weren't all asked", () => {
+  const unasked: Projects.ItemVal = {
+    ...ITEM,
+    content: { type: "Redacted", unasked: true },
+    values: [],
+  };
+  const answering = (body: object) =>
+    fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) =>
+        /^\/(views\/\d+\/)?items(\/1)?(\?|$)/.test(s.path)
+          ? { status: 200, body: { ...FRAMED, ...body } }
+          : graphqlProject(s),
+    });
+  const rest = (w: ReturnType<typeof answering>, path: string) =>
+    call(w, "GET", "/api/v3/users/mona/projectsV2/1" + path, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+
+  it("GraphQL fails such an item, to be tried again, and never calls it REDACTED", async () => {
+    const r = await gql(
+      answering({ page: { rows: [unasked], total: 1, after: null } }),
+      'query{user(login:"mona"){projectV2(number:1){items(first:5){nodes{type content{__typename}}}}}}',
+    );
+    const a = answerOf(r);
+    expect(JSON.stringify(a.errors)).toContain("try again");
+    expect(JSON.stringify(a.data)).not.toContain("REDACTED");
+  });
+
+  it("REST asks for a whole view three times at most, then says 202 with a Link that goes on", async () => {
+    const w = answering({
+      page: { rows: [], total: 0, after: "Qz" },
+      unasked: true,
+    });
+    const r = await rest(w, "/views/1/items?per_page=5");
+    expect(r.status).toBe(202);
+    expect(r.body).toEqual([]);
+    expect(r.headers.get("Link")).toMatch(/after=Qz.*rel="next"/);
+    expect(
+      w.sent
+        .filter((s) => s.path.startsWith("/views/1/items"))
+        .map((s) => s.path),
+    ).toEqual([
+      "/views/1/items?first=5&texts=1&whole=1",
+      "/views/1/items?first=5&after=Qz&texts=1&whole=1",
+      "/views/1/items?first=5&after=Qz&texts=1&whole=1",
+    ]);
+  });
+
+  it("REST answers 503 for one item whose owner didn't answer, not an item without content", async () => {
+    const r = await rest(answering({ item: unasked }), "/items/1");
+    expect(r.status).toBe(503);
+  });
+});
+
 describe("a Project item's repository", () => {
   // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
   const WHOLE =

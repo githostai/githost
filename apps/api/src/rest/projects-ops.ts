@@ -59,6 +59,8 @@ const BOUNDS = {
   one: 2,
   /** Items, a page, one read or changed: as `one`, and what their issues say now (1). */
   items: 3,
+  /** As `items`, and up to 2 more while a filtered or sorted view's items' owners are being checked. */
+  viewItems: 5,
   /** As `items`, and the repository's id from the directory (1). */
   addItem: 4,
   /** And the owner's login by its id, GitHub's `/user/:user_id` path (1). */
@@ -306,6 +308,14 @@ function contentShape(
       created_at: iso(item.createdAt),
       updated_at: iso(item.updatedAt),
     };
+  // Its repository's owner didn't answer: not the same as no, so it's never answered as redacted.
+  if (c.type === "Redacted" && c.unasked === true)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message:
+        "Whether you can read this item's repository couldn't be checked just now: try again",
+    });
   // A redacted item (its repository not the caller's to read) has no content, as GitHub answers.
   if (c.type === "Redacted") return null;
   const f = c.facts;
@@ -822,6 +832,7 @@ async function getItems(call: RestCall, path: ProjectPath): Promise<Response> {
     first: perPageOf(call.url),
     after: call.url.searchParams.get("after") ?? undefined,
     texts: true,
+    whole: true,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -1323,10 +1334,12 @@ async function getViewItems(
     project,
     fields: all,
     page,
+    unasked,
   } = await ProjectsClient.viewItems(access(call, caller), found.id, view, {
     first: perPageOf(call.url),
     after: call.url.searchParams.get("after"),
     texts: true,
+    whole: true,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -1337,7 +1350,9 @@ async function getViewItems(
   const shown = shownFields(all, asked);
   return json(
     page.rows.map((i) => itemShape(origin, project, i, shown, texts)),
-    200,
+    // Still checking which of its items the caller reads: nothing yet, as GitHub answers what it's
+    // still working out, and the Link goes on with it.
+    unasked ? 202 : 200,
     page.after === null ? {} : { Link: nextLink(origin, call.url, page.after) },
   );
 }
