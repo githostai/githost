@@ -569,13 +569,19 @@ void describe("what a credential reaches of a private repository", () => {
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
       { restore: { creator: OWNER, grant: "empty" } },
     );
+    // A role on both while its grant has both (a role outside a grant is refused), then its owner
+    // narrows the grant to the other alone: its grant is what keeps it out of the den.
     await did(
       ada,
       "PUT",
       `/api/admin/accounts/${encodeURIComponent(agent)}/grant`,
-      { grant: { permissions: EVERYTHING, repositories: other } },
+      {
+        grant: {
+          permissions: EVERYTHING,
+          repositories: [`${OWNER}/${DEN}`, ...other],
+        },
+      },
     );
-    // A role on both, so the grant alone is what keeps it out of the den.
     for (const name of [DEN, LISTED])
       await did(
         ada,
@@ -583,6 +589,12 @@ void describe("what a credential reaches of a private repository", () => {
         `/api/v3/repos/${OWNER}/${name}/collaborators/${encodeURIComponent(agent)}`,
         { permission: "admin" },
       );
+    const itsGrant = `/api/v3/agents/${agent}/grant`;
+    const had = await did(adaSession, "GET", itsGrant);
+    await did(adaSession, "PUT", itsGrant, {
+      version: field(had, "version"),
+      grant: { permissions: EVERYTHING, repositories: other },
+    });
     await did(
       ada,
       "PATCH",
@@ -814,11 +826,11 @@ void describe("what a credential reaches of a private repository", () => {
         const there = await at(id);
         const none = await at("987654321");
         if (
-          JSON.stringify(bare(asNone(there))).replaceAll(id, "ID") !==
-          JSON.stringify(bare(none)).replaceAll("987654321", "ID")
+          idAs(JSON.stringify(bare(asNone(there))), id, "ID") !==
+          idAs(JSON.stringify(bare(none)), "987654321", "ID")
         )
           told.push(
-            `${who.name}: ${r.method} ${r.path}: ${there.text.slice(0, 200)}, for no id ${none.text.slice(0, 200)}`,
+            `${who.name}: ${r.method} ${r.path}: ${String(there.status)} ${there.text.slice(0, 200)} [${there.headers.replaceAll("\n", "; ")}], for no id ${String(none.status)} ${none.text.slice(0, 200)} [${none.headers.replaceAll("\n", "; ")}]`,
           );
       }
     strictEqual(told.join("\n"), "");
@@ -882,6 +894,9 @@ void describe("what a credential reaches of a private repository", () => {
       [`/api/v3/orgs/${org}/codespaces/secrets`, ada],
       [`/api/v3/orgs/${org}/actions/secrets`, ada],
     ] as const;
+    // An organization's secret says it's for selected repositories; a person's own takes the list alone.
+    const visibilityAt = (at: string): { readonly visibility?: "selected" } =>
+      at.startsWith("/api/v3/orgs/") ? { visibility: "selected" } : {};
     const value = async (
       who: Who,
       at: string,
@@ -895,7 +910,7 @@ void describe("what a credential reaches of a private repository", () => {
     for (const [at, who] of secrets)
       await did(who, "PUT", at + "/PICKS", {
         ...(await value(who, at)),
-        visibility: "selected",
+        ...visibilityAt(at),
         selected_repository_ids: [],
       });
     const kept = async (): Promise<string> =>
@@ -925,7 +940,7 @@ void describe("what a credential reaches of a private repository", () => {
       const a = await ask(who, method, at(there), body?.(there));
       const b = await ask(who, method, at(none), body?.(none));
       const said = (r: Answer, one: string): string =>
-        JSON.stringify(bare(asNone(r))).replaceAll(one, "ONE");
+        idAs(JSON.stringify(bare(asNone(r))), one, "ONE");
       if (said(a, there) !== said(b, none) || a.text.includes(MARK))
         told.push(
           `${who.name}: ${method} ${at("ONE")}: ${String(a.status)} ${a.text.slice(0, 200)}, for none ${String(b.status)} ${b.text.slice(0, 200)}`,
@@ -985,7 +1000,7 @@ void describe("what a credential reaches of a private repository", () => {
           "PUT",
           () => at + "/PICKS",
           pair,
-          (id) => ({ ...sealed, visibility: "selected", ...chosen(id) }),
+          (id) => ({ ...sealed, ...visibilityAt(at), ...chosen(id) }),
         );
         await same(who, "DELETE", one, pair);
       }
@@ -1111,7 +1126,8 @@ void describe("what a credential reaches of a private repository", () => {
       const own = OWN.has(what) || SEEN.has(what);
       for (const who of [bareToken, reader]) {
         // What it sees, and what's its maker's own, are no permission's to keep back.
-        const may = own || (who === reader && r.method === "GET");
+        const may =
+          own || (who === reader && (r.method === "GET" || READS.has(what)));
         const a = await ask(who, r.method, path, body);
         const said = `${who.name}: ${what}: ${String(a.status)} ${a.accepted ?? ""} ${a.text.slice(0, 160)}`;
         if (!may && a.status < 400) told.push(said);
@@ -1272,6 +1288,13 @@ function asNone(r: Answer): Answer {
   };
 }
 
+/**
+ * `text` with the id `id` as `as` wherever it stands alone: a fresh instance's first repository is 1,
+ * which is in every origin's 127.0.0.1 and port too.
+ */
+const idAs = (text: string, id: string, as: string): string =>
+  text.replace(new RegExp(`(?<![\\d.])${id}(?![\\d.])`, "g"), as);
+
 /** Searches that find something in the repository REPO names. */
 const SEARCHES: readonly string[] = [
   "/api/v3/search/issues?q=issue+repo:REPO",
@@ -1306,6 +1329,16 @@ const OWN: ReadonlySet<string> = new Set([
   `GET ${V3}/codespaces/machines`,
 ]);
 
+/**
+ * Writes that are reading: a watch changes only its maker's own notifications, about what they read,
+ * so a token that reads may make and remove one, and one that only sees the repository may not
+ * (docs/api/auth.md).
+ */
+const READS: ReadonlySet<string> = new Set([
+  `PUT ${V3}/watches/:id`,
+  `DELETE ${V3}/watches/:id`,
+]);
+
 /** The permissions a route may ask a token for, by what it's about (docs/api/auth.md). */
 function areaOf(r: { readonly path: string }): readonly string[] {
   const p = r.path.replace(/^\/api\/(v3\/)?repos\/:owner\/:repo/, "");
@@ -1316,6 +1349,8 @@ function areaOf(r: { readonly path: string }): readonly string[] {
 
 const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
   [/^$|^\/(mirror|export|collaborators|invitations)\b/, ["administration"]],
+  // Asking for a key the agent lacks reads none, so anyone with a role there may ask; answering takes secrets.
+  [/^\/keys\/asks\b/, ["contents", "secrets"]],
   [/^\/(actions|codespaces)\/secrets|^\/keys\b/, ["secrets"]],
   [/^\/actions\/variables/, ["variables"]],
   [
@@ -1324,7 +1359,7 @@ const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
   ],
   [/^\/actions/, ["actions"]],
   [
-    /^\/pulls\/:number\/(merge|queue|update-branch|commits|files|auto-merge)/,
+    /^\/pulls\/:number\/(merge|queue|update-branch|commits|files|auto-merge|suggestions)|^\/merge-queue\b/,
     ["pull_requests", "contents"],
   ],
   [/^\/pulls|^\/commits\/:commit_sha\/pulls/, ["pull_requests"]],

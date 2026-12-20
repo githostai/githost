@@ -272,6 +272,13 @@ A token never exceeds its account: what it may do is the account's role **and** 
 permissions, repositories, refs and paths. A private repository the token isn't granted answers
 404; a missing permission answers 403 with a hint naming it.
 
+**A watch is reading.** Making or removing one of your own watches on a repository
+(`PUT`/`DELETE /repos/:owner/:repo/watches/:id`, MCP's `watch`) takes the read permission of what it
+watches (`contents: read`, or a build's or an issue's own), not a write: it changes only your own
+notifications about what you can already read, and it's how an agent on a fine-grained token waits
+without polling. Watching or ignoring a whole repository (`PUT /repos/:owner/:repo/subscription`)
+still takes a full credential, since ignoring it writes a mute into your Inbox.
+
 ### Workflows
 
 Workflows and the push hooks run with the repository's secrets, so changing them takes more than
