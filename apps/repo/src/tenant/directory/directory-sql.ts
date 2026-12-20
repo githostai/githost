@@ -3,6 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0012 from "../../../migrations/directory/0012-tables.sql";
 import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
+import migration0014 from "../../../migrations/directory/0014-no-archived-fill.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Migration } from "@githost/lib/migrate";
@@ -13,6 +14,12 @@ import type * as Directory from "./directory.ts";
 const directoryMigrations: readonly Migration[] = [
   { aspect: "directory", version: 12, name: "tables", sql: migration0012 },
   { aspect: "directory", version: 13, name: "one-owner", sql: migration0013 },
+  {
+    aspect: "directory",
+    version: 14,
+    name: "no-archived-fill",
+    sql: migration0014,
+  },
   {
     aspect: "directory-since",
     version: 1,
@@ -623,41 +630,6 @@ function setSaid(sql: SqlStorage, accountId: number, seq: number): void {
   );
 }
 
-/** The repositories still to ask are those past this id; undefined when there are none. */
-function selectArchivedAfter(sql: SqlStorage): number | undefined {
-  return sql
-    .exec<{
-      readonly after: number;
-    }>("SELECT after FROM archived_backfill WHERE id = 1")
-    .toArray()[0]?.after;
-}
-
-function setArchivedAfter(sql: SqlStorage, repoId: number): void {
-  sql.exec("UPDATE archived_backfill SET after = ? WHERE id = 1", repoId);
-}
-
-function deleteArchivedAfter(sql: SqlStorage): void {
-  sql.exec("DELETE FROM archived_backfill WHERE id = 1");
-}
-
-/** A page of the Tenant's repositories, by id past `after`. */
-function selectRepoIdsAfter(
-  sql: SqlStorage,
-  after: number,
-  limit: number,
-): number[] {
-  return sql
-    .exec<{
-      readonly repoId: number;
-    }>(
-      "SELECT repo_id AS repoId FROM repos WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray()
-    .map((r) => r.repoId);
-}
-
 export type {
   AgentPlace,
   RepoRow,
@@ -705,8 +677,4 @@ export {
   setSaid,
   selectAgentsOf,
   selectRepoCounts,
-  selectArchivedAfter,
-  setArchivedAfter,
-  deleteArchivedAfter,
-  selectRepoIdsAfter,
 };

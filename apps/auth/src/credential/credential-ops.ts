@@ -1505,6 +1505,16 @@ function parseFullTokenBody(
   };
 }
 
+/** This account's personal tokens that work at `now`, newest first (at most MAX_LIVE_TOKENS). */
+function workingTokens(
+  context: Account.Context,
+  now: number,
+): readonly Agents.WorkingToken[] {
+  return CredentialSql.list(context.sql, context.entity.accountId, now)
+    .tokens.filter((t) => Credential.isLive(t, now))
+    .map(({ name, madeBy, expiresAt }) => ({ name, madeBy, expiresAt }));
+}
+
 /** GET /tokens's answer, for whoever may read it: refused otherwise. */
 async function tokensOf(
   access: Account.ContextAccess,
@@ -2430,6 +2440,7 @@ export {
   mintSessionToken,
   signIn,
   tokensOf,
+  workingTokens,
   verify,
   viewOf,
 };

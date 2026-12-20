@@ -2945,6 +2945,37 @@ describe("setting a budget to a number", () => {
     });
   });
 
+  it("says which budget one without its own would spend from, and what's left of it, to who may set it", async () => {
+    await world();
+    const mid = ACCOUNTS.agent + 510;
+    const leaf = ACCOUNTS.agent + 511;
+    await child(mid, ACCOUNTS.agent);
+    await child(leaf, mid, [ACCOUNTS.agent]);
+    const next = async (id: number, as: FixtureAccount): Promise<unknown> =>
+      (await call(id, await seal(as), "GET", "/budget/above", null)).body;
+    // One a person made, and one with no budget anywhere above it: nothing limits either.
+    expect(await next(ACCOUNTS.agent, "person")).toEqual({ next: null });
+    expect(await next(leaf, "person")).toEqual({ next: null });
+    // Past a maker that has none, it's the nearest above that has one.
+    await funded(20e6);
+    expect(await next(leaf, "person")).toEqual({
+      next: { budgetId: ACCOUNTS.agent, left: 20e6 },
+    });
+    await handed(mid, 4e6);
+    expect(await next(leaf, "person")).toEqual({
+      next: { budgetId: mid, left: 4e6 },
+    });
+    // With a budget of its own it's still what comes after that one.
+    expect(await next(mid, "person")).toEqual({
+      next: { budgetId: ACCOUNTS.agent, left: 16e6 },
+    });
+    // An agent doesn't hear it, nor does anyone the budget isn't theirs to set.
+    for (const as of ["agent", "stranger"] as const)
+      expect(
+        (await call(mid, await seal(as), "GET", "/budget/above", null)).status,
+      ).toBe(403);
+  });
+
   it("taken away while spent, what it's over by is its maker's, and it and those it stopped go on", async () => {
     await world();
     await funded(20e6);
