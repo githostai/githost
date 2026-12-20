@@ -120,6 +120,8 @@ export async function projectActions({
   let estimate = 0;
   let flip = false;
   let dateFields = 0;
+  /** The date field project_change_field last renamed to Due, while it is so; 0 when none is. */
+  let renamed = 0;
   // One item stays archived throughout, so project_archived lists it.
   const shelved = Number(
     field(
@@ -286,6 +288,25 @@ export async function projectActions({
           ...at,
           name: `Date ${String(dateFields)}`,
           type: "date",
+        });
+      },
+    },
+    {
+      name: "projects: MCP project_change_field, the date just added renamed",
+      // The fields read for the name, and the write, which reads the field and frames the answer.
+      rows: { read: 2 * ADD_FIELD.read, written: ADD_FIELD.written },
+      // The act can run more than once a round, so each run renames it back and forth.
+      act: () => {
+        const names = [
+          `Date ${String(dateFields)}`,
+          `Due ${String(dateFields)}`,
+        ];
+        const [from, to] = renamed === dateFields ? names.reverse() : names;
+        renamed = renamed === dateFields ? 0 : dateFields;
+        return tool(me, "project_change_field", {
+          ...at,
+          field: from,
+          new_name: to,
         });
       },
     },

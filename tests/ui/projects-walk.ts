@@ -3025,6 +3025,8 @@ try {
     await pp.locator(".pjr-find input[name=q]").fill("tide");
     await pp.getByRole("button", { name: "Find" }).click();
     await pp.waitForURL(/q=tide/);
+    // Open or closed: blocked, before this, closes #2.
+    await pp.goto(pp.url() + "&state=all");
     await pp.waitForLoadState("load");
     await pp
       .locator(".pjr-rows li")
