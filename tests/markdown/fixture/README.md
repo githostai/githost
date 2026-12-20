@@ -1,7 +1,7 @@
 # Markdown fixture
 
 Everything a README on GitHub uses, in one page, for judging githost's renderer beside GitHub's
-(githost's wiki, How-Markdown-is-rendered). Images named `IMAGES/…` come from
+(docs/contributing/markdown.md). Images named `IMAGES/…` come from
 an outside host (tests/images/service.ts), so they reach the page through the image proxy.
 
 <p align="center">
