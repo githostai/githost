@@ -193,6 +193,9 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
     kind: "must-not-be-lost",
     why: "A page of the repository's watchers, queued so how many watch never grows the write they hear of. Lost, everyone past the pages told so far never hears, or keeps a deleted comment's words. It reads DO SQL only and calls nothing, so it has nothing to retry.",
     cost: 0,
+    // A page of 100: the watchers, which of them the item subscribed, the item and the event, then one
+    // log row for them all and the next page queued. Measured at 314 R / 4 W (subscriptions.test.ts).
+    rows: { read: 380, written: 10 },
   },
   "notify/named-page": {
     kind: "must-not-be-lost",

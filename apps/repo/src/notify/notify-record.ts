@@ -845,16 +845,14 @@ function deliver(
     );
   if (pass.kind === "watchers") {
     // Told already: by the event itself, or as the item's subscribers. Unsubscribed from it: silent.
-    const silent = IssuesSql.selectUnsubscribed(sql, number, pass.members);
-    const asSubscribers = subscribersHear
-      ? IssuesSql.selectSubscribedOf(sql, number, pass.members)
-      : new Set<number>();
+    const own = IssuesSql.selectSubscriptionsOf(sql, number, pass.members);
     for (const accountId of pass.members) {
+      const subscribed = own.get(accountId);
       if (
         accountId === event.actor?.accountId ||
         recipients.has(accountId) ||
-        silent.has(accountId) ||
-        asSubscribers.has(accountId)
+        subscribed === false ||
+        (subscribed === true && subscribersHear)
       )
         continue;
       outbox.put(Notify.inboxDest(accountId), {
