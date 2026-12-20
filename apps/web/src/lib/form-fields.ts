@@ -13,9 +13,12 @@ export function unsent(
   const gone = Object.entries(fields)
     .filter(([name]) => typeof form.get(name) !== "string")
     .map(([, words]) => words);
-  return gone.length === 0
-    ? null
-    : `That form had no ${gone.join(" or ")}, so nothing changed.`;
+  if (gone.length === 0) return null;
+  // "a", "a or b", "a, b or c".
+  const named = [gone.slice(0, -1).join(", "), ...gone.slice(-1)]
+    .filter((s) => s !== "")
+    .join(" or ");
+  return `That form had no ${named}, so nothing changed.`;
 }
 
 /**
