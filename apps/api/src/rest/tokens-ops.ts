@@ -4,6 +4,9 @@
 //   GET    /api/v3/user/tokens               the caller's tokens (never the secrets)
 //   POST   /api/v3/user/tokens               mint one: {name, permissions, repositories, organization?, refs?,
 //                                            paths?, expires_at?}; a person's only from a session they signed in to
+//   PATCH  /api/v3/user/tokens/:id           change it in place: {name?, permissions?, repositories?,
+//                                            expires_at?}, an end only earlier; widened only as making it
+//                                            could be, and never by itself. An agent's: name and end only
 //   DELETE /api/v3/user/tokens/:id           revoke it; the next request's verify sees it
 //   GET    /api/v3/user/tokens/:id/agents    the agents it made, issued a token for or changed the grant of, revoked or not
 //   GET    /api/v3/user/tokens/:id/runners   the runners it registered, removed since or not
@@ -19,7 +22,8 @@
 //
 // Subrequests, past the caller's (CALLER_CALLS): the account by login (1, none for the caller's
 // own); then list 3 (auth's list, the repositories' and the organizations' names), create 3 (the
-// repositories, the organization, auth's create), revoke 1, its agents or runners 2 (auth's page, the names).
+// repositories, the organization, auth's create), change 4 (the repositories asked, auth's change,
+// the repositories' and the organization's names), revoke 1, its agents or runners 2 (auth's page, the names).
 import type * as Credential from "@githost/auth/credential";
 import * as CredentialClient from "@githost/auth/credential-client";
 import {
@@ -31,7 +35,7 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { onlyFields } from "@githost/rest/body";
-import { idsOf, parseLimits } from "@githost/rest/limits";
+import { idsOf, parseChange, parseLimits } from "@githost/rest/limits";
 import { readableBy } from "./limits.ts";
 import { json } from "./rest-http.ts";
 import {
@@ -238,6 +242,62 @@ async function create(call: RestCall, holder: Holder): Promise<Response> {
   return json(tokenOut(made.view, names, org?.login ?? null, made.token), 201);
 }
 
+/** What a change takes: the limits it can change, never refs, paths or an organization. */
+const CHANGE_FIELDS = [
+  "name",
+  "permissions",
+  "repositories",
+  "expires_at",
+] as const;
+
+async function change(
+  call: RestCall,
+  holder: Holder,
+  id: string,
+): Promise<Response> {
+  const b = await bodyOf(call.request);
+  onlyFields(b, CHANGE_FIELDS);
+  const asked = parseChange(b, Date.now());
+  const r = await resolve(call, holder, true);
+  const repositories =
+    asked.repositories === undefined || asked.repositories === "all"
+      ? asked.repositories
+      : await idsOf(asked.repositories, readableBy(call, r.caller));
+  const view = await CredentialClient.changeToken(
+    access(call, r),
+    { accountId: r.accountId },
+    id,
+    {
+      ...(asked.name === undefined ? {} : { name: asked.name }),
+      ...(asked.permissions === undefined
+        ? {}
+        : { permissions: asked.permissions }),
+      ...(repositories === undefined ? {} : { repositories }),
+      ...(asked.expiresAt === undefined ? {} : { expiresAt: asked.expiresAt }),
+    },
+  );
+  const directory = call.directory;
+  const [named, orgs] = await Promise.all([
+    reposByIds(directory, view.repositories === "all" ? [] : view.repositories),
+    accountsByIds(directory, view.agentsOrg === null ? [] : [view.agentsOrg]),
+  ]);
+  return json(
+    tokenOut(
+      view,
+      view.repositories === "all"
+        ? "all"
+        : view.repositories.flatMap((rid) => {
+            const repo = named.get(rid);
+            return repo === undefined ? [] : [`${repo.owner}/${repo.name}`];
+          }),
+      view.agentsOrg === null
+        ? null
+        : (orgs.get(view.agentsOrg)?.login ?? "ghost"),
+      undefined,
+    ),
+  );
+}
+
 async function revoke(
   call: RestCall,
   holder: Holder,
@@ -257,9 +317,11 @@ async function revoke(
  *
  * @route GET /api/v3/user/tokens
  * @route POST /api/v3/user/tokens
+ * @route PATCH /api/v3/user/tokens/:token_id
  * @route DELETE /api/v3/user/tokens/:token_id
  * @route GET /api/v3/users/:login/tokens
  * @route POST /api/v3/users/:login/tokens
+ * @route PATCH /api/v3/users/:login/tokens/:token_id
  * @route DELETE /api/v3/users/:login/tokens/:token_id
  */
 async function tokensRoute(
@@ -272,6 +334,7 @@ async function tokensRoute(
     if (m === "GET") return await list(call, holder);
     if (m === "POST") return await create(call, holder);
   } else if (m === "DELETE") return await revoke(call, holder, id);
+  else if (m === "PATCH") return await change(call, holder, id);
   throw new HttpError({
     status: 405,
     type: "method",

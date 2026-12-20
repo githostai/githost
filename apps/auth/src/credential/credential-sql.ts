@@ -6,6 +6,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0010 from "../../migrations/credential/0010-tables.sql";
 import migration0011 from "../../migrations/credential/0011-origin.sql";
 import migration0012 from "../../migrations/credential/0012-session-index.sql";
+import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -20,6 +21,12 @@ const credentialMigrations: readonly Migration[] = [
     version: 12,
     name: "session-index",
     sql: migration0012,
+  },
+  {
+    aspect: "credential",
+    version: 13,
+    name: "token-changed",
+    sql: migration0013,
   },
 ];
 
@@ -243,6 +250,33 @@ function revokeToken(
       "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND tokenId = ? AND kind = 'p' AND revokedAt IS NULL RETURNING " +
         TOKEN_COLUMNS,
       now,
+      ref.accountId,
+      ref.tokenId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : Credential.fromRow(row);
+}
+
+/**
+ * A live personal token's name, limits and end as `next` has them: undefined when it isn't live (or
+ * isn't a personal token). audit_token_changed keeps it as it was beside it.
+ */
+function changeToken(
+  sql: SqlStorage,
+  ref: Credential.Ref,
+  next: Credential.Changed,
+): Credential.Val | undefined {
+  const row = sql
+    .exec<Credential.Row>(
+      "UPDATE Token SET name = ?, permissions = ?, repositories = ?, refs = ?, paths = ?, expiresAt = ? " +
+        "WHERE accountId = ? AND tokenId = ? AND kind = 'p' AND revokedAt IS NULL RETURNING " +
+        TOKEN_COLUMNS,
+      next.name,
+      JSON.stringify(next.permissions),
+      JSON.stringify(next.repositories),
+      next.refs === null ? null : JSON.stringify(next.refs),
+      next.paths === null ? null : JSON.stringify(next.paths),
+      next.expiresAt,
       ref.accountId,
       ref.tokenId,
     )
@@ -672,6 +706,7 @@ export {
   countLiveTokens as countLive,
   listTokens as list,
   revokeToken as revoke,
+  changeToken as change,
   revokeAllTokens as revokeAll,
   insertTokenAgent,
   pageTokenAgents,

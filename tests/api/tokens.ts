@@ -142,6 +142,56 @@ export async function tokenChecks(h: Helpers) {
   );
 
   await check(
+    "tokens: changed in place keep their secret; never widened by themselves, never ended later",
+    async () => {
+      const t = await mint({
+        permissions: { contents: "read", metadata: "read" },
+        expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      });
+      const changed = await ok<{ name: string; repositories: string[] }>(
+        "PATCH",
+        `${V}/user/tokens/${t.id}`,
+        { auth: signedIn(tia), body: { name: "ci" } },
+      );
+      eq(changed.name, "ci", "renamed");
+      eq(changed.repositories, [repo.full_name], "its repositories by name");
+      eq((await lsRemote(t.token)).code, 0, "the same secret still reads");
+      eq(
+        (
+          await call("PATCH", `${V}/user/tokens/${t.id}`, {
+            auth: bearer(t),
+            body: { permissions: { contents: "write", metadata: "read" } },
+          })
+        ).status,
+        403,
+        "a token doesn't widen itself",
+      );
+      eq(
+        (
+          await call("PATCH", `${V}/user/tokens/${t.id}`, {
+            auth: signedIn(tia),
+            body: {
+              expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+            },
+          })
+        ).status,
+        422,
+        "a later end is a renewal, not a change",
+      );
+      eq(
+        (
+          await call("PATCH", `${V}/user/tokens/${t.id}`, {
+            auth: signedIn(tia),
+            body: { refs: ["main"] },
+          })
+        ).status,
+        422,
+        "refs aren't changed in place",
+      );
+    },
+  );
+
+  await check(
     "tokens: revocation takes effect at once on git and the API",
     async () => {
       const t = await mint({

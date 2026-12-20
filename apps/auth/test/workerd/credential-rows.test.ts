@@ -221,6 +221,10 @@ const MEASURED: readonly {
     f: CREDENTIAL_FIXTURES.anAgentSPersonOwnerRevokesTheAgentSToken,
     token: "t1",
   },
+  {
+    f: CREDENTIAL_FIXTURES.anAgentSPersonOwnerRenamesTheAgentSToken,
+    token: "t1",
+  },
   { f: CREDENTIAL_FIXTURES.aPersonForgetsAnAgentsEnd, token: "t1" },
   {
     f: {

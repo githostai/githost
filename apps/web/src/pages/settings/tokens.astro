@@ -2,7 +2,9 @@
 // Your tokens (GitHub's Settings → Developer settings → Personal access tokens), fine-grained or
 // full access (your own only, made from your browser session: auth refuses any token, 403), or,
 // with `?for=<agent>`, the tokens of an agent you own. List, generate (`?new=1`; the secret is
-// shown once, in this response, never in a URL), revoke (`?confirm=revoke&id=`), and see and revoke
+// shown once, in this response, never in a URL), change in place (`?change=<id>`: its name, an earlier
+// end, and a person's fine-grained token's repositories and permissions), renew to a new end
+// (`?confirm=renew&id=`: a new secret, shown once), revoke (`?confirm=revoke&id=`), and see and revoke
 // the agents one made (`?agents=<id>`). A token that manages an organization's agents is shown back
 // whole (its organization, repositories, permissions and end) before it's made. On auth's
 // credentials at that account (lib/account/tokens.ts), which decides who may manage whose tokens: a
@@ -20,7 +22,7 @@ import Who from "../../components/Who.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { myOrgs } from "../../lib/account/orgs";
-import { AGENTS_PICKED, createBackupToken, createFullToken, createToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf } from "../../lib/account/tokens";
+import { AGENTS_PICKED, changeToken, createBackupToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf } from "../../lib/account/tokens";
 import { agentPath, settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { TOKEN_PERMISSIONS, expiresSoon, permitted, reach, type Access, type TokenPermission } from "../../lib/tokens";
@@ -43,6 +45,8 @@ const agentBrowser = agent === null && Astro.locals.me?.kind === "agent" && Astr
 const DAYS = [7, 30, 90, 365] as const;
 const NEVER = "never";
 /** What no expiration means for whoever keeps the token, beside the choice and where it's checked. */
+/** When a token of so many days would end, made now. */
+const endAfter = (days: number) => Date.now() + days * 86_400_000;
 const NEVER_MEANS = "It works until you revoke it, for anyone who can read it where you keep it. Revoke it here when you stop using it, or the machine it's on.";
 
 let owner;
@@ -53,13 +57,27 @@ try {
   throw e;
 }
 
-let created: { name: string; secret: string; full: boolean; backup: boolean } | null = null;
+let created: { name: string; secret: string; full: boolean; backup: boolean; renewed: boolean } | null = null;
 let formError: string | null = null;
 // The form as it was sent, so an error or a change of mind loses nothing.
 let typed = { name: "", expires: "90", full: false, backup: false, scope: "all", repos: "", permissions: { metadata: "read" } as Partial<Record<TokenPermission, Access>>, org: "" };
 let orgs: { id: number; org: string }[] = [];
 let reviewing = false;
 let editing = false;
+// A change as it was sent, and why it wasn't made, so the form comes back as it was typed.
+let changeTyped: { id: string; name: string; expires: string; scope: string; repos: string; permissions: Partial<Record<TokenPermission, Access>> } | null = null;
+let changeError: string | null = null;
+/** The permissions a form gives, by its <prefix><key> selects. */
+const permissionsIn = (form: FormData, prefix: string): Partial<Record<TokenPermission, Access>> => {
+  const out: Partial<Record<TokenPermission, Access>> = {};
+  for (const p of TOKEN_PERMISSIONS) {
+    const v = String(form.get(`${prefix}${p.key}`) ?? "");
+    if (v === "read" || v === "write") out[p.key as TokenPermission] = v as Access;
+  }
+  return out;
+};
+const reposIn = (text: string) => text.split(/[\s,]+/).map((r) => r.trim()).filter((r) => r !== "");
+const samePermissions = (a: Partial<Record<TokenPermission, Access>>, b: Partial<Record<TokenPermission, Access>>) => TOKEN_PERMISSIONS.every((p) => a[p.key as TokenPermission] === b[p.key as TokenPermission]);
 const ownedOrgs = async () => (mayFull ? (await myOrgs(services)).filter((o) => o.role === "owner") : []);
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -86,10 +104,10 @@ if (Astro.request.method === "POST") {
       else if (!name) formError = "Give the token a name, so you can tell it apart later.";
       else if (wantsFull) {
         if (days === null) formError = "A full-access token always ends: choose when, or make a fine-grained one.";
-        else created = { ...(await createFullToken(services, Astro.locals.session, { name, days })), full: true, backup: false };
+        else created = { ...(await createFullToken(services, Astro.locals.session, { name, days })), full: true, backup: false, renewed: false };
       } else if (wantsBackup) {
         if (days === null) formError = "A backup token always ends: choose when. Make its replacement before it does.";
-        else created = { ...(await createBackupToken(services, owner, { name, days })), full: false, backup: true };
+        else created = { ...(await createBackupToken(services, owner, { name, days })), full: false, backup: true, renewed: false };
       } else if (orgName !== "" && org === undefined) formError = `You don't own an organization named ${orgName}.`;
       else if (!Object.keys(permissions).length) formError = "Choose at least one permission.";
       else if (scope === "selected" && !repos.length) formError = "List the repositories it may reach, as owner/name.";
@@ -101,8 +119,46 @@ if (Astro.request.method === "POST") {
       } else {
         const r = await createToken(services, owner, { name, permissions, repositories: scope === "selected" ? repos : "all", days, agentsOrg: org?.id ?? null });
         if ("formError" in r) formError = r.formError;
-        else created = { ...r, full: false, backup: false };
+        else created = { ...r, full: false, backup: false, renewed: false };
       }
+    } else if (action === "change") {
+      // Only what was changed is sent: a list the page couldn't show whole is never cut by a save.
+      const id = String(form.get("id") ?? "");
+      const name = String(form.get("name") ?? "").trim();
+      const exp = String(form.get("expires") ?? "keep");
+      const days = DAYS.find((d) => String(d) === exp);
+      const reachToo = form.get("reach") === "1";
+      const permissions = permissionsIn(form, "perm-");
+      const scope = String(form.get("repositories") ?? "all");
+      const repos = reposIn(String(form.get("repos") ?? ""));
+      changeTyped = { id, name, expires: days === undefined ? "keep" : String(days), scope, repos: repos.join("\n"), permissions };
+      const wasRepos = reposIn(String(form.get("was-repos") ?? ""));
+      const wasScope = String(form.get("was-scope") ?? "all");
+      const permissionsChanged = reachToo && !samePermissions(permissions, permissionsIn(form, "was-perm-"));
+      const reposChanged = reachToo && (scope !== wasScope || (scope === "selected" && repos.join("\n").toLowerCase() !== wasRepos.join("\n").toLowerCase()));
+      if (name === "") changeError = "Give the token a name, so you can tell it apart later.";
+      else if (permissionsChanged && !Object.keys(permissions).length) changeError = "Choose at least one permission.";
+      else if (reposChanged && scope === "selected" && !repos.length) changeError = "List the repositories it may reach, as owner/name.";
+      else {
+        try {
+          const r = await changeToken(services, owner, id, {
+            ...(name !== String(form.get("was-name") ?? "") ? { name } : {}),
+            ...(permissionsChanged ? { permissions } : {}),
+            ...(reposChanged ? { repositories: scope === "selected" ? repos : "all" } : {}),
+            ...(days !== undefined ? { expiresAt: endAfter(days) } : {}),
+          });
+          if ("formError" in r) changeError = r.formError;
+          else return Astro.redirect(withQ({ done: `“${r.name}” is changed. It keeps its value, so nothing that uses it needs a new one, and the change takes hold within a minute.` }), 303);
+        } catch (e) {
+          if (!(e instanceof HttpError) || e.status >= 500) throw e;
+          changeError = `It wasn't changed: ${e.message}.`;
+        }
+      }
+    } else if (action === "renew") {
+      const id = String(form.get("id") ?? "");
+      const exp = String(form.get("expires") ?? "90");
+      const days = exp === NEVER ? null : (DAYS.find((d) => String(d) === exp) ?? 90);
+      created = { ...(await renewToken(services, owner, id, days)), full: false, backup: false, renewed: true };
     } else if (action === "revoke") {
       const id = String(form.get("id") ?? "");
       await revokeToken(services, owner, id);
@@ -156,8 +212,15 @@ const theirs = ofToken !== undefined ? await tokenAgents(services, owner, ofToke
 const LEAKED = "/docs/using/access#if-a-token-leaks";
 const note = flash(Astro.url);
 const now = Date.now();
-/** When a token of so many days would end, made now. */
-const endAfter = (days: number) => now + days * 86_400_000;
+// Changing and renewing need the authority making does: a browser a token signed in has none.
+const mayChange = mayMake && !agentBrowser;
+const changeId = mayChange && !showForm && created === null ? (changeTyped?.id ?? Astro.url.searchParams.get("change")) : null;
+const changing = changeId !== null ? tokens.find((t) => t.id === changeId && !t.revokedAt && !(t.expiresAt !== null && t.expiresAt <= now)) : undefined;
+// Its repositories and permissions are a person's fine-grained token's to change; an agent's access is its role on each repository.
+const changingReach = changing !== undefined && agent === null && !changing.fullAccess && !changing.instanceExport;
+const shownChange = changing === undefined ? undefined : (changeTyped ?? { id: changing.id, name: changing.name, expires: "keep", scope: changing.repositories === "all" ? "all" : "selected", repos: changing.repositories === "all" ? "" : changing.repositories.join("\n"), permissions: changing.permissions });
+const renewId = mayChange && Astro.url.searchParams.get("confirm") === "renew" ? Astro.url.searchParams.get("id") : null;
+const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.revokedAt && !t.fullAccess) : undefined;
 ---
 {ownersOnly ? <OwnersOnly agent={Astro.locals.me!.name} what="tokens" /> : (
 <SettingsLayout title={agent ? `Tokens for ${agent}` : "Tokens"} current={agent ? "agents" : "tokens"}>
@@ -180,8 +243,8 @@ const endAfter = (days: number) => now + days * 86_400_000;
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
     {created && (
-      <Flash variant="success" title={`Token “${created.name}” created.`} focus>
-        <span class="token-once">Copy it now: it's shown only this once. {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account, repository and Project, private ones included, so keep it as carefully as the backups themselves."}</span>
+      <Flash variant="success" title={created.renewed ? `Token “${created.name}” renewed.` : `Token “${created.name}” created.`} focus>
+        <span class="token-once">Copy it now: it's shown only this once.{created.renewed && " The value it had stopped working just now, so put this one wherever that one was kept."} {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account, repository and Project, private ones included, so keep it as carefully as the backups themselves."}</span>
         <CloneUrl id="new-token" url={created.secret} label="New token" labelHidden copyLabel="Copy token" class="token-secret" />
       </Flash>
     )}
@@ -348,6 +411,74 @@ const endAfter = (days: number) => now + days * 86_400_000;
       </section>
     )}
 
+    {changing !== undefined && shownChange !== undefined && (
+      <section class="set-sec" aria-labelledby="change-h" id="change">
+        <h2 id="change-h">Change “{changing.name}”</h2>
+        <form method="post" action={here} class="set-sheet">
+          <div class="set-body">
+            {changeError && <Flash variant="danger" title="Couldn't save." focus>{changeError}</Flash>}
+            <p class="token-made-note">It keeps its value, so whatever uses it needn't change. {changingReach ? "What you change takes effect within a minute." : "Its name and when it ends change here."}</p>
+            <div class="token-two">
+              <div class="field">
+                <label for="change-name">Name</label>
+                <input id="change-name" name="name" type="text" required maxlength="100" autocomplete="off" value={shownChange.name} />
+              </div>
+              <div class="field">
+                <label for="change-expires">Ends</label>
+                <select id="change-expires" name="expires" aria-describedby="change-expires-hint">
+                  <option value="keep" selected={shownChange.expires === "keep"}>{changing.expiresAt === null ? "Never, as now" : "As now"}</option>
+                  {DAYS.filter((d) => changing.expiresAt === null || endAfter(d) < changing.expiresAt).map((d) => <option value={String(d)} selected={shownChange.expires === String(d)}>In {d} days</option>)}
+                </select>
+              </div>
+            </div>
+            <p class="hint" id="change-expires-hint">{changing.expiresAt !== null && <>It ends on <Time at={changing.expiresAt} format="long" />. </>}Here it can only end sooner. {changing.fullAccess ? "For a later end, make a new one." : <>For a later end, <a href={withQ({ confirm: "renew", id: changing.id })}>renew it</a>, which gives it a new value.</>}</p>
+            {changingReach && (
+              <fieldset class="token-set">
+                <legend>Repository access</legend>
+                <label class="token-choice"><input type="radio" name="repositories" value="all" checked={shownChange.scope !== "selected"} /> All repositories {whose} can reach</label>
+                <label class="token-choice"><input type="radio" name="repositories" value="selected" checked={shownChange.scope === "selected"} /> Only these repositories</label>
+                <div class="field token-repos">
+                  <label for="change-repos" class="sr-only">Repositories</label>
+                  <textarea id="change-repos" name="repos" class="mono" rows="2" aria-describedby="change-repos-hint">{shownChange.repos}</textarea>
+                  <span class="hint" id="change-repos-hint">One <code>owner/name</code> per line.</span>
+                </div>
+              </fieldset>
+            )}
+          </div>
+          {changingReach && (
+            <fieldset class="token-set token-perms-set">
+              <legend class="token-perms-h">Permissions</legend>
+              <ul class="token-perms">
+                {TOKEN_PERMISSIONS.map((p) => (
+                  <li>
+                    <label for={`change-perm-${p.key}`}><span class="token-perm-name">{p.label}</span> <span class="token-perm-hint">{p.hint}</span></label>
+                    <select id={`change-perm-${p.key}`} name={`perm-${p.key}`}>
+                      <option value="">No access</option>
+                      <option value="read" selected={shownChange.permissions[p.key as TokenPermission] === "read"}>Read</option>
+                      <option value="write" selected={shownChange.permissions[p.key as TokenPermission] === "write"}>Read and write</option>
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          )}
+          <input type="hidden" name="id" value={changing.id} />
+          <input type="hidden" name="was-name" value={changing.name} />
+          {changingReach && <>
+            <input type="hidden" name="reach" value="1" />
+            <input type="hidden" name="was-scope" value={changing.repositories === "all" ? "all" : "selected"} />
+            <input type="hidden" name="was-repos" value={changing.repositories === "all" ? "" : changing.repositories.join("\n")} />
+            {TOKEN_PERMISSIONS.map((p) => changing.permissions[p.key as TokenPermission] && <input type="hidden" name={`was-perm-${p.key}`} value={changing.permissions[p.key as TokenPermission]} />)}
+          </>}
+          <div class="set-foot">
+            <p class="set-foot-note">{changingReach && `It can't do more than ${whose === "your account" ? "you" : whose} can.`}</p>
+            <Button href={here}>Cancel</Button>
+            <Button type="submit" variant="primary" name="action" value="change">Save changes</Button>
+          </div>
+        </form>
+      </section>
+    )}
+
     <section aria-labelledby="tokens-h" class="set-sec">
       <div class="set-head">
         <h2 id="tokens-h">{agent ? `${agent}'s tokens` : "Your tokens"}</h2>
@@ -390,8 +521,29 @@ const endAfter = (days: number) => now + days * 86_400_000;
                         {expiresSoon(t.expiresAt, now) && !t.revokedAt && <p class="set-row-d">To replace it without a gap, generate its replacement first, switch to it, then revoke this one.</p>}
                       </div>
                     </div>
-                    {!t.revokedAt && confirming !== t && <div class="set-row-side"><Button size="sm" href={withQ({ confirm: "revoke", id: t.id })} aria-label={`Revoke ${t.name}`}>Revoke…</Button></div>}
+                    {!t.revokedAt && confirming !== t && renewing !== t && (
+                      <div class="set-row-side">
+                        {mayChange && !expired && changing !== t && <Button size="sm" href={`${withQ({ change: t.id })}#change`} aria-label={`Change ${t.name}`}>Change…</Button>}
+                        {mayChange && !t.fullAccess && <Button size="sm" href={withQ({ confirm: "renew", id: t.id })} aria-label={`Renew ${t.name}`}>Renew…</Button>}
+                        <Button size="sm" href={withQ({ confirm: "revoke", id: t.id })} aria-label={`Revoke ${t.name}`}>Revoke…</Button>
+                      </div>
+                    )}
                   </div>
+                  {renewing === t && (
+                    <Confirm id="renew" neutral title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
+                      It gets a new value, shown once, with a new end. The value it has now stops working at once, so put the new one wherever this one is kept. Its name, what it can do and what it did stay.
+                      <Fragment slot="fields">
+                        <input type="hidden" name="id" value={t.id} />
+                        <div class="field token-renew">
+                          <label for="renew-expires">Ends</label>
+                          <select id="renew-expires" name="expires">
+                            {DAYS.map((d) => <option value={String(d)} selected={d === 90}>In {d} days</option>)}
+                            <option value={NEVER}>Never</option>
+                          </select>
+                        </div>
+                      </Fragment>
+                    </Confirm>
+                  )}
                   {confirming === t && (
                     <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm={`Revoke “${t.name}”`} cancel={here}>
                       Anything using it is refused within a minute: git and the API alike. This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your runners and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
@@ -466,6 +618,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
   .token-check dd { margin: 0; overflow-wrap: anywhere; }
   .token-check ul { list-style: none; margin: 0; padding: 0; }
   .token-made { margin-bottom: var(--space-parts); }
+  .token-renew { max-width: 12rem; margin-bottom: var(--space-parts); }
   .token-made-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .token-set {
     border: 0;

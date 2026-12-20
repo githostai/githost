@@ -4937,6 +4937,65 @@ void describe("server rendering", () => {
       await missing.text(),
       /No repository named acceptance\/nowhere/,
     );
+    // Each live token can be changed in place, and a fine-grained one renewed; an ended one, neither.
+    assert.match(mine, /aria-label="Change ci"/);
+    assert.match(mine, /aria-label="Renew ci"/);
+    assert.doesNotMatch(mine, /aria-label="Renew laptop"/);
+    assert.doesNotMatch(mine, /aria-label="Change old-laptop"/);
+    // Change… opens its form filled in, its end only sooner: ci ends in 6 days, so no choice is sooner.
+    const changing = await (await get("/settings/tokens?change=t2")).text();
+    const changeForm =
+      changing.split('id="change-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(changeForm, /value="ci"/);
+    assert.match(
+      changeForm,
+      /id="change-perm-contents"[\s\S]*?<option value="read" selected/,
+    );
+    assert.doesNotMatch(changeForm, />In 7 days</);
+    assert.match(changeForm, /renew it<\/a>, which gives it a new value/);
+    // Only what changed is sent: permissions here, not its repositories, which the page can't name whole.
+    const sent = await post("/settings/tokens", {
+      action: "change",
+      id: "t2",
+      name: "ci",
+      "was-name": "ci",
+      expires: "keep",
+      reach: "1",
+      repositories: "selected",
+      repos: "acceptance/atlas",
+      "was-scope": "selected",
+      "was-repos": "acceptance/atlas",
+      "perm-contents": "write",
+      "was-perm-contents": "read",
+    });
+    assert.equal(sent.status, 303);
+    assert.match(
+      new URL(sent.headers.get("location") ?? "", base).searchParams.get(
+        "done",
+      ) ?? "",
+      /^“sent permissions” is changed\. It keeps its value/,
+    );
+    // A full-access token changes only its name and end.
+    const fullForm = await (await get("/settings/tokens?change=t1")).text();
+    assert.doesNotMatch(
+      fullForm.split('id="change-h"')[1]?.split("</section>")[0] ?? "",
+      /Permissions|Repository access/,
+    );
+    // Renew… asks for the new end, and the new value is shown once.
+    const renewAsk = await (
+      await get("/settings/tokens?confirm=renew&id=t2")
+    ).text();
+    assert.match(renewAsk, /Renew “ci”\?/);
+    assert.match(renewAsk, /stops working at once/);
+    const renewed = await post("/settings/tokens", {
+      action: "renew",
+      id: "t2",
+      expires: "30",
+    });
+    assert.equal(renewed.status, 200);
+    const renewedText = await renewed.text();
+    assert.match(renewedText, /Token “renewed at” renewed\./);
+    assert.match(renewedText, /ghp_renewedonce/);
     // A token that manages an organization's agents, with no end, is read back whole before it's made.
     assert.match(form, /value="never"[^>]*>No expiration</);
     assert.match(

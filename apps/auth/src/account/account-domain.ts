@@ -428,6 +428,13 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokenRotate(
           access,
           params["tokenId"] ?? "",
+          request,
+        );
+      case "PATCH /tokens/:tokenId":
+        return await CredentialDomain.patchToken(
+          access,
+          params["tokenId"] ?? "",
+          request,
         );
       case "POST /rate/charge":
         return await RateLimitDomain.postCharge(access, request);

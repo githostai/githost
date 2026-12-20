@@ -515,6 +515,31 @@ interface CredentialTokenCreateBody {
   readonly expires: TokenExpiry;
 }
 
+/**
+ * PATCH /tokens/:tokenId (githost#548): what changes, each field absent where it stays. Permissions
+ * and repositories, a person's token's only (an agent's reach is its role in each repository,
+ * access-4), each replace the old where given. Refs and paths aren't changed: they're going
+ * (rulesets and CODEOWNERS hold them). `expiresAt` only brings the end earlier, since a later one
+ * comes by rotating (a new value), which keeps an end a leaked copy's bound.
+ */
+interface CredentialTokenChangeBody {
+  readonly name?: string | undefined;
+  readonly permissions?: Readonly<Record<string, "read" | "write">> | undefined;
+  readonly repositories?: "all" | readonly number[] | undefined;
+  readonly expiresAt?: number | undefined;
+}
+
+/** A token's name, limits and end as a change leaves them: what the row is set to. */
+interface CredentialChanged extends TokenLimits {
+  readonly name: string;
+  readonly expiresAt: number | null;
+}
+
+/** POST /tokens/:tokenId/rotate's body: a new end, or none to keep its lifetime as it was. */
+interface CredentialRotateBody {
+  readonly expires: TokenExpiry | null;
+}
+
 /** POST /tokens/full: a person's full-access token; `never` is refused (422). */
 interface CredentialFullTokenBody {
   readonly name: string;
@@ -739,6 +764,9 @@ export type {
   CredentialSessionOpened as SessionOpened,
   CredentialFullTokenBody as FullTokenBody,
   CredentialTokenCreateBody as TokenCreateBody,
+  CredentialTokenChangeBody as TokenChangeBody,
+  CredentialChanged as Changed,
+  CredentialRotateBody as RotateBody,
   CredentialIssueBody as IssueBody,
   TokenOrigin as Origin,
   MadeWith,
