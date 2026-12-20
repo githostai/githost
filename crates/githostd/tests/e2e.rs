@@ -157,7 +157,7 @@ fn start_program(
         .arg(&home)
         .env("PATH", path)
         // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
-        .env("GITHOSTD_SYSTEM_PATH", &bin)
+        .env("GITHOSTD_BWRAP_PATH", &bin)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
