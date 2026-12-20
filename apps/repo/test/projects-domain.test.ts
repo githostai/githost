@@ -807,15 +807,21 @@ describe("a Project", () => {
     expect((await standing(await through(await sealOf(OWNER)))).standing).toBe(
       "owner",
     );
-    // Another purpose of mcp's, or another service's, is a stranger's, even on the owner's seal.
+    // Another purpose of mcp's, or another service's, is refused, even on the owner's seal.
     for (const claim of [
       await through(await sealOf(OWNER), "mcp", "session"),
       await through(await sealOf(OWNER), "api"),
     ]) {
       expect([await read(own.id, claim), await draft(own.id, claim)]).toEqual([
-        404, 401,
+        401, 401,
       ]);
-      expect((await standing(claim)).standing).toBe("outside");
+      expect(
+        (
+          await call(tenantOf(OWNER), claim, "POST", "/projects/standing", {
+            repos: [],
+          })
+        ).status,
+      ).toBe(401);
     }
   });
 

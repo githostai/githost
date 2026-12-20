@@ -596,9 +596,9 @@ describe("refs", () => {
     const wrong = await stub.fetch("https://repo/log", {
       headers: { authorization: "Bearer " + (await seal("transfer")) },
     });
-    // Service claims from the right issuer for another purpose: lib's requireService, 403.
-    expect(wrong.status).toBe(403);
-    expect(await wrong.json()).toMatchObject({ type: "service-refused" });
+    // The right issuer's claims for another purpose: the route's row doesn't name them.
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toMatchObject({ type: "unauthenticated" });
   });
 
   it("pages newest first before `before` for anyone who can read; a stranger to a private one finds nothing", async () => {
